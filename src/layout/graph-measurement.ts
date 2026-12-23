@@ -1,10 +1,11 @@
 import { resolveNodeInlineStyle } from '../color-resolver.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
-import { graphTextBlock } from '../graph-text.ts'
+import { graphText, graphTextBlock } from '../graph-text.ts'
 import { resolveMindmapIcon } from '../mindmap/icons.ts'
 import { type DisplayTextInput, preparedDisplayTextValue, resolveLabelContent } from '../shared/display-text.ts'
 import { iconFallbackToken } from '../shared/icon-fallback.ts'
-import { type PixelTextBlock, preparePixelText } from '../shared/prepared-text.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
+import { measuredText, type MeasuredTextTable } from '../shared/measured-text.ts'
 import type { ResolvedStateVisualConfig } from '../state/config.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import type { Direction, FlowchartImageFrame, MermaidGraph, MermaidSubgraph, PositionedGraph, PositionedGroup } from '../types.ts'
@@ -104,7 +105,7 @@ export function estimateNodeSize(id: string, label: DisplayTextInput, shape: str
  * the band beside it instead of being bracketed into the strip under it
  * (mermaid#6131). Family projections that size their own headers (a minimum
  * height or a title offset) keep one line. */
-export function graphGroupTitleBlocks(graph: Pick<MermaidGraph, 'nodes' | 'edges' | 'subgraphs' | 'direction'>, style: ResolvedRenderStyle): ReadonlyMap<string, PixelTextBlock> {
+export function graphGroupTitleBlocks(graph: Pick<MermaidGraph, 'nodes' | 'edges' | 'subgraphs' | 'direction'>, style: ResolvedRenderStyle, text: MeasuredTextTable): ReadonlyMap<string, PixelTextBlock> {
   const cached = TITLE_BLOCKS.get(graph)
   if (cached?.style === style) return cached.blocks
   const blocks = new Map<string, PixelTextBlock>()
@@ -113,18 +114,19 @@ export function graphGroupTitleBlocks(graph: Pick<MermaidGraph, 'nodes' | 'edges
     sg.children.forEach(child => visit(child, direction))
     if (!sg.label || sg.concurrencyRegion) return
     const content = resolveLabelContent(sg.label, sg.labelContent)
-    const block = graphTextBlock(content, style, 'group')
+    const block = graphText(text, content, style, 'group')
     blocks.set(sg.id, block)
     const id = sg.nodeIds[0], node = id === undefined ? undefined : graph.nodes.get(id)
     if (!node || id === undefined || sg.nodeIds.length !== 1 || sg.children.length > 0 || direction !== 'TB' && direction !== 'TD' || sg.headerMinHeight !== undefined || sg.titleOffset !== undefined) return
     const count = graph.edges.filter(edge => edge.style !== 'invisible' && edge.target === id && edge.source !== id && edge.source !== sg.id).length
-    const width = estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, undefined, node.labelBlock, node.imageFrame, node.semanticShape).width
+    const label = resolveLabelContent(node.label, node.labelContent)
+    const width = estimateNodeSize(id, label, node.shape, style, direction, undefined, node.labelBlock ?? graphText(text, label, style, 'node'), node.imageFrame, node.semanticShape).width
     // The node's face from the frame's left inset, less the title, holds the arrivals.
     const room = style.groupPaddingX + width - style.groupLabelPaddingX - TITLE_ARRIVAL_GAP - count * ARRIVAL_SLOT_PITCH
     if (count === 0 || !(room < block.width)) return
     const words = (typeof content === 'string' ? content : preparedDisplayTextValue(content)).split(/\s+/).filter(Boolean)
-    const widest = Math.max(...words.map(word => graphTextBlock(word, style, 'group').width))
-    const wrapped = graphTextBlock(content, style, 'group', { maxWidth: Math.ceil(Math.max(room, widest)) })
+    const widest = Math.max(...words.map(word => graphText(text, word, style, 'group').width))
+    const wrapped = graphText(text, content, style, 'group', { maxWidth: Math.ceil(Math.max(room, widest)) })
     if (wrapped.width < block.width) blocks.set(sg.id, wrapped)
   }
   graph.subgraphs.forEach(sg => visit(sg, graph.direction))
@@ -168,12 +170,12 @@ export function graphWithNodeFontText(graph: MermaidGraph, style: ResolvedRender
 }
 
 /** Prepared text survives all subsequent geometry-only passes. */
-export function retainGraphText(positioned: Pick<PositionedGraph, 'nodes' | 'edges' | 'groups'>, style: ResolvedRenderStyle): void {
+export function retainGraphText(positioned: Pick<PositionedGraph, 'nodes' | 'edges' | 'groups'>, style: ResolvedRenderStyle, text: MeasuredTextTable): void {
   retainGraphTextRead({ nodes: () => positioned.nodes, edges: () => positioned.edges, groups: () => positioned.groups,
     node: node => node, edge: edge => edge, group: group => group, children: group => group.children,
     nodeBlock(node, block) { node.labelBlock = block }, iconBlock(node, block) { node.iconFallbackBlock = block },
     edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(group, block) { group.labelBlock = block }, groupHeader(group, height) { group.headerHeight = height },
-  }, style)
+  }, style, text)
 }
 
 export interface GraphTextRetentionRead<Node, Edge, Group> {
@@ -192,19 +194,19 @@ export interface GraphTextRetentionRead<Node, Edge, Group> {
 }
 
 /** Original retention and header update order over actual prepared records. */
-export function retainGraphTextRead<Node, Edge, Group>(read: GraphTextRetentionRead<Node, Edge, Group>, style: ResolvedRenderStyle): void {
+export function retainGraphTextRead<Node, Edge, Group>(read: GraphTextRetentionRead<Node, Edge, Group>, style: ResolvedRenderStyle, text: MeasuredTextTable): void {
   for (const node of read.nodes()) {
     const block = read.node(node).labelBlock
-    if (block === undefined || block === null) read.nodeBlock(node, graphTextBlock(resolveLabelContent(read.node(node).label, read.node(node).labelContent), style, 'node'))
-    if (read.node(node).icon && !read.node(node).iconFallbackBlock && !resolveMindmapIcon(read.node(node).icon!)) read.iconBlock(node, preparePixelText(iconFallbackToken(read.node(node).icon!), { fontSize: 10, fontWeight: 400 }))
+    if (block === undefined || block === null) read.nodeBlock(node, graphText(text, resolveLabelContent(read.node(node).label, read.node(node).labelContent), style, 'node'))
+    if (read.node(node).icon && !read.node(node).iconFallbackBlock && !resolveMindmapIcon(read.node(node).icon!)) read.iconBlock(node, measuredText(text, iconFallbackToken(read.node(node).icon!), { fontSize: 10, fontWeight: 400 }))
   }
   for (const edge of read.edges()) if (read.edge(edge).label !== undefined) {
     const block = read.edge(edge).labelBlock
-    if (block === undefined || block === null) read.edgeBlock(edge, graphTextBlock(resolveLabelContent(read.edge(edge).label!, read.edge(edge).labelContent), style, 'edge'))
+    if (block === undefined || block === null) read.edgeBlock(edge, graphText(text, resolveLabelContent(read.edge(edge).label!, read.edge(edge).labelContent), style, 'edge'))
   }
   const group = (value: Group): void => {
     const block = read.group(value).labelBlock
-    if (block === undefined || block === null) read.groupBlock(value, graphTextBlock(resolveLabelContent(read.group(value).label, read.group(value).labelContent), style, 'group'))
+    if (block === undefined || block === null) read.groupBlock(value, graphText(text, resolveLabelContent(read.group(value).label, read.group(value).labelContent), style, 'group'))
     read.groupHeader(value, groupHeaderHeight(read.group(value), style, read.group(value).labelBlock))
     read.children(value).forEach(group)
   }

@@ -13,6 +13,7 @@ import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
 import { parseMermaid } from '../parser.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 
 const runCacheChild = useTestChildren(20_000)
 const source = 'flowchart TD\nsubgraph Sales\ndirection LR\nroot[東京 Christmas] bought@-->|Get money| B[Go shopping]\nB retry@--> root\nend\nC arrive@--> root'
@@ -25,8 +26,8 @@ function input(text = source, offset = 0) {
   for (const id of graph.nodes.keys()) identities.intern({ id, role: 'node' })
   const edges = graph.edges.map((edge, at) => identities.intern({ id: edge.id ?? `source-${at}`, role: 'edge' }))
   const { target, topology } = createPlacementTopology(),
-    prepared = prepareGraphPlacement(graph, {}, target)
-  const legacy = () => prepareGraphPlacement(parseMermaid(text), {}, elkPlacementTarget).elkGraph
+    prepared = prepareGraphPlacement(graph, {}, target, createMeasuredTextTable())
+  const legacy = () => prepareGraphPlacement(parseMermaid(text), {}, elkPlacementTarget, createMeasuredTextTable()).elkGraph
   return { dense: compilePlacementTopology(topology, prepared.elkGraph), owners: { identities, root, edges }, legacy }
 }
 function geometry(placed: DirectPlacement) {

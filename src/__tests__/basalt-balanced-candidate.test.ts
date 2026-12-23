@@ -12,6 +12,7 @@ import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { certifyCandidate, retainSelection } from '../layout/certification.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import type { PositionedGraph, RenderOptions } from '../types.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 
 const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
 
@@ -148,7 +149,7 @@ test('an optional producer callback failure retains the genuine first source geo
       // Deliberate contract-boundary failure before any new placement starts;
       // this is not labelled a real solver or numeric-production failure.
       produce() { throw new Error('deliberate optional producer callback failure') },
-      preferNext: value => groupsNarrowerThanTitlesBy(value.groups, graph, style, { id: group => group.id, width: group => group.width, children: group => group.children }),
+      preferNext: value => groupsNarrowerThanTitlesBy(value.groups, graph, style, createMeasuredTextTable(), { id: group => group.id, width: group => group.width, children: group => group.children }),
       certify: candidate => certifyCandidate(graph, style, candidate),
       nonRegressing: (first, other, optimization) => optimization.nonRegressingAlternative(first, other),
       retain: selection => retainSelection(graph, selection),

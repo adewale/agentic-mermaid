@@ -5,6 +5,7 @@ import { parseRegisteredMermaid as parseMermaid, asEr, mutate, serializeMermaid,
 import { decodeXML } from 'entities'
 import { parseErDiagram } from '../er/parser.ts'
 import { erAttributeBlocks } from '../er/layout.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { escapeXml } from '../multiline-utils.ts'
@@ -343,7 +344,7 @@ describe('ER — verify', () => {
     }
     for (const candidate of [source, written]) {
       const attr = parseErDiagram(normalizeMermaidSource(decodeXML(candidate)).familyLines).entities[0]!.attributes[0]!
-      const blocks = erAttributeBlocks(attr)
+      const blocks = erAttributeBlocks(createMeasuredTextTable(), attr)
       expect([blocks.type.text, blocks.name.text, blocks.keys.text, blocks.comment?.text ?? '']).toEqual([...columns])
       const svg = renderMermaidSVG(candidate)
       for (const column of columns.filter(Boolean)) expect(svg).toContain(`>${escapeXml(column)}</text>`)

@@ -7,6 +7,7 @@ import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
+import type { MeasuredTextTable } from '../../shared/measured-text.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
 import { withPlacementRouteProductions, type ProducedRouteGeometry } from './production.ts'
@@ -16,7 +17,7 @@ import type { RouteProductionOptions } from './produce.ts'
 type PlacementFacts = ReturnType<ReturnType<typeof createRouteCandidateRead>['facts']>
 type NodeText = Pick<PositionedNode, 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>
 type GroupText = Pick<PositionedGroup, 'label' | 'labelContent' | 'labelBlock' | 'concurrencyRegion' | 'headerMinHeight' | 'headerHeight'>
-export interface FamilyPlacement extends PlacementFacts { readonly drawing: RouteDrawingInputs; readonly text: { readonly nodes: readonly NodeText[]; readonly groups: readonly GroupText[] } }
+export interface FamilyPlacement extends PlacementFacts { readonly drawing: RouteDrawingInputs; readonly text: { readonly nodes: readonly NodeText[]; readonly groups: readonly GroupText[] }; readonly measured: MeasuredTextTable }
 
 /** Actual family-placement lifecycle, for a family that places through the
  * graph engine and finishes with its own stages (Swimlane, Architecture). The
@@ -28,8 +29,8 @@ export function withFamilyPlacement<T>(graph: MermaidGraph, options: RouteProduc
   assertMermaidGraphWork(graph)
   return withPlacementRouteProductions(graph, options, producer => {
     const { facts, authority } = createRouteCandidateRead(producer)
-    const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
-    const preferNext = (handle: ProducedRouteGeometry): boolean => { const value = facts(handle); return groupsNarrowerThanTitlesBy(value.input.groupRoots, producer.graph, producer.style, {
+    const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.text, producer.options.layoutCost)
+    const preferNext = (handle: ProducedRouteGeometry): boolean => { const value = facts(handle); return groupsNarrowerThanTitlesBy(value.input.groupRoots, producer.graph, producer.style, producer.text, {
       id: at => value.input.groups[at]!.id,
       width: at => value.geometry.boxes.width[value.input.groups[at]!.box]!,
       children: at => value.input.groups[at]!.children,
@@ -56,8 +57,8 @@ export function withFamilyPlacement<T>(graph: MermaidGraph, options: RouteProduc
         node: at => nodes[at]!, edge: edge => edge, group: at => groups[at]!, children: at => value.input.groups[at]!.children,
         nodeBlock(at, block) { nodes[at]!.labelBlock = block }, iconBlock(at, block) { nodes[at]!.iconFallbackBlock = block },
         edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(at, block) { groups[at]!.labelBlock = block }, groupHeader(at, height) { groups[at]!.headerHeight = height },
-      }, style)
-      return use({ ...value, drawing, text: { nodes, groups } })
+      }, style, producer.text)
+      return use({ ...value, drawing, text: { nodes, groups }, measured: producer.text })
     }
   })
 }

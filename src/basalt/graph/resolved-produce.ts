@@ -30,6 +30,7 @@ export interface RouteGraphProducer {
   readonly graph: Readonly<MermaidGraph>
   readonly options: Readonly<RouteProductionOptions>
   readonly style: RouteStorage['setup']['style']
+  readonly text: RouteStorage['setup']['text']
   readonly request: ResolvedRenderRequest
   /** Options come from the real source strategy policy. Selection, quality
    * alternatives and the final title phase are not performed here. */

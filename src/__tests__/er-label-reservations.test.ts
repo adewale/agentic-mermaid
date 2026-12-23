@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { layoutErDiagram, ER_STYLE_DEFAULTS, erRelationshipBlock } from '../er/layout.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { separateRelationshipLabels, lowerErScene } from '../er/renderer.ts'
 import { projectErPositioned } from '../positioned-views/er.ts'
@@ -24,7 +25,7 @@ function foreignConflicts(placed: PositionedErDiagram): number {
   const positions = separateRelationshipLabels(placed, style)
   let conflicts = 0
   for (const [owner, center] of positions) {
-    const rect = pillRectangle(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
+    const rect = pillRectangle(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(createMeasuredTextTable(), owner, style))
     for (const other of placed.relationships) if (other !== owner && other.points.slice(1).some((b, i) => segmentEntersLabelRectangle(other.points[i]!, b, rect))) conflicts++
   }
   return conflicts

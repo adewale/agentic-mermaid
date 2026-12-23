@@ -7,9 +7,10 @@ import { placeGraph } from '../../../basalt/graph/place/direct.ts'
 import { elkPlacementTarget } from '../../../basalt/graph/place/target.ts'
 import { elkLayoutSync } from '../../../elk-instance.ts'
 import { withPerformanceObserver } from '../../../performance-observations.ts'
+import { createMeasuredTextTable } from '../../../shared/measured-text.ts'
 
 const source = 'flowchart LR\nDisabledA --> DisabledB', graph = parseMermaid(source)
-const { target, topology } = createPlacementTopology(), prepared = prepareGraphPlacement(graph, {}, target), dense = compilePlacementTopology(topology, prepared.elkGraph)
+const { target, topology } = createPlacementTopology(), prepared = prepareGraphPlacement(graph, {}, target, createMeasuredTextTable()), dense = compilePlacementTopology(topology, prepared.elkGraph)
 const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' })
 for (const id of graph.nodes.keys()) identities.intern({ id, role: 'node' })
 const edges = graph.edges.map((_, at) => identities.intern({ id: `source:${at}`, role: 'edge' })), owners = { identities, root, edges }
@@ -21,7 +22,7 @@ withPerformanceObserver(event => {
 }, () => {
   const first = placeGraph(dense, owners), second = placeGraph(dense, owners)
   assert.notEqual(first.geometry.identity, second.geometry.identity)
-  const legacy = prepareGraphPlacement(parseMermaid(source), {}, elkPlacementTarget).elkGraph
+  const legacy = prepareGraphPlacement(parseMermaid(source), {}, elkPlacementTarget, createMeasuredTextTable()).elkGraph
   Object.assign(legacy, { metadata })
   assert.equal(Reflect.get(elkLayoutSync(legacy), 'metadata'), metadata)
 })

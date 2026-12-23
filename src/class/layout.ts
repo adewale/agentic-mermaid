@@ -6,8 +6,8 @@ import { connectorMarkerPaintRegions } from '../scene/bounds.ts'
 import { connector } from '../scene/marks.ts'
 import { configSpacing } from '../shared/config-spacing.ts'
 import { assertClassDiagramWork } from '../shared/family-work-limits.ts'
-import { type DisplayTextInput, prepareDisplayText, resolveLabelContent } from '../shared/display-text.ts'
-import { type PixelTextBlock, preparePixelText } from '../shared/prepared-text.ts'
+import { type DisplayTextInput, resolveLabelContent } from '../shared/display-text.ts'
+import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../shared/prepared-text.ts'
 import { repairClassAnnotationSeats } from './annotation-seats.ts'
 import { type ClassRectangleContact, assertClassElkSelfContactsClear, constructClassElkSelfContacts, projectClassRectangleContacts, retainClassRectangleContacts } from './elk-contacts.ts'
 import { assertClassHeaderPeersClear, finalClassHeaderNumericSeed, type ClassHeaderNumericCapture } from './header-lanes.ts'
@@ -16,7 +16,8 @@ import { assertClassMarkerMeaning } from './marker-admission.ts'
 import { type ClassMarkerAdmissionWork, chargeClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from './marker-admission-work.ts'
 import { classElkMarkerMinimums } from './marker-port-capacity.ts'
 import { ClassHeaderRouteCapacityError, classMarkerHeaderInsets, classOwnedSurfaceViolations, classNoteFramesClear, rankedClassNoteSeats, repairClassHeaderRoutes, repairClassNoteSeats, seatClassArrivalsBesideTitles } from './owned-surfaces.ts'
-import { classTextBlock } from './text-block.ts'
+import { classLiteral, classLiteralPlan, classText, classTextBlock } from './text-block.ts'
+import { createMeasuredTextTable, measuredText, type MeasuredTextTable } from '../shared/measured-text.ts'
 import { memberToString } from './text.ts'
 
 export { memberToString } from './text.ts'
@@ -115,17 +116,27 @@ export function resolveClassRenderOptions(frontmatter: MermaidFrontmatterMap | u
   }
 }
 
-export function classMemberBlock(member: ClassMember): PixelTextBlock {
-  return preparePixelText(classLiteralPlan(memberToString(member), member.isAbstract), { display: 'literal', fontSize: CLS.memberFontSize, fontWeight: 400, monospace: true })
-}
+const MEMBER_TEXT: PixelTextOptions = { display: 'literal', fontSize: CLS.memberFontSize, fontWeight: 400, monospace: true }
+const ANNOTATION_TEXT: PixelTextOptions = { display: 'literal', fontSize: 10, fontWeight: 500 }
 
-function classLiteralPlan(text: string, italic = false): DisplayTextInput {
-  const prepared = prepareDisplayText(text, 'literal')
-  return italic ? { ...prepared, lines: prepared.lines.map(line => line.map(run => ({ ...run, italic: true }))) } : prepared
+export function classMemberBlock(member: ClassMember): PixelTextBlock {
+  return preparePixelText(classLiteralPlan(memberToString(member), member.isAbstract), MEMBER_TEXT)
+}
+function classMemberText(table: MeasuredTextTable, member: ClassMember): PixelTextBlock {
+  return measuredText(table, classLiteral(table, memberToString(member), member.isAbstract), MEMBER_TEXT)
 }
 
 export function classAnnotationBlock(annotation: string): PixelTextBlock {
-  return preparePixelText(classLiteralPlan(`<<${annotation}>>`, true), { display: 'literal', fontSize: 10, fontWeight: 500 })
+  return preparePixelText(classLiteralPlan(`<<${annotation}>>`, true), ANNOTATION_TEXT)
+}
+function classAnnotationText(table: MeasuredTextTable, annotation: string): PixelTextBlock {
+  return measuredText(table, classLiteral(table, `<<${annotation}>>`, true), ANNOTATION_TEXT)
+}
+function classNoteText(table: MeasuredTextTable, note: ClassDiagram['notes'][number]): PixelTextBlock {
+  return measuredText(table, resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })
+}
+function classCardinalityText(table: MeasuredTextTable, text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
+  return measuredText(table, text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
 }
 
 type ClassSizeMap = Map<string, { width: number; height: number; headerHeight: number; attrHeight: number; methodHeight: number }>
@@ -171,11 +182,11 @@ function namespaceHeaderHeight(style: ResolvedRenderStyle, title: string | undef
   return style.groupHeaderFontSize + 16 + (lines - 1) * style.groupHeaderFontSize * LINE_HEIGHT_RATIO
 }
 
-function measureClassCards(diagram: ClassDiagram, style: ResolvedRenderStyle): ClassSizeMap {
+function measureClassCards(diagram: ClassDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable): ClassSizeMap {
   const classSizes: ClassSizeMap = new Map()
 
   for (const cls of diagram.classes) {
-    const labelBlock = classTextBlock(resolveLabelContent(cls.label, cls.labelContent), style, 'node')
+    const labelBlock = classText(text, resolveLabelContent(cls.label, cls.labelContent), style, 'node')
     if (cls.isInterface) {
       const headerHeight = labelBlock.height + 2 * Math.max(16, style.nodePaddingY)
       classSizes.set(cls.id, { width: labelBlock.width + 2 * Math.max(16, style.nodePaddingX), height: headerHeight, headerHeight, attrHeight: 0, methodHeight: 0 })
@@ -188,10 +199,10 @@ function measureClassCards(diagram: ClassDiagram, style: ResolvedRenderStyle): C
 
     const methodHeight = cls.methods.length > 0 ? cls.methods.length * CLS.memberRowHeight + style.nodePaddingY : CLS.emptySectionHeight
 
-    const annotationWidth = cls.annotation === undefined ? 0 : classAnnotationBlock(cls.annotation).width
+    const annotationWidth = cls.annotation === undefined ? 0 : classAnnotationText(text, cls.annotation).width
     const headerTextW = Math.max(labelBlock.width, annotationWidth)
-    const maxAttrW = maxMemberWidth(cls.attributes)
-    const maxMethodW = maxMemberWidth(cls.methods)
+    const maxAttrW = maxMemberWidth(text, cls.attributes)
+    const maxMethodW = maxMemberWidth(text, cls.methods)
     const width = Math.max(CLS.minWidth, headerTextW + style.nodePaddingX * 2, maxAttrW + style.nodePaddingX * 2, maxMethodW + style.nodePaddingX * 2)
     const height = headerHeight + attrHeight + methodHeight
 
@@ -223,7 +234,7 @@ function hasClassHierarchyFan(diagram: ClassDiagram): boolean {
   return false
 }
 
-function buildClassElkGraph(diagram: ClassDiagram, options: RenderOptions, classSizes: ClassSizeMap, styleFace?: Readonly<InternalStyleFace>, titles: ReadonlyMap<string, string> = new Map(), headerInsets: ReadonlyMap<string, number> = new Map()): { elkGraph: ElkNode; namespaceLayouts: ReadonlyMap<string, NamespaceLayout> } {
+function buildClassElkGraph(diagram: ClassDiagram, options: RenderOptions, classSizes: ClassSizeMap, text: MeasuredTextTable, styleFace?: Readonly<InternalStyleFace>, titles: ReadonlyMap<string, string> = new Map(), headerInsets: ReadonlyMap<string, number> = new Map()): { elkGraph: ElkNode; namespaceLayouts: ReadonlyMap<string, NamespaceLayout> } {
   const style = resolveRenderStyle(options, CLASS_STYLE_DEFAULTS, styleFace)
   const nodeSpacing = options.nodeSpacing ?? CLS.nodeSpacing
   const layerSpacing = options.layerSpacing ?? CLS.layerSpacing
@@ -275,7 +286,7 @@ function buildClassElkGraph(diagram: ClassDiagram, options: RenderOptions, class
   const namespaceLayouts = new Map<string, NamespaceLayout>()
   const elkByPath = new Map<string, ElkNode>()
   for (const info of namespaces) {
-    const block = classTextBlock(resolveLabelContent(info.ns.label ?? info.ns.name, info.ns.labelContent), style, 'group')
+    const block = classText(text, resolveLabelContent(info.ns.label ?? info.ns.name, info.ns.labelContent), style, 'group')
     const headerHeight = namespaceHeaderHeight(style, titles.get(info.path) ?? block.text)
     const compound: ElkNode = {
       id: generated(NS_PREFIX + info.path, ['class', 'elk-namespace', info.path]),
@@ -320,7 +331,7 @@ function buildClassElkGraph(diagram: ClassDiagram, options: RenderOptions, class
     const rel = diagram.relationships[i]!
     const edge: ElkExtendedEdge = { id: `e${i}`, sources: [rel.from], targets: [rel.to] }
     if (rel.label) {
-      const metrics = classTextBlock(resolveLabelContent(rel.label, rel.labelContent), style, 'edge')
+      const metrics = classText(text, resolveLabelContent(rel.label, rel.labelContent), style, 'edge')
       // Empty formatted text has no painted label. ELK can leave its label
       // box at the origin, which would invent off-canvas text geometry.
       if (metrics.lineBlocks.some(line => line.runs.some(run => run.text.trim().length > 0))) {
@@ -407,7 +418,7 @@ function classNodePaint(diagram: ClassDiagram, cls: ClassNode): Record<string, s
   }
 }
 
-function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, classSizes: ClassSizeMap, style: ResolvedRenderStyle, titles: ReadonlyMap<string, string> = new Map()): PositionedClassDiagram {
+function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, classSizes: ClassSizeMap, style: ResolvedRenderStyle, text: MeasuredTextTable, titles: ReadonlyMap<string, string> = new Map()): PositionedClassDiagram {
   const classLookup = new Map<string, ClassNode>()
   for (const cls of diagram.classes) classLookup.set(cls.id, cls)
 
@@ -487,7 +498,7 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
 
   let width = result.width ?? 600
   let height = result.height ?? 400
-  placeClassCardinalityLabels(relationships, positionedClasses, style, width, height)
+  placeClassCardinalityLabels(relationships, positionedClasses, style, text, width, height)
 
   // A note placement is output (spread into the positioned note); only its
   // rectangle takes part in the overlap test.
@@ -497,7 +508,7 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
   const overlaps = (a: Rectangle, b: Rectangle, gap = 8): boolean => a.x < b.right + gap && a.right + gap > b.x && a.y < b.bottom + gap && a.bottom + gap > b.y
   let freestandingY = Math.max(height + 16, CLS.padding)
   const notes = diagram.notes.map(note => {
-    const metrics = preparePixelText(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })
+    const metrics = classNoteText(text, note)
     const noteWidth = Math.max(90, metrics.width + 24)
     const noteHeight = Math.max(40, metrics.height + 18)
     const target = note.for ? positionedClasses.find(cls => cls.id === note.for) : undefined
@@ -536,7 +547,7 @@ function extractClassLayout(result: ClassPlacement, diagram: ClassDiagram, class
 /** Deterministically allocate endpoint text around routes. The renderer only
  * consumes these positions; overlap freedom is a layout invariant rather than
  * an SVG-time best effort. */
-function placeClassCardinalityLabels(relationships: PositionedClassRelationship[], classes: PositionedClassNode[], style: ResolvedRenderStyle, width: number, height: number, extraObstacles: readonly Rectangle[] = [], preserveExisting = false): void {
+function placeClassCardinalityLabels(relationships: PositionedClassRelationship[], classes: PositionedClassNode[], style: ResolvedRenderStyle, measured: MeasuredTextTable, width: number, height: number, extraObstacles: readonly Rectangle[] = [], preserveExisting = false): void {
   if (!relationships.some(relationship => relationship.fromCardinality || relationship.toCardinality)) return
   // Not rectanglesOverlap: a namespace band can have zero height, and this form
   // never counts a degenerate box as overlapping.
@@ -550,7 +561,7 @@ function placeClassCardinalityLabels(relationships: PositionedClassRelationship[
   ))
   for (const relationship of relationships) {
     if (!relationship.label || !relationship.labelPosition) continue
-    const metrics = classTextBlock(resolveLabelContent(relationship.label, relationship.labelContent), style, 'edge')
+    const metrics = classText(measured, resolveLabelContent(relationship.label, relationship.labelContent), style, 'edge')
     obstacles.push(rectangleFromEdges(
       relationship.labelPosition.x - metrics.width / 2 - 2,
       relationship.labelPosition.y - 8 - metrics.height / 2 - 2,
@@ -560,7 +571,7 @@ function placeClassCardinalityLabels(relationships: PositionedClassRelationship[
   }
 
   const allocate = (text: DisplayTextInput, endpoint: Point, toward: Point, preferred?: Point): Point => {
-    const metrics = preparePixelText(text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
+    const metrics = classCardinalityText(measured, text, style)
     const halfW = metrics.width / 2 + 2
     const halfH = metrics.height / 2 + 2
     const accepted = (box: Rectangle): boolean => box.x >= 0 && box.y >= 0 && box.right <= width && box.bottom <= height && obstacles.every(obstacle => !intersects(box, obstacle)) && extraObstacles.every(obstacle => !strictIntersects(box, obstacle))
@@ -669,7 +680,7 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
     const empty = (): PositionedClassDiagram => withClassTitle({ width: 0, height: 0, accessibilityTitle: diagram.accessibilityTitle, accessibilityDescription: diagram.accessibilityDescription, classes: [], relationships: [], notes: [], namespaces: [] }, diagram.title, style)
     return runElkGraphBackend(options, empty)
   }
-  const classSizes = measureClassCards(diagram, style)
+  const text = createMeasuredTextTable(), classSizes = measureClassCards(diagram, style, text)
   let titles: Map<string, string> = new Map()
   return runElkGraphBackend(
     options,
@@ -682,11 +693,11 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
       let headerFailures: LayoutCertificationError[] | undefined
       try {
         for (let pass = 0; pass < 3; pass++) {
-          const { elkGraph, namespaceLayouts } = buildClassElkGraph(diagram, options, elkSizes, styleFace, titles, headerInsets)
+          const { elkGraph, namespaceLayouts } = buildClassElkGraph(diagram, options, elkSizes, text, styleFace, titles, headerInsets)
           // Freestanding notes need no engine work when there is no graph to place.
           const elkResult = elkGraph.children?.length || elkGraph.edges?.length ? elkLayoutSync(elkGraph) : { ...elkGraph, width: 0, height: 0 }
-          result = extractClassLayout(projectClassElkPlacement(elkResult, namespaceLayouts), diagram, elkSizes, style, titles)
-          const wrapped = wrappedNamespaceTitles(result.namespaces, diagram.relationships, style)
+          result = extractClassLayout(projectClassElkPlacement(elkResult, namespaceLayouts), diagram, elkSizes, style, text, titles)
+          const wrapped = wrappedNamespaceTitles(result.namespaces, diagram.relationships, style, text)
           const nextInsets = result.namespaces.length ? classMarkerHeaderInsets(result, style, headerInsets, inkWork) : headerInsets
           const minimums = markerAdmission ? classElkMarkerMinimums(result, style, markerAdmission.work) : new Map()
           let nextSizes = elkSizes
@@ -701,7 +712,7 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
           if (nextSizes === elkSizes && wrapped.size === titles.size && [...wrapped].every(([path, title]) => titles.get(path) === title) && nextInsets.size === headerInsets.size && [...nextInsets].every(([id, inset]) => headerInsets.get(id) === inset)) {
             if (pass === 2) break
             try {
-              return finishClassLayout(result, diagram, style, markerAdmission, inkWork, paintBackendId === undefined || paintBackendId === 'backend:default')
+              return finishClassLayout(result, diagram, style, text, markerAdmission, inkWork, paintBackendId === undefined || paintBackendId === 'backend:default')
             } catch (error) {
               // Only an actual remaining header crossing may spend another
               // pass from this request's existing three-pass allowance.
@@ -709,7 +720,7 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
               // Finishing mutates its private routes. Reproject the same ELK
               // result so capacity counts the original authored incidences.
               ;(headerFailures ??= []).push(error)
-              const original = extractClassLayout(projectClassElkPlacement(elkResult, namespaceLayouts), diagram, elkSizes, style, titles)
+              const original = extractClassLayout(projectClassElkPlacement(elkResult, namespaceLayouts), diagram, elkSizes, style, text, titles)
               const retryInsets = classMarkerHeaderInsets(original, style, headerInsets, inkWork, true)
               if (![...retryInsets].some(([id, inset]) => inset > (headerInsets.get(id) ?? style.groupPaddingY))) throw error
               headerInsets = retryInsets
@@ -720,7 +731,7 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
           headerInsets = nextInsets
           elkSizes = nextSizes
         }
-        return finishClassLayout(result!, diagram, style, markerAdmission, inkWork, paintBackendId === undefined || paintBackendId === 'backend:default')
+        return finishClassLayout(result!, diagram, style, text, markerAdmission, inkWork, paintBackendId === undefined || paintBackendId === 'backend:default')
       } catch (error) {
         const prior = headerFailures?.filter(previous => previous !== error)
         if (prior?.length && error instanceof LayoutCertificationError) {
@@ -734,20 +745,20 @@ function layoutClassDiagramWithin(inkWork: ClassMarkerAdmissionWork, diagram: Cl
   )
 }
 
-function finishClassLayout(positioned: PositionedClassDiagram, diagram: ClassDiagram, style: ResolvedRenderStyle, markerAdmission?: { colors: ReturnType<typeof resolveDiagramColors>; work: ClassMarkerAdmissionWork }, inkWork?: ClassMarkerAdmissionWork, literalRectangles = false): PositionedClassDiagram {
+function finishClassLayout(positioned: PositionedClassDiagram, diagram: ClassDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable, markerAdmission?: { colors: ReturnType<typeof resolveDiagramColors>; work: ClassMarkerAdmissionWork }, inkWork?: ClassMarkerAdmissionWork, literalRectangles = false): PositionedClassDiagram {
   for (const cls of positioned!.classes) {
-    cls.labelBlock = classTextBlock(resolveLabelContent(cls.label, cls.labelContent), style, 'node')
-    cls.attributeBlocks = cls.attributes.map(classMemberBlock)
-    cls.methodBlocks = cls.methods.map(classMemberBlock)
-    if (cls.annotation !== undefined) cls.annotationBlock = classAnnotationBlock(cls.annotation)
+    cls.labelBlock = classText(text, resolveLabelContent(cls.label, cls.labelContent), style, 'node')
+    cls.attributeBlocks = cls.attributes.map(member => classMemberText(text, member))
+    cls.methodBlocks = cls.methods.map(member => classMemberText(text, member))
+    if (cls.annotation !== undefined) cls.annotationBlock = classAnnotationText(text, cls.annotation)
   }
-  for (const ns of positioned!.namespaces) ns.labelBlock = namespaceTitleBlock(ns, positioned!.namespaces, diagram.relationships, style)
-  for (const note of positioned!.notes) note.textBlock = preparePixelText(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })
+  for (const ns of positioned!.namespaces) ns.labelBlock = namespaceTitleBlock(ns, positioned!.namespaces, diagram.relationships, style, text)
+  for (const note of positioned!.notes) note.textBlock = classNoteText(text, note)
   for (const rel of positioned!.relationships) {
-    if (rel.label !== undefined) rel.labelBlock = classTextBlock(resolveLabelContent(rel.label, rel.labelContent), style, 'edge')
+    if (rel.label !== undefined) rel.labelBlock = classText(text, resolveLabelContent(rel.label, rel.labelContent), style, 'edge')
     for (const side of ['from', 'to'] as const) {
-      const text = rel[`${side}Cardinality`]
-      if (text !== undefined) rel[`${side}CardinalityBlock`] = preparePixelText(resolveLabelContent(text, rel[`${side}CardinalityContent`]), { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
+      const cardinality = rel[`${side}Cardinality`]
+      if (cardinality !== undefined) rel[`${side}CardinalityBlock`] = classCardinalityText(text, resolveLabelContent(cardinality, rel[`${side}CardinalityContent`]), style)
     }
   }
   const endpointChanges = literalRectangles && inkWork ? constructClassElkSelfContacts(positioned, style, inkWork) : undefined
@@ -771,7 +782,7 @@ function finishClassLayout(positioned: PositionedClassDiagram, diagram: ClassDia
       }
     }
   }
-  finalizeClassSurfaces(result, style, inkWork, contacts, true, endpointChanges)
+  finalizeClassSurfaces(result, style, text, inkWork, contacts, true, endpointChanges)
   if (markerAdmission) assertClassMarkerMeaning(result, style, markerAdmission.colors, markerAdmission.work)
   return result
 }
@@ -779,13 +790,13 @@ function finishClassLayout(positioned: PositionedClassDiagram, diagram: ClassDia
 /** Final geometric admission for Class layout and owned drawing. */
 export function finalizeClassOwnedSurfaces(result: PositionedClassDiagram, style: ResolvedRenderStyle, inkWork?: ClassMarkerAdmissionWork, contacts?: readonly ClassRectangleContact[]): void {
   try {
-    finalizeClassSurfaces(result, style, inkWork, contacts)
+    finalizeClassSurfaces(result, style, createMeasuredTextTable(), inkWork, contacts)
   } catch (error) {
     throw publicClassCertificationError(error)
   }
 }
 
-function finalizeClassSurfaces(result: PositionedClassDiagram, style: ResolvedRenderStyle, inkWork?: ClassMarkerAdmissionWork, contacts?: readonly ClassRectangleContact[], stableGeometry = false, endpointChanges?: ReadonlySet<number>): void {
+function finalizeClassSurfaces(result: PositionedClassDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable, inkWork?: ClassMarkerAdmissionWork, contacts?: readonly ClassRectangleContact[], stableGeometry = false, endpointChanges?: ReadonlySet<number>): void {
   if (contacts) projectClassRectangleContacts(contacts, inkWork)
   const peerWork=inkWork??createClassMarkerAdmissionWork()
   let numeric:ClassHeaderNumericCapture|undefined
@@ -803,7 +814,7 @@ function finalizeClassSurfaces(result: PositionedClassDiagram, style: ResolvedRe
     if (contacts && (result.classes[0]?.x !== oldLeft || result.classes[0]?.y !== oldTop)) projectClassRectangleContacts(contacts, inkWork)
     repairClassAnnotationSeats(result, style, inkWork ?? createClassMarkerAdmissionWork(), changed)
   } else {
-    placeClassCardinalityLabels(result.relationships, result.classes, style, result.width, result.height, extra, true)
+    placeClassCardinalityLabels(result.relationships, result.classes, style, text, result.width, result.height, extra, true)
     const oldLeft = result.classes[0]?.x, oldTop = result.classes[0]?.y
     repairClassNoteSeats(result, style, CLS.padding, inkWork)
     if (contacts && (result.classes[0]?.x !== oldLeft || result.classes[0]?.y !== oldTop)) projectClassRectangleContacts(contacts, inkWork)
@@ -899,7 +910,7 @@ function withClassTitle(positioned: PositionedClassDiagram, title: string | unde
  * beside that title stays free, where the route crosses the header straight
  * to its member (crossesHeaderBesideTitle) instead of running under the
  * title (official Class #21). */
-export function namespaceTitleBlock(ns: PositionedClassNamespace, namespaces: readonly PositionedClassNamespace[], relationships: readonly Pick<ClassRelationship, 'from' | 'to'>[], style: ResolvedRenderStyle): PixelTextBlock {
+export function namespaceTitleBlock(ns: PositionedClassNamespace, namespaces: readonly PositionedClassNamespace[], relationships: readonly Pick<ClassRelationship, 'from' | 'to'>[], style: ResolvedRenderStyle, text: MeasuredTextTable): PixelTextBlock {
   const room = ns.width - 2 * style.groupLabelPaddingX
   const parts = ns.labelContent ? [] : ns.label.split(/(?<=\.)(?=.)/)
   if (parts.length > 1) {
@@ -912,31 +923,31 @@ export function namespaceTitleBlock(ns: PositionedClassNamespace, namespaces: re
     }
     collect(ns.id)
     if (relationships.some(rel => members.has(rel.from) !== members.has(rel.to))) {
-      const widest = Math.max(...parts.map(part => classTextBlock(part, style, 'group').width))
-      return classTextBlock(parts.join('​'), style, 'group', Math.min(room, Math.ceil(widest)))
+      const widest = Math.max(...parts.map(part => classText(text, part, style, 'group').width))
+      return classText(text, parts.join('​'), style, 'group', Math.min(room, Math.ceil(widest)))
     }
   }
-  return classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group', room)
+  return classText(text, resolveLabelContent(ns.label, ns.labelContent), style, 'group', room)
 }
 
 /** Titles of the namespaces whose header text (namespaceTitleBlock) is not
  * their label on one line. */
-function wrappedNamespaceTitles(namespaces: readonly PositionedClassNamespace[], relationships: readonly ClassRelationship[], style: ResolvedRenderStyle): Map<string, string> {
+function wrappedNamespaceTitles(namespaces: readonly PositionedClassNamespace[], relationships: readonly ClassRelationship[], style: ResolvedRenderStyle, text: MeasuredTextTable): Map<string, string> {
   const titles = new Map<string, string>()
   for (const ns of namespaces) {
-    const block = namespaceTitleBlock(ns, namespaces, relationships, style)
-    const unwrapped = classTextBlock(resolveLabelContent(ns.label, ns.labelContent), style, 'group')
+    const block = namespaceTitleBlock(ns, namespaces, relationships, style, text)
+    const unwrapped = classText(text, resolveLabelContent(ns.label, ns.labelContent), style, 'group')
     if (block.text !== unwrapped.text) titles.set(ns.id, block.text)
   }
   return titles
 }
 
 /** Calculate the max width of a list of class members (uses mono metrics) */
-function maxMemberWidth(members: ClassMember[]): number {
+function maxMemberWidth(text: MeasuredTextTable, members: ClassMember[]): number {
   if (members.length === 0) return 0
   let maxW = 0
   for (const m of members) {
-    const w = classMemberBlock(m).width
+    const w = classMemberText(text, m).width
     if (w > maxW) maxW = w
   }
   return maxW

@@ -10,7 +10,7 @@ import { observeRouteStage } from './observation.ts'
 import { expandJunctionRoutes, type JunctionContraction } from '../../../layout/junction-contraction.ts'
 import { graphEdgePresentation, joinLayoutSegments, type EdgeSegment } from '../../../layout/passes/elk-edges.ts'
 import type { MarginInfo } from '../../../layout/geometry.ts'
-import { graphTextBlock } from '../../../graph-text.ts'
+import { graphText } from '../../../graph-text.ts'
 import { createRouteLaneInputs, type RouteLaneInputs, type RouteLaneNode, type RouteLaneGroup } from './lane-inputs.ts'
 import { createRouteEdgeData, type RouteEdgeData } from './data.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
@@ -319,7 +319,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       const presentation = graphEdgePresentation(graph, sourceIndex), route = joinLayoutSegments(row.parts, Boolean(presentation.label), margins, marginEdgeIndex)
       if (route.rerouted) marginEdgeIndex++
       const identity = placement.identities.entries[row.owner]!
-      const labelBlock = presentation.label === undefined ? undefined : graphTextBlock(resolveLabelContent(presentation.label, presentation.labelContent), storage.setup.style, 'edge')
+      const labelBlock = presentation.label === undefined ? undefined : graphText(storage.setup.text, resolveLabelContent(presentation.label, presentation.labelContent), storage.setup.style, 'edge')
       appendEdge({ sourceIndex, owner: row.owner, from: identity.from!, to: identity.to!, presentation, labelBlock, segments: row.handles }, route.points, route.labelPosition)
       return marginEdgeIndex
     },

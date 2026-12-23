@@ -4,6 +4,7 @@ import { contractBipartiteBlocks, JUNCTION_SIZE } from '../../../layout/junction
 import { contractedLayoutCostReceipt, type LayoutCostReceipt, layoutCostReceipt } from '../../../layout/layout-cost.ts'
 import { layoutOptimization } from '../../../layout/optimization-context.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
+import type { MeasuredTextTable } from '../../../shared/measured-text.ts'
 import type { LayerReuse } from '../../../elk-layered/kernel/graph.ts'
 import { type LayoutCertificationCandidate, type LayoutCertificationReceipt, type LayoutCandidateResult, type CertifiedSelection, withinLayoutPreferenceBudget } from '../../../layout/certification.ts'
 import { findSubgraph, layoutEnvFlag } from '../../../layout/geometry.ts'
@@ -49,12 +50,13 @@ export function graphWithLayoutLinkCurves(graph: MermaidGraph): MermaidGraph {
   } : graph
 }
 
-/** The routing scalars one placement hands to its route stages. */
-export type GraphPlacementRouting = Readonly<{ style: ResolvedRenderStyle; mergeEdges: boolean; layoutPadding: number; stateNoteMargin: number; stateOutlines: boolean; linkRankFallback?: LinkRankFallback }>
+/** The routing scalars one placement hands to its route stages, and the
+ * request's measured text, which placement has already filled. */
+export type GraphPlacementRouting = Readonly<{ style: ResolvedRenderStyle; text: MeasuredTextTable; mergeEdges: boolean; layoutPadding: number; stateNoteMargin: number; stateOutlines: boolean; linkRankFallback?: LinkRankFallback }>
 
 /** Exact source routing setup, independent of a diagnostic observer. */
-export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual'>, style: ResolvedRenderStyle, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): GraphPlacementRouting {
-  return { style: { ...style }, mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback }
+export function graphPlacementRoutingSetup(opts: Pick<ElkConversionOptions, 'padding' | 'stateVisual'>, style: ResolvedRenderStyle, text: MeasuredTextTable, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): GraphPlacementRouting {
+  return { style: { ...style }, text, mergeEdges, layoutPadding: opts.padding, stateNoteMargin: kind === 'single-node' ? 18 : opts.stateVisual?.noteMargin ?? 18, stateOutlines: kind !== 'single-node' && Boolean(opts.stateVisual), linkRankFallback }
 }
 
 /** Exact source placement retry options; route/canvas failures are outside
@@ -86,12 +88,12 @@ export interface GraphCandidateRecipe {
 /** The original bounded strategy array policy. `layoutCost` is the actual
  * outer source decision, distinct from a caller's option-field spelling.
  * Balanced order exploration and junction production remain with their owners. */
-export function graphCandidatePolicy(graph: MermaidGraph, options: LayoutEngineOptions, style: ResolvedRenderStyle, layoutCost?: LayoutCostReceipt) {
+export function graphCandidatePolicy(graph: MermaidGraph, options: LayoutEngineOptions, style: ResolvedRenderStyle, text: MeasuredTextTable, layoutCost?: LayoutCostReceipt) {
   const compareRoutes = options.compareRoutePreferences !== false
   const distinctHierarchy = graph.subgraphs.length > 0 && !usesSeparateHierarchy(graph, options)
   const recipes: GraphCandidateRecipe[] = [{ strategy: 'default', options: () => options }]
   if (!options.separateHierarchy) recipes.push({ strategy: 'separate-hierarchy', options: () => ({ ...options, separateHierarchy: true }), qualityAlternative: compareRoutes && distinctHierarchy })
-  if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) recipes.push({ strategy: 'without-corank', options: () => ({ ...options, disableCorankFanIn: true }), qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style).size > 0 })
+  if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) recipes.push({ strategy: 'without-corank', options: () => ({ ...options, disableCorankFanIn: true }), qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style, text).size > 0 })
   // Source reuse is decided before cost truncation. The cost branch itself
   // suppresses reuse, just as in the original caller.
   const reuse: LayerReuse | undefined = !layoutCost && (graph.subgraphs.length || options.graphLayout?.quality === 'balanced' || recipes.some(recipe => recipe.qualityAlternative)) ? { ranks: new Map(), slots: new Map() } : undefined
@@ -162,10 +164,10 @@ export function withLayoutCost<Value extends { layoutCost?: LayoutCostReceipt }>
 
 /** Actual title-readability preference over genuine group handles. Source
  * title preparation, lookup/short-circuit order and half-pixel guard stay here. */
-export function groupsNarrowerThanTitlesBy<Group>(groups: readonly Group[], graph: MermaidGraph, style: ResolvedRenderStyle, read: { id(group: Group): string; width(group: Group): number; children(group: Group): readonly Group[] }): boolean {
+export function groupsNarrowerThanTitlesBy<Group>(groups: readonly Group[], graph: MermaidGraph, style: ResolvedRenderStyle, text: MeasuredTextTable, read: { id(group: Group): string; width(group: Group): number; children(group: Group): readonly Group[] }): boolean {
   return groups.some(group => {
     const subgraph = findSubgraph(graph.subgraphs, read.id(group))
-    return (subgraph !== undefined && read.width(group) + 0.5 < groupTitleWidth(subgraph, style, graphGroupTitleBlocks(graph, style).get(subgraph.id)))
-      || groupsNarrowerThanTitlesBy(read.children(group), graph, style, read)
+    return (subgraph !== undefined && read.width(group) + 0.5 < groupTitleWidth(subgraph, style, graphGroupTitleBlocks(graph, style, text).get(subgraph.id)))
+      || groupsNarrowerThanTitlesBy(read.children(group), graph, style, text, read)
   })
 }

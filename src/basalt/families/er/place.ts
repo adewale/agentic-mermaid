@@ -11,7 +11,8 @@ import { erCommentText } from '../../../er/text.ts'
 import { directionToElk } from '../../../layout/backend.ts'
 import { measureRenderStage } from '../../../render-stages.ts'
 import { type DisplayTextInput, resolveLabelContent } from '../../../shared/display-text.ts'
-import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
+import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
+import { measuredText, type MeasuredTextTable } from '../../../shared/measured-text.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
@@ -21,27 +22,30 @@ import { compilePlacementTopology, createPlacementTopology } from '../../graph/p
 import { erCharge, erRelationshipBlock, erRelationshipStyle, type ErWork } from './labels.ts'
 import { ER_METRICS as M, type ErModel } from './model.ts'
 
-export function erHeaderBlock(text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
-  return preparePixelText(text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
+export function erHeaderBlock(table: MeasuredTextTable, text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
+  return measuredText(table, text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
 }
-export function erGroupBlock(text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
-  return preparePixelText(text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing })
+export function erGroupBlock(table: MeasuredTextTable, text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
+  return measuredText(table, text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing })
 }
-export function erAttributeBlocks(attr: ErAttribute) {
+export function erAttributeBlocks(table: MeasuredTextTable, attr: ErAttribute) {
   const mono = { display: 'literal' as const, fontSize: M.attrFontSize, fontWeight: M.attrFontWeight, monospace: true }
   return {
-    type: preparePixelText(attr.type, mono), name: preparePixelText(attr.name, mono),
-    keys: preparePixelText(attr.keys.join(','), { display: 'literal', fontSize: 9, fontWeight: 600 }),
-    ...(attr.comment ? { comment: preparePixelText(erCommentText(attr.comment, attr.commentContent), { display: 'literal', fontSize: M.attrFontSize, fontWeight: 400 }) } : {}),
+    type: measuredText(table, attr.type, mono), name: measuredText(table, attr.name, mono),
+    keys: measuredText(table, attr.keys.join(','), { display: 'literal', fontSize: 9, fontWeight: 600 }),
+    ...(attr.comment ? { comment: erCommentBlock(table, attr) } : {}),
   }
 }
-export function erEmptyAttributeBlock(): PixelTextBlock {
-  return preparePixelText('<i>(no attributes)</i>', { fontSize: M.attrFontSize, fontWeight: M.attrFontWeight })
+function erCommentBlock(table: MeasuredTextTable, attr: ErAttribute): PixelTextBlock {
+  return measuredText(table, erCommentText(attr.comment!, attr.commentContent), { display: 'literal', fontSize: M.attrFontSize, fontWeight: 400 })
+}
+export function erEmptyAttributeBlock(table: MeasuredTextTable): PixelTextBlock {
+  return measuredText(table, '<i>(no attributes)</i>', { fontSize: M.attrFontSize, fontWeight: M.attrFontWeight })
 }
 export const ER_COMMENT_GAP = 12
 /** Width of an entity's comment column, 0 when no attribute has one. */
-export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number {
-  const widths = attributes.map(attr => attr.comment ? erAttributeBlocks(attr).comment!.width : 0)
+export function erCommentColumnWidth(table: MeasuredTextTable, attributes: readonly ErAttribute[]): number {
+  const widths = attributes.map(attr => attr.comment ? erCommentBlock(table, attr).width : 0)
   const widest = Math.max(0, ...widths)
   return widest > 0 ? widest + ER_COMMENT_GAP : 0
 }
@@ -49,13 +53,13 @@ export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number
 /** Measured table size by entity id. */
 export type EntitySizeMap = Map<string, { width: number; height: number; headerHeight: number }>
 export function measureErEntities(model: ErModel): EntitySizeMap {
-  const { diagram, style } = model, sizes: EntitySizeMap = new Map()
+  const { diagram, style, text } = model, sizes: EntitySizeMap = new Map()
   for (const entity of diagram.entities) {
-    const labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock().width : 0
-    const commentColumn = erCommentColumnWidth(entity.attributes)
+    const labelBlock = erHeaderBlock(text, resolveLabelContent(entity.label, entity.labelContent), style)
+    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock(text).width : 0
+    const commentColumn = erCommentColumnWidth(text, entity.attributes)
     for (const attr of entity.attributes) {
-      const blocks = erAttributeBlocks(attr)
+      const blocks = erAttributeBlocks(text, attr)
       const keySlot = attr.keys.length ? blocks.keys.width + 14 : 0
       const w = blocks.type.width + blocks.name.width + keySlot + ER_COMMENT_GAP + commentColumn
       if (w > maxAttrW) maxAttrW = w
@@ -127,7 +131,7 @@ export function placeEr(model: ErModel, sizes: EntitySizeMap, work: ErWork): ErK
     if (!entityIds.has(rel.entity1) || !entityIds.has(rel.entity2)) continue
     const edge: Parameters<typeof target.createEdge>[0] = { id: `e${index}`, sources: [rel.entity1], targets: [rel.entity2] }
     if (rel.label) {
-      const metrics = erRelationshipBlock(rel, style, styleFace)
+      const metrics = erRelationshipBlock(model.text, rel, style, styleFace)
       edge.labels = [{ text: metrics.text, width: metrics.width + 8, height: metrics.height + 6 }]
     }
     target.addEdge(root, target.createEdge(edge, index))

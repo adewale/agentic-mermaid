@@ -5,7 +5,8 @@ export { ErLabelWorkLimitError } from './errors.ts'
 import type { PositionedErDiagram, PositionedErRelationship } from './types.ts'
 import type { Point } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
+import { createMeasuredTextTable, measuredText, type MeasuredTextTable } from '../shared/measured-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
 import { resolveRoleStyle, type InternalStyleFace } from '../scene/style-registry.ts'
 import { visitTypedPathSegments } from '../scene/bounds.ts'
@@ -16,9 +17,9 @@ export function erRelationshipStyle(rel: Pick<PositionedErRelationship, 'identif
   return resolveRoleStyle(styleFace, 'relationship', { category: rel.identifying ? 'identifying' : 'non-identifying' }, { includeFallback: false })
 }
 
-export function erRelationshipBlock(rel: Pick<PositionedErRelationship, 'label' | 'identifying' | 'labelContent'>, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PixelTextBlock {
+export function erRelationshipBlock(table: MeasuredTextTable, rel: Pick<PositionedErRelationship, 'label' | 'identifying' | 'labelContent'>, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PixelTextBlock {
   const role = erRelationshipStyle(rel, styleFace)
-  return preparePixelText(resolveLabelContent(rel.label, rel.labelContent), { transform: role?.textTransform ?? style.edgeTextTransform, fontSize: role?.fontSize ?? style.edgeLabelFontSize, fontWeight: role?.fontWeight ?? style.edgeLabelFontWeight, letterSpacing: role?.letterSpacing ?? style.edgeLetterSpacing })
+  return measuredText(table, resolveLabelContent(rel.label, rel.labelContent), { transform: role?.textTransform ?? style.edgeTextTransform, fontSize: role?.fontSize ?? style.edgeLabelFontSize, fontWeight: role?.fontWeight ?? style.edgeLabelFontWeight, letterSpacing: role?.letterSpacing ?? style.edgeLetterSpacing })
 }
 
 /** Completed ER labels belong to the exact artifact returned by family layout.
@@ -80,6 +81,8 @@ export function separateRelationshipLabels(
 
 function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, shaftAware: boolean, failed?: PositionedErRelationship[], planner?: 'indexed-prefix'): Map<PositionedErRelationship, { x: number; y: number }> {
   const out = new Map<PositionedErRelationship, { x: number; y: number }>()
+  // Measures only captions the diagram did not retain.
+  const measured = createMeasuredTextTable()
   const charge = (count = 1) => { work.operations += count; if (work.operations > 400_000) throw new ErLabelWorkLimitError() }
   charge(diagram.relationships.length)
   const labelled = diagram.relationships.filter(rel => rel.label && rel.points.length > 1).length
@@ -161,7 +164,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
   ], item => item.box, charge, labelled * 2)
   for (const rel of diagram.relationships) {
     if (!rel.label || rel.points.length < 2) continue
-    const m = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
+    const m = rel.labelBlock ?? erRelationshipBlock(measured, rel, style, styleFace)
     // Match the public readability audit's conservative glyph-clearance box
     // (8px per side), not merely the smaller painted pill dimensions.
     const bgW = m.width + 16, bgH = m.height + 16

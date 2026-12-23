@@ -15,6 +15,7 @@ import { FONT_SIZES, FONT_WEIGHTS, type RenderStyleDefaults, resolveRenderStyle,
 import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
 import type { IdentityTable } from '../../core/tables.ts'
+import { createMeasuredTextTable, type MeasuredTextTable } from '../../../shared/measured-text.ts'
 
 /** Entity table metrics. The family's one set; the positioned path's copy in
  * src/er/layout.ts goes when the er family cuts over. */
@@ -56,6 +57,8 @@ export interface ErModel {
   style: ResolvedRenderStyle
   styleFace?: Readonly<InternalStyleFace>
   identities: IdentityTable
+  /** The request's measured text. */
+  text: MeasuredTextTable
   /** Identity rows of diagram.entities, by diagram index. */
   entityOwners: number[]
   /** Identity rows of diagram.groups, by diagram index. */
@@ -81,5 +84,5 @@ export function erModel(diagram: ErDiagram, options: RenderOptions, source: stri
   const groupOwners = diagram.groups.map(group => identities.intern({ id: group.id, role: 'group' }))
   const endpoint = (id: string) => identities.find(id, 'node') ?? identities.find(id, 'group')
   const relationOwners = diagram.relationships.map((rel, index) => identities.intern({ id: `relationship:${index}`, role: 'edge', from: endpoint(rel.entity1), to: endpoint(rel.entity2) }))
-  return { diagram, options, styleFace, identities, entityOwners, groupOwners, relationOwners, style: resolveRenderStyle(options, ER_STYLE, styleFace) }
+  return { diagram, options, styleFace, identities, text: createMeasuredTextTable(), entityOwners, groupOwners, relationOwners, style: resolveRenderStyle(options, ER_STYLE, styleFace) }
 }

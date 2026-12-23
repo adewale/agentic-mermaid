@@ -12,6 +12,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { asEr, mutate, parseRegisteredMermaid, renderMermaidSVG, serializeMermaid, verifyMermaid, describeMermaidFacts, synthesizeFromGraph } from '../agent/index.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { erAttributeBlocks } from '../er/layout.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { displayText, escapeXml } from '../multiline-utils.ts'
 import { fromEntityMarkers } from '../shared/mermaid-entities.ts'
@@ -554,7 +555,7 @@ describe('ER text as drawn', () => {
     expect(serializeMermaid(reread.value)).toBe(written)
     for (const candidate of [source, written]) {
       const attribute = parseErDiagram(normalizeMermaidSource(candidate).familyLines).entities[0]!.attributes[0]!
-      expect(erAttributeBlocks(attribute).comment?.text).toBe(visible)
+      expect(erAttributeBlocks(createMeasuredTextTable(), attribute).comment?.text).toBe(visible)
       expect(renderMermaidSVG(candidate)).toContain(escapeXml(visible))
       // SVG keeps comments in one row; terminal preserves authored breaks.
       const terminal = renderMermaidASCII(candidate)

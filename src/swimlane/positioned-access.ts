@@ -6,6 +6,7 @@ import { retainSwimlaneFinalFieldOrder } from '../layout/positioned-values.ts'
 import { finalRecordFromEntries } from '../layout/positioned-metadata.ts'
 import { positionedHeaderRouteFindings } from '../layout/final-geometry-read.ts'
 import type { resolveRenderStyle } from '../styles.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 import { bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
 import { labelTouchesNeighborRoute } from '../layout/passes/parallel-lanes.ts'
 import { translateGeometryToNonNegativeOrigin } from '../layout/route-geometry.ts'
@@ -38,7 +39,8 @@ const defineSourceData = Object.defineProperty
 export const positionedSwimlaneAccess = /* @__PURE__ */ Object.freeze<SwimlaneAccess<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>>({
   measure(graph, options, style) {
     const local = layoutElkGraphPlacementSync(graph, options)
-    retainGraphText({ ...local, edges: [] }, style)
+    // Placement retained every block; this outer retention only sizes headers.
+    retainGraphText({ ...local, edges: [] }, style, createMeasuredTextTable())
     return local
   },
   edge: positionedSwimlaneEdge,

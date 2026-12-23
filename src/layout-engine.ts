@@ -12,6 +12,7 @@ import { terminalAssignment, type TerminalAssignment } from './layout/terminal-a
 import { observeFallback } from './performance-observations.ts'
 import { assertMermaidGraphWork, DiagramWorkLimitError } from './shared/diagram-limits.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
+import { createMeasuredTextTable, type MeasuredTextTable } from './shared/measured-text.ts'
 import type { ElkExtendedEdge, ElkNode } from 'elkjs'
 import { resolveClassInlineStyle, resolveNodeInlineStyle } from './color-resolver.ts'
 import type { LayerReuse } from './elk-layered/kernel/graph.ts'
@@ -82,14 +83,17 @@ function mermaidToElk(
   graph: MermaidGraph,
   opts: ElkConversionOptions,
   style: ResolvedRenderStyle,
+  text: MeasuredTextTable,
 ): { elkGraph: ElkGraphNode; tracks?: ParallelTracks } {
-  return mermaidToPlacement(graph, opts, style, elkPlacementTarget)
+  return mermaidToPlacement(graph, opts, style, elkPlacementTarget, text)
 }
 
 /** The mutable bag the post-ELK geometry passes thread through (see ./layout/pass.ts). */
 export interface LayoutPassContext extends PassContextBase {
   readonly elkResult: ElkNode
   readonly graph: MermaidGraph
+  /** The request's measured text. */
+  readonly text: MeasuredTextTable
   nodes: PositionedNode[]
   edges: PositionedEdge[]
   groups: PositionedGroup[]
@@ -139,7 +143,7 @@ export const LAYOUT_PIPELINE: ReadonlyArray<LayoutPass<LayoutPassContext>> = [
     run: c => {
       extractEdgesRecursively(c.elkResult, c.graph, c.edges, 0, 0, c.margins)
       keepGroupEndsOffCorners(c.edges, c.groups, c.nodes)
-      retainGraphText(c, c.style)
+      retainGraphText(c, c.style, c.text)
     },
   },
   {
@@ -409,6 +413,7 @@ function placeStateNotes(nodes: PositionedNode[], edges: PositionedEdge[], group
 function elkToPositioned(
   elkResult: ElkNode,
   graph: MermaidGraph,
+  text: MeasuredTextTable,
   mergeEdges: boolean = false,
   layoutPadding: number = DEFAULTS.padding,
   style: ResolvedRenderStyle = resolveRenderStyle({}),
@@ -428,15 +433,16 @@ function elkToPositioned(
   }
 
   // Extract nodes and groups recursively
-  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines, graphGroupTitleBlocks(graph, style))
+  extractNodesAndGroups(elkResult, graph, subgraphIds, nodes, groups, 0, 0, stateOutlines, graphGroupTitleBlocks(graph, style, text))
 
-  return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback, tracks)
+  return finishGraphGeometry({ width: elkResult.width ?? 800, height: elkResult.height ?? 600, nodes, edges, groups }, graph, text, mergeEdges, layoutPadding, style, stateNoteMargin, elkResult, linkRankFallback, tracks)
 }
 
 /** Finish the ELK result through the shared text, route and geometry contracts. */
 function finishGraphGeometry(
   initial: PositionedGraph,
   graph: MermaidGraph,
+  text: MeasuredTextTable,
   mergeEdges: boolean,
   layoutPadding: number,
   style: ResolvedRenderStyle,
@@ -463,6 +469,7 @@ function finishGraphGeometry(
   const ctx: LayoutPassContext = {
     elkResult,
     graph,
+    text,
     nodes,
     edges,
     groups,
@@ -478,7 +485,7 @@ function finishGraphGeometry(
     tracks,
     linkRankFallback,
   }
-  retainGraphText(ctx, style)
+  retainGraphText(ctx, style, text)
   const crossings = ownsLayoutRouteInputs(edges, style) ? crossingBudget() : undefined
   runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
 
@@ -599,9 +606,9 @@ export function layoutGraphSync(
 function layoutGraphWithBudget(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
   assertMermaidGraphWork(graph)
   anticipateCrossingCounts(graph.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
-  const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace)
-  const positioned = layoutUntitledGraph(prepareGraphLayoutText(graph, style), options)
-  retainGraphText(positioned, style)
+  const style = resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace), text = createMeasuredTextTable()
+  const positioned = layoutUntitledGraph(prepareGraphLayoutText(graph, style), options, text)
+  retainGraphText(positioned, style, text)
   const band = diagramTitleBand(options.diagramTitle, resolveRenderStyle(options, (options as StateRenderOptions).stateVisual?.styleDefaults, options.styleFace))
   if (!band) return positioned
   // The title takes a band above everything the layout placed; the graph
@@ -631,8 +638,8 @@ export function layoutElkGraphPlacementSync(
   graph: MermaidGraph, options: Omit<LayoutEngineOptions, 'graphLayout' | 'diagramTitle'> = {},
 ): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
   assertMermaidGraphWork(graph)
-  const placed = layoutElkGraph(graph, options, 'placement')
-  retainGraphText({ ...placed, edges: [] }, resolveRenderStyle(options, undefined, options.styleFace))
+  const text = createMeasuredTextTable(), placed = layoutElkGraph(graph, options, text, 'placement')
+  retainGraphText({ ...placed, edges: [] }, resolveRenderStyle(options, undefined, options.styleFace), text)
   return placed
 }
 
@@ -762,16 +769,16 @@ export function withGraphPlacementInputObserver<T>(observer: GraphPlacementInput
   } finally { graphPlacementInputObserver = previous }
 }
 
-function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOptions, style: ResolvedRenderStyle, reuse: LayerReuse | undefined, overrides: Record<string, string>, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): void {
+function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOptions, style: ResolvedRenderStyle, text: MeasuredTextTable, reuse: LayerReuse | undefined, overrides: Record<string, string>, kind: 'kernel' | 'single-node', mergeEdges: boolean, linkRankFallback: LinkRankFallback | undefined): void {
   const observer = graphPlacementInputObserver
   if (!observer) return
   const copiedReuse: LayerReuse | undefined = reuse ? { ranks: new Map([...reuse.ranks].map(([key, ranks]) => [key, ranks.map(rank => [...rank])])), slots: new Map([...reuse.slots].map(([key, slots]) => [key, [...slots]])) } : undefined
   graphPlacementInputObserver = undefined
   try {
     const result: unknown = observer({ graph, kind, overrides: Object.freeze({ ...overrides }), reuse: copiedReuse, ...(kind === 'single-node' ? { singleNodePadding: opts.padding } : {}),
-      routing: graphPlacementRoutingSetup(opts, style, kind, mergeEdges, linkRankFallback),
+      routing: graphPlacementRoutingSetup(opts, style, text, kind, mergeEdges, linkRankFallback),
       produce(target) {
-        const result = mermaidToPlacement(graph, opts, style, target)
+        const result = mermaidToPlacement(graph, opts, style, target, text)
         reservePlacementStateNoteRoom(result.elkGraph, graph, style, opts.stateVisual?.noteMargin ?? 18, target)
         if (Object.keys(overrides).length) target.node(result.elkGraph).layoutOptions = { ...target.node(result.elkGraph).layoutOptions, ...overrides }
         return result
@@ -787,12 +794,13 @@ function observeGraphPlacementInput(graph: MermaidGraph, opts: ElkConversionOpti
 function layoutCandidate(
   graph: MermaidGraph,
   options: LayoutEngineOptions,
+  text: MeasuredTextTable,
   reuse?: LayerReuse,
 ): PositionedGraph {
   const { opts, style, noteMargin, mergeEdges } = graphPlacementSetup(options)
   const stateVisual = opts.stateVisual
   const toElk = () => {
-    const { elkGraph, tracks } = mermaidToElk(graph, opts, style)
+    const { elkGraph, tracks } = mermaidToElk(graph, opts, style, text)
     return { elkGraph: reserveStateNoteRoom(elkGraph, graph, style, noteMargin), tracks }
   }
   const { elkGraph, tracks } = toElk()
@@ -800,7 +808,7 @@ function layoutCandidate(
   // Use the same measured node and padding, then retain the complete geometry
   // pipeline and certification. Compound/state/connected graphs still use ELK.
   if (singleGraphLeafPadding(graph, opts, elkGraph.children?.length) !== undefined) {
-    observeGraphPlacementInput(graph, opts, style, reuse, {}, 'single-node', mergeEdges, options.linkRankFallback)
+    observeGraphPlacementInput(graph, opts, style, text, reuse, {}, 'single-node', mergeEdges, options.linkRankFallback)
     // The ELK boundary's layout grid applies to this placement as to ELK's.
     const child = fitElkSizesToLayoutGrid(elkGraph).children![0]!
     const result = snapElkLayoutToGrid({
@@ -809,7 +817,7 @@ function layoutCandidate(
       children: [{ ...child, x: opts.padding, y: opts.padding }],
     })
     observeElkPlacement(result, 'single-node')
-    return elkToPositioned(result, graph, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
+    return elkToPositioned(result, graph, text, mergeEdges, opts.padding, style, 18, options.linkRankFallback)
   }
   // ELK Layered can reject rare
   // dense multigraphs — observed with feedbackEdges routing, and pre-existing
@@ -827,7 +835,7 @@ function layoutCandidate(
     if (Object.keys(overrides).length > 0) {
       attempt.layoutOptions = { ...attempt.layoutOptions, ...overrides }
     }
-    observeGraphPlacementInput(graph, opts, style, reuse, overrides, 'kernel', mergeEdges, options.linkRankFallback)
+    observeGraphPlacementInput(graph, opts, style, text, reuse, overrides, 'kernel', mergeEdges, options.linkRankFallback)
     layoutOptimization()?.recordLayoutProducer()
     try {
       const candidate = elkLayoutSync(attempt, reuse)
@@ -851,32 +859,32 @@ function layoutCandidate(
   if (!result) throw lastError
   const elkResult = result
   orderConcurrencyRegions(elkResult, graph)
-  return elkToPositioned(elkResult, graph, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual, tracks)
+  return elkToPositioned(elkResult, graph, text, mergeEdges, opts.padding, style, noteMargin, options.linkRankFallback, !!stateVisual, tracks)
 }
 
-function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {
-  if (!options.graphLayout) return layoutElkGraph(graph, options)
-  return runElkGraphBackend(options, () => layoutElkGraph(graph, options), (positioned, decision) => { positioned.layoutDecision = decision })
+function layoutUntitledGraph(graph: MermaidGraph, options: LayoutEngineOptions, text: MeasuredTextTable): PositionedGraph {
+  if (!options.graphLayout) return layoutElkGraph(graph, options, text)
+  return runElkGraphBackend(options, () => layoutElkGraph(graph, options, text), (positioned, decision) => { positioned.layoutDecision = decision })
 }
 
 /** Three deterministic strategy combinations, each with the existing bounded
  * ELK option degradation ladder. No recursive retry or process-env mutation. */
-function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph
-function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, purpose: 'placement'): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'>
-function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions, purpose?: 'placement'): PositionedGraph | Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
+function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, text: MeasuredTextTable): PositionedGraph
+function layoutElkGraph(graph: MermaidGraph, options: LayoutEngineOptions, text: MeasuredTextTable, purpose: 'placement'): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'>
+function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions, text: MeasuredTextTable, purpose?: 'placement'): PositionedGraph | Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
   const { contraction, layoutCost, options } = graphCandidateProduction(graph, requestOptions)
   const produceCandidate = (requested: LayoutEngineOptions): PositionedGraph => {
     return contraction
-      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, requested, reuse))
-      : layoutCandidate(graph, requested, reuse)
+      ? expandJunctionLayout(graph, contraction, layoutCandidate(contraction.graph, requested, text, reuse))
+      : layoutCandidate(graph, requested, text, reuse)
   }
   const style = resolveRenderStyle(options, options.stateVisual?.styleDefaults, options.styleFace)
   // A placement with a narrow title, or with final routes detoured around a
   // title band, defers to the next bounded candidate and is kept if that one
   // fails. Family placement discards these generic routes, so only titles count.
-  const preferReadableTitles = (positioned: PositionedGraph) => groupsNarrowerThanTitles(positioned.groups, graph, style)
+  const preferReadableTitles = (positioned: PositionedGraph) => groupsNarrowerThanTitles(positioned.groups, graph, style, text)
   const detoured = (positioned: PositionedGraph) => purpose !== 'placement' && TITLE_BAND_DETOURS.has(positioned)
-  const { recipes, reuse, allowUncertified } = graphCandidatePolicy(graph, options, style, layoutCost)
+  const { recipes, reuse, allowUncertified } = graphCandidatePolicy(graph, options, style, text, layoutCost)
   const candidates: LayoutCertificationCandidate[] = recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => produceCandidate(recipe.options()),
     preferNext: preferReadableTitles, detoured, ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
   }))
@@ -901,8 +909,8 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   })
 }
 
-function groupsNarrowerThanTitles(groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
-  return groupsNarrowerThanTitlesBy(groups, graph, style, { id: group => group.id, width: group => group.width, children: group => group.children })
+function groupsNarrowerThanTitles(groups: readonly PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle, text: MeasuredTextTable): boolean {
+  return groupsNarrowerThanTitlesBy(groups, graph, style, text, { id: group => group.id, width: group => group.width, children: group => group.children })
 }
 
 function containsNonFiniteNumber(value: unknown, seen = new Set<object>()): boolean {
@@ -925,5 +933,5 @@ export function convertToElkFormat(
   const stateVisual = (options as StateRenderOptions).stateVisual
   const opts = { ...DEFAULTS, ...options, ...(stateVisual ? { stateVisual } : {}) }
   const style = resolveRenderStyle(options, stateVisual?.styleDefaults, options.styleFace)
-  return mermaidToElk(graph, opts, style).elkGraph
+  return mermaidToElk(graph, opts, style, createMeasuredTextTable()).elkGraph
 }

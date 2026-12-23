@@ -5,7 +5,8 @@ export { ErRouteWorkLimitError, ErRouteGeometryError } from './errors.ts'
 import { resolveLabelContent, type DisplayTextInput } from '../shared/display-text.ts'
 import { DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
 import { assertErDiagramWork } from '../shared/family-work-limits.ts'
-import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
+import type { PixelTextBlock } from '../shared/prepared-text.ts'
+import { createMeasuredTextTable, measuredText, type MeasuredTextTable } from '../shared/measured-text.ts'
 import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { visitTypedPathSegments } from '../scene/bounds.ts'
 /**
@@ -121,37 +122,41 @@ export function resolveErRenderOptions(
     : { ...options, nodeSpacing: options.nodeSpacing ?? nodeSpacing, layerSpacing: options.layerSpacing ?? rankSpacing }
 }
 
-export function erHeaderBlock(text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
-  return preparePixelText(text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
+export function erHeaderBlock(table: MeasuredTextTable, text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
+  return measuredText(table, text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing })
 }
 
-export function erGroupBlock(text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
-  return preparePixelText(text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing })
+export function erGroupBlock(table: MeasuredTextTable, text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
+  return measuredText(table, text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing })
 }
 
 
 
-export function erAttributeBlocks(attr: ErAttribute) {
+export function erAttributeBlocks(table: MeasuredTextTable, attr: ErAttribute) {
   const mono = { display: 'literal' as const, fontSize: ER.attrFontSize, fontWeight: ER.attrFontWeight, monospace: true }
   return {
-    type: preparePixelText(attr.type, mono), name: preparePixelText(attr.name, mono),
-    keys: preparePixelText(attr.keys.join(','), { display: 'literal', fontSize: 9, fontWeight: 600 }),
-    ...(attr.comment ? { comment: preparePixelText(erCommentText(attr.comment, attr.commentContent), { display: 'literal', fontSize: ER.attrFontSize, fontWeight: 400 }) } : {}),
+    type: measuredText(table, attr.type, mono), name: measuredText(table, attr.name, mono),
+    keys: measuredText(table, attr.keys.join(','), { display: 'literal', fontSize: 9, fontWeight: 600 }),
+    ...(attr.comment ? { comment: erCommentBlock(table, attr) } : {}),
   }
 }
 
-export function erEmptyAttributeBlock(): PixelTextBlock {
-  return preparePixelText('<i>(no attributes)</i>', { fontSize: ER.attrFontSize, fontWeight: ER.attrFontWeight })
+function erCommentBlock(table: MeasuredTextTable, attr: ErAttribute): PixelTextBlock {
+  return measuredText(table, erCommentText(attr.comment!, attr.commentContent), { display: 'literal', fontSize: ER.attrFontSize, fontWeight: 400 })
 }
 
-function prepareErText(positioned: PositionedErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PositionedErDiagram {
+export function erEmptyAttributeBlock(table: MeasuredTextTable): PixelTextBlock {
+  return measuredText(table, '<i>(no attributes)</i>', { fontSize: ER.attrFontSize, fontWeight: ER.attrFontWeight })
+}
+
+function prepareErText(positioned: PositionedErDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable, styleFace?: Readonly<InternalStyleFace>): PositionedErDiagram {
   for (const entity of positioned.entities) {
-    entity.labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    entity.attributeBlocks = entity.attributes.map(erAttributeBlocks)
-    if (entity.attributes.length === 0) entity.emptyAttributeBlock = erEmptyAttributeBlock()
+    entity.labelBlock = erHeaderBlock(text, resolveLabelContent(entity.label, entity.labelContent), style)
+    entity.attributeBlocks = entity.attributes.map(attr => erAttributeBlocks(text, attr))
+    if (entity.attributes.length === 0) entity.emptyAttributeBlock = erEmptyAttributeBlock(text)
   }
-  for (const group of positioned.groups) group.labelBlock ??= erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
-  for (const rel of positioned.relationships) rel.labelBlock ??= erRelationshipBlock(rel, style, styleFace)
+  for (const group of positioned.groups) group.labelBlock ??= erGroupBlock(text, resolveLabelContent(group.label, group.labelContent), style)
+  for (const rel of positioned.relationships) rel.labelBlock ??= erRelationshipBlock(text, rel, style, styleFace)
   return positioned
 }
 
@@ -765,8 +770,8 @@ export const ER_COMMENT_GAP = 12
 
 /** Width of an entity's comment column (0 when no attribute has a comment):
  * Mermaid draws each attribute's comment in a column after its name. */
-export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number {
-  const widths = attributes.map(attr => attr.comment ? erAttributeBlocks(attr).comment!.width : 0)
+export function erCommentColumnWidth(table: MeasuredTextTable, attributes: readonly ErAttribute[]): number {
+  const widths = attributes.map(attr => attr.comment ? erCommentBlock(table, attr).width : 0)
   const widest = Math.max(0, ...widths)
   return widest > 0 ? widest + ER_COMMENT_GAP : 0
 }
@@ -783,16 +788,16 @@ interface ErPlacement {
   preserveTerminalNormals?: true
 }
 
-function measureErEntities(diagram: ErDiagram, style: ResolvedRenderStyle): EntitySizeMap {
+function measureErEntities(diagram: ErDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable): EntitySizeMap {
   const entitySizes: EntitySizeMap = new Map()
 
   for (const entity of diagram.entities) {
-    const labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
+    const labelBlock = erHeaderBlock(text, resolveLabelContent(entity.label, entity.labelContent), style)
     const headerTextW = labelBlock.width
-    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock().width : 0
-    const commentColumn = erCommentColumnWidth(entity.attributes)
+    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock(text).width : 0
+    const commentColumn = erCommentColumnWidth(text, entity.attributes)
     for (const attr of entity.attributes) {
-      const blocks = erAttributeBlocks(attr)
+      const blocks = erAttributeBlocks(text, attr)
       const keySlot = attr.keys.length ? blocks.keys.width + 14 : 0
       const w = blocks.type.width + blocks.name.width + keySlot + ER_COMMENT_GAP + commentColumn
       if (w > maxAttrW) maxAttrW = w
@@ -811,6 +816,7 @@ function buildErElkGraph(
   diagram: ErDiagram,
   options: RenderOptions,
   entitySizes: EntitySizeMap,
+  text: MeasuredTextTable,
   styleFace?: Readonly<InternalStyleFace>,
   work: ErGeometryWork = { operations: 0 },
 ): { elkGraph: ElkNode; entitySizes: EntitySizeMap } {
@@ -866,7 +872,7 @@ function buildErElkGraph(
     if (!entityIds.has(rel.entity1) || !entityIds.has(rel.entity2)) continue
     const edge: ElkExtendedEdge = { id: `e${i}`, sources: [rel.entity1], targets: [rel.entity2] }
     if (rel.label) {
-      const metrics = erRelationshipBlock(rel, style, styleFace)
+      const metrics = erRelationshipBlock(text, rel, style, styleFace)
       const label = metrics.text
       edge.labels = [{ text: label, width: metrics.width + 8, height: metrics.height + 6 }]
     }
@@ -882,6 +888,7 @@ function extractErLayout(
   diagram: ErDiagram,
   entitySizes: EntitySizeMap,
   style: ResolvedRenderStyle,
+  text: MeasuredTextTable,
   styleFace?: Readonly<InternalStyleFace>,
   work: ErGeometryWork = { operations: 0 },
 ): PositionedErDiagram {
@@ -916,17 +923,17 @@ function extractErLayout(
   }
 
   const originalPositions = new Map(positionedEntities.map(entity => [entity.id, { x: entity.x, y: entity.y, width: entity.width, height: entity.height }]))
-  const relationshipBlocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
+  const relationshipBlocks = diagram.relationships.map(rel => erRelationshipBlock(text, rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, relationshipBlocks)
-  const framePadding = erFrameInkPadding(diagram, style, styleFace, work)
+  const framePadding = erFrameInkPadding(diagram, relationshipBlocks, style, styleFace, work)
   // Frames and sibling packing hold each card's self-relationship arches.
   applyErGroupDirections(diagram, positionedEntities, relationshipBlocks, style, styleFace, work)
   const loopReach = diagram.groups.length ? erSelfLoopReach(positionedEntities, diagram, result.routes, originalPositions, relationshipBlocks, style, styleFace, work) : new Map<string, ErReach>()
-  const positionedGroups = deriveErGroups(diagram, positionedEntities, style, interior.padding, framePadding, loopReach)
+  const positionedGroups = deriveErGroups(diagram, positionedEntities, style, text, interior.padding, framePadding, loopReach)
   // Reserve a full terminal zone plus the rounded envelopes of both peers.
   // Otherwise an unrelated card can leave no legal cardinality-bearing stem.
   const siblingGap = result.preserveTerminalNormals ? 20 + 2 * Math.max(style.edgeBendRadius, ...diagram.relationships.map(rel => erRelationshipStyle(rel, styleFace)?.bendRadius ?? style.edgeBendRadius)) : 20
-  const packed = separateErCompounds(diagram, positionedEntities, positionedGroups, style, relationshipBlocks, interior.padding, interior.exits, siblingGap, styleFace, work, framePadding, loopReach)
+  const packed = separateErCompounds(diagram, positionedEntities, positionedGroups, style, text, relationshipBlocks, interior.padding, interior.exits, siblingGap, styleFace, work, framePadding, loopReach)
   const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
   positionedEntities.forEach(entity => boxes.set(entity.id, entity))
   positionedGroups.forEach(group => boxes.set(group.id, group))
@@ -1186,14 +1193,14 @@ function applyErGroupDirections(diagram: ErDiagram, entities: PositionedErEntity
 /** A child glyph can face any side selected by the producer. Reserve its
  * actual maximum reach plus the enclosing frame stroke, with the old 20px
  * padding as a floor. Group ownership never exempts that foreign frame ink. */
-function erFrameInkPadding(diagram: ErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, number> {
+function erFrameInkPadding(diagram: ErDiagram, relationshipBlocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, number> {
   const parents = new Map([...diagram.entities.map(entity => [entity.id, entity.groupId] as const), ...diagram.groups.map(group => [group.id, group.parentId] as const)])
   const padding = new Map<string, number>()
   erCharge(work, parents.size)
-  for (const rel of diagram.relationships) {
+  for (const [index, rel] of diagram.relationships.entries()) {
     erCharge(work)
     if (rel.label) {
-      const block = erRelationshipBlock(rel, style, styleFace)
+      const block = relationshipBlocks[index]!
       const corridor = block.width + 16 + style.nodeLineWidth + 1.5 + 2 * (style.lineWidth + .25)
       for (const [ancestor, child] of [[rel.entity1, rel.entity2], [rel.entity2, rel.entity1]]) {
         for (let parent = parents.get(child!), depth = 0; parent !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; parent = parents.get(parent), depth++) {
@@ -1220,7 +1227,7 @@ function erFrameInkPadding(diagram: ErDiagram, style: ResolvedRenderStyle, style
   return padding
 }
 
-function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], style: ResolvedRenderStyle, bottomPadding: ReadonlyMap<string, number>, framePadding: ReadonlyMap<string, number>, loopReach: ReadonlyMap<string, ErReach> = new Map()): PositionedErDiagram['groups'] {
+function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], style: ResolvedRenderStyle, text: MeasuredTextTable, bottomPadding: ReadonlyMap<string, number>, framePadding: ReadonlyMap<string, number>, loopReach: ReadonlyMap<string, ErReach> = new Map()): PositionedErDiagram['groups'] {
   const positioned: PositionedErDiagram['groups'] = []
   for (const group of [...diagram.groups].reverse()) {
     const members = [
@@ -1228,7 +1235,7 @@ function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], styl
       ...positioned.filter(child => child.parentId === group.id),
     ]
     const pad = framePadding.get(group.id) ?? 20
-    const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
+    const labelBlock = erGroupBlock(text, resolveLabelContent(group.label, group.labelContent), style)
     const headerHeight = style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight
     const minX = members.length ? Math.min(...members.map(member => member.x)) - pad : ER.padding
     const minY = members.length ? Math.min(...members.map(member => member.y)) - pad - headerHeight : ER.padding
@@ -1247,7 +1254,7 @@ function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], styl
  * each compound as one unit so scoped directions and ownership survive.
  * Each collision advances beyond a previously placed item, bounding a local
  * repair by the number of siblings; no convergence/retry loop is needed. */
-function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], style: ResolvedRenderStyle, relationshipBlocks: readonly PixelTextBlock[], bottomPadding: ReadonlyMap<string, number>, exitPadding: ReadonlyMap<string, number>, siblingGap = 20, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }, framePadding: ReadonlyMap<string, number> = new Map(), loopReach: ReadonlyMap<string, ErReach> = new Map()): boolean {
+function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], style: ResolvedRenderStyle, text: MeasuredTextTable, relationshipBlocks: readonly PixelTextBlock[], bottomPadding: ReadonlyMap<string, number>, exitPadding: ReadonlyMap<string, number>, siblingGap = 20, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }, framePadding: ReadonlyMap<string, number> = new Map(), loopReach: ReadonlyMap<string, ErReach> = new Map()): boolean {
   if (groups.length === 0) return false
   // A group item's box is its drawn frame, which ELK never saw: it keeps
   // every non-member at least the sibling gap away, like a card does.
@@ -1490,7 +1497,7 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
     const pad = framePadding.get(group.id) ?? 20
     const minX = Math.min(...items.map(item => item.box.x)) - pad
     const minY = Math.min(...items.map(item => item.box.y)) - pad - group.headerHeight
-    const maxX = Math.max(minX + (group.labelBlock?.width ?? erGroupBlock(group.label, style).width) + 20, Math.max(...items.map(item => item.box.x + item.box.width)) + pad)
+    const maxX = Math.max(minX + (group.labelBlock?.width ?? erGroupBlock(text, group.label, style).width) + 20, Math.max(...items.map(item => item.box.x + item.box.width)) + pad)
     const width = maxX - minX
     const height = Math.max(...items.map(item => item.box.y + item.box.height)) + Math.max(pad, bottomPadding.get(group.id) ?? 0) - minY
     if (group.x !== minX || group.y !== minY || group.width !== width || group.height !== height) changed = true
@@ -1500,17 +1507,17 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
   return changed
 }
 
-function layoutErGroupsOnly(diagram: ErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }): PositionedErDiagram {
-  const blocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
+function layoutErGroupsOnly(diagram: ErDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }): PositionedErDiagram {
+  const blocks = diagram.relationships.map(rel => erRelationshipBlock(text, rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, blocks)
-  const framePadding = erFrameInkPadding(diagram, style, styleFace, work)
+  const framePadding = erFrameInkPadding(diagram, blocks, style, styleFace, work)
   const horizontal = (diagram.direction ?? 'LR') === 'LR' || (diagram.direction ?? 'LR') === 'RL'
   const reverse = diagram.direction === 'RL' || diagram.direction === 'BT'
   const topLevel = diagram.groups.filter(group => !group.parentId)
   const ordered = reverse ? [...topLevel].reverse() : topLevel
   const groups: PositionedErDiagram['groups'] = []
   const place = (group: ErDiagram['groups'][number], x: number, y: number): PositionedErDiagram['groups'][number] => {
-    const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
+    const labelBlock = erGroupBlock(text, resolveLabelContent(group.label, group.labelContent), style)
     const headerHeight = style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight
     const positioned = { id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}), x, y, width: Math.max(160, labelBlock.width + 20), height: Math.max(100, headerHeight + 20), headerHeight }
     groups.push(positioned)
@@ -1533,7 +1540,7 @@ function layoutErGroupsOnly(diagram: ErDiagram, style: ResolvedRenderStyle, styl
     if (horizontal) cursorX += placed.width + 40
     else cursorY += placed.height + 30
   }
-  separateErCompounds(diagram, [], groups, style, blocks, interior.padding, interior.exits, 20, styleFace, work, framePadding)
+  separateErCompounds(diagram, [], groups, style, text, blocks, interior.padding, interior.exits, 20, styleFace, work, framePadding)
   const boxes = new Map(groups.map(group => [group.id, group]))
   const relationships: PositionedErRelationship[] = diagram.relationships.map((relation, index) => {
     const from = boxes.get(relation.entity1), to = boxes.get(relation.entity2)
@@ -1566,17 +1573,17 @@ export function layoutErDiagram(
   styleFace?: Readonly<InternalStyleFace>,
 ): PositionedErDiagram {
   assertErDiagramWork(diagram)
-  const style = resolveRenderStyle(options, ER_STYLE_DEFAULTS, styleFace)
+  const style = resolveRenderStyle(options, ER_STYLE_DEFAULTS, styleFace), text = createMeasuredTextTable()
   const work: ErGeometryWork = { operations: 0 }
   if (diagram.entities.length === 0) {
     const empty = (): PositionedErDiagram => withErTitle({ width: 0, height: 0, accessibilityTitle: diagram.accessibilityTitle, accessibilityDescription: diagram.accessibilityDescription, entities: [], relationships: [], groups: [] }, diagram.title, style)
-    const frames = () => diagram.groups.length ? finishErGeometry(withErTitle(prepareErText(layoutErGroupsOnly(diagram, style, styleFace, work), style, styleFace), diagram.title, style), style, styleFace, work) : empty()
+    const frames = () => diagram.groups.length ? finishErGeometry(withErTitle(prepareErText(layoutErGroupsOnly(diagram, style, text, styleFace, work), style, text, styleFace), diagram.title, style), style, text, styleFace, work) : empty()
     return runElkGraphBackend(options, () => { erCharge(work, 0); return frames() })
   }
-  const entitySizes = measureErEntities(diagram, style)
+  const entitySizes = measureErEntities(diagram, style, text)
   const elkPlacement = (): ErPlacement => {
     erCharge(work, 0)
-    const { elkGraph } = buildErElkGraph(diagram, options, entitySizes, styleFace, work)
+    const { elkGraph } = buildErElkGraph(diagram, options, entitySizes, text, styleFace, work)
     const placed = elkLayoutSync(elkGraph)
     return { width: placed.width, height: placed.height, entities: placed.children ?? [], routes: new Map((placed.edges ?? []).map(edge => {
       const section = edge.sections?.[0]
@@ -1584,8 +1591,8 @@ export function layoutErDiagram(
     })) }
   }
   const finish = (placement: ErPlacement): PositionedErDiagram => {
-    const positioned = withErTitle(prepareErText(extractErLayout(placement, diagram, entitySizes, style, styleFace, work), style, styleFace), diagram.title, style)
-    return finishErGeometry(positioned, style, styleFace, work)
+    const positioned = withErTitle(prepareErText(extractErLayout(placement, diagram, entitySizes, style, text, styleFace, work), style, text, styleFace), diagram.title, style)
+    return finishErGeometry(positioned, style, text, styleFace, work)
   }
   return runElkGraphBackend(options, () => finish(elkPlacement()))
 }
@@ -1608,7 +1615,7 @@ function withErTitle(positioned: PositionedErDiagram, title: string | undefined,
 
 /** Actual family ink is separate from generic marker-resource certification:
  * cardinalities are ordinary compound shapes and opaque pills are later ink. */
-function finishErGeometry(positioned: PositionedErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): PositionedErDiagram {
+function finishErGeometry(positioned: PositionedErDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): PositionedErDiagram {
   const relationships = positioned.relationships
   if (!relationships.length) return positioned
   const charge = (count = 1) => erCharge(work, count)
@@ -1706,7 +1713,7 @@ function finishErGeometry(positioned: PositionedErDiagram, style: ResolvedRender
     charge()
     const at = labels.get(rel)
     if (!rel.label || !at) return []
-    const block = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
+    const block = rel.labelBlock ?? erRelationshipBlock(text, rel, style, styleFace)
     const box = occupied ? rectangleFromEdges(at.x - block.width / 2 - 8, at.y - block.height / 2 - 8, at.x + block.width / 2 + 8, at.y + block.height / 2 + 8) : erLabelPillInk(block, at)
     if (!box) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
     return [{ index, box }]
@@ -1868,7 +1875,7 @@ function finishErGeometry(positioned: PositionedErDiagram, style: ResolvedRender
     retained = snapshot()
   }
   if (changed) {
-    repairErFrameRoutes(positioned.entities, positioned.groups, relationships, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), style, styleFace, work)
+    repairErFrameRoutes(positioned.entities, positioned.groups, relationships, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(text, rel, style, styleFace)), style, styleFace, work)
     failedCaptions = finalizeErRelationshipLabels(positioned, style, styleFace, work, 'indexed-prefix')
     labels = retainedErRelationshipLabels(positioned) ?? separateRelationshipLabels(positioned, style, styleFace, work)
   }
@@ -1878,12 +1885,12 @@ function finishErGeometry(positioned: PositionedErDiagram, style: ResolvedRender
     const indices = new Set(relationships.flatMap((rel, index) => failed.has(rel) ? [index] : []))
     // A rerouted caption never takes a self-relationship arch's reserved one.
     const archCaptions = relationships.flatMap((rel, index) => {
-      const at = rel.labelPosition, block = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
+      const at = rel.labelPosition, block = rel.labelBlock ?? erRelationshipBlock(text, rel, style, styleFace)
       return rel.entity1 === rel.entity2 && rel.label && at && !failed.has(rel)
         ? [{ index, box: { id: '', label: '', shape: 'rectangle' as const, x: at.x - block.width / 2 - 8, y: at.y - block.height / 2 - 8, width: block.width + 16, height: block.height + 16 } }] : []
     })
     const clearOfArchCaptions = (index: number, points: Point[]) => !points.slice(1).some((point, i) => archCaptions.some(caption => { charge(); return caption.index !== index && segmentThroughShape(points[i]!, point, caption.box) }))
-    repairErFrameRoutes(positioned.entities, positioned.groups, relationships, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), style, styleFace, work,
+    repairErFrameRoutes(positioned.entities, positioned.groups, relationships, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(text, rel, style, styleFace)), style, styleFace, work,
       { indices, admit: (index, points) => clearOfArchCaptions(index, points) && erCandidateCaptionClear(positioned, index, points, style, styleFace, work) })
     positioned.width = Math.max(positioned.width, ...relationships.flatMap(rel => rel.points.map(point => point.x + ER.padding)))
     positioned.height = Math.max(positioned.height, ...relationships.flatMap(rel => rel.points.map(point => point.y + ER.padding)))

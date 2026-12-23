@@ -25,6 +25,7 @@ import { graphGroupTitleBlocks, groupTitleWidth } from '../layout/graph-measurem
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 
 function actual(value: ProducedRoute): ReturnType<typeof expected> {
   const { state, canvas } = value, frame = (at: number) => { const b = state.box(at); return { x: b.x, y: b.y, width: b.width, height: b.height } }
@@ -137,8 +138,8 @@ test('junction publication retains kept paths and references through nested roll
     const kept = new Map<number, number>()
     contraction.routes.forEach((route, at) => { if (typeof route === 'number') kept.set(route, authored[at]!) })
     const edges = graph.edges.map((edge, at) => kept.get(at) ?? identities.intern({ id: `working-${at}`, role: 'edge', from: identities.find(edge.source, 'node'), to: identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = prepareGraphPlacement(graph, options, target), dense = compilePlacementTopology(topology, input.elkGraph)
-    const placement = placeGraph(dense, { identities, root, edges }), setup = graphPlacementRoutingSetup(input.setup.opts, input.setup.style, 'kernel', input.setup.mergeEdges, options.linkRankFallback)
+    const { target, topology } = createPlacementTopology(), text = createMeasuredTextTable(), input = prepareGraphPlacement(graph, options, target, text), dense = compilePlacementTopology(topology, input.elkGraph)
+    const placement = placeGraph(dense, { identities, root, edges }), setup = graphPlacementRoutingSetup(input.setup.opts, input.setup.style, text, 'kernel', input.setup.mergeEdges, options.linkRankFallback)
     const state = extractDirectRoutes(placement, dense, graph, setup, { authored: producer.graph, contraction, owners: authored }).state
     runRouteGraphStages(state, input.tracks)
     const canvas = appendFinalRouteCanvas(state), slab = state.geometry, dimensions = [slab.boxes.width[canvas], slab.boxes.height[canvas]]
@@ -341,7 +342,7 @@ test('source strategy recipes defer option reads and apply unmoved to the actual
   withRouteGraphProducer('flowchart LR\nsubgraph G[Actual policy group]\nA\nend\nA --> B', {}, {}, producer => {
     let copied = 0
     const options = { ...producer.options, disableCorankFanIn: true, get deferredSourceField() { copied++; return 'actual option' } }
-    const policy = graphCandidatePolicy(producer.graph, options, producer.style)
+    const policy = graphCandidatePolicy(producer.graph, options, producer.style, producer.text)
     expect(copied).toBe(0)
     expect(policy.recipes.map(recipe => recipe.strategy)).toEqual(['default', 'separate-hierarchy'])
     expect(policy.recipes[0]!.options()).toBe(options)
@@ -350,12 +351,12 @@ test('source strategy recipes defer option reads and apply unmoved to the actual
     expect(copied).toBe(1); expect(last.separateHierarchy).toBe(true); expect(last.linkRankFallback).toBe('unmoved')
     expect(policy.recipes[1]!.qualityAlternative).toBe(true)
     expect(policy.reuse).toBeDefined(); expect(policy.allowUncertified).toBe(true)
-    expect(graphCandidatePolicy(producer.graph, { ...options, layoutSafety: 'strict' }, producer.style).allowUncertified).toBe(false)
+    expect(graphCandidatePolicy(producer.graph, { ...options, layoutSafety: 'strict' }, producer.style, producer.text).allowUncertified).toBe(false)
     const lines = ['flowchart LR', ...Array.from({ length: 50 }, (_, at) => `N${at}`)]
     for (let at = 0; at < 50; at++) for (let other = at + 1; other < 50; other++) lines.push(`N${at} --> N${other}`)
     const graph = parseMermaid(lines.join('\n')), cost = layoutCostReceipt(graph)
     if (!cost) throw new Error('Expected actual source cost threshold')
-    const bounded = graphCandidatePolicy(graph, { layoutCost: cost }, producer.style, cost)
+    const bounded = graphCandidatePolicy(graph, { layoutCost: cost }, producer.style, producer.text, cost)
     expect(bounded.recipes.length).toBe(cost.maxCandidates)
     expect(bounded.recipes.at(-1)!.options().linkRankFallback).toBe('unmoved')
     expect(bounded.recipes[0]!.options().linkRankFallback).toBeUndefined()
@@ -366,12 +367,12 @@ test('source strategy recipes defer option reads and apply unmoved to the actual
 test('the original title-readability predicate consumes genuine live group widths and keeps its half-pixel boundary', () => {
   withRouteGraphProducer('flowchart LR\nsubgraph G[Actual long source title]\nA\nend\nA --> B', {}, {}, producer => {
     const { state } = (producer.produce()), input = (state).lanes, at = input.groups.findIndex(group => group.id === 'G'), group = input.groups[at]!, raw = producer.graph.subgraphs.find(group => group.id === 'G')!
-    const width = groupTitleWidth(raw, producer.style, graphGroupTitleBlocks(producer.graph, producer.style).get(raw.id)), box = state.box(group.box)
+    const width = groupTitleWidth(raw, producer.style, graphGroupTitleBlocks(producer.graph, producer.style, producer.text).get(raw.id)), box = state.box(group.box)
     const read = { id: (at: number) => input.groups[at]!.id, width: (at: number) => input.geometry.boxes.width[input.groups[at]!.box]!, children: (at: number) => input.groups[at]!.children }
     state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(box.x, box.y, width - 0.5, box.height) })
-    expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, read)).toBe(false)
+    expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, producer.text, read)).toBe(false)
     state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(box.x, box.y, width - 0.625, box.height) })
-    expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, read)).toBe(true)
+    expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, producer.text, read)).toBe(true)
   })
 })
 

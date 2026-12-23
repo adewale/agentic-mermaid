@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { elkSolver, directElkSolver } from '../elk-solver.ts'
 import { DeferredDependencyError } from '../layout/certification-error.ts'
+import { createMeasuredTextTable } from '../shared/measured-text.ts'
 
 test('direct placement consumes owned records and emits geometry without a JSON payload', () => {
   const solver = directElkSolver()
@@ -115,10 +116,10 @@ test('dense placement retains declared ownership, source ports, hierarchy routes
   const canvas = identities.intern({ id: 'root', role: 'chrome' }), group = identities.intern({ id: 'Sales', role: 'group' })
   for (const [id] of graph.nodes) identities.intern({ id, role: 'node', ...(id !== 'C' ? { parent: group } : {}) })
   const owners = graph.edges.map(edge => identities.intern({ id: edge.id!, role: 'edge', from: identities.find(edge.source, 'node'), to: identities.find(edge.target, 'node') }))
-  const { target, topology } = createPlacementTopology(), prepared = prepareGraphPlacement(graph, {}, target)
+  const { target, topology } = createPlacementTopology(), prepared = prepareGraphPlacement(graph, {}, target, createMeasuredTextTable())
   const dense = compilePlacementTopology(topology, prepared.elkGraph)
   const placed = placeGraph(dense, { identities, root: canvas, edges: owners })
-  const reference = elkLayoutSync(prepareGraphPlacement(graph, {}, elkPlacementTarget).elkGraph)
+  const reference = elkLayoutSync(prepareGraphPlacement(graph, {}, elkPlacementTarget, createMeasuredTextTable()).elkGraph)
   const boxes = placed.geometry.boxes
   const visit = (node: typeof reference, parentX: number, parentY: number, root = false): void => {
     const actual = root ? placed.nodes[placed.root]! : placed.nodes.find(value => value.id === node.id && value !== placed.nodes[placed.root])!

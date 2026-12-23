@@ -376,10 +376,10 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
 }
 
 function prepareColdRouteCandidates(producer: RouteGraphProducer): PreparedCandidatePlan {
-  const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
+  const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.text, producer.options.layoutCost)
   const preferNext = (handle: RouteProduction): boolean => {
     const produced = handle, input = produced.state.final
-    const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
+    const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, producer.text, {
       id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children,
     })
     return result

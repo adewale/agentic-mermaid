@@ -24,6 +24,7 @@ import type { Point, RenderContext } from '../../../types.ts'
 import { erRelationshipMidpoint as midpoint, erRelationshipBlock, retainedErRelationshipLabels, separateRelationshipLabels } from './labels.ts'
 import { ER_STYLE } from './model.ts'
 import { erAttributeBlocks, erCommentColumnWidth, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock } from './place.ts'
+import { createMeasuredTextTable, type MeasuredTextTable } from '../../../shared/measured-text.ts'
 
 /** What the drawing reads from the request besides the layout. */
 export type ErPaintContext = Omit<RenderContext<PositionedErDiagram>, 'positioned'>
@@ -49,6 +50,8 @@ export function drawBasaltEr<T>(
   const transparent = options.transparent ?? false
   const parts: T[] = []
   const style = resolveRenderStyle(options, ER_STYLE, resolved.styleFace)
+  // Measures only what the positioned diagram did not retain.
+  const measured = createMeasuredTextTable()
   const uid = `er-${hashId(diagram.width, diagram.height, diagram.entities.length, diagram.relationships.length)}`
   const titleId = `${uid}-title`
   const descId = `${uid}-desc`
@@ -88,7 +91,7 @@ export function drawBasaltEr<T>(
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
 
   // 0. ER subgraph frames, parent-first and behind relationships/entities.
-  for (const group of diagram.groups) parts.push(renderErGroup(marks, group, style))
+  for (const group of diagram.groups) parts.push(renderErGroup(marks, group, style, measured))
 
   // 1. Relationship lines
   const lineOccurrence = new Map<string, number>()
@@ -103,7 +106,7 @@ export function drawBasaltEr<T>(
 
   // 2. Entity boxes
   for (const entity of diagram.entities) {
-    parts.push(renderEntityBox(marks, entity, style, colors))
+    parts.push(renderEntityBox(marks, entity, style, colors, measured))
   }
 
   // 3. Cardinality markers at relationship endpoints
@@ -119,13 +122,13 @@ export function drawBasaltEr<T>(
   // relationships between the same entity pair both put their labels at the
   // route midpoint otherwise (2026-07 overlap audit: 15% of fuzzed ER
   // diagrams print relationship labels on top of each other).
-  const labelPos = retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(diagram, style, resolved.styleFace)
+  const labelPos = retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(diagram, style, measured, resolved.styleFace)
   const labelOccurrence = new Map<string, number>()
   for (const [index, rel] of diagram.relationships.entries()) {
     const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(index)))
+    parts.push(...renderRelationshipLabel(marks, rel, style, measured, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(index)))
   }
 
   parts.push(marks.documentClose())
@@ -139,12 +142,12 @@ function relationshipPairKey(rel: PositionedErRelationship): string {
   return `${escapeRelationshipKeyPart(rel.entity1)}-${escapeRelationshipKeyPart(rel.entity2)}`
 }
 
-function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle): T {
+function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle, measured: MeasuredTextTable): T {
   const stroke = style.groupBorderColor ?? 'var(--_node-stroke)'
   const fill = style.groupFillColor ?? 'var(--_group-fill)'
   const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
   const text = style.groupTextColor ?? 'var(--_text)'
-  const block = group.labelBlock ?? erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
+  const block = group.labelBlock ?? erGroupBlock(measured, resolveLabelContent(group.label, group.labelContent), style)
   return marks.group({
     id: `er-group:${group.id}`, role: 'group',
     open: `<g class="er-subgraph" data-id="${escapeAttr(group.id)}" data-label="${escapeDisplayAttr(group.label)}"${group.parentId ? ` data-parent-id="${escapeAttr(group.parentId)}"` : ''}>`,
@@ -164,7 +167,7 @@ function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, st
  * Render an entity box with header and attribute rows.
  * Wrapped in <g class="entity"> with semantic data attributes.
  */
-function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity, style: ResolvedRenderStyle, colors: DiagramColors): T {
+function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity, style: ResolvedRenderStyle, colors: DiagramColors, measured: MeasuredTextTable): T {
   const { id, x, y, width, height, headerHeight, rowHeight, label, attributes } = entity
   const children: Array<{ node: T; indent: number }> = []
 
@@ -212,7 +215,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
 
   // Entity name (supports multi-line via <br> tags)
   const nameColor = headerInk(style.nodeTextColor ?? 'var(--_text)')
-  const labelBlock = entity.labelBlock ?? erHeaderBlock(resolveLabelContent(label, entity.labelContent), style)
+  const labelBlock = entity.labelBlock ?? erHeaderBlock(measured, resolveLabelContent(label, entity.labelContent), style)
   const displayLabel = labelBlock.text
   children.push({
     indent: 2,
@@ -244,11 +247,11 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   })
 
   // Attribute rows
-  const commentColumn = erCommentColumnWidth(attributes)
+  const commentColumn = erCommentColumnWidth(measured, attributes)
   for (let i = 0; i < attributes.length; i++) {
     const attr = attributes[i]!
     const rowY = attrTop + i * rowHeight + rowHeight / 2
-    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, entity.attributeBlocks?.[i])) {
+    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, entity.attributeBlocks?.[i] ?? erAttributeBlocks(measured, attr))) {
       children.push({ indent: 2, node })
     }
   }
@@ -256,7 +259,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   // Empty row placeholder when no attributes
   if (attributes.length === 0) {
     const emptyColor = ink(style.nodeTextColor ?? 'var(--_text-muted)')
-    const block = entity.emptyAttributeBlock ?? erEmptyAttributeBlock()
+    const block = entity.emptyAttributeBlock ?? erEmptyAttributeBlock(measured)
     children.push({
       indent: 2,
       node: marks.text({
@@ -303,11 +306,10 @@ function renderAttribute<T>(
   style: ResolvedRenderStyle,
   ink: (tone: string) => string,
   commentColumn: number,
-  prepared?: ReturnType<typeof erAttributeBlocks>,
+  blocks: ReturnType<typeof erAttributeBlocks>,
 ): T[] {
   const rowNodes: T[] = []
   const attrId = `attr:${entityId}:${attr.name}`
-  const blocks = prepared ?? erAttributeBlocks(attr)
   // Key text sits on its theme-tinted badge; type and name sit on the entity fill.
   const keyTextColor = style.nodeTextColor ?? 'var(--_text-sec)'
   const attrTextColor = ink(keyTextColor)
@@ -494,6 +496,7 @@ function renderRelationshipLabel<T>(
   marks: DrawingFactory<T>,
   rel: PositionedErRelationship,
   style: ResolvedRenderStyle,
+  measured: MeasuredTextTable,
   styleFace: Readonly<InternalStyleFace> | undefined,
   sceneId: string,
   relationshipId: string,
@@ -507,7 +510,7 @@ function renderRelationshipLabel<T>(
   const roleStyle = resolveRoleStyle(styleFace, 'relationship', channels, { includeFallback: false })
   const fontSize = roleStyle?.fontSize ?? style.edgeLabelFontSize
   const mid = at ?? midpoint(rel.points)
-  const metrics = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
+  const metrics = rel.labelBlock ?? erRelationshipBlock(measured, rel, style, styleFace)
   const displayLabel = metrics.text
 
   // The pill and its text sit in one group that names the relationship they

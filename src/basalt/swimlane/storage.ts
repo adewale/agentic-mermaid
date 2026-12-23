@@ -118,7 +118,7 @@ class SwimlaneGeometry {
         node: value => value, edge: value => value, group: value => value, children: value => value.children,
         nodeBlock: (value, block) => this.#write(value, 'labelBlock', block), iconBlock: (value, block) => this.#write(value, 'iconFallbackBlock', block),
         edgeBlock: (value, block) => this.#write(value, 'labelBlock', block), groupBlock: (value, block) => this.#write(value, 'labelBlock', block), groupHeader: (value, height) => this.#write(value, 'headerHeight', height),
-      }, style)
+      }, style, placed.measured)
       return { nodes, groups }
     })
   }

@@ -9,6 +9,7 @@ import { measureRenderStage } from '../../render-stages.ts'
 import type { MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import { createIdentityTable } from '../core/ids.ts'
+import { createMeasuredTextTable, type MeasuredTextTable } from '../../shared/measured-text.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
 import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
 import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
@@ -30,6 +31,8 @@ export interface RouteGeometryProducer<Produced extends ProducedRouteGeometry = 
   readonly graph: Readonly<MermaidGraph>
   readonly options: Readonly<RouteProductionOptions>
   readonly style: RouteStorage['setup']['style']
+  /** The request's measured text, shared by every candidate it produces. */
+  readonly text: MeasuredTextTable
   produce(options?: RouteProductionOptions, reuse?: LayerReuse): Produced
 }
 /** Shared actual construction. Request association and final publication stay
@@ -49,8 +52,8 @@ export function withPlacementRouteProductions<T>(graph: MermaidGraph, options: R
 function createProductions<Request extends ResolvedRenderRequest | undefined>(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: Request,
   recordLayoutProducer: () => void) {
   const contraction = production.contraction, working = contraction?.graph ?? graph
-  const base = production.options
-  return { graph, options: base, style, request,
+  const base = production.options, text = createMeasuredTextTable()
+  return { graph, options: base, style, text, request,
     produce(candidateOptions: RouteProductionOptions = base, reuse?: LayerReuse) {
       const identities = createIdentityTable(request?.source.originalText ?? ''), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
       const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
@@ -64,7 +67,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       contraction?.routes.forEach((route, at) => { if (typeof route === 'number') keptOwners.set(route, authoredOwners[at]!) })
       const edges = contraction ? working.edges.map((edge, at) => keptOwners.get(at) ?? identities.intern({ id: `junction-route:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') })) : authoredOwners
       const build = (overrides: Record<string, string>) => {
-        const { target, topology } = createPlacementTopology(), input = prepareGraphPlacement(working, candidateOptions, target)
+        const { target, topology } = createPlacementTopology(), input = prepareGraphPlacement(working, candidateOptions, target, text)
         if (Object.keys(overrides).length) target.node(input.elkGraph).layoutOptions = { ...target.node(input.elkGraph).layoutOptions, ...overrides }
         return { input, dense: compilePlacementTopology(topology, input.elkGraph) }
       }
@@ -93,7 +96,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       }
       // Routes/canvas are deliberately outside placement retry handling.
       // Keep the original first preparation's tracks, as the source does.
-      const setup = graphPlacementRoutingSetup(initial.input.setup.opts, initial.input.setup.style, initial.input.singleNodePadding !== undefined ? 'single-node' : 'kernel', initial.input.setup.mergeEdges, candidateOptions.linkRankFallback)
+      const setup = graphPlacementRoutingSetup(initial.input.setup.opts, initial.input.setup.style, text, initial.input.singleNodePadding !== undefined ? 'single-node' : 'kernel', initial.input.setup.mergeEdges, candidateOptions.linkRankFallback)
       const { state: routes } = extractDirectRoutes(placed, selectedDense, working, setup, contraction ? { authored: graph, contraction, owners: (authoredOwners) } : undefined)
       const routed = runRouteGraphStages(routes, initial.input.tracks), canvas = appendFinalRouteCanvas(routes)
       if (contraction) (routes).publishJunctionExpansion()

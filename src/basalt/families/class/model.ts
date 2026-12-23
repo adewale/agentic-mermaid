@@ -5,15 +5,17 @@ import type { ClassDiagram, ClassMember } from '../../../class/types.ts'
 import { withFrontmatterTitle } from '../../../mermaid-source.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { withAccessibilityFields } from '../../../shared/accessibility-directives.ts'
-import { type DisplayTextInput, prepareDisplayText, resolveLabelContent } from '../../../shared/display-text.ts'
+import { type DisplayTextInput, resolveLabelContent } from '../../../shared/display-text.ts'
 import { assertClassDiagramWork } from '../../../shared/family-work-limits.ts'
 import { withParserSource } from '../../../shared/parser-source.ts'
 import { checkAllClassLikeAuthoredStyles } from '../../../shared/style-props.ts'
 import { FONT_SIZES, FONT_WEIGHTS, type RenderStyleDefaults, resolveRenderStyle, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
 import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
-import type { IdentityTable, MeasuredTextTable } from '../../core/tables.ts'
-import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../../../shared/prepared-text.ts'
+import type { IdentityTable } from '../../core/tables.ts'
+import { createMeasuredTextTable, measuredText, type MeasuredTextTable } from '../../../shared/measured-text.ts'
+import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
+import { classLiteral, classText } from '../../../class/text-block.ts'
 
 export { classStatementEnds }
 
@@ -60,7 +62,7 @@ export interface ClassModel {
   styleFace?: Readonly<InternalStyleFace>
   paintBackendId?: string
   identities: IdentityTable
-  text: MeasuredTextTable<'px'>
+  text: MeasuredTextTable
   /** Identity rows of diagram.classes, by diagram index. */
   classOwners: number[]
   /** Identity rows of diagram.relationships, by diagram index. */
@@ -85,60 +87,30 @@ export function classModel(diagram: ClassDiagram, options: RenderOptions, source
   return {
     diagram, options, styleFace, paintBackendId, identities, classOwners, relationOwners,
     style: resolveRenderStyle(options, CLASS_STYLE, styleFace),
-    text: ambientTextTable(),
-  }
-}
-
-/** The request's measured-text table. Class text is measured under the
- * measurement profile the request installed around layout and drawing (a
- * custom textMeasurement included), so this table measures in that context
- * rather than installing its own. Equal input and options share one entry. */
-function ambientTextTable(): MeasuredTextTable<'px'> {
-  const entries: PixelTextBlock[] = [], index = new Map<string, number>()
-  const field = (value: unknown): unknown => value === undefined ? ['undefined'] : typeof value === 'number' && !Number.isFinite(value) ? ['number', String(value)] : Object.is(value, -0) ? ['number', '-0'] : value
-  return {
-    unit: 'px',
-    entries,
-    measure(input, options: PixelTextOptions) {
-      const key = JSON.stringify([input, ...[options.display, options.transform, options.fontSize, options.fontWeight, options.letterSpacing, options.maxWidth, options.safeFont, options.monospace, options.fontFamily].map(field)])
-      let at = index.get(key)
-      if (at === undefined) { at = entries.push(preparePixelText(input, options)) - 1; index.set(key, at) }
-      return at
-    },
+    text: createMeasuredTextTable(),
   }
 }
 
 /** The measured block of a class title, relationship caption or namespace header. */
 export function roleText(model: ClassModel, text: DisplayTextInput, role: 'node' | 'edge' | 'group', maxWidth?: number): PixelTextBlock {
-  const style = model.style
-  const options = role === 'node'
-    ? { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth }
-    : role === 'edge'
-      ? { transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth }
-      : { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth }
-  return model.text.entries[model.text.measure(text, options)]!
-}
-
-function literal(text: string, italic = false): DisplayTextInput {
-  const prepared = prepareDisplayText(text, 'literal')
-  return italic ? { ...prepared, lines: prepared.lines.map(line => line.map(run => ({ ...run, italic: true }))) } : prepared
+  return classText(model.text, text, model.style, role, maxWidth)
 }
 
 export function memberText(model: ClassModel, member: ClassMember): PixelTextBlock {
-  return model.text.entries[model.text.measure(literal(memberToString(member), member.isAbstract), { display: 'literal', fontSize: CLASS_METRICS.memberFontSize, fontWeight: 400, monospace: true })]!
+  return measuredText(model.text, classLiteral(model.text, memberToString(member), member.isAbstract), { display: 'literal', fontSize: CLASS_METRICS.memberFontSize, fontWeight: 400, monospace: true })
 }
 
 export function annotationText(model: ClassModel, annotation: string): PixelTextBlock {
-  return model.text.entries[model.text.measure(literal(`<<${annotation}>>`, true), { display: 'literal', fontSize: 10, fontWeight: 500 })]!
+  return measuredText(model.text, classLiteral(model.text, `<<${annotation}>>`, true), { display: 'literal', fontSize: 10, fontWeight: 500 })
 }
 
 export function noteText(model: ClassModel, note: ClassDiagram['notes'][number]): PixelTextBlock {
-  return model.text.entries[model.text.measure(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })]!
+  return measuredText(model.text, resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })
 }
 
 export function cardinalityText(model: ClassModel, text: DisplayTextInput): PixelTextBlock {
   const style = model.style
-  return model.text.entries[model.text.measure(text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })]!
+  return measuredText(model.text, text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
 }
 
 /** Measured card size: header, attribute and method compartments. */

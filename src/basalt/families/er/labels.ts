@@ -8,7 +8,8 @@ import { ErLabelWorkLimitError, ErRouteWorkLimitError } from '../../../er/errors
 import type { PositionedErDiagram, PositionedErRelationship } from '../../../er/types.ts'
 import type { Point } from '../../../types.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
-import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
+import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
+import { measuredText, type MeasuredTextTable } from '../../../shared/measured-text.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
 import { resolveRoleStyle, type InternalStyleFace } from '../../../scene/style-registry.ts'
 import { visitTypedPathSegments } from '../../../scene/bounds.ts'
@@ -27,9 +28,9 @@ export function erRelationshipStyle(rel: Pick<PositionedErRelationship, 'identif
   return resolveRoleStyle(styleFace, 'relationship', { category: rel.identifying ? 'identifying' : 'non-identifying' }, { includeFallback: false })
 }
 
-export function erRelationshipBlock(rel: Pick<PositionedErRelationship, 'label' | 'identifying' | 'labelContent'>, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PixelTextBlock {
+export function erRelationshipBlock(table: MeasuredTextTable, rel: Pick<PositionedErRelationship, 'label' | 'identifying' | 'labelContent'>, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PixelTextBlock {
   const role = erRelationshipStyle(rel, styleFace)
-  return preparePixelText(resolveLabelContent(rel.label, rel.labelContent), { transform: role?.textTransform ?? style.edgeTextTransform, fontSize: role?.fontSize ?? style.edgeLabelFontSize, fontWeight: role?.fontWeight ?? style.edgeLabelFontWeight, letterSpacing: role?.letterSpacing ?? style.edgeLetterSpacing })
+  return measuredText(table, resolveLabelContent(rel.label, rel.labelContent), { transform: role?.textTransform ?? style.edgeTextTransform, fontSize: role?.fontSize ?? style.edgeLabelFontSize, fontWeight: role?.fontWeight ?? style.edgeLabelFontWeight, letterSpacing: role?.letterSpacing ?? style.edgeLetterSpacing })
 }
 
 /** What the caption search reads: the canvas, the card and frame ink, and
@@ -44,6 +45,8 @@ export interface ErCaptionScene {
   relationships: readonly ErCaptionFields[]
   points(index: number): readonly Point[]
   preferred(index: number): Point | undefined
+  /** Measures a caption that has no retained block. */
+  text: MeasuredTextTable
 }
 export type ErCaptionFields = Pick<PositionedErRelationship, 'label' | 'labelContent' | 'labelBlock' | 'identifying' | 'cardinality1' | 'cardinality2'>
 
@@ -65,8 +68,8 @@ export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: n
   return ink
 }
 
-function positionedErCaptionScene(diagram: PositionedErDiagram, style: ResolvedRenderStyle): ErCaptionScene {
-  return {
+function positionedErCaptionScene(diagram: PositionedErDiagram, style: ResolvedRenderStyle, text: MeasuredTextTable): ErCaptionScene {
+  return { text,
     width: diagram.width, height: diagram.height,
     ink: () => erCaptionInk(diagram.entities, diagram.groups, style),
     relationships: diagram.relationships,
@@ -104,10 +107,11 @@ export function retainedErRelationshipLabels(diagram: PositionedErDiagram): Map<
 export function separateRelationshipLabels(
   diagram: PositionedErDiagram,
   style: ResolvedRenderStyle,
+  text: MeasuredTextTable,
   styleFace?: Readonly<InternalStyleFace>,
   work: ErGeometryWork = { operations: 0 },
 ): Map<number, { x: number; y: number }> {
-  return placeRelationshipLabels(positionedErCaptionScene(diagram, style), style, styleFace, work, diagram.labelPlacement === 'shaft-aware')
+  return placeRelationshipLabels(positionedErCaptionScene(diagram, style, text), style, styleFace, work, diagram.labelPlacement === 'shaft-aware')
 }
 
 /** Caption centres by relationship index; the indices of captions that found
@@ -186,7 +190,7 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
   for (const [index, rel] of relationships.entries()) {
     const pts = scene.points(index)
     if (!rel.label || pts.length < 2) continue
-    const m = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
+    const m = rel.labelBlock ?? erRelationshipBlock(scene.text, rel, style, styleFace)
     // Match the public readability audit's conservative glyph-clearance box
     // (8px per side), not merely the smaller painted pill dimensions.
     const bgW = m.width + 16, bgH = m.height + 16

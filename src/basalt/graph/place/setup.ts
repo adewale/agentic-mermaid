@@ -2,7 +2,8 @@ import type { PlacementNodeInput, PlacementTarget } from './target.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, groupHeaderHeight, groupTitleWidth } from '../../../layout/graph-measurement.ts'
 import { reservePlacementRankCorridors, type ParallelTracks } from '../../../layout/rank-reservations.ts'
 import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
-import { graphTextBlock } from '../../../graph-text.ts'
+import { graphText } from '../../../graph-text.ts'
+import type { MeasuredTextTable } from '../../../shared/measured-text.ts'
 import type { LayoutCostReceipt } from '../../../layout/layout-cost.ts'
 import { applyPlacementHints } from '../../../layout/layout-hints.ts'
 import { forwardLinkFlags } from '../../../layout/forward-links.ts'
@@ -218,6 +219,7 @@ interface BalancingLabel {
 export function corankFanInBalancingLabels(
   graph: MermaidGraph,
   style: ResolvedRenderStyle,
+  text: MeasuredTextTable,
 ): Map<number, BalancingLabel> {
   const balancing = new Map<number, BalancingLabel>()
   if (layoutEnvFlag('APL_NO_CORANK_FANIN')) return balancing
@@ -259,7 +261,7 @@ export function corankFanInBalancingLabels(
     let width = 0
     let height = 0
     for (const i of labeled) {
-      const dims = elkLabelDimensions(graph.edges[i]!, style)
+      const dims = elkLabelDimensions(graph.edges[i]!, style, text)
       width = Math.max(width, dims.width)
       height = Math.max(height, dims.height)
     }
@@ -377,6 +379,7 @@ export function mermaidToPlacement<Node, Edge>(
   opts: ElkConversionOptions,
   style: ResolvedRenderStyle,
   target: PlacementTarget<Node, Edge>,
+  text: MeasuredTextTable,
 ): { elkGraph: Node; tracks?: ParallelTracks } {
   const { hook, corridor } = graphTerminalDemands(style, graph)
   // Projected families replace these temporary graph connectors with their
@@ -409,7 +412,7 @@ export function mermaidToPlacement<Node, Edge>(
   // empty when APL_NO_CORANK_FANIN is set). Applied at every label-injection
   // site below so the rank balance holds wherever the edge is hosted (root,
   // subgraph-internal, cross-hierarchy).
-  const balancingLabels = opts.disableCorankFanIn ? new Map<number, BalancingLabel>() : corankFanInBalancingLabels(graph, style)
+  const balancingLabels = opts.disableCorankFanIn ? new Map<number, BalancingLabel>() : corankFanInBalancingLabels(graph, style, text)
 
   // Build node-to-subgraph mapping for edge distribution
   const nodeToSubgraph = buildNodeToSubgraphMap(graph.subgraphs)
@@ -460,7 +463,7 @@ export function mermaidToPlacement<Node, Edge>(
       : routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target
     let order = 0
     const segment = (scope: string | undefined, from: string, to: string, central = false): void => {
-      const base = central ? centeredElkEdge(index, edge, from, to, style, balancingLabels)
+      const base = central ? centeredElkEdge(index, edge, from, to, style, text, balancingLabels)
         : { id: `e${index}_internal_${order}`, sources: [from], targets: [to] }
       const elkEdge: ElkHierarchySegment = { ...base, id: allocateId(base.id), hierarchySegment: { edgeIndex: index, order: order++ } }
       const edges = crossEdgesByHost.get(scope ?? null) ?? []
@@ -595,12 +598,12 @@ export function mermaidToPlacement<Node, Edge>(
   for (const id of rootOrder) {
     const sg = topLevelSubgraphs.get(id)
     if (sg) {
-      target.addChild(elkGraph, subgraphToPlacement(sg, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
+      target.addChild(elkGraph, subgraphToPlacement(sg, graph, opts, style, text, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareChildOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
       continue
     }
     const node = graph.nodes.get(id)
     if (node && !subgraphNodeIds.has(id) && !subgraphIds.has(id)) {
-      target.addChild(elkGraph, target.createNode(leafPlacementInput(id, node, style, routePortHints, graph.direction, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)), { kind: 'node', id }))
+      target.addChild(elkGraph, target.createNode(leafPlacementInput(id, node, style, text, routePortHints, graph.direction, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)), { kind: 'node', id }))
     }
   }
 
@@ -609,7 +612,7 @@ export function mermaidToPlacement<Node, Edge>(
     const elkEdge = centeredElkEdge(index, edge,
       routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source,
       routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target,
-      style, balancingLabels)
+      style, text, balancingLabels)
     target.addEdge(elkGraph, target.createEdge(elkEdge, index))
   }
 
@@ -644,9 +647,9 @@ export function singleGraphLeafPadding(graph: MermaidGraph, opts: Pick<ElkConver
   return graph.nodes.size === 1 && graph.edges.length === 0 && graph.subgraphs.length === 0
     && !graph.stateNotes?.length && !opts.stateVisual && childCount === 1 ? opts.padding : undefined
 }
-export function prepareGraphPlacement<Node, Edge>(graph: MermaidGraph, options: LayoutEngineOptions, target: PlacementTarget<Node, Edge>) {
+export function prepareGraphPlacement<Node, Edge>(graph: MermaidGraph, options: LayoutEngineOptions, target: PlacementTarget<Node, Edge>, text: MeasuredTextTable) {
   const setup = graphPlacementSetup(options)
-  const result = mermaidToPlacement(graph, setup.opts, setup.style, target)
+  const result = mermaidToPlacement(graph, setup.opts, setup.style, target, text)
   reservePlacementStateNoteRoom(result.elkGraph, graph, setup.style, setup.noteMargin, target)
   return { ...result, setup, singleNodePadding: singleGraphLeafPadding(graph, setup.opts, target.children(result.elkGraph)?.length) }
 }
@@ -951,8 +954,9 @@ export function placementPortPitches<Node>(root: Node, children: (node: Node) =>
  * port spacing, which this engine does not override. */
 export const ELK_PORT_SPACING = 10
 
-function leafPlacementInput(id: string, node: MermaidNode, style: ResolvedRenderStyle, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: PlacementSize, markerPortDemand?: MarkerPortDemand): PlacementNodeInput {
-  const size = placementSize ?? estimateNodeSize(id, resolveLabelContent(node.label, node.labelContent), node.shape, style, direction, stateVisual, node.labelBlock, node.imageFrame, node.semanticShape)
+function leafPlacementInput(id: string, node: MermaidNode, style: ResolvedRenderStyle, text: MeasuredTextTable, hints: RoutePortHints, direction: Direction = 'TB', stateVisual?: ResolvedStateVisualConfig, placementSize?: PlacementSize, markerPortDemand?: MarkerPortDemand): PlacementNodeInput {
+  const label = resolveLabelContent(node.label, node.labelContent)
+  const size = placementSize ?? estimateNodeSize(id, label, node.shape, style, direction, stateVisual, node.labelBlock ?? graphText(text, label, style, 'node'), node.imageFrame, node.semanticShape)
   const horizontal = direction === 'LR' || direction === 'RL'
   let crossSize = horizontal ? size.height : size.width
   if (!placementSize && markerPortDemand) {
@@ -998,8 +1002,8 @@ function leafPlacementInput(id: string, node: MermaidNode, style: ResolvedRender
 }
 
 /** Real labels and mixed-fan balancing cells reserve the same measured box. */
-function elkLabelDimensions(edge: MermaidEdge, style: ResolvedRenderStyle): { text: string; width: number; height: number } {
-  const metrics = graphTextBlock(resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
+function elkLabelDimensions(edge: MermaidEdge, style: ResolvedRenderStyle, text: MeasuredTextTable): { text: string; width: number; height: number } {
+  const metrics = graphText(text, resolveLabelContent(edge.label!, edge.labelContent), style, 'edge')
   return { text: metrics.text, width: metrics.width + 8, height: metrics.height + 6 }
 }
 
@@ -1009,6 +1013,7 @@ function centeredElkEdge(
   source: string,
   target: string,
   style: ResolvedRenderStyle,
+  text: MeasuredTextTable,
   balancingLabels?: Map<number, BalancingLabel>,
 ): ElkExtendedEdge {
   const elkEdge: ElkExtendedEdge = {
@@ -1017,7 +1022,7 @@ function centeredElkEdge(
     targets: [target],
   }
   if (edge.label) {
-    const label: NonNullable<ElkExtendedEdge['labels']>[number] = elkLabelDimensions(edge, style)
+    const label: NonNullable<ElkExtendedEdge['labels']>[number] = elkLabelDimensions(edge, style, text)
     label.layoutOptions = {
       'elk.edgeLabels.inline': 'true',
       'elk.edgeLabels.placement': 'CENTER',
@@ -1087,6 +1092,7 @@ function subgraphToPlacement<Node, Edge>(
   graph: MermaidGraph,
   opts: ElkConversionOptions,
   style: ResolvedRenderStyle,
+  text: MeasuredTextTable,
   hook: number,
   edgesBySubgraph: Map<string | null, Array<{ index: number; edge: MermaidEdge }>>,
   subgraphPorts: Map<string, HierarchyPort[]>,
@@ -1101,8 +1107,8 @@ function subgraphToPlacement<Node, Edge>(
 ): Node {
   // Concurrency regions draw no header band of their own, so they reserve
   // only the plain padding at the top (plan §State 2c).
-  const titleBlock = graphGroupTitleBlocks(graph, style).get(sg.id)
-  const measuredHeaderHeight = groupHeaderHeight(sg, style, titleBlock)
+  const titleBlock = graphGroupTitleBlocks(graph, style, text).get(sg.id)
+  const measuredHeaderHeight = groupHeaderHeight(sg, style, titleBlock ?? graphText(text, resolveLabelContent(sg.label, sg.labelContent), style, 'group'))
   const dividerMargin = sg.concurrencyRegion ? (opts.stateVisual?.dividerMargin ?? 0) : 0
   // Effective direction of THIS scope (resolvedSubgraphDirections) — drives
   // direction-dependent node sizing (fork/join bars) for direct children.
@@ -1217,12 +1223,12 @@ function subgraphToPlacement<Node, Edge>(
   const nested = new Map(sg.children.map(child => [child.id, child])), placed = new Set<MermaidSubgraph>()
   const addNested = (child: MermaidSubgraph) => {
     placed.add(child)
-    target.addChild(elkNode, subgraphToPlacement(child, graph, opts, style, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
+    target.addChild(elkNode, subgraphToPlacement(child, graph, opts, style, text, hook, edgesBySubgraph, subgraphPorts, crossEdgesByHost, routePortHints, useSourceAwareOrder, balancingLabels, separateHierarchy, directions, linedUp, target))
   }
   for (const id of childOrder) {
     const node = sg.nodeIds.includes(id) ? graph.nodes.get(id) : undefined
     if (node) {
-      target.addChild(elkNode, target.createNode(leafPlacementInput(id, node, style, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)), { kind: 'node', id }))
+      target.addChild(elkNode, target.createNode(leafPlacementInput(id, node, style, text, routePortHints, effectiveDirection, opts.stateVisual, opts.nodeSizes?.get(id), opts.markerPortExtents?.get(id)), { kind: 'node', id }))
     } else if ((sourceAware || linesUp) && nested.has(id)) addNested(nested.get(id)!)
   }
 
@@ -1230,7 +1236,7 @@ function subgraphToPlacement<Node, Edge>(
   // body (never a positioned node: it has no authored entry) reserves a
   // frame under the title band, at least as wide as the title.
   if (!sg.concurrencyRegion && sg.headerMinHeight === undefined && target.children(elkNode)!.length === 0 && sg.children.length === 0) {
-    const title = sg.label ? Math.ceil((sg.titleOffset ?? style.groupLabelPaddingX) + graphTextBlock(resolveLabelContent(sg.label, sg.labelContent), style, 'group').width + style.groupLabelPaddingX) : 0
+    const title = sg.label ? Math.ceil((sg.titleOffset ?? style.groupLabelPaddingX) + graphText(text, resolveLabelContent(sg.label, sg.labelContent), style, 'group').width + style.groupLabelPaddingX) : 0
     target.addChild(elkNode, target.createNode({ id: `${EMPTY_GROUP_BODY_PREFIX}${sg.id}`, width: Math.max(title - 2 * style.groupPaddingX, EMPTY_GROUP_BODY.width), height: EMPTY_GROUP_BODY.height }, { kind: 'empty-body', group: sg.id }))
   }
 
@@ -1243,7 +1249,7 @@ function subgraphToPlacement<Node, Edge>(
     const elkEdge = centeredElkEdge(index, edge,
       routePortHints.byEndpoint.get(endpointKey(index, 'source'))?.portId ?? edge.source,
       routePortHints.byEndpoint.get(endpointKey(index, 'target'))?.portId ?? edge.target,
-      style, balancingLabels)
+      style, text, balancingLabels)
     target.addEdge(elkNode, target.createEdge(elkEdge, index))
   }
 

@@ -2,11 +2,11 @@ import type { MermaidSubgraph } from '../../../types.ts'
 import { orderPlacementConcurrencyRegions } from '../../../layout-engine.ts'
 import { resolveClassInlineStyle, resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { graphGroupTitleBlocks, groupHeaderHeight } from '../../../layout/graph-measurement.ts'
-import { graphTextBlock } from '../../../graph-text.ts'
+import { graphText } from '../../../graph-text.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
 import { resolveMindmapIcon } from '../../../mindmap/icons.ts'
 import { iconFallbackToken } from '../../../shared/icon-fallback.ts'
-import { preparePixelText } from '../../../shared/prepared-text.ts'
+import { measuredText } from '../../../shared/measured-text.ts'
 import type { RouteStorage } from './model.ts'
 
 /** Source metadata and prepared text stay separate from slab coordinates. */
@@ -15,15 +15,15 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
   const groups = new Map<string, MermaidSubgraph>()
   const claim = (values: readonly MermaidSubgraph[]): void => { for (const group of values) { if (!groups.has(group.id)) groups.set(group.id, group); claim(group.children) } }
   claim(graph.subgraphs)
-  const titles = graphGroupTitleBlocks(graph, setup.style)
+  const { style, text } = setup, titles = graphGroupTitleBlocks(graph, style, text)
   const visit = (handle: number, parentGroup?: number): number | undefined => {
     const placed = placement.nodes[handle]!, declared = topology.nodes[handle]!.owner
     if (declared.kind === 'group') {
       const source = groups.get(declared.id)
       if (!source) throw new Error('Placed group has no declared source')
-      const children: number[] = [], labelBlock = titles.get(source.id) ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'group')
+      const children: number[] = [], labelBlock = titles.get(source.id) ?? graphText(text, resolveLabelContent(source.label, source.labelContent), style, 'group')
       const inlineStyle = source.stateComposite ? resolveClassInlineStyle(source.id, graph) : resolveNodeInlineStyle(source.id, graph)
-      const at = state.addGroup({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock, headerHeight: groupHeaderHeight(source, setup.style, labelBlock), children, ...(inlineStyle ? { inlineStyle } : {}) }, parentGroup)
+      const at = state.addGroup({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock, headerHeight: groupHeaderHeight(source, style, labelBlock), children, ...(inlineStyle ? { inlineStyle } : {}) }, parentGroup)
       for (const child of placed.children ?? []) { const group = visit(child, at); if (group !== undefined) children.push(group) }
       children
       return at
@@ -34,8 +34,8 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
       const inlineStyle = resolveNodeInlineStyle(declared.id, graph)
       if (setup.stateOutlines && inlineStyle) { delete inlineStyle.rx; delete inlineStyle.ry; delete inlineStyle['stroke-dasharray'] }
       const assigned = graph.classAssignments.get(declared.id), classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined
-      const iconFallbackBlock = source.icon && !resolveMindmapIcon(source.icon) ? preparePixelText(iconFallbackToken(source.icon), { fontSize: 10, fontWeight: 400 }) : undefined
-      state.addNode({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock: source.labelBlock ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'node'), inlineStyle, classNames, iconFallbackBlock })
+      const iconFallbackBlock = source.icon && !resolveMindmapIcon(source.icon) ? measuredText(text, iconFallbackToken(source.icon), { fontSize: 10, fontWeight: 400 }) : undefined
+      state.addNode({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock: source.labelBlock ?? graphText(text, resolveLabelContent(source.label, source.labelContent), style, 'node'), inlineStyle, classNames, iconFallbackBlock })
     }
     for (const child of placed.children ?? []) visit(child, parentGroup)
     return undefined
