@@ -2,7 +2,7 @@ import { rectangleFromSize } from '../shared/rectangle.ts'
 import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
-import { finalFieldWriter, encodeRouteFinalFields, assessRouteFinalLayout } from '../basalt/graph/final-fields.ts'
+import { routeFinalCheck } from '../basalt/graph/final-fields.ts'
 import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates } from '../basalt/graph/candidate.ts'
 import { expect, test } from 'bun:test'
 import '../index.ts'
@@ -51,7 +51,7 @@ test('the complete final-family fold keeps an actual normalized overlap report d
   expect(() => withFinalFamilyCheck('flowchart:final', () => { throw new RangeError('source normalization failure') })).toThrow('flowchart:final: source normalization failure')
 })
 
-test('flat edge witnesses copy only current genuine construction and restore after the actual journal rollback', () => {
+test('edge construction transfers only current genuine construction and restores after the actual journal rollback', () => {
   const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
   if (!fan) throw new Error('Expected real constructed source fan')
   withCertifiedColdRouteGraph(fan.source, {}, {}, selected => {
@@ -68,9 +68,6 @@ test('flat edge witnesses copy only current genuine construction and restore aft
     state.rollback(frame)
     const restored = {}; source.transferConstruction(at, restored)
     expect(hasConstructedGeometryRoute(restored, source.edges[at]!.presentation, points(at))).toBe(true)
-    const writer = finalFieldWriter(), edge = writer.record([])
-    writer.transferConstruction(edge, target => source.transferConstruction(at, target))
-    expect(() => writer.transferConstruction(edge, () => { throw new Error('Repeated target callback must not run') })).toThrow('fresh encoded occurrence')
   })
   withCertifiedColdRouteGraph('flowchart LR\nNoBundleAlpha --> NoBundleBeta', {}, {}, selected => {
     const source = (selected.read().state).drawing, row = source.edges[0]!, token = {}, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
@@ -124,11 +121,8 @@ test('the actual final-family report and strict veto consume genuinely failed se
     const read = selected.read()
     expect(read.certification).toBeUndefined()
     expect(read.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
-    const metadata = [['uncertifiedLayout', read.uncertifiedLayout]] as const, report = resolveRenderRequestForExecution(source, {}, 'svg'), strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
-    const captured = encodeRouteFinalFields(read, metadata, report, 'flowchart:final')
-    expect(captured.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
-    expect(assessRouteFinalLayout(read, metadata, report, 'flowchart:final')).toEqual(captured.uncertifiedLayout)
-    expect(() => assessRouteFinalLayout(read, metadata, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
-    expect(() => encodeRouteFinalFields(read, metadata, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
+    const report = resolveRenderRequestForExecution(source, {}, 'svg'), strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
+    expect(routeFinalCheck(read, report, 'flowchart:final').uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
+    expect(() => routeFinalCheck(read, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
   })
 })

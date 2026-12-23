@@ -20,25 +20,5 @@ export function finishPositionedGraph<G extends PositionedGraph>(positioned: G):
   return positioned
 }
 
-/** A final graph's fields in flat columns: one row per record, array or
- * immutable text part, and one field per own key, in emission order. The
- * Basalt Scene adapter encodes its selected slab this way and materializes
- * it once into the layout result positioned consumers read. */
-export interface FlatFinalGraphProgram {
-  /** A Swimlane graph, which positioned consumers may still edit. */
-  readonly mutable?: true
-  readonly root: number
-  readonly kind: readonly ('record' | 'array' | 'immutable')[]
-  readonly length: readonly number[]
-  readonly start: readonly number[]
-  readonly count: readonly number[]
-  readonly name: readonly string[]
-  readonly reference: readonly boolean[]
-  readonly value: readonly unknown[]
-  readonly immutable: readonly unknown[]
-  /** Private construction records follow exact copies, independently of claims. */
-  readonly witnesses: readonly object[]
-}
-
 /** A final layout result and the projection its final family check certified. */
 export type FinalSourceValue = Readonly<{ result: FamilyLayoutResult; projection?: FamilyPositionedView }>

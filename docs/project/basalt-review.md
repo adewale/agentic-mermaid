@@ -1442,7 +1442,7 @@ against the code.
   - `projectGraphFields` runs once per adapter call.
   - `final-fields.ts` keeps only the projection and the check.
 
-Response:
+Response: **Fixed** by "Write the Basalt layout result directly from the slab" on `basalt/output-cache`. `final-fields.ts` now has one check per layout kind (`routeFinalCheck`, `swimlaneFinalCheck`: one `projectGraphFields` into plain records, handed to `finalFamilyReceipt`, and kept as the result's projection) and one writer per kind (`routeFinalResult`, `swimlaneFinalResult`) that builds the records directly: values copied once each through one local Map, so shared points and anchors stay shared and prepared text parts are kept; `transferConstruction` is called on the edge record. The cold SVG path calls only the check. `FlatFinalGraphProgram`, `finalFieldWriter`, `materializeFinalGraphProgram`, the witnesses, the metadata re-check plumbing in `resolved-candidate.ts`, the 12 internal `TypeError`s in `final-fields.ts` and the two in `scene/layout.ts` are deleted, and the `constructed-routes.ts` comment no longer names the position cache. `final-fields.ts` is 176 lines (was 244); non-test `src/` is 102 lines shorter. Tests that read only the flat form (the writer's repeated-transfer refusal) are deleted; the encode/assess equality cases now check the one function. Evidence: over 1,312 real-diagram renders with the switch on and the Basalt layout scope (the adapter serves layout JSON, the resolved Scene and Swimlane), SVG, layout JSON (`regions`, `actions`, `debug`) and resolved-Scene digests are identical to `34ed683e4`; corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ### R10-2 (minor): the cache key and a post-render recompute guard a test-only producer swap
 

@@ -18,7 +18,7 @@ import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
-import { assessSwimlaneFinalLayout } from '../../graph/final-fields.ts'
+import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { createSwimlaneStorage } from '../../swimlane/storage.ts'
@@ -51,7 +51,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         checkAllGraphAuthoredStyles(graph)
         applyFlowchartLabelWrapping(graph, context.renderOptions, context.styleFace)
         const drawing = createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
-        const uncertifiedLayout = assessSwimlaneFinalLayout(drawing, request, strategy)
+        const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
         const value = measureRenderStage('drawing', () => {
           if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)

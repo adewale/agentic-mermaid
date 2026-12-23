@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createMermaidRenderer } from '../index.ts'
 import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
-import { encodeSwimlaneFinalFields, assessSwimlaneFinalLayout } from '../basalt/graph/final-fields.ts'
+import { swimlaneFinalCheck } from '../basalt/graph/final-fields.ts'
 import { withRouteGraphRequest } from '../basalt/graph/produce.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -15,15 +15,11 @@ test('the Swimlane final-family fold retains report failures and refuses strict 
   withRouteGraphRequest(input, options, {}, scope => scope.withSwimlane(drawing => {
     const first = drawing.drawing.nodes[0]!, next = drawing.drawing.nodes[1]!, boxes = drawing.geometry.boxes
     drawing.geometry.setBox(next.box, { owner: next.owner, role: 'node', ...rectangleFromSize(boxes.x[first.box]!, boxes.y[first.box]!, boxes.width[first.box]!, boxes.height[first.box]!) })
-    const encoded = encodeSwimlaneFinalFields(drawing, scope.request, 'flowchart:final').uncertifiedLayout
-    expect(encoded?.violations.some(value => value.kind === 'nodeOverlaps')).toBe(true)
-    expect(assessSwimlaneFinalLayout(drawing, scope.request, 'flowchart:final')).toEqual(encoded)
+    expect(swimlaneFinalCheck(drawing, scope.request, 'flowchart:final').uncertifiedLayout?.violations.some(value => value.kind === 'nodeOverlaps')).toBe(true)
     const strict = resolveRenderRequestForExecution(input, { ...options, layoutSafety: 'strict' }, 'svg')
-    expect(() => encodeSwimlaneFinalFields(drawing, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
-    expect(() => assessSwimlaneFinalLayout(drawing, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
+    expect(() => swimlaneFinalCheck(drawing, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
     boxes.x[next.box] = Number.NaN
-    expect(() => encodeSwimlaneFinalFields(drawing, scope.request, 'flowchart:final')).toThrow()
-    expect(() => assessSwimlaneFinalLayout(drawing, scope.request, 'flowchart:final')).toThrow()
+    expect(() => swimlaneFinalCheck(drawing, scope.request, 'flowchart:final')).toThrow()
   }))
 })
 
