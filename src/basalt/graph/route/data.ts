@@ -35,3 +35,18 @@ function shapeAt(node: Pick<RouteLayoutNode, 'source' | 'inlineStyle'>, x: numbe
   shapes.set(node, shape)
   return shape
 }
+
+/** One reader's group frames: a group's box with fields read from its row.
+ * Lane passes read every group's frame for each candidate they test. A row
+ * keeps its identity while its fields hold, so a frame is rebuilt only when
+ * its row or its box changes. Frames are frozen; readers only read them. */
+export function routeGroupFrames<Row extends { readonly box: number }, Fields extends object>(geometry: { readonly boxes: BoxColumns }, rows: () => readonly Row[], fields: (row: Row) => Fields): (at: number) => Readonly<{ x: number; y: number; width: number; height: number } & Fields> {
+  const frames: Array<{ row: Row; x: number; y: number; width: number; height: number; value: Readonly<{ x: number; y: number; width: number; height: number } & Fields> } | undefined> = []
+  return at => {
+    const row = rows()[at]!, boxes = geometry.boxes, x = boxes.x[row.box]!, y = boxes.y[row.box]!, width = boxes.width[row.box]!, height = boxes.height[row.box]!, last = frames[at]
+    if (last && last.row === row && Object.is(last.x, x) && Object.is(last.y, y) && Object.is(last.width, width) && Object.is(last.height, height)) return last.value
+    const value = Object.freeze({ x, y, width, height, ...fields(row) })
+    frames[at] = { row, x, y, width, height, value }
+    return value
+  }
+}

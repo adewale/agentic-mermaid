@@ -142,7 +142,11 @@ export function createRouteAccess(state: RouteStorage) {
       for (const other of neighbors) refreshPair(at, other)
     },
     setLabel: (at, label) => state.setLabel(at, label),
-    metrics: () => { ensurePorts(); ensurePairs(); return { portRate: measured === 0 ? 1 : attached / measured, crossings } },
+    // The crossing total is counted when it is read. Most readers (a
+    // checkpoint's before view, clipping, the port-lane admission) take only
+    // the port rate, and a stage that never reads crossings then neither
+    // builds the pair counters nor updates them on each route write.
+    metrics: () => { ensurePorts(); return { portRate: measured === 0 ? 1 : attached / measured, get crossings() { ensurePairs(); return crossings } } },
     crossings(involved) {
       ensurePairs()
       if (!involved) return crossings
