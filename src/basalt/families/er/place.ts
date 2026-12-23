@@ -27,7 +27,6 @@ export function erHeaderBlock(text: DisplayTextInput, style: ResolvedRenderStyle
 export function erGroupBlock(text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
   return preparePixelText(text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing })
 }
-export type ErAttributeBlocks = ReturnType<typeof erAttributeBlocks>
 export function erAttributeBlocks(attr: ErAttribute) {
   const mono = { display: 'literal' as const, fontSize: M.attrFontSize, fontWeight: M.attrFontWeight, monospace: true }
   return {
@@ -41,40 +40,29 @@ export function erEmptyAttributeBlock(): PixelTextBlock {
 }
 export const ER_COMMENT_GAP = 12
 /** Width of an entity's comment column, 0 when no attribute has one. */
-export function erCommentColumnWidth(attributes: readonly ErAttributeBlocks[]): number {
-  const widest = Math.max(0, ...attributes.map(blocks => blocks.comment?.width ?? 0))
+export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number {
+  const widths = attributes.map(attr => attr.comment ? erAttributeBlocks(attr).comment!.width : 0)
+  const widest = Math.max(0, ...widths)
   return widest > 0 ? widest + ER_COMMENT_GAP : 0
 }
 
-/** An entity's text, prepared once for sizing, layout and paint, and the
- * table size it needs. */
-export interface ErEntityMeasure {
-  width: number
-  height: number
-  headerHeight: number
-  labelBlock: PixelTextBlock
-  attributeBlocks: ErAttributeBlocks[]
-  emptyAttributeBlock?: PixelTextBlock
-}
-/** Entity measures by entity id. */
-export type EntitySizeMap = Map<string, ErEntityMeasure>
+/** Measured table size by entity id. */
+export type EntitySizeMap = Map<string, { width: number; height: number; headerHeight: number }>
 export function measureErEntities(model: ErModel): EntitySizeMap {
   const { diagram, style } = model, sizes: EntitySizeMap = new Map()
   for (const entity of diagram.entities) {
     const labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    const attributeBlocks = entity.attributes.map(erAttributeBlocks)
-    const emptyAttributeBlock = attributeBlocks.length === 0 ? erEmptyAttributeBlock() : undefined
-    let maxAttrW = emptyAttributeBlock?.width ?? 0
-    const commentColumn = erCommentColumnWidth(attributeBlocks)
-    for (const [i, blocks] of attributeBlocks.entries()) {
-      const keySlot = entity.attributes[i]!.keys.length ? blocks.keys.width + 14 : 0
+    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock().width : 0
+    const commentColumn = erCommentColumnWidth(entity.attributes)
+    for (const attr of entity.attributes) {
+      const blocks = erAttributeBlocks(attr)
+      const keySlot = attr.keys.length ? blocks.keys.width + 14 : 0
       const w = blocks.type.width + blocks.name.width + keySlot + ER_COMMENT_GAP + commentColumn
       if (w > maxAttrW) maxAttrW = w
     }
     const width = Math.max(M.minWidth, labelBlock.width + style.nodePaddingX * 2, maxAttrW + Math.max(8, style.nodePaddingX) * 2)
     const headerHeight = Math.max(M.headerHeight, labelBlock.height + style.nodePaddingY * 2)
-    const height = headerHeight + Math.max(attributeBlocks.length, 1) * M.rowHeight
-    sizes.set(entity.id, { width, height, headerHeight, labelBlock, attributeBlocks, ...(emptyAttributeBlock ? { emptyAttributeBlock } : {}) })
+    sizes.set(entity.id, { width, height: headerHeight + Math.max(entity.attributes.length, 1) * M.rowHeight, headerHeight })
   }
   return sizes
 }
