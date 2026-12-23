@@ -11,6 +11,11 @@ import { createOwnedDirectPaintRecorder, directPaintGroupContext, directPaintAnc
 import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
+import { writeMarkSvg, type PaintColours } from './svg-writer.ts'
+import { createCommonColorPhaseResolver, type DiagramColors } from '../theme.ts'
+import { projectSvgCss, transformSvgCssValues } from '../svg-structure.ts'
+import { formatSvgNumbers } from '../svg-postprocess.ts'
+import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -28,7 +33,9 @@ interface GroupFragment extends FragmentData {
   readonly conditional: boolean
   readonly opacity: number
 }
-type Fragment = (FragmentData & { readonly kind: 'leaf'; readonly svg: string; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
+/** A document fragment's bytes are final once the drawing's stylesheets are
+ * known (drawingColours). */
+type Fragment = (FragmentData & { readonly kind: 'leaf'; svg: string; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
 export interface DirectDrawing {
   readonly svg: string
   readonly paint: ScenePaintGeometryInspection
@@ -105,6 +112,57 @@ function appendSvg(output: string[], svg: string | GroupSvg, pad: string): void 
   output.push(join, indentAfterBreaks(svg.close, pad))
 }
 
+const CUSTOM_PROPERTY = /--[\w-]+\s*:/
+
+/** The colour phase of a drawing this code writes (W5.14). Finishing would
+ * resolve every var() and color-mix() against the document's own stylesheets
+ * and respell long numbers; this does both once, as the drawing is written.
+ * - The stylesheets are those of the document fragments written before the
+ *   first mark: a built-in producer writes its header and stylesheets first.
+ *   A later fragment that declares a custom property would change colours
+ *   already written, and is refused.
+ * - Marks resolve each fill and stroke through the phase as they are written
+ *   (svg-writer.ts), with the resolver Basalt's writer uses.
+ * - Passed-through markup (document fragments, group tags, the backdrop)
+ *   keeps the lexical pass, over that fragment only. */
+function drawingColours(colors: DiagramColors) {
+  const sheets: string[] = [], pending: (() => void)[] = []
+  let phase: PaintColours | undefined
+  const write = (svg: string): string => {
+    const coloured = svg.includes('(') ? transformSvgCssValues(svg, phase!) : svg
+    return SVG_LONG_DECIMAL.test(coloured) ? formatSvgNumbers(coloured) : coloured
+  }
+  return {
+    /** The phase, fixed by the stylesheets written so far. */
+    seal(): PaintColours {
+      if (phase) return phase
+      phase = createCommonColorPhaseResolver(colors, sheets)
+      for (const publish of pending) publish()
+      return phase
+    },
+    /** Passed-through markup; `publish` receives its output bytes once the
+     * stylesheets are known, which is now after the first mark. */
+    markup(svg: string, publish: (written: string) => void): void {
+      const contexts = svg.includes('style') ? projectSvgCss(svg).styleContexts.map(range => svg.slice(range.start, range.end)) : []
+      if (!phase) {
+        sheets.push(...contexts)
+        pending.push(() => publish(write(svg)))
+        return
+      }
+      if (contexts.some(css => CUSTOM_PROPERTY.test(css))) throw new TypeError('A direct drawing declares a custom property after its first mark')
+      publish(write(svg))
+    },
+  }
+}
+
+/** Passed-through markup written after the first mark. */
+function lateMarkup(colours: ReturnType<typeof drawingColours>, svg: string): string {
+  colours.seal()
+  let written = svg
+  colours.markup(svg, value => { written = value })
+  return written
+}
+
 function composeSvg(parts: readonly Fragment[], backdrop: string): string {
   const output: string[] = []
   for (let i = 0; i < parts.length; i++) {
@@ -117,7 +175,7 @@ function composeSvg(parts: readonly Fragment[], backdrop: string): string {
 
 /** Feed each emitted occurrence to inspection without copying its descendants
  * every time a group wraps them. Reused fragments keep distinct occurrence keys. */
-function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean): ScenePaintGeometryInspection {
+function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean, drawn: WeakMap<Fragment, string>): ScenePaintGeometryInspection {
   const recorder = createOwnedDirectPaintRecorder(header)
   const groups: GroupFragment[] = []
   type Occurrence = Omit<DirectPaintEntry, 'node' | 'key'>
@@ -135,10 +193,10 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
         visit(fragment.children, key, { parentMatrix, ancestors, owner, conditional, groupOpacity })
         groups.pop()
       } else if (occurrence) {
-        const bound = !fragment.conditional && observe(fragment.node, fragment.svg)
+        const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg)
         recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional || !bound, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner)
       } else {
-        const bound = !fragment.conditional && observe(fragment.node, fragment.svg)
+        const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg)
         recorder.leaf(fragment.node, key, undefined, undefined, !bound)
       }
     }
@@ -169,6 +227,9 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
  * - Identity and Scene shape: ids come from the family's admitted model,
  *   resources are de-duplicated by their serializers, and Scene facts come
  *   from the typed constructors that consumers read them from.
+ * - Final colours and numbers: paint is resolved against the document's own
+ *   stylesheets as it is written, and long numbers in passed-through markup
+ *   are respelled (drawingColours), so finishing skips both passes.
  * - Work limits and accessibility metadata stay checked: node, point, text
  *   and serialization budgets, and the control-character refusal for
  *   accTitle and accDescr, which real hostile input still reaches.
@@ -199,12 +260,22 @@ export function drawDirect(
   // trusted; an extension or borrowed producer gets a frozen fragment so it
   // cannot change bytes or children after they were validated and inspected.
   const ownFragment = <T extends Fragment>(fragment: T): T => { if (emission.retainFragment()) ownedFragments.add(fragment); return privateGroups ? fragment : Object.freeze(fragment) }
+  // That producer's colours are resolved as it writes. Paint inspection reads
+  // a document fragment as the producer wrote it.
+  const colours = privateGroups ? drawingColours(context.colors) : undefined
+  const drawn = new WeakMap<Fragment, string>()
   const leaf = (node: LeafNode): Fragment => {
-    const captured = emission.leaf(node)
-    const svg = validator.node(captured.node)
-    return ownFragment({ kind: 'leaf', node: captured.node, svg, conditional: captured.conditional, nodeCount: 1, depth: 0,
+    const captured = emission.leaf(node), mark = captured.node
+    const svg = validator.node(mark, 0, colours && mark.kind !== 'document' ? writeMarkSvg(mark, colours.seal()) : undefined)
+    const fragment = ownFragment({ kind: 'leaf', node: mark, svg, conditional: captured.conditional, nodeCount: 1, depth: 0,
       prepared: node.kind === 'document' ? !/<\s*text/i.test(svg)
         : node.kind !== 'text' || node.measurement === 'prepared' && node.block !== undefined })
+    if (colours && mark.kind === 'document') colours.markup(svg, written => {
+      if (written === svg) return
+      drawn.set(fragment, svg)
+      fragment.svg = written
+    })
+    return fragment
   }
   const factory: DrawingFactory<Fragment> = {
     shape: fields => leaf(marks.shape(marks.writtenShapeFields(fields))),
@@ -250,6 +321,7 @@ export function drawDirect(
       if (characters > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) throw new RangeError('Direct-drawing group has an oversized SVG serialization')
       const shell = marks.group({ ...shellFields, children: [] })
       validator.node(shell)
+      const open = colours ? lateMarkup(colours, shell.open) : shell.open
       validator.depth(depth)
       const capturedShell = emission.snapshot(shell)
       const matrix = capturedShell ? emission.group(capturedShell, shell) : undefined
@@ -260,9 +332,9 @@ export function drawDirect(
       // A successful shell snapshot follows payment for the submitted child
       // slots, bounding the additional retained indent vectors by that work.
       let svg: string | GroupSvg | undefined = privateChildren && capturedShell && typeof shell.join === 'string'
-        ? groupSvg(shell, children, indents, characters) : undefined
+        ? groupSvg({ open, close: shell.close, join: shell.join }, children, indents, characters) : undefined
       if (!svg) {
-        const fragments = [shell.open]
+        const fragments = [open]
         for (let i = 0; i < children.length; i++) {
           const child = children[i]!
           const value = child.svg
@@ -300,7 +372,8 @@ export function drawDirect(
   }
   if (nodeCount > SCENE_VALIDATION_LIMITS.maxNodes) throw new RangeError('Direct drawing contains too many emitted nodes')
   if (characters > SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) throw new RangeError('Direct drawing exceeds the final SVG limit')
-  const backdrop = pageRectFor(document, { seed: 0, ...(style ? { style } : {}) })
+  const page = pageRectFor(document, { seed: 0, ...(style ? { style } : {}) })
+  const backdrop = colours ? lateMarkup(colours, page) : page
   const svg = hasChunks ? composeSvg(parts, backdrop)
     : parts.map((part, index) => index === 0 && backdrop ? `${part.svg}\n${backdrop}` : part.svg).join('\n')
   assertFinalSvgByteBudget(svg, 'direct drawing output')
@@ -310,7 +383,7 @@ export function drawDirect(
   const finalHeader = emission.snapshot({ family: document.family, width: document.width, height: document.height, colors: document.colors, transparent: document.transparent })
   const paintHeader = { ...capturedHeader, family: finalHeader?.family ?? family }
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
-  const paint = inspectPaint(paintHeader, parts, emission.observe)
+  const paint = inspectPaint(paintHeader, parts, emission.observe, drawn)
   emission.finish(paint, paintHeader)
   return { svg, header: paintHeader, preparedText, paint, written: privateGroups }
 }

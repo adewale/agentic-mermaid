@@ -820,11 +820,11 @@ function validateRole(kind: string, value: unknown, path: string, state: Validat
   return true
 }
 
-function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState): string | undefined {
+function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState, written?: string): string | undefined {
   let serialized: string | undefined
   let exactBytes: number | undefined
   try {
-    serialized = sceneNodeSerialization(value)
+    serialized = written ?? sceneNodeSerialization(value)
     const bytes = boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
     // A successful count is exact for both budgets. An oversized node only
     // gave us a lower bound, so the aggregate still needs its own count.
@@ -1637,19 +1637,19 @@ function chargeDrawnText(value: string, state: ValidationState, path: () => stri
   if (!state.budget.textExceeded) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', value, path(), state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
 }
 
-function chargeDrawnSerialization(node: SceneNode, path: string, state: ValidationState): string | undefined {
-  const serialized = sceneNodeSerialization(node)
+function chargeDrawnSerialization(node: SceneNode, path: string, state: ValidationState, written?: string): string | undefined {
+  const serialized = written ?? sceneNodeSerialization(node)
   // Three UTF-8 bytes per UTF-16 unit bound the exact count, which is
   // needed only when the bound could cross either serialization budget.
   if (serialized.length * 3 <= MAX_SERIALIZATION_BYTES_PER_NODE && state.budget.serializationBytes + serialized.length * 3 <= MAX_AGGREGATE_SERIALIZATION_BYTES) {
     state.budget.serializationBytes += boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
     return serialized
   }
-  return validateNodeSerialization(node, path, state)
+  return validateNodeSerialization(node, path, state, written)
 }
 
 /** The trusted counterpart of validateNode followed by node()'s serialization. */
-function chargeDrawnNode(node: SceneNode, state: ValidationState): string | undefined {
+function chargeDrawnNode(node: SceneNode, state: ValidationState, written?: string): string | undefined {
   const path = `scene.parts[${state.nodeCount}]`
   if (++state.nodeCount > MAX_SCENE_NODES) {
     if (state.nodeCount === MAX_SCENE_NODES + 1) add(state.diagnostics, 'SCENE_BOUNDS', path, 'contains too many Scene nodes', 'nodes')
@@ -1716,12 +1716,14 @@ function chargeDrawnNode(node: SceneNode, state: ValidationState): string | unde
     if (longPathData(route.geometry as Geometry)) chargeDrawnProjectionPathData(node.terminalProjection?.geometry as Geometry | undefined, state, () => `${path}.terminalProjection.geometry`)
   }
   if (state.diagnostics.length > 0) return undefined
-  return chargeDrawnSerialization(node, path, state)
+  return chargeDrawnSerialization(node, path, state, written)
 }
 
 export interface DirectSceneValidator {
-  /** Rejects invalid source fields before writing; groups must have children: []. */
-  node(node: SceneNode, depth?: number): string
+  /** Rejects invalid source fields before writing; groups must have children: [].
+   * A trusted drawing may pass the mark's bytes it wrote itself, which are
+   * charged in place of the default serialization. */
+  node(node: SceneNode, depth?: number, written?: string): string
   depth(depth: number): void
   enclosure(artworkId: string, owner: SceneOwner): void
   /** Checks the full composed group limit without recounting its child bytes. */
@@ -1760,11 +1762,11 @@ export function createDirectSceneValidator(
     }
   }
   return {
-    node(node, nesting = 0) {
+    node(node, nesting = 0, written) {
       open()
       depth(nesting)
       if (trusted) {
-        const serialized = chargeDrawnNode(node, state)
+        const serialized = chargeDrawnNode(node, state, written)
         if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
         return serialized!
       }
