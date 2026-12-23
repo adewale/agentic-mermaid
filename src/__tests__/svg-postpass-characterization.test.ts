@@ -124,6 +124,12 @@ describe('SVG post-pass interaction contract', () => {
     const resolved = inlineResolvedColors(svg, { bg: 'white', fg: 'black', line: '#111111' })
     expect(resolved).toContain('<path fill="#123456" stroke="#000000"/>')
     expect(resolved).toContain('<rect fill="#808080" stroke="#fedcba"/>')
+    // Resolutions are shared by value: another document's family definitions
+    // and a changed palette field each resolve with their own values.
+    const palette = { bg: 'white', fg: 'black', line: '#111111' }
+    expect(inlineResolvedColors(svg.replace('--family:#fedcba', '--family:#010203'), palette)).toContain('stroke="#010203"')
+    palette.line = '#222222'
+    expect(inlineResolvedColors('<svg><path fill="var(--line)"/></svg>', palette)).toBe('<svg><path fill="#222222"/></svg>')
   })
 
   test('an optional color that becomes absent preserves live font palette references', () => {
