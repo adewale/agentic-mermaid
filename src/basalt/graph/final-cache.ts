@@ -1,13 +1,12 @@
 import { finalFamilyReceipt, withFinalFamilyCheck } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
-import { assessFamilyLayoutRead, isBox } from '../../family-rubric.ts'
 import type { CertifiedRouteRead } from './candidate.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-metadata.ts'
-import { finalGraphProgramFields } from '../../layout/final-graph-program.ts'
 import { type RouteStorage } from './route/model.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
 import type { FlatFinalGraphProgram } from '../../layout/positioned-values.ts'
-import type { GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
+import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
+import { prepareFinalProjectionCheck } from './final-check.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
@@ -65,10 +64,6 @@ export function finalFieldWriter() {
       transferred.add(target.value)
       copy(witnesses[target.value]!)
     },
-    inspect(root: FinalFieldValue): FlatFinalGraphProgram {
-      if (!root.reference || typeof root.value !== 'number') throw new TypeError('Final program requires its root record')
-      return ({ root: root.value, kind, length, nullPrototype, start, count, name, reference, value, immutable, witnesses, weight: 0 })
-    },
     finish(root: FinalFieldValue, weight: number): FlatFinalGraphProgram {
       if (!root.reference || typeof root.value !== 'number') throw new TypeError('Final program requires its root record')
       return ({ root: root.value, kind: (kind), length: (length), nullPrototype: (nullPrototype), start: (start), count: (count), name: (name), reference: (reference), value: (value), immutable: (immutable), witnesses: (witnesses), weight })
@@ -80,10 +75,15 @@ export { finalProgramResidency } from '../../layout/final-graph-program.ts'
 
 /** Run the ORIGINAL final family projection over current constructor rows.
  * Its result is encoded directly, never a RenderedLayout/PositionedGraph. */
-export function encodeRouteProjection(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>, writer: GraphProjectionSink<FinalFieldValue>, debug = false): FinalFieldValue {
+export function encodeRouteProjection<Value = FinalFieldValue>(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>, writer: GraphProjectionSink<Value>, debug = false): Value {
+  return projectGraphFields(routeProjectionRead(state, canvas, membership), writer, { debug })
+}
+
+/** The projection's source accessors over the selected slab rows. */
+function routeProjectionRead(state: RouteStorage, canvas: number, membership: ReadonlyMap<number, readonly string[]>): GraphProjectionRead<number, number, number> {
   const input = (state).final, drawing = (state).drawing, geometry = input.geometry
   const frame = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
-  const value = projectGraphFields<number, number, number, FinalFieldValue>({
+  return {
     nodes: () => drawing.nodes.map((_, at) => at), edges: () => input.edges.map((_, at) => at), groups: () => input.groupRoots,
     width: () => geometry.boxes.width[canvas]!, height: () => geometry.boxes.height[canvas]!,
     nodeId: at => drawing.nodes[at]!.source.id, nodeLabel: at => drawing.nodes[at]!.source.label, nodeShape: at => drawing.nodes[at]!.source.shape,
@@ -95,8 +95,7 @@ export function encodeRouteProjection(state: RouteStorage, canvas: number, membe
     groupId: at => input.groups[at]!.id, groupLabel: at => input.groups[at]!.label, groupFrame: at => frame(input.groups[at]!.box),
     children: at => input.groups[at]!.children, members: at => membership.get(at) ?? input.groups[at]!.nodeIds,
     concurrency: at => input.groups[at]!.concurrencyRegion, headerHeight: at => input.groups[at]!.headerHeight,
-  }, writer, { debug })
-  return value
+  }
 }
 
 /** Actual selected post-title source fields. This produces data only: cache
@@ -153,18 +152,20 @@ export function encodeRouteFinalFields(read: CertifiedRouteRead, metadata: reado
       rootFields.push(['title', writer.record([['text', writer.value(title.text)], ['x', writer.value(geometry.points.x[at]!)], ['y', writer.value(geometry.points.y[at]!)], ['block', writer.value(title.block)]])])
     } else rootFields.push([key, writer.value(value)])
   }
-  const graph = writer.record(rootFields), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
+  const graph = writer.record(rootFields), projectionRead = routeProjectionRead(read.state, read.canvas, read.membership), projection = projectGraphFields(projectionRead, writer)
+  const check = prepareFinalProjectionCheck(projectionRead)
   checkRouteFinalRequest(read, request)
-  return finishFinalFields(writer, graph, projection, request, strategy, () => read.uncertifiedLayout)
+  return finishFinalFields(writer, graph, projection, check, request, strategy, () => read.uncertifiedLayout)
 }
 
 /** Assess the actual selected post-title fields without constructing a cache
- * graph root. The normalized projection and final-family policy are shared. */
+ * graph root or encoding the projection: the check reads the slab through the
+ * projection's accessors. The final-family policy is shared. */
 export function assessRouteFinalLayout(read: CertifiedRouteRead, metadata: readonly (readonly [string, unknown])[], request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
   for (const [key, value] of metadata) checkRouteFinalMetadataField(read, key, value)
-  const writer = finalFieldWriter(), projection = encodeRouteProjection(read.state, read.canvas, read.membership, writer)
+  const check = prepareFinalProjectionCheck(routeProjectionRead(read.state, read.canvas, read.membership))
   checkRouteFinalRequest(read, request)
-  return finalProjectionReceipt(writer, projection, request, strategy, () => read.uncertifiedLayout).uncertifiedLayout
+  return finalProjectionReceipt(check, () => undefined, request, strategy, () => read.uncertifiedLayout)
 }
 
 function checkRouteFinalMetadataField(read: CertifiedRouteRead, key: string, value: unknown): void {
@@ -202,20 +203,20 @@ export function encodeSwimlaneFinalFields(read: ReturnType<typeof createSwimlane
     else value = writer.value(read.uncertifiedLayout)
     return [key, value]
   }))
-  const projection = encodeSwimlaneProjection(read, writer, geometry)
-  const captured = finishFinalFields(writer, root, projection, request, strategy, () => read.uncertifiedLayout)
+  const projectionRead = swimlaneProjectionRead(read), projection = projectGraphFields(projectionRead, writer)
+  const captured = finishFinalFields(writer, root, projection, prepareFinalProjectionCheck(projectionRead), request, strategy, () => read.uncertifiedLayout)
   return { ...captured, program: { ...captured.program, mutable: true as const } }
 }
 
 /** Cold rendering needs the same final-family assessment, without a retained
  * graph/cache root. The normalized projection and policy are unchanged. */
 export function assessSwimlaneFinalLayout(read: ReturnType<typeof createSwimlaneStorage>, request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
-  const writer = finalFieldWriter(), projection = encodeSwimlaneProjection(read, writer, read.geometry)
-  return finalProjectionReceipt(writer, projection, request, strategy, () => read.uncertifiedLayout).uncertifiedLayout
+  return finalProjectionReceipt(prepareFinalProjectionCheck(swimlaneProjectionRead(read)), () => undefined, request, strategy, () => read.uncertifiedLayout)
 }
 
-function encodeSwimlaneProjection(read: ReturnType<typeof createSwimlaneStorage>, writer: ReturnType<typeof finalFieldWriter>, geometry: typeof read.geometry): FinalFieldValue {
-  return projectGraphFields<typeof read.nodes[number], typeof read.edges[number], typeof read.groups[number], FinalFieldValue>({
+function swimlaneProjectionRead(read: ReturnType<typeof createSwimlaneStorage>): GraphProjectionRead<typeof read.nodes[number], typeof read.edges[number], typeof read.groups[number]> {
+  const geometry = read.geometry
+  return {
     nodes: () => read.nodes, edges: () => read.edges, groups: () => read.groups,
     width: () => geometry.boxes.width[read.canvas]!, height: () => geometry.boxes.height[read.canvas]!,
     nodeId: node => node.id, nodeShape: node => node.shape, nodeLabel: node => node.label, nodeBlock: node => node.labelBlock,
@@ -223,50 +224,21 @@ function encodeSwimlaneProjection(read: ReturnType<typeof createSwimlaneStorage>
     edge: edge => edge, edgeBlock: edge => edge.labelBlock, points: read.points, anchor: read.label,
     groupId: group => group.id, groupLabel: group => group.label, groupFrame: read.frame, children: group => group.children,
     members: group => group.nodeIds, concurrency: group => group.concurrencyRegion, headerHeight: group => group.headerHeight,
-  }, writer)
+  }
 }
 
-function finalProjectionReceipt(writer: ReturnType<typeof finalFieldWriter>, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
+function finalProjectionReceipt(check: ReturnType<typeof prepareFinalProjectionCheck>, retain: () => void, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
   const family = resolvedRenderExecutionPlanOf(request).family.id
   if (family !== 'flowchart' && family !== 'state') throw new TypeError('Final family fields require the actual graph family')
-  let retainedProjection: FinalFieldValue | undefined
-  const uncertifiedLayout = withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessFinalProjection(writer.inspect(projection), family).violations, () => { retainedProjection = projection }, previous))
-  if (!retainedProjection) throw new TypeError('Final family projection was not retained')
-  return { retainedProjection, uncertifiedLayout }
+  return withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, check(family), retain, previous))
 }
 
-function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
-  const { retainedProjection, uncertifiedLayout } = finalProjectionReceipt(writer, projection, request, strategy, previous)
+function finishFinalFields(writer: ReturnType<typeof finalFieldWriter>, graph: FinalFieldValue, projection: FinalFieldValue, check: ReturnType<typeof prepareFinalProjectionCheck>, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined) {
+  let retainedProjection: FinalFieldValue | undefined
+  const uncertifiedLayout = finalProjectionReceipt(check, () => { retainedProjection = projection }, request, strategy, previous)
+  if (!retainedProjection) throw new TypeError('Final family projection was not retained')
   const resultFields: Array<readonly [string, FinalFieldValue]> = [['positioned', graph]]
   if (uncertifiedLayout) resultFields.push(['uncertifiedLayout', writer.value(uncertifiedLayout)])
   const root = writer.record([['result', writer.record(resultFields)], ['projection', retainedProjection]])
   return ({ program: writer.finish(root, 0), uncertifiedLayout })
-}
-
-/** The complete EXISTING normalized-family fold, over encoded source fields.
- * This is distinct from both candidate route assessment and paint evidence. */
-export function assessFinalProjection(program: FlatFinalGraphProgram, family: 'flowchart' | 'state') {
-  const fields = finalGraphProgramFields(program), projection = program.root
-  const ref = (at: number, key: string): number => { const value = fields.reference(at, key); if (value === undefined) throw new TypeError('Final projection field is unavailable'); return value }
-  const members = (key: string) => { const value = fields.reference(projection, key); return value === undefined ? [] : fields.list(value) }
-  const bounds = ref(projection, 'bounds')
-  const rect = (at: number) => ({ x: fields.number(at, 'x'), y: fields.number(at, 'y'), w: fields.number(at, 'w'), h: fields.number(at, 'h') })
-  const optionalRect = (at: number, key: string) => { const value = fields.reference(at, key); return value === undefined ? undefined : rect(value) }
-  const visibility = (at: number, key: string): 'visible' | 'hidden' | 'semantic' | undefined => {
-    const value = fields.scalar(at, key)
-    if (value !== undefined && value !== 'visible' && value !== 'hidden' && value !== 'semantic') throw new TypeError('Final projection visibility is unavailable')
-    return value
-  }
-  return assessFamilyLayoutRead<number, number, number, number>({
-    nodes: () => members('nodes'), edges: () => members('edges'), groups: () => members('groups'), labels: () => members('labels'),
-    kind: () => family, width: () => fields.number(bounds, 'w'), height: () => fields.number(bounds, 'h'),
-    nodeId: at => fields.string(at, 'id'), nodeRect: rect, nodeLabelBounds: at => optionalRect(at, 'labelBounds'), nodeLabelVisibility: at => visibility(at, 'labelVisibility'),
-    nodeIsBox: at => isBox({ shape: fields.string(at, 'shape') }), edgeId: at => fields.string(at, 'id'),
-    edgeLabelBounds(at) { const label = fields.reference(at, 'label'); return label === undefined ? undefined : optionalRect(label, 'bounds') },
-    *points(at) { for (const point of fields.list(ref(at, 'path'))) yield [fields.number(point, '0'), fields.number(point, '1')] },
-    labelId: at => fields.string(at, 'id'), labelBounds: at => optionalRect(at, 'bounds'), labelVisibility: at => visibility(at, 'visibility'),
-    groupId: at => fields.string(at, 'id'), groupRect: rect,
-    parent(at) { const value = fields.scalar(at, 'parentId'); if (value !== undefined && typeof value !== 'string') throw new TypeError('Final parent identity is unavailable'); return value },
-    members(at) { const value = fields.value(at, 'members'); if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new TypeError('Final source group membership is unavailable'); return value },
-  })
 }
