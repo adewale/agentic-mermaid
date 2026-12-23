@@ -372,3 +372,57 @@ xychart
       .toThrow(RangeError)
   })
 })
+
+// Owner decision 17: a built-in family's own direct drawing is no longer
+// validated as a Scene or walked by the output-security gate after it is
+// written. The writer's escaping, admission and the XML-carriable repair carry
+// those guarantees, so they are proved here at the public output of every
+// family on the shared direct writer, with the full final-byte walk and an
+// independent XML parser as oracles. If a writer stopped escaping authored
+// text, its output would hold active content, a reference or broken XML.
+describe('built-in direct writers keep hostile authored text inert', () => {
+  const child = spawnSync(process.execPath, [join(import.meta.dir, 'children', 'renderer-security', 'hostile-direct-writer.ts')], {
+    cwd: join(import.meta.dir, '../..'), env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, encoding: 'utf8', timeout: 120_000, maxBuffer: 256 * 1024 * 1024,
+  })
+  type Row = { family: string; payload: string; security: string; svg?: string; direct?: boolean; error?: string }
+  const line = child.stdout?.split('\n').find(text => text.startsWith('HOSTILE_RENDERS '))
+  const rows: Row[] = line ? JSON.parse(line.slice('HOSTILE_RENDERS '.length)) : []
+  const families = [...new Set(rows.map(row => row.family))]
+
+  test('the child drew every family on the production path', () => {
+    expect(child.stderr).toBe('')
+    expect(child.status).toBe(0)
+    expect(families).toHaveLength(23)
+  })
+
+  test.each(families)('%s', family => {
+    let drawn = 0
+    for (const row of rows.filter(item => item.family === family)) {
+      const at = `${family}/${row.payload}/${row.security}`
+      if (row.svg === undefined) {
+        // Refused before drawing (the family grammar), or by the one Scene
+        // check real hostile input still reaches: a control character in
+        // accessibility metadata. Never by the output gate.
+        expect(row.error, at).not.toContain('OutputSecurityPolicy')
+        if (row.error!.includes('Scene validation')) expect(row.error, at).toContain('contains a control character')
+        continue
+      }
+      expect(row.direct, at).toBe(true)
+      expect(verifySvgDocumentEnvelope(row.svg), at).toBe(true)
+      expect(() => new SaxesParser({ xmlns: true }).write(row.svg!).close(), at).not.toThrow()
+      expect(applyOutputSecurityPolicy(row.svg, 'strict').diagnostics, at).toEqual([])
+      if (row.svg.includes('alert(1)')) drawn++
+    }
+    // The hostile text reaches the drawing for most payloads, so the oracles
+    // above examine the writer's escaping and not only a refusal.
+    expect(drawn).toBeGreaterThanOrEqual(12)
+  })
+
+  // A trusted drawing keeps this check: an entity can put a control character
+  // into accTitle or accDescr, which XML cannot carry.
+  test.each(['gitgraph', 'mindmap'])('%s accessibility text with a control character is still refused', family => {
+    for (const security of ['default', 'strict']) {
+      expect(rows.find(row => row.family === family && row.payload === 'entities' && row.security === security)?.error).toMatch(/Scene validation failed: scene\.parts\[\d+\]\.text: contains a control character/)
+    }
+  })
+})

@@ -144,7 +144,35 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return recorder.finish()
 }
 
-/** Emit leaves immediately and retain group handles until inspection. */
+/** Emit leaves immediately and retain group handles until inspection.
+ *
+ * The output contract of the shared direct writer (owner decision 17). A
+ * drawing written here for an enrolled family's original producer is safe and
+ * well formed as written; Scene validation and the output-security walk are
+ * kept only for drawings this code did not write (extensions, borrowed or
+ * replaced producers, external backends and passed-through markup).
+ * - Well-formed markup: every element and attribute name is a literal of the
+ *   mark constructors (marks.ts) and SvgWriter (svg-writer.ts); a group's
+ *   opening is checked inert by assertInertGroup when the mark is built.
+ * - Escaping: SvgWriter escapes every attribute value (escapeAttr) and text is
+ *   written through escapeXml; class tokens and data-* keys are checked
+ *   against the writer's grammar when the mark is built.
+ * - XML-legal characters: finishBackendGraphicalDrawing makes trusted
+ *   producers' text carriable (xmlCarriableText) before anything reads it.
+ * - No script, event handler or fetched URL: the writer has no element or
+ *   attribute that can carry one; paint, fonts and options are admitted as
+ *   inert CSS before drawing. The one reference it may write is the font
+ *   @import in its own stylesheet, which the finish still reports.
+ * - Identity and Scene shape: ids come from the family's admitted model,
+ *   resources are de-duplicated by their serializers, and Scene facts come
+ *   from the typed constructors that consumers read them from.
+ * - Work limits and accessibility metadata stay checked: node, point, text
+ *   and serialization budgets, and the control-character refusal for
+ *   accTitle and accDescr, which real hostile input still reaches.
+ * Evidence that would disprove it: hostile authored text in any family on
+ * this writer that leaves the public output failing the full security walk,
+ * the document envelope or an XML parser (renderer-security.test.ts), or any
+ * output or refusal that differs from full validation on the real corpus. */
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
