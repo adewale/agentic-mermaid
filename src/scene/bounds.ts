@@ -1021,12 +1021,6 @@ export function nodePaintBounds(node: SceneNode, parentTransform?: SceneTransfor
   return paintBounds(node, parentTransform, documentFont)
 }
 
-/** Existing path/compound envelope paint policy. Callers retain genuine
- * formatted operands; controls are envelope points, never polyline vertices. */
-export function pathEnvelopePaintBounds(local: Rectangle, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
-  if (transform && !inverseMatrix(transformMatrix(transform))) return undefined
-  return paintedPathEnvelope(local, paint, childPaints, conditionalPaint, transform)
-}
 function paintedPathEnvelope(local: Rectangle, paint: MarkPaint, childPaints?: readonly MarkPaint[], conditionalPaint?: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
   let base: Rectangle | undefined
   for (const piecePaint of [paint, ...childPaints ?? []]) {

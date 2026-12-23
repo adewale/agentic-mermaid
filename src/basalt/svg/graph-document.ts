@@ -3,7 +3,7 @@ import { decodeXML } from 'entities'
 import { graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from '../../shared/graphical-output.ts'
 import { applyOutputSecurityFindings, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
-import { certifyWrittenGraphPaint } from './paint-read.ts'
+import { certifyWrittenGraphPaint, readWrittenGraphPaint, type WrittenGraphPaintRead } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
 import { measureRenderStage } from '../../render-stages.ts'
@@ -27,7 +27,7 @@ import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, captureLeafPaint, escapeWrittenAttr, type LeafPaint } from './leaves.ts'
-import { graphSourceViewportPolicy, type GraphSourceViewportPolicy } from './viewport.ts'
+import { graphPaintViewport, type GraphSourceViewportPolicy } from './viewport.ts'
 
 export interface GraphDocumentOptions { readonly pageBackdrop?: boolean }
 export interface GraphFinalOptions extends GraphDocumentOptions { readonly idPrefix?: string; readonly compact?: boolean; readonly title?: string; readonly description?: string }
@@ -102,11 +102,17 @@ export interface WrittenGraphDocument {
     x: number; y: number; width: number; height: number
     /** Actual formatted original header, retained independently of expansion. */
     sourceFrame: Readonly<{ x: 0; y: 0; width: number; height: number }>
-    /** Existing mixed header/shape/text envelope decision; not final observed ink evidence. */
+    /** The union of the recorded paint envelopes; not observed ink evidence. */
     sourcePolicy?: GraphSourceViewportPolicy
   }>
+  /** Recorded once as the drawing is written; absent for paint outside the
+   * original bounded path data domain. */
+  readonly paintRead?: WrittenGraphPaintRead
   readonly limitations: readonly string[]
 }
+/** What the writer has written before its header: the read and the viewport
+ * need only these. */
+export type WrittenGraphBody = Pick<WrittenGraphDocument, 'components' | 'surfaces'> & { readonly emission: Pick<WrittenGraphDocument['emission'], 'tape' | 'surfaceGeometry'> }
 /** Actual pre-finishing root operands and character count from the shared
  * common-template program. This is source accounting, not computed paint. */
 export type GraphSourceHeaderRead = CommonHeaderSourceRead
@@ -355,7 +361,9 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), final,
     emission: ({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
+  // Bindings are complete only in Basalt's own final document context.
+  const paintRead = read && { ...read, complete: read.complete && document !== undefined && !document.styling.shadow && !document.styling.fontImport }
 
   const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? ({ ...output.emission, document }) : output.emission,
     viewport: ({ status: 'unverified' as const,
@@ -365,18 +373,19 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
       sourceFrame: ({ x: 0 as const, y: 0 as const, width: Number(formatSvgNumber(recorded.header.width)), height: Number(formatSvgNumber(recorded.header.height)) }),
       ...(policy ? { sourcePolicy: policy } : {}),
     }),
-    limitations: (['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The existing viewport policy mixes written header/shapes with raw paint/text; it is not final glyph/shape/shadow ink or computed CSS proof. Unsupported drawing contexts keep a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
+    ...(paintRead ? { paintRead } : {}),
+    limitations: (['Closed graph document subset; unsupported shapes/artwork refuse the entire request. No public selection or family cutover.', 'The viewport joins the canvas with the paint envelopes recorded from the written numbers; it is not final glyph/shape/shadow ink or computed CSS proof. A drawing with unmeasured or partially captured paint keeps a fixed/unrepaired viewport. Layout certification and final output-security admission remain unverified.']) })
   const inputs = ({ recorded, header, creation: recorded.paint.work, sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: recorded.paint.program })
   return { ...written, inputs, ...(finishing ? { finishing } : {}), ...(backendSvg === undefined ? {} : { backendSvg }), ...(admitPrecompact ? { admitPrecompact } : {}) }
 }
 /** Exact default backend document boundary for the admitted graph subset. */
 export function writeGraphDocument(recorded: RecordedGraphDocument, options: GraphDocumentOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => key !== 'pageBackdrop') || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean') throw new TypeError('Unsupported graph backend option')
-  const output = body(recorded, false, '', options.pageBackdrop ?? false)
+  const output = body(recorded, false, '', options.pageBackdrop ?? false), read = readWrittenGraphPaint(recorded, output)
   const common = commonHeader(recorded, true)
   if (common.root === undefined) throw new TypeError('Backend graph header was not emitted')
   const open = canonicalizeSceneNodeSerialization(common.root) + '\n' + common.style
-  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, common.header, undefined, undefined, undefined, { active: [], refs: common.references })
+  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, read, common.header, undefined, undefined, undefined, { active: [], refs: common.references })
 }
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
@@ -389,7 +398,9 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const sourceRootStyle = compiled.source.attributes.find(attribute => attribute.name === 'style')!.value, sourceCss = compiled.style.slice(7, -8)
   const colors = createCommonPaletteCssResolver(recorded.colors, [sourceRootStyle, sourceCss])
   const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, colors), recipe = recorded.header
-  const policy = graphSourceViewportPolicy(recorded, output.components), common = commonHeader(recorded, captureBackend)
+  // The paint envelopes are recorded once, before the header that their union sizes.
+  const read = readWrittenGraphPaint(recorded, output)
+  const policy = read && graphPaintViewport(recorded, output.components, read.inspection), common = commonHeader(recorded, captureBackend)
   const backendSvg = captureBackend ? canonicalizeSceneNodeSerialization(common.root!) + '\n' + common.style + output.backendBody! : undefined
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
@@ -401,7 +412,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  return result(recorded, written.svg, output, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert)
+  return result(recorded, written.svg, output, read, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert)
 }
 
 /** Finish the constructed direct output under its admitted request.
