@@ -21,7 +21,7 @@ import { cachedDirectDrawing, retainDirectDrawing, type RetainedDirectDrawing } 
 import { composeGeometryCertification } from './geometry-certification.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
-type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'>
+type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'> & { readonly written?: boolean }
 interface PositionedDirect { drawing: RenderableDirectDrawing; retained: RetainedDirectDrawing | undefined; producer: DrawingProducer; evidence?: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
