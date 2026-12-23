@@ -52,20 +52,3 @@ test('a floating State note renders through Basalt after a layout or verify requ
   for (const row of JSON.parse(child.stdout)) expect(row).toMatchObject({ staged: 'svg', same: true })
 })
 
-test('a caller writing its receipt certificate viewport changes no later caller of the same request', async () => {
-  const child = await run(process.execPath, [join(import.meta.dir, 'children', 'basalt', 'receipt-viewport-custody.ts')], options)
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  const rows = JSON.parse(child.stdout)
-  expect(rows.map((row: { path: string }) => row.path)).toEqual(['public', 'staged', 'kit'])
-  for (const row of rows) expect(row).toEqual({ path: row.path, repaired: true, sameSvg: true, sameViewport: true })
-})
-
-test('each pipeline returns its cold receipt whichever pipeline rendered the source first', async () => {
-  const order = join(import.meta.dir, 'children', 'basalt', 'pipeline-cache-order.ts')
-  const [publicFirst, kitFirst] = await Promise.all([run(process.execPath, [order, 'public', 'kit'], options), run(process.execPath, [order, 'kit', 'public'], options)])
-  for (const child of [publicFirst, kitFirst]) expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  // Each process renders a source once per pipeline, so the first render is
-  // that pipeline's cold one and the second follows the other pipeline's.
-  const byPipeline = (stdout: string) => Object.fromEntries(JSON.parse(stdout).map((row: { pipeline: string; source: string }) => [`${row.pipeline} ${row.source}`, row]))
-  expect(byPipeline(kitFirst.stdout)).toEqual(byPipeline(publicFirst.stdout))
-}, 30_000)

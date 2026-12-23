@@ -548,10 +548,11 @@ revision. A lane reports each as passed, failed or not run.
 
 | Gate | Requirement |
 | --- | --- |
-| G1 geometry | Phase A: slab geometry equals the current pipeline's on the layout grid for every real diagram of the family (docs corpus and user-issue fixtures), compared after every pass for graph families. Each difference is classified and reviewed; none is waved through. |
+| G1a invariants | Over the real diagrams of the family (docs corpus and user-issue fixtures) and one-step variants of each (an added edge, an added isolated node): no crash, content conserved (every source element drawn once), hard rubric metrics zero, and no certificate worse than its baseline unless listed. A render error fails the gate; it is not hashed as output (decision 25). Run by `bun eval/basalt/kit-oracle.ts --g1a`; `quality:check` gates Flowchart and State. |
+| G1b differences | Every byte difference from the baseline is classified: numeric within 1e-6, which passes; geometric with invariants and `quality:impact` unchanged, which passes once the owner approves it by name; worse on a real diagram, which needs `layout-tradeoff-approved`. Phase A no longer requires exact reproduction: a difference is reported with its class and approved, not engineered away (decision 25, amending decision 6). Classified by `eval/basalt/g1b.ts`. |
 | G2 meaning | Existing semantic tests pass with Basalt selected: identities, parents, endpoints, owned ink, serializer round-trip, terminal agreement. |
 | G3 certification | Status is never more favourable than the current pipeline's on equal geometry, with one exception (decision 15): where a work or output budget runs out, the rule is that a check is never certified unless it completed. Seeded defects (overlap, detached endpoint, hidden marker, clipped label) are reported as failed. |
-| G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
+| G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. Each pipeline gives identical bytes and receipts with itself: repeated renders, cold and warm caches; different call orders, including layout, `verify` and PNG before SVG; and after a caller writes to returned values (decision 25). |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
 | G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs (`cold.mjs paired cold corpus`, which times both paths twice per round in a seeded shuffled order; decision 16). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
@@ -753,7 +754,8 @@ if a family's Basalt path is not faster than its current one.
 4. The Trident changes are described in §5.1 for the owner to consider; none
    is made yet.
 5. "BM" and "ZM" are read correctly (§5).
-6. Phase A must reproduce today's geometry exactly (G1). Geometry-changing
+6. Phase A must reproduce today's geometry exactly (G1; amended by decision
+   25: differences are classified, not forbidden). Geometry-changing
    work stays in Phase B, which this plan does not authorise.
 
 **Owner decision, 22 December 2026: profile the cold path now**
@@ -1132,7 +1134,7 @@ if a family's Basalt path is not faster than its current one.
       do the old pipeline's modules lose their last users, and decision 9
       is measured at that cutover.
     - **Kept.** Decision 6 (geometry identical, G1 byte-identical public
-      SVG), G3 (certification never more favourable than the original),
+      SVG; since amended by decision 25, which splits G1 into G1a and G1b), G3 (certification never more favourable than the original),
       G4, G7 (decision 13) and G8.
     - **Cut.**
       - The Phase A compatibility replays (work-unit charges and

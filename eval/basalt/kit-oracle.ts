@@ -19,6 +19,11 @@
 //     --time a,b|none   output kinds to time (default svg:default)
 //     --rounds N        timed rounds per diagram (default 5)
 //     --json            print the whole report as JSON
+//     --g1a             run the G1a gate instead (decision 25, eval/basalt/g1a.ts): per
+//                       pipeline, over the selected diagrams and one-step variants of each,
+//                       no render error, content conserved, hard rubric metrics zero, and
+//                       a certificate no worse than the current pipeline's (allow list:
+//                       g1a-allow.json); exits 1 on any failure; reports time per pipeline
 //
 // Caches are off by default (the ELK cache and the position-cache experiment,
 // as eval/basalt/probe/cold.mjs does): with them on, whichever pipeline renders
@@ -68,9 +73,6 @@ const { installBasaltC4Kit } = await import('../../src/svg-family-hooks/c4.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
-const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
-const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../src/shared/family-router.ts')
-const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-detection.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
   await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
   await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
@@ -234,12 +236,7 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
 const plainBasalt = (kind: Kind, source: string) => kind.basalt ? kind.basalt(source) : basaltOn(() => kind.public(source))
 
 // ---------------------------------------------------------------- selection
-const familyOf = (diagram: { family?: string; source: string }): string => {
-  if (diagram.family) return diagram.family
-  const first = mermaidFirstLine(diagram.source)
-  try { const found = classifyMermaidFamilyFromFirstLine(first) as { family?: string } | undefined; if (found?.family) return found.family } catch { /* undetected */ }
-  return detectCompatibilityGraphFamilyFromFirstLine(first) ?? '?'
-}
+const { familyOf } = await import('./g1a.ts')
 const families = list('--families') ?? GRAPH_KIT
 const unknown = families.filter(family => !GRAPH_KIT.includes(family))
 if (unknown.length) { console.error(`Not a graph-kit family: ${unknown.join(', ')} (one of ${GRAPH_KIT.join(', ')})`); process.exit(2) }
@@ -254,6 +251,88 @@ const diagrams = (await realDiagrams()).map(diagram => ({ ...diagram, family: fa
   .filter(diagram => families.includes(diagram.family))
   .filter(diagram => { const index = seen.get(diagram.family) ?? 0; seen.set(diagram.family, index + 1); return !quick || index % 8 === 0 || LANDMARKS.has(diagram.id) })
   .filter(diagram => !ids || ids.includes(diagram.id))
+
+// ---------------------------------------------------------------- G1a arm
+if (flag('--g1a')) process.exit(await runG1a())
+
+async function runG1a(): Promise<number> {
+  const g1a = await import('./g1a.ts')
+  const api = await import('../../src/agent/index.ts')
+  const { assessRenderedLayout, familyHardViolations } = await import('../../src/family-rubric.ts')
+  const { assessLayout, hardViolations } = await import('../../src/layout-rubric.ts')
+  const { layoutGraphSync } = await import('../../src/layout-engine.ts')
+  const { parseMermaid } = await import('../../src/parser.ts')
+  const { normalizeMermaidSource } = await import('../../src/mermaid-source.ts')
+  const graphOf = (source: string) => parseMermaid(normalizeMermaidSource(source).familyText)
+  const ROUTED = new Set(['flowchart', 'state'])
+  const rubrics = {
+    familyHard: (layout: unknown) => familyHardViolations(assessRenderedLayout(layout as Parameters<typeof assessRenderedLayout>[0])).map(v => `${v.metric} ${JSON.stringify(v.targets ?? v.detail ?? '')}`),
+    routeHard: (source: string, positioned: unknown) => hardViolations(assessLayout(graphOf(source), positioned as Parameters<typeof assessLayout>[1])).map(v => `${v.metric} ${JSON.stringify(v.targets ?? v.detail ?? '')}`),
+  }
+  const render = (source: string) => renderMermaidSVGWithReceipt(source)
+  // Current pipeline: Flowchart and State geometry from the layout engine the
+  // family's layout hook runs. Basalt: the geometry its Scene adapter served.
+  const pipelines = (family: string): Array<import('./g1a.ts').Pipeline> => [
+    { name: 'current', within: async run => run(), render,
+      layout: source => ({ layout: layoutMermaidWithReceipt(source).layout, positioned: ROUTED.has(family) ? layoutGraphSync(graphOf(source)) : undefined }) },
+    { name: 'basalt', within: run => basaltOn(run), render,
+      layout: source => {
+        let positioned: unknown
+        const inner = stagedGraphLayout()
+        const artifact = inner ? withStagedGraphLayout((request, layoutSource) => {
+          const value = inner(request, layoutSource)
+          if (value) positioned = value.result.positioned
+          return value
+        }, () => layoutMermaidWithReceipt(source)) : layoutMermaidWithReceipt(source)
+        if (ROUTED.has(family) && positioned === undefined) throw new Error('Basalt served no Flowchart/State layout')
+        return { layout: artifact.layout, positioned }
+      } },
+  ]
+  const allowed = g1a.loadAllowList()
+  type Row = { id: string; family: string; pipeline: string; status: string; baseline?: string; findings: string[]; worse: boolean; allowed?: string; ms: number }
+  const rows: Row[] = [], skipped: Array<{ id: string; reason: string }> = []
+  const started = performance.now()
+  for (const [index, diagram] of diagrams.entries()) {
+    const built = g1a.g1aSources(api, diagram)
+    skipped.push(...built.skipped)
+    for (const source of built.sources) {
+      let baseline: string | undefined
+      for (const pipeline of pipelines(diagram.family)) {
+        const seen = await g1a.observe(pipeline, rubrics, source)
+        const worse = baseline !== undefined && g1a.worseStatus(seen.status, baseline as typeof seen.status)
+        const allow = worse ? allowed.find(a => a.id === source.id && a.pipeline === pipeline.name)?.reason : undefined
+        rows.push({ id: source.id, family: source.family, pipeline: pipeline.name, status: seen.status, baseline, findings: seen.findings, worse, allowed: allow, ms: seen.ms })
+        baseline ??= seen.status
+      }
+    }
+    if ((index + 1) % 25 === 0) console.error(`g1a: ${index + 1}/${diagrams.length} diagrams, ${((performance.now() - started) / 1000).toFixed(0)} s`)
+  }
+  const failing = rows.filter(r => r.findings.length || (r.worse && !r.allowed))
+  const summary = Object.fromEntries(['current', 'basalt'].map(name => {
+    const own = rows.filter(r => r.pipeline === name)
+    const tally = (set: Row[]) => ({ sources: set.length, failing: set.filter(r => failing.includes(r)).length, seconds: +(set.reduce((s, r) => s + r.ms, 0) / 1000).toFixed(1) })
+    const byFamily: Record<string, ReturnType<typeof tally>> = {}
+    for (const family of GRAPH_KIT) { const set = own.filter(r => r.family === family); if (set.length) byFamily[family] = tally(set) }
+    return [name, { ...tally(own), byFamily }] as const
+  }))
+  const report = { gate: 'G1a', diagrams: diagrams.length, seconds: +((performance.now() - started) / 1000).toFixed(1), summary, failing, skipped,
+    allowedWorse: rows.filter(r => r.worse && r.allowed) }
+  if (flag('--json')) console.log(JSON.stringify(report, null, 1))
+  else {
+    console.log(`G1a: ${diagrams.length} real diagrams and their one-step variants; caches off; ${report.seconds} s`)
+    for (const [name, s] of Object.entries(summary)) {
+      console.log(`  ${name.padEnd(8)} ${s.sources} sources, ${s.failing} failing, ${s.seconds} s rendering`)
+      for (const [family, f] of Object.entries(s.byFamily)) console.log(`    ${family.padEnd(13)} ${String(f.sources).padStart(4)} sources ${String(f.failing).padStart(3)} failing ${String(f.seconds).padStart(7)} s`)
+    }
+    if (skipped.length) console.log(`\nvariants not constructed (${skipped.length}): ${skipped.slice(0, 10).map(s => `${s.id}: ${s.reason}`).join('; ')}`)
+    for (const r of report.allowedWorse) console.log(`allowed: ${r.pipeline} ${r.id} ${r.status} (baseline ${r.baseline}): ${r.allowed}`)
+    if (failing.length) {
+      console.log(`\nfailing (${failing.length}; --json has all)`)
+      for (const r of failing.slice(0, 60)) console.log(`  ${r.pipeline} ${r.id}: ${[...r.worse && !r.allowed ? [`certificate ${r.status}, baseline ${r.baseline}`] : [], ...r.findings].slice(0, 4).join('; ')}`)
+    } else console.log('\nG1a passed')
+  }
+  return failing.length ? 1 : 0
+}
 
 // ---------------------------------------------------------------- comparison
 const encoder = new TextEncoder(), decoder = new TextDecoder()
