@@ -38,6 +38,7 @@ import {
 } from './scene/style-registry.ts'
 import { styleSpecJsonSchema } from './scene/style-spec.ts'
 import { cssColorSpellings, isRecognizableCssColor, safeCssColor, safeCssPaint } from './shared/css-color.ts'
+import { xmlUncarriableCodePoint } from './shared/text-controls.ts'
 import { safeCssFontFamily } from './shared/css-font.ts'
 import {
   assertJsonConfigAdmission,
@@ -422,17 +423,20 @@ function renderOptionsAdmissionMessages(value: unknown): string[] {
 /** Domain rules shared by render fields and tool-schema projections. */
 export function renderSchemaProblems(value: unknown, schema: JsonSchema, path: readonly (string | number)[]): SchemaProblem[] {
   const runtimeValidator = schema['x-agentic-mermaid-runtime-validator']
+  // Name a character XML cannot carry: it is often invisible, so the value looks right to its author.
+  const uncarriable = typeof value === 'string' ? xmlUncarriableCodePoint(value) : undefined
+  const because = uncarriable ? `: it contains ${uncarriable}, which SVG (XML) cannot carry` : ''
   if (runtimeValidator === 'safeCssColor' && safeCssColor(value) === undefined) {
-    return [{ path, message: 'must be a safe, non-fetching CSS color', generic: false }]
+    return [{ path, message: `must be a safe, non-fetching CSS color${because}`, generic: false }]
   }
   if (runtimeValidator === 'safeCssPaint' && safeCssPaint(value) === undefined) {
-    return [{ path, message: 'must be a safe, non-fetching CSS paint', generic: false }]
+    return [{ path, message: `must be a safe, non-fetching CSS paint${because}`, generic: false }]
   }
   if ((runtimeValidator === 'safeCssColor' || runtimeValidator === 'safeCssPaint') && !isRecognizableCssColor(value as string)) {
     return [{ path, message: `must be a CSS color, not ${JSON.stringify(value)} (use ${cssColorSpellings(runtimeValidator === 'safeCssPaint')})`, generic: false }]
   }
   if (runtimeValidator === 'safeCssFontFamily' && safeCssFontFamily(value) === undefined) {
-    return [{ path, message: 'must be a safe, non-fetching CSS font family or stack', generic: false }]
+    return [{ path, message: `must be a safe, non-fetching CSS font family or stack${because}`, generic: false }]
   }
   if (runtimeValidator === 'styleInput') {
     try {

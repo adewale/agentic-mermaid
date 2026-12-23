@@ -1,6 +1,7 @@
 // ============================================================================
 
 import { tryParseCssColor } from './color-math.ts'
+import { xmlUncarriableCodePoint } from './text-controls.ts'
 // Runtime-neutral CSS color token validation.
 //
 // Color values are interpolated into SVG presentation attributes and, for a
@@ -63,7 +64,9 @@ export function safeCssColor(value: unknown): string | undefined {
 }
 
 function safeCssToken(value: unknown, allowVariables: boolean): string | undefined {
-  if (typeof value !== 'string') return undefined
+  // `\s` and trim() both admit VT and FF, which XML cannot carry: the writer
+  // would replace them, so the drawn colour would no longer be the author's.
+  if (typeof value !== 'string' || xmlUncarriableCodePoint(value) !== undefined) return undefined
   const color = value.trim()
   if (color.length === 0 || color.length > 256) return undefined
   if (SIMPLE_COLOR_RE.test(color)) return color
