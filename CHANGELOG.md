@@ -504,6 +504,13 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A parsed Flowchart or State diagram is admitted once, field by field.**
+  Every public render entry reads each field of the caller's object once and
+  copies it. A field of the wrong type now throws a `TypeError` that names
+  the field, instead of an engine error. A numeric `wrapperSource` throws
+  `TypeError` instead of `MermaidFamilyDetectionError`. Cyclic frontmatter
+  throws "must be acyclic" instead of exhausting the stack.
+
 - An authored stroke width past the Scene extent (1,000,000 user units) is
   refused where the style is parsed, by directive, for every pipeline. A
   `style`, `classDef` or `linkStyle` `stroke-width` on a Flowchart, State,
