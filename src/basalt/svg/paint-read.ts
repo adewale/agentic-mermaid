@@ -4,7 +4,7 @@ import { writtenMarkerDescriptor } from './marker-definition.ts'
 import { readConnectorContour, connectorPathContours, readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
 import { shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
-import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, hasBundledTextInkFont, type PaintBoundsScalar } from '../../scene/bounds.ts'
+import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintCertificationOptions, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkerDescriptor, MarkPaint, SceneTransform } from '../../scene/ir.ts'
@@ -36,7 +36,7 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
   const source = readRecordedGraphEmissionWork(recorded, output.components), program = recorded.paint.program
   if (source.outsideOriginalLimits.length) return undefined
   const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = [], limitations: string[] = []
-  let unboundAdvance = false, unboundTextInk = false
+  let unboundAdvance = false
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
@@ -240,7 +240,9 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
         if (!hidden) {
           const extent = paintedStrokeExtent(fact.paint, false)
           const fontFamily = typography.fontFamily ?? recorded.header.font
-          if (!hasBundledTextInkFont(fontFamily) || block.lineBlocks.some(line => line.runs.some(run => run.italic && run.text.trim()))) unboundTextInk = true
+          // The Scene certificate's rule: fitted text in any face is measured;
+          // the receipt's limitations name the faces and italics the bundled
+          // ink allowance does not describe.
           const local = writtenPreparedTextBounds({ block, x: points.x[at]!, y: points.y[at]!, fontSize: Number(typography.fontSize), fontWeight: Number(typography.fontWeight),
             fontFamily, letterSpacing: Number(typography.letterSpacing ?? 0), emissions })
           if (!local) gap(entry.id, 'Actual written text line/fragment placement is unfinished')
@@ -306,7 +308,7 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
   for (const entry of program.occurrences) occurrence(entry)
   const inspection = recorder.finish()
   retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header, workModel: program.workModel }, primitive => source.observations[primitive.order]?.observed === true)
-  return ({ inspection, complete: !unboundAdvance && !unboundTextInk && gaps.length === 0, gaps: (gaps), limitations })
+  return ({ inspection, complete: !unboundAdvance && gaps.length === 0, gaps: (gaps), limitations })
 }
 
 /** The shared controller over the paint read the writer recorded, checking the

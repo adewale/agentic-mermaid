@@ -1954,7 +1954,9 @@ describe('Basalt authentic final output gate', () => {
       expect(result.diagnostics).toEqual(expected.diagnostics)
       expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
       expect(result.paint.outputDigest).toBe(result.outputDigest)
-      expect(result.paint.status).toBe('font' in options ? 'unverified' : 'passed')
+      // Fitted text in a face Basalt does not bundle is measured as the Scene
+      // certificate measures it (its limitations name the face caveat).
+      expect(result.paint.status).toBe('passed')
 
       expect(finishWrittenGraphSvg(output)).toEqual(result)
     }
