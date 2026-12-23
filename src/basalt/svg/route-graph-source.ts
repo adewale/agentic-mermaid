@@ -5,7 +5,8 @@ import type { CachedFinalGraphProgram } from '../../experimental/position-cache.
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { type ResolvedRenderRequest } from '../../render-contract.ts'
 
-import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences, isOrdinaryRectangularNode, isOrdinaryDiamondNode, isClassicNumericNode, isNumericSemanticNode, isSemanticPathNode, isUnknownIconNode, isKnownIconNode, renderKnownIconNode, renderUnknownIconNode, renderOrdinaryImageNode, renderSemanticPathNode, renderNumericSemanticNode, renderClassicNumericNode, renderOrdinaryRectangularNode, renderOrdinaryDiamondNode, type GraphNodeDrawingMetadata } from '../../renderer.ts'
+import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences } from '../../renderer.ts'
+import { paintNode, type NodePaintSource } from '../paint/nodes.ts'
 import { diagramTitleFields } from '../../styles.ts'
 import { SCENE_VALIDATION_LIMITS, SceneValidationError } from '../../scene/scene-validation-core.ts'
 import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
@@ -26,7 +27,7 @@ export interface RouteRectangleDrawing {
   canvas: number
   request: ResolvedRenderRequest
   title?: RouteTitle
-  nodes: Array<{ owner: number; box: number; metadata: GraphNodeDrawingMetadata }>
+  nodes: Array<{ owner: number; box: number; metadata: NodePaintSource }>
   groups: Array<{ reference: number; owner: number; box: number; metadata: GraphGroupDrawingMetadata; children: readonly number[] }>
   groupRoots: readonly number[]
   noteInputs: { notes: RouteDrawingInputs['notes'] }
@@ -41,7 +42,7 @@ function prepareDrawingNodes(source: RouteDrawingInputs) {
   return source.nodes.map(row => {
     const { id, label, shape, semanticShape, borders, icon, image, imageFrame, href, floatingNoteId } = row.source
     const { inlineStyle, classNames } = row
-    const metadata: GraphNodeDrawingMetadata = { id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: row.labelBlock,
+    const metadata: NodePaintSource = { id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: row.labelBlock,
       ...(icon !== undefined ? { icon, iconFallbackBlock: row.iconFallbackBlock } : {}), ...(image !== undefined ? { image } : {}), ...(imageFrame !== undefined ? { imageFrame } : {}),
       ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) }
     return { owner: row.owner, box: row.box, metadata }
@@ -119,10 +120,8 @@ export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangl
   parts.push(...drawGraphGroupsFromSource(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent))
   const connectors = drawGraphConnectorsFromSource(marks, references, edges, new Set([...nodesById.keys(), ...input.groups.map(group => group.metadata.id)]), style, resources, parts, input.occurrences)
   drawGraphEdgeLabelsFromSource(marks, references, edges, font, style, connectors.edgeSceneIds, connectors.edgeTokens, parts)
-  for (const node of input.nodes) parts.push(isOrdinaryDiamondNode(node.metadata)
-    ? renderOrdinaryDiamondNode(marks, diamonds, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict')
-    : isOrdinaryRectangularNode(node.metadata) ? renderOrdinaryRectangularNode(marks, rectangles, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict')
-    : isClassicNumericNode(node.metadata) ? renderClassicNumericNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : isNumericSemanticNode(node.metadata) ? renderNumericSemanticNode(marks, numerics, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : isSemanticPathNode(node.metadata) ? renderSemanticPathNode(marks, paths, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : isKnownIconNode(node.metadata) ? renderKnownIconNode(marks, knownIcons, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : isUnknownIconNode(node.metadata) ? renderUnknownIconNode(marks, icons, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict') : renderOrdinaryImageNode(marks, images, node.box, node.metadata, style, colors, input.request.renderOptions.security !== 'strict'))
+  const factories = { rectangles, diamonds, numerics, paths, images, icons, knownIcons }, interaction = input.request.renderOptions.security !== 'strict'
+  for (const node of input.nodes) parts.push(paintNode(marks, factories, node.box, node.metadata, style, colors, interaction))
   for (const note of input.notes) parts.push(renderStateNoteFromSource<T, number>(marks, notes, note.reference, font, style, notes.connection(note.reference)))
   parts.push(marks.documentClose())
   return { family: 'flowchart', width, height, colors, transparent, parts }
