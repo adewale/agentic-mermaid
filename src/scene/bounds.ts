@@ -9,7 +9,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type A
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
-import { requestLocal } from '../shared/request-local.ts'
+import { RequestLocalMap } from '../shared/request-local.ts'
 
 export function pointEnvelopeBounds(points: readonly Readonly<{ x: number; y: number }>[]): Rectangle | undefined {
   if (points.length === 0) return undefined
@@ -439,17 +439,14 @@ interface MarkerResourceFacts {
   readonly inkExtent: number | undefined
   readonly bandHalf: number | undefined
 }
-const markerResources = requestLocal(new Map<string, MarkerResourceFacts>())
+const markerResources = new RequestLocalMap<string, MarkerResourceFacts>()
 function markerResourceFacts(marker: MarkerDescriptor): MarkerResourceFacts {
   const json = JSON.stringify({ ...marker, orient: marker.orient ?? 'auto' })
   let facts = markerResources.get(json)
   if (!facts) {
     const ink = marker.geometry && (marker.scale ?? 1) === 1 ? markerLocalInk(marker.geometry) : undefined
     facts = { json, frame: markerLocalFrame(marker, true), ink, inkExtent: ink && paintedStrokeExtent(marker.paint ?? {}, ink.joins), bandHalf: paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false) }
-    if (!json.includes('null')) {
-      if (markerResources.size >= 256) markerResources.clear()
-      markerResources.set(json, facts)
-    }
+    if (!json.includes('null')) markerResources.set(json, facts)
   }
   return facts
 }

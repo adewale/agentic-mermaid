@@ -62,6 +62,7 @@ import { retainTerminalDocument, TerminalDocument } from './terminal-document.ts
 import { certifyTerminalLayout } from './terminal-certification.ts'
 import { directTerminalArtifact } from './terminal-artifact.ts'
 import { terminalInputModel, type TerminalInputModel } from './terminal-model.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 
 // Re-export types for external use
 export type { AsciiTheme, ColorMode }
@@ -186,12 +187,14 @@ export function executeTerminalRender(
   preparedInput: PreparedRenderInput,
   options: AsciiRenderOptions,
 ): { rendered: RenderedAscii; model: TerminalInputModel } {
-  try {
-    return renderWithinWidth(preparedInput, options, true)
-  } catch (error) {
-    if (!(error instanceof AsciiWidthError)) throw error
-    throw verifiedWidthError(preparedInput, options, error)
-  }
+  return withRequestLocalCaches(() => {
+    try {
+      return renderWithinWidth(preparedInput, options, true)
+    } catch (error) {
+      if (!(error instanceof AsciiWidthError)) throw error
+      throw verifiedWidthError(preparedInput, options, error)
+    }
+  })
 }
 
 /** Re-renders a width error may spend finding a width that fits. On the real

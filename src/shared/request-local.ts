@@ -1,23 +1,24 @@
-// Request-local caches answer reads repeated within one graphical request:
-// prepared text blocks, display plans and marker facts. A graphical request
-// (SVG, PNG or the resolved Scene) empties them when it starts, so no
-// graphical request reads what another one left; the output cache is the one
-// store that serves a later request. A nested request shares its enclosing
-// request's entries. Reads after a graphical request and outside any (layout
-// JSON, verify, terminal output) use what is there and add to it until the
-// next graphical request starts.
+// Request-local caches answer reads repeated within one request: prepared
+// text blocks, display plans and marker facts. Every request entry (SVG, PNG,
+// the resolved Scene, layout JSON, verify and terminal output) runs inside
+// withRequestLocalCaches. A nested request shares its enclosing request's
+// entries, and all of them are dropped when the outermost request returns,
+// so nothing a request read stays on the heap after it and no request reads
+// what another left. The output cache is the one store that serves a later
+// request. Outside a request these caches store nothing.
 
-const caches: { clear(): void }[] = []
+const maps: Map<unknown, unknown>[] = []
 let depth = 0
 
-/** Register a module cache as request-local; returns it. */
-export function requestLocal<T extends { clear(): void }>(cache: T): T {
-  caches.push(cache)
-  return cache
+/** A map whose entries last until the outermost request returns. */
+export class RequestLocalMap<K, V> {
+  private readonly entries = new Map<K, V>()
+  constructor() { maps.push(this.entries) }
+  get(key: K): V | undefined { return this.entries.get(key) }
+  set(key: K, value: V): void { if (depth > 0) this.entries.set(key, value) }
 }
 
 export function withRequestLocalCaches<T>(run: () => T): T {
-  if (depth === 0) for (const cache of caches) cache.clear()
   depth++
-  try { return run() } finally { depth-- }
+  try { return run() } finally { if (--depth === 0) for (const map of maps) map.clear() }
 }

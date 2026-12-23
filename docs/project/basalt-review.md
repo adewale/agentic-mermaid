@@ -1494,7 +1494,7 @@ Response:
   releases about 0 KB; corpus digest unchanged; the scope A/A timing stays
   within its band.
 
-Response:
+Response: **Fixed** by "End request-local caches with the request" on `basalt/output-cache`. The three caches are plain `RequestLocalMap`s: they store only inside a request and are emptied in `finally` when the outermost request returns; the 256-entry marker cap and the two weighted LRUs are gone, as no request needs a cap. Layout JSON (`layoutMermaidWithReceipt`), `verifyMermaid`, `renderAndVerifyMermaid` and terminal output (`executeTerminalRender`) run in the same scope as SVG, PNG and the resolved Scene. A test in `performance-other-experiments.test.ts` checks that nested requests share an entry, that nothing is kept once the outermost returns, and that nothing is kept outside a request; it fails on `47386dec9` and passes after. Retained heap, five largest real diagrams, after one render and two full GCs, text caches on, output cache off: emptying the caches afterwards released 260–498 KB on `47386dec9` and 0 KB (−1 to 1) now. Timing, 25d55f544's method (separate processes per arm, seeded balanced order, per-input geometric mean, 95% bootstrap): first render, 656 real diagrams × 2 rounds, 0.994 [0.958, 1.031] with A/A 0.990 [0.953, 1.026]; edit sessions, 207 Flow/State diagrams × 20 edits, 0.993 [0.972, 1.014] with A/A 0.994 [0.971, 1.016]. No measurable change. Corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ### R10-4 (minor): with the output cache on, callers receive frozen receipt evidence
 

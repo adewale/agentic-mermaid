@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { parseRegisteredMermaid } from '../agent/index.ts'
@@ -25,7 +26,8 @@ test('text reuse preserves Unicode, typography, source spans and custom measurer
     const baseline = withPerformanceExperiments([], () => prepareDisplayText(source))
     withPerformanceExperiments(['text-spans'], () => {
       expect(prepareDisplayText(source)).toEqual(baseline)
-      expect(prepareDisplayText(source)).toBe(prepareDisplayText(source))
+      // A request reuses its own display plan.
+      withRequestLocalCaches(() => expect(prepareDisplayText(source)).toBe(prepareDisplayText(source)))
       const options = { fontSize: 16, fontWeight: 500, maxWidth: 72 }
       expect(preparePixelText(source, options)).toEqual(withPerformanceExperiments([], () => preparePixelText(source, options)))
     })
@@ -33,6 +35,21 @@ test('text reuse preserves Unicode, typography, source spans and custom measurer
   withPerformanceExperiments(['text-spans'], () => {
     const measured = (width: number) => withTextMeasurementExecution(createTextMeasurementExecution({ id: 'test-measurer', version: '1.0.0', measure: () => width }, 'Inter'), () => preparePixelText('custom', { fontSize: 16, fontWeight: 500 }).width)
     expect(measured(40)).not.toBe(measured(90))
+  })
+})
+
+test('a request-local cache is shared by nested requests and keeps nothing once the outermost returns', () => {
+  withPerformanceExperiments(['text-spans'], () => {
+    const source = 'held 界 text'
+    const plan = withRequestLocalCaches(() => {
+      const first = prepareDisplayText(source)
+      withRequestLocalCaches(() => expect(prepareDisplayText(source)).toBe(first))
+      return first
+    })
+    // Nothing the request read is left, and outside a request nothing is kept.
+    expect(prepareDisplayText(source)).not.toBe(plan)
+    expect(prepareDisplayText(source)).not.toBe(prepareDisplayText(source))
+    expect(prepareDisplayText(source)).toEqual(plan)
   })
 })
 
