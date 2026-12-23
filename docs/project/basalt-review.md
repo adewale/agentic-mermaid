@@ -1102,7 +1102,31 @@ Cross-examination confirmed both findings.
     switch-on paths.
   - `verify` reports that refusal instead of `INTERNAL_ERROR`.
   - The corpus digest is unchanged.
-- Response:
+- Response: Fixed on `basalt/r8`. `checkedAuthoredStyle`
+  (`src/shared/authored-style-paint.ts`), which every `style`, `classDef` and
+  `linkStyle` record passes on its way to layout in both pipelines, now
+  refuses a `stroke-width` whose `parseFloat` reading exceeds
+  `SCENE_VALIDATION_LIMITS.maxExtent` with a `SceneValidationError`
+  (`SCENE_BOUNDS`, path = the directive). The Gantt `todayMarker` check now
+  passes its width too.
+  - Basalt's edge-only `admitEdgeStrokeWidth` (`route-graph-source.ts`) is
+    deleted with its internal test; the public test replaces it. The Scene
+    admission check of `hit.strokeWidth` in `scene-validation-core.ts`
+    stays, because it also validates external Scenes.
+  - New test in `authored-style-color-admission.test.ts`: `style` and
+    `classDef` on a flowchart node, `classDef` on a state, `linkStyle 0`,
+    `linkStyle default` and `todayMarker`, at 1.7e308px, 2e6px and 1000001,
+    refused by `renderMermaidSVG` and ASCII. `verifyMermaid` reports
+    `RENDER_FAILED`, origin `source`, and 1e6px still renders. Without the fix
+    it fails (`RangeError: SVG number must be finite`). It passes on the
+    default run and with `AM_TEST_BACKEND=basalt`; the staged path
+    (`withBasaltPublicSvg`) refuses the same three sources.
+  - Corpus scan: 23 of 656 real diagrams author a stroke width, the largest
+    10; 0 exceed 1e6. The corpus digest is unchanged, `5c26de4c5e29c74a` over
+    1,312 renders, 0 errors, by default and with the switch on.
+  - Behaviour change, in CHANGELOG: node, group and todayMarker widths from
+    1e6 to about 8.5e307 are refused, as edge widths already were; ASCII
+    refuses the same sources.
 
 ### R8-2 (minor): the Basalt graph writer re-checks rows recording just wrote
 

@@ -504,6 +504,19 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- An authored stroke width past the Scene extent (1,000,000 user units) is
+  refused where the style is parsed, by directive, for every pipeline. A
+  `style`, `classDef` or `linkStyle` `stroke-width` on a Flowchart, State,
+  Class, ER, Block, Requirement or Treemap diagram, or a Gantt `todayMarker`
+  width, above that bound now throws a `SceneValidationError`
+  (`SCENE_BOUNDS`: `style A: stroke-width "2e6px" must not exceed 1000000 user
+  units`), and `verify` reports it as `RENDER_FAILED` with origin `source`.
+  Before, a node width near the float limit (`style A stroke-width:1.7e308px`)
+  crashed the render with an untyped `RangeError` that `verify` reported as
+  `INTERNAL_ERROR`, and node widths from 1e6 up to about 8.5e307 drew a
+  viewport millions of units wide; edge widths were already refused, but only
+  by the drawn Scene's hit stroke. ASCII and Unicode renders refuse the same
+  sources. No real diagram in the quality corpus authors a width above 10.
 - A colour or font that holds a character SVG (XML) cannot carry is refused,
   not silently changed. A vertical tab or form feed in a render-option colour
   (`bg: 'rgb(1,\v2,3)'`), a Style palette colour, a `classDef`, `style` or
