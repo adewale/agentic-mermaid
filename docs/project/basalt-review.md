@@ -1375,3 +1375,146 @@ cases whose cached receipts must repeat that verdict.
   unchanged; G3 seeded defects still fail.
 
 Response:
+
+## Round 10, 23 December 2026, 17:00–17:40 UTC
+
+Target: the unintegrated `output-cache` lane, `4a51872e8` against its merge
+base `e50a927aa` (124 files under `src/`, `eval/` and `scripts/`, +999 /
+−5,515). It holds decision 21: one bounded output cache keyed on pipeline plus
+resolved request. The position tiers, the ELK layout cache, `place/cache.ts`
+and the SVG inspection cache are deleted, text caches and marker facts are
+request-local, and the cache tests are rewritten. `basalt-backend` itself had
+only small changes since round 9.
+
+**Correctness reviewer: no findings.**
+- **Byte identity and determinism:** 2,168 docs-corpus renders and 5,248
+  real-diagram renders across 8 modes, all identical to the base and
+  consistent cold to warm.
+- **Option matrix:** identical SVG. 24 receipts with `graphLayout.quality`
+  differ from the base because the base was inconsistent cold to warm and
+  the candidate is not.
+- **No later output changed:** after toggling the switch in both orders,
+  after 7,106 caller writes to returned values, or under hostile getters and
+  re-registered palettes in the key.
+
+**Performance and simplicity reviewer: four findings.**
+- **Memory:** about 11 KB of heap per cache entry. Apart from R10-3 there is
+  no structure left after a render that this lane holds.
+
+Cross-examination confirmed all four, with the reviewer's measured costs
+left unconfirmed. The correctness reviewer corrected its own report: the
+cached copy reaches callers frozen. The integrator checked R10-1 to R10-3
+against the code.
+
+### R10-1 (important): the final-field programme is encoded and decoded within one request
+
+- **Where:** `src/basalt/graph/final-fields.ts:23-91` (`finalFieldWriter`,
+  `materializeFinalGraphProgram`), the projections at `:151`, `:200` and
+  `:232`, `src/basalt/scene/layout.ts:43-56`,
+  `src/layout/positioned-values.ts:22-41` (`FlatFinalGraphProgram`), and the
+  comment in `src/layout/constructed-routes.ts:1-15`.
+- **Claim:** the flat programme existed so the position cache could store a
+  final graph. With that cache deleted, `basaltGraphFinalSource` encodes it
+  and materializes it at once, so it is a pure round trip. It carries a
+  per-row `witnesses` object, `transferConstruction`, an alias WeakMap,
+  `defineProperty` for every field, and 12 internal `TypeError` re-checks.
+  The rows are projected twice: into the writer, then again into
+  `objectSink` for the final-family receipt. Each encode/assess pair, for
+  routes and for swimlanes, differs only in whether it emits the programme.
+- **Evidence:** no reader of the flat form outside tests (search of `src`,
+  `eval` and `scripts`). CPU profile of 20 flowchart-50 layout-JSON renders
+  through Basalt: about 1–1.5% in these functions. This was not confirmed
+  in cross-examination.
+- **Origin:** present at `e50a927aa`, where it fed the cache. This change
+  removed its only purpose.
+- **Suggested change:**
+  - Records go to a direct object sink in field order, keeping point and
+    anchor aliasing with a local Map.
+  - One projection, handed to `finalFamilyReceipt`.
+  - `transferConstruction` is called directly on the record.
+  - Each encode/assess pair merges into one function.
+  - Delete `FlatFinalGraphProgram`, the `witnesses` plumbing, the internal
+    TypeErrors and the stale comment.
+  - About 100 fewer lines.
+- **How to confirm:**
+  - SVG, layout JSON and resolved-Scene output unchanged over the corpus
+    with the switch on.
+  - `projectGraphFields` runs once per adapter call.
+  - `final-fields.ts` keeps only the projection and the check.
+
+Response:
+
+### R10-2 (minor): the cache key and a post-render recompute guard a test-only producer swap
+
+- **Where:** `src/output-cache.ts:60` (`directDrawingOf` in the key) and
+  `:80-86` (no store when the recomputed key differs);
+  `src/graphical-render.ts:321,330`; the original/current slots in
+  `src/scene/drawing.ts:291-317`; the check in `src/scene/positioned.ts:83-86`.
+- **Claim:** in production a built-in lowering's producer is never replaced.
+  The one production call, `inheritDirectDrawing` at
+  `src/browser-lazy/family.ts:30`, passes a fresh target, so `current ===
+  original`. Hosts cannot reach the replacement seam. The producer part of
+  the key and the recompute after the render catch only test seams that
+  swap producers or toggle pipelines mid-render. That is the "re-check that
+  internal state did not change" pattern decision 8 removes.
+- **Evidence:** code read and a search for callers (both reviewers). The key
+  costs 0.007–0.047 ms per render, so the objection is design, not speed.
+- **Origin:** the key part and the store check were introduced by 1470fcd62.
+  The slots and the `positioned.ts` check predate it.
+- **Suggested change:**
+  - An installed lowering's producer is immutable: `inheritDirectDrawing`
+    refuses to overwrite it.
+  - Delete the `current` slot, `originalDirectDrawingOf` and its "is still
+    original" checks.
+  - Take the producer out of the key and drop the recompute.
+  - Delete the test children that reinstall producers mid-render.
+- **How to confirm:** corpus unchanged; `output-cache.test.ts` passes apart
+  from the deleted producer case; one pipeline evaluation per request.
+
+Response:
+
+### R10-3 (minor): "request-local" caches outlive the request
+
+- **Where:** `src/shared/request-local.ts:19-23`;
+  `src/shared/prepared-text.ts:76`; `src/shared/display-text-reading.ts:30`;
+  `src/scene/bounds.ts:442`.
+- **Claim:** the caches are cleared when the next outermost graphical
+  request starts, never when one ends. A request's text blocks, display
+  plans and marker facts stay on the heap after it returns, and layout
+  JSON, verify and ASCII calls read and grow what the last SVG render left.
+  `markerResources` is an unbounded Map until the next graphical request.
+- **Evidence:** emptying the caches after one render released 337–913 KB
+  on five large real diagrams (reviewer's measurement, size not confirmed
+  in cross-examination). No correctness effect found.
+- **Origin:** introduced by 25d55f544.
+- **Suggested change:** clear in `finally` when depth returns to 0; wrap
+  the layout JSON, verify and terminal entries in the same scope; plain
+  Maps, with a count cap only if a real input needs one.
+- **How to confirm:** after one render plus a full GC, emptying the caches
+  releases about 0 KB; corpus digest unchanged; the scope A/A timing stays
+  within its band.
+
+Response:
+
+### R10-4 (minor): with the output cache on, callers receive frozen receipt evidence
+
+- **Where:** `src/output-cache.ts:80-98` (`frozenCopy`);
+  `src/graphical-render.ts:348-356`.
+- **Claim:** the cache deep-freezes its copy of the evidence and hands that
+  same frozen copy to every caller, including the first (miss) caller.
+  So `receipt.layoutCertification.issues` is frozen with the cache on and
+  mutable with it off, and a caller's `push` now throws in strict mode
+  where it used to work. §4.5 says values handed to callers are built fresh
+  for the call and belong to the caller.
+- **Evidence (run by both reviewers):** `flowchart LR\nA[wide 界 text] -->
+  B\nB --> A`. `issues` is not frozen on either render without the cache,
+  and frozen on both with it. On the base it is never frozen.
+- **Origin:** introduced by fe6c212a2.
+- **Suggested change:** store a plain copy on insert, and build each
+  caller's receipt evidence fresh from it.
+- **How to confirm:** a receipt-boundary test asserts the same mutability of
+  `layoutCertification.issues` and `layoutDecisions` with the cache on and
+  off, on miss and on hit, and that writing to one caller's receipt does
+  not change a later hit.
+
+Response:

@@ -554,7 +554,7 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs (`cold.mjs paired cold corpus`, which times both paths twice per round in a seeded shuffled order; decision 16). (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
 | G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
@@ -1317,6 +1317,70 @@ if a family's Basalt path is not faster than its current one.
       kill rates, and geometry stability under edits. Generated or variant
       inputs block only on invariant breaks: crash, lost content, or an
       unreadable or uncertified drawing.
+
+26. How the work runs to the cutover (owner decision, 23 December 2026).
+    - **Local CI.** One sub-agent acts as CI. GitHub CI is not used for this
+      work. It runs the local equivalent of CI's required jobs, the full unit
+      suite and the `unit-basalt` mode included, on every integration
+      candidate, and reports new and fixed failures against the last
+      `basalt-backend` baseline. A candidate is pushed only when it adds no
+      failure.
+    - **Lanes prove their work.** Before reporting, a lane merges the current
+      `basalt-backend` and runs the lane check script. The script runs
+      typecheck, lint, the corpus digest, and every related test file in
+      both modes.
+    - **Critical path first.** The cutover order is:
+      1. G7(a), including the fixed per-render cost on small diagrams;
+      2. measuring the combined head;
+      3. decision 24 packaging;
+      4. W4.1 for Flowchart and State;
+      5. G5/G6.
+    - **Parked until after the cutover:**
+      - decision 23 for the 23 directly drawn families;
+      - R9-4;
+      - W5.12.
+    - **At most four agents at once on the machine.** Review rounds count
+      toward the cap.
+    - **Integration in batches.** One candidate takes several lanes, then
+      gets one CI run and one review round.
+
+27. G7(a) is measured in per-thread CPU time (owner decision, 23 December
+    2026). This amends decision 13.
+    - **Why.** Wall-time ratios on the shared 4-vCPU machine (load 10–20)
+      flag as many diagrams when Basalt is compared with itself as in the
+      real comparison. A preempted render waits whole 4 ms scheduler ticks.
+      In CPU time, the tiny Flowchart outliers cost 0.1–0.4 ms more on
+      Basalt, not 10 ms.
+    - **New rule.** Both pipelines are timed in one process in per-thread
+      CPU time, with an A/A control, and rounds are sized to about 100 ms
+      per arm. A diagram counts as beyond the band only when it is beyond it
+      in two runs, and the same run's self-against-self check flags none.
+      Wall-time ratios are reported beside the gate, but they are not the
+      gate. G7(b) is unchanged.
+28. Work counts are not compared across surfaces (owner decision, 23
+    December 2026). `checks.operations` is the work one surface's
+    certification did. The resolved-Scene API and the SVG check different
+    things, so their counts differ. Tests compare certificate status and
+    content across surfaces, never work counts. Within one surface, work
+    counts stay deterministic (G4).
+29. Wide-glyph certification waits until after the cutover (owner decision,
+    23 December 2026). No pipeline fits advances for CJK characters. So
+    `flowchart LR\nA["界"] --> B` certifies as unverified, and strict mode
+    throws. This predates Basalt and is out of scope until the Flowchart and
+    State cutover is done.
+
+30. A standing queue, and work does not stop for open questions (owner
+    decision, 23 December 2026). This amends decision 26.
+    - **Idle slots.** When an agent finishes, the next item starts at once.
+      Critical-path items come first. When the critical path has nothing
+      ready, the slot takes the next parked item, in this order:
+      1. R9-4;
+      2. W5.12 timing;
+      3. decision 23 for the 23 directly drawn families.
+    - **Open questions.** While a question to the owner is open, the
+      affected lane builds the integrator's recommended answer on its branch,
+      and other work continues. Nothing that depends on the answer merges
+      until the owner answers. A different answer redoes only that branch.
 
 ## 11. Sources
 

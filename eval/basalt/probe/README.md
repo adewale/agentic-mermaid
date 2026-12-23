@@ -33,15 +33,29 @@ from its third argument.
 | `bun eval/basalt/probe/cold.mjs check [quick\|corpus]` | One command for a lane or the integrator: the public render and the Basalt cold path in separate processes, then the comparison below. `quick` (default, about 80 s on 4 vCPUs) is the five slowest real diagrams of 22 December plus every tenth real Flow/State diagram; `corpus` is all of them. |
 | `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|quick\|corpus> > out.json` | Per-input time and output hash for one path, with the ELK and position caches off, plus the process's peak RSS and heap after a full collection. |
 | `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`), peak RSS and heap after GC for both paths, and the five slowest ratios. |
-| `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both paths in one process, interleaved per input with a second public run as an A/A control. Prints the geometric-mean Basalt / public ratio (`timeRatio`) with a 95% bootstrap interval, the same for the A/A control, the per-input A/A band (`aaBand`), and the inputs slower than that band, which is G7's second clause. `cold` times new renders with the ELK and position caches off; `warm` times repeated renders with the caches on (see the caveat below). Quick takes about 20 s cold and 6 s warm on 4 vCPUs; corpus takes a few minutes. |
+| `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both paths in one process, interleaved per input, each path timed twice so every comparison has a self-against-self control in the same run. Prints the geometric-mean Basalt / public ratio (`timeRatio`) with a 95% bootstrap interval, the same for public against itself (`aaRatio`), the A/A band (`aaBand`), the inputs slower than that band (`slowerThanBand`, G7's second clause) and the self-against-self ratios beyond it (`selfFlags`). `cold` is G7(a): new renders with the ELK and position caches off, timed in this thread's CPU time (`measure: 'thread-cpu'`, decision 27) with rounds sized to about 100 ms per arm; the same figures in wall time are under `wall` and are not the gate. `warm` is G7(b): repeated renders with the caches on, in wall time (see the caveat below). Quick takes about 45 s cold and 6 s warm on 4 vCPUs; corpus about 3 minutes cold. |
+| `bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>` | G7(a)'s count over two `paired cold` runs: the inputs slower than their run's band in both runs, and the self-against-self ratios beyond it in both (G7 needs none of either). |
 | `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
 
 To tell whether a change makes the Basalt path faster or slower, run
 `cold.mjs paired cold quick` before and after it and compare `timeRatio` and
-its `interval95`. Interleaving cancels most machine drift. In one container,
-on unchanged source, the A/A control read 1.00 (0.97–1.03), so a change of a
-few percent is visible when the two intervals do not overlap. `aaBand` (1.13
-in that run) is the per-input noise; a diagram above it is slower, not noisy.
+its `interval95`. Interleaving cancels most machine drift. In CPU time on a
+loaded 4-vCPU container (23 December 2026, `875038e4b`), the whole corpus read
+A/A 0.998 (0.992–1.004) and 1.000 (0.994–1.005) in two runs, so a change of
+about 1% is visible when the two intervals do not overlap. `aaBand` (1.09 in
+both runs; 1.27–1.31 in wall time) is the per-input noise. By its definition
+(the 95th percentile of |log A/A|) about 2.5% of self-against-self ratios sit
+above it in one run, so `selfFlags` is not zero in one run (8 and 10 of 434):
+a diagram counts as slower only when it is above the band in two runs, which
+no self-against-self ratio was (`paired-both`).
+
+The CPU clock is `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` through `bun:ffi`
+(Linux only). It counts this thread alone: a worker thread busy for 800 ms
+moved it by under 1 ms. It advances every read, at about 350 ns a read.
+`process.threadCpuUsage()` is not used: it reads `getrusage`, which here
+advanced only 28 times in 200,000 reads (steps of about 1.4 ms), coarser than a
+small render. CPU on other threads (concurrent GC, JIT) is outside the gate;
+`otherThreadsShare` reports it, 23–26% of process CPU for both paths alike.
 
 The Basalt arm now calls the synchronous public SVG API under the internal
 staging scope, including its original request resolution, paint/security and
