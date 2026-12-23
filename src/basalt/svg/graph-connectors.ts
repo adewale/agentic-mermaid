@@ -17,13 +17,16 @@ import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import { type SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
-import { connectorLabelSceneId, graphEdgeLabelChildIds, graphStateNoteLeaderFields, graphGroupChildIds } from '../../renderer.ts'
+import { connectorLabelId, connectorLabelChildIds, type ConnectorSource } from '../paint/connectors.ts'
+import { groupChildIds } from '../paint/groups.ts'
+import type { BasaltMarks } from '../paint/marks.ts'
+import { noteLeaderFields } from '../paint/notes.ts'
 import { nodeChildIds as plainRectangleChildIds, nodeHasLabel as graphNodeHasLabel, nodePaintProgram, nodeRole, isClassicNumericNodeBody, isNumericNodeBody as isNumericGraphNodeBody, isSemanticPathNodeBody, type NodePaintSource as GraphNodeDrawingMetadata } from '../paint/nodes.ts'
 import { drawingHeaderFields } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS, } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import { normalizeConnectorSource, writtenPoint, visitPathGeometryFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
-import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
+import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics, } from '../../scene/ir.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
@@ -89,7 +92,7 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
   }
   for (const group of input.groups) {
     if (group.metadata.concurrencyRegion) continue
-    const ids = graphGroupChildIds(group.metadata.id), paint = group.metadata.inlineStyle
+    const ids = groupChildIds(group.metadata.id), paint = group.metadata.inlineStyle
     if (group.metadata.poolLane) { planned.push({ id: ids.frame, role: 'group', parent: group.owner }, { id: ids.header, role: 'group-header', parent: group.owner }, { id: ids.outline, role: 'group', parent: group.owner }, { id: ids.label, role: 'group-header', parent: group.owner }); continue }
     const styleHeader = !input.appearance.stateVisual, authoredFill = styleHeader && paint?.fill !== undefined
     const separateBorder = styleHeader && (paint?.stroke !== undefined || paint?.['stroke-width'] !== undefined || paint?.['stroke-dasharray'] !== undefined) && !authoredFill
@@ -111,7 +114,7 @@ function predeclareRouteDrawing(identities: IdentityTable, input: RouteRectangle
   for (const occurrence of input.occurrences) {
     const edge = input.edges[occurrence.reference]!, row = input.source.edges[occurrence.reference]!
     if (!edge.metadata.label) continue
-    const id = connectorLabelSceneId(occurrence.sceneId), children = graphEdgeLabelChildIds(id)
+    const id = connectorLabelId(occurrence.sceneId), children = connectorLabelChildIds(id)
     planned.push({ id, role: 'edge-label', from: row.from, to: row.to, classNames: ['edge-label'] },
       { id: children.halo, role: 'chrome', parent: row.owner, classNames: ['edge-label-halo'] }, { id: children.pill, role: 'chrome', parent: row.owner }, { id: children.text, role: 'label', parent: row.owner })
   }
@@ -144,7 +147,7 @@ function admitMarker(marker: MarkerDescriptor): asserts marker is Marker {
  * points in one drawing use the whole paint allowance. */
 const ROUTE_POINT_UNITS = 32
 function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGraphConnectors | RecordedGraphDocument {
-  const options = { visualLabels: true, document: true }
+  const options = { visualLabels: true, document: true } as const
   const identities = native.source.identities, slab = native.source.geometry
   const width = slab.boxes.width[native.canvas]!, height = slab.boxes.height[native.canvas]!
   const transparent = native.appearance.transparent
@@ -400,7 +403,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     const sourceCapture = sourceFields()
     return storePending({ sourceCapture, kind: 'leaf', token: { kind: 'text', fields: { ...common, text: f.text, block: f.block, x: f.x, y: f.y, fontSize: f.fontSize, fontWeight: f.fontWeight, letterSpacing: f.letterSpacing, anchor: f.anchor, ...(groupRotation && f.transform ? { transform: ({ ...f.transform }) } : {}) } } })
   }
-  const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); const sourceCapture = sourceFields(); return options.document ? storePending({ kind: 'defs', sourceCapture }) : null },
+  const factory: BasaltMarks<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); const sourceCapture = sourceFields(); return options.document ? storePending({ kind: 'defs', sourceCapture }) : null },
     graphConnector: recipe => options.document ? storePending({ kind: 'connector', metadata: recipe }) : connector(recipe),
     graphEdgeLabelGroup: (recipe, source) => {
       const { children, connector: sourceConnector, ...metadata } = recipe
@@ -410,57 +413,55 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     shape: fields => primitive({ kind: 'shape', fields }), text: fields => primitive({ kind: 'text', fields }),
     connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
     documentClose: () => { if (!options.document) refuse(); const sourceCapture = sourceFields(); return storePending({ kind: 'close', sourceCapture }) },
-    ...(options.document ? {
-      graphDocumentNodePath: (recipe: GraphDocumentNodePathRecipe) => {
+    graphDocumentNodePath: (recipe: GraphDocumentNodePathRecipe) => {
 
-        const geometry = recipe.geometry
+      const geometry = recipe.geometry
 
-        if (recipe.role !== 'node' || geometry.kind !== 'document-path') refuse()
-        const vertex = (value: Readonly<{ x: number; y: number }>) => {  return ({ x: value.x, y: value.y }) }
-        return storePending({ kind: 'document-path', metadata: { id: recipe.id, role: 'node', paint: recipe.paint, geometry: ({ kind: 'document-path', start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: vertex(geometry.firstControl), middle: vertex(geometry.middle), secondControl: vertex(geometry.secondControl), leftShoulder: vertex(geometry.leftShoulder) }) } })
-      },
-      graphDocumentOpen: (recipe: CommonDocumentRecipe) => {
-        if (header) refuse()
-        header = captureCommonHeader(recipe)
-        // The actual root/style operands are prepared once, before later paint
-        // calls, and retained for BOTH backend/final emission. No spare SVG tag
-        // or CSS serialization is built just to account its original prefix.
-        const sourceHeader = compileCommonHeaderSource(header)
-        compiledHeader = sourceHeader
-        let sourceCapture: boolean | undefined
-        if (native) {
-          capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(native.request).family.id, width: recipe.width, height: recipe.height, colors: recipe.colors, transparent: recipe.transparent },
-            sourceHeader.source.characters, () => sourceHeader.source.root, undefined, sourceWork, () => { sourceUncertain = true })
-          sourceCapture = sourceFields() ?? false
-        }
-        return storePending({ kind: 'header', sourceCapture })
-      },
-      graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
-        if ((recipe.shape === 'state-note') !== (recipe.role === 'note')) refuse()
-        const { children, labelChild, frameChild, labelObligation, ...rest } = recipe
-        const metadata = { ...rest, ...(labelObligation ? { labelObligation: ({ id: labelObligation.id, frame: labelObligation.frame, available: ({ ...labelObligation.available }) }) } : {}) }
-        const handle = storePending({ kind: 'node-group', metadata, children: childHandles(children), ...(labelChild !== undefined ? { labelChild: requireHandle(labelChild) } : {}), ...(frameChild !== undefined ? { frameChild: requireHandle(frameChild) } : {}) })
-        sourceGroup(handle, source, children); return handle
-      },
-      graphStateNoteGroup: (recipe: GraphStateNoteGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
-        if (!native) refuse()
-        const { children, ...metadata } = recipe
-        const handle = storePending({ kind: 'note-group', metadata, children: childHandles(children) })
-        sourceGroup(handle, source, children); return handle
-      },
-      graphSubgraphGroup: (recipe: GraphSubgraphGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
-        const { children, ...metadata } = recipe
-        const handle = storePending({ kind: 'subgraph-group', metadata, children: childHandles(children) })
-        sourceGroup(handle, source, children); return handle
-      },
-      graphHeaderBand: (recipe: GraphHeaderBandRecipe) => {
-        const paint = recipe.paint
-        if (paint.fill === undefined || paint.stroke === undefined) refuse()
-        const path: BandPath = ({ kind: 'path', recipe: ({ ...recipe, paint: ({ ...paint, fill: paint.fill, stroke: paint.stroke }) }) })
-        const sourceCapture = sourceFields()
-        return storePending({ kind: 'band', path, sourceCapture })
-      },
-    } : {}),
+      if (recipe.role !== 'node' || geometry.kind !== 'document-path') refuse()
+      const vertex = (value: Readonly<{ x: number; y: number }>) => {  return ({ x: value.x, y: value.y }) }
+      return storePending({ kind: 'document-path', metadata: { id: recipe.id, role: 'node', paint: recipe.paint, geometry: ({ kind: 'document-path', start: vertex(geometry.start), topRight: vertex(geometry.topRight), rightShoulder: vertex(geometry.rightShoulder), firstControl: vertex(geometry.firstControl), middle: vertex(geometry.middle), secondControl: vertex(geometry.secondControl), leftShoulder: vertex(geometry.leftShoulder) }) } })
+    },
+    graphDocumentOpen: (recipe: CommonDocumentRecipe) => {
+      if (header) refuse()
+      header = captureCommonHeader(recipe)
+      // The actual root/style operands are prepared once, before later paint
+      // calls, and retained for BOTH backend/final emission. No spare SVG tag
+      // or CSS serialization is built just to account its original prefix.
+      const sourceHeader = compileCommonHeaderSource(header)
+      compiledHeader = sourceHeader
+      let sourceCapture: boolean | undefined
+      if (native) {
+        capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(native.request).family.id, width: recipe.width, height: recipe.height, colors: recipe.colors, transparent: recipe.transparent },
+          sourceHeader.source.characters, () => sourceHeader.source.root, undefined, sourceWork, () => { sourceUncertain = true })
+        sourceCapture = sourceFields() ?? false
+      }
+      return storePending({ kind: 'header', sourceCapture })
+    },
+    graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
+      if ((recipe.shape === 'state-note') !== (recipe.role === 'note')) refuse()
+      const { children, labelChild, frameChild, labelObligation, ...rest } = recipe
+      const metadata = { ...rest, ...(labelObligation ? { labelObligation: ({ id: labelObligation.id, frame: labelObligation.frame, available: ({ ...labelObligation.available }) }) } : {}) }
+      const handle = storePending({ kind: 'node-group', metadata, children: childHandles(children), ...(labelChild !== undefined ? { labelChild: requireHandle(labelChild) } : {}), ...(frameChild !== undefined ? { frameChild: requireHandle(frameChild) } : {}) })
+      sourceGroup(handle, source, children); return handle
+    },
+    graphStateNoteGroup: (recipe: GraphStateNoteGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
+      if (!native) refuse()
+      const { children, ...metadata } = recipe
+      const handle = storePending({ kind: 'note-group', metadata, children: childHandles(children) })
+      sourceGroup(handle, source, children); return handle
+    },
+    graphSubgraphGroup: (recipe: GraphSubgraphGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
+      const { children, ...metadata } = recipe
+      const handle = storePending({ kind: 'subgraph-group', metadata, children: childHandles(children) })
+      sourceGroup(handle, source, children); return handle
+    },
+    graphHeaderBand: (recipe: GraphHeaderBandRecipe) => {
+      const paint = recipe.paint
+      if (paint.fill === undefined || paint.stroke === undefined) refuse()
+      const path: BandPath = ({ kind: 'path', recipe: ({ ...recipe, paint: ({ ...paint, fill: paint.fill, stroke: paint.stroke }) }) })
+      const sourceCapture = sourceFields()
+      return storePending({ kind: 'band', path, sourceCapture })
+    },
   }
   const rectangles = {
     frame: (at: number) => ({ x: slab.boxes.x[at]!, y: slab.boxes.y[at]!, width: slab.boxes.width[at]!, height: slab.boxes.height[at]! }),
@@ -712,13 +713,13 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         if (reverse) { for (let at = recipe.points.length - 1; at >= 0; at--) if (!visit(writtenPoint(recipe.points[at]!))) return false }
         else for (const point of recipe.points) if (!visit(writtenPoint(point))) return false
         return true
-      }, () => undefined, () => false, geometry => graphStateNoteLeaderFields(recipe, geometry), (_d, points, write) => visitConnectorPolylineGeometryFields(points, write))
+      }, () => undefined, () => false, geometry => noteLeaderFields(recipe, geometry), (_d, points, write) => visitConnectorPolylineGeometryFields(points, write))
       return storePending({ kind: 'note-leader', reference, operation })
     },
   }
   let commandStart = 0
   const commandEnds: (number | undefined)[] = []
-  const edgeFactory: GraphEdgeDrawingFactory<GraphToken | null, number> = {
+  const edgeFactory: ConnectorSource<GraphToken | null> = {
     metadata: reference => native?.edges[reference]?.metadata ?? refuse(),
     points(reference) {
       const row = native.source.edges[reference]!
