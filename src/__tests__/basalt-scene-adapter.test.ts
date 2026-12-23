@@ -19,6 +19,7 @@ import type { RenderOptions } from '../types.ts'
 // final programme Basalt retained, and the adapter must not need one.
 const uncached = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache')
 const fixture = (name: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}`, import.meta.url), 'utf8')
+const twenty = (prefix: string) => Array.from({ length: 20 }, (_, at) => `${prefix}${at}`).join(' & ')
 const official = (id: string) => {
   const row = officialDiagrams().find(diagram => diagram.id === id)
   if (!row) throw new Error(`Missing real diagram ${id}`)
@@ -27,6 +28,7 @@ const official = (id: string) => {
 
 /** Real diagrams chosen for the rules that meet in the final fields: nested
  * containers, bundles under quality search, a repaired route, a fan-in,
+ * a dense fan drawn through junctions beside an edge that keeps its own route,
  * a titled State with notes, concurrency regions, the marker cohort, and the
  * output and safety options that read the same layout. */
 const cases: ReadonlyArray<readonly [string, string, RenderOptions, 'svg' | 'png']> = [
@@ -35,6 +37,7 @@ const cases: ReadonlyArray<readonly [string, string, RenderOptions, 'svg' | 'png
   ['repaired route', fixture('mermaid-3739.mmd'), {}, 'svg'],
   ['marker cohort', fixture('mermaid-v13-674-flowchart-markers.mmd'), {}, 'svg'],
   ['fan-in', official('official/flowchart:flowchart.md#83'), { layoutSafety: 'strict' }, 'svg'],
+  ['junction fan with a kept labelled edge', `flowchart LR\n${twenty('a')} --> ${twenty('b')}\nam-junction-0 kept@-->|external caption| a0`, {}, 'svg'],
   ['titled State with notes', `---\ntitle: Adapter note title\n---\n${official('official/state:stateDiagram.md#15')}`, { padding: 13.125, shadow: true }, 'svg'],
   ['concurrency regions', official('official/state:stateDiagram.md#16'), {}, 'png'],
   ['viewport search', fixture('mermaid-660.mmd'), { graphLayout: { viewport: { width: 800, height: 600 } } }, 'png'],

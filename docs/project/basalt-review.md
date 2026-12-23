@@ -1374,7 +1374,27 @@ cases whose cached receipts must repeat that verdict.
   `graph/produce.ts`; the repointed tests pass in both modes; corpus digest
   unchanged; G3 seeded defects still fail.
 
-Response:
+Response: Fixed by "Delete Basalt's test-only second entry". `candidate.ts`,
+the entry functions of `produce.ts`, the three `...ForScope` entries of
+`resolved-candidate.ts` and the finishing helpers only they called are gone;
+no production path reached any of them. `ownWork` no longer carries limits:
+the checker always uses the shared 400,000-operation and 100,000-pair limits.
+The tests assert on the public render (SVG, receipt, certificate) through
+`helpers/basalt-public.ts`, with the output cache off, against the original
+pipeline. Geometry defects are planted in the producer's rows, before layout
+certification or after selection and before recording (decision 23); the
+CHECK_BUDGET cases draw 800 stacked cards or a 340-turn route, which exceed
+the shared limits. The profiler's `basalt-direct` arm is deleted.
+Two things differ from the suggestion. `basalt-writer.test.ts` and
+`basalt-graph-certify.test.ts` test the writer and certifier stages on planted
+rows, so they enter through the shipped `withResolvedRouteGraphRequest`, not
+the public render. `produce.ts` keeps one line of type exports until
+`families/architecture/place.ts` imports from `resolved-produce.ts`, and
+`certifyWrittenGraphPaint` keeps its now empty `allowance` parameter; both
+files belonged to other lanes. Red checks: with the budget finding, the final
+family check, the pre-compaction byte check or the label-field condition
+removed, the tests for each fail. Corpus digest `5c26de4c5e29c74a`, 1,312
+renders, 0 errors; 217 of 217 real Flow/State outputs identical.
 
 ## Round 10, 23 December 2026, 17:00–17:40 UTC
 

@@ -4,8 +4,8 @@ import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidate
 import { withRequestLayoutOptimization, familyLayoutPolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
-import { writeRouteGraphSvgWithTitleCheck, withRouteGraphSvgTitleCheck, writeProjectedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
-import { finishWrittenGraphSvgWithLayout, type FinishedWrittenGraphSvg, type WrittenGraphDocument } from '../svg/graph-document.ts'
+import { withRouteGraphSvgTitleCheck, writeProjectedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
+import type { WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
@@ -15,12 +15,8 @@ import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from '../../lay
 import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
 import { type RouteStorage, type RouteFinalInputs } from './route/model.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
-import { applyRouteTitle, projectRouteGraphTitle, type RouteTitleProjection, type RouteTitle } from './route/title.ts'
+import { projectRouteGraphTitle, type RouteTitleProjection, type RouteTitle } from './route/title.ts'
 
-export interface RouteCandidatePlan {
-  readonly candidates: readonly LayoutCertificationCandidate<RouteProduction>[]
-  readonly preliminary?: LayoutCertificationCandidate<RouteProduction>
-}
 export interface CertifiedRouteRead {
   readonly state: RouteStorage
   readonly canvas: number
@@ -49,44 +45,18 @@ export interface CertifiedRouteSvgResult {
   readonly layout: CertifiedRouteLayoutEvidence
 }
 
-/** Finish the genuine selected layout and its written output as one receipt. */
-export function finishCertifiedRouteGraphSvg(value: CertifiedRouteSvgResult): FinishedWrittenGraphSvg {
-  return finishWrittenGraphSvgWithLayout(value.output, value.layout)
-}
-
-/** Supplied-candidate entry for the maintained source controller. The producer
- * supplies the candidates assessed by the existing layout policy.
- * Default strategy recipes and optional search are separate from this supplied
- * plan; warm cache and junction contraction remain separate obligations. */
-export function withCertifiedRouteCandidatesForScope<T>(scope: RouteGraphRequest,
-  plan: (producer: RouteGraphProducer) => RouteCandidatePlan, use: (selected: CertifiedRouteSelection) => T): T {
-  // The supplied public plan cannot install an internal completion callback.
-  return withRouteCandidateSelection(scope, producer => ({ plan: plan(producer) }), layoutConsumer(use))
-}
-
 type UntitledContinuation = (selected: RouteProduction, authority: FinalCandidateAuthority<RouteProduction>, receipt: (value: RouteProduction) => LayoutCertificationReceipt | undefined, compare: (first: RouteProduction, other: RouteProduction) => boolean) => RouteProduction
-type PreparedCandidatePlan = { plan: RouteCandidatePlan; complete?: UntitledContinuation }
+type RouteCandidatePlan = { readonly candidates: readonly LayoutCertificationCandidate<RouteProduction>[]; readonly complete: UntitledContinuation }
 type SelectedConsumer<T> = (produced: ProducedRoute, checkTitle: (title: RouteTitle | undefined) => CertifiedRouteLayoutEvidence, selectedRead: () => CertifiedRouteSelection, handle: RouteProduction) => T
-function layoutConsumer<T>(use: (selected: CertifiedRouteSelection) => T): SelectedConsumer<T> {
-  return (produced, checkTitle, selectedRead) => {
-    checkTitle(applyRouteTitle(produced.state, produced.canvas, produced.request))
-    return use(selectedRead())
-  }
-}
 type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 
-function withRouteCandidateSelection<T>(scope: RouteGraphRequest,
-  prepare: (producer: RouteGraphProducer) => PreparedCandidatePlan, consume: SelectedConsumer<T>): T {
-  return scope.withProducer(producer => selectRouteCandidateProduction(producer, prepare, consume))
-}
-
-function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, prepare: (producer: RouteGraphProducer) => PreparedCandidatePlan, consume: SelectedConsumer<T>): T {
+function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, consume: SelectedConsumer<T>): T {
   const { facts, authority } = createRouteCandidateRead(producer)
   const selectUntitled = (): RouteProduction => {
-    const prepared = prepare(producer), actual = prepared.plan
-    let handle = certifyLayoutCandidateValues(authority, actual.candidates, actual.preliminary, producer.options.layoutSafety !== 'strict')
+    const plan = prepareColdRouteCandidates(producer)
+    let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
-    if (prepared.complete) handle = prepared.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
+    handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
       // Share scalar reads for the two candidates during comparison.
       const reads = new Map<RouteProduction, ReturnType<typeof facts>>()
       const read = (handle: RouteProduction) => {
@@ -192,7 +162,7 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
   }
   return {
     place(producer: RouteGraphProducer): RouteProduction {
-      return selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle, selected, handle) => {
+      return selectRouteCandidateProduction(producer, (produced, checkTitle, selected, handle) => {
         const operation = projectRouteGraphTitle(produced.state, produced.canvas, produced.request)
         const layout = checkTitle(operation.title)
         const input = (produced.state).final
@@ -211,35 +181,6 @@ export function prepareCertifiedColdRouteGraph<T>(use: (selected: CertifiedRoute
   return viewportCandidateBindings(trial => use(trial.selected()))
 }
 
-/** One closed request from actual selection through final SVG. No selected
- * object, request, title recipe or skip flag enters from the caller. */
-export function writeCertifiedColdRouteGraphForScope(scope: RouteGraphRequest): CertifiedRouteSvgResult {
-  if (scope.layoutKind === 'swimlane') {
-    const value = withRequestLayoutOptimization(scope.request, () => scope.withSwimlane(drawing => {
-      const uncertifiedLayout = swimlaneFinalCheck(drawing, scope.request, familyLayoutPolicy('flowchart', scope.request).strategy).uncertifiedLayout
-      const written = writeFinalRouteGraphSvg(drawing, scope.request)
-      return { output: written.output, layout: { source: written.source, uncertifiedLayout } }
-    }))
-    return { output: value.output, layout: { ...value.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) } }
-  }
-  if (scope.request.renderOptions.graphLayout?.viewport) {
-    const search = viewportCandidateBindings(trial => ({ output: writeProjectedRouteGraphSvg(trial.operation, trial.produced.request), layout: trial.layout }))
-    const value = withRequestLayoutOptimization(scope.request, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
-    return ({ output: value.output, layout: ({ ...value.layout,
-      layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) }) })
-  }
-  return scope.withProducer(producer => {
-    const value = withRequestLayoutOptimization(producer.request, () => selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle) => {
-      let layout: CertifiedRouteLayoutEvidence | undefined
-      const output = writeRouteGraphSvgWithTitleCheck(produced.state, produced.canvas, produced.request, title => { layout = checkTitle(title) })
-      if (!layout) throw new TypeError('Selected SVG finished without its actual layout check')
-      return ({ output, layout })
-    }))
-    return ({ output: value.output, layout: ({ ...value.layout,
-      layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(producer.request) }) })
-  })
-}
-
 /** One cold production through the default candidate selection and its
  * title, then the family's own final check on the selected post-title rows,
  * as the uncached staging continuation runs them. `use` receives the layout
@@ -251,7 +192,7 @@ export function withCheckedColdRouteGraph<T>(producer: RouteGraphProducer,
   check: (read: CertifiedRouteRead) => UncertifiedLayoutReceipt | undefined,
   use: (layout: CertifiedRouteLayoutEvidence, write: () => WrittenGraphDocument) => T): T {
   const request = producer.request
-  return selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle, selected) =>
+  return selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
     withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
       const checked = checkTitle(title), uncertifiedLayout = check(selected().read())
       return use({ ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout,
@@ -265,16 +206,10 @@ export function withCheckedColdRouteGraph<T>(producer: RouteGraphProducer,
  * their layout evidence. No cache is read or written. */
 export function withSelectedColdRoute<T>(producer: RouteGraphProducer, title: (state: RouteStorage, canvas: number) => RouteTitle | undefined,
   use: (read: CertifiedRouteRead, layout: CertifiedRouteLayoutEvidence) => T): T {
-  return selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle, selected) => {
+  return selectRouteCandidateProduction(producer, (produced, checkTitle, selected) => {
     const layout = checkTitle(title(produced.state, produced.canvas))
     return use(selected().read(), layout)
   })
-}
-
-/** The staged public render's selection, final family check and SVG. */
-export function writeCertifiedRouteGraphForScope(scope: RouteGraphRequest): CertifiedRouteSvgResult {
-  const value = withRouteGraphSvgContinuation(scope, ({ write }) => write())
-  return { output: value.output, layout: { ...value.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(scope.request) } }
 }
 
 export interface RouteGraphSvgContinuation {
@@ -303,7 +238,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
       } })
     }))
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
-      () => selectRouteCandidateProduction(producer, prepareColdRouteCandidates, (produced, checkTitle, selected) =>
+      () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
         withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
           const checked = checkTitle(title)
           const uncertifiedLayout = routeFinalCheck(selected().read(), request, strategy).uncertifiedLayout
@@ -320,7 +255,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
   })
 }
 
-function prepareColdRouteCandidates(producer: RouteGraphProducer): PreparedCandidatePlan {
+function prepareColdRouteCandidates(producer: RouteGraphProducer): RouteCandidatePlan {
   const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
   const preferNext = (handle: RouteProduction): boolean => {
     const produced = handle, input = produced.state.final
@@ -329,10 +264,10 @@ function prepareColdRouteCandidates(producer: RouteGraphProducer): PreparedCandi
     })
     return result
   }
-  return { plan: { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+  return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
     detoured: handle => handle.titleBandRepairs > 0,
     ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
-  })) }, complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<RouteProduction>(producer.graph, producer.options, selected, {
+  })), complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<RouteProduction>(producer.graph, producer.options, selected, {
     receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
     certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
     retain: selection => retainLayoutSelection(authority, selection),

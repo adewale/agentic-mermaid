@@ -1,14 +1,12 @@
 import { constructSwimlaneFinalGraph } from '../swimlane/positioned-access.ts'
-import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
-import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
-import { writeCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { expect, test } from 'bun:test'
-import '../index.ts'
 import { parseMermaid } from '../parser.ts'
 import { layoutSwimlane } from '../swimlane/layout.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { positionedHeaderRouteFindings } from '../layout/certification.ts'
+import { onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
 
 const body = 'flowchart LR\nsubgraph One[First lane]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B'
 const source = '---\nconfig:\n  layout: swimlane\n---\n' + body
@@ -29,11 +27,10 @@ test('source-filled lane groups use the original path and turned-title programme
   for (const direction of ['LR', 'RL', 'TD', 'BT']) {
     const input = source.replace('flowchart LR', `flowchart ${direction}`)
     const options = { padding: 13.125, embedFontImport: false }
-    const expected = renderMermaidSVG(input, options)
-    const result = writeCertifiedRouteGraphSvg(input, options, {})
-    expect(result.output.svg).toBe(expected)
+    const expected = onOriginal(() => renderMermaidSVGWithReceipt(input, options)), result = renderOnBasalt(input, options)
+    expect(result.svg).toBe(expected.svg)
     expect(result.output.viewport.status).toBe('unverified')
-    expect(certifyWrittenGraphPaint(result.output).status).toBe(renderMermaidSVGWithReceipt(input, options).receipt.layoutCertification!.status)
+    expect(result.receipt.layoutCertification!.status).toBe(expected.receipt.layoutCertification!.status)
     const recorded = (result.output).inputs.recorded
     for (const surface of recorded.surfaces) if (surface.kind === 'group-lane-path') {
       // The genuine programme declares these paint operands derived, even
@@ -69,11 +66,10 @@ test('source-filled lane groups use the original path and turned-title programme
 test('wide lane strokes keep the original path envelope and turned-text viewport policy', () => {
   const input = '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[Long First lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA -->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
   const options = { embedFontImport: false, padding: 0 }
-  const expected = renderMermaidSVG(input, options), result = writeCertifiedRouteGraphSvg(input, options, {}).output
+  const expected = onOriginal(() => renderMermaidSVGWithReceipt(input, options)), result = renderOnBasalt(input, options)
   // Observed from the unchanged original source, before the direct repair.
-  expect(expected).toContain('viewBox="-248 -248 701 823.12543554"')
-  expect(result.svg).toBe(expected)
-  expect(result.viewport.relation).toBe('source-policy-expanded')
-  expect(result.viewport.status).toBe('unverified')
-  expect(certifyWrittenGraphPaint(result).status).toBe(renderMermaidSVGWithReceipt(input, options).receipt.layoutCertification!.status)
+  expect(expected.svg).toContain('viewBox="-248 -248 701 823.12543554"')
+  expect(result.svg).toBe(expected.svg)
+  expect(result.output.viewport.relation).toBe('source-policy-expanded')
+  expect(result.receipt.layoutCertification!.status).toBe(expected.receipt.layoutCertification!.status)
 })

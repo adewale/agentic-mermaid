@@ -419,28 +419,14 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
  * This binds security/digest to the actual bytes; incomplete paint bindings
  * retain their unknown verdict and are never upgraded by this gate. */
 export function finishWrittenGraphSvg(output: WrittenGraphDocument): FinishedWrittenGraphSvg {
-  return finishGraphSvg(output)
-}
-
-/** Internal selected-route continuation, before refusal or output publication. */
-export function finishWrittenGraphSvgWithLayout(output: WrittenGraphDocument, layout: GraphLayoutPaint): FinishedWrittenGraphSvg {
-  return finishGraphSvg(output, layout)
-}
-
-function finishGraphSvg(output: WrittenGraphDocument, layout?: GraphLayoutPaint): FinishedWrittenGraphSvg {
-  const entry = output
-  if (entry.completion) {
-    if (entry.completion.paint.geometry !== (layout?.uncertifiedLayout || undefined)
-      || entry.completion.paint.layoutCost !== (layout?.layoutCost || undefined)) throw new TypeError('Written graph already finished with different layout evidence')
-    return entry.completion
-  }
-  return withGraphSvgPaint(output, layout, (paint, secure) => {
+  if (output.completion) return output.completion
+  return withGraphSvgPaint(output, undefined, (paint, secure) => {
     const secured = secure(), outputDigest = renderedSvgDigest(secured.svg)
     const completion = ({ output, svg: secured.svg,
       paint: ({ ...paint, outputDigest }), outputDigest,
       diagnostics: secured.diagnostics,
     })
-    entry.completion = completion
+    output.completion = completion
     return completion
   }, false)
 }

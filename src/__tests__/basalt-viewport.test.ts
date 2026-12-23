@@ -1,52 +1,10 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
-import { writeCertifiedColdRouteGraphSvg, withCertifiedColdRouteGraph, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
-import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 import type { RenderOptions } from '../types.ts'
-
-import { withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { withLayoutOptimizationBudget, layoutOptimizationEvidenceOf } from '../layout/optimization-budget.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { projectRouteGraphTitle } from '../basalt/graph/route/title.ts'
-import { writeProjectedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
+import { onBasalt, onOriginal } from './helpers/basalt-public.ts'
 
 const options = { embedFontImport: false }
-
-test('a real placed trial projects its title before the final writer runs, without a supplied title or cached geometry', () => {
-  const source = '---\ntitle: Actual deferred viewport title\n---\nflowchart LR\nDeferredA[Actual placed source] --> DeferredB[Complete route]'
-  const expected = renderMermaidSVG(source, options)
-  withRouteGraphProducer(source, options, {}, producer => {
-    const produced = (producer.produce()), operation = projectRouteGraphTitle(produced.state, produced.canvas, produced.request)
-    const title = (operation).title
-    expect(title?.text).toBe('Actual deferred viewport title')
-    expect(writeProjectedRouteGraphSvg(operation, produced.request).svg).toBe(expected)
-
-  })
-})
-
-test('title failure and enclosing rollback preserve earlier route work and invalidate discarded title operations', () => {
-  const source = '---\ntitle: DeferredFailureTitle\n---\nflowchart LR\nFailureViewportA --> FailureViewportB'
-  const failure = new Error('actual title measurement failure')
-  let rejectTitle = true
-  withRouteGraphProducer(source, options, { textMeasurement: { id: 'test:viewport/title-failure', version: '1.0.0', measure: input => {
-    if (rejectTitle && input.text === 'DeferredFailureTitle') throw failure
-    return input.text.length * 8
-  } } }, producer => {
-    const produced = (producer.produce()), canvas = produced.state.box(produced.canvas)
-    const routes = produced.state.edges.map(row => produced.state.pathPoints(row.path))
-    expect(() => projectRouteGraphTitle(produced.state, produced.canvas, produced.request)).toThrow(failure)
-    expect(produced.state.box(produced.canvas)).toEqual(canvas)
-    expect(produced.state.edges.map(row => produced.state.pathPoints(row.path))).toEqual(routes)
-    rejectTitle = false
-    const checkpoint = produced.state.checkpoint(), operation = projectRouteGraphTitle(produced.state, produced.canvas, produced.request)
-    expect((operation).title?.text).toBe('DeferredFailureTitle')
-    produced.state.rollback(checkpoint)
-
-    expect(produced.state.box(produced.canvas)).toEqual(canvas)
-    expect(produced.state.edges.map(row => produced.state.pathPoints(row.path))).toEqual(routes)
-  })
-})
 
 const wideViewport = 'flowchart LR\nViewportGateway[Very wide authentication and authorization gateway] --> ViewportOK[OK]\nViewportInput[Input] --> ViewportOK\nViewportGateway --> ViewportResponse[Persist the transaction and return a response]\nViewportOK --> ViewportDone[Done]\nViewportResponse --> ViewportDone'
 
@@ -58,70 +16,39 @@ test.each<Array<[string, RenderOptions]>[number]>([
   ['---\ntitle: Actual joined viewport title\n---\n' + wideViewport, { graphLayout: { quality: 'balanced', viewport: { width: 800, height: 600 } } }],
   [wideViewport + '\nViewportDone --> ExplicitViewportWrap[Authored extra output]', { wrappingWidth: 140, graphLayout: { viewport: { width: 400, height: 300 } } }],
   ['stateDiagram-v2\nViewportIdle --> ViewportActive: Genuine State viewport no-op\nnote right of ViewportIdle : Actual State viewport note', { graphLayout: { viewport: { width: 800, height: 600 } } }],
-])('closed cold viewport uses actual source selections, rejected work and winning decisions for %s', (source, selected) => {
-  const actualDecisions: GraphLayoutDecision[] = [], actualOptions = { ...options, ...selected }
-  const actual = withGraphLayoutDecisionObserver(decision => actualDecisions.push(decision), () => writeCertifiedColdRouteGraphSvg(source, actualOptions, {}))
-  const expected = renderMermaidSVGWithReceipt(source, actualOptions)
-  expect(actual.output.svg).toBe(expected.svg)
-  expect(actual.layout.layoutOptimization).toEqual(expected.receipt.layoutOptimization)
-  expect(actualDecisions).toEqual(expected.receipt.layoutDecisions?.map(({ role: _role, ...decision }) => decision) as GraphLayoutDecision[])
-  expect(actual.layout.certification?.hardViolations).toBe(0)
-  if (source.includes('AcceptViewportA')) expect(actual.layout.layoutOptimization?.selected).toEqual(['viewport-wrap:172px'])
-})
-
-test('actual viewport trials stay root-live while their marker execution eligibility ends before selection is consumed', () => {
-  const selected = { viewport: { width: 420, height: 600 } }, owner = {}, escaped: { value?: CertifiedRouteSelection } = {}, ownership: boolean[] = []
-  withRouteStageObserver((_pass, state) => { ownership.push((state).lanes.ownsInputs()) }, () => withLayoutOptimizationBudget(owner, selected, () => withCertifiedColdRouteGraph(acceptedViewport, { ...options, graphLayout: selected }, {}, value => {
-    const read = value.read()
-    expect((read.state).lanes.ownsInputs()).toBe(false)
-    withRouteMarkerCache(() => { expect((read.state).lanes.ownsInputs()).toBe(false) })
-    expect(value.read().state).toBe(read.state)
-    escaped.value = value
-  })))
-  expect(ownership.length).toBeGreaterThan(0)
-  expect(ownership.every(Boolean)).toBe(true)
-  expect(layoutOptimizationEvidenceOf(owner)?.selected).toEqual(['viewport-wrap:172px'])
-  const expired = escaped.value
-  if (!expired) throw new Error('Missing actual root-scoped viewport selection')
-
-})
-
-test('the raw viewport selection owns the same whole-search budget without requiring a caller wrapper', () => {
-  const selected = { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }
-  const closed = writeCertifiedColdRouteGraphSvg(acceptedViewport, selected, {})
-  const dimensions = withCertifiedColdRouteGraph(acceptedViewport, selected, {}, value => {
-    const read = value.read()
-    return { width: read.state.geometry.boxes.width[read.canvas], height: read.state.geometry.boxes.height[read.canvas] }
-  })
-  const svgWidth = /<svg[^>]*\bwidth="([^"]+)"/.exec(closed.output.svg)?.[1], svgHeight = /<svg[^>]*\bheight="([^"]+)"/.exec(closed.output.svg)?.[1]
-  expect(dimensions).toEqual({ width: Number(svgWidth), height: Number(svgHeight) })
-  expect(dimensions).toEqual({ width: 473.796875, height: 235.203125 })
-  expect(closed.layout.layoutOptimization?.selected).toEqual(['viewport-wrap:172px'])
+])('a cold viewport search keeps the original selection, rejected work and decisions for %s', (source, selected) => {
+  const render = () => renderMermaidSVGWithReceipt(source, { ...options, ...selected }), actual = onBasalt(render), expected = onOriginal(render)
+  expect(actual.svg).toBe(expected.svg)
+  expect(actual.receipt.layoutOptimization).toEqual(expected.receipt.layoutOptimization)
+  expect(actual.receipt.layoutDecisions).toEqual(expected.receipt.layoutDecisions)
+  expect(actual.receipt.layoutDecisions?.length).toBeGreaterThan(0)
+  expect(actual.receipt.layoutCertification).not.toHaveProperty('geometry')
+  if (source === acceptedViewport) {
+    expect(actual.receipt.layoutOptimization?.selected).toEqual(['viewport-wrap:172px'])
+    expect(/<svg[^>]*\bwidth="([^"]+)" height="([^"]+)"/.exec(actual.svg)?.slice(1)).toEqual(['473.796875', '235.203125'])
+  }
 })
 
 test('a new discretionary hyphen rejects only its actual wrapping alternative before spending producer work', () => {
   const source = acceptedViewport.replaceAll('AcceptViewport', 'HyphenGuardViewport').replace('Authentication and authorization', 'Authentication\u00adauthorization')
-  const selected = { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }
-  const actual = writeCertifiedColdRouteGraphSvg(source, selected, {}), expected = renderMermaidSVGWithReceipt(source, selected)
-  expect(actual.output.svg).toBe(expected.svg)
-  expect(actual.layout.layoutOptimization).toEqual(expected.receipt.layoutOptimization)
-  expect(actual.layout.layoutOptimization).toEqual({ additionalProducerLimit: 2, additionalProducerCalls: 1, primaryProducerCalls: 1, alternativesAttempted: 1, selected: ['viewport-wrap:239px'] })
+  const render = () => renderMermaidSVGWithReceipt(source, { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }), actual = onBasalt(render)
+  expect(actual.svg).toBe(onOriginal(render).svg)
+  expect(actual.receipt.layoutOptimization).toEqual({ additionalProducerLimit: 2, additionalProducerCalls: 1, primaryProducerCalls: 1, alternativesAttempted: 1, selected: ['viewport-wrap:239px'] })
 })
 
-test('strict viewport wrapping preserves an actual host failure and restores the surrounding execution', () => {
-  const source = acceptedViewport.replaceAll('AcceptViewport', 'FailGuardViewport'), selected: RenderOptions = { ...options, layoutSafety: 'strict', graphLayout: { viewport: { width: 420, height: 600 } } }
+test('viewport wrapping preserves an actual host failure and restores the surrounding execution', () => {
+  const source = acceptedViewport.replaceAll('AcceptViewport', 'FailGuardViewport'), graphLayout = { viewport: { width: 420, height: 600 } }
   const failure = new Error('actual viewport wrapping measurement failure')
-  let calls = 0, completedStages = 0, stagesAtFailure = 0
-  const profile = { id: 'test:viewport/wrap-failure', version: '1.0.0', measure(input: { text: string }) {
-    if (input.text === 'A') { calls++; stagesAtFailure = completedStages; throw failure }
-    return input.text.length * 8
-  } }
-  expect(() => createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVGWithReceipt(source, selected)).toThrow(failure)
-  expect(calls).toBe(1)
-  calls = 0
-  expect(() => withRouteStageObserver(() => { completedStages++ }, () => writeCertifiedColdRouteGraphSvg(source, selected, { textMeasurement: profile }))).toThrow(failure)
-  expect(calls).toBe(1)
-  expect(stagesAtFailure).toBeGreaterThan(0)
-  const normal = 'flowchart LR\nViewportAfterFailureA --> ViewportAfterFailureB'
-  expect(writeCertifiedColdRouteGraphSvg(normal, options, {}).output.svg).toBe(renderMermaidSVG(normal, options))
+  for (const layoutSafety of ['report', 'strict'] as const) {
+    let calls = 0, completedStages = 0, stagesAtFailure = 0
+    const profile = { id: 'test:viewport/wrap-failure', version: '1.0.0', measure(input: { text: string }) {
+      if (input.text === 'A') { calls++; stagesAtFailure = completedStages; throw failure }
+      return input.text.length * 8
+    } }
+    expect(() => onBasalt(() => withRouteStageObserver(() => { completedStages++ }, () => createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVGWithReceipt(source, { ...options, layoutSafety, graphLayout })))).toThrow(failure)
+    expect(calls).toBe(1)
+    expect(stagesAtFailure).toBeGreaterThan(0)
+    const normal = 'flowchart LR\nViewportAfterFailureA --> ViewportAfterFailureB'
+    expect(onBasalt(() => renderMermaidSVG(normal, options))).toBe(onOriginal(() => renderMermaidSVG(normal, options)))
+  }
 })

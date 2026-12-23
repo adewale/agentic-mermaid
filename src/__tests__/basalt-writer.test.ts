@@ -1,4 +1,4 @@
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
+import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
@@ -15,7 +15,7 @@ import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, } from '../agent/family-layouts.ts'
 import { captureCommonHeader, } from '../basalt/svg/common-header.ts'
 import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
-import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
+import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
 import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -735,11 +735,11 @@ describe('Basalt complete closed graph document', () => {
 })
 
 function nativeRouteRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}, finalize?: (state: RouteStorage) => void) {
-  return withRouteGraphProducer(source, options, resolution, producer => {
+  return withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution), scope => scope.withProducer(producer => {
     const value = producer.produce()
     if (finalize) withTextMeasurementExecution(resolvedRenderExecutionPlanOf(value.request).textMeasurement, () => finalize(value.state))
     return value
-  })
+  }))
 }
 
 /** Candidate inputs come from genuine production; this accepts source options
