@@ -55,46 +55,48 @@ export function runRouteStateNoteStage(state: RouteStorage) {
  * straight-line orchestration of the numeric consumers, not a graph adapter
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
-  // A stage gated on a feature writes nothing without it: peer sizing,
-  // barycentre centring and fan-out emission each need a node with two edges
-  // at one end, and rank distance an edge longer than one rank. The fact is
-  // read from the authored edges when storage is built, not by running a stage.
-  const { fans, rankDistance } = state.features
+  // A stage gated on a feature writes nothing without it: the edge stages
+  // need an edge to route, peer sizing, barycentre centring and fan-out
+  // emission a node with two edges at one end, and rank distance an edge
+  // longer than one rank. The fact is read from the authored edges when
+  // storage is built, not by running a stage. Layer alignment moves nodes and
+  // origin translation the whole drawing, so both run on any graph.
+  const { edges, fans, rankDistance } = state.features
   alignRouteLayers(state)
   observeRouteStage('alignLayerNodes', state)
   if (fans) equalizeRoutePeers(state)
   observeRouteStage('equalizePeerNodeDimensions', state, fans)
-  alignRoutePorts(state)
-  observeRouteStage('alignPortLanes', state)
+  if (edges) alignRoutePorts(state)
+  observeRouteStage('alignPortLanes', state, edges)
   if (fans) centerRoutePeers(state)
   observeRouteStage('centerPeerBarycenters', state, fans)
   if (rankDistance) honorRouteRanks(state)
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
-  bundleRoutePaths(state)
-  observeRouteStage('bundleEdgePaths', state)
-  clipRouteShapes(state)
-  observeRouteStage('clipEdgeToShape', state)
+  if (edges) bundleRoutePaths(state)
+  observeRouteStage('bundleEdgePaths', state, edges)
+  if (edges) clipRouteShapes(state)
+  observeRouteStage('clipEdgeToShape', state, edges)
   if (fans) emitRouteFanouts(state)
   observeRouteStage('applySymmetricFanoutEmissions', state, fans)
   const parallel = routeParallelLanes(state, tracks)
   observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
   const duplicate = routeDuplicateLanes(state, parallel)
   observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
-  seatRouteSourceLanes(state)
-  observeRouteStage('seatArrivalsOnSourceLanes', state)
-  exchangeRouteArrivals(state)
-  observeRouteStage('exchangeCrossedArrivals', state)
-  runRouteContractStage(state, parallel)
-  observeRouteStage('applyRouteContracts', state)
-  const repaired = repairRoutePostFreeze(state)
-  observeRouteStage('rerouteEdgesThroughNodes', state)
-  placeRouteCaptions(state)
-  observeRouteStage('settleEdgeLabels', state)
-  runRouteFinishingStage(state)
-  observeRouteStage('closeRouteContracts', state)
+  if (edges) seatRouteSourceLanes(state)
+  observeRouteStage('seatArrivalsOnSourceLanes', state, edges)
+  if (edges) exchangeRouteArrivals(state)
+  observeRouteStage('exchangeCrossedArrivals', state, edges)
+  if (edges) runRouteContractStage(state, parallel)
+  observeRouteStage('applyRouteContracts', state, edges)
+  const titleBandRepairs = edges ? repairRoutePostFreeze(state).titleBandRepairs : 0
+  observeRouteStage('rerouteEdgesThroughNodes', state, edges)
+  if (edges) placeRouteCaptions(state)
+  observeRouteStage('settleEdgeLabels', state, edges)
+  if (edges) runRouteFinishingStage(state)
+  observeRouteStage('closeRouteContracts', state, edges)
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
   const notes = runRouteStateNoteStage(state)
   observeRouteStage('placeStateNotes', state, notes.ran)
-  return { tracksSeated: parallel.tracksSeated, titleBandRepairs: repaired.titleBandRepairs, notes }
+  return { tracksSeated: parallel.tracksSeated, titleBandRepairs, notes }
 }
