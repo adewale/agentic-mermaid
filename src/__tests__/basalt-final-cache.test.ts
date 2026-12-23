@@ -5,7 +5,7 @@ import { parseMermaid } from '../parser.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
 import { finalFieldWriter, finalProgramResidency, encodeRouteProjection, encodeRouteFinalFields, assessRouteFinalLayout } from '../basalt/graph/final-cache.ts'
-import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, writeCertifiedRouteGraphSvg, withResolvedCertifiedRouteGraph, finishCertifiedRouteGraphSvg } from '../basalt/graph/candidate.ts'
+import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates, writeCertifiedRouteGraphSvg, withResolvedCertifiedRouteGraph, finishCertifiedRouteGraphSvg, type CertifiedRouteSelection } from '../basalt/graph/candidate.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
 import { writeCachedRouteGraphSvg } from '../basalt/svg/graph-connectors.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -20,7 +20,8 @@ import { ownsLayoutRouteInputs, withRouteMarkerCache } from '../layout/route-mar
 import { resolveRenderStyle } from '../styles.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../family-rubric.ts'
+import { assessFamilyLayoutRead, assessRenderedLayoutHardViolations, isBox, type FamilyHardRead } from '../family-rubric.ts'
+import type { RenderedLayout } from '../agent/types.ts'
 import { toFinite } from '../agent/types.ts'
 import { positionFamilyForDirectRender, positionedCachePolicy, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -450,6 +451,40 @@ test('numeric cold fills preserve actual complete legacy fields, property order,
     if (!policy.boundedKey) throw new Error('Expected canonical source key')
     expect(withCachedFinalGraphProgram(policy.descriptor, policy.boundedKey, operation => (operation).program.weight)).toBe(expectedWeight)
   }
+})
+
+test('the final check over slab accessors reports exactly what the final projection would report', () => {
+  const source = 'flowchart LR\n  subgraph Box\n    A -->|go| B\n  end\n  B --> C'
+  const view = { value: (value: unknown) => value, record: (fields: readonly (readonly [string, unknown])[]) => Object.fromEntries(fields), list: (values: readonly unknown[]) => values }
+  type State = ReturnType<CertifiedRouteSelection['read']>['state']
+  const box = (state: State, at: number, change: (frame: { x: number; y: number; width: number; height: number }) => Partial<typeof frame>) => {
+    const boxes = state.final.geometry.boxes, frame = { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]! }, next = { ...frame, ...change(frame) }
+    state.geometry.setBox(at, { owner: boxes.owner[at]!, role: boxes.role[at]!, ...rectangleFromSize(next.x, next.y, next.width, next.height) })
+  }
+  const cases: readonly (readonly [string, (state: State) => void])[] = [
+    ['unchanged', () => {}],
+    ['node overlap', state => box(state, state.final.nodes[1]!.box, () => ({ x: state.final.geometry.boxes.x[state.final.nodes[0]!.box]!, y: state.final.geometry.boxes.y[state.final.nodes[0]!.box]! }))],
+    ['node and its label off canvas', state => box(state, state.final.nodes[0]!.box, () => ({ x: -40 }))],
+    ['member outside its group', state => box(state, state.final.groups[0]!.box, frame => ({ x: frame.x + 3, y: frame.y + 3, width: 10, height: 10 }))],
+    ['edge point off canvas', state => { const at = state.final.edges.findIndex(edge => !edge.presentation.label); state.setRoute(at, state.final.pathPoints(state.final.edges[at]!.path).map((point, index) => index ? point : { x: 1e6, y: point.y })) }],
+    ['edge label off canvas', state => state.setLabel(state.final.edges.findIndex(edge => edge.presentation.label), { x: -100, y: -100 })],
+    ['non-finite node', state => box(state, state.final.nodes[2]!.box, () => ({ y: Number.NaN }))],
+  ]
+  const outcome = (run: () => unknown) => { try { return run() } catch (error) { return String(error) } }
+  const seen = new Set<string>()
+  for (const [name, perturb] of cases) for (const options of [{}, { layoutSafety: 'strict' }] as const) withCertifiedColdRouteGraph(source, options, {}, selected => {
+    const read = selected.read(), request = resolveRenderRequestForExecution(source, options, 'svg'), strategy = positionedCachePolicy('flowchart', request).strategy
+    perturb(read.state)
+    const expected = outcome(() => {
+      const projected = encodeRouteProjection(read.state, read.canvas, read.membership, view) as Omit<RenderedLayout, 'kind'>
+      return withFinalFamilyCheck(strategy, () => finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projected, kind: 'flowchart' }), () => {}, () => read.uncertifiedLayout))
+    })
+    expect(outcome(() => assessRouteFinalLayout(read, [], request, strategy)), name).toEqual(expected)
+    seen.add(JSON.stringify(expected ?? null))
+  })
+  // Every case reaches its own verdict: a receipt, a refusal naming the node,
+  // label, group or edge, or the projection's own non-finite refusal.
+  expect(seen.size).toBe(9)
 })
 
 test('the actual final-family report and strict veto consume genuinely failed selected slab geometry', () => {
