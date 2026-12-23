@@ -39,18 +39,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-23T04:21:22Z at `a11e3399a`
+## Latest: 2026-12-23T06:18:39Z at `65d000254`
 
-Paired Basalt ÷ public **1.087** (95% 1.064–1.112; A/A 1.039), 3/217 diagrams slower than the A/A band of 1.66 (worst official/flowchart:flowchart.md#31 2.26×).
+Paired Basalt ÷ public **1.071** (95% 1.053–1.089; A/A 1.013), 20/217 diagrams slower than the A/A band of 1.26 (worst official/flowchart:flowchart.md#19 1.49×).
 
-G8 lazy browser gate **fails 6 ceilings** (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 904 B gzip; flowchart 38745 B, state 38592 B; initial 7658 B.
+G8 lazy browser gate **fails 7 ceilings** (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 962 B gzip; flowchart 40680 B, state 40535 B; initial 7663 B.
 
-Basalt ÷ base 0.77 (noise band ±53%), head ÷ base 1.15, Mermaid 13 ÷ base 0.033, Pele ÷ base 0.011. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.98 (noise band ±5%), head ÷ base 1.20, Mermaid 13 ÷ base 0.073, Pele ÷ base 0.034. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 06:18 | `65d000254` | 1.071 (20) | 0.98 | 1.05 | 1.20 | 0.073 | 0.034 | 216/216 | 0.99 | 179 | 359 / 380 / 373 | 62 / 68 |
 | 2026-12-23 04:21 | `a11e3399a` | 1.087 (3) | 0.77 | 0.47 | 1.15 | 0.033 | 0.011 | 216/216 | 1.32 | 652 | 351 / 370 / 363 | 61 / 66 |
 | 2026-12-23 02:57 | `57f50007c` | 1.069 (2) | 0.82 | 1.68 | 1.02 | 0.041 | 0.020 | 216/216 | 0.69 | 573 | 338 / 373 / 361 | 61 / 66 |
 | 2026-12-23 00:34 | `e854e616e` | 1.269 (10) | 1.39 | 1.25 | 1.23 | 0.031 | 0.006 | 216/216 | 1.08 | 1425 | 347 / 356 / 364 | 61 / 62 |
