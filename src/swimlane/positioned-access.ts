@@ -35,7 +35,7 @@ const defineSourceData = Object.defineProperty
 
 /** Only the source adapter materializes positioned records. The controller
  * depends on required primitive operations, not on coordinate-shaped views. */
-export const positionedSwimlaneAccess = Object.freeze<SwimlaneAccess<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>>({
+export const positionedSwimlaneAccess = /* @__PURE__ */ Object.freeze<SwimlaneAccess<PositionedNode, PositionedGroup, PositionedEdge, PositionedGraph>>({
   measure(graph, options, style) {
     const local = layoutElkGraphPlacementSync(graph, options)
     retainGraphText({ ...local, edges: [] }, style)
