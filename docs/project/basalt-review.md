@@ -968,7 +968,30 @@ is recorded below.
 - **How to confirm:**
   - The four bundles equal base within about 1 KB.
   - The kit oracle still reports Basalt serving all ten families.
-- Response:
+- Response (basalt/flip): kept the two static imports in the switch-on
+  candidate, beside the deletion of the original Architecture, C4, Block,
+  Class and ER layouts; their comments now say the switch is on.
+  - The kit oracle imports `graph-kit.ts` itself (5bbf68f93). The test
+    preload (`basalt-backend.preload.ts`) already loads the kit through its
+    own `require` on first use, so it does not depend on the entries.
+  - Entry sizes against `9dd3e47`, from tsup builds of both trees: the
+    static-import closure of each entry, gzip -9.
+    - `index.js`: 1207 → 1380 KB (+173).
+    - `ascii.js`: 1154 → 1336 KB (+182).
+    - `svg.js`: 828 → 1001 KB (+173).
+    - `browser.global.js`: 1290 → 1447 KB (+157).
+    - Raw growth is +493 to +548 KB.
+  - With the two imports stubbed out, the entries are still +92 to +111 KB
+    over `9dd3e47`, so the graph kit itself costs about 62 KB gzip per
+    entry. I did not split the rest further. It includes Basalt's Class, ER,
+    Architecture, C4 and Block stages, which the hooks import statically.
+    The original Flowchart and State path also stays in every entry, for
+    declined requests and for the narrowed families.
+  - This exceeds the lazy growth: in the lazy build those families shrink,
+    and Flowchart and State stay within 1 KB.
+  - Not accepted as final. Keeping the entries near base needs the
+    remaining original path deleted, or the non-lazy entries made to defer
+    the Basalt stages. Neither is in this candidate.
 
 ### R7-3 (minor): two speed commits put `Object.freeze` back into src/basalt
 
@@ -1015,7 +1038,15 @@ is recorded below.
   - Add this source to the receipt parity cases.
 - **How to confirm:** the staged and public receipts are equal for the R7-1
   source and the corpus.
-- Response:
+- Response (basalt/flip, ea7390d86): the receipt promises the emitted
+  value, per §4.2(7).
+  - `paintViewportFromExtrema`, which both paths use, now rounds the
+    aspect-preserving side of an expanded viewport as `formatSvgNumber`
+    writes it. The SVG bytes are unchanged: the frozen digest is still
+    `5c26de4c5e29c74a` over 1312 renders.
+  - Both paths now report `256.684309008`.
+  - The source joins every scenario of the public staging child. It fails
+    there without the change.
 
 ### For the owner (direction), not logged as a finding
 
