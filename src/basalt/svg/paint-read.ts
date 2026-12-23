@@ -310,7 +310,7 @@ export function certifyWrittenGraphPaint(output: WrittenGraphDocument, budget?: 
   const outputSupported = !input.recorded.header.colors.shadow, viewport = { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport }
   const result = basaltGraphPaintCertifierSelected()
     ? certifyGraphPaintRows(source.header, read.inspection, { outputSupported, gaps: read.gaps, viewport, uncertain: source.uncertain, ...(input.program.visitLabels ? { labels: input.program.visitLabels } : {}) }, budget)
-    : certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport })
+    : certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport, ownWork: budget ?? {} })
   if (read.complete && result.status === 'passed') return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
