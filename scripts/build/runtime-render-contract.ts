@@ -465,12 +465,6 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
         build.onLoad({ filter: /[\\/]src[\\/]layout[\\/]backend\.ts$/ }, ({ path }) => path !== backendPath ? undefined : ({
           contents: runtimeLayoutBackendSource(readFileSync(path, 'utf8'), path, lazyLayoutOptimization), loader: 'ts', resolveDir: dirname(path),
         }))
-        const preparedTextPath = fileURLToPath(new URL('../../src/shared/prepared-text.ts', import.meta.url))
-        const rowsPath = resolve(dirname(preparedTextPath), 'text-rows.ts')
-        build.onResolve({ filter: /[\\/]text-rows\.ts$/ }, args => resolve(args.resolveDir, args.path) === rowsPath ? { path: preparedTextPath } : undefined)
-        build.onLoad({ filter: /[\\/]src[\\/]shared[\\/]prepared-text\.ts$/ }, ({ path }) => path !== preparedTextPath ? undefined : ({
-          contents: `${readFileSync(path, 'utf8')}\n${runtimeDeclarations(rowsPath, ['layoutTextRows', 'layoutTextColumns'], './prepared-text.ts')}`, loader: 'ts', resolveDir: dirname(path),
-        }))
         const themePath = fileURLToPath(new URL('../../src/theme.ts', import.meta.url))
         const accessibilityPath = resolve(dirname(themePath), 'shared/svg-a11y.ts')
         build.onResolve({ filter: /[\\/]svg-a11y\.ts$/ }, args => resolve(args.resolveDir, args.path) === accessibilityPath ? { path: themePath } : undefined)
