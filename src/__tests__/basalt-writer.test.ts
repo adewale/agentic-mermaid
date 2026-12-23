@@ -2142,7 +2142,7 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
-  test('actual illegal XML attribute and palette scalars keep original final refusal without rewriting emitted bytes', () => {
+  test('actual illegal XML attribute scalars keep original final refusal; illegal palette scalars are refused at admission', () => {
     for (const value of ['\u0000', '\v', '\f', '\ud800', '\ufffe']) {
       const request = nativeRouteRequest('flowchart LR\nA[Original label]'), recorded = recordRouteGraphDocument(request.state, request.canvas, request.request)
       const event = recorded.events.find(event => event.kind === 'open' && event.wrapper.kind === 'node')
@@ -2155,13 +2155,18 @@ describe('Basalt authentic final output gate', () => {
       expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
       expect(() => finishWrittenGraphSvg(output)).toThrow(error)
     }
-    // These admitted color functions contain XML-illegal whitespace. The
-    // stylesheet sink, rather than a second completed-document scan, refuses it.
-    for (const bg of ['rgb(1,\v2,3)', 'color-mix(in srgb, red 50%,\fblue)']) {
-      const output = writeDirectRectangleSvg('flowchart TD\nA', { bg, embedFontImport: true })
-      const error = 'OutputSecurityPolicy rejected an invalid SVG document envelope'
-      expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
-      expect(() => finishWrittenGraphSvg(output)).toThrow(error)
+    // A colour holding a character XML cannot carry (VT is not even CSS
+    // whitespace; FF is, but XML forbids it) is refused where it is admitted,
+    // by the public and Basalt pipelines alike. The writer would otherwise
+    // replace the character and silently draw some other colour.
+    for (const [bg, code] of [['rgb(1,\v2,3)', 'U+000B'], ['color-mix(in srgb, red 50%,\fblue)', 'U+000C'], ['\fred', 'U+000C']] as const) {
+      const error = `render option "bg" must be a safe, non-fetching CSS paint: it contains ${code}, which SVG (XML) cannot carry`
+      expect(() => renderMermaidSVG('flowchart TD\nA', { bg })).toThrow(error)
+      expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg, embedFontImport: true })).toThrow(error)
+    }
+    for (const source of ['flowchart TD\nA:::c\nclassDef c fill:rgb(1,\v2,3)', 'flowchart TD\nA\nstyle A stroke:rgb(1,\f2,3)']) {
+      expect(() => renderMermaidSVG(source)).toThrow('is not a CSS color')
+      expect(() => writeDirectRectangleSvg(source)).toThrow('is not a CSS color')
     }
     expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
   })

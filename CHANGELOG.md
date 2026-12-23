@@ -504,6 +504,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- A colour or font that holds a character SVG (XML) cannot carry is refused,
+  not silently changed. A vertical tab or form feed in a render-option colour
+  (`bg: 'rgb(1,\v2,3)'`), a Style palette colour, a `classDef`, `style` or
+  `linkStyle` paint, or a theme variable used to be admitted (the colour
+  grammar read them as whitespace) and then written as `?`, so the drawing
+  used some other colour without a warning. The colour and font grammars now
+  refuse them, alike for the public and Basalt pipelines, and a render-option
+  error names the character (`render option "bg" must be a safe, non-fetching
+  CSS paint: it contains U+000B, which SVG (XML) cannot carry`).
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the
