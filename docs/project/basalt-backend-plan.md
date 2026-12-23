@@ -1265,6 +1265,25 @@ if a family's Basalt path is not faster than its current one.
     'alignPortLanes' worsened straight from 1 to 0"). It does so at 9dd3e47
     too. It is fixed on this branch as a crash on real input.
 
+23. Paint envelopes derived once, at recording (owner decision, 23
+    December 2026). This completes decision 16's "derive paint geometry
+    once".
+    - **How.** The writer formats each element's numbers once as it records
+      the element. It computes the element's painted envelope (stroke and
+      markers included) from those formatted values, and stores it in a
+      column beside the element.
+    - **The viewBox** is the union of that column, so it is known before the
+      header is written.
+    - **The checker** reads the same column for containment, overlap,
+      crossing and marker checks, and no longer re-derives envelopes. One
+      envelope function remains.
+    - **Tests.** A test checks the function against the rendered ink of real
+      diagrams, in place of a second implementation at run time. Seeded
+      defect tests plant the defect in the producer, before recording,
+      because nothing writes the slab between recording and writing.
+    - **G1.** SVG stays byte-identical. A viewBox change on any real diagram
+      is reported rather than committed.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
