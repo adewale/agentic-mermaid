@@ -12,15 +12,20 @@
 // One machine, one runtime: compare ratios from the same run, not absolute times.
 //
 // `paired` times both paths in one process, interleaved per input as public,
-// Basalt, public again (the order rotates each round), so drift and machine load
-// fall on both. The second public timing is an A/A control measured in the same
-// run: each comparison carries its own noise band. Per input it reports the
-// median Basalt / public ratio; over inputs, the geometric mean with a 95%
+// Basalt, public again and Basalt again, in a seeded random order each round,
+// so drift and machine load fall on both. Each path runs half the renders and
+// follows each arm equally often: a render is faster after a render of the
+// same path (warm processor and allocator state), so a fixed rotation with two
+// public arms timed the first public arm mostly after the second and Basalt
+// always after public, and read small diagrams up to 20% slower on Basalt. The
+// second public timing is an A/A control measured in the same run: each
+// comparison carries its own noise band; the second Basalt timing only keeps
+// the order balanced. Per input it reports the median Basalt / public ratio; over inputs, the geometric mean with a 95%
 // bootstrap interval, and the inputs slower than the A/A band (G7's second
 // clause). `cold` turns the ELK and position caches off and times new renders
 // (1 untimed then 5 rounds). `warm` leaves every cache on and times repeated
 // renders of the same source, as G7 and Trident do: 15 untimed calls per path,
-// then 20 rounds of three, giving 20 timings per path (40 for public). Warm
+// then 20 rounds of four, giving 20 timings per arm. Warm
 // Basalt uses the actual public request and existing drawing/finished cache.
 // Its untimed call verifies native selection; ineligible fallbacks are failures.
 // Memory is not measured here because both paths share the process: use `check`.
@@ -96,13 +101,20 @@ if (path === 'paired') {
   const median = values => { const v = [...values].sort((x, y) => x - y), h = v.length >> 1; return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2 }
   const time = (render, source) => { const start = performance.now(); render(source); return performance.now() - start }
   const rows = [], errors = {}
+  // Seeded, so a run's arm order is reproducible.
+  let order = 0x9e3779b9
+  const shuffle = () => ((order = (Math.imul(order, 1103515245) + 12345) >>> 0) / 4294967296)
   for (const diagram of diagrams) {
     try {
       const a = renderMermaidSVG(diagram.source), b = selectedBasalt(diagram.source)
       for (let i = 1; i < untimed; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
-      const t = { a: [], b: [], aa: [] }
-      const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG]]
-      for (let round = 0; round < rounds; round++) for (let k = 0; k < 3; k++) { const [arm, render] = arms[(k + round) % 3]; t[arm].push(time(render, diagram.source)) }
+      const t = { a: [], b: [], aa: [], bb: [] }
+      const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG], ['bb', basalt]]
+      for (let round = 0; round < rounds; round++) {
+        const order = [0, 1, 2, 3]
+        for (let i = 3; i > 0; i--) { const j = Math.floor(shuffle() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
+        for (const k of order) { const [arm, render] = arms[k]; t[arm].push(time(render, diagram.source)) }
+      }
       const pub = median(t.a), aa = median(t.aa)
       rows.push({ id: diagram.id, publicMs: +pub.toFixed(3), basaltMs: +median(t.b).toFixed(3), ratio: median(t.b) / pub, aa: aa / pub, same: a === b, timingsMs: t })
     } catch (error) { errors[diagram.id] = String(error?.message ?? error).slice(0, 120) }
