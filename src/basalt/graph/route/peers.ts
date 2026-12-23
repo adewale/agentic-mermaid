@@ -9,20 +9,20 @@ const BOXES = { kind: 'box' } as const
  * shared controller owns proposal order and paint admission; the slab journal
  * owns rollback, including source-contact and reserved-label translations. */
 export function equalizeRoutePeers(state: RouteStorage) {
-  const before = state.preContractMetrics, nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
+  const before = state.preContractMetrics, { nodeShape, groupShape } = state.lanes, nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
   const nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at]))
   const id = (at: number) => state.placement.nodes[state.nodes[at]!.placed]!.id
   equalizePeerGeometry<number, number>({
     nodes, edges, id,
-    box: at => state.box(state.nodes[at]!.box),
-    shape(at, frame) { const node = state.nodes[at]!; return routeNodeShape(node, frame ?? state.box(node.box)) },
+    box: nodeShape,
+    shape: (at, frame) => frame ? routeNodeShape(state.nodes[at]!, frame) : nodeShape(at),
     edge: at => state.edges[at]!.data,
     points: at => state.pathPoints(state.edges[at]!.path),
     label: at => { const row = state.edges[at]!.label; return row === undefined ? undefined : state.point(row) },
     setPoints: (at, points) => state.setRoute(at, points),
     setLabel: (at, point) => state.setLabel(at, point),
     setBox: (at, frame) => state.setNodeBox(at, frame),
-    *frames() { for (const group of state.groups) yield state.box(group.box) },
+    *frames() { for (let at = 0; at < state.groups.length; at++) yield groupShape(at) },
     clearRoute(points, exclude) {
       const hits = new Set<number>()
       if (points.length) {

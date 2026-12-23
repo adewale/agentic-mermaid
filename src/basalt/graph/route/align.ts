@@ -9,7 +9,7 @@ const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 /** Stage2 reads old route peers, writes actual slab boxes/endpoints, and uses
  * indexed candidate lookup with the unchanged shape/contact narrow phases. */
 export function alignRouteLayers(state: RouteStorage) {
-  const before = state.preContractMetrics
+  const before = state.preContractMetrics, { nodeShape, groupShape } = state.lanes
   const nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
   const nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))
   const incident = new Map<string, number[]>()
@@ -22,14 +22,14 @@ export function alignRouteLayers(state: RouteStorage) {
   alignLayerGeometry<number, number>({
     nodes, edges,
     id: at => state.placement.nodes[state.nodes[at]!.placed]!.id,
-    box: at => state.box(state.nodes[at]!.box),
-    shape(at, frame) { const node = state.nodes[at]!; return routeNodeShape(node, frame ?? state.box(node.box)) },
+    box: nodeShape,
+    shape: (at, frame) => frame ? routeNodeShape(state.nodes[at]!, frame) : nodeShape(at),
     edge: at => state.edges[at]!.data,
     points: at => state.pathPoints(state.edges[at]!.path),
     label: at => { const anchor = state.edges[at]!.label; return anchor === undefined ? undefined : state.point(anchor) },
     setPoints: (at, points) => state.setRoute(at, points),
     setAxis(at, axis, value) { state.setNodeBox(at, { ...state.box(state.nodes[at]!.box), [axis]: value }) },
-    *frames() { for (const group of state.groups) yield state.box(group.box) },
+    *frames() { for (let at = 0; at < state.groups.length; at++) yield groupShape(at) },
     nearNodes(box: AlignmentBox) {
       const hits = new Set<number>()
       for (const ref of state.index.query(rectangleFromSize(box.x, box.y, box.width, box.height), 'touching', BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }

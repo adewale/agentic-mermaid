@@ -1,4 +1,4 @@
-import { routeGroupFrames, routeNodeShapeAt } from './data.ts'
+import { liveBoxViews } from './data.ts'
 import { rerouteObstacleGeometry, repairInwardApproachGeometry, endpointRepairMoves } from '../../../layout/passes/obstacle-routing.ts'
 import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry, recertifyReroutedGeometry } from '../../../route-finishing.ts'
 import { seatCaptionGeometry, labelGeometryPaintClearance, labelHaloPadding } from '../../../layout/label-seat.ts'
@@ -47,9 +47,9 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     const subject: Subject = { owner: owner(member), metadata: { ...value, ...('label' in changes ? { label: changes.label } : {}) }, points: changes.points, label: 'labelPosition' in changes ? changes.labelPosition : label(member) }
     return subject
   }
-  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShapeAt(row, input.geometry.boxes, row.box) }
+  const shape = input.nodeShape
   const id = (at: number) => input.nodes[at]!.source.id
-  const group = routeGroupFrames(input.geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion,
+  const group = liveBoxViews(input.geometry, input.groups, (row, frame) => ({ ...frame, id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion,
     ...('nodeIds' in row ? { nodeIds: row.nodeIds } : {}), ...('sideHeader' in row ? { sideHeader: row.sideHeader } : {}) }))
   const children = (at: number) => input.groups[at]!.children
   const terminals = assignTerminalRoster<Member>(edges, metadata)

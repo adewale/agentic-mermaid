@@ -1,4 +1,4 @@
-import { routeGroupFrames, routeNodeShapeAt } from './data.ts'
+import { liveBoxViews } from './data.ts'
 import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
 import type { ShapeRoutingInput } from '../../../shape-outline.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, allocateGeometryRoutePorts, type Axis } from '../../../layout/route-geometry.ts'
@@ -41,12 +41,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   }
   const points = (at: Member): readonly Point[] => typeof at === 'number' ? input.pathPoints(input.edges[at]!.path) : at.points
   const label = (at: Member): Point | undefined => { if (typeof at !== 'number') return at.label; const row = input.edges[at]!.label; return row === undefined ? undefined : input.point(row) }
-  const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
-  const shape = (at: number): ShapeRoutingInput => {
-    if (at >= nodes.length) return { ...box(input.groups[at - nodes.length]!.box), shape: 'rectangle' }
-    const node = input.nodes[at]!
-    return routeNodeShapeAt(node, input.geometry.boxes, node.box)
-  }
+  const shape = (at: number): ShapeRoutingInput => at < nodes.length ? input.nodeShape(at) : input.groupShape(at - nodes.length)
   const id = (at: number) => at < nodes.length ? input.nodes[at]!.source.id : input.groups[at - nodes.length]!.id
   const claimedClasses: RouteClass[] = []
   if (mode === 'audit') for (const at of edges) { const edge = data(at), value = claim(at); if (edge.edgeIndex !== undefined && value) claimedClasses[edge.edgeIndex] = value.routeClass }
@@ -90,7 +85,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
     fixedLabels: mode === 'caption' ? true : mode === 'producer' ? preserveLabels : undefined,
-    group: routeGroupFrames(input.geometry, () => input.groups, group => ({ id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion })),
+    group: liveBoxViews(input.geometry, input.groups, (group, frame) => ({ ...frame, id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion })),
     children: at => input.groups[at]!.children, terminals: () => terminals,
     nodeCandidates(axis, cross) {
       if (!nodes.length) return nodes

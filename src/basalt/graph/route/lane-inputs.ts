@@ -1,4 +1,6 @@
 import type { Direction, MermaidGraph, Point, PositionedGroup, RouteCertificate, RouteClass } from '../../../types.ts'
+import { liveBoxViews, routeNodeShape } from './data.ts'
+import type { ShapeRoutingInput } from '../../../shape-outline.ts'
 import { classifyRoutes } from '../../../layout/route-classification.ts'
 import type { LabelMetricsStyle } from '../../../layout/route-geometry.ts'
 import { type PixelTextBlock } from '../../../shared/prepared-text.ts'
@@ -49,6 +51,9 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges' | 'node
   readonly edges: readonly RouteLaneEdge[]
   readonly groups: readonly RouteLaneGroup[]
   readonly groupRoots: readonly number[]
+  /** Live routing shapes of the node rows, and of the group rows as route ends. */
+  nodeShape(at: number): ReturnType<typeof routeNodeShape>
+  groupShape(at: number): ShapeRoutingInput
   readonly style: Readonly<LabelMetricsStyle & Partial<Pick<ResolvedRenderStyle, 'nodeFillColor' | 'nodeBorderColor' | 'groupLineWidth' | 'cornerRadius'>> & { groupLabelPaddingX?: number }>
   readonly direction: Direction
   readonly mergeEdges: boolean
@@ -87,7 +92,10 @@ export function createRouteLaneInputs(input: LaneInput): RouteLaneInputs {
     ...(row.source.concurrencyRegion !== undefined ? { concurrencyRegion: row.source.concurrencyRegion } : {}),
     ...(row.inlineStyle ? { inlineStyle: row.inlineStyle } : {}),
   }))
-  return { ...input.base, nodes: input.nodes, edges: input.edges, groups, groupRoots: input.roots, style: input.style, direction: input.direction,
+  return { ...input.base, nodes: input.nodes, edges: input.edges, groups, groupRoots: input.roots,
+    nodeShape: liveBoxViews(input.base.geometry, input.nodes, routeNodeShape),
+    groupShape: liveBoxViews(input.base.geometry, groups, (_row, frame) => ({ ...frame, shape: 'rectangle' as const })),
+    style: input.style, direction: input.direction,
     mergeEdges: input.mergeEdges, producerClasses: classifyRoutes(input.graph), point: input.point, pathPoints: input.pathPoints,
     sourceReferences: input.sourceReferences, hasConstructed: input.hasConstructed, isBundled: input.isBundled, ownsInputs: input.ownsInputs,
   }

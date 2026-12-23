@@ -86,6 +86,9 @@ export interface GeometryView<Unit extends GeometryUnit> {
    * Consumers must not reuse a spatial query or evidence for another revision.
    */
   revision: number
+  /** Increases on every effective box mutation, including rollback, and on no
+   * other. A value derived from boxes alone holds while it is unchanged. */
+  boxRevision: number
   /** One derived index, updated by actual slab mutation operations. */
   spatialIndex?: SpatialIndex<Unit>
   boxes: BoxColumns

@@ -1,4 +1,4 @@
-import { routeGroupFrames, routeNodeShapeAt, type RouteEdgeData } from './data.ts'
+import { liveBoxViews, type RouteEdgeData } from './data.ts'
 import { repairSharedTrunkCaptions, settleCaptionGeometry, repairCaptionChannelGeometry, recertifyReroutedGeometry, scanGeometryRouteHitches, type RouteHitch } from '../../../route-finishing.ts'
 import { labelGeometryPaintClearance } from '../../../layout/label-seat.ts'
 import { labelGeometryShafts, measureLabelGeometryPaint, orthogonalShaftInk } from '../../../layout/graph-paint-support.ts'
@@ -18,11 +18,11 @@ export type CaptionPlacementResult = { status: 'completed' }
  * No caller-owned replacement setters or positioned geometry are authority. */
 export function createRouteCaptionContext(state: RouteStorage) {
   const input = (state).lanes, producer = (state), nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), groups = input.groupRoots
-  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShapeAt(row, input.geometry.boxes, row.box) }
+  const shape = input.nodeShape
   const edge = (at: number) => input.edges[at]!.data
   const points = (at: number): readonly Point[] => input.pathPoints(input.edges[at]!.path)
   const label = (at: number) => { const atPoint = input.edges[at]!.label; return atPoint === undefined ? undefined : input.point(atPoint) }
-  const group = routeGroupFrames(input.geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle }))
+  const group = liveBoxViews(input.geometry, input.groups, (row, frame) => ({ ...frame, id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle }))
   const access = { nodes, edges, groups, id: (at: number) => input.nodes[at]!.source.id, shape, edge, points, label, group, children: (at: number) => input.groups[at]!.children,
     ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
   // Caption seating reads an edge's route view many times between writes.

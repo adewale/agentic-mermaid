@@ -1,4 +1,4 @@
-import { routeNodeShapeAt } from '../../basalt/graph/route/data.ts'
+import { routeNodeShape } from '../../basalt/graph/route/data.ts'
 import { measureRouteContractBudgets, measureRouteContractConditions, type RouteContractMetrics } from '../../basalt/graph/route/contract-metrics.ts'
 import type { RouteStorage } from '../../basalt/graph/route/model.ts'
 import { countEdgeCrossings, portGeometryCounts, routePointStraight } from '../../layout-rubric.ts'
@@ -11,7 +11,7 @@ export function freshRouteCounts(state: RouteStorage): { straight: number; cross
   const input = state.lanes, nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
   const data = (at: number) => input.edges[at]!.presentation, points = (at: number) => input.pathPoints(input.edges[at]!.path)
   const id = (at: number) => input.nodes[at]!.source.id
-  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShapeAt(node, input.geometry.boxes, node.box) }
+  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShape(node, state.box(node.box)) }
   const nodeById = new Map(nodes.map(at => [id(at), at]))
   const straight = edges.reduce((sum, at) => sum + (data(at).style === 'invisible' ? 0 : routePointStraight(points(at).length)), 0)
   const crossings = countEdgeCrossings(edges.map(at => ({ style: data(at).style, points: points(at) })))

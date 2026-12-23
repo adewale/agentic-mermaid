@@ -1,4 +1,3 @@
-import { routeNodeShapeAt } from './data.ts'
 import type { RouteStorage } from './model.ts'
 import { hasUnexplainedRouteBends, labelRouteRelation, nodeBodiesOverlap, onShapeOutline, rubricSegmentIsDiagonal } from '../../../layout-rubric.ts'
 import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
@@ -16,12 +15,11 @@ const BOXES = { kind: 'box' } as const
 export function routeHardRecordCount(storage: RouteStorage): number {
   const input = (storage).lanes, geometry = input.geometry
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
-  const box = (at: number) => { const row = input.nodes[at]!.box; return { x: geometry.boxes.x[row]!, y: geometry.boxes.y[row]!, width: geometry.boxes.width[row]!, height: geometry.boxes.height[row]! } }
-  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShapeAt(node, geometry.boxes, node.box) }
+  const shape = input.nodeShape
   const nodeById = new Map(nodes.map(at => [input.nodes[at]!.source.id, at])), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at]))
   // The old predicates form x+width/y+height. If these differ from supplied
   // slab opposite edges, retain the exact source traversal without pruning.
-  const indexed = nodes.every(at => { const row = input.nodes[at]!.box, value = box(at); return value.x + value.width === geometry.boxes.right[row] && value.y + value.height === geometry.boxes.bottom[row] })
+  const indexed = nodes.every(at => { const row = input.nodes[at]!.box, value = shape(at); return value.x + value.width === geometry.boxes.right[row] && value.y + value.height === geometry.boxes.bottom[row] })
   const near = (bounds: Rectangle): readonly number[] => {
     if (!indexed) return nodes
     const hits = new Set<number>()
@@ -56,8 +54,8 @@ export function routeHardRecordCount(storage: RouteStorage): number {
     }
   }
   for (const at of nodes) {
-    const a = box(at)
-    for (const other of near(rectangleFromSize(a.x, a.y, a.width, a.height))) if (other > at && nodeBodiesOverlap(a, box(other))) count++
+    const a = shape(at)
+    for (const other of near(rectangleFromSize(a.x, a.y, a.width, a.height))) if (other > at && nodeBodiesOverlap(a, shape(other))) count++
   }
   // Fresh final-claim classes, side use and an actual write-free straightening
   // probe; never a source-claim proof flag or the partial bounded G3 counts.

@@ -1,4 +1,4 @@
-import { routeGroupFrames, routeNodeShapeAt } from './data.ts'
+import { liveBoxViews } from './data.ts'
 import { createSelfLoopGeometryRouter, type SelfLoopRouterRead } from '../../../layout/route-self-loops.ts'
 import { labelGeometryShafts } from '../../../layout/graph-paint-support.ts'
 import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
@@ -37,9 +37,9 @@ export function createRouteSelfLoopRouter(state: RouteStorage, reserved = new Se
   const claim = (member: Member) => typeof member === 'number' ? input.edges[member]!.presentation.routeCertificate : member.metadata.routeCertificate
   const hasClaim = (member: Member): boolean => 'routeCertificate' in (typeof member === 'number' ? input.edges[member]!.presentation : member.metadata)
   const route = (member: Member) => ({ ...metadata(member), points: points(member), labelPosition: label(member) })
-  const shape = (at: number) => { const node = input.nodes[at]!; return routeNodeShapeAt(node, input.geometry.boxes, node.box) }
+  const shape = input.nodeShape
   const id = (at: number) => input.nodes[at]!.source.id
-  const group = routeGroupFrames(input.geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle, labelBlock: row.labelBlock }))
+  const group = liveBoxViews(input.geometry, input.groups, (row, frame) => ({ ...frame, id: row.id, headerHeight: row.headerHeight, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle, labelBlock: row.labelBlock }))
   const nodeMap = new Map(nodes.map(at => [id(at), at])), groupMap = new Map<string, number>()
   const flatten = (at: number): void => { groupMap.set(input.groups[at]!.id, at); for (const child of input.groups[at]!.children) flatten(child) }
   for (const at of input.groupRoots) flatten(at)

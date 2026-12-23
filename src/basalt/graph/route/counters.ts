@@ -1,4 +1,3 @@
-import { routeNodeShapeAt } from './data.ts'
 import { invalidEndpointApproaches } from '../../../layout/route-geometry.ts'
 import { portAttachment } from '../../../layout-rubric.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
@@ -6,14 +5,16 @@ import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import type { GeometrySlab, SpatialIndex } from '../../core/geometry.ts'
 import type { Point } from '../../../types.ts'
 import type { RouteEdge, RouteNode } from './model.ts'
+import type { RouteLaneInputs } from './lane-inputs.ts'
 const PATHS = { kind: 'path' } as const
 
 /** The route rows and live geometry the counters read. */
 interface CountedRoutes {
-  readonly nodes: readonly Pick<RouteNode, 'placed' | 'box' | 'source' | 'inlineStyle'>[]
+  readonly nodes: readonly Pick<RouteNode, 'placed'>[]
   readonly edges: readonly Pick<RouteEdge, 'path' | 'data'>[]
   readonly placement: { readonly nodes: readonly { readonly id: string }[] }
-  readonly geometry: Pick<GeometrySlab<'raw-pixel'>, 'boxes' | 'recordUndo'>
+  readonly lanes: Pick<RouteLaneInputs, 'nodeShape'>
+  readonly geometry: Pick<GeometrySlab<'raw-pixel'>, 'recordUndo'>
   readonly index: Pick<SpatialIndex<'raw-pixel'>, 'query'>
   pathPoints(path: number): readonly Readonly<Point>[]
 }
@@ -41,7 +42,7 @@ export function createRouteCounters(state: CountedRoutes): RouteCounters {
   const edgeByPath = new Map(edges.map((edge, at) => [edge.path, at]))
   const visible = (at: number) => edges[at]!.data.style !== 'invisible'
   const points = (at: number) => state.pathPoints(edges[at]!.path)
-  const shape = (at: number) => { const node = nodes[at]!; return routeNodeShapeAt(node, geometry.boxes, node.box) }
+  const shape = state.lanes.nodeShape
   // Every visible end at a node is measured; the count never changes.
   const incident: number[][] = nodes.map(() => [])
   let measured = 0

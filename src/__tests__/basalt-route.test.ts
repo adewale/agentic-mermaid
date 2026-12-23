@@ -53,6 +53,28 @@ test('slab extraction retains source occurrences, prepared text and presentation
   expect(state.geometry.paths.length).toBe(3)
 })
 
+test('routing shapes stay one object until their own box changes, and follow a rollback', () => {
+  routeSource('stateDiagram-v2\nstate G {\nA --> B\n}\nstate H {\nC\n}\nG --> H', state => {
+    const { nodeShape, groupShape } = state.lanes, node = state.nodes[0]!, group = state.groups[0]!
+    const frame = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) => ({ x, y, width, height })
+    const shapes = [nodeShape(0), nodeShape(1), groupShape(0), groupShape(1)]
+    const read = () => [nodeShape(0), nodeShape(1), groupShape(0), groupShape(1)]
+    expect([shapes[0], shapes[2]].map(shape => frame(shape!))).toEqual([frame(state.box(node.box)), frame(state.box(group.box))])
+    // A route write moves no box: shape profiles keyed by these objects hold.
+    const outer = state.checkpoint()
+    state.setRoute(0, state.pathPoints(state.edges[0]!.path).map(point => ({ x: point.x + 1, y: point.y })))
+    read().forEach((shape, at) => { expect(shape).toBe(shapes[at]!) })
+    const wide = rectangleFromSize(shapes[2]!.x, shapes[2]!.y, shapes[2]!.width + 8, shapes[2]!.height), moved = rectangleFromSize(1, 2, 30, 40)
+    state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...wide })
+    state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...moved })
+    expect([nodeShape(0), groupShape(0)].map(frame)).toEqual([frame(moved), frame(wide)])
+    expect([nodeShape(1), groupShape(1)]).toEqual([shapes[1]!, shapes[3]!])
+    expect(nodeShape(1) === shapes[1]).toBe(true)
+    state.rollback(outer)
+    expect(read()).toEqual(shapes)
+  })
+})
+
 test('official State16 keeps authored concurrency order while owned routes follow their container frames', () => {
   const source = officialDiagrams().find(diagram => diagram.id === 'official/state:stateDiagram.md#16')!.source
   const state = routeSource(source), active = state.groups.find(group => group.source.id === 'Active')!

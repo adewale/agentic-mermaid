@@ -69,25 +69,25 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   const recordUndo = (undo: () => void): void => { if (current) journal.push(undo) }
   const point = (input: PointInput) => ({ owner: input.owner, x: input.x, y: input.y, active: 1 })
   const slab: GeometrySlab<Unit> = {
-    identity, identities, unit, revision: 0,
+    identity, identities, unit, revision: 0, boxRevision: 0,
     boxes: boxView, points: pointView, paths: paths.view, ellipses: ellipses.view,
     get currentCheckpoint() { return current },
     recordUndo,
     appendBox(input) {
       const prior = boxes.append(input)
       boxRoles.push(input.role)
-      recordUndo(() => { boxes.truncate(prior); boxRoles.length = prior; slab.spatialIndex?.update('box', prior) })
-      slab.revision++; slab.spatialIndex?.update('box', prior)
+      recordUndo(() => { boxes.truncate(prior); boxRoles.length = prior; slab.boxRevision++; slab.spatialIndex?.update('box', prior) })
+      slab.revision++; slab.boxRevision++; slab.spatialIndex?.update('box', prior)
       return prior
     },
     setBox(at, input) {
       if (boxes.same(at, input) && boxRoles[at] === input.role) return
       if (current) {
         const old = boxes.read(at), role = boxRoles[at]!
-        recordUndo(() => { boxes.write(at, old); boxRoles[at] = role; slab.spatialIndex?.update('box', at) })
+        recordUndo(() => { boxes.write(at, old); boxRoles[at] = role; slab.boxRevision++; slab.spatialIndex?.update('box', at) })
       }
       boxes.write(at, input); boxRoles[at] = input.role
-      slab.revision++; slab.spatialIndex?.update('box', at)
+      slab.revision++; slab.boxRevision++; slab.spatialIndex?.update('box', at)
     },
     appendEllipse(input) {
       const prior = ellipses.append(input)
@@ -155,7 +155,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
     },
     snapshot(): GeometryView<Unit> {
       return {
-        identity, unit, revision: slab.revision,
+        identity, unit, revision: slab.revision, boxRevision: slab.boxRevision,
         boxes: Object.assign(boxes.snapshot(), { role: boxRoles.slice() }),
         points: Object.assign(points.snapshot(), { role: pointRoles.slice() }),
         paths: paths.snapshot(), ellipses: ellipses.snapshot(),

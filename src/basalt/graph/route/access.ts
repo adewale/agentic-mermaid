@@ -1,4 +1,3 @@
-import { routeNodeShapeAt } from './data.ts'
 import { portLaneJournal, type PortLaneStorage } from '../../../layout/passes/port-access.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { FlowBox } from '../../../layout/passes/shared.ts'
@@ -10,7 +9,7 @@ const BOXES = { kind: 'box' } as const, PATHS = { kind: 'path' } as const
 export function createRouteAccess(state: RouteStorage) {
   const nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
   const id = (at: number) => state.placement.nodes[state.nodes[at]!.placed]!.id
-  const shape = (at: number) => { const node = state.nodes[at]!; return routeNodeShapeAt(node, state.geometry.boxes, node.box) }
+  const shape = state.lanes.nodeShape
   const data = (at: number) => state.edges[at]!.data
   const points = (at: number) => state.pathPoints(state.edges[at]!.path)
   const nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))
