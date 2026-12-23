@@ -890,8 +890,8 @@ export function graphNodeHasLabel(node: Pick<GraphNodeDrawingMetadata, 'shape' |
 
 /** Closed ordinary rectangle pair. Semantic/media/partial-border producers
  * still select their existing independent geometry programs. */
-export function isOrdinaryRectangularNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): node is Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'> & { shape: 'rectangle' | 'rounded' } {
-  return (node.shape === 'rectangle' || node.shape === 'rounded') && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
+export function isOrdinaryRectangularNode(node: Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'>): node is Pick<GraphNodeDrawingMetadata, 'shape' | 'semanticShape' | 'borders' | 'icon' | 'image' | 'imageFrame'> & { shape: 'rectangle' | 'rounded' | 'service' } {
+  return (node.shape === 'rectangle' || node.shape === 'rounded' || node.shape === 'service') && node.semanticShape === undefined && node.icon === undefined && node.image === undefined && node.imageFrame === undefined
     && (node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side)))
 }
 /** Classic decision diamond only; semantic/media programs retain their own authority. */

@@ -140,7 +140,7 @@ function applyStrokeDash(mark: MarkPaint, dash: string): void {
   if (mark.stroke && mark.stroke !== 'none') mark.strokeDasharray = dash
 }
 /** Existing shape selection only; authored rx/ry still own their overrides. */
-export function rectangleShapeRadius(shape: 'rectangle' | 'rounded', cornerRadius?: number): number {
+export function rectangleShapeRadius(shape: 'rectangle' | 'rounded' | 'service', cornerRadius?: number): number {
   return cornerRadius ?? (shape === 'rounded' ? 6 : 0)
 }
 /** Exact ordinary-rectangle parameters shared by source drawing consumers. */
