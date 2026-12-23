@@ -5,6 +5,7 @@ import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../../../positioning.ts'
 import { getFamily, replaceFamilyForTest } from '../../../agent/families.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../../../experimental-performance.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
 import type { FamilyLayoutResult } from '../../../agent/families.ts'
 import type { Finite } from '../../../agent/types.ts'
 import type { PositionedGraph } from '../../../types.ts'
@@ -68,6 +69,13 @@ for (const style of ['paper', 'excalidraw']) {
   assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
 }
 
+// Basalt draws only the built-in family, so a replacement renders on the
+// current pipeline: the same SVG, with that pipeline's receipt.
+const selection = basaltGraphKitSelection()
+selectBasaltGraphKit('current')
+const replaced = renderMermaidSVGWithReceipt(source, options)
+selectBasaltGraphKit(selection)
+assert.equal(replaced.svg, first.svg)
 const original = getFamily(family)!
 let callerOwned: FamilyLayoutResult | undefined, invalid = false, projections = 0
 const restore = replaceFamilyForTest(family, { ...original,
@@ -79,10 +87,10 @@ const restore = replaceFamilyForTest(family, { ...original,
   }
 })
 try {
-  assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
+  assert.deepEqual(renderMermaidSVGWithReceipt(source, options), replaced)
   assert.throws(() => { graphOf(callerOwned!).nodes[0]!.label = 'poisoned replacement node' }, TypeError)
   assert.throws(() => { graphOf(callerOwned!).edges[0]!.points[0]!.x = NaN }, TypeError)
-  assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)
+  assert.deepEqual(renderMermaidSVGWithReceipt(source, options), replaced)
   assert.equal(projections, 2)
   invalid = true
   assert.throws(() => renderMermaidSVGWithReceipt(source, options), { code: 'LAYOUT_CERTIFICATION_FAILED' })
