@@ -1201,6 +1201,20 @@ if a family's Basalt path is not faster than its current one.
       charge work units: 10.7% of a sequence render and 5.7% of pie. It is
       replaced by a counted charge of the same kind, made once, as decision
       11 does for Basalt. Receipts may change in `checks.operations` only.
+      Done in W5.10 (`c309a4cb8`): the walk is deleted, and the charge is
+      what capture keeps, counted from the emission (part slots, fragments,
+      groups, leaf occurrences and connector labels, marker references, and
+      the characters of the root tag and definitions it reads back). Budget
+      outcomes move in one direction only: a document that completed still
+      completes with the same certificate apart from `checks.operations`,
+      and some that ran out now complete. Largest constructed size that
+      passes, before and after: sequence 500 → 1,020 messages, mindmap 300 →
+      500 children, journey 300 → at least 2,000 tasks, xychart 1,400 → at
+      least 10,000 points, pie 1,700 → at least 10,000 slices (beyond those,
+      the node-count and diagram work limits refuse first, as before). No
+      real diagram changes outcome or SVG. A replaced or borrowed producer's
+      drawing is still copied and still pays for the copy, so its receipt
+      differs from the built-in producer's in `checks.operations`.
     - **Decision 8 extends to the shared direct-drawing writer.** Our own
       direct drawing is no longer re-validated as a Scene or re-scanned
       after it is written: Scene validation is up to 11.6% of sequence, and

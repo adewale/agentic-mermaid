@@ -45,8 +45,9 @@ assert.equal(customCalls, 0, 'the interval render must finish with its captured 
 assert.deepEqual(raced.result, warm.result)
 const changedProducer = render(() => renderMermaidSVGWithReceipt(source))
 assert.equal(customCalls, 1, 'the installed replacement must construct its own drawing')
-// A replaced producer's drawing is copied at capture and pays for that copy,
-// so its receipt differs from the built-in producer's in the operation count only.
+// Replaced against built-in: a replaced producer's drawing is copied at
+// capture and pays for that copy, so the two receipts differ by design in
+// checks.operations and in nothing else.
 assert.deepEqual(withoutCertificationOperations(changedProducer.result), withoutCertificationOperations(warm.result))
 inheritDirectDrawing(originalSource, lower)
 const restoredMiss = render(() => renderMermaidSVGWithReceipt(source))
@@ -70,6 +71,9 @@ assert.ok(hitRace.events.some(event => event.owner === 'direct-drawing' && event
 inheritDirectDrawing(originalSource, lower)
 assert.ok(warm.events.some(event => event.owner === 'svg-inspection' && event.detail === 'final-security'))
 for (const [name, sample] of Object.entries({ raced, changedProducer, restoredMiss, restoredHit, hitRace })) {
+  // changedProducer and hitRace drew with the replacement (replaced against
+  // built-in, as above). The others are original renders and must equal the
+  // first original whole, checks.operations included.
   if (name === 'changedProducer' || name === 'hitRace') assert.deepEqual(withoutCertificationOperations(sample.result), withoutCertificationOperations(warm.result))
   else assert.deepEqual(sample.result, warm.result)
   assert.equal(sample.events.filter(event => event.owner === 'svg-inspection' && event.detail === 'final-security').length, name === 'restoredHit' ? 0 : 1, name)

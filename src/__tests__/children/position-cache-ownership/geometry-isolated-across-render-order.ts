@@ -79,8 +79,9 @@ const restore = replaceFamilyForTest(family, { ...original,
     return invalid ? { ...view, bounds: { ...view.bounds, w: NaN as Finite } } : view
   }
 })
-// A replaced family's drawing is copied at capture and pays for that copy,
-// so its receipt differs from the built-in family's in the operation count only.
+// Replaced against built-in: a replaced family's drawing is copied at capture
+// and pays for that copy, so the two receipts differ by design in
+// checks.operations and in nothing else.
 try {
   assert.deepEqual(withoutCertificationOperations(renderMermaidSVGWithReceipt(source, options)), withoutCertificationOperations(first))
   assert.throws(() => { graphOf(callerOwned!).nodes[0]!.label = 'poisoned replacement node' }, TypeError)
@@ -90,4 +91,5 @@ try {
   invalid = true
   assert.throws(() => renderMermaidSVGWithReceipt(source, options), { code: 'LAYOUT_CERTIFICATION_FAILED' })
 } finally { restore() }
+// Original after against the first original: the whole receipt, checks.operations included.
 assert.deepEqual(renderMermaidSVGWithReceipt(source, options), first)

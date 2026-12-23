@@ -3,6 +3,7 @@ import { renderMermaidSVGWithReceipt } from '../../../index.ts'
 import { getFamily, replaceFamilyForTest } from '../../../agent/families.ts'
 import { sceneLowering, directDrawingOf, inheritDirectDrawing } from '../../../scene/drawing.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
+import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../../../experimental-performance.ts'
 import { withoutCertificationOperations } from '../../helpers/certification-operations.ts'
 import type { FamilyId } from '../../../agent/families.ts'
 import type { PositionedClassDiagram } from '../../../class/types.ts'
@@ -35,11 +36,12 @@ for (const entry of cases) {
     const source = entry.source(late + String(warm))
     const restoreFamily = replaceFamilyForTest(entry.kind, { ...original })
     let expected: unknown
-    // A replaced family's drawing is copied at capture and pays for that copy,
-    // so the built-in family's receipt differs from it in the operation count only.
     try { expected = renderMermaidSVGWithReceipt(source, options) } finally { restoreFamily() }
-    const sameButOperations = (actual: unknown) => assert.deepEqual(withoutCertificationOperations(actual), withoutCertificationOperations(expected))
-    for (let index = 0; index < warm; index++) sameButOperations(renderMermaidSVGWithReceipt(source, options))
+    // Replaced against built-in: a replaced family's drawing is copied at
+    // capture and pays for that copy, so the two receipts differ by design
+    // in checks.operations and in nothing else.
+    const sameAsReplacedButOperations = (builtin: unknown) => assert.deepEqual(withoutCertificationOperations(builtin), withoutCertificationOperations(expected))
+    for (let index = 0; index < warm; index++) sameAsReplacedButOperations(renderMermaidSVGWithReceipt(source, options))
     let captured: PositionedDiagram | undefined, calls = 0
     const custom = sceneLowering((factory, context) => {
       calls++
@@ -51,6 +53,7 @@ for (const entry of cases) {
       const actual = withRenderStageObserver(sample => {
         if (late && sample.stage === 'layout') inheritDirectDrawing(custom, lower)
       }, () => renderMermaidSVGWithReceipt(source, options))
+      // Replaced against replaced: the whole receipt, checks.operations included.
       assert.deepEqual(actual, expected)
     }
     finally { inheritDirectDrawing(originalSource, lower) }
@@ -63,7 +66,10 @@ for (const entry of cases) {
     } })
     let restored: unknown
     assert.doesNotThrow(() => { restored = renderMermaidSVGWithReceipt(source, options) })
-    sameButOperations(restored)
+    sameAsReplacedButOperations(restored)
+    // Original after against a fresh original: what ran before must leave
+    // the whole receipt alone, checks.operations included.
+    assert.deepEqual(restored, withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => renderMermaidSVGWithReceipt(source, options)))
     const { layoutMermaidWithReceipt } = await import('../../../agent/index.ts')
     assert.equal(layoutMermaidWithReceipt(source, options).layout.kind, entry.kind)
     assert.deepEqual(reads, [])

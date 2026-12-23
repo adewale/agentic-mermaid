@@ -25,12 +25,14 @@ for (const metrics of [undefined, 'bundled-inter'] as const) {
     held = context.positioned as PositionedPieChart
     return original(factory, context)
   }), lower)
-  // A replaced producer's drawing is copied at capture and pays for that copy,
-  // so its receipt differs from the built-in producer's in the operation count only.
+  // Replaced against built-in: a replaced producer's drawing is copied at
+  // capture and pays for that copy, so the two receipts differ by design in
+  // checks.operations and in nothing else.
   try { assert.deepEqual(withoutCertificationOperations(renderMermaidSVGWithReceipt(source, options)), withoutCertificationOperations(reference)) }
   finally { inheritDirectDrawing(sceneLowering(original), lower) }
   held!.legend[0]!.label = 'poisoned replacement text'
   held!.slices.length = 0
+  // Original after against a fresh original: the whole receipt, checks.operations included.
   assert.deepEqual(renderMermaidSVGWithReceipt(source, options), reference)
 }
 let calls = 0
