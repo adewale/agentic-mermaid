@@ -1261,7 +1261,7 @@ R9-3 (below). The integrator reproduced R9-1.
   `layoutSafety: 'strict'` and `verifyMermaid` agree. Today the strict and
   verify assertions fail.
 
-Response:
+Response: **Fixed** by "Check a Scene flow value as a finite number, not against the extent" on `basalt/one-validator`. `validateChannels` checks `channels.value` with `Number.isFinite` only; `importance` and `progress` keep their bounds. The source above now renders by default and under `layoutSafety: 'strict'`, and `verifyMermaid` returns `ok: true` (its `FLOW_IMBALANCE` warning stays advisory). A row added to the paint-certification proof test (strict render, layout and verify each certify the source) fails without the fix on the `channels.value` refusal and passes with it. CHANGELOG entry under Unreleased, Fixed. Pie, XYChart, Treemap and Radar values of 2,000,000 already agreed on every path; only Sankey puts a value in `channels`. Corpus digest unchanged (`5c26de4c5e29c74a`). R9-2 removes the trusted walk that skipped `channels`.
 
 ### R9-2 (important): trusted Scene validation is a second, hand-mirrored copy of the validator's budget walk
 

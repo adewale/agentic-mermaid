@@ -312,7 +312,7 @@ function finite(
   path: string,
   suffix: string,
   diagnostics: MutableDiagnostic[],
-  options: { positive?: boolean; nonNegative?: boolean } = {},
+  options: { positive?: boolean; nonNegative?: boolean; unbounded?: boolean } = {},
 ): value is number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     add(diagnostics, 'SCENE_FINITE', path + suffix, 'must be a finite number')
@@ -320,7 +320,7 @@ function finite(
   }
   if (options.positive && value <= 0) add(diagnostics, 'SCENE_BOUNDS', path + suffix, 'must be positive')
   if (options.nonNegative && value < 0) add(diagnostics, 'SCENE_BOUNDS', path + suffix, 'must be non-negative')
-  if (Math.abs(value) > MAX_SCENE_EXTENT) add(diagnostics, 'SCENE_BOUNDS', path + suffix, `must not exceed ${MAX_SCENE_EXTENT} user units`)
+  if (!options.unbounded && Math.abs(value) > MAX_SCENE_EXTENT) add(diagnostics, 'SCENE_BOUNDS', path + suffix, `must not exceed ${MAX_SCENE_EXTENT} user units`)
   return true
 }
 
@@ -650,8 +650,10 @@ function validateChannels(value: unknown, path: string, diagnostics: MutableDiag
     add(diagnostics, 'SCENE_DOCUMENT', path, 'must be a semantic channel object')
     return
   }
+  // A flow or slice value is authored data, not a length, so it has no
+  // extent bound: a 2,500,000 Sankey flow is drawn scaled like any other.
   for (const field of ['importance', 'value', 'progress'] as const) {
-    if (value[field] !== undefined) finite(value[field], `${path}.${field}`, '', diagnostics)
+    if (value[field] !== undefined) finite(value[field], `${path}.${field}`, '', diagnostics, { unbounded: field === 'value' })
   }
   if (typeof value.progress === 'number' && (value.progress < 0 || value.progress > 1)) {
     add(diagnostics, 'SCENE_BOUNDS', `${path}.progress`, 'must be in [0,1]')
