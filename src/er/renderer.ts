@@ -2,7 +2,7 @@ export { ErLabelWorkLimitError } from './errors.ts'
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from '../shared/display-text.ts'
 import { erCardinalityPieces, erLabelPillGeometry } from './cardinality-geometry.ts'
-import { erHeaderBlock, erRelationshipBlock, erAttributeBlocks, erGroupBlock, erEmptyAttributeBlock } from './layout.ts'
+import { erHeaderBlock, erRelationshipBlock, type ErAttributeBlocks, erAttributeBlocks, erGroupBlock, erEmptyAttributeBlock } from './layout.ts'
 import type { PositionedErDiagram, PositionedErEntity, PositionedErRelationship, PositionedErGroup, ErAttribute, Cardinality } from './types.ts'
 import type { RenderContext, Point } from '../types.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, type DiagramColors } from '../theme.ts'
@@ -267,11 +267,12 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   })
 
   // Attribute rows
-  const commentColumn = erCommentColumnWidth(attributes)
+  const attributeBlocks = entity.attributeBlocks ?? attributes.map(erAttributeBlocks)
+  const commentColumn = erCommentColumnWidth(attributeBlocks)
   for (let i = 0; i < attributes.length; i++) {
     const attr = attributes[i]!
     const rowY = attrTop + i * rowHeight + rowHeight / 2
-    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, entity.attributeBlocks?.[i])) {
+    for (const node of renderAttribute(marks, attr, id, x, rowY, width, style, ink, commentColumn, attributeBlocks[i]!)) {
       children.push({ indent: 2, node })
     }
   }
@@ -326,11 +327,10 @@ function renderAttribute<T>(
   style: ResolvedRenderStyle,
   ink: (tone: string) => string,
   commentColumn: number,
-  prepared?: ReturnType<typeof erAttributeBlocks>,
+  blocks: ErAttributeBlocks,
 ): T[] {
   const rowNodes: T[] = []
   const attrId = `attr:${entityId}:${attr.name}`
-  const blocks = prepared ?? erAttributeBlocks(attr)
   // Key text sits on its theme-tinted badge; type and name sit on the entity fill.
   const keyTextColor = style.nodeTextColor ?? 'var(--_text-sec)'
   const attrTextColor = ink(keyTextColor)

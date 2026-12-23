@@ -131,6 +131,7 @@ export function erGroupBlock(text: DisplayTextInput, style: ResolvedRenderStyle)
 
 
 
+export type ErAttributeBlocks = ReturnType<typeof erAttributeBlocks>
 export function erAttributeBlocks(attr: ErAttribute) {
   const mono = { display: 'literal' as const, fontSize: ER.attrFontSize, fontWeight: ER.attrFontWeight, monospace: true }
   return {
@@ -145,17 +146,22 @@ export function erEmptyAttributeBlock(): PixelTextBlock {
 }
 
 function prepareErText(positioned: PositionedErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PositionedErDiagram {
-  for (const entity of positioned.entities) {
-    entity.labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    entity.attributeBlocks = entity.attributes.map(erAttributeBlocks)
-    if (entity.attributes.length === 0) entity.emptyAttributeBlock = erEmptyAttributeBlock()
-  }
   for (const group of positioned.groups) group.labelBlock ??= erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
   for (const rel of positioned.relationships) rel.labelBlock ??= erRelationshipBlock(rel, style, styleFace)
   return positioned
 }
 
-type EntitySizeMap = Map<string, { width: number; height: number; headerHeight: number }>
+/** An entity's text, prepared once for sizing, layout and paint, and the
+ * table size it needs. */
+interface ErEntityMeasure {
+  width: number
+  height: number
+  headerHeight: number
+  labelBlock: PixelTextBlock
+  attributeBlocks: ErAttributeBlocks[]
+  emptyAttributeBlock?: PixelTextBlock
+}
+type EntitySizeMap = Map<string, ErEntityMeasure>
 
 /** An ancestor endpoint meets its descendant from the same bottom face, in
  * reserved interior space rather than through the descendant's contents. */
@@ -765,9 +771,8 @@ export const ER_COMMENT_GAP = 12
 
 /** Width of an entity's comment column (0 when no attribute has a comment):
  * Mermaid draws each attribute's comment in a column after its name. */
-export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number {
-  const widths = attributes.map(attr => attr.comment ? erAttributeBlocks(attr).comment!.width : 0)
-  const widest = Math.max(0, ...widths)
+export function erCommentColumnWidth(attributes: readonly ErAttributeBlocks[]): number {
+  const widest = Math.max(0, ...attributes.map(blocks => blocks.comment?.width ?? 0))
   return widest > 0 ? widest + ER_COMMENT_GAP : 0
 }
 
@@ -789,18 +794,19 @@ function measureErEntities(diagram: ErDiagram, style: ResolvedRenderStyle): Enti
   for (const entity of diagram.entities) {
     const labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
     const headerTextW = labelBlock.width
-    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock().width : 0
-    const commentColumn = erCommentColumnWidth(entity.attributes)
-    for (const attr of entity.attributes) {
-      const blocks = erAttributeBlocks(attr)
-      const keySlot = attr.keys.length ? blocks.keys.width + 14 : 0
+    const attributeBlocks = entity.attributes.map(erAttributeBlocks)
+    const emptyAttributeBlock = attributeBlocks.length === 0 ? erEmptyAttributeBlock() : undefined
+    let maxAttrW = emptyAttributeBlock?.width ?? 0
+    const commentColumn = erCommentColumnWidth(attributeBlocks)
+    for (const [i, blocks] of attributeBlocks.entries()) {
+      const keySlot = entity.attributes[i]!.keys.length ? blocks.keys.width + 14 : 0
       const w = blocks.type.width + blocks.name.width + keySlot + ER_COMMENT_GAP + commentColumn
       if (w > maxAttrW) maxAttrW = w
     }
     const width = Math.max(ER.minWidth, headerTextW + style.nodePaddingX * 2, maxAttrW + Math.max(8, style.nodePaddingX) * 2)
     const headerHeight = Math.max(ER.headerHeight, labelBlock.height + style.nodePaddingY * 2)
-    const height = headerHeight + Math.max(entity.attributes.length, 1) * ER.rowHeight
-    entitySizes.set(entity.id, { width, height, headerHeight })
+    const height = headerHeight + Math.max(attributeBlocks.length, 1) * ER.rowHeight
+    entitySizes.set(entity.id, { width, height, headerHeight, labelBlock, attributeBlocks, ...(emptyAttributeBlock ? { emptyAttributeBlock } : {}) })
   }
 
   return entitySizes
@@ -893,6 +899,7 @@ function extractErLayout(
   for (const child of result.entities) {
     const entity = entityLookup.get(child.id)
     if (entity) {
+      const measured = entitySizes.get(entity.id)!, { labelBlock, attributeBlocks, emptyAttributeBlock } = measured
       const classStyle: Record<string, string> = { ...defaultStyle }
       for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
       positionedEntities.push({
@@ -902,15 +909,16 @@ function extractErLayout(
         attributes: entity.attributes,
         x: child.x ?? 0,
         y: child.y ?? 0,
-        width: child.width ?? entitySizes.get(entity.id)!.width,
-        height: child.height ?? entitySizes.get(entity.id)!.height,
-        headerHeight: entitySizes.get(entity.id)!.headerHeight,
+        width: child.width ?? measured.width,
+        height: child.height ?? measured.height,
+        headerHeight: measured.headerHeight,
         rowHeight: ER.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
         ...(Object.keys(classStyle).length > 0 || entity.inlineStyle ? {
           inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
         } : {}),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
+        labelBlock, attributeBlocks, ...(emptyAttributeBlock ? { emptyAttributeBlock } : {}),
       })
     }
   }
