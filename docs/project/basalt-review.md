@@ -831,7 +831,16 @@ dropped one; three survived, one important and two minor.
   refresh, through a reused view.
 - **How to confirm:** the spread cost falls in the same profile, with G1 and
   the receipts unchanged.
-- Response:
+- Response: Fixed on `basalt/speed` ("Refresh retained marker views only for
+  rewritten routes"). The contract lanes pass the retention the edge's
+  metadata object and route array. The route store replaces both whole, so
+  while both are the objects seen at the last refresh the entry is kept
+  without building or comparing the geometry. In 60 `flowchart-50` renders,
+  `refreshRetainedMarkerPeers` fell from 1.3% to 1.0% inclusive (253 to
+  157 ms): the spread went from 30 ms to none and `sameMarker` from 29 to
+  5 ms. What remains is `markerView` for the routes that did change. Over all
+  217 Flow/State diagrams it fell from 0.9% to 0.7%. The SVG digest, the kit
+  oracle's receipts and the staged SVG on 217 of 217 diagrams are unchanged.
 
 ### Dropped after cross-examination
 
