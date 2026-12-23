@@ -7,6 +7,7 @@ import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
+import { withoutCertificationOperations } from './helpers/certification-operations.ts'
 
 const source = `---
 title: AgentFlow ownership
@@ -150,7 +151,9 @@ test('only a source-bound model owned by the current producer skips parser work'
   try {
     const replaced = render(diagram)
     expect(replaced.statements).toBeGreaterThan(0)
-    expect(replaced.rendered).toEqual(owned.rendered)
+    // A replaced producer is charged for the copy it makes; the built-in is
+    // not (decision 28: work counts are never compared across producers).
+    expect(withoutCertificationOperations(replaced.rendered)).toEqual(withoutCertificationOperations(owned.rendered))
   } finally { restore() }
   expect(render(diagram).statements).toBe(0)
 })
