@@ -10,14 +10,12 @@ const palettes: readonly [string, RenderOptions][] = [
   ['live paints and font', { line: 'var(--host-line, #123456)', accent: 'var(--host-accent)', font: 'var(--brand-font, Georgia)' }],
 ]
 
-test.each(palettes)('final common palette keeps original %s declarations and scope identity', (_name, selected) => {
+test.each(palettes)('final common palette keeps original %s declarations', (_name, selected) => {
   for (const extra of [{}, { idPrefix: 'palette-', compact: true, shadow: true }]) {
     const options = { embedFontImport: false, ...selected, ...extra }
     const expected = renderMermaidSVGWithReceipt(SOURCE, options)
     const value = writeCertifiedColdRouteGraphSvg(SOURCE, options, {}), finished = finishCertifiedRouteGraphSvg(value)
     expect(finished.svg).toBe(expected.svg)
-    expect(value.output.source.identity).toBe(value.output.inputs.recorded.geometry.identity)
-    expect(value.output.source.revision).toBe(value.output.inputs.recorded.geometry.revision)
     expect(finished.paint.status).toBe(expected.receipt.layoutCertification!.status)
     const captured = writeFinalGraphSvg(value.output.inputs.recorded, value.output.finishing, true)
     const capturedFinish = finishWrittenGraphSvgWithLayout(captured, value.layout)

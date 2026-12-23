@@ -65,8 +65,6 @@ test('whole media-aware fallback programs keep title/style/form/empty labels and
   for (const [source, options] of cases) for (const custom of [false, true]) {
     const value = writeCertifiedColdRouteGraphSvg(source, options, custom ? { textMeasurement: profile } : {})
     expect(value.output.svg).toBe(custom ? createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVG(source, options) : renderMermaidSVG(source, options))
-    expect(value.output.source.identity).toBe(value.layout.source.identity)
-    expect(value.output.source.revision).toBeGreaterThan(value.layout.source.revision)
     expect(value.output.viewport.status).toBe('unverified')
   }
 })
@@ -86,8 +84,6 @@ test('title revalidation and outer rollback retain fallback source identity with
     expect(state.geometry.points.length).toBe(before.points.length)
     const second = writeRouteGraphSvg(state, value.canvas, value.request)
     expect(second.svg).toBe(first.svg)
-    expect(second.source.identity).toBe(first.source.identity)
-    expect(second.source.revision).toBeGreaterThan(first.source.revision)
     expect(second.svg).toBe(renderMermaidSVG(source))
   })
 })

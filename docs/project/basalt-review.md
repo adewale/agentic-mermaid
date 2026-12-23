@@ -1788,7 +1788,27 @@ Response:
 - **How to confirm:** typecheck; digest unchanged; no `revision` outside
   the slab, the geometry store and the marker refresh.
 
-Response:
+Response: Fixed on `basalt/small-fixes` by "Delete the writer stamps and
+evidence types only tests read", except in
+`graph/resolved-candidate.ts`, which another lane is editing. Deleted:
+`source` and `limitations` on the written document, connectors and leaves;
+the emission's `identity`, `source`, `leafGeometry` and `connectorGeometry`;
+`source` and `observed` on tape events; `source` on the viewport policy;
+the connector observation's `declaredOwner`, `publicIdentity`, `sourceKind`,
+`targetOwner`, `targetKind` and `numericWidth`; the marker's
+`coordinateSpace`; `targetOwner` and `targetKind` on the recorded note
+leader, which only fed those; the unused evidence types with their glossary
+row; and `clearGraphicalOutputCache`. The `declaredOwner` of surfaces, leaves
+and wrappers stays. With the deleted observation fields replaced by counted
+throwing getters there were 0 reads and 0 output differences over the 370
+real graph-kit diagrams with the kit on, across SVG (three option sets, and
+`look:tufte` in the Basalt layout scope), layout JSON, verify, resolved
+Scene, ASCII, the source-level lazy entry and 40 PNGs. After the deletion the
+same 3,370 outputs are unchanged, and the corpus digest is
+`5c26de4c5e29c74a`. **Remaining:** `source` on `CertifiedRouteLayoutEvidence`
+(`resolved-candidate.ts:40`, `:128-130`, `:221`, `:302`), and the `source`
+that `writeFinalRouteDrawing` (`graph-connectors.ts`) returns, which lines
+221 and 302 copy; both go together.
 
 ### R12-3 (minor): candidate comparison caches single lookups
 

@@ -39,8 +39,6 @@ test('closed selected requests finish once with authentic output and separate pr
     const value = writeCertifiedColdRouteGraphSvg(source, options, {})
 
     expect(value.output.svg).toBe(renderMermaidSVG(source, options))
-    expect(value.output.source.identity).toBe(value.layout.source.identity)
-    expect(value.output.source.revision).toBeGreaterThanOrEqual(value.layout.source.revision)
     expect(value.output.viewport.status).toBe('unverified')
     expect(value.layout.certification?.status ?? value.layout.uncertifiedLayout?.status).toBeDefined()
     expect(titles(value.output.svg)).toBe(source.startsWith('---') ? 1 : 0)
@@ -167,8 +165,7 @@ test('successful finishing appends drawing rows while preserving every checked l
     })
     const before = captured.before
     if (!before) throw new Error('Expected actual post-title boundary')
-    expect(output.source.identity).toBe(before.identity)
-    expect(output.source.revision).toBeGreaterThan(captured.revision)
+    expect(state.geometry.revision).toBeGreaterThan(captured.revision)
     for (const columns of ['boxes', 'points', 'paths', 'ellipses'] as const) for (const key of Object.keys(before[columns])) {
       const prior = Reflect.get(before[columns], key), current = Reflect.get(state.geometry[columns], key)
       for (let at = 0; at < prior.length; at++) expect(current[at]).toBe(prior[at])
