@@ -119,7 +119,7 @@ const commonDeclarations = [
 const common = declarations(commonDeclarations, new Set(['DiagramKind']))
 const compactCommon = declarations(commonDeclarations, new Set(['DiagramKind']), true)
 const text = declarations([
-  ...['DisplayRun', 'PreparedDisplayText', 'LabelContent'].map(name => rootDeclaration('src/shared/display-text.ts', name)),
+  ...['DisplayRun', 'PreparedDisplayText', 'LabelContent'].map(name => rootDeclaration('src/shared/display-text-reading.ts', name)),
   rootDeclaration('src/shared/prepared-text.ts', 'PixelTextBlock'),
 ])
 const models = declarations([

@@ -1186,3 +1186,192 @@ Cross-examination confirmed both findings.
     apart from timing. `basalt-graph-certify`, `basalt-certified-svg`
     and `basalt-writer` pass by default and with `AM_TEST_BACKEND=basalt`,
     so their seeded defects still fail certification. No new test.
+
+## Round 9, 23 December 2026, 13:35–14:20 UTC
+
+Target: integrated `basalt-backend`, `128f2cedc` to `bc3ef353e` (118 files
+under `src/`, `eval/` and `scripts/`, +1,532 / −4,145). That covers:
+- Basalt's own paint certifier deleted in favour of the shared one;
+- route-stage skipping and ELK options parsed once;
+- unshipped prototypes and unused exports deleted;
+- the pipeline-keyed position cache;
+- one admission for parsed Flowchart/State input;
+- trusted Scene validation and stylesheet-only finishing for built-in direct
+  drawings (W5.11);
+- bounded authored stroke widths, the writer re-checks removed;
+- the `alignPortLanes` crash fix;
+- switch-on PNG from Basalt's SVG;
+- the marker-fact charge fix and the SDK build fix.
+
+**Correctness reviewer: two findings.** Checks that found no difference:
+- **Byte identity and determinism:** SVG identical between the revisions
+  over 656 real diagrams × 3 option sets, cold and warm, on the public,
+  switch-on and staged paths; warm equals cold. Receipts differ only in
+  `checks.operations`, as the certifier and marker commits document.
+- **Hostile input on the trusted writer:** `url()` paint is refused at
+  admission in every family tried. Links, images, icons, empty ids, 70k
+  labels and control characters give identical output, and the full
+  security walk finds nothing on it.
+- **Parsed input admission, the position cache by pipeline, PNG from
+  Basalt's SVG, the ELK suffix table and route-stage gating:** no
+  difference found.
+
+**Performance and simplicity reviewer: two findings.**
+- **Memory:** heap after GC 67.4 MB with the switch on against 63.7 MB
+  for the public render over the 216 Flowchart/State diagrams. A second
+  pass of new sources adds the same ~3 MB in both, so this is loaded code,
+  not retention.
+- **Size:** `src/basalt` went from 28,494 to 26,528 lines.
+
+Cross-examination confirmed all four findings, with one correction to
+R9-3 (below). The integrator reproduced R9-1.
+
+### R9-1 (important): trusted direct validation skips the flow-value bound, so render, strict render and `verify` disagree
+
+- **Where:**
+  - `src/scene/scene-validation-core.ts:1652` (`chargeDrawnNode` never reads
+    `channels`) and the trusted branch at `:1766`, switched on at
+    `src/scene/direct-drawing.ts:196`;
+  - the bound it skips: `validateChannels` (`:653-655`) through `finite()`
+    (`:323`), which refuses a `channels.value` above 1,000,000.
+- **Claim:** full validation refuses a Scene channel value above 1e6; the
+  trusted walk does not check channels at all. A Sankey flow above 1e6 now
+  renders by default, while `layoutSafety: 'strict'` and `verifyMermaid`,
+  which turn trust off, still refuse the same source. The comment at
+  `:1561` ("refused exactly as before") is therefore false.
+- **Evidence (run by both reviewers and the integrator):**
+  `sankey-beta\nSolar,Grid,2500000\nGrid,Homes,2000000`.
+  - At `bc3ef353e`: the default render succeeds with certificate
+    `passed`; strict throws `SceneValidationError: scene.parts[2].channels.value:
+    must not exceed 1000000 user units`; `verifyMermaid` returns `ok: false`.
+  - At `128f2cedc` all three refuse.
+  - Probes over 18 families differ between the revisions only on Sankey
+    values above 1e6. Real diagrams affected: 0 of 656 (the largest Sankey
+    value in the corpus is 839.978). The class is an invariant break (our
+    surfaces disagree), so it needs no real diagram.
+- **Introduced by:** f6ccb7098 (trusted direct validation). The 1e6 bound
+  on a data value is older.
+- **Suggested change:** decide the bound once for both paths. A flow value
+  is authored data, not a length: check it with `Number.isFinite` only in
+  `validateChannels`, so every path renders a 2.5M Sankey, and record it in
+  the CHANGELOG. If the refusal should stay instead, the trusted walk must
+  charge `channels` (see R9-2, which would remove the hand mirror).
+- **How to confirm:** one row in an existing render/verify agreement test:
+  for the source above, `renderMermaidSVG`, `renderMermaidSVG` with
+  `layoutSafety: 'strict'` and `verifyMermaid` agree. Today the strict and
+  verify assertions fail.
+
+Response:
+
+### R9-2 (important): trusted Scene validation is a second, hand-mirrored copy of the validator's budget walk
+
+- **Where:** `src/scene/scene-validation-core.ts:1554-1720` (`chargeDrawnPoint`,
+  `chargeDrawnPoints`, `chargeDrawnGeometry`, `chargeDrawnPathData`,
+  `longPathData`, `chargeDrawnProjectionPathData`, `chargeDrawnMarker`,
+  `chargeDrawnText`, `chargeDrawnSerialization`, `chargeDrawnNode`); trusted
+  branches at 1746, 1766, 1786 and 1809.
+- **Claim:** decision 17 removes re-validation of a built-in producer's own
+  drawing. f6ccb7098 replaces it with a ~170-line walker that charges the
+  node, point, text and serialization budgets "in the same order and with
+  the same paths as validateNode", so constructed oversized drawings get
+  byte-identical refusals. Two walkers must now stay in step by hand
+  (decision 9: no second version of a function); two parity cases in
+  `direct-scene-validation.test.ts` are all that hold them together, and
+  R9-1 shows they have already drifted. `chargeDrawnPoint` also builds a
+  path string and a closure per point (`:1563`) that is used only when the
+  limit is crossed.
+- **Evidence:** CPU profile of 1,320 public renders of the 440 real
+  non-graph diagrams: `chargeDrawnNode` 0.91% inclusive, plus 0.40% for the
+  exact UTF-8 byte count. The cost is the duplicated accounting, not speed.
+  No real diagram is near a limit (`maxPoints` is 50,000).
+- **Introduced by:** f6ccb7098.
+- **Suggested change:** keep one accounting. Either (a) in trusted mode
+  charge only what the writer already knows (node count and serialized
+  bytes), delete the other chargers and accept that a different typed
+  limit may fire first on generated oversized inputs; or (b) define the
+  charge functions once and have `validateNode` call them too. In both,
+  charge a points array in one step and build a path string only for the
+  index that crosses the limit. Note: (a) also widens the strict/verify
+  difference R9-1 describes unless full validation is relaxed to match.
+- **How to confirm:** `grep -c chargeDrawn` drops to the shared functions
+  or to zero; corpus digest `5c26de4c5e29c74a` unchanged; the adversarial
+  probe gives the same bytes and error classes; the R9-1 agreement row
+  passes.
+
+Response:
+
+### R9-3 (minor): a position-cache child still counts the security walk that built-in drawings no longer run
+
+- **Where:**
+  `src/__tests__/children/position-cache-ownership/changed-producer-cannot-publish-artifact.ts:71`
+  and `repeated-private-drawings-preserve-receipts.ts:37`.
+- **Claim:** both count `final-security` inspection events per render. A
+  built-in producer's written drawing now takes the stylesheet-only finish
+  (6607b475c), so the count is 0, not 1. `changed-producer` passes at
+  `128f2cedc` and fails at `bc3ef353e` (`raced 0 !== 1`), aborting before
+  its later checks of pending drawings, fresh-drawing publication, the
+  captured class copy and producer switches after certification.
+- **Correction from cross-examination:** `repeated-private` already failed
+  at `128f2cedc`, on a paint refusal of "wide 界" before the assertion; only
+  `changed-producer` went from pass to fail.
+- **Evidence:** both children run with the parent test's environment at
+  both revisions; with only the count assertions turned into logs, every
+  other `changed-producer` check passes at head (counts raced 0,
+  changedProducer 1, restoredMiss 0, restoredHit 0, hitRace 1).
+- **Introduced by:** f6ccb7098 and 6607b475c. Only the "Action pinning"
+  workflow runs on pushes to this branch, so CI did not show it.
+- **Suggested change:** observe something that still tells a fresh finish
+  from a reused finished artifact on both paths: the `svg-security` render
+  stage, or the direct-drawing finished-cache hit and miss events. Keep
+  `restoredHit` at 0 and the rest at 1.
+- **How to confirm:** `bun test src/__tests__/position-cache-ownership.test.ts`;
+  the changed-producer case passes, and fails if a raced render is served
+  from the finished cache.
+
+Response: Superseded on `basalt/output-cache` (owner decision 21). The
+position-cache children and the finished-drawing cache they observed are
+deleted with the one output cache. The contract they protected, that a
+render whose drawing producer changed is never answered with another
+producer's output, is held at the output cache instead: the key holds the
+current drawing producer, and a render whose key changed while it ran is not
+stored (`store-skipped` `changed-producer`). The new child
+`src/__tests__/children/output-cache/drawing-producer-keys.ts` tells a fresh
+render from a reused output by the output-cache hit and miss events; it fails
+without the producer in the key and fails when a raced render is stored and
+served. The "wide 界" refusal in `repeated-private` is not path-specific: no
+path fits CJK advances, so paint certification reports OUTPUT_SCOPE
+unverified (strict throws) on the public, staged and PNG paths alike, at
+2916961f6 and on this branch; output-cache.test.ts keeps two wide-glyph
+cases whose cached receipts must repeat that verdict.
+
+### R9-4 (minor): a test-only second entry and a second copy of the cold write stage in `src/basalt/graph`
+
+- **Where:** `src/basalt/graph/candidate.ts:15-34` (with `arguments.length`
+  guards at 27 and 32); `src/basalt/graph/produce.ts:14-31`;
+  `src/basalt/graph/resolved-candidate.ts` (`withCertifiedRouteCandidatesForScope`
+  at 74, `writeCertifiedColdRouteGraphForScope` at 243-271,
+  `writeCertifiedRouteGraphForScope` at 303); the `ownWork` limits in
+  `src/scene/paint-certification.ts:107`.
+- **Claim:** `candidate.ts` and `produce.ts` run their own admission and
+  request resolution from raw input; no shipped code calls them (non-test
+  importers take types only). 18 test files and `eval/basalt/probe/profile.mjs`
+  use them. `writeCertifiedColdRouteGraphForScope` repeats
+  `withRouteGraphSvgContinuation`'s swimlane/default/viewport dispatch
+  without the cache, and already differs from it: its default and viewport
+  branches never call `assessRouteFinalLayout` (public copy at 360 and 368),
+  paint certification or finishing. So those tests assert on a pipeline
+  users do not get. The `ownWork` allowance is set only by tests.
+- **Evidence:** importer search over `src`, `eval` and `scripts`, and a
+  read of `resolved-candidate.ts:243-271` against 322-371. No diagram was
+  run to show the certificate difference.
+- **Present before this range** (at `128f2cedc`); R4-3 covered only the
+  profiler arm.
+- **Suggested change:** delete these entries and the `ownWork` limits;
+  point the tests and the profiler arm at
+  `withBasaltPublicSvg(() => renderMermaidSVG(...))` with caches off;
+  budget tests plant a defect in the producer (decision 23).
+- **How to confirm:** no runtime importer of `graph/candidate.ts` or
+  `graph/produce.ts`; the repointed tests pass in both modes; corpus digest
+  unchanged; G3 seeded defects still fail.
+
+Response:
