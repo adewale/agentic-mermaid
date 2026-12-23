@@ -5,7 +5,6 @@ import { renderMermaidSVG } from '../index.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
-import { withSvgInspectionCache } from '../svg-inspection-cache.ts'
 import { transformSvgAttributes, transformSvgCssValues } from '../svg-structure.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
 import { EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
@@ -136,13 +135,13 @@ test('a caller editing returned geometry changes no later layout or render', () 
 })
 
 test('selected optimizations retain XML/security admission after malicious transformed attributes or style content', () => {
-  experiments(PERFORMANCE_EXPERIMENTS, () => withSvgInspectionCache(() => {
+  experiments(PERFORMANCE_EXPERIMENTS, () => {
     const source = '<svg xmlns="http://www.w3.org/2000/svg"><style>.x{fill:red}</style><rect fill="red"/></svg>'
     const activeAttribute = transformSvgAttributes(source, attribute => attribute.name === 'fill' ? 'red" onload="alert(1)' : undefined)
     expect(() => applyOutputSecurityPolicy(activeAttribute)).toThrow('active content')
     const activeStyle = transformSvgCssValues(source, css => css.includes('.x') ? '</style><script>alert(1)</script><style>' : css)
     expect(() => applyOutputSecurityPolicy(activeStyle)).toThrow('active content')
-  }))
+  })
 })
 
 test('selected optimizations keep external accessors inert and repeated UTF8 property keys within aggregate limits', () => {

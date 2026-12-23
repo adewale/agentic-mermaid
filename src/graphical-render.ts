@@ -43,8 +43,8 @@ import { isBuiltInBackend } from './scene/backend.ts'
 import type { SceneDoc } from './scene/ir.ts'
 import { sceneHasOnlyPreparedText } from './scene/serialization.ts'
 import { withTextMeasurementExecution } from './text-measurement-profile.ts'
-import { withSvgInspectionCache } from './svg-inspection-cache.ts'
 import { measureRenderStage } from './render-stages.ts'
+import { observeGraphicalExecution } from './performance-observations.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
@@ -290,17 +290,7 @@ export function executeGraphicalRequest(
   resolutionOptions: RenderExecutionResolutionOptions = {},
   consumeLayout?: GraphicalLayoutConsumer,
 ): GraphicalSvgArtifact {
-  return withSvgInspectionCache(() => executeInspectedGraphicalRequest(text, options, output, outputOptions, resolutionOptions, consumeLayout))
-}
-
-function executeInspectedGraphicalRequest(
-  text: string,
-  options: RenderOptions,
-  output: 'svg' | 'png',
-  outputOptions: unknown,
-  resolutionOptions: RenderExecutionResolutionOptions,
-  consumeLayout?: GraphicalLayoutConsumer,
-): GraphicalSvgArtifact {
+  observeGraphicalExecution()
   const request = measureRenderStage('request', () => resolveRenderRequestForExecution(
     text,
     options,
@@ -314,7 +304,8 @@ function executeInspectedGraphicalRequest(
 /** Async entries retain one immutable request across dependency loading.
  * Diagnostics and lazy receipts consume that same admitted identity. */
 export function executeResolvedGraphicalRequest(request: ResolvedRenderRequest): GraphicalSvgArtifact {
-  return withSvgInspectionCache(() => consumeResolvedGraphicalRequest(request))
+  observeGraphicalExecution()
+  return consumeResolvedGraphicalRequest(request)
 }
 
 function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consumeLayout?: GraphicalLayoutConsumer): GraphicalSvgArtifact {

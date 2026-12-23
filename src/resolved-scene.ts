@@ -6,7 +6,7 @@ import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf, type R
 import { positionFamilyForDirectRender } from './positioning.ts'
 import { graphicalSvgArtifact, renderPositionedMermaidSVG, type GraphicalSvgArtifact } from './graphical-render.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { withSvgInspectionCache } from './svg-inspection-cache.ts'
+import { observeGraphicalExecution } from './performance-observations.ts'
 import { createScenePartCapture } from './scene/part-capture.ts'
 import { resolveSvgScene } from './scene/resolve-svg.ts'
 import type { ResolvedScene } from './scene/resolved-types.ts'
@@ -38,30 +38,29 @@ export function executeResolvedScene(
   options: RenderOptions,
   host: RenderExecutionResolutionOptions = {},
 ): RenderedResolvedScene {
-  return withSvgInspectionCache(() => {
-    const input = prepareRenderInput(text)
-    const request = resolveRenderRequestForExecution(input.source, options, 'svg', undefined, { ...host, ...input.resolutionOptions })
-    const plan = resolvedRenderExecutionPlanOf(request)
-    if (plan.mode !== 'scene') throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'scene-lowering', 'Resolved Scene requires a family with Scene lowering')
-    emitResolvedConfigDiagnostics(request)
-    const layout = positionFamilyForDirectRender(request)
-    const capture = createScenePartCapture()
-    const securityDiagnostics: OutputSecurityDiagnostic[] = []
-    const rendered = renderPositionedMermaidSVG(request, layout, securityDiagnostics, capture)
-    const { svg, layoutCertification } = rendered
-    if (!capture.scene || !capture.owners) throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'ownership', 'Backend did not provide resolved Scene ownership')
-    if (scanSvgStartTags(svg).length !== capture.owners.length) throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'ownership', 'Resolved Scene ownership changed during SVG postprocessing')
-    // Certification may expand the final SVG viewport around painted strokes.
-    // Keep the reported canvas tied to that projection, not its pre-repair Scene.
-    const viewport = plan.backend?.inputName === 'default' && layoutCertification?.repairs.length
-      ? layoutCertification.viewport : undefined
-    const scene = {
-      ...capture.scene,
-      family: plan.family.id,
-      ...(viewport ? { width: viewport.width, height: viewport.height } : {}),
-    }
-    return resolvedSceneArtifact(resolveSvgScene(svg, scene, capture.owners), graphicalSvgArtifact(request, rendered, securityDiagnostics))
-  })
+  observeGraphicalExecution()
+  const input = prepareRenderInput(text)
+  const request = resolveRenderRequestForExecution(input.source, options, 'svg', undefined, { ...host, ...input.resolutionOptions })
+  const plan = resolvedRenderExecutionPlanOf(request)
+  if (plan.mode !== 'scene') throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'scene-lowering', 'Resolved Scene requires a family with Scene lowering')
+  emitResolvedConfigDiagnostics(request)
+  const layout = positionFamilyForDirectRender(request)
+  const capture = createScenePartCapture()
+  const securityDiagnostics: OutputSecurityDiagnostic[] = []
+  const rendered = renderPositionedMermaidSVG(request, layout, securityDiagnostics, capture)
+  const { svg, layoutCertification } = rendered
+  if (!capture.scene || !capture.owners) throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'ownership', 'Backend did not provide resolved Scene ownership')
+  if (scanSvgStartTags(svg).length !== capture.owners.length) throw new ResolvedSceneError('RESOLVED_SCENE_UNAVAILABLE', 'frame', 'ownership', 'Resolved Scene ownership changed during SVG postprocessing')
+  // Certification may expand the final SVG viewport around painted strokes.
+  // Keep the reported canvas tied to that projection, not its pre-repair Scene.
+  const viewport = plan.backend?.inputName === 'default' && layoutCertification?.repairs.length
+    ? layoutCertification.viewport : undefined
+  const scene = {
+    ...capture.scene,
+    family: plan.family.id,
+    ...(viewport ? { width: viewport.width, height: viewport.height } : {}),
+  }
+  return resolvedSceneArtifact(resolveSvgScene(svg, scene, capture.owners), graphicalSvgArtifact(request, rendered, securityDiagnostics))
 }
 
 // Preserve the SVG adapter's lazy receipt without retaining this render's

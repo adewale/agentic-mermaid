@@ -1,5 +1,4 @@
 import { renderMermaidSVG } from '../../../index.ts'
-import { clearElkLayoutCache, elkLayoutSync } from '../../../elk-instance.ts'
 import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
 import { positionResolvedFamily } from '../../../positioning.ts'
 import { retainedDirectDrawing, retainedPositionedScene } from '../../../scene/positioned.ts'
@@ -9,11 +8,6 @@ const events: PerformanceObservation[] = []
 const symbol = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as typeof globalThis & { [symbol]?: (event: PerformanceObservation) => void }
 host[symbol] = event => events.push(event)
-const graph = () => ({ id: 'root', layoutOptions: { 'elk.algorithm': 'layered' },
-  children: [{ id: 'A', width: 40, height: 30 }, { id: 'B', width: 40, height: 30 }],
-  edges: [{ id: 'e', sources: ['A'], targets: ['B'] }] })
-clearElkLayoutCache()
-elkLayoutSync(graph()); elkLayoutSync(graph())
 const source = 'sequenceDiagram\n TelemetryAlice->>TelemetryBob: Hello'
 const request = resolveRenderRequestForExecution(source, {}, 'svg')
 const layout = positionResolvedFamily('sequence', request)

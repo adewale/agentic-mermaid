@@ -1,7 +1,7 @@
 /** Internal, opt-in diagnostics shared by source and installed bundles. The
  * symbol is deliberately not a render option or a package export. Collect on
  * an untimed replay; ordinary renders allocate no observation records. */
-export type PerformanceCacheOwner = 'elk-layout' | 'graphical-output' | 'svg-inspection'
+export type PerformanceCacheOwner = 'graphical-output'
   | 'positioned-scene' | 'direct-drawing' | 'paint-certification' | 'backend-registry' | 'capability-decision'
 export type PerformanceObservation =
   | { readonly version: 1; readonly kind: 'scope'; readonly owner: 'graphical' }

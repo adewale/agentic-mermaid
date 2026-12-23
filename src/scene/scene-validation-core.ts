@@ -41,7 +41,6 @@ import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 import { createBoundedUtf8ByteCounter } from '../shared/utf8-counter.ts'
 import { DiagramWorkLimitError, type DrawnSceneResource } from '../shared/diagram-limits.ts'
 import { xmlCarriableText } from '../shared/text-controls.ts'
-import { createSvgInspector } from '../svg-inspection-cache.ts'
 import { canonicalizeSceneNodeSerialization, sceneNodeSerialization } from './serialization.ts'
 import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 
@@ -158,7 +157,7 @@ const PAINT_FIELDS = [
 
 type MutableDiagnostic = SceneValidationDiagnostic
 
-const withinFinalSvgByteBudget = createSvgInspector('final-svg-budget', (value: string) => boundedUtf8ByteLength(value, MAX_FINAL_SVG_BYTES) <= MAX_FINAL_SVG_BYTES)
+function withinFinalSvgByteBudget(value: string): boolean { return boundedUtf8ByteLength(value, MAX_FINAL_SVG_BYTES) <= MAX_FINAL_SVG_BYTES }
 
 function finalSvgByteBudgetError(stage: string): RangeError {
   return new RangeError(`${stage} exceeds the ${MAX_FINAL_SVG_BYTES}-byte final SVG limit`)

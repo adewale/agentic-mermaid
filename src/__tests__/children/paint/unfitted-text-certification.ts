@@ -1,7 +1,6 @@
 // Renders each source through the current pipeline and Basalt and prints each
 // pipeline's SVG and certificate. Run with Scene assertions off, as in
-// production, so Basalt serves the request, and with the ELK cache off, so
-// the first pipeline's layout does not decide the second's certificate.
+// production, so Basalt serves the request.
 import { renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'

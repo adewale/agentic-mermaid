@@ -48,7 +48,7 @@ const registerBackendFromJs = registerBackend as unknown as (
 ) => () => void
 
 test('geometry captured by a replaced built-in producer cannot poison later original rendering', async () => {
-  const child = await runChild(process.execPath, [program('replaced-producer-cannot-poison-original.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
+  const child = await runChild(process.execPath, [program('replaced-producer-cannot-poison-original.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
 }, 30_000)

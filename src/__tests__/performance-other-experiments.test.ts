@@ -51,62 +51,50 @@ test('the output cache reuses a complete render and respects the experiment opt-
 
 
 test('entity-heavy source remains eligible for output reuse', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-  try {
-    withPerformanceExperiments(['output-cache'], () => {
-      const source = 'flowchart LR\n' + Array.from({ length: 100 }, (_, index) => `ReceiptCache${index}["&amp; #quot; label ${index}"]`).join('\n')
-      const firstStages: string[] = [], secondStages: string[] = []
-      const first = withRenderStageObserver(stage => { firstStages.push(stage.stage) }, () => renderMermaidSVG(source))
-      const second = withRenderStageObserver(stage => { secondStages.push(stage.stage) }, () => renderMermaidSVG(source))
-      expect(firstStages).toContain('elk')
-      expect(secondStages).not.toContain('elk')
-      expect(second).toBe(first)
-    })
-  } finally { if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE; else process.env.AGENTIC_MERMAID_ELK_CACHE = prior }
+  withPerformanceExperiments(['output-cache'], () => {
+    const source = 'flowchart LR\n' + Array.from({ length: 100 }, (_, index) => `ReceiptCache${index}["&amp; #quot; label ${index}"]`).join('\n')
+    const firstStages: string[] = [], secondStages: string[] = []
+    const first = withRenderStageObserver(stage => { firstStages.push(stage.stage) }, () => renderMermaidSVG(source))
+    const second = withRenderStageObserver(stage => { secondStages.push(stage.stage) }, () => renderMermaidSVG(source))
+    expect(firstStages).toContain('elk')
+    expect(secondStages).not.toContain('elk')
+    expect(second).toBe(first)
+  })
 })
 
 test('output reuse keeps distinct authored CR and entity identities and their source spans', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-  try {
-    withPerformanceExperiments(['output-cache'], () => {
-      const cases = [
-        { payload: 'Cache&amp;\rX', id: 'Cache&\rX' },
-        { payload: 'Cache&#38;\nX', id: 'Cache&\nX' },
-      ]
-      for (const sample of [...cases, ...cases.slice().reverse()]) {
-        const source = `kanban\n["${sample.payload}"]`
-        for (let repeat = 0; repeat < 2; repeat++) {
-          const tags = scanSvgStartTags(renderMermaidSVG(source, { embedFontImport: false }))
-          expect(tags.filter(tag => decodedSvgAttributeValue(tag, 'data-id') !== undefined).map(tag => decodedSvgAttributeValue(tag, 'data-id'))).toEqual([sample.id])
-          expect(renderMermaidASCIIWithMeta(source, { colorMode: 'none' }).regions.filter(region => region.kind === 'band').map(region => region.id)).toEqual([sample.id])
-          const parsed = parseRegisteredMermaid(source)
-          if (!parsed.ok) throw Error(JSON.stringify(parsed.error))
-          if (parsed.value.body.kind !== 'kanban') throw Error('Expected typed Kanban')
-          const span = parsed.value.source.spans?.labels.get(`group:${parsed.value.body.columns[0]!.id}`)
-          expect(span).toBeDefined()
-          expect(source.slice(span!.start.offset, span!.end.offset)).toBe(sample.payload)
-        }
+  withPerformanceExperiments(['output-cache'], () => {
+    const cases = [
+      { payload: 'Cache&amp;\rX', id: 'Cache&\rX' },
+      { payload: 'Cache&#38;\nX', id: 'Cache&\nX' },
+    ]
+    for (const sample of [...cases, ...cases.slice().reverse()]) {
+      const source = `kanban\n["${sample.payload}"]`
+      for (let repeat = 0; repeat < 2; repeat++) {
+        const tags = scanSvgStartTags(renderMermaidSVG(source, { embedFontImport: false }))
+        expect(tags.filter(tag => decodedSvgAttributeValue(tag, 'data-id') !== undefined).map(tag => decodedSvgAttributeValue(tag, 'data-id'))).toEqual([sample.id])
+        expect(renderMermaidASCIIWithMeta(source, { colorMode: 'none' }).regions.filter(region => region.kind === 'band').map(region => region.id)).toEqual([sample.id])
+        const parsed = parseRegisteredMermaid(source)
+        if (!parsed.ok) throw Error(JSON.stringify(parsed.error))
+        if (parsed.value.body.kind !== 'kanban') throw Error('Expected typed Kanban')
+        const span = parsed.value.source.spans?.labels.get(`group:${parsed.value.body.columns[0]!.id}`)
+        expect(span).toBeDefined()
+        expect(source.slice(span!.start.offset, span!.end.offset)).toBe(sample.payload)
       }
-    })
-  } finally { if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE; else process.env.AGENTIC_MERMAID_ELK_CACHE = prior }
+    }
+  })
 })
 
 
 test('explicit positioning source overrides retain their payload authority', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-  try {
-    withPerformanceExperiments(['output-cache'], () => {
-      const request = resolveRenderRequestForExecution('kanban\nOriginal', {}, 'svg')
-      const override = (payloadText: string) => ({ ...request.source, cleanup: { ...request.source.cleanup!, payloadText } })
-      const first = override('kanban\nFirstOverride'), second = override('kanban\nSecondOverride')
-      const ids = (source: typeof first) => (positionResolvedFamily('kanban', request, source).positioned as PositionedKanbanDiagram).columns.map(column => column.id)
-      expect(ids(first)).toEqual(['FirstOverride'])
-      expect(ids(second)).toEqual(['SecondOverride'])
-      expect(ids(first)).toEqual(['FirstOverride'])
-    })
-  } finally { if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE; else process.env.AGENTIC_MERMAID_ELK_CACHE = prior }
+  withPerformanceExperiments(['output-cache'], () => {
+    const request = resolveRenderRequestForExecution('kanban\nOriginal', {}, 'svg')
+    const override = (payloadText: string) => ({ ...request.source, cleanup: { ...request.source.cleanup!, payloadText } })
+    const first = override('kanban\nFirstOverride'), second = override('kanban\nSecondOverride')
+    const ids = (source: typeof first) => (positionResolvedFamily('kanban', request, source).positioned as PositionedKanbanDiagram).columns.map(column => column.id)
+    expect(ids(first)).toEqual(['FirstOverride'])
+    expect(ids(second)).toEqual(['SecondOverride'])
+    expect(ids(first)).toEqual(['FirstOverride'])
+  })
 })
 

@@ -8,7 +8,7 @@ import { useTestChildren } from './helpers/test-child.ts'
 const runChild = useTestChildren(20_000)
 const childOptions = {
   cwd: `${import.meta.dir}/../..`,
-  env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' },
+  env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' },
 }
 const program = (name: string): string => join(import.meta.dir, 'children', 'graph-layout-cache-integration', name)
 

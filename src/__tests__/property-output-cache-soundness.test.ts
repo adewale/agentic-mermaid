@@ -8,7 +8,7 @@
 // paint differently from equal options), paint style, spacing, wrapping, font
 // and quality options, and theme, look and family config in the frontmatter.
 
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
@@ -53,16 +53,6 @@ function request(source: string, value: Variant): { text: string; options: Rende
   const text = value.frontmatter && !source.startsWith('---') ? `---\nconfig:\n  ${value.frontmatter}\n---\n${source}` : source
   return { text, options }
 }
-
-let previous: string | undefined
-beforeAll(() => {
-  previous = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-})
-afterAll(() => {
-  if (previous === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE
-  else process.env.AGENTIC_MERMAID_ELK_CACHE = previous
-})
 
 test('a cached render equals the uncached render of the same request', () => {
   expect(examples.length).toBeGreaterThan(0)

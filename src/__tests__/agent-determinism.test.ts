@@ -11,7 +11,6 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { verifyMermaid } from '../agent/verify.ts'
 import type { RenderedLayout } from '../agent/types.ts'
-import { clearElkLayoutCache } from '../elk-instance.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -84,13 +83,13 @@ function expectRelativeAxisOrder(before: Map<string, { x: number; y: number }>, 
 // behind (memo or cache pollution). Byte-level cross-process and cross-runtime
 // determinism is gated below and by layout-equivalence.test.ts, so one size per
 // direction and density is enough here; the full 120-case grid added nothing.
-// Each call clears the ELK result cache, so both calls run ELK.
+// verify's layout is uncached, so both calls lay the diagram out.
 describe('determinism grid (in-process, repeat call)', () => {
   const n = NODE_COUNTS[NODE_COUNTS.length - 1]!
   for (const dir of DIRECTIONS) for (const density of DENSITY) {
     test(`${dir} ${n} ${density}`, () => {
       const src = makeDiagram(dir, n, density)
-      const layout = () => { clearElkLayoutCache(); return JSON.stringify(verifyMermaid(src).layout) }
+      const layout = () => JSON.stringify(verifyMermaid(src).layout)
       expect(layout()).toEqual(layout())
     })
   }

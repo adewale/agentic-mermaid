@@ -4,8 +4,7 @@ export class WeightedLru<K, V> {
   #weight = 0
   readonly #maxEntries: number
   readonly #maxWeight: number
-  readonly #onRemove?: (key: K, value: V) => void
-  constructor(maxEntries: number, maxWeight: number, onRemove?: (key: K, value: V) => void) { this.#maxEntries = maxEntries; this.#maxWeight = maxWeight; this.#onRemove = onRemove }
+  constructor(maxEntries: number, maxWeight: number) { this.#maxEntries = maxEntries; this.#maxWeight = maxWeight }
   get(key: K): V | undefined {
     const found = this.#entries.get(key)
     if (!found) return undefined
@@ -13,13 +12,10 @@ export class WeightedLru<K, V> {
     return found.value
   }
   get size(): number { return this.#entries.size }
-  /** Read without changing recency. */
-  peek(key: K): V | undefined { return this.#entries.get(key)?.value }
   delete(key: K): boolean {
     const prior = this.#entries.get(key)
     if (!prior) return false
     this.#entries.delete(key); this.#weight -= prior.weight
-    this.#onRemove?.(key, prior.value)
     return true
   }
   set(key: K, value: V, weight: number): void {
@@ -32,7 +28,6 @@ export class WeightedLru<K, V> {
     }
   }
   clear(): void {
-    if (this.#onRemove) for (const key of this.#entries.keys()) this.delete(key)
-    else { this.#entries.clear(); this.#weight = 0 }
+    this.#entries.clear(); this.#weight = 0
   }
 }

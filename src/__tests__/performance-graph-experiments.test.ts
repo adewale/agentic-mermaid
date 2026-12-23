@@ -53,20 +53,13 @@ N8[x] --> N9[x]`
 
 })
 
-test('positioned caching preserves C4 artifacts with private identity callbacks', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
+test('output caching preserves C4 artifacts with private identity callbacks', () => {
   const source = 'C4Deployment\ntitle Runtime\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nPerson(user,"User")\nRel(user,api,"Calls","HTTPS")'
-  try {
-    process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-    const baseline = flags([], () => renderMermaidSVGWithReceipt(source))
-    expect(baseline.receipt.layoutCertification?.status).toBe('passed')
-    for (let request = 0; request < 2; request++) {
-      const actual = flags(['output-cache'], () => renderMermaidSVGWithReceipt(source))
-      expect(actual.svg).toBe(baseline.svg)
-      expect(actual.receipt.layoutCertification).toEqual(baseline.receipt.layoutCertification)
-    }
-  } finally {
-    if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE
-    else process.env.AGENTIC_MERMAID_ELK_CACHE = prior
+  const baseline = flags([], () => renderMermaidSVGWithReceipt(source))
+  expect(baseline.receipt.layoutCertification?.status).toBe('passed')
+  for (let request = 0; request < 2; request++) {
+    const actual = flags(['output-cache'], () => renderMermaidSVGWithReceipt(source))
+    expect(actual.svg).toBe(baseline.svg)
+    expect(actual.receipt.layoutCertification).toEqual(baseline.receipt.layoutCertification)
   }
 })

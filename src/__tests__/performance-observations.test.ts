@@ -1,8 +1,7 @@
 import { join } from 'node:path'
 import { expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
-import { inspectSvgOnce, withSvgInspectionCache } from '../svg-inspection-cache.ts'
+import { observeGraphicalExecution, withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import { certifyLayoutCandidates } from '../layout/certification.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
@@ -31,31 +30,6 @@ test('capability reuse reports hits, bounded capacity and oversized bypass witho
   expect(result.huge.events).toContainEqual({ version: 1, kind: 'cache', owner: 'capability-decision', outcome: 'bypass', reason: 'tuple-budget' })
   expect(JSON.stringify(result)).not.toContain('PrivateCapabilitySource')
 }, 20_000)
-
-test('inspection observations distinguish actual reuse, rewritten bytes and bypass without exposing bytes', () => {
-  const events: PerformanceObservation[] = []
-  let inspections = 0
-  const source = '<svg>private source</svg>'
-  const inspect = () => ++inspections
-  withPerformanceObserver(event => events.push(event), () => {
-    inspectSvgOnce('probe', source, inspect)
-    withSvgInspectionCache(() => {
-      expect(inspectSvgOnce('probe', source, inspect)).toBe(2)
-      expect(inspectSvgOnce('probe', source, inspect)).toBe(2)
-      expect(inspectSvgOnce('probe', source + ' ', inspect)).toBe(3)
-    })
-  })
-  expect(inspections).toBe(3)
-  expect(events).toEqual([
-    { version: 1, kind: 'cache', owner: 'svg-inspection', outcome: 'bypass', reason: 'outside-graphical-scope', detail: 'probe' },
-    { version: 1, kind: 'scope', owner: 'graphical' },
-    { version: 1, kind: 'cache', owner: 'svg-inspection', outcome: 'miss', detail: 'probe' },
-    { version: 1, kind: 'cache', owner: 'svg-inspection', outcome: 'hit', detail: 'probe' },
-    { version: 1, kind: 'cache', owner: 'svg-inspection', outcome: 'miss', detail: 'probe' },
-  ])
-  expect(JSON.stringify(events)).not.toContain('private source')
-  expect(events.every(Object.isFrozen)).toBe(true)
-})
 
 test('identical repeats reuse finished outputs, with keys that grow with authored text and hold every option', () => {
   const columns = Array.from({ length: 12 }, (_, column) => [`  stage${column}[Stage ${column}]`,
@@ -108,7 +82,7 @@ test('public rendering signals support and actual output-cache bypass; observer 
   const enclosing: PerformanceObservation[] = []
   withPerformanceObserver(event => enclosing.push(event), () => {
     expect(() => withPerformanceObserver(() => {}, () => { throw Error('render failed') })).toThrow('render failed')
-    withSvgInspectionCache(() => {})
+    observeGraphicalExecution()
   })
   expect(enclosing).toEqual([{ version: 1, kind: 'scope', owner: 'graphical' }])
 })
@@ -151,13 +125,13 @@ test.each(['exception', 'non-finite-geometry'] as const)('ELK reports a real deg
   } finally { spy.mockRestore() }
 })
 
-test('the installed-compatible symbol observes actual ELK, output and direct-drawing cache hits', async () => {
-  const child = await runChild(process.execPath, [program('installed-symbol-observes-cache-hits.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' } })
+test('the installed-compatible symbol observes actual output, Scene and direct-drawing cache hits', async () => {
+  const child = await runChild(process.execPath, [program('installed-symbol-observes-cache-hits.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect(child.status).toBe(0)
   expect(child.stderr).toBe('')
   const { events, lookups } = JSON.parse(child.stdout) as { events: PerformanceObservation[]; lookups: string[][] }
   expect(lookups).toEqual([['miss'], ['hit'], [], ['hit']])
-  for (const owner of ['elk-layout', 'graphical-output', 'direct-drawing', 'positioned-scene'] as const) {
+  for (const owner of ['graphical-output', 'direct-drawing', 'positioned-scene'] as const) {
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'miss' })
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'hit' })
   }

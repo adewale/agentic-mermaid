@@ -208,7 +208,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     }
     console.log(JSON.stringify(rows));
   `)
-  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '1' }, stdout: 'pipe', stderr: 'pipe' })
+  const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
   expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
   const rows = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows).toHaveLength(6)
@@ -696,7 +696,7 @@ test('both pipelines certify text drawn without a fitted advance only when its i
     ['flowchart LR\nA["Café Ångström přímo"] --> B[x]', {}, undefined, undefined],
   ] as const
   const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
-    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
+    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; issues: Array<{ code: string; id?: string; message: string }> }>>
   for (const [at, [source, , id, reason]] of cases.entries()) {
