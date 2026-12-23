@@ -7,7 +7,6 @@ import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
-import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
@@ -35,9 +34,7 @@ export function agentflowStagingEligible(request: ResolvedRenderRequest): boolea
   if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   if (family.id !== 'agentflow' || family.layout !== AGENTFLOW_SVG_HOOKS.layout || family.lowerScene !== AGENTFLOW_SVG_HOOKS.lowerScene) return false
-  if (request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport) return false
-  const producer = directDrawingOf(family.lowerScene)
-  return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)
+  return !(request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport)
 }
 
 export function renderStagedAgentflow(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {

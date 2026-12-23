@@ -3,11 +3,9 @@
 // These cases hold it to that at the public entries: every pipeline (the
 // current one, Basalt's staged SVG writer and the graph-kit switch), in both
 // orders over one source, for the families whose SVG a staged producer
-// writes; a drawing producer replaced between or during renders; a caller
-// that writes into its receipt; PNG; and the requests the cache must not
-// answer.
+// writes; a caller that writes into its receipt; PNG; and the requests the
+// cache must not answer.
 
-import { join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/index.ts'
@@ -20,9 +18,6 @@ import { withPerformanceObserver, type PerformanceObservation } from '../perform
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import type { RenderOptions } from '../types.ts'
-import { useTestChildren } from './helpers/test-child.ts'
-
-const runChild = useTestChildren(60_000)
 
 const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), ...(cache ? ['output-cache' as const] : [])]
 const withCache = <T>(cache: boolean, run: () => T): T => withPerformanceExperiments(flags(cache), run)
@@ -88,27 +83,6 @@ function scribble(value: unknown, seen = new Set<object>()): void {
   try { if (Array.isArray(value)) value.push('scribbled') } catch {}
   try { (value as Record<string, unknown>).scribbled = true } catch {}
 }
-
-test('an output is served only to requests whose drawing producer wrote it', async () => {
-  const child = await runChild(process.execPath, [join(import.meta.dir, 'children', 'output-cache', 'drawing-producer-keys.ts')],
-    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
-  expect(child.stderr).toBe('')
-  expect(child.status).toBe(0)
-  type Row = { svg: string; outcomes: string[]; customCalls: number }
-  const { changed, rows } = JSON.parse(child.stdout) as { changed: boolean; rows: Record<string, Row> }
-  // Another producer is another key; its own output then repeats.
-  expect(rows.cold!.outcomes).toEqual(['miss'])
-  expect([rows.replaced!.outcomes, rows.replaced!.customCalls]).toEqual([['miss'], 1])
-  expect([rows.replacedRepeat!.outcomes, rows.replacedRepeat!.customCalls]).toEqual([['hit'], 1])
-  expect(rows.restored!.outcomes).toEqual(['hit'])
-  expect(rows.restored!.svg).toBe(rows.cold!.svg)
-  // A producer replaced while a render runs drew that render: its output is
-  // stored under neither key, so the original producer draws afresh.
-  expect(changed).toBe(true)
-  expect([rows.raced!.outcomes, rows.raced!.customCalls]).toEqual([['miss', 'store-skipped'], 2])
-  expect(rows.racedRestored!.outcomes).toEqual(['miss'])
-  expect(rows.racedRepeat!.outcomes).toEqual(['hit'])
-})
 
 /** Which records and arrays reachable from a receipt are frozen, by path. */
 function frozenness(value: unknown, path = 'receipt', out: Record<string, boolean> = {}): Record<string, boolean> {

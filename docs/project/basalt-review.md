@@ -1471,7 +1471,7 @@ Response:
 - **How to confirm:** corpus unchanged; `output-cache.test.ts` passes apart
   from the deleted producer case; one pipeline evaluation per request.
 
-Response:
+Response: **Fixed** by "Install a lowering's drawing producer once" on `basalt/output-cache`. `directDrawings` holds one producer per lowering; `inheritDirectDrawing` throws if its target already has one. `originalDirectDrawingOf`, the `current` slot and the "still original" checks are deleted (staging policy, the four staged families' eligibility, `positioned.ts`'s direct-drawing cache and trust flag). The output-cache key no longer holds the producer, and the pipeline is read once per request with no recompute after the render. Three test children that only reinstalled producers on a built-in lowering are deleted with their cases (`output-cache/drawing-producer-keys`, `extension-registries/replaced-producer-cannot-poison-original`, `basalt/lazy-native-null`); the cases that extensions and host backends bypass the cache stay. No production path replaces a producer: the one production call (`browser-lazy/family.ts`) passes a fresh target. `eval/basalt/er-probe.ts` and `class-probe.ts`, which swapped producers per render, now install one dispatching producer and render Basalt's arm with the output cache off: 25/25 ER and 38/38 class SVGs identical, as before, and the Basalt producer draws each class diagram once. Corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ### R10-3 (minor): "request-local" caches outlive the request
 

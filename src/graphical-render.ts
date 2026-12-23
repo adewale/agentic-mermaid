@@ -318,8 +318,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
   // The pipeline is part of the key: its producers' receipts may differ.
-  const pipeline = () => [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()]
-  const key = consumeLayout ? undefined : graphicalOutputKey(request, pipeline())
+  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()])
   const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
   if (cached) return graphicalOutputArtifact(request, cached)
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
@@ -331,7 +330,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
     svg: rendered.svg, securityDiagnostics, layoutDecisions: graphLayoutDecisionsOf(request),
     ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
   }
-  retainGraphicalOutput(key, graphicalOutputKey(request, pipeline()), output)
+  retainGraphicalOutput(key, output)
   return graphicalOutputArtifact(request, output)
 }
 

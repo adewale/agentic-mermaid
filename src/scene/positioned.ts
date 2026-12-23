@@ -1,7 +1,7 @@
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { assertBackendConformance, isBuiltinDefaultBackend } from './backend.ts'
-import { directDrawingOf, originalDirectDrawingOf, isOriginalSceneLowering, type DrawingProducer } from './drawing.ts'
+import { directDrawingOf, isOriginalSceneLowering } from './drawing.ts'
 import { drawDirect, type DirectDrawing } from './direct-drawing.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
@@ -22,7 +22,7 @@ import { graphicalOutputColors } from '../shared/graphical-output.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
-interface PositionedDirect { drawing: DirectDrawing; producer: DrawingProducer; certification?: PaintLayoutCertification }
+interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
 // Above this conservative direct custody capacity, retain one immutable Scene
@@ -81,18 +81,15 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   const prior = requests.get(request)
   if (prior) {
     observeCache('direct-drawing', 'hit')
-    if (prior.producer === directDrawingOf(plan.family.lowerScene)) return prior.drawing
-    observeCache('direct-drawing', 'bypass', 'changed-producer')
-    requests.delete(request)
+    return prior.drawing
   }
   // Reading conformance proves the same default writer capability as render().
   if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
   observeCache('direct-drawing', 'miss')
-  const drawingProducer = producer!
   const colors = graphicalOutputColors(request)
-  const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(drawingProducer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family) && drawingProducer === originalDirectDrawingOf(plan.family.lowerScene)))
-  requests.set(request, { drawing, producer: drawingProducer })
+  const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer!,
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family)))
+  requests.set(request, { drawing })
   return drawing
 }
 
