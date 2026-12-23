@@ -134,7 +134,7 @@ function withGeometryCertification(certification: PaintLayoutCertification, layo
  * certificate is unverified, not failed, as the drawing may be fine. As the
  * Basalt written-paint reader does, one issue is added after the checker's
  * own, unless it failed or its issues are at the cap. */
-function withUnmeasuredText(certification: PaintLayoutCertification, inspection: ScenePaintGeometryInspection): PaintLayoutCertification {
+export function withUnmeasuredText(certification: PaintLayoutCertification, inspection: ScenePaintGeometryInspection): PaintLayoutCertification {
   const texts = unmeasuredPaintText(inspection)
   if (!texts.length || certification.status === 'failed' || certification.issues.length >= MAX_ISSUES) return certification
   const first = texts[0]!

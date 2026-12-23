@@ -1,0 +1,85 @@
+// Basalt's marker paint: the marker resources one drawing needs, chosen from
+// its edges' declarations, the symbol ends moved back off the node they would
+// otherwise hide, and the definitions element that carries them. The shared
+// marker kernels (resource shapes, identifiers, symbol backoff) are called on
+// Basalt's own edge rows; nothing here reads a positioned graph.
+import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix } from '../../graph-connectors.ts'
+import type { GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import type { MarkerDescriptor } from '../../scene/ir.ts'
+import type { ShapeRoutingInput } from '../../shape-outline.ts'
+import type { ResolvedRenderStyle } from '../../styles.ts'
+import type { DiagramColors } from '../../theme.ts'
+import type { BasaltMarks } from './marks.ts'
+
+export type SymbolBackoff = Readonly<{ start: number; end: number }>
+/** The drawing's marker resources, in definition order, and each symbol end's
+ * backoff by edge reference. */
+export interface ConnectorMarkers {
+  readonly resources: readonly MarkerDescriptor[]
+  readonly byId: ReadonlyMap<string, MarkerDescriptor>
+  readonly backoffs: ReadonlyMap<number, SymbolBackoff>
+}
+
+/** The shared resource an edge end draws, before any symbol backoff: its kind,
+ * then its custom stroke colour and fixed width. */
+export function edgeMarkerId(edge: Pick<GraphEdgeDrawingMetadata, 'startMarker' | 'endMarker' | 'inlineStyle'>, position: 'start' | 'end', style: Pick<ResolvedRenderStyle, 'edgeStrokeColor'>): string {
+  const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
+  const suffix = `${color ? `-${markerSuffix(color)}` : ''}${edge.inlineStyle?.['stroke-width'] ? '-fixed' : ''}`
+  const prefix = markerIdPrefix((position === 'start' ? edge.startMarker : edge.endMarker) ?? 'arrow')
+  return `${prefix}${position === 'start' ? '-start' : ''}${suffix}`
+}
+
+/** Per-colour arrow markers for every authored edge stroke, circle and cross
+ * markers only when an edge declares one, and a moved-back variant for each
+ * symbol end whose node would hide part of it. Endpoints read only their
+ * routing shape (`nodeAt`). */
+export function connectorMarkers(references: readonly number[], edges: GraphEdgeDrawingFactory<unknown, number>, nodeAt: (id: string) => ShapeRoutingInput | undefined, style: ResolvedRenderStyle): ConnectorMarkers {
+  const colors = new Set<string>(), fixedColors = new Set<string | undefined>()
+  if (style.edgeStrokeColor) colors.add(style.edgeStrokeColor)
+  let needsCircle = false, needsCross = false
+  for (const reference of references) {
+    const edge = edges.metadata(reference)
+    if (edge.inlineStyle?.stroke) colors.add(edge.inlineStyle.stroke)
+    if (edge.inlineStyle?.['stroke-width']) fixedColors.add(edge.inlineStyle.stroke ?? style.edgeStrokeColor)
+    if (edge.startMarker === 'circle' || edge.endMarker === 'circle') needsCircle = true
+    if (edge.startMarker === 'cross' || edge.endMarker === 'cross') needsCross = true
+  }
+  const shared = flowchartMarkerResources(colors, fixedColors, needsCircle, needsCross)
+  const byId = new Map<string, MarkerDescriptor>()
+  for (const marker of shared) if (!byId.has(marker.id)) byId.set(marker.id, marker)
+  const backoffs = new Map<number, SymbolBackoff>()
+  if (needsCircle || needsCross) for (const reference of references) {
+    const edge = edges.metadata(reference)
+    if (edge.style === 'invisible') continue
+    const points = edges.points(reference)
+    if (points.length < 2) continue
+    const backoff = graphEdgeSymbolBackoffFromRoute(edge, points, style, nodeAt, true)
+    if (backoff.start > 0 || backoff.end > 0) backoffs.set(reference, backoff)
+  }
+  // Each distance has a resource of its own, after every shared resource; the
+  // last edge to name a variant decides it, in its first edge's place.
+  const variants = new Map<string, MarkerDescriptor>()
+  for (const [reference, backoff] of backoffs) for (const position of ['start', 'end'] as const) {
+    if (backoff[position] <= 0) continue
+    const edge = edges.metadata(reference), base = byId.get(edgeMarkerId(edge, position, style))
+    if (!base) continue
+    const variant = backedOffMarker(base, position, backoff[position], edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth)
+    variants.set(variant.id, variant)
+  }
+  for (const [id, variant] of variants) byId.set(id, variant)
+  return { resources: [...shared, ...variants.values()], byId, backoffs }
+}
+
+/** The marker an edge end draws: its shared resource or its moved-back variant. */
+export function edgeMarker(markers: ConnectorMarkers, edge: GraphEdgeDrawingMetadata, reference: number, position: 'start' | 'end', style: ResolvedRenderStyle): MarkerDescriptor {
+  const back = markers.backoffs.get(reference)?.[position] ?? 0
+  const id = `${edgeMarkerId(edge, position, style)}${back > 0 ? `-back${Math.round(back * 100)}` : ''}`
+  const marker = markers.byId.get(id)
+  if (!marker) throw new Error(`Missing marker resource "${id}"`)
+  return marker
+}
+
+/** The definitions element: every marker resource, and the theme's shadow. */
+export function paintMarkerDefinitions<T>(marks: BasaltMarks<T>, markers: ConnectorMarkers, colors: DiagramColors): T {
+  return marks.graphMarkerDefinitions({ id: 'defs', markerResources: markers.resources, colors })
+}

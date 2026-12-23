@@ -1,0 +1,59 @@
+import { expect, test } from 'bun:test'
+import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { agentflowStagingEligible, renderAgentflowSvg } from '../basalt/families/agentflow/svg.ts'
+import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
+import { resolvedRenderExecutionPlanOf } from '../render-contract.ts'
+import type { RenderOptions } from '../types.ts'
+
+// Basalt's internal Agentflow entry must draw what the family's own path
+// draws: the family's graph projection (role shapes, including the connector
+// role's service rectangle and the refdoc document, collapsed groups), label
+// wrapping, the frontmatter title, and the final check as agentflow.
+const flow = [
+  'connector github["GitHub API"]',
+  'title["Issue title"]@{ shape: input }',
+  'create["create_issue: a long tool label that wraps"]@{ shape: tool, connectorRef: "github.create_issue" }',
+  'spec["Spec"]@{ shape: refdoc }',
+  'flow review["Review Agent"]',
+  '  check["Check"]@{ shape: decision }',
+  '  fix["Fix"]',
+  'end',
+  'flow tidy["Tidy Agent"]',
+  '  sweep["Sweep"]@{ shape: action }',
+  'end',
+  'tidy@{ view: "collapsed" }',
+  'title --> create',
+  'create -->|calls| github',
+  'spec -.-> create',
+  'create --> check',
+  'check --> fix',
+  'fix --> tidy',
+].join('\n  ')
+const cases: Array<[string, RenderOptions]> = [
+  ...['LR', 'TB'].map(direction => [`agentflow-beta ${direction}\n  ${flow}`, {}] as [string, RenderOptions]),
+  [`---\ntitle: Agent title\nconfig:\n  flowchart:\n    wrappingWidth: 90\n---\nagentflow-beta LR\n  ${flow}\n  style github stroke-dasharray:5 5,fill:#f00`, { padding: 13.125, style: 'look:tufte' }],
+]
+
+test.each(cases)('the internal Agentflow entry draws %p byte-identically with the same certificate', (source, options) => {
+  const expected = renderMermaidSVGWithReceipt(source, options)
+  let family: string | undefined
+  const actual = withStagedGraphicalRenderer((request, diagnostics) => {
+    family = resolvedRenderExecutionPlanOf(request).family.id
+    return renderAgentflowSvg(request, diagnostics)
+  }, () => renderMermaidSVGWithReceipt(source, options))
+  expect(family).toBe('agentflow')
+  expect(actual.svg).toBe(expected.svg)
+  expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)
+  expect(actual.receipt.layoutCertification?.issues).toEqual(expected.receipt.layoutCertification?.issues)
+})
+
+test.each<[string, RenderOptions]>([
+  [`flowchart LR\n  A --> B`, {}],
+  [`agentflow-beta LR\n  ${flow}`, { layoutSafety: 'strict' }],
+  [`agentflow-beta LR\n  ${flow}`, { style: 'hand-drawn' }],
+  [`agentflow-beta LR\n  ${flow}`, { graphLayout: { viewport: { width: 400, height: 300 } } }],
+])('the internal Agentflow entry declines what only the original path draws: %p %p', (source, options) => {
+  let eligible: boolean | undefined
+  withStagedGraphicalRenderer(request => { eligible = agentflowStagingEligible(request); return undefined }, () => renderMermaidSVGWithReceipt(source, options))
+  expect(eligible ?? false).toBe(false)
+})

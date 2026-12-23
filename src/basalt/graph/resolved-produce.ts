@@ -49,6 +49,23 @@ export interface RouteGraphRequest {
   withViewportCandidateSearch<T>(place: (producer: RouteGraphProducer) => RouteProduction, read: ViewportSearchRead<RouteProduction, number>, use: (selected: RouteProduction) => T): T
 }
 
+/** The route producer for one prepared source graph under the caller's text
+ * measurement scope: the source's link curves, its work bounds, prepared
+ * text, the marker cache and the layout-optimization budget, as the original
+ * ELK graph layout runs them. Any graph family that lays out through the
+ * ordinary ELK graph pipeline (flowchart, state, agentflow, usecase) uses it. */
+export function withPreparedRouteProducer<Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, request: ResolvedRenderRequest, use: (producer: RouteGraphProducer) => Value): Value {
+  // Source link curves precede marker execution and source text projection.
+  const curved = graphWithLayoutLinkCurves(source), optimization = layoutOptimization(Boolean(familyOptions.graphLayout?.quality || familyOptions.graphLayout?.viewport))
+  const prepare = (): Value => {
+    assertMermaidGraphWork(curved)
+    anticipateCrossingCounts(curved.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
+    const style = graphPlacementSetup(familyOptions).style, graph = prepareGraphLayoutText(curved, style)
+    return use(createPreparedRouteProductions(graph, familyOptions, style, request, optimization))
+  }
+  return withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(curved, familyOptions.graphLayout, prepare) : prepare())
+}
+
 /** Continue an already admitted graphical request without resolving its host
  * policy or text measurement profile a second time. */
 export function withResolvedRouteGraphRequest<T>(request: ResolvedRenderRequest, use: (scope: RouteGraphRequest) => T): T {
@@ -76,18 +93,7 @@ export function routeGraphRequest(request: ResolvedRenderRequest, consumer: 'svg
     if (swimlane) unsupported()
     return withTextMeasurementExecution(plan.textMeasurement, () => {
       const source = flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context)
-      const withProducer: UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer) => Value): Value => {
-        // Source link curves precede marker execution and source text projection.
-        const curved = graphWithLayoutLinkCurves(source), optimization = layoutOptimization(Boolean(familyOptions.graphLayout?.quality || familyOptions.graphLayout?.viewport))
-        const prepare = (): Value => {
-          assertMermaidGraphWork(curved)
-          anticipateCrossingCounts(curved.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
-          const style = graphPlacementSetup(familyOptions).style, graph = prepareGraphLayoutText(curved, style)
-          const core = createPreparedRouteProductions(graph, familyOptions, style, request, optimization)
-          return use(core)
-        }
-        return withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(curved, familyOptions.graphLayout, prepare) : prepare())
-      }
+      const withProducer: UseProducer = (source, familyOptions, use) => withPreparedRouteProducer(source, familyOptions, request, use)
       return use(source, withProducer)
     })
   }
