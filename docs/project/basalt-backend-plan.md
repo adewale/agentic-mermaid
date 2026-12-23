@@ -1463,6 +1463,26 @@ if a family's Basalt path is not faster than its current one.
       Merging the pieces to reach 1–2 would make the families that use
       part of the kit download more bytes.
 
+33. Routing cost by pass is measured next (owner decision, 23 December
+    2026). This amends decision 30's queue.
+    - **Why.** Per-stage CPU timers over 217 real diagrams put a Basalt
+      render at 10.6 ms on average, against 10.2 ms for the current
+      pipeline (measured before batch 2). The routing passes take 4.8 ms of
+      it (46%), placement 1.6 ms (15%, of which ELK.ts is 1.3 ms), other
+      layout-candidate checks 1.1 ms (10%), and drawing, writing and paint
+      certification 2.6 ms (25%). Phase A rebuilt the last part and ported
+      the rest pass for pass, so most of the time is in work it must
+      reproduce.
+    - **What.** One read-only lane produces a cost table for the 19 route
+      passes over the real corpus: time, calls and reads per pass, on both
+      pipelines, and which passes could cost much less with identical
+      output. It changes no source.
+    - **Order.** After the review round of the merged batches, ahead of the
+      parked items.
+    - **Use.** The table goes to the owner with the numbers §9 asks for
+      after A1, for the choice between staffing A2 and opening Phase B on
+      routing.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
