@@ -27,6 +27,8 @@ export interface ClassCard {
   headerHeight: number
   attrHeight: number
   methodHeight: number
+  /** An interface card's visible lollipop glyph box, once finishing seats it. */
+  interfaceBox?: number
 }
 /** A namespace frame, parent first. */
 export interface ClassFrame {
