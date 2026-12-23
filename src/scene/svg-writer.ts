@@ -26,7 +26,8 @@ export type PaintColours = (escaped: string) => string
  * Numeric fields use the shared SVG spelling at this write boundary. */
 class SvgWriter {
   value = ''
-  constructor(readonly colours?: PaintColours) {}
+  readonly colours?: PaintColours
+  constructor(colours?: PaintColours) { this.colours = colours }
   open(name: string): void { this.value += `<${name}` }
   close(): void { this.value += ' />' }
 
