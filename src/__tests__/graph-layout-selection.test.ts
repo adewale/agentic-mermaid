@@ -400,7 +400,8 @@ describe('checked graph layout selection', () => {
     expect(renderMermaidSVGWithReceipt(parsed.value, ELK).svg).toBe(svg.svg)
     expect(renderMermaidPNGWithReceipt(source, ELK).receipt.layoutDecisions).toEqual(svg.receipt.layoutDecisions)
     expect(result.receipt.layoutDecisions).toEqual(svg.receipt.layoutDecisions)
-    expect(renderMermaidASCIIWithReceipt(source, ELK).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'companion' })])
+    // Terminal cells are placed by their own rules: a built-in terminal receipt records no pixel placement.
+    expect(renderMermaidASCIIWithReceipt(source, ELK).receipt.layoutDecisions).toBeUndefined()
     const quality = measureQuality(result.layout)
     expect(quality.edgeCrossings).toBe(0)
     expect(quality.labelConflicts?.total).toBe(0)
@@ -427,7 +428,7 @@ describe('checked graph layout selection', () => {
     expect(result.receipt.layoutDecisions).toEqual(svg.receipt.layoutDecisions)
     const terminal = renderMermaidASCIIWithReceipt(source, ELK)
     expect(terminal.text.length).toBeGreaterThan(0)
-    expect(terminal.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'companion' })])
+    expect(terminal.receipt.layoutDecisions).toBeUndefined()
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'] as const)('routes to and from a nested frame in %s without substituting a child', direction => {
@@ -470,7 +471,7 @@ describe('checked graph layout selection', () => {
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', fallback: 'none', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
   })
 
-  test('keeps terminal-cell layout independent and classifies optional companion execution', () => {
+  test('keeps terminal-cell layout independent and records only the placement Architecture projects', () => {
     const source = 'classDiagram\n class Duck'
     const stages: string[] = []
     const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => {
@@ -481,14 +482,12 @@ describe('checked graph layout selection', () => {
     })
 
     expect(rendered.text).toBe(renderMermaidASCIIWithReceipt(source).text)
-    expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', role: 'companion' })])
+    expect(rendered.receipt.layoutDecisions).toBeUndefined()
+    expect(stages).not.toContain('elk')
     const architecture = 'architecture-beta\ngroup g[Group]\n service a(server)[A] in g'
     const projected = renderMermaidASCIIWithReceipt(architecture, ELK)
     expect(projected.text).toContain('Group')
-    expect(projected.receipt.layoutDecisions).toEqual([
-      expect.objectContaining({ selected: 'elk', role: 'primary' }),
-      expect.objectContaining({ selected: 'elk', role: 'companion' }),
-    ])
+    expect(projected.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
   })
 
   test('diagnoses nonapplicable families without claiming graph execution', () => {
