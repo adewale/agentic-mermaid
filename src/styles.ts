@@ -253,12 +253,35 @@ export function applyTextTransform(text: DisplayTextInput, transform: TextTransf
   return result + text.slice(cursor)
 }
 
+// A resolved style is a pure function of its defaults and its face, and
+// nothing writes to either after building it. A request's face is its frozen
+// appearance face, which every layout, renderer and router of that request
+// reads, and the appearance is shared by every unconfigured source of a
+// family. So each (defaults, frozen face) pair is resolved once and every
+// reader shares the result; a face that is not frozen is resolved per call.
+const NO_FACE: object = {}
+const RESOLVED_STYLES = new WeakMap<RenderStyleDefaults, WeakMap<object, ResolvedRenderStyle>>()
+
 export function resolveRenderStyle(
   options: RenderStyleOptions = {},
   defaults: RenderStyleDefaults = FLOWCHART_STYLE_DEFAULTS,
   resolvedFace?: Readonly<InternalStyleFace>,
 ): ResolvedRenderStyle {
   const face = resolvedFace ?? options.styleFace
+  if (face !== undefined && !frozenFace(face)) return renderStyleOf(defaults, face)
+  let byFace = RESOLVED_STYLES.get(defaults)
+  if (!byFace) RESOLVED_STYLES.set(defaults, byFace = new WeakMap())
+  const key = face ?? NO_FACE
+  let style = byFace.get(key)
+  if (!style) byFace.set(key, style = renderStyleOf(defaults, face))
+  return style
+}
+
+function frozenFace(face: Readonly<InternalStyleFace>): boolean {
+  return Object.isFrozen(face) && [face.text, face.node, face.edge, face.group].every(part => part === undefined || Object.isFrozen(part))
+}
+
+function renderStyleOf(defaults: RenderStyleDefaults, face: Readonly<InternalStyleFace> | undefined): ResolvedRenderStyle {
   const text = face?.text
   const node = face?.node
   const edge = face?.edge
