@@ -796,8 +796,11 @@ export function inlineResolvedColors(svg: string, colors: DiagramColors): string
 /** Resolve one Scene paint with the same CSS and XML rules as an SVG fill.
  * Keep the escaped attribute representation through substitution: an authored
  * character reference or whitespace must not acquire a different fallback.
- * No SVG context exists here, so there are no family variable definitions. */
+ * No SVG context exists here, so there are no family variable definitions.
+ * Resolution rewrites only var() and color-mix() calls: any other value is
+ * final, and the writer writes it as given. */
 export function resolveInlineColorAttribute(value: string, colors: DiagramColors): string | undefined {
+  if (!value.includes('(')) return value
   const resolution = colorResolution(colors)
   return resolution ? resolution.attribute(value) : decodeXML(escapeAttr(value))
 }

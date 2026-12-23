@@ -866,11 +866,13 @@ function validateRole(kind: string, value: unknown, path: string, state: Validat
   return true
 }
 
-function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState): string | undefined {
+/** `written`: the node's bytes as the drawing already wrote them, charged in
+ * place of the default serialization. */
+function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState, written?: string): string | undefined {
   let serialized: string | undefined
   let exactBytes: number | undefined
   try {
-    serialized = sceneNodeSerialization(value)
+    serialized = written ?? sceneNodeSerialization(value)
     const bytes = boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
     // A successful count is exact for both budgets. An oversized node only
     // gave us a lower bound, so the aggregate still needs its own count.
@@ -1632,8 +1634,11 @@ export function sceneValidationMode(value: unknown, options: SceneValidationOpti
  * composing fragments, then applies the final SVG security and byte gates.
  */
 export interface DirectSceneValidator {
-  /** Rejects invalid source fields before writing; groups must have children: []. */
-  node(node: SceneNode, depth?: number): string
+  /** Rejects invalid source fields before writing; groups must have children: [].
+   * A drawing may pass the mark's bytes as it wrote them (a built-in
+   * producer's, with its colours resolved), which are charged and returned
+   * in place of the default serialization. */
+  node(node: SceneNode, depth?: number, written?: string): string
   depth(depth: number): void
   enclosure(artworkId: string, owner: SceneOwner): void
   /** Checks the full composed group limit without recounting its child bytes. */
@@ -1678,7 +1683,7 @@ export function createDirectSceneValidator(
     }
   }
   return {
-    node(node, nesting = 0) {
+    node(node, nesting = 0, written) {
       open()
       depth(nesting)
       if (node.kind === 'group' && (!Array.isArray(node.children) || node.children.length !== 0)) {
@@ -1689,7 +1694,7 @@ export function createDirectSceneValidator(
       validateNode(node, path, state, nesting)
       // Typed leaves must be structurally admissible before any writer runs.
       if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
-      const serialized = node.kind === 'document' ? sceneNodeSerialization(node) : validateNodeSerialization(node, path, state)
+      const serialized = node.kind === 'document' ? sceneNodeSerialization(node) : validateNodeSerialization(node, path, state, written)
       if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
       return serialized!
     },

@@ -1,5 +1,5 @@
 import { inkOnNodeFill } from '../color-resolver.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
@@ -7,7 +7,7 @@ import type { PositionedRailroad } from './layout.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 
 export function lowerRailroadDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedRailroad>): DrawingDocument<T> {
-  const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace), parts: T[] = []
+  const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace), parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
   const nodeFill = style.nodeFillColor ?? 'var(--_node-fill)',
     text = style.nodeTextColor ?? 'var(--_text)',
     nodeInk = inkOnNodeFill(undefined, colors, style.nodeTextColor === undefined ? nodeFill : undefined)(text)
