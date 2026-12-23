@@ -1,0 +1,414 @@
+// Kit oracle: the identity proof for moving the graph kit to Basalt.
+//
+// Every real diagram (eval/quality/real-diagrams.ts) of the graph-kit families
+// goes through two arms: A, the current public path, and B, Basalt wherever
+// Basalt serves the request. For each output kind it compares the bytes the
+// two arms produce and reports, per kind, facet and family, how many are
+// identical, different, or declined by Basalt (B fell back to the public path).
+//
+//   bun eval/basalt/kit-oracle.ts [options]
+//     --families a,b    only these graph-kit families (default: all ten)
+//     --quick           every eighth diagram per family plus the landmark diagrams below
+//     --ids a,b         only these diagram ids
+//     --kinds a,b       only these output kinds (see KINDS; default: all)
+//     --aa              A/A run: arm B is the public path too (expect 100% identical)
+//     --cache           also run with the caches on, A then B and B then A, in two
+//                       child processes, and count outputs that differ from the
+//                       same arm's cold output (a cache leak between the pipelines)
+//     --time a,b|none   output kinds to time (default svg:default)
+//     --rounds N        timed rounds per diagram (default 5)
+//     --json            print the whole report as JSON
+//
+// Caches are off by default (the ELK cache and the position-cache experiment,
+// as eval/basalt/probe/cold.mjs does): with them on, whichever pipeline renders
+// a source first decides the certificate the other reports.
+//
+// Timing interleaves A, B and A again (the A/A control) per diagram in one
+// process, rotating the order each round, after the untimed render that
+// produced the compared output. Per family it prints the geometric-mean B/A
+// ratio with a seeded 95% bootstrap interval, the same for A/A, the per-input
+// A/A band and the inputs slower than it (G7's two clauses). The machine is
+// shared: compare ratios from one run, never absolute times.
+//
+// To add a Basalt producer for an output (Scene, PNG, ...), give that kind a
+// `basalt` function in KINDS; the comparison, decline accounting and timing
+// need no other change.
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const argv = process.argv.slice(2)
+const flag = (name: string) => argv.includes(name)
+const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
+const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
+const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
+// Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
+if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
+
+const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
+const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
+const { withBasaltPublicSvg } = await import('../../src/basalt/graph/public-staging.ts')
+const { stagedGraphicalRenderer, withStagedGraphicalRenderer, withBasaltAsyncPublicSvg } = await import('../../src/graphical-staging-slot.ts')
+const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
+const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
+const { realDiagrams } = await import('../quality/real-diagrams.ts')
+const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
+const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../src/shared/family-router.ts')
+const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-detection.ts')
+const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts')]
+const { spyOn } = await import('bun:test')
+
+type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
+type Facets = Record<string, string | Uint8Array>
+type Service = { served: boolean; reason?: string }
+interface Kind {
+  id: string
+  facets: readonly string[]
+  /** Arm A: the current public path. */
+  public: (source: string) => Facets | Promise<Facets>
+  /** Arm B, when Basalt has its own producer; otherwise the public call under Basalt's staging scope. */
+  basalt?: (source: string) => Facets | Promise<Facets>
+  /** How arm B selects Basalt for the public call: the synchronous or the lazy async staging scope. */
+  scope: 'sync' | 'lazy'
+}
+
+const GRAPH_KIT = ['flowchart', 'state', 'agentflow', 'usecase', 'swimlane', 'c4', 'block', 'er', 'class', 'architecture']
+// The five slowest real Flow/State diagrams of 22 December and the eleven whose
+// certificate Basalt downgrades (OUTPUT_SCOPE); --quick always keeps them.
+const LANDMARKS = new Set(['mermaid-3856', 'xmiksay-mermaid-397', 'pele-100', 'mermaid-4813', 'frankenmermaid-14',
+  'beautiful-mermaid-25', 'beautiful-mermaid-25-overflow', 'beautiful-mermaid-52', 'beautiful-mermaid-83',
+  'mermaid-6138', 'mermaid-8767', 'mermaid-8878'].map(name => `fixture/${name}.mmd`)
+  .concat(['official/flowchart:flowchart.md#2', 'official/flowchart:flowchart.md#95']))
+
+const errorText = (error: unknown) => {
+  const e = error as { name?: string; message?: string } | undefined
+  return `error: ${e?.name ?? 'Error'}: ${String(e?.message ?? error)}`
+}
+/** Errors are outputs: both arms refusing the same way is identity. */
+const guarded = (facets: readonly string[], run: () => Facets): Facets => {
+  try { return run() } catch (error) { return Object.fromEntries(facets.map(facet => [facet, errorText(error)])) }
+}
+const guardedAsync = async (facets: readonly string[], run: () => Promise<Facets>): Promise<Facets> => {
+  try { return await run() } catch (error) { return Object.fromEntries(facets.map(facet => [facet, errorText(error)])) }
+}
+type Certificate = { status?: string; scope?: string; attempts?: number; repairs?: unknown; issues?: Array<{ code?: string }> }
+/** The certificate's verdicts; `receipt` carries the full receipt including work counts. */
+const svgFacets = (result: { svg: string; receipt: object }): Facets => {
+  const c = (result.receipt as { layoutCertification?: Certificate }).layoutCertification
+  return {
+    svg: result.svg,
+    cert: JSON.stringify(c ? { status: c.status, scope: c.scope, attempts: c.attempts, repairs: c.repairs, issues: (c.issues ?? []).map(issue => issue.code) } : null),
+    receipt: JSON.stringify(result.receipt),
+  }
+}
+const SVG_FACETS = ['svg', 'cert', 'receipt'] as const
+const svgKind = (id: string, options: Record<string, unknown>): Kind => ({
+  id, facets: SVG_FACETS, scope: 'sync',
+  public: source => guarded(SVG_FACETS, () => svgFacets(renderMermaidSVGWithReceipt(source, options))),
+})
+const KINDS: Kind[] = [
+  svgKind('svg:default', {}),
+  svgKind('svg:tufte', { style: 'look:tufte' }),
+  svgKind('svg:hand-drawn', { style: 'look:hand-drawn' }),
+  svgKind('svg:excalidraw', { style: 'look:excalidraw' }),
+  svgKind('svg:pen-and-ink', { style: 'look:pen-and-ink' }),
+  svgKind('svg:strict', { layoutSafety: 'strict' }),
+  { id: 'svg-lazy:default', facets: SVG_FACETS, scope: 'lazy',
+    public: source => guardedAsync(SVG_FACETS, async () => svgFacets(await renderMermaidSVGWithReceiptAsync(source))) },
+  { id: 'png', facets: ['png'], scope: 'sync', public: source => guarded(['png'], () => ({ png: renderMermaidPNG(source) })) },
+  { id: 'scene', facets: ['scene'], scope: 'sync', public: source => guarded(['scene'], () => ({ scene: JSON.stringify(renderResolvedScene(source)) })) },
+  { id: 'layout', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => ({ layout: JSON.stringify(layoutMermaidWithReceipt(source)) })) },
+  { id: 'verify', facets: ['verify'], scope: 'sync', public: source => guarded(['verify'], () => ({ verify: JSON.stringify(verifyMermaid(source)) })) },
+]
+
+/** Why the staging predicate declined a request it was asked about (graphical-staging-policy.ts order). */
+function declineReason(request: ResolvedRenderRequest): string {
+  const plan = resolvedRenderExecutionPlanOf(request), failing: string[] = []
+  if (request.output !== 'svg') failing.push(`output ${request.output}`)
+  if (plan.mode !== 'scene') failing.push(`execution mode ${plan.mode}`)
+  if (sceneAssertionsEnabled(request)) failing.push(request.renderOptions.layoutSafety === 'strict' ? 'layoutSafety strict (scene assertions)' : 'scene assertions')
+  if (plan.backend?.inputName !== 'default') failing.push(`backend ${plan.backend?.inputName ?? 'none'}`)
+  if (plan.family.id !== 'flowchart' && plan.family.id !== 'state') failing.push(`family ${plan.family.id}`)
+  return failing.join(' + ') || 'staging predicate (family hooks or backend identity)'
+}
+
+/** Arm B with selection recorded, for the untimed render whose output is compared. */
+async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Facets; service: Service }> {
+  if (kind.basalt) return { facets: await kind.basalt(source), service: { served: true } }
+  let consulted = false, served = false, reason: string | undefined
+  const record = (output: unknown, request: ResolvedRenderRequest) => {
+    consulted = true
+    if (output !== undefined) served = true
+    else reason ??= declineReason(request)
+  }
+  if (kind.scope === 'sync') {
+    const facets = await withBasaltPublicSvg(() => {
+      const selected = stagedGraphicalRenderer()
+      if (!selected) throw new Error('Basalt staging scope installed no renderer')
+      return withStagedGraphicalRenderer((request, diagnostics) => {
+        let output: ReturnType<typeof selected> | undefined
+        try { output = selected(request, diagnostics) } catch (error) { served = true; consulted = true; throw error }
+        record(output, request)
+        return output
+      }, () => kind.public(source))
+    })
+    return { facets, service: served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` } }
+  }
+  // Lazy: the loaded family's native resolver decides; wrap it for this one call.
+  let resolved = false
+  const spies = lazyFamilies.map(module => {
+    const original = module.resolveNativeGraphicalRenderer
+    return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async request => {
+      resolved = true
+      const renderer = await original(request)
+      if (!renderer) { reason ??= declineReason(request); return null }
+      return (inner, diagnostics) => {
+        try { const output = renderer(inner, diagnostics); record(output, inner); return output } catch (error) { served = true; consulted = true; throw error }
+      }
+    })
+  })
+  try {
+    const facets = await withBasaltAsyncPublicSvg(() => kind.public(source))
+    return { facets, service: served ? { served } : { served, reason: reason ?? (resolved ? 'native renderer not used' : 'lazy family has no native resolver') } }
+  } finally { for (const spy of spies) spy.mockRestore() }
+}
+const plainBasalt = (kind: Kind, source: string) => kind.basalt ? kind.basalt(source)
+  : kind.scope === 'sync' ? withBasaltPublicSvg(() => kind.public(source)) : withBasaltAsyncPublicSvg(() => kind.public(source))
+
+// ---------------------------------------------------------------- selection
+const familyOf = (diagram: { family?: string; source: string }): string => {
+  if (diagram.family) return diagram.family
+  const first = mermaidFirstLine(diagram.source)
+  try { const found = classifyMermaidFamilyFromFirstLine(first) as { family?: string } | undefined; if (found?.family) return found.family } catch { /* undetected */ }
+  return detectCompatibilityGraphFamilyFromFirstLine(first) ?? '?'
+}
+const families = list('--families') ?? GRAPH_KIT
+const unknown = families.filter(family => !GRAPH_KIT.includes(family))
+if (unknown.length) { console.error(`Not a graph-kit family: ${unknown.join(', ')} (one of ${GRAPH_KIT.join(', ')})`); process.exit(2) }
+const kindIds = list('--kinds')
+const kinds = kindIds ? KINDS.filter(kind => kindIds.includes(kind.id)) : KINDS
+if (kindIds && kinds.length !== kindIds.length) { console.error(`Unknown kind in ${kindIds.join(', ')}; kinds: ${KINDS.map(k => k.id).join(', ')}`); process.exit(2) }
+const ids = list('--ids'), quick = flag('--quick'), aa = flag('--aa')
+const timeIds = value('--time') === 'none' ? [] : (list('--time') ?? ['svg:default']).filter(id => kinds.some(kind => kind.id === id))
+const rounds = Number(value('--rounds') ?? 5)
+const seen = new Map<string, number>()
+const diagrams = (await realDiagrams()).map(diagram => ({ ...diagram, family: familyOf(diagram) }))
+  .filter(diagram => families.includes(diagram.family))
+  .filter(diagram => { const index = seen.get(diagram.family) ?? 0; seen.set(diagram.family, index + 1); return !quick || index % 8 === 0 || LANDMARKS.has(diagram.id) })
+  .filter(diagram => !ids || ids.includes(diagram.id))
+
+// ---------------------------------------------------------------- comparison
+const encoder = new TextEncoder(), decoder = new TextDecoder()
+const bytes = (v: string | Uint8Array) => typeof v === 'string' ? encoder.encode(v) : v
+const hashOf = (v: string | Uint8Array) => Bun.hash(v).toString(36)
+function firstDifference(a: string | Uint8Array, b: string | Uint8Array) {
+  const x = bytes(a), y = bytes(b), n = Math.min(x.length, y.length)
+  let at = 0
+  while (at < n && x[at] === y[at]) at++
+  const text = typeof a === 'string' && typeof b === 'string'
+  const show = (v: Uint8Array) => {
+    const slice = v.subarray(Math.max(0, at - 40), at + 60)
+    return text ? decoder.decode(slice) : Buffer.from(v.subarray(Math.max(0, at - 8), at + 24)).toString('hex')
+  }
+  return { offset: at, lengthA: x.length, lengthB: y.length, a: show(x), b: show(y) }
+}
+const SYMBOL = Symbol.for('agentic-mermaid.performance-observer.v1')
+const host = globalThis as unknown as Record<symbol, unknown>
+const cacheHits: Record<string, number> = {}
+/** Hits of the caches that outlive a request: with caches off there should be none. (SVG inspection,
+ * positioned-scene and positioned paint-certification memos are keyed by one request's own objects.) */
+const CROSS_REQUEST = new Set(['elk-layout', 'positioned-layout', 'direct-drawing'])
+async function observing<T>(run: () => T | Promise<T>): Promise<T> {
+  host[SYMBOL] = (event: { kind: string; owner?: string; outcome?: string }) => {
+    if (event.kind === 'cache' && event.outcome === 'hit' && CROSS_REQUEST.has(event.owner!)) cacheHits[event.owner!] = (cacheHits[event.owner!] ?? 0) + 1
+  }
+  try { return await run() } finally { delete host[SYMBOL] }
+}
+
+type Rendered = { a: Facets; b: Facets; service: Service }
+async function renderPair(kind: Kind, source: string): Promise<Rendered> {
+  const a = await observing(() => kind.public(source))
+  if (aa) return { a, b: await observing(() => kind.public(source)), service: { served: false, reason: 'A/A run' } }
+  const { facets: b, service } = await observing(() => observedBasalt(kind, source))
+  return { a, b, service }
+}
+
+// ---------------------------------------------------------------- cache child
+if (cacheChild) {
+  // Caches on. Render each source by both arms in the given order and return
+  // hashes, plus the outputs that differ from the cold hashes in --ref.
+  const ref = JSON.parse(readFileSync(value('--ref')!, 'utf8')) as Record<string, string>
+  const out: Record<string, { hash: string; value?: string; binary?: boolean }> = {}
+  for (const diagram of diagrams) for (const kind of kinds) {
+    const run = async (arm: 'A' | 'B') => arm === 'A' || aa ? kind.public(diagram.source) : (await observedBasalt(kind, diagram.source)).facets
+    const order = cacheChild === 'AB' ? ['A', 'B'] as const : ['B', 'A'] as const
+    for (const arm of order) {
+      const facets = await run(arm)
+      for (const facet of kind.facets) {
+        const v = facets[facet]!, key = `${diagram.id}\t${kind.id}\t${facet}\t${arm}`, hash = hashOf(v)
+        out[key] = hash === ref[key] ? { hash } : { hash, value: typeof v === 'string' ? v : Buffer.from(v).toString('base64'), binary: typeof v !== 'string' }
+      }
+    }
+  }
+  console.log(JSON.stringify(out))
+  process.exit(0)
+}
+
+// ---------------------------------------------------------------- main run
+type Count = { identical: number; different: number; declined: number; declinedDifferent: number }
+const counts: Record<string, Record<string, Count>> = {}
+const reasons: Record<string, Record<string, number>> = {}
+const differences: Array<{ id: string; family: string; kind: string; facet: string } & ReturnType<typeof firstDifference>> = []
+const declined: Array<{ id: string; family: string; kind: string; reason: string }> = []
+const timings: Record<string, Array<{ id: string; family: string; aMs: number; bMs: number; aaMs: number }>> = {}
+const kindSeconds: Record<string, number> = {}
+const coldRef: Record<string, string> = {}, coldValues = new Map<string, string | Uint8Array>()
+const count = (kind: string, family: string) => {
+  const byFamily = counts[kind] ??= {}
+  return byFamily[family] ??= { identical: 0, different: 0, declined: 0, declinedDifferent: 0 }
+}
+const median = (values: number[]) => { const v = [...values].sort((x, y) => x - y), h = v.length >> 1; return v.length % 2 ? v[h]! : (v[h - 1]! + v[h]!) / 2 }
+const started = performance.now()
+for (const [index, diagram] of diagrams.entries()) {
+  for (const kind of kinds) {
+    const kindStart = performance.now()
+    const { a, b, service } = await renderPair(kind, diagram.source)
+    kindSeconds[kind.id] = (kindSeconds[kind.id] ?? 0) + (performance.now() - kindStart) / 1000
+    if (!service.served && !aa) {
+      declined.push({ id: diagram.id, family: diagram.family, kind: kind.id, reason: service.reason! })
+      const byReason = reasons[kind.id] ??= {}
+      byReason[service.reason!] = (byReason[service.reason!] ?? 0) + 1
+    }
+    for (const facet of kind.facets) {
+      const name = `${kind.id}#${facet}`, x = a[facet]!, y = b[facet]!
+      const same = typeof x === 'string' && typeof y === 'string' ? x === y : Buffer.compare(bytes(x), bytes(y)) === 0
+      const tally = count(name, diagram.family)
+      if (!service.served && !aa) { tally.declined++; if (!same) tally.declinedDifferent++ } else if (same) tally.identical++
+      else tally.different++
+      if (!same) differences.push({ id: diagram.id, family: diagram.family, kind: kind.id, facet, ...firstDifference(x, y) })
+      if (flag('--cache')) for (const [arm, v] of [['A', x], ['B', y]] as const) {
+        const key = `${diagram.id}\t${kind.id}\t${facet}\t${arm}`
+        coldRef[key] = hashOf(v); coldValues.set(key, v)
+      }
+    }
+    if (timeIds.includes(kind.id)) {
+      const t = { a: [] as number[], b: [] as number[], aa: [] as number[] }
+      const arms = [['a', () => kind.public(diagram.source)], ['b', () => aa ? kind.public(diagram.source) : plainBasalt(kind, diagram.source)], ['aa', () => kind.public(diagram.source)]] as const
+      for (let round = 0; round < rounds; round++) for (let k = 0; k < 3; k++) {
+        const [arm, render] = arms[(k + round) % 3]!
+        const start = performance.now()
+        await render()
+        t[arm].push(performance.now() - start)
+      }
+      ;(timings[kind.id] ??= []).push({ id: diagram.id, family: diagram.family, aMs: median(t.a), bMs: median(t.b), aaMs: median(t.aa) })
+    }
+  }
+  if ((index + 1) % 25 === 0) console.error(`kit-oracle: ${index + 1}/${diagrams.length} diagrams, ${((performance.now() - started) / 1000).toFixed(0)} s`)
+}
+
+// Seeded bootstrap over inputs, so the interval is reproducible for a given run (as cold.mjs).
+const geo = (values: number[]) => Math.exp(values.reduce((sum, v) => sum + Math.log(v), 0) / values.length)
+function interval(values: number[]): [number, number] {
+  let seed = 0x2545f491
+  const random = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296)
+  const means: number[] = []
+  for (let i = 0; i < 2000; i++) means.push(geo(values.map(() => values[Math.floor(random() * values.length)]!)))
+  means.sort((x, y) => x - y)
+  return [+means[50]!.toFixed(3), +means[1949]!.toFixed(3)]
+}
+function timeSummary(rows: Array<{ id: string; aMs: number; bMs: number; aaMs: number }>) {
+  const ratios = rows.map(r => r.bMs / r.aMs), aas = rows.map(r => r.aaMs / r.aMs)
+  const spread = aas.map(v => Math.abs(Math.log(v))).sort((x, y) => x - y)
+  const band = Math.exp(spread[Math.min(spread.length - 1, Math.floor(spread.length * 0.95))] ?? 0)
+  return {
+    inputs: rows.length, ratio: +geo(ratios).toFixed(3), interval95: interval(ratios),
+    aaRatio: +geo(aas).toFixed(3), aaInterval95: interval(aas), aaBand: +band.toFixed(3),
+    slowerThanBand: ratios.filter(r => r > band).length, fasterThanBand: ratios.filter(r => r < 1 / band).length,
+    publicMsSum: +rows.reduce((s, r) => s + r.aMs, 0).toFixed(1), basaltMsSum: +rows.reduce((s, r) => s + r.bMs, 0).toFixed(1),
+  }
+}
+const timing = Object.fromEntries(Object.entries(timings).map(([kind, rows]) => {
+  const byFamily: Record<string, ReturnType<typeof timeSummary>> = {}
+  for (const family of GRAPH_KIT) { const own = rows.filter(r => r.family === family); if (own.length) byFamily[family] = timeSummary(own) }
+  return [kind, { all: timeSummary(rows), byFamily, rows }]
+}))
+
+// Caches on, both orders, each in its own process so the first render of a source is genuinely first.
+let cacheLeak: Record<string, unknown> | undefined
+if (flag('--cache')) {
+  const dir = mkdtempSync(join(tmpdir(), 'kit-oracle-')), refFile = join(dir, 'cold.json')
+  writeFileSync(refFile, JSON.stringify(coldRef))
+  const passthrough = ['--families', '--ids', '--kinds'].flatMap(name => value(name) ? [name, value(name)!] : []).concat(quick ? ['--quick'] : [], aa ? ['--aa'] : [])
+  const env = { ...process.env }
+  delete env.AGENTIC_MERMAID_ELK_CACHE; delete env.AGENTIC_MERMAID_EXPERIMENTS
+  cacheLeak = {}
+  try {
+    for (const order of ['AB', 'BA'] as const) {
+      const child = Bun.spawnSync([process.execPath, import.meta.path, ...passthrough, '--cache-child', order, '--ref', refFile], { env, stderr: 'inherit', maxBuffer: 1 << 30 })
+      if (child.exitCode !== 0) throw new Error(`cache child ${order} exited ${child.exitCode}`)
+      const out = JSON.parse(child.stdout.toString()) as Record<string, { hash: string; value?: string; binary?: boolean }>
+      const tally: Record<string, { first: number; second: number }> = {}
+      const leaks: Array<Record<string, unknown>> = []
+      for (const [key, entry] of Object.entries(out)) {
+        if (entry.value === undefined) continue
+        const [id, kind, facet, arm] = key.split('\t') as [string, string, string, 'A' | 'B']
+        const position = (order === 'AB') === (arm === 'A') ? 'first' : 'second'
+        const t = tally[`${kind}#${facet}`] ??= { first: 0, second: 0 }
+        t[position]++
+        const cached = entry.binary ? new Uint8Array(Buffer.from(entry.value, 'base64')) : entry.value
+        leaks.push({ id, kind, facet, arm, renderedSecond: position === 'second', ...firstDifference(coldValues.get(key)!, cached) })
+      }
+      cacheLeak[order] = { differsFromCold: tally, leaks }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+const report = {
+  arms: aa ? 'A/A: public vs public' : 'A: public, B: Basalt where it serves',
+  caches: 'off (AGENTIC_MERMAID_ELK_CACHE=0, position-cache experiment off)',
+  diagrams: diagrams.length, perFamily: Object.fromEntries(GRAPH_KIT.map(f => [f, diagrams.filter(d => d.family === f).length]).filter(([, n]) => n)),
+  seconds: +((performance.now() - started) / 1000).toFixed(1),
+  crossRequestCacheHits: cacheHits,
+  untimedSecondsPerKind: Object.fromEntries(Object.entries(kindSeconds).map(([k, v]) => [k, +v.toFixed(1)])),
+  counts, declineReasons: reasons, differences, declined, timing, ...(cacheLeak ? { cacheLeak } : {}),
+}
+if (flag('--json')) { console.log(JSON.stringify(report, null, 1)); process.exit(0) }
+
+// ---------------------------------------------------------------- text report
+const pad = (s: string | number, n: number) => String(s).padEnd(n)
+console.log(`kit-oracle: ${report.arms}; caches ${flag('--cache') ? 'off, plus the cache-leak check' : 'off'}; ${diagrams.length} diagrams (${Object.entries(report.perFamily).map(([f, n]) => `${f} ${n}`).join(', ')}); ${report.seconds} s`)
+if (Object.keys(cacheHits).length) console.log(`cross-request cache hits (elk-layout, positioned-layout, direct-drawing): ${JSON.stringify(cacheHits)}`)
+console.log('\nidentical / different / B-declined per output and family (declined that still differ in brackets)')
+const shown = GRAPH_KIT.filter(f => report.perFamily[f as keyof typeof report.perFamily])
+console.log(pad('output', 26) + pad('all', 16) + shown.map(f => pad(f, 13)).join(''))
+const cell = (c: Count) => `${c.identical}/${c.different}/${c.declined}${c.declinedDifferent ? `[${c.declinedDifferent}]` : ''}`
+for (const [name, byFamily] of Object.entries(counts)) {
+  const all = Object.values(byFamily).reduce((s, c) => ({ identical: s.identical + c.identical, different: s.different + c.different, declined: s.declined + c.declined, declinedDifferent: s.declinedDifferent + c.declinedDifferent }), { identical: 0, different: 0, declined: 0, declinedDifferent: 0 })
+  console.log(pad(name, 26) + pad(cell(all), 16) + shown.map(f => pad(byFamily[f] ? cell(byFamily[f]!) : '-', 13)).join(''))
+}
+if (Object.keys(reasons).length) {
+  console.log('\nB-declined reasons')
+  for (const [kind, byReason] of Object.entries(reasons)) console.log(`  ${pad(kind, 18)} ${Object.entries(byReason).map(([r, n]) => `${r} (${n})`).join('; ')}`)
+}
+if (differences.length) {
+  console.log(`\ndifferences (${differences.length}; first 40; --json has all)`)
+  for (const d of differences.slice(0, 40)) {
+    console.log(`  ${d.kind}#${d.facet} ${d.id} at byte ${d.offset} (A ${d.lengthA} B, B ${d.lengthB} B)`)
+    console.log(`    A: ${JSON.stringify(d.a.slice(0, 100))}\n    B: ${JSON.stringify(d.b.slice(0, 100))}`)
+  }
+}
+for (const [kind, t] of Object.entries(timing)) {
+  console.log(`\ntime ${kind}: B/A geometric mean, 95% bootstrap interval, A/A control (${rounds} interleaved rounds per diagram, caches off)`)
+  const line = (name: string, s: ReturnType<typeof timeSummary>) => console.log(`  ${pad(name, 13)} n=${pad(s.inputs, 4)} B/A ${s.ratio.toFixed(3)} [${s.interval95.join(', ')}]  A/A ${s.aaRatio.toFixed(3)} [${s.aaInterval95.join(', ')}]  band ${s.aaBand}  slower ${s.slowerThanBand}  faster ${s.fasterThanBand}`)
+  line('all', t.all)
+  for (const [family, s] of Object.entries(t.byFamily)) line(family, s)
+}
+if (cacheLeak) {
+  console.log('\ncaches on: outputs differing from the same arm\'s cold output, by the arm rendered first / second')
+  for (const [order, result] of Object.entries(cacheLeak) as Array<[string, { differsFromCold: Record<string, { first: number; second: number }>; leaks: Array<{ id: string; kind: string; facet: string; arm: string }> }]>) {
+    const rows = Object.entries(result.differsFromCold)
+    console.log(`  order ${order}: ${rows.length ? rows.map(([k, c]) => `${k} first ${c.first} second ${c.second}`).join('; ') : 'none'}`)
+    for (const leak of result.leaks.slice(0, 15)) console.log(`    ${leak.kind}#${leak.facet} arm ${leak.arm} ${leak.id}`)
+  }
+}
