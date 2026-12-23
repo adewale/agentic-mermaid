@@ -1318,6 +1318,32 @@ if a family's Basalt path is not faster than its current one.
       inputs block only on invariant breaks: crash, lost content, or an
       unreadable or uncertified drawing.
 
+26. How the work runs to the cutover (owner decision, 23 December 2026).
+    - **Local CI.** One sub-agent acts as CI. GitHub CI is not used for this
+      work. It runs the local equivalent of CI's required jobs, the full unit
+      suite and the `unit-basalt` mode included, on every integration
+      candidate, and reports new and fixed failures against the last
+      `basalt-backend` baseline. A candidate is pushed only when it adds no
+      failure.
+    - **Lanes prove their work.** Before reporting, a lane merges the current
+      `basalt-backend` and runs the lane check script. The script runs
+      typecheck, lint, the corpus digest, and every related test file in
+      both modes.
+    - **Critical path first.** The cutover order is:
+      1. G7(a), including the fixed per-render cost on small diagrams;
+      2. measuring the combined head;
+      3. decision 24 packaging;
+      4. W4.1 for Flowchart and State;
+      5. G5/G6.
+    - **Parked until after the cutover:**
+      - decision 23 for the 23 directly drawn families;
+      - R9-4;
+      - W5.12.
+    - **At most four agents at once on the machine.** Review rounds count
+      toward the cap.
+    - **Integration in batches.** One candidate takes several lanes, then
+      gets one CI run and one review round.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
