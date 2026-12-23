@@ -2157,18 +2157,17 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
-  test('actual illegal XML attribute scalars keep original final refusal; illegal palette scalars are refused at admission', () => {
-    for (const value of ['\u0000', '\v', '\f', '\ud800', '\ufffe']) {
+  test('illegal XML attribute scalars are written as the inert characters the public render writes; illegal palette scalars are refused at admission', () => {
+    for (const [value, written] of [['\u0000', '?'], ['\v', '?'], ['\f', '?'], ['\ud800', '\ufffd'], ['\ufffe', '\ufffd']] as const) {
       const request = nativeRouteRequest('flowchart LR\nA[Original label]'), recorded = recordRouteGraphDocument(request.state, request.canvas, request.request)
       const event = recorded.events.find(event => event.kind === 'open' && event.wrapper.kind === 'node')
       if (!event || event.kind !== 'open') throw new Error('Missing actual node wrapper')
       // Exercise the writer's scalar sink, independently of caller admission.
       Object.assign(event.wrapper, { publicId: `Actual${value}ID` })
       const output = writeFinalGraphSvg(recorded)
-      expect(output.svg).toContain(`Actual${value}ID`)
-      const error = 'OutputSecurityPolicy rejected an invalid SVG document envelope'
-      expect(() => applyOutputSecurityPolicy(output.svg)).toThrow(error)
-      expect(() => finishWrittenGraphSvg(output)).toThrow(error)
+      expect(output.svg).toContain(`data-id="Actual${written}ID"`)
+      expect(() => applyOutputSecurityPolicy(output.svg)).not.toThrow()
+      expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
     }
     // A colour holding a character XML cannot carry (VT is not even CSS
     // whitespace; FF is, but XML forbids it) is refused where it is admitted,
