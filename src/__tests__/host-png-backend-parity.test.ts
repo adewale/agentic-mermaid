@@ -173,9 +173,9 @@ describe('host-selected graphical backend parity', () => {
     try {
       const terminal = renderMermaidASCIIWithReceipt(source)
       expect(terminal.text).toContain('A')
-      expect(terminal.terminalStyle.diagnostics).toContainEqual(expect.objectContaining({
-        code: 'TERMINAL_CONNECTOR_PROJECTION_UNAVAILABLE',
-      }))
+      // The built-in terminal never lowers a Scene, so the defect cannot reach it.
+      expect(terminal.terminalStyle.connectorProjection.evidence).toBe('not-evaluated')
+      expect(terminal.receipt.layoutCertification?.status).toBe('passed')
       expect(() => svg.renderMermaidSVG(source, options)).toThrow(/undeclared role/i)
       expect(() => native.renderMermaidPNG(source, { ...options, scale: 0.1, onWarning: () => {} }))
         .toThrow(/undeclared role/i)
