@@ -158,7 +158,7 @@
     "THIRD_PARTY_NOTICES.md",
     "README.md",
     "!dist/**/*.map",
-    "!dist/metafile-esm.json"
+    "!dist/metafile-*.json"
   ],
   "scripts": {
     "test": "bun run scripts/ci/run-unit-tests.ts",
