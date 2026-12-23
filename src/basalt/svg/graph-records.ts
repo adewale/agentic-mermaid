@@ -1,4 +1,3 @@
-import type { PhaseAMarkerCharge } from './phase-a-work.ts'
 import type { GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import type { PaintBoundsScalar } from '../../scene/bounds.ts'
 import type { PaintLabelVisitor } from '../../scene/paint-certification.ts'
@@ -221,7 +220,7 @@ export type GraphSourceConnectorRead = Readonly<Pick<ConnectorMark, 'lineStyle' 
 
 export interface SourceConnectorReference { readonly read: GraphSourceConnectorRead; readonly labelCount: number; readonly markers: { readonly start?: MarkerDescriptor; readonly mid: readonly MarkerDescriptor[]; readonly end?: MarkerDescriptor }; readonly captured: boolean | undefined }
 
-export interface SourceMarkerLiteral { readonly phaseA: PhaseAMarkerCharge; readonly id: string; readonly characters: number; readonly trimmedCharacters: number; readonly tags: readonly DirectPaintDefinitionTag<SourceMarkerLiteral>[] }
+export interface SourceMarkerLiteral { readonly id: string; readonly characters: number; readonly trimmedCharacters: number; readonly tags: readonly DirectPaintDefinitionTag<SourceMarkerLiteral>[] }
 
 export interface SourceDefinitionsLiteral { readonly characters: number; tags(): Iterable<DirectPaintDefinitionTag<SourceMarkerLiteral>> }
 

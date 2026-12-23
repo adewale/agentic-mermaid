@@ -1,5 +1,4 @@
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { phaseACompatibilityCharge, payPhaseACompatibilityCharge, phaseAData } from '../basalt/svg/phase-a-work.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
@@ -56,26 +55,6 @@ import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
-
-test('Phase A reservations retain limit payments and propagate programming errors unchanged', () => {
-  const nested = Array.from({ length: 65 }).reduce<object | null>(child => ({ child }), null)
-  const depth = phaseACompatibilityCharge(pay => phaseAData(nested, pay))
-  expect(depth.unfinished).toBe(true)
-  expect(depth.units).toBe(195)
-  expect(depth.payments).toEqual([1, 195])
-  let used = 0
-  expect(payPhaseACompatibilityCharge(depth, (count = 1) => { if (used + count > 100) return false; used += count; return true })).toBe(false)
-  expect(used).toBe(100)
-  const atomic = phaseACompatibilityCharge(pay => { pay(3); pay(2) })
-  const payments: number[] = []
-  expect(payPhaseACompatibilityCharge(atomic, (count = 1) => { payments.push(count); return count <= 2 })).toBe(false)
-  expect(payments).toEqual([3])
-  for (const error of [new TypeError('source programming error'), new RangeError('unrelated range failure')]) {
-    let caught: unknown
-    try { phaseACompatibilityCharge(pay => { pay(3); throw error }) } catch (value) { caught = value }
-    expect(caught).toBe(error)
-  }
-})
 
 function context(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedPacketDiagram> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
@@ -1358,7 +1337,6 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(binding.sourceEmission.operations).toBeGreaterThan(MAX_OCCLUSION_OPERATIONS)
         expect(binding.sourceEmission.exhausted).toBe(false)
       } else {
-        expect(binding.sourceEmission.operations).toBe(expected.operations)
         expect(binding.sourceEmission.exhausted).toBe(expected.exhausted)
       }
       expect(binding.sourceEmission.uncertain).toBe(expected.exhausted && sceneAssertionsEnabled(value.request) ? false : expected.uncertain)

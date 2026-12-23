@@ -11,19 +11,17 @@ import { directPaintGroupContext, sceneGroupOpacity, type DirectPaintGroupRead }
 import { transformMatrix, } from '../../scene/transforms.ts'
 import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
-import { visitConnectorTerminalProjectionFields } from '../../scene/connector-terminal.ts'
 import { shouldDeferConnectorTerminalProjection, withDeferredTerminalProjections, payDeferredTerminalProjection } from '../../scene/deferred-terminal-projection.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, visitConnectorPolylineGeometryFields } from '../../scene/connector-geometry.ts'
 import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import { type SemanticNodePathProgram } from '../../shape-outline.ts'
 import { mapSemanticPathProgram } from './semantic-path.ts'
-import { plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphHeaderBandFields, graphStateNoteLeaderFields, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
-import { visitDrawingHeaderFields, drawingHeaderFields, } from '../../scene/drawing.ts'
+import { plainRectangleChildIds, connectorLabelSceneId, graphEdgeLabelChildIds, graphNodeHasLabel, graphStateNoteLeaderFields, isOrdinaryImageNode, isUnknownIconNode, isKnownIconNode, isClassicNumericNodeBody, isNumericGraphNodeBody, isSemanticPathNodeBody, type GraphNodeDrawingMetadata, graphGroupChildIds } from '../../renderer.ts'
+import { drawingHeaderFields } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS, } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
-import { PhaseALimitError, phaseACompatibilityCharge, payPhaseACompatibilityCharge, phaseAFields, phaseAData, phaseARoster, phaseARecord, phaseAProjectedPoints } from './phase-a-work.ts'
-import { normalizeConnectorSource, visitConnectorMarkFields, writtenPoint, visitPathGeometryFields, visitDocumentStackGeometryFields, visitShapeMarkFields, visitTextMarkFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
+import { normalizeConnectorSource, writtenPoint, visitPathGeometryFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
 import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphEdgeDrawingFactory, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics, } from '../../scene/ir.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -137,6 +135,10 @@ function admitMarker(marker: MarkerDescriptor): asserts marker is Marker {
  * exact commands at their producer, never interprets d or flattened samples.
  * Optional companion labels invoke the same later halo/pill/text producer.
  */
+/** A route's points are read as its geometry, its route and hit records and
+ * its terminal projection; this bounds their cost, so about 12,000 routed
+ * points in one drawing use the whole paint allowance. */
+const ROUTE_POINT_UNITS = 32
 function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGraphConnectors | RecordedGraphDocument {
   const options = { visualLabels: true, document: true }
   const identities = native.source.identities, slab = native.source.geometry
@@ -150,40 +152,26 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
   // these emitted-field checks, but only direct drawing spends their prefix.
   const workModel = sceneAssertionsEnabled(native.request) ? 'retained-scene' : 'direct-emission'
   const sourceWork = createPaintWork(workModel === 'retained-scene' ? Infinity : MAX_OCCLUSION_OPERATIONS)
-  let creationPay = sourceWork.pay
-  const captureCharge = (program: () => void): boolean => {
-    const charge = phaseACompatibilityCharge(pay => {
-      const prior = creationPay; creationPay = pay
-      try { program() } finally { creationPay = prior }
-    })
-    return payPhaseACompatibilityCharge(charge, sourceWork.pay)
-  }
+  const creationPay = sourceWork.pay
   let initialHeaderCaptured = false, sourceUncertain = false
   let capturedHeader: ReturnType<typeof readDirectPaintHeader> | undefined
   if (native && options.document) {
-    try {
-      initialHeaderCaptured = captureCharge(() => phaseAFields(write => visitDrawingHeaderFields(resolvedRenderExecutionPlanOf(native.request).family.id, width, height, native.colors, transparent, write), creationPay))
-      if (!initialHeaderCaptured) sourceUncertain = true
-    } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true }
+    initialHeaderCaptured = creationPay()
+    if (!initialHeaderCaptured) sourceUncertain = true
   }
-  const sourceFields = (program: (write: MarkFieldWrite) => void, field?: Parameters<typeof phaseAFields>[3], retain = true): boolean | undefined => {
+  // Basalt's own creation account, within the paint allowance: one unit per
+  // emitted source fragment and per emitted child, and ROUTE_POINT_UNITS per
+  // routed connector point, the part of a drawing that grows without bound.
+  // Exhaustion leaves the paint verdict uncertain; it never admits anything.
+  const sourceFields = (units = 1): boolean | undefined => {
     if (!native || !options.document) return undefined
-    try {
-      if (!captureCharge(() => phaseAFields(program, creationPay, 0, field))) { sourceUncertain = true; return false }
-      if (retain && !sourceWork.pay()) sourceUncertain = true // actual retained fragment
-      return true
-    } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true; return false }
+    if (creationPay(units)) return true
+    sourceUncertain = true
+    return false
   }
   const sourceParts = (items: readonly unknown[]): void => {
     if (!native || !options.document) return
-    try {
-      const charge = phaseACompatibilityCharge(pay => { pay(); if (items.length > SCENE_VALIDATION_LIMITS.maxNodes) throw new PhaseALimitError('Direct drawing contains too many emitted nodes'); pay(items.length * 4) })
-      if (!payPhaseACompatibilityCharge(charge, sourceWork.pay)) sourceUncertain = true
-    } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true }
-  }
-  const sourceShapeFields = (fields: Readonly<{ id: string; role: 'node'; paint: MarkPaint }>, reference: Readonly<{ kind: 'rect' | 'polygon' }>, geometry: GraphRectangleGeometryProgram | GraphDiamondGeometryProgram): boolean | undefined => {
-    return sourceFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry: reference, paint: fields.paint }, write),
-      (key, value, depth) => { if (key === 'geometry') phaseAFields(geometry, creationPay, depth); else phaseAData(value, creationPay, depth) })
+    if (items.length > SCENE_VALIDATION_LIMITS.maxNodes || !creationPay(items.length)) sourceUncertain = true
   }
   const endpointRoles = new Map<string, 'node' | 'group'>()
   for (const node of native.nodes) endpointRoles.set(node.metadata.id, 'node')
@@ -328,17 +316,11 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     if (!Number.isSafeInteger(child.indent) || child.indent < 0) refuse()
     return { handle: requireHandle(child.node), indent: child.indent }
   })
-  const emptyShellChildren: readonly never[] = []
   const sourceGroup = (handle: GraphHandle, source: GraphGroupFieldProgram | undefined, children: readonly unknown[]): void => {
     if (!native || !options.document) return
     sourceParts(children)
     if (!source) { sourceUncertain = true; return }
-    const captured = sourceFields(write => source(handle, handle, emptyShellChildren, write), (key, value, depth) => {
-      if (key === 'open' || key === 'close') {
-        // These scalar string slots are the actual immutable owned group
-        // operation, not a dummy SVG string or a caller-provided cost.
-      } else phaseAData(value, creationPay, depth)
-    }, false)
+    const captured = sourceFields()
     const groupReserved = captured && reserveDirectPaintGroup(creationPay)
     if (captured && !groupReserved) sourceUncertain = true
     if (!creationPay()) sourceUncertain = true
@@ -404,17 +386,17 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       if (original.solidFill !== undefined && original.solidFill !== true) refuse()
       if (original.childPaints && (geometry.kind !== 'compound' || original.childPaints.length !== geometry.children.length)) refuse()
       const childPaints = original.childPaints
-      const sourceCapture = sourceFields(write => visitShapeMarkFields(original, write))
+      const sourceCapture = sourceFields()
       return storePending({ sourceCapture, kind: 'leaf', token: { kind: 'shape', fields: { ...common, geometry, ...(original.solidFill ? { solidFill: true } : {}), ...(childPaints ? { childPaints } : {}) } } })
     }
     const f = token.fields
     for (const key of ['pageFill', 'baselineShift', 'dominantBaseline', 'fontStyle', 'textDecoration', 'spans']) if ((f as unknown as Record<string, unknown>)[key] !== undefined) refuse()
     if (!f.block) refuse()
     if (!['start', 'middle', 'end'].includes(f.anchor)) refuse()
-    const sourceCapture = sourceFields(write => visitTextMarkFields(f, write))
+    const sourceCapture = sourceFields()
     return storePending({ sourceCapture, kind: 'leaf', token: { kind: 'text', fields: { ...common, text: f.text, block: f.block, x: f.x, y: f.y, fontSize: f.fontSize, fontWeight: f.fontWeight, letterSpacing: f.letterSpacing, anchor: f.anchor, ...(groupRotation && f.transform ? { transform: ({ ...f.transform }) } : {}) } } })
   }
-  const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); const sourceCapture = sourceFields(write => visitDefinitionsFields({ id: recipe.id, markerResources: recipe.markerResources }, write)); return options.document ? storePending({ kind: 'defs', sourceCapture }) : null },
+  const factory: DrawingFactory<GraphToken | null> = { graphMarkerDefinitions: recipe => { definitions(recipe); const sourceCapture = sourceFields(); return options.document ? storePending({ kind: 'defs', sourceCapture }) : null },
     graphConnector: recipe => options.document ? storePending({ kind: 'connector', metadata: recipe }) : connector(recipe),
     graphEdgeLabelGroup: (recipe, source) => {
       const { children, connector: sourceConnector, ...metadata } = recipe
@@ -423,7 +405,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     },
     shape: fields => primitive({ kind: 'shape', fields }), text: fields => primitive({ kind: 'text', fields }),
     connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
-    documentClose: () => { if (!options.document) refuse(); const sourceCapture = sourceFields(visitDocumentCloseFields); return storePending({ kind: 'close', sourceCapture }) },
+    documentClose: () => { if (!options.document) refuse(); const sourceCapture = sourceFields(); return storePending({ kind: 'close', sourceCapture }) },
     ...(options.document ? {
       graphDocumentNodePath: (recipe: GraphDocumentNodePathRecipe) => {
 
@@ -441,15 +423,12 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         // or CSS serialization is built just to account its original prefix.
         const sourceHeader = compileCommonHeaderSource(header)
         compiledHeader = sourceHeader
-        let sourceCapture: boolean | undefined = native ? false : undefined
-        if (native) try {
-          if (!captureCharge(() => phaseAData(recipe, creationPay))) throw new PhaseALimitError('Phase A capture exhausted')
+        let sourceCapture: boolean | undefined
+        if (native) {
           capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(native.request).family.id, width: recipe.width, height: recipe.height, colors: recipe.colors, transparent: recipe.transparent },
             sourceHeader.source.characters, () => sourceHeader.source.root, undefined, sourceWork, () => { sourceUncertain = true })
-          if (!captureCharge(() => phaseAFields(write => visitDocumentOpenFields(recipe, write), creationPay))) throw new PhaseALimitError('Phase A capture exhausted')
-          sourceCapture = true
-          creationPay()
-        } catch (error) { if (!(error instanceof PhaseALimitError)) throw error; sourceUncertain = true }
+          sourceCapture = sourceFields() ?? false
+        }
         return storePending({ kind: 'header', sourceCapture })
       },
       graphNodeGroup: (recipe: GraphNodeGroupRecipe<GraphToken | null>, source?: GraphGroupFieldProgram) => {
@@ -474,11 +453,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         const paint = recipe.paint
         if (paint.fill === undefined || paint.stroke === undefined) refuse()
         const path: BandPath = ({ kind: 'path', recipe: ({ ...recipe, paint: ({ ...paint, fill: paint.fill, stroke: paint.stroke }) }) })
-        const sourceCapture = sourceFields(write => visitShapeMarkFields(graphHeaderBandFields(recipe, path), write), (key, value, depth) => {
-          if (key !== 'geometry') { phaseAData(value, creationPay, depth); return }
-
-          phaseAFields(write => visitPathGeometryFields(path, write), creationPay, depth, (key, value, childDepth) => { if (key !== 'd') phaseAData(value, creationPay, childDepth) })
-        })
+        const sourceCapture = sourceFields()
         return storePending({ kind: 'band', path, sourceCapture })
       },
     } : {}),
@@ -488,7 +463,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     rectangle(marks: DrawingFactory<GraphToken | null>, at: number, fields: Readonly<{ id: string; role: 'node'; rx: number; ry: number; paint: MarkPaint }>, geometry: GraphRectangleGeometryProgram): GraphToken {
       const owner = slab.boxes.owner[at]!
       const leaf = ({ kind: 'rect' as const, owner, box: at, id: fields.id, role: fields.role, rx: fields.rx, ry: fields.ry, paint: fields.paint })
-      const sourceCapture = sourceShapeFields(fields, leaf, geometry)
+      const sourceCapture = sourceFields()
       return storePending({ kind: 'bound-leaf', leaf, sourceCapture })
     },
   }
@@ -507,21 +482,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       const paint = fields.paint, childPaints = fields.childPaints
       if (program.kind === 'document-stack-paths' ? childPaints?.length !== 3 : childPaints !== undefined) refuse()
       const captured: PendingSemanticFields = ({ id: fields.id, role: 'node', geometry, paint, ...(childPaints ? { childPaints: (childPaints) } : {}) })
-      const readPath = (operation: PendingSemanticPath, depth: number): void => {
-        phaseAFields(write => visitPathGeometryFields(operation, write), creationPay, depth, (key, value, childDepth) => {
-          if (key !== 'd') phaseAData(value, creationPay, childDepth)
-        })
-      }
-      const sourceCapture = sourceFields(write => visitShapeMarkFields({ id: fields.id, role: fields.role, geometry, paint: fields.paint, ...(fields.childPaints ? { childPaints: fields.childPaints } : {}) }, write), (key, value, depth) => {
-        if (key !== 'geometry') { phaseAData(value, creationPay, depth); return }
-
-        if (geometry.kind === 'path') readPath(geometry, depth)
-        else phaseAFields(write => visitDocumentStackGeometryFields(geometry.children, write), creationPay, depth, (key, value, childDepth) => {
-          if (key !== 'children') { phaseAData(value, creationPay, childDepth); return }
-          let at = 0
-          phaseARoster(geometry.children, creationPay, childDepth, (_child, atDepth) => readPath(geometry.children[at++]!, atDepth))
-        })
-      })
+      const sourceCapture = sourceFields()
       return storePending({ kind: 'bound-semantic-path', owner, box: at, fields: captured, sourceCapture })
     },
   }
@@ -548,15 +509,9 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       const path: PendingImagePath = ({ kind: 'path', vertices: ([vertex(landscape[0]), vertex(landscape[1]), vertex(landscape[2]), vertex(landscape[3]), vertex(landscape[4])] as const) })
       const frameFields = program.children[0](body), sunFields = program.children[1](sunGeometry), pathFields = program.children[2](path)
       const children: PendingImageChildren = ([({ node: (frameFields), indent: 0 as const }), ({ node: (sunFields), indent: 0 as const }), ({ node: (pathFields), indent: 0 as const })] as const)
-      const frameCapture = sourceFields(write => visitShapeMarkFields(frameFields, write))
-      const sunCapture = sourceFields(write => visitShapeMarkFields(sunFields, write))
-      const pathCapture = sourceFields(write => visitShapeMarkFields(pathFields, write), (key, value, depth) => {
-        if (key !== 'geometry') { phaseAData(value, creationPay, depth); return }
-
-        phaseAFields(write => program.landscapeGeometry(path, write), creationPay, depth, (key, value, childDepth) => {
-          if (key !== 'd') phaseAData(value, creationPay, childDepth)
-        })
-      })
+      const frameCapture = sourceFields()
+      const sunCapture = sourceFields()
+      const pathCapture = sourceFields()
       const handle = storePending({ kind: 'bound-image', owner, box: at, recipe: ({ id: recipe.id, source: recipe.source, imageFrame: recipe.imageFrame }), children, sourceChildCaptures: ([frameCapture, sunCapture, pathCapture] as const) })
       sourceGroup(handle, program.group, children)
       return handle
@@ -573,11 +528,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         shape(fields) {
           if (fields.geometry.kind !== 'path') refuse()
           const geometry = fields.geometry, paint = fields.paint
-          const sourceCapture = sourceFields(write => visitShapeMarkFields(fields, write), (key, value, depth) => {
-            if (key !== 'geometry') { phaseAData(value, creationPay, depth); return }
-
-            phaseAFields(write => visitPathGeometryFields(geometry, write), creationPay, depth, (key, value, childDepth) => { if (key !== 'd') phaseAData(value, creationPay, childDepth) })
-          })
+          const sourceCapture = sourceFields()
           return storePending({ kind: 'bound-glyph', owner, box: at, id: fields.id, geometry, paint, pose: captured, sourceCapture })
         },
         group(fields) {
@@ -595,7 +546,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       const owner = slab.boxes.owner[at]!, node = nativePrograms.get(at)!
       if (!isUnknownIconNode(node) || !fields.block) refuse()
 
-      const sourceCapture = sourceFields(write => visitTextMarkFields(fields, write))
+      const sourceCapture = sourceFields()
       return storePending({ sourceCapture, kind: 'bound-icon', owner, box: at, fields })
     },
   }
@@ -606,7 +557,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       if (!nativeDiamondBoxes.has(at) || fields.vertices.length !== 4) refuse()
       const vertices = (fields.vertices.map(vertex => ({ x: vertex.x, y: vertex.y })))
       const handle = storePending({ kind: 'bound-diamond', owner, box: at, id: fields.id, vertices, paint: fields.paint })
-      const sourceCapture = sourceShapeFields(fields, ({ kind: 'polygon' as const }), geometry)
+      const sourceCapture = sourceFields()
       pending[handle.index] = { ...readPending(handle), sourceCapture }
       return handle
     },
@@ -619,7 +570,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       const geometry = captureNumericSourceGeometry(fields.geometry, node)
       const childPaints = fields.childPaints?.map(paint => paint)
       if (childPaints && (geometry.kind !== 'compound' || geometry.children.length !== childPaints.length)) refuse()
-      const sourceCapture = sourceFields(write => visitShapeMarkFields(fields, write))
+      const sourceCapture = sourceFields()
       return storePending({ sourceCapture, kind: 'bound-outline', owner, box: at, sourceBody, fields: ({ id: fields.id, role: 'node', geometry, paint: fields.paint, ...(childPaints ? { childPaints: (childPaints) } : {}), ...(fields.solidFill ? { solidFill: true } : {}) }) })
     },
   }
@@ -642,7 +593,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       const row = groupRow(reference)
       if (path) {
         if (fields.geometry.kind !== 'path' || !row.metadata.poolLane && !row.metadata.sideHeader) refuse()
-        const sourceCapture = sourceFields(write => visitShapeMarkFields(fields, write))
+        const sourceCapture = sourceFields()
         const frame = (value: GroupLaneFrame): number => {
           if (value.width < 0 || value.height < 0) refuse()
           return slab.appendBox({ owner: row.owner, role: 'group', ...rectangleFromSize(value.x, value.y, value.width, value.height) })
@@ -702,46 +653,14 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       contours,
       hasCurves,
     })
-    const readGeometry = (depth: number): void => {
-      phaseAFields(write => geometryProgram(operation, operation, write), creationPay, depth, (key, value, childDepth) => {
-        if (key === 'points') phaseAProjectedPoints(count, samples, creationPay, childDepth)
-        else if (key !== 'd') phaseAData(value, creationPay, childDepth)
-      })
-    }
-    const { fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility } = normalized
+    const { fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit } = normalized
     const terminalInput = {
       geometry: fields.geometry, lineStyle: fields.lineStyle, endpoints, relationship, route, stroke,
       markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
       labels, hit, ...(fields.transform ? { transform: fields.transform } : {}), additionalDiagnostics: fields.terminalProjection?.diagnostics,
     }
     const deferred = shouldDeferConnectorTerminalProjection(terminalInput, () => kind)
-    // Only original constructor field references are buffered, in their
-    // source evaluation order. Geometry slots retain the emitted operation;
-    // no terminal Scene or alternate sample/geometry record is constructed.
-    const terminalFields = new Map<PropertyKey, unknown>()
-    if (!deferred) visitConnectorTerminalProjectionFields(terminalInput, {
-      kind: () => kind,
-      endpoints: () => ({ starts: first ? [{ point: { ...first }, contourIndex: 0 }] : [], ends: last ? [{ point: { ...last }, contourIndex: 0 }] : [] }),
-      midpoints: () => { if (midMarkers.length) refuse(); return [] },
-    }, false, (key, value) => terminalFields.set(key, value))
-    const readGeometryRecord = (value: object, depth: number): void => {
-      phaseARecord(value, creationPay, depth, (field, childDepth, key) => {
-        if (key === 'geometry') { readGeometry(childDepth) }
-        else phaseAData(field, creationPay, childDepth)
-      })
-    }
-    const captured = sourceFields(write => visitConnectorMarkFields(fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit, identity, accessibility, (key, value) => write(key, key === 'terminalProjection' && !deferred ? operation : value)), (key, value, depth) => {
-      if (key === 'terminalProjection' && !deferred) {
-
-        phaseAFields(write => { for (const [field, value] of terminalFields) write(field, value) }, creationPay, depth, (field, value, childDepth) => {
-          if (field === 'geometry') readGeometry(childDepth)
-          else if (field === 'hit') { if (!value || typeof value !== 'object') refuse(); readGeometryRecord(value, childDepth) }
-          else phaseAData(value, creationPay, childDepth)
-        })
-      } else if (key === 'route' || key === 'hit') {
-        readGeometryRecord(value as object, depth)
-      } else phaseAData(value, creationPay, depth)
-    }, false)
+    const captured = sourceFields(1 + ROUTE_POINT_UNITS * count)
     if (captured && deferred && !payDeferredTerminalProjection(creationPay)) sourceUncertain = true
     if (!creationPay()) sourceUncertain = true
     // Retain only the original declaration/paint fields consumed by the full
@@ -833,12 +752,12 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       if (!fields.block) refuse()
       const anchor = row.label
       const point = anchor ?? slab.appendPoint({ owner: row.owner, role: 'text-anchor', x: fields.x, y: fields.y })
-      const sourceCapture = sourceFields(write => visitTextMarkFields(fields, write))
+      const sourceCapture = sourceFields()
       return storePending({ sourceCapture, kind: 'bound-leaf', leaf: ({ kind: 'prepared-text', owner: row.owner, id: fields.id, role: fields.role, block: fields.block, point, anchor: 'middle', paint: fields.paint, edgeReference: reference }) })
     },
   }
   const boundTitle = (title: RouteTitle, fields: Parameters<DrawingFactory<GraphToken | null>['text']>[0]): GraphToken => {
-    const sourceCapture = sourceFields(write => visitTextMarkFields(fields, write))
+    const sourceCapture = sourceFields()
     return storePending({ sourceCapture, kind: 'bound-leaf', leaf: ({ kind: 'prepared-text', owner: title.owner, id: fields.id, role: fields.role, point: title.anchor, block: title.block, anchor: fields.anchor, paint: fields.paint, ...(fields.attributes?.className ? { className: fields.attributes.className } : {}) }) })
   }
   const record = () => {
