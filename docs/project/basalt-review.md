@@ -1571,7 +1571,19 @@ scripts, in place of a cross-examination.
   after GC; a `WeakRef` to the recorded drawing clears after the render
   and a GC; corpus digest unchanged.
 
-Response:
+Response: Fixed (option b) by "Keep only plain data in the marker cache" on
+`basalt/r11`. A cached marker holds strings and numbers; each request builds
+its own `tags` readers, and `deepFreeze` is gone from `src/basalt`. The
+cache stays because it pays: on the ten small diagrams, deleting it costs
+1.028 [1.022, 1.035] in per-thread CPU (A/A 1.009 [1.001, 1.017]), and
+1.040 [1.030, 1.051] in a repeat (A/A 0.994 [0.983, 1.005]); the fixed cache
+measures 0.996 [0.986, 1.006] of the old one. Heap after GC over 80
+`pele-100` renders with a new `idPrefix` each: 35.2 → 92.2 MB before,
+34.0 → 44.7 MB after, 32.9 → 42.6 MB on the current path. A writer test
+renders eight times with distinct prefixes and requires the first seven
+recorded drawings to be collected; before the fix all seven stay alive. With
+Basalt the default (`basalt/flip2`), the fix also makes the large-parents
+case of `render-options-authority.test.ts` pass.
 
 ### R11-2 (important): G1b classed changed label text and colours as numeric
 
@@ -1673,4 +1685,12 @@ before it merges.
 - **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
   unchanged; the seeded-defect tests still fail on their defects.
 
-Response:
+Response: Fixed in `candidate-read.ts` by "Keep one record per production in
+the candidate read" on `basalt/r11`; `deferredSideUse` is still open. One
+map holds each production's retained record and final read, made on the first
+`facts(handle)`, with no identity or length comparison. With the stale
+branch replaced by a throw there were 0 hits over the 656 real diagrams
+under three option sets, and the candidate and seeded-defect tests passed.
+`deferredSideUse` in `contract-lanes.ts` was left alone because another lane
+owns `src/basalt/graph/route/`; its revision and row check still has to be
+removed.
