@@ -319,7 +319,8 @@ identity and text tables. Cell layout rules stay in `src/ascii/`.
    peer sizing, centring and fan-out (no node with two edges at one end),
    and rank distance. The other passes (route contracts, port lanes,
    arrivals, obstacle rerouting, label settling, layer alignment and
-   clipping) act on any edge and always run. Measured over the real corpus,
+   clipping) act on any edge and run whenever the graph has one; a graph
+   with no edges skips all nine edge stages. Measured over the real corpus,
    the skips save 0.65% of render time; the remaining route cost belongs to
    W5.4.
    Metric budgets are computed from counters the index maintains, not by
