@@ -42,7 +42,9 @@ test('finished paint binding applies the Scene certificate\'s text rule and is c
     { source: ascii, options: { font: "'Share Tech Mono', monospace" }, complete: true },
     { source: 'flowchart LR\nA["`plain `code` text`"] --> B[Beta]', complete: true },
     { source: 'flowchart LR\nA["<b>Bold</b> normal"] --> B[Beta]', complete: true },
-    { source: 'flowchart LR\nA[界] --> B[Beta]', complete: false },
+    // Unfitted text outside the measured ink domain is the original's own
+    // unverified issue, not an unfinished binding.
+    { source: 'flowchart LR\nA[界] --> B[Beta]', complete: true },
     // Fitted text in another face, or in italics, is measured as the Scene
     // certificate measures it; its limitations name what the allowance omits.
     { source: ascii, options: { font: 'Arial' }, complete: true },
@@ -74,7 +76,7 @@ test('finished paint binding applies the Scene certificate\'s text rule and is c
       expect(result.paint.viewport).toEqual(expectedPaint.viewport)
       expect(result.paint.coverage).toEqual(expectedPaint.coverage)
     }
-    if (fixture.source.includes('界')) expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(true)
+    if (fixture.source.includes('界')) expect(result.paint.issues).toEqual([expect.objectContaining({ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+754C '界'") })])
   }
   const output = writeCertifiedColdRouteGraphSvg(ascii, { embedFontImport: false }, {}).output
   expect(writeGraphDocument(output.inputs.recorded).paintRead!.complete).toBe(false)
