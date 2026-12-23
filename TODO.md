@@ -348,17 +348,6 @@ gone from code and current docs. Dated documents may keep old words.
   because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
   import it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
-- [ ] **TRANS-8 — Flowchart/State layout input re-exported by the hook
-  modules** (`todo`). `prepareFlowchartLayoutGraph`,
-  `flowchartGraphLayoutOptions`, `prepareStateLayoutGraph` and
-  `stateGraphLayoutOptions` now live in `flowchart/layout-input.ts` and
-  `state/layout-input.ts`, so Basalt's staging no longer imports the hook
-  tables (and with them `layoutGraphSync` and the positioned projection).
-  `svg-family-hooks/{flowchart,state}.ts` still re-export them because
-  `basalt/svg/direct-rectangle.ts` imports them there and compares
-  `plan.family.layout` with the hook table. Point it at the new modules with
-  the id check `basalt/graph/resolved-produce.ts` uses, then drop the
-  re-exports.
 - [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
   (`todo`). The placement input (ELK graph construction, port hints, state
   note room) moved to `basalt/graph/place/setup.ts` and the candidate policy
@@ -368,8 +357,8 @@ gone from code and current docs. Dated documents may keep old words.
   `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
   `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
   `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
-  `basalt/svg/direct-rectangle.ts`, `basalt/swimlane/place.ts`,
-  `basalt/graph/route/ports.ts` and `usecase/layout.ts`. Point those at the
+  `basalt/swimlane/place.ts`, `basalt/graph/route/ports.ts` and
+  `usecase/layout.ts`. Point those at the
   new modules, then drop the re-exports. Basalt's placement cache still keys
   and stores through `elk-instance.ts`, shared with the old path so a public
   render and a Basalt render of one graph reuse one ELK result; give Basalt
