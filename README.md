@@ -39,18 +39,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-23T06:18:39Z at `65d000254`
+## Latest: 2026-12-23T08:20:07Z at `b5521e57a`
 
-Paired Basalt ÷ public **1.071** (95% 1.053–1.089; A/A 1.013), 20/217 diagrams slower than the A/A band of 1.26 (worst official/flowchart:flowchart.md#19 1.49×).
+Paired Basalt ÷ public **1.059** (95% 1.038–1.079; A/A 0.997), 18/217 diagrams slower than the A/A band of 1.29 (worst official/flowchart:flowchart.md#65 1.65×).
 
-G8 lazy browser gate **fails 7 ceilings** (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 962 B gzip; flowchart 40680 B, state 40535 B; initial 7663 B.
+G8 lazy browser gate **fails 7 ceilings** (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 973 B gzip; flowchart 40683 B, state 40544 B; initial 7665 B.
 
-Basalt ÷ base 0.98 (noise band ±5%), head ÷ base 1.20, Mermaid 13 ÷ base 0.073, Pele ÷ base 0.034. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.89 (noise band ±11%), head ÷ base 1.14, Mermaid 13 ÷ base 0.069, Pele ÷ base 0.029. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 08:20 | `b5521e57a` | 1.059 (18) | 0.89 | 1.11 | 1.14 | 0.069 | 0.029 | 216/216 | 1.06 | 228 | 363 / 386 / 363 | 62 / 66 |
 | 2026-12-23 06:18 | `65d000254` | 1.071 (20) | 0.98 | 1.05 | 1.20 | 0.073 | 0.034 | 216/216 | 0.99 | 179 | 359 / 380 / 373 | 62 / 68 |
 | 2026-12-23 04:21 | `a11e3399a` | 1.087 (3) | 0.77 | 0.47 | 1.15 | 0.033 | 0.011 | 216/216 | 1.32 | 652 | 351 / 370 / 363 | 61 / 66 |
 | 2026-12-23 02:57 | `57f50007c` | 1.069 (2) | 0.82 | 1.68 | 1.02 | 0.041 | 0.020 | 216/216 | 0.69 | 573 | 338 / 373 / 361 | 61 / 66 |
