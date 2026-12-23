@@ -375,7 +375,7 @@ gone from code and current docs. Dated documents may keep old words.
   render and a Basalt render of one graph reuse one ELK result; give Basalt
   its own store only when the old graph path is gone.
 
-- [ ] **TRANS-8 — Swimlane's original path on Basalt's lane controller**
+- [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
   (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
   controller and access contract beside it) is Basalt's. The Swimlane family
   and flowcharts with `layout: swimlane` still draw through the original
