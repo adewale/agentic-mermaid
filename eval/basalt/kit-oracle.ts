@@ -53,7 +53,15 @@ const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRender
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const basaltClass = await import('../../src/basalt/families/class/index.ts')
+const basaltEr = await import('../../src/basalt/families/er/index.ts')
+const { layoutArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/layout.ts')
+const { drawArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/paint.ts')
+const { layoutC4OnBasalt } = await import('../../src/basalt/families/c4/layout.ts')
+const { drawC4OnBasalt } = await import('../../src/basalt/families/c4/paint.ts')
 const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
+const { installBasaltErKit } = await import('../../src/svg-family-hooks/er.ts')
+const { installBasaltArchitectureKit } = await import('../../src/svg-family-hooks/architecture.ts')
+const { installBasaltC4Kit } = await import('../../src/svg-family-hooks/c4.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -61,7 +69,10 @@ const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
 const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../src/shared/family-router.ts')
 const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-detection.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts')]
+  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
+  await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
+  await import('../../src/browser-lazy/families/block.ts'), await import('../../src/browser-lazy/families/er.ts'),
+  await import('../../src/browser-lazy/families/architecture.ts'), await import('../../src/browser-lazy/families/c4.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -129,7 +140,7 @@ const KINDS: Kind[] = [
 ]
 
 /** Why the staging predicate declined a request it was asked about (graphical-staging-policy.ts order). */
-const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane'])
+const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane', 'agentflow', 'usecase', 'block'])
 function declineReason(request: ResolvedRenderRequest): string {
   const plan = resolvedRenderExecutionPlanOf(request), failing: string[] = []
   if (request.output !== 'svg') failing.push(`output ${request.output}`)
@@ -149,18 +160,18 @@ async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
   try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit(false) }
 }
 
-// Class: Basalt serves through the family's hooks (every output), not a
-// staged renderer. Count its layouts through a recording class kit.
-let classLayouts = { served: 0, declined: 0 }
-const recordingClassKit = {
-  ...basaltClass,
-  basaltClassLayout: (ctx: Parameters<typeof basaltClass.basaltClassLayout>[0]) => {
-    const positioned = basaltClass.basaltClassLayout(ctx)
-    if (positioned) classLayouts.served++; else classLayouts.declined++
-    return positioned
-  },
+// Class, er, architecture and C4: Basalt serves through the family's hooks
+// (every output), not a staged renderer. Count its layouts through
+// recording kits.
+let hookLayouts = 0
+const counted = <A extends unknown[], R>(layout: (...args: A) => R) => (...args: A): R => { const value = layout(...args); hookLayouts++; return value }
+const installRecordingKits = () => {
+  installBasaltClassKit({ ...basaltClass, basaltClassLayout: counted(basaltClass.basaltClassLayout) })
+  installBasaltErKit({ ...basaltEr, layoutBasaltEr: counted(basaltEr.layoutBasaltEr) })
+  installBasaltArchitectureKit(counted(layoutArchitectureOnBasalt), drawArchitectureOnBasalt)
+  installBasaltC4Kit(counted(layoutC4OnBasalt), drawC4OnBasalt)
 }
-installBasaltClassKit(recordingClassKit)
+installRecordingKits()
 
 /** Arm B with selection recorded, for the untimed render whose output is compared. */
 async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Facets; service: Service }> {
@@ -171,10 +182,9 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
     if (output !== undefined) served = true
     else reason ??= declineReason(request)
   }
-  classLayouts = { served: 0, declined: 0 }
+  hookLayouts = 0
   const service = (): Service => {
-    if (classLayouts.served) return { served: true }
-    if (classLayouts.declined) return { served: false, reason: 'Basalt class layout declined the input' }
+    if (hookLayouts) return { served: true }
     return served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` }
   }
   if (kind.scope === 'sync') {
@@ -204,8 +214,8 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
     return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
       resolved = true
       const renderer = await original(request)
-      // The Class resolver installs the fetched class kit; keep the recording one.
-      installBasaltClassKit(recordingClassKit)
+      // A hook-level resolver installs the fetched kit; keep the recording one.
+      installRecordingKits()
       if (!renderer) { reason ??= declineReason(request); return null }
       return (inner: ResolvedRenderRequest, diagnostics: Parameters<StagedGraphicalRenderer>[1]) => {
         try { const output = renderer(inner, diagnostics); record(output, inner); return output } catch (error) { served = true; consulted = true; throw error }
