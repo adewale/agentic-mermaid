@@ -11,12 +11,10 @@ import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-cont
 import { withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { withRenderStageContinuation } from '../../../render-stages.ts'
-import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { BLOCK_SVG_HOOKS } from '../../../svg-family-hooks/block.ts'
-import { parseBlockDiagram } from '../../../block/parser.ts'
-import { layoutBlockDiagram } from '../../../block/layout.ts'
 import { lowerBlockDrawing, projectBlockPositioned } from '../../../block/renderer.ts'
 import { checkFamilyView, writeFamilyDrawing } from '../direct-drawing.ts'
+import { layoutBasaltBlock, positionedBlockView } from './positioned.ts'
 
 /** Internal selection for the Block family, not wired into any public
  * entry: a request it serves runs this request path; any other request, or
@@ -42,19 +40,14 @@ export function renderStagedBlock(request: ResolvedRenderRequest, diagnostics: O
 
 /** One cold Block render of an eligible request: the family's parse (with
  * the frontmatter title and accessibility text), its grid placement and
- * connector routing, the final family check as `block`, the family drawing
- * on the direct writer and its paint certification. No cache is read or
- * written. Placement is still the family's own grid and orthogonal router on
- * positioned objects: the placed-graph kit on the slab (W3.8) replaces it. */
+ * connector routing on the slab through the placed-graph kit, the final
+ * family check as `block` over the view read from the slab, the family
+ * drawing on the direct writer and its paint certification. No cache is
+ * read or written. */
 export function renderBlockSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
   const placed = withRenderStageContinuation('layout', closeLayout => withRequestLayoutOptimization(request, () => withTextMeasurementExecution(plan.textMeasurement, () => {
-    const context = effectiveFamilyLayoutContext(request)
-    const body = parseBlockDiagram(context.source.familyLines)
-    body.title ??= frontmatterTitle(context.source.frontmatter)
-    body.accessibilityTitle = context.source.accessibility.title
-    body.accessibilityDescription = context.source.accessibility.descr
-    const positioned = layoutBlockDiagram(body, context.renderOptions, context.styleFace, context.source.config.block as Record<string, unknown> | undefined)
+    const positioned = positionedBlockView(layoutBasaltBlock(effectiveFamilyLayoutContext(request)))
     const checked = checkFamilyView(request, 'block', () => projectBlockPositioned({ positioned, options: {} }), () => undefined)
     closeLayout()
     return { positioned, checked }

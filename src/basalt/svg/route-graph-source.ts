@@ -5,11 +5,17 @@ import type { CachedFinalGraphProgram } from '../../experimental/position-cache.
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
 import { type ResolvedRenderRequest } from '../../render-contract.ts'
 
-import { graphDrawingAppearance, drawGraphDocumentHeader, drawGraphMarkerDefinitions, drawGraphGroupsFromSource, renderStateNoteFromSource, graphConnectorResourcesFromSource, drawGraphConnectorsFromSource, drawGraphEdgeLabelsFromSource, graphEdgeOccurrences } from '../../renderer.ts'
 import { paintNode, type NodePaintSource } from '../paint/nodes.ts'
-import { diagramTitleFields } from '../../styles.ts'
+import { connectorOccurrences, paintConnectors, type ConnectorOccurrence, type ConnectorSource } from '../paint/connectors.ts'
+import { paintGroups } from '../paint/groups.ts'
+import { connectorMarkers, paintMarkerDefinitions } from '../paint/markers.ts'
+import type { BasaltMarks } from '../paint/marks.ts'
+import { paintStateNote } from '../paint/notes.ts'
+import type { ResolvedStateVisualConfig } from '../../state/config.ts'
+import { diagramTitleFields, resolveRenderStyle } from '../../styles.ts'
+import type { RenderOptions } from '../../types.ts'
 import { SCENE_VALIDATION_LIMITS, SceneValidationError } from '../../scene/scene-validation-core.ts'
-import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingFactory, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 
 
 
@@ -33,9 +39,24 @@ export interface RouteRectangleDrawing {
   noteInputs: { notes: RouteDrawingInputs['notes'] }
   notes: Array<{ reference: number; owner: number; box: number; targetOwner: number; targetKind: 'node' | 'group'; metadata: GraphStateNoteDrawingMetadata }>
   edges: Array<{ reference: number; owner: number; metadata: GraphEdgeDrawingMetadata }>
-  occurrences: ReturnType<typeof graphEdgeOccurrences<number>>
-  appearance: ReturnType<typeof graphDrawingAppearance>
+  occurrences: readonly ConnectorOccurrence[]
+  appearance: DrawingAppearance
   colors: ResolvedRenderRequest['appearance']['colors']
+}
+
+interface DrawingAppearance {
+  readonly font: string
+  readonly transparent: boolean
+  readonly stateVisual?: ResolvedStateVisualConfig
+  readonly style: ReturnType<typeof resolveRenderStyle>
+}
+/** The request's font, backdrop, State look and resolved Style. */
+function drawingAppearance(request: ResolvedRenderRequest, colors: ResolvedRenderRequest['appearance']['colors']): DrawingAppearance {
+  const context = effectiveFamilyLayoutContext(request), options = context.renderOptions
+  const stateVisual = (context.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
+    ?? (options as RenderOptions & { stateVisual?: ResolvedStateVisualConfig }).stateVisual
+  return { font: colors.font ?? 'Inter', transparent: options.transparent ?? false, stateVisual,
+    style: resolveRenderStyle(options, stateVisual?.styleDefaults, context.styleFace) }
 }
 
 function prepareDrawingNodes(source: RouteDrawingInputs) {
@@ -69,13 +90,13 @@ function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number], re
     ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) }
 }
 function prepareDrawing(source: RouteDrawingInputs, groupRoots: readonly number[], canvas: number, request: ResolvedRenderRequest, title?: RouteTitle): RouteRectangleDrawing {
-  const context = effectiveFamilyLayoutContext(request), colors = request.appearance.colors, appearance = graphDrawingAppearance({ colors, resolved: context })
+  const colors = request.appearance.colors, appearance = drawingAppearance(request, colors)
   const nodes = prepareDrawingNodes(source)
   const groups = source.groups.map((row, reference) => ({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row), children: row.children }))
   const notes = source.notes.map((row, reference) => ({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind,
     metadata: { id: row.source.id, target: row.source.target, side: row.source.side, text: row.source.text, textBlock: row.textBlock } }))
   const edges = source.edges.map((row, reference) => ({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row, reference) }))
-  const occurrences = graphEdgeOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
+  const occurrences = connectorOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
   return { source, canvas, request, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance, colors }
 }
 export function prepareRouteRectangleDrawing(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteRectangleDrawing {
@@ -100,29 +121,28 @@ export function prepareCachedRouteRectangleDrawing(operation: CachedFinalGraphPr
 
 /** One genuine source program over numeric frame references. No legacy graph
  * or node is materialized, and all prepared blocks retain their exact identity. */
-export function lowerRouteRectangleDrawing<T>(marks: DrawingFactory<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, paths: GraphSemanticPathNodeFactory<T, number>, images: GraphImageNodeFactory<T, number>, icons: GraphIconFallbackNodeFactory<T, number>, knownIcons: GraphKnownIconNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, notes: GraphStateNoteDrawingFactory<T, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined }, edges: GraphEdgeDrawingFactory<T, number>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
+export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, rectangles: GraphRectangleNodeFactory<T, number>, diamonds: GraphDiamondNodeFactory<T, number>, numerics: GraphNumericNodeFactory<T, number>, paths: GraphSemanticPathNodeFactory<T, number>, images: GraphImageNodeFactory<T, number>, icons: GraphIconFallbackNodeFactory<T, number>, knownIcons: GraphKnownIconNodeFactory<T, number>, groups: GraphGroupDrawingFactory<T, number>, notes: GraphStateNoteDrawingFactory<T, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined }, edges: ConnectorSource<T>, boundTitle: (title: RouteTitle, fields: Parameters<DrawingFactory<T>['text']>[0]) => T, input: RouteRectangleDrawing): DrawingDocument<T> {
   const { source, canvas, appearance, colors } = input, { style, font, transparent } = appearance
   const width = source.geometry.boxes.width[canvas]!, height = source.geometry.boxes.height[canvas]!
   const references = input.edges.map(edge => edge.reference), nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
-  const resources = graphConnectorResourcesFromSource(references, edges, id => {
+  const markers = connectorMarkers(references, edges, id => {
     const node = nodesById.get(id)
     if (!node) return undefined
     const boxes = source.geometry.boxes, at = node.box
     // Authenticated source columns, including producer-owned corners. A
     // replaceable convenience method cannot supply marker placement geometry.
     return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]!, shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle }
-  }, style, true)
-  const parts = [drawGraphDocumentHeader(marks, width, height, colors, font, transparent), drawGraphMarkerDefinitions(marks, resources.markerResources, colors)]
+  }, style)
+  const parts = [marks.graphDocumentOpen({ id: 'prelude', width, height, colors, transparent, font, hasMonoFont: false }), paintMarkerDefinitions(marks, markers, colors)]
   if (input.title) {
     const title = input.title, point = source.point(title.anchor)
     parts.push(boundTitle(title, diagramTitleFields({ text: title.text, block: title.block, x: point.x, y: point.y }, style)))
   }
-  parts.push(...drawGraphGroupsFromSource(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent))
-  const connectors = drawGraphConnectorsFromSource(marks, references, edges, new Set([...nodesById.keys(), ...input.groups.map(group => group.metadata.id)]), style, resources, parts, input.occurrences)
-  drawGraphEdgeLabelsFromSource(marks, references, edges, font, style, connectors.edgeSceneIds, connectors.edgeTokens, parts)
+  parts.push(...paintGroups(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent))
+  paintConnectors(marks, edges, input.occurrences, style, markers, parts)
   const factories = { rectangles, diamonds, numerics, paths, images, icons, knownIcons }, interaction = input.request.renderOptions.security !== 'strict'
   for (const node of input.nodes) parts.push(paintNode(marks, factories, node.box, node.metadata, style, colors, interaction))
-  for (const note of input.notes) parts.push(renderStateNoteFromSource<T, number>(marks, notes, note.reference, font, style, notes.connection(note.reference)))
+  for (const note of input.notes) parts.push(paintStateNote(marks, notes, note.reference, style, notes.connection(note.reference)))
   parts.push(marks.documentClose())
   return { family: 'flowchart', width, height, colors, transparent, parts }
 }
