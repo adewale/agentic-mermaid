@@ -50,6 +50,7 @@ const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await impo
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
 const { withBasaltPublicSvg } = await import('../../src/basalt/graph/public-staging.ts')
 const { stagedGraphicalRenderer, withStagedGraphicalRenderer, withBasaltAsyncPublicSvg } = await import('../../src/render-options-snapshot.ts')
+const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -144,14 +145,21 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
   }
   if (kind.scope === 'sync') {
     const facets = await withBasaltPublicSvg(() => {
-      const selected = stagedGraphicalRenderer()
+      const selected = stagedGraphicalRenderer(), layout = stagedGraphLayout()
       if (!selected) throw new Error('Basalt staging scope installed no renderer')
+      // A request the SVG writer declines may still take Basalt's layout (the Scene adapter).
+      const render = () => layout ? withStagedGraphLayout((request, layoutSource) => {
+        let value: ReturnType<typeof layout> | undefined
+        try { value = layout(request, layoutSource) } catch (error) { served = true; consulted = true; throw error }
+        if (value) { served = true; consulted = true }
+        return value
+      }, () => kind.public(source)) : kind.public(source)
       return withStagedGraphicalRenderer((request, diagnostics) => {
         let output: ReturnType<typeof selected> | undefined
         try { output = selected(request, diagnostics) } catch (error) { served = true; consulted = true; throw error }
         record(output, request)
         return output
-      }, () => kind.public(source))
+      }, render)
     })
     return { facets, service: served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` } }
   }
