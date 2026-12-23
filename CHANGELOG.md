@@ -524,6 +524,16 @@ read **Breaking changes** before upgrading.
   viewport millions of units wide; edge widths were already refused, but only
   by the drawn Scene's hit stroke. ASCII and Unicode renders refuse the same
   sources. No real diagram in the quality corpus authors a width above 10.
+
+- A flowchart with parallel edges between two nodes no longer fails with
+  `LayoutMetricBudgetError` ("Layout pass 'alignPortLanes' worsened straight
+  from 1 to 0"). When port-lane alignment slid a node to make one of the
+  edges straight, it checked for another arrival on the target's port only if
+  both ends carried an arrowhead, so an unmarked twin there (`Top -.- Bot`
+  beside `Top --> Bot`) was missed. The arrivals were then seated apart and
+  the edge bent again. The check now applies the terminal sharing rule to
+  every visible arrival, in the public and Basalt pipelines alike.
+  beautiful-mermaid#133 with `Top --> Bot` added renders and verifies again.
 - A colour or font that holds a character SVG (XML) cannot carry is refused,
   not silently changed. A vertical tab or form feed in a render-option colour
   (`bg: 'rgb(1,\v2,3)'`), a Style palette colour, a `classDef`, `style` or
