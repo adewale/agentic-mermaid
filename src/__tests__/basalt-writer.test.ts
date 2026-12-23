@@ -2271,6 +2271,15 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
+  test('a floating State note is written as a node read as a note, as the public render writes it', () => {
+    for (const source of ['stateDiagram-v2\nnote "x" as N1', 'stateDiagram-v2\nA --> B\nnote "floating" as N1\nnote right of A: attached', 'stateDiagram-v2\nstate G {\n  X --> Y\n  note "inner" as N2\n}\nnote "outer" as N1'])
+      for (const options of [{}, { compact: true, idPrefix: 'p-', style: 'look:tufte' }] as RenderOptions[]) {
+        const value = nativeRouteRequest(source, options), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+        expect(finishWrittenGraphSvg(output).svg).toBe(renderMermaidSVG(source, options))
+        expect(output.svg).toContain('data-floating-note-id="N1" data-role="note"')
+        expect(certifyWrittenGraphPaint(output).status).toBe('passed')
+      }
+  })
   test('characters XML cannot carry in authored ids are written as the public render writes them', () => {
     for (const source of ['stateDiagram-v2\n  \ud800\u202e --> B', 'stateDiagram-v2\n  s1: x\ud83d\ude00y\n  s1 --> s2: a\udfffb'])
       for (const options of [{}, { compact: true, idPrefix: 'p-' }] as RenderOptions[]) {
