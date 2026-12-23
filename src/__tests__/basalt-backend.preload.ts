@@ -19,7 +19,7 @@ const renderer: StagedGraphicalRenderer = (request, diagnostics) => {
   const installed = stagedGraphicalRenderer()
   return installed === renderer ? undefined : installed?.(request, diagnostics)
 }
-installBasaltGraphKit([renderer])
+installBasaltGraphKit(renderer)
 const layout: StagedGraphLayout = (request, source) => {
   loadGraphKit()
   const installed = stagedGraphLayout()

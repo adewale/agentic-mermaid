@@ -88,37 +88,30 @@ let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefi
 // The graph-kit switch (Basalt plan decision 14, package W2.9), on since the
 // cutover: Basalt serves Flowchart and State SVG through its staged producer
 // (Architecture, C4, Block, Class and ER have no other layout); a request it
-// declines, and every other family, keeps the original path. Swimlane, Agentflow, Use Case and Block SVG keep the
-// original path by default: their staged producers cache nothing, so a
-// repeat render of one source took 20-180 times as long as the original
-// path's cached one (G7). It is not a render option; tests of the original
-// path turn it off.
+// declines, and every other family, keeps the original path. Swimlane,
+// Agentflow, Use Case and Block SVG keep the original path by default: their
+// staged producers cache nothing, so a repeat render of one source took
+// 20-180 times as long as the original path's cached one (G7). It is not a
+// render option; tests of the original path turn it off.
 let basaltGraphKit = true
-// The synchronous entries install Basalt's staged SVG renderers here
+// The synchronous entries install Basalt's staged SVG renderer here
 // (basalt/graph-kit.ts). The lazy browser entry installs none: it fetches
 // Basalt through the loaded family's own resolver, so the initial download
 // never holds it.
-let graphKitRenderers: readonly StagedGraphicalRenderer[] = []
-const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
-  for (const render of graphKitRenderers) {
-    const served = render(request, diagnostics)
-    if (served) return served
-  }
-  return undefined
-}
-const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(null)
-const familyDefault: AsyncStagedGraphicalResolver = (request, family) => family ? family(request, 'default') : Promise.resolve(null)
+let graphKitRenderer: StagedGraphicalRenderer | undefined
+const familyResolver = (asked?: 'default'): AsyncStagedGraphicalResolver => (request, family) => family ? family(request, asked) : Promise.resolve(null)
+const familyResolved = familyResolver(), familyDefault = familyResolver('default')
 
 export function basaltGraphKitSelected(): boolean { return basaltGraphKit }
 
 /** Internal: the Basalt run of the unit suites and the kit oracle's B arm. */
 export function selectBasaltGraphKit(on: boolean): void { basaltGraphKit = on }
 
-/** Each renderer declines (undefined) what it does not serve. */
-export function installBasaltGraphKit(renderers: readonly StagedGraphicalRenderer[]): void { graphKitRenderers = renderers }
+/** The renderer declines (undefined) what it does not serve. */
+export function installBasaltGraphKit(renderer: StagedGraphicalRenderer): void { graphKitRenderer = renderer }
 
 export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
-  return selection.render ?? (basaltGraphKit && graphKitRenderers.length ? graphKitRenderer : undefined)
+  return selection.render ?? (basaltGraphKit ? graphKitRenderer : undefined)
 }
 
 /** Capture owned operation fields once, retaining the existing getter boundary.

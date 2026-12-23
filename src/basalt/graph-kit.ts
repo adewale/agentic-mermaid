@@ -12,7 +12,7 @@ import { renderStagedGraph } from './graph/public-staging.ts'
 // and Block have staged producers too (their private scopes select them), but
 // no repeat-render cache yet, so the switch leaves their SVG on the original
 // path (render-options-snapshot.ts).
-installBasaltGraphKit([renderStagedGraph])
+installBasaltGraphKit(renderStagedGraph)
 // The Scene adapter for positioned Flowchart and State consumers (PNG, sketch
 // looks, strict, Scene, verify, layout JSON).
 installGraphKitLayout((request, source) => basaltGraphKitSelected() && basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined)
