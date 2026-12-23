@@ -66,12 +66,17 @@ function readSet(dir: string): SvgSet {
 
 // ---------------------------------------------------------------- numeric class
 
-const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
+// A hex colour is not a number: `#0e1117` and `#0e9999` would both read as 0.
+const NUMBER = /#[0-9a-f]{3,8}\b|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi
 // The style scope (am-<hash>) hashes the whole document, so any change moves it.
 const SCOPE = /\bam-[0-9a-z]{14}\b/g
 function skeleton(svg: string): { text: string; numbers: number[] } {
   const numbers: number[] = []
-  const text = svg.replace(SCOPE, 'am-scope').replace(NUMBER, match => { numbers.push(Number(match)); return '#' })
+  const text = svg.replace(SCOPE, 'am-scope').replace(NUMBER, match => {
+    if (match.startsWith('#')) return match
+    numbers.push(Number(match))
+    return '#'
+  })
   return { text, numbers }
 }
 /** The largest number change when the documents differ only in numbers, else undefined. */
@@ -128,10 +133,13 @@ function classifyOne(id: string, base: Entry | undefined, cand: Entry | undefine
   if (base.svg === cand.svg && base.status === cand.status) return undefined
   if (base.svg === cand.svg) return rank(cand.status) > rank(base.status) ? { id, class: 'worse', why: `certificate ${base.status} → ${cand.status}` } : { id, class: 'unclassified', why: `certificate ${base.status} → ${cand.status}` }
   const distance = numericDistance(base.svg!, cand.svg!)
-  if (distance !== undefined && distance <= NUMERIC_TOLERANCE && rank(cand.status) <= rank(base.status)) return { id, class: 'numeric', why: `largest number change ${distance}` }
+  // Numbers are compared by value, so a label respelled from 1.10 to 1.1 has
+  // distance 0: a difference is numeric only when what is drawn reads the same.
+  const sameMeaning = meaning(base.svg!) === meaning(cand.svg!)
+  if (sameMeaning && distance !== undefined && distance <= NUMERIC_TOLERANCE && rank(cand.status) <= rank(base.status)) return { id, class: 'numeric', why: `largest number change ${distance}` }
   // Invariants: what is drawn, its validity and its certificate.
   const broken: string[] = []
-  if (meaning(base.svg!) !== meaning(cand.svg!)) broken.push('drawn identities, relations or text changed')
+  if (!sameMeaning) broken.push('drawn identities, relations or text changed')
   if (svgDefects(cand.svg!) > svgDefects(base.svg!)) broken.push('duplicate ids or non-finite numbers')
   if (rank(cand.status) > rank(base.status)) broken.push(`certificate ${base.status} → ${cand.status}`)
   if (base.layout && cand.layout && quality.hard(cand.layout) > quality.hard(base.layout)) broken.push('hard rubric violations')
