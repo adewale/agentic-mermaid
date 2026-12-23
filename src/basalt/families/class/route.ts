@@ -2,9 +2,9 @@
  * (title band, contact projection, arrivals beside namespace titles, note and
  * annotation seats) in the positioned pipeline's order. Moved from
  * src/class/layout.ts, owned-surfaces.ts, elk-contacts.ts and
- * annotation-seats.ts. Inputs whose header-route repair or self-contact
- * construction would act are declined (ClassDecline); those two stages and
- * the final certification checks are not on Basalt yet. */
+ * annotation-seats.ts, then the final checks (checks.ts). Inputs whose
+ * header-route repair or self-contact construction would act, or that would
+ * need the rounded header-peer proof, are declined (ClassDecline). */
 import { classInterfaceMarker } from '../../../class/interface-occurrences.ts'
 import { CLASS_TEXT_CANDIDATE_LIMIT, classEndpointTextCandidates, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y, type ClassMarkerPiece } from '../../../class/relationship-paint.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
@@ -17,6 +17,7 @@ import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangl
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import { DIAGRAM_TITLE_GAP } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
+import { assertFinalSharpContacts, assertOwnedSurfaces } from './checks.ts'
 import { CLASS_METRICS as M, cardinalityText, roleText } from './model.ts'
 import { CLASS_NOTE_ADJACENT, noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, placeClassTitle, pointOf, routePoints, seatCardinalities } from './place.ts'
@@ -69,18 +70,18 @@ function noteView(p: ClassPlacement, index: number): NoteView {
   const place = p.notes[index]!, note = p.model.diagram.notes[place.note]!, b = boxOf(p.slab, place.box), t = pointOf(p.slab, place.target), a = pointOf(p.slab, place.anchor)
   return { x: b.x, y: b.y, width: b.width, height: b.height, ...(note.for ? { for: note.for } : {}), ...(t ? { targetX: t.x, targetY: t.y } : {}), ...(a ? { noteX: a.x, noteY: a.y } : {}) }
 }
-const captionBlock = (p: ClassPlacement, index: number): PixelTextBlock | undefined => {
+export const captionBlock = (p: ClassPlacement, index: number): PixelTextBlock | undefined => {
   const rel = p.model.diagram.relationships[index]!
   return rel.label !== undefined ? roleText(p.model, resolveLabelContent(rel.label, rel.labelContent), 'edge') : undefined
 }
-const cardinalityBlock = (p: ClassPlacement, index: number, side: 'from' | 'to'): PixelTextBlock | undefined => {
+export const cardinalityBlock = (p: ClassPlacement, index: number, side: 'from' | 'to'): PixelTextBlock | undefined => {
   const rel = p.model.diagram.relationships[index]!, text = rel[`${side}Cardinality`]
   return text !== undefined ? cardinalityText(p.model, resolveLabelContent(text, rel[`${side}CardinalityContent`])) : undefined
 }
-function captionAnchor(p: ClassPlacement, index: number, points: readonly Point[]): Point | undefined {
+export function captionAnchor(p: ClassPlacement, index: number, points: readonly Point[]): Point | undefined {
   return p.model.diagram.relationships[index]!.label && points.length >= 2 ? (pointOf(p.slab, p.routes[index]!.label) ?? points[Math.floor(points.length / 2)]) : undefined
 }
-function cardinalityAnchor(p: ClassPlacement, index: number, side: 'from' | 'to', points: readonly Point[]): Point | undefined {
+export function cardinalityAnchor(p: ClassPlacement, index: number, side: 'from' | 'to', points: readonly Point[]): Point | undefined {
   if (!p.model.diagram.relationships[index]![`${side}Cardinality`] || points.length < 2) return undefined
   const stored = pointOf(p.slab, p.routes[index]![`${side}Cardinality`])
   if (stored) return stored
@@ -219,7 +220,7 @@ function ellipseHit(a: Point, b: Point, cx: number, cy: number, rx: number, ry: 
   return (ax + t * dx) ** 2 + (ay + t * dy) ** 2 < 1
 }
 /** A written segment against a written rounded rectangle. */
-function roundedHit(a0: Point, b0: Point, source: Sized, radius: number): boolean {
+export function roundedHit(a0: Point, b0: Point, source: Sized, radius: number): boolean {
   const a = emittedPoint(a0), b = emittedPoint(b0), r = emittedBox(source)
   const rx = Math.min(Math.max(0, radius), r.width / 2), ry = Math.min(Math.max(0, radius), r.height / 2)
   const clipA = emittedPoint(a), clipB = emittedPoint(b)
@@ -267,7 +268,7 @@ function carrierEntersMarker(a0: Point, b0: Point, pieces: readonly ClassMarkerP
   const quad = [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }]
   return pieces.some(piece => (piece.kind === 'polygon' ? convexOverlap(quad, piece.points) : circlePolygon(piece.cx, piece.cy, piece.r, quad)))
 }
-function markerEntersNote(pieces: readonly ClassMarkerPiece[], note: Sized): boolean {
+export function markerEntersNote(pieces: readonly ClassMarkerPiece[], note: Sized): boolean {
   const r = emittedBox(note), radius = Math.min(2, r.width / 2, r.height / 2)
   if (!radius) return false
   if ([{ x: r.x + radius, y: r.y, width: r.width - 2 * radius, height: r.height }, { x: r.x, y: r.y + radius, width: r.width, height: r.height - 2 * radius }].some(box => markerEntersBox(pieces, box))) return true
@@ -537,4 +538,7 @@ export function finishClass(p: ClassPlacement, work: ClassWork): void {
     reproject(before)
     if (changed.size) repairAnnotationSeats(p, work, changed)
   }
+  assertOwnedSurfaces(p)
+  if (p.model.style.edgeBendRadius !== 0 && changed.size) throw new ClassDecline('a rounded route seated beside a namespace title needs the header-peer proof')
+  assertFinalSharpContacts(p, work, changed.size > 0)
 }
