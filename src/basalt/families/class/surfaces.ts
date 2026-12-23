@@ -61,7 +61,7 @@ export const expanded = (b: Sized, d: number): Rectangle => rectangleFromSize(b.
 export function segmentEntersBox(a: Point, b: Point, r: Sized): boolean {
   return writtenSegmentEntersBox(emittedPoint(a), emittedPoint(b), emittedBox(r))
 }
-function writtenSegmentEntersBox(a: Point, b: Point, r: Rectangle, parts?: Map<number, DecimalParts>): boolean {
+export function writtenSegmentEntersBox(a: Point, b: Point, r: Rectangle, parts?: Map<number, DecimalParts>): boolean {
   if (!(r.width > 0 && r.height > 0)) return false
   let low = 0, high = 1
   for (const axis of ['x', 'y'] as const) {
@@ -174,7 +174,7 @@ export function frameHeader(placement: ClassPlacement, frame: ClassFrame): Frame
   return { x: box.x, y: box.y, width: box.width, height: box.height, headerHeight: frame.headerHeight, labelBlock: frame.labelBlock ?? roleText(placement.model, resolveLabelContent(ns.label ?? ns.name, ns.labelContent), 'group', box.width - 2 * style.groupLabelPaddingX) }
 }
 /** A route may cross a header band only straight, beside the title. */
-function headerPermits(header: FrameHeader, points: readonly Point[], a: Point, b: Point, style: object): boolean {
+export function headerPermits(header: FrameHeader, points: readonly Point[], a: Point, b: Point, style: object): boolean {
   const x = emitted(a.x)
   return x === emitted(b.x) && points.length > 1 && crossesHeaderBesideTitle(header, points[0]!, points.at(-1)!, x, Math.min(a.y, b.y), Math.max(a.y, b.y), style)
 }
