@@ -9,7 +9,7 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // ============================================================================
 
 import { containerTitleCells, paintContainerTitle } from './container-title.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { placeArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import type {
   ArchitectureDiagram,
@@ -61,7 +61,7 @@ interface ArchitectureAsciiOptions extends Pick<RenderOptions, 'graphLayout'> {
 type Cardinal = 'N' | 'S' | 'E' | 'W'
 
 const BASE_X_PIXELS_PER_CELL = 8
-// The pixel layout this adapter projects measures its text in cells, one
+// The placement this adapter projects measures its text in cells, one
 // cell BASE_X_PIXELS_PER_CELL wide, so the topology it hands over spaces
 // labels by the width they take on the terminal and never moves when the
 // SVG's font metrics change (official Architecture #3 doubled its projection
@@ -81,7 +81,7 @@ export function renderArchitectureTerminal(
   const diagram = parseArchitectureDiagram(lines)
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
-  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => layoutArchitectureDiagram(diagram, options))
+  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => placeArchitectureOnBasalt(diagram, options))
   const terminalBudget = options.targetWidth ?? options.maxWidth ?? config.targetWidth ?? config.maxWidth
   const endpointId = (endpoint: ArchitectureEndpoint): string => endpoint.boundary === 'group' ? diagram.services.find(service => service.id === endpoint.id)?.parentId ?? endpoint.id : endpoint.id
   const faceDemand = countFaceDemand(diagram.edges.flatMap(edge => [edge.source, edge.target].map(endpoint => ({ id: endpointId(endpoint), side: endpoint.side }))))

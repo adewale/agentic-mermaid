@@ -27,6 +27,24 @@ export function layoutArchitectureOnBasalt(
   options: RenderOptions = {},
   metrics?: ArchitectureLayoutMetrics,
 ): PositionedArchitectureDiagram {
+  return layoutArchitecture(diagram, options, metrics, true)
+}
+
+/** The placement half of layoutArchitectureOnBasalt: services, junctions,
+ * group frames and title, after alignments, side constraints and the title
+ * shift, with no edges. It computes no routes, so it neither moves the
+ * drawing for routes or edge labels nor checks routes against group headers.
+ * The terminal adapter projects this placement into cells. */
+export function placeArchitectureOnBasalt(diagram: ArchitectureDiagram, options: RenderOptions = {}): PositionedArchitectureDiagram {
+  return layoutArchitecture(diagram, options, undefined, false)
+}
+
+function layoutArchitecture(
+  diagram: ArchitectureDiagram,
+  options: RenderOptions,
+  metrics: ArchitectureLayoutMetrics | undefined,
+  routed: boolean,
+): PositionedArchitectureDiagram {
   assertArchitectureDiagramWork(diagram)
   const typography = metrics ?? architectureLayoutMetrics(DEFAULT_ARCHITECTURE_VISUAL)
   const roleBlock = (source: string, role: 'service' | 'group' | 'edge') => preparePixelText(source, {
@@ -228,6 +246,65 @@ export function layoutArchitectureOnBasalt(
       if (alignmentFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-alignments', violations: alignmentFailures }])
     }
 
+    // The canvas and title after the route-independent moves: the alignment
+    // margins and the title shift. Both translate the whole layout.
+    const frameCanvas = () => {
+      const titleBlock = diagram.title ? preparePixelText(diagram.title, {
+        display: 'formatted', transform: metrics?.groupTextTransform,
+        fontSize: ARCHITECTURE_TITLE_FONT_SIZE, fontWeight: ARCHITECTURE_TITLE_FONT_WEIGHT, safeFont: true,
+      }) : undefined
+      const titleText = titleBlock?.text
+      const titleHeight = titleBlock ? titleBlock.height - (titleBlock.lineHeight - titleBlock.fontSize) : 0
+      let width = positioned.width
+      let height = positioned.height
+      if (diagram.alignments.length > 0 || sideConstraintsChanged || titlesMoved) {
+        // Alignment may collapse several old ranks into one; derive the canvas
+        // from post-constraint geometry instead of retaining ELK's stale extent.
+        // That holds for the top and left margins too: lining units up can move
+        // the unit that started the drawing away from its corner.
+        const items = [...services, ...junctions, ...groups]
+        const outX = Math.max(0, Math.min(...items.map(item => item.x)) - 40), outY = Math.max(0, Math.min(...items.map(item => item.y)) - 40)
+        if (outX > 0 || outY > 0) translateArchitecture(layout, -outX, -outY)
+        width = Math.max(
+          80,
+          ...services.map(service => service.x + service.width + 40),
+          ...junctions.map(junction => junction.x + junction.width + 40),
+          ...groups.map(group => group.x + group.width + 40),
+        )
+        height = Math.max(
+          80,
+          ...services.map(service => service.y + service.height + 40),
+          ...junctions.map(junction => junction.y + junction.height + 40),
+          ...groups.map(group => group.y + group.height + 40),
+        )
+      }
+      if (titleText) {
+        width = Math.max(width, titleBlock!.width + TITLE_SIDE_PADDING * 2)
+        // The centered title owns its complete block. Move the graph as one unit
+        // so nested groups, ports and routed labels retain their relative geometry.
+        const titleTop = TITLE_Y - ARCHITECTURE_TITLE_FONT_SIZE / 2
+        const contentTop = Math.min(...services.map(s => s.y), ...junctions.map(j => j.y), ...[...flatGroups.values()].map(g => g.y))
+        const shiftY = Math.max(0, titleTop + titleHeight + 11 - contentTop)
+        translateArchitecture(layout, undefined, shiftY)
+        height = Math.max(height + shiftY, titleTop + titleHeight + 20)
+      }
+      return { width, height, titleBlock, titleText, titleHeight }
+    }
+    // Members sit below the band (and an explicit header minimum's padding):
+    // a route may cross a band, a member never covers one.
+    const membersAboveHeader = (): string[] => [...flatGroups.values()].flatMap(group =>
+      [...group.children, ...services.filter(service => service.parentId === group.id), ...junctions.filter(junction => junction.parentId === group.id)]
+        .filter(child => child.y < group.y + group.headerHeight! + (reservedHeaderPadding ?? 0) - ROUTE_EPSILON)
+        .map(child => `group ${group.id}: child ${child.id} lacks reserved header clearance`))
+    if (!routed) {
+      const { width, height, titleBlock, titleText, titleHeight } = frameCanvas()
+      const headerFailures = membersAboveHeader()
+      if (headerFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-headers', violations: headerFailures }])
+      setCanvas(layout, width, height)
+      if (titleText) layout.title = { text: titleText, block: titleBlock, anchor: slab.appendPoint({ owner: slab.boxes.owner[layout.canvas]!, role: 'text-anchor', x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2 }) }
+      return positionedArchitectureView(layout)
+    }
+
     // Relations from different sources arriving on one side of one service
     // each take their own contact along that side, in the order of their
     // sources, so a reader can follow each back (mermaid#6194: six
@@ -361,45 +438,9 @@ export function layoutArchitectureOnBasalt(
     edges.forEach((edge, index) => { edge.labelBlock = edgeText[index] })
     separateEdgeLabels(edges, services, metrics)
 
-    const titleBlock = diagram.title ? preparePixelText(diagram.title, {
-      display: 'formatted', transform: metrics?.groupTextTransform,
-      fontSize: ARCHITECTURE_TITLE_FONT_SIZE, fontWeight: ARCHITECTURE_TITLE_FONT_WEIGHT, safeFont: true,
-    }) : undefined
-    const titleText = titleBlock?.text
-    const titleHeight = titleBlock ? titleBlock.height - (titleBlock.lineHeight - titleBlock.fontSize) : 0
-    let width = positioned.width
-    let height = positioned.height
-    if (diagram.alignments.length > 0 || sideConstraintsChanged || titlesMoved) {
-      // Alignment may collapse several old ranks into one; derive the canvas
-      // from post-constraint geometry instead of retaining ELK's stale extent.
-      // That holds for the top and left margins too: lining units up can move
-      // the unit that started the drawing away from its corner.
-      const items = [...services, ...junctions, ...groups]
-      const outX = Math.max(0, Math.min(...items.map(item => item.x)) - 40), outY = Math.max(0, Math.min(...items.map(item => item.y)) - 40)
-      if (outX > 0 || outY > 0) translateArchitecture(layout, -outX, -outY)
-      width = Math.max(
-        80,
-        ...services.map(service => service.x + service.width + 40),
-        ...junctions.map(junction => junction.x + junction.width + 40),
-        ...groups.map(group => group.x + group.width + 40),
-      )
-      height = Math.max(
-        80,
-        ...services.map(service => service.y + service.height + 40),
-        ...junctions.map(junction => junction.y + junction.height + 40),
-        ...groups.map(group => group.y + group.height + 40),
-      )
-    }
-    if (titleText) {
-      width = Math.max(width, titleBlock!.width + TITLE_SIDE_PADDING * 2)
-      // The centered title owns its complete block. Move the graph as one unit
-      // so nested groups, ports and routed labels retain their relative geometry.
-      const titleTop = TITLE_Y - ARCHITECTURE_TITLE_FONT_SIZE / 2
-      const contentTop = Math.min(...services.map(s => s.y), ...junctions.map(j => j.y), ...[...flatGroups.values()].map(g => g.y))
-      const shiftY = Math.max(0, titleTop + titleHeight + 11 - contentTop)
-      translateArchitecture(layout, undefined, shiftY)
-      height = Math.max(height + shiftY, titleTop + titleHeight + 20)
-    }
+    const framed = frameCanvas()
+    const { titleBlock, titleText, titleHeight } = framed
+    let { width, height } = framed
     // Every edge label's painted box, card, junction, group frame and route
     // lies on the canvas. Packing can leave a route near the canvas edge, a
     // label seated on it then reaches past the left or top edge, and lining
@@ -455,12 +496,7 @@ export function layoutArchitectureOnBasalt(
         .filter(group => !routeClearsObstacles(edge.points, architectureHeaderObstacles(group, crossed.has(group.id), labelPadding)))
         .map(group => `edge ${edge.source.id}->${edge.target.id}: crosses group ${group.id} header`)
     })
-    // Members sit below the band (and an explicit header minimum's padding):
-    // a route may cross a band, a member never covers one.
-    for (const group of flatGroups.values()) {
-      const children = [...group.children, ...services.filter(service => service.parentId === group.id), ...junctions.filter(junction => junction.parentId === group.id)]
-      for (const child of children) if (child.y < group.y + group.headerHeight! + (reservedHeaderPadding ?? 0) - ROUTE_EPSILON) headerFailures.push(`group ${group.id}: child ${child.id} lacks reserved header clearance`)
-    }
+    headerFailures.push(...membersAboveHeader())
     if (headerFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-headers', violations: headerFailures }])
     setCanvas(layout, width, height)
     if (titleText) layout.title = { text: titleText, block: titleBlock, anchor: slab.appendPoint({ owner: slab.boxes.owner[layout.canvas]!, role: 'text-anchor', x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2 }) }
