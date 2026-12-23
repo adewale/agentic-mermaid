@@ -3,26 +3,6 @@
 import { isDigit, isHex, isSpace, isWord } from '../../shared/grammar-char.ts'
 
 export const T = {
-  0: 'END',
-  1: 'ERROR',
-  2: 'EOF',
-  3: 'NEWLINE',
-  4: 'VENN',
-  5: 'TITLE',
-  6: 'SET',
-  7: 'UNION',
-  8: 'TEXT',
-  9: 'INDENT_TEXT',
-  10: 'STYLE',
-  11: 'BRACKET_LABEL',
-  12: 'NUMERIC',
-  13: 'HEXCOLOR',
-  14: 'RGBCOLOR',
-  15: 'RGBACOLOR',
-  16: 'IDENTIFIER',
-  17: 'STRING',
-  18: 'COMMA',
-  19: 'COLON',
   END: 0,
   ERROR: 1,
   EOF: 2,
@@ -44,7 +24,7 @@ export const T = {
   COMMA: 18,
   COLON: 19,
 } as const
-export type T = (typeof T)[Exclude<keyof typeof T, number>]
+export type T = (typeof T)[keyof typeof T]
 
 export const TOKEN_NAMES = ['$end', 'INVALID', 'EOF', 'NEWLINE', 'VENN', 'TITLE', 'SET', 'UNION', 'TEXT', 'INDENT_TEXT', 'STYLE', 'BRACKET_LABEL', 'NUMERIC', 'HEXCOLOR', 'RGBCOLOR', 'RGBACOLOR', 'IDENTIFIER', 'STRING', 'COMMA', 'COLON']
 
