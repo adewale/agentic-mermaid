@@ -43,6 +43,12 @@ test('finished paint binding is conditional on actual advances, font ink and fin
     { source: 'flowchart LR\nA[界] --> B[Beta]', complete: false },
     { source: ascii, options: { font: 'Arial' }, complete: false },
     { source: ascii, options: { font: 'Arial, Inter' }, complete: false },
+    // Real fixture mermaid-6138. Both resvg rasterizers draw an unquoted
+    // generic family in their default family, bundled Inter; a quoted name is
+    // a family lookup, and a later bundled face would change the allowance.
+    { source: "%%{init: {'fontFamily': 'monospace'}}%%\n" + ascii, complete: true },
+    { source: ascii, options: { font: "'monospace'" }, complete: false },
+    { source: ascii, options: { font: 'monospace, Caveat' }, complete: false },
     { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]', complete: false },
     { source: ascii, options: { shadow: true }, complete: false },
     { source: ascii, options: { embedFontImport: true }, complete: false },
