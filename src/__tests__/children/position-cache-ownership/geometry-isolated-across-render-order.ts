@@ -8,6 +8,10 @@ import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../../../ex
 import type { FamilyLayoutResult } from '../../../agent/families.ts'
 import type { Finite } from '../../../agent/types.ts'
 import type { PositionedGraph } from '../../../types.ts'
+import { selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
+
+// The private position caches under test belong to the original graph path.
+selectBasaltGraphKit(false)
 
 // argv: the family ('flowchart' | 'state') and backend ('elk' | 'long-link').
 const family = process.argv[2] as 'flowchart' | 'state'
