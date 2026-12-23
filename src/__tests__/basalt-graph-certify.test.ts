@@ -439,11 +439,21 @@ test('source-frame canvas uncertainty and noncanvas failures survive genuine non
 
 describe('Seeded defects in Basalt\'s written graph, through the shared paint certifier', () => {
   // Each seed comes from a defect class the shared controller's own tests
-  // (paint-certification.test.ts) build, here changed in Basalt's slab or
-  // written rows before checking.
+  // (paint-certification.test.ts) build, here planted in Basalt's producer
+  // before the writer records the drawing: nothing changes the drawing
+  // between recording and writing, so a row changed after writing is not a
+  // drawing Basalt can make.
   const written = (input: string, seed: (ctx: SeedContext) => void, options: RenderOptions = {}) => { const ctx = context(input, options); seed(ctx); return write(ctx, input) }
   const cardCenter = (frame: Frame) => ({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 })
-  const firstText = (output: WrittenGraphDocument) => output.components.labelLeaves!.observation.operations.findIndex(op => op.kind === 'prepared-text')
+  // The graph producer's groups carry no conditional paint and every text it
+  // draws is prepared, so these two seeds go into the paint programme it
+  // hands the writer, the last producer step before recording.
+  const programmed = (plant: (occurrences: GraphSourcePaintOccurrence[]) => void) => {
+    const recorded = record(context(source))
+    plant(recorded.paint.program.occurrences as GraphSourcePaintOccurrence[])
+    return writeFinalGraphSvg(recorded)
+  }
+  const firstShape = (occurrences: readonly GraphSourcePaintOccurrence[]) => occurrences.findIndex(row => row.kind === 'shape')
   const seeds: ReadonlyArray<readonly [string, PaintCertificationIssue['code'], () => WrittenGraphDocument]> = [
     // 'final paint order catches fully hidden text'
     ['text under a later opaque card', 'TEXT_OCCLUDED', () => write(coveredCaption().ctx, source)],
@@ -465,16 +475,9 @@ describe('Seeded defects in Basalt\'s written graph, through the shared paint ce
     // 'palette and crisp role styling retain direct-drawing proof while shadows remain unverified'
     ['a shadow filter', 'OUTPUT_SCOPE', () => write(context(source, { shadow: true }), source)],
     // 'missing preparation, opaque content and conditional output remain unverified'
-    ['text without its prepared binding', 'UNPREPARED_TEXT', () => {
-      const output = write(context(source), source), operations = output.components.labelLeaves!.observation.operations as unknown as Array<Record<string, unknown>>
-      operations[firstText(output)] = { ...operations[firstText(output)], typography: undefined }
-      return output
-    }],
-    ['conditional paint', 'CONDITIONAL_PAINT', () => {
-      const output = write(context(source), source), occurrences = output.inputs.program.occurrences as Array<GraphSourcePaintOccurrence>, at = occurrences.findIndex(row => row.kind === 'shape')
-      occurrences[at] = { ...occurrences[at]!, context: { ...occurrences[at]!.context, conditional: true } }
-      return output
-    }],
+    // A text occurrence whose drawn leaf is no prepared text.
+    ['text without its prepared binding', 'UNPREPARED_TEXT', () => programmed(occurrences => { const at = firstShape(occurrences); occurrences[at] = { ...occurrences[at]!, kind: 'text' } })],
+    ['conditional paint', 'CONDITIONAL_PAINT', () => programmed(occurrences => { const at = firstShape(occurrences); occurrences[at] = { ...occurrences[at]!, context: { ...occurrences[at]!.context, conditional: true } } })],
   ]
   test.each(seeds.map(([name, code, build]) => ({ name, code, build })))('$name: $code', ({ code, build }) => {
     const receipt = certifyWrittenGraphPaint(build())
