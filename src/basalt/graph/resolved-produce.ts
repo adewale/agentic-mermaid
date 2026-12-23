@@ -1,6 +1,7 @@
 import { isOwnedFamily } from '../../experimental/owned-family.ts'
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
-import { graphWithLayoutLinkCurves, graphPlacementSetup, prepareGraphLayoutText } from '../../layout-engine.ts'
+import { graphPlacementSetup } from './place/setup.ts'
+import { graphWithLayoutLinkCurves, prepareGraphLayoutText } from './place/candidates.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { flowchartViewportPlacementOptions, flowchartViewportSearchPolicy } from '../../layout/flowchart-viewport.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'

@@ -10,7 +10,7 @@ import { clearElkLayoutCache, elkGraphKey, elkLayoutSync, fitElkSizesToLayoutGri
 import type { LayerReuse } from '../elk-layered/kernel/graph.ts'
 import * as solvers from '../elk-solver.ts'
 import { estimatedResidency } from '../experimental/cache-residency.ts'
-import { prepareGraphPlacement } from '../layout-engine.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
 import { parseMermaid } from '../parser.ts'
 import { withPerformanceObserver } from '../performance-observations.ts'
 

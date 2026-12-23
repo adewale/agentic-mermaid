@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { parseMermaid } from '../../../parser.ts'
-import { prepareGraphPlacement } from '../../../layout-engine.ts'
+import { prepareGraphPlacement } from '../../../basalt/graph/place/setup.ts'
 import { createPlacementTopology, compilePlacementTopology } from '../../../basalt/graph/place/topology.ts'
 import { createIdentityTable } from '../../../basalt/core/ids.ts'
 import { placeGraph } from '../../../basalt/graph/place/direct.ts'
