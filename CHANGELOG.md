@@ -504,6 +504,16 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- A Sankey flow above 1,000,000 now renders on every path. The Scene
+  checked a mark's data value (`channels.value`) against the 1,000,000-unit
+  bound for coordinates, but a flow value is authored data, not a length, and
+  is drawn scaled. A default render drew
+  `sankey-beta\nSolar,Grid,2500000\nGrid,Homes,2000000`, while
+  `layoutSafety: 'strict'` threw `SceneValidationError`
+  (`channels.value: must not exceed 1000000 user units`) and `verify` reported
+  `ok: false`. The value is now checked as a finite number only, so all three
+  agree. No real diagram in the quality corpus has a flow above 840.
+
 - **A parsed Flowchart or State diagram is admitted once, field by field.**
   Every public render entry reads each field of the caller's object once and
   copies it. A field of the wrong type now throws a `TypeError` that names

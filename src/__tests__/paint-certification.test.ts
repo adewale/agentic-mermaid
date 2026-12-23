@@ -711,8 +711,11 @@ test('both pipelines certify text drawn without a fitted advance only when its i
 }, 60_000)
 
 test('built-in families expose request-bound graphical, verification, layout and quality proof', () => {
-  for (const family of knownBuiltinFamilies()) {
-    const source = getFamily(family)!.example
+  const rows: Array<readonly [string, string]> = knownBuiltinFamilies().map(family => [family, getFamily(family)!.example])
+  // A flow value is data, not a length: the trusted default render, strict
+  // render and verify all draw a Sankey flow above the Scene extent (R9-1).
+  rows.push(['sankey above the Scene extent', 'sankey-beta\nSolar,Grid,2500000\nGrid,Homes,2000000'])
+  for (const [family, source] of rows) {
     const renderOptions = { layoutSafety: 'strict' as const }
     const expectedStatus = 'passed'
     const rendered = renderMermaidSVGWithReceipt(source, renderOptions)
