@@ -20,16 +20,6 @@ export const EDGE_LABEL_PADDING = 7
 export const LABEL_CANVAS_MARGIN = 8
 export const TITLE_SIDE_PADDING = 40
 
-export interface LayoutGroup {
-  headerHeight?: number
-  id: string
-  x: number
-  y: number
-  width: number
-  height: number
-  children: LayoutGroup[]
-}
-
 /** A positioned unit's box as it stands now. Units move during layout, so
  * read it again after a move rather than keep an earlier one. */
 export function unitRectangle(unit: Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>): Rectangle {

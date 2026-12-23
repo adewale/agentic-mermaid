@@ -11,24 +11,25 @@ import { ARCHITECTURE_GROUP_ICON_TITLE_OFFSET } from '../../../architecture/conf
 import type { ArchitectureLayoutMetrics } from '../../../architecture/config.ts'
 import { preparePixelText } from '../../../shared/prepared-text.ts'
 import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
-import type { ArchitectureDiagram, ArchitectureEndpoint, ArchitectureService, PositionedArchitectureEdge, PositionedArchitectureGroup, PositionedArchitectureJunction, PositionedArchitectureService } from '../../../architecture/types.ts'
+import type { ArchitectureDiagram, ArchitectureEndpoint, ArchitectureService } from '../../../architecture/types.ts'
+import type { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionFace, ArchitectureRoute, ArchitectureServiceFace } from './positioned.ts'
 import { EDGE_EXIT_GAP, GROUP_EDGE_PAD, type ResolvedEndpoint, unitRectangle } from './shared.ts'
 import { OPPOSITE_SIDE } from './arrange.ts'
 export function routeArchitectureEdge(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
-  serviceBounds: Map<string, PositionedArchitectureService>,
-  junctionBounds: Map<string, PositionedArchitectureJunction>,
-  groups: Map<string, PositionedArchitectureGroup>,
-  services: PositionedArchitectureService[],
-  junctionsById: Map<string, PositionedArchitectureJunction>,
+  serviceBounds: Map<string, ArchitectureServiceFace>,
+  junctionBounds: Map<string, ArchitectureJunctionFace>,
+  groups: Map<string, ArchitectureGroupFace>,
+  services: ArchitectureServiceFace[],
+  junctionsById: Map<string, ArchitectureJunctionFace>,
   terminal: { start: number; end: number },
   radius: number,
   drawn: readonly Point[][],
   labelPadding: number,
   apart: readonly Point[][] = [],
   spread: { source?: number; target?: number } = {},
-): PositionedArchitectureEdge {
+): ArchitectureRoute {
   const obstacles = architectureRouteObstacles(edge, servicesById, groups, services, junctionsById, labelPadding)
   const strips = titleStrips(groups, services, junctionsById)
   const groupFrames = ancestorFrameLines(edge, servicesById, groups, junctionsById)
@@ -42,7 +43,7 @@ export function routeArchitectureEdge(
   for (const endpoint of [edge.source, edge.target]) {
     const group = endpoint.boundary === 'group' ? groups.get(servicesById.get(endpoint.id)!.parentId!) : undefined
     const bounds = group ?? serviceBounds.get(endpoint.id) ?? junctionBounds.get(endpoint.id)!
-    obstacles.push({ ...bounds, id: group?.id ?? endpoint.id, kind: group ? 'group' : serviceBounds.has(endpoint.id) ? 'service' : 'junction' })
+    obstacles.push({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, id: group?.id ?? endpoint.id, kind: group ? 'group' : serviceBounds.has(endpoint.id) ? 'service' : 'junction' })
   }
   const routeFrom = (along: { source?: number; target?: number }) => {
     const source = resolveEndpoint(edge.source, servicesById, serviceBounds, junctionBounds, groups, terminal.start ? terminal.start + radius : 0, along.source)
@@ -195,7 +196,7 @@ const ROUTE_MIN_RUN = 8
 export const ROUTE_EPSILON = 0.001
 
 /** The family renderer uses this retained measured band verbatim. */
-function architectureHeaderObstacle(group: PositionedArchitectureGroup): RouteObstacle | undefined {
+function architectureHeaderObstacle(group: ArchitectureGroupFace): RouteObstacle | undefined {
   const height = group.headerHeight
   // The writer uses the retained band height independently of its frame.
   if (height === undefined || !Number.isFinite(height) || height < 0) {
@@ -211,7 +212,7 @@ function architectureHeaderObstacle(group: PositionedArchitectureGroup): RouteOb
  * runs from the frame's left side to the end of its label; any other route
  * keeps off the whole band.
  */
-export function architectureHeaderObstacles(group: PositionedArchitectureGroup, crossed: boolean, labelPadding: number): RouteObstacle[] {
+export function architectureHeaderObstacles(group: ArchitectureGroupFace, crossed: boolean, labelPadding: number): RouteObstacle[] {
   const band = architectureHeaderObstacle(group)
   if (!band || !crossed) return band ? [band] : []
   const title = titleClearX(group, labelPadding) - group.x
@@ -221,7 +222,7 @@ export function architectureHeaderObstacles(group: PositionedArchitectureGroup, 
 /** The least x of a route crossing a group's header band beside its title:
  * the end of the painted title (icon offset, or label padding, plus the
  * label, as the renderer draws it) and TITLE_CLEARANCE. */
-export function titleClearX(group: PositionedArchitectureGroup, labelPadding: number): number {
+export function titleClearX(group: ArchitectureGroupFace, labelPadding: number): number {
   return group.x + (group.icon ? ARCHITECTURE_GROUP_ICON_TITLE_OFFSET : labelPadding) + (group.labelBlock?.width ?? 0) + TITLE_CLEARANCE
 }
 
@@ -230,7 +231,7 @@ export function titleClearX(group: PositionedArchitectureGroup, labelPadding: nu
 export function groupsEdgeEntersOrLeaves(
   edge: Pick<ArchitectureDiagram['edges'][number], 'source' | 'target'>,
   servicesById: Map<string, ArchitectureService>,
-  groups: Map<string, PositionedArchitectureGroup>,
+  groups: Map<string, ArchitectureGroupFace>,
   junctionsById: Map<string, { parentId?: string }>,
 ): Set<string> {
   const chain = (end: ArchitectureEndpoint): Set<string> => {
@@ -253,9 +254,9 @@ export function groupsEdgeEntersOrLeaves(
 export function architectureRouteObstacles(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
-  groups: Map<string, PositionedArchitectureGroup>,
-  services: PositionedArchitectureService[],
-  junctionsById: Map<string, PositionedArchitectureJunction>,
+  groups: Map<string, ArchitectureGroupFace>,
+  services: ArchitectureServiceFace[],
+  junctionsById: Map<string, ArchitectureJunctionFace>,
   labelPadding: number,
 ): RouteObstacle[] {
   const excludedGroups = endpointAncestorGroups(edge, servicesById, groups, junctionsById)
@@ -306,8 +307,8 @@ function leadShortOfFrames(endpoint: { anchor: Point; exit: Point }, side: Archi
 function endpointAncestorGroups(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
-  groups: Map<string, PositionedArchitectureGroup>,
-  junctionsById: Map<string, PositionedArchitectureJunction>,
+  groups: Map<string, ArchitectureGroupFace>,
+  junctionsById: Map<string, ArchitectureJunctionFace>,
 ): Set<string> {
   const ancestors = new Set<string>()
   for (const endpoint of [edge.source, edge.target]) {
@@ -331,8 +332,8 @@ type FrameLine = readonly [Point, Point]
 export function ancestorFrameLines(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
-  groups: Map<string, PositionedArchitectureGroup>,
-  junctionsById: Map<string, PositionedArchitectureJunction>,
+  groups: Map<string, ArchitectureGroupFace>,
+  junctionsById: Map<string, ArchitectureJunctionFace>,
 ): FrameLine[] {
   const lines: FrameLine[] = []
   for (const id of endpointAncestorGroups(edge, servicesById, groups, junctionsById)) {
@@ -426,7 +427,7 @@ const TITLE_STRIP_COST = 0.5
 /** The strip of each group between its header band and its first member or
  * child group (`lo`, `hi`): a level run there reads as underlining the title
  * (EDGE_UNDER_GROUP_TITLE). */
-function titleStrips(groups: Map<string, PositionedArchitectureGroup>, services: readonly PositionedArchitectureService[], junctions: Map<string, PositionedArchitectureJunction>): [number, number][] {
+function titleStrips(groups: Map<string, ArchitectureGroupFace>, services: readonly ArchitectureServiceFace[], junctions: Map<string, ArchitectureJunctionFace>): [number, number][] {
   const members = [...services, ...junctions.values(), ...groups.values()]
   return [...groups.values()].flatMap(group => {
     const tops = members.filter(member => member.parentId === group.id).map(member => member.y)
@@ -481,14 +482,14 @@ function headingOf(from: Point, to: Point): RouterDirection | undefined {
  * eval/overlap-audit rather than hidden).
  */
 export function separateEdgeLabels(
-  edges: PositionedArchitectureEdge[],
-  services: PositionedArchitectureService[],
+  edges: ArchitectureEdgeFace[],
+  services: ArchitectureServiceFace[],
   metrics?: ArchitectureLayoutMetrics,
 ): void {
   const FS = metrics?.edgeFontSize ?? 11
   const FW = metrics?.edgeFontWeight ?? 400
   const PAD = 6
-  const boxAt = (edge: PositionedArchitectureEdge, cx: number, cy: number): Rectangle => {
+  const boxAt = (edge: ArchitectureEdgeFace, cx: number, cy: number): Rectangle => {
     const block = edge.labelBlock ?? preparePixelText(edge.label!, { display: 'formatted', fontSize: FS, fontWeight: FW, letterSpacing: metrics?.edgeLetterSpacing })
     const w = block.width + PAD * 2
     const h = block.height + PAD * 2
@@ -533,9 +534,9 @@ export function separateEdgeLabels(
 function resolveEndpoint(
   endpoint: ArchitectureEndpoint,
   servicesById: Map<string, ArchitectureService>,
-  serviceBounds: Map<string, PositionedArchitectureService>,
-  junctionBounds: Map<string, PositionedArchitectureJunction>,
-  groups: Map<string, PositionedArchitectureGroup>,
+  serviceBounds: Map<string, ArchitectureServiceFace>,
+  junctionBounds: Map<string, ArchitectureJunctionFace>,
+  groups: Map<string, ArchitectureGroupFace>,
   lead = 0,
   along?: number,
 ): ResolvedEndpoint {
@@ -586,7 +587,7 @@ function circleAnchor(bounds: Rectangle, side: ArchitectureEndpoint['side']): Po
   }
 }
 
-function groupAnchor(group: PositionedArchitectureGroup, child: Rectangle, side: ArchitectureEndpoint['side']): Point {
+function groupAnchor(group: ArchitectureGroupFace, child: Rectangle, side: ArchitectureEndpoint['side']): Point {
   const childCx = child.x + child.width / 2
   const childCy = child.y + child.height / 2
 

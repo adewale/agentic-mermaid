@@ -12,7 +12,7 @@ import { directionToElk } from '../../../layout/backend.ts'
 import { measureRenderStage } from '../../../render-stages.ts'
 import { type DisplayTextInput, resolveLabelContent } from '../../../shared/display-text.ts'
 import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
-import { rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
+import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
@@ -79,8 +79,6 @@ export interface ErKernelPlacement {
   routes: Map<number, number>
 }
 
-/** Read a box row back as a rectangle. */
-export const boxOf = (slab: GeometrySlab<'raw-pixel'>, at: number): Rectangle => rectangleFromSize(slab.boxes.x[at]!, slab.boxes.y[at]!, slab.boxes.width[at]!, slab.boxes.height[at]!)
 /** Read a path row back as its points. */
 export function pathPoints(slab: GeometrySlab<'raw-pixel'>, path: number): Array<{ x: number; y: number }> {
   const start = slab.paths.pointStart[path]!, count = slab.paths.pointCount[path]!, points: Array<{ x: number; y: number }> = []
