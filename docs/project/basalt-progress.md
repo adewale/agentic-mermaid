@@ -6,49 +6,40 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-STOPPED at the plan §9 speed condition after a full quiet measurement. All
-agents/jobs stopped. No cutover; A1 unfinished, A2/A3 not started.
+Updated 23 December 2026, 09:30 UTC, by the integrator (owner's session). The
+earlier "STOPPED" entry is superseded: work resumed under decisions 12–16
+(plan §10).
 
-- G7: actual public full217 at60aba cold1.188 [95%1.158,1.219],25 cases beyond
-  A/A1.469; repeat0.499 [.461,.535],0 beyondA/A1.321.217 SVGs exact each,
-  zero errors, clean stamps. Cold speed gate FAILS; repeat passes this run.
-- G8: exact text-leaf move reduces common1,537raw; measured gate now FAIL55
-  fields/22 families, startup7 passes. Prior d2 private Flow/State graphs fit;
-  final combined private graph is not requalified. Budgets unchanged.
-- CI e13 completed: compilation passes, package contract rejects staging chunk
-  and28 generic chunks versus24 expected. Dependent unit/browser jobs skipped.
-  Quality fails payload only; high dependency audit now passes. NOT green.
-- G1/G4: frozencc9 default656+tufte656 exact,217 native/439 original each.
-  Public1302 calls across Bun/bundledNode24/Chromium: zero errors/differences.
-  Compared with9dd,412 paint/receipts exact +22 conservative/runtime,221
-  inspection/event differences retained. Eleven warm misses fixed, matching9dd.
-- Palette:12 SVGs/44 phase counts exact9dd, no numeric observation regression.
-- Memory: one077→b8 pair retained heap94.48→82.88MB, RSS317.15→328.56MB;
-  no overall peak-memory win claim. G5/G6 full peer gates remain unrun.
-- Remaining correctness/transition scope: original DIRECT/group pre-paint
-  admissions, raw-backend finishing bridge for a missing finished slot, and
-  complete family/format cutover. Node source-direct remains unqualified;
-  bundled Node functional evidence is labeled explicitly. Never promote G3.
-
-Integration: `basalt-backend`, `/workspace/agentic-mermaid`, latest code60aba86dd.
-Both typechecks/full Node/browser/ZenUML build pass at35c (runtimecc9).
-Later changes are benchmark selection, docs, cost assertion and exact text-leaf
-move52d→60aba; leaf product lazy ESM/DTS,46/9882 tests,16 full records and
-independent review pass. No fresh full CI verdict at60aba. All code checkpoints
-are committed; final evidence entry below records the stop and remote save.
-
-Do not resume speculative micro-optimizations. If work resumes, first read the
-plan's G1–G8/decision13 and current CI packaging/payload failures. Kind-scoped
-nearNodes/nearEdges queries were traced as equivalent but NOT implemented or
-profiled. Prior direct-helper speeds exclude public certification and are not G7.
-Original9dd3e47360a3a96c0c10aabb943b342bb650a5bb at
-`/workspace/basalt-lanes/reference` stays immutable: never build/install/mutate.
-
-At most3 writers; root integrates code only and coordinates ONE compiler/build.
-Bun1.4.4: `/workspace/basalt-tools/node_modules/@oven/bun-linux-x64/bin/bun`;
-prepend its directory to PATH. Core then pinned repo checks serially; focused
-Bun tests use `--timeout 30000`; broad suites use CI. Read lane STATUS, inspect
-Git/remote heads, and keep evidence outside Git. No timing while workers run.
+- **State.**
+  - All ten graph-kit families render on Basalt behind the graph-kit switch,
+    which is off by default.
+  - The switch-on candidate is `basalt/flip`. It turns the switch on and
+    deletes the old class, er, architecture, c4 and block layouts (−10,469
+    lines). It is not merged: it renders about 9% slower than `9dd3e47`, and
+    the SVG bundle is 20.9% over its pre-Basalt size, against the 20%
+    allowance.
+- **Gates on `basalt-backend`.**
+  - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds.
+  - G3: switch-on certificates are identical on 1,312 renders.
+  - G7(b), repeat renders: Basalt is 0.48× public.
+  - G7(a), new renders: about 0.97 with the balanced-order tool, which
+    decision 16 adopts. Diagrams beyond the band in both of two runs: 2.
+  - G8: ceilings were raised 20% (decision 16); a fresh run is needed.
+  - Memory: Basalt 363 MB peak RSS and 66 MB heap after GC, against
+    pre-Basalt 363 and 62.
+- **Running lanes.**
+  - `regress`: W5.1, the shared-pipeline slowdown since `9dd3e47`, plus the
+    synchronous-bundle check.
+  - `certify-unify`: reversing W2.3, and paint geometry derived once.
+  - `terminal`: terminal receipts without pixel layout or Scene admission.
+  - `caching` and `survey`: measurement only.
+- **Next.**
+  - Merge the cutover with W4.1–W4.6, once G7 holds against the current
+    pipeline and the cost both paths share is reported (decision 16).
+  - Wave 5 and the packages added on 23 December.
+- **Where things are.**
+  - Review findings: `docs/project/basalt-review.md`.
+  - Packages: `docs/project/basalt-kit-plan.md`, waves 0–5.
 
 ## Delivery rules
 
