@@ -128,8 +128,26 @@ export interface RouteJunctionInput {
   readonly contraction: JunctionContraction
   readonly owners: readonly number[]
 }
+/** Authored features the route stages act on (plan §4.2(4)), read once from
+ * the edges of the graph the stages route. `fans`: some node is the source of
+ * two edges or the target of two, counting every edge, so a graph without one
+ * has no peer group, barycentre hub or fan-out for those stages to move.
+ * `rankDistance`: some edge asks for more than one rank. */
+export interface RouteFeatures { readonly fans: boolean; readonly rankDistance: boolean }
+export function routeFeatures(graph: Pick<MermaidGraph, 'edges'>): RouteFeatures {
+  const sources = new Set<string>(), targets = new Set<string>()
+  let fans = false, rankDistance = false
+  for (const edge of graph.edges) {
+    if (sources.has(edge.source) || targets.has(edge.target)) fans = true
+    sources.add(edge.source); targets.add(edge.target)
+    if ((edge.length ?? 1) > 1) rankDistance = true
+  }
+  return { fans, rankDistance }
+}
+
 export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
   const pendingJunction = junction
+  const features = routeFeatures(graph)
   const noteSources = graph.stateNotes ?? []
   const noteOwners = noteSources.map(source => placement.identities.intern({ id: source.id, role: 'note' }))
 
@@ -217,6 +235,8 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     refreshInputs, publishJunctionExpansion, withPointCopy,
     ownsLayoutInputs: (): boolean => ownsInputs(storage.setup.style),
     placement, topology, graph, setup, geometry, index, portPoints,
+    /** Of the graph the stages route; junction publication does not renew it. */
+    features,
     nodes, groups, groupRoots, edges, notes,
     box, point, pathPoints,
     appendPoint: (input: PointInput) => appendPoint(input),
