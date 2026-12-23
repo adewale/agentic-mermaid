@@ -25,7 +25,7 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { applyWrittenOutputSecurityPolicy } from './output-security.ts'
+import { applyOutputSecurityFindings, applyWrittenOutputSecurityPolicy, writtenStylesheetFindings } from './output-security.ts'
 import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
@@ -224,7 +224,7 @@ function renderPositionedWithTextMeasurement(
       ...(layoutCertification ? { layoutCertification } : {}),
     })
   }
-  const finishedDrawing = finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture)
+  const finishedDrawing = finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true)
   if (retained && drawing && finishingIdentity !== undefined && retained === directDrawingForFinish(request, layout, drawing, layoutCertification)) {
     retainFinishedDirectDrawing(request, layout, retained, {
       identity: finishingIdentity, svg: finishedDrawing.rendered.svg, diagnostics: Object.freeze(finishedDrawing.diagnostics.map(diagnostic => Object.freeze({ ...diagnostic }))),
@@ -233,11 +233,14 @@ function renderPositionedWithTextMeasurement(
   return finishedDrawing.rendered
 }
 
-/** The same original finishing body consumes new or cached backend bytes. */
+/** The same original finishing body consumes new or cached backend bytes.
+ * `written` marks bytes the built-in direct writer produced for the enrolled
+ * family's original producer; they are not walked again (owner decision 17). */
 export function finishBackendGraphicalDrawing(
   request: ResolvedRenderRequest, rawSvg: string, preparedText: boolean,
   layoutCertification: PaintLayoutCertification | undefined, colors: DiagramColors,
   injectAccessibilityEnabled: boolean, securityDiagnostics: OutputSecurityDiagnostic[], capture?: ScenePartCapture,
+  written = false,
 ): { rendered: ResolvedGraphicalExecution; diagnostics: readonly OutputSecurityDiagnostic[] } {
   const executionPlan = resolvedRenderExecutionPlanOf(request), family = executionPlan.family, effectiveOptions = request.renderOptions
   // Typed identities and family data attributes keep authored text verbatim
@@ -282,7 +285,12 @@ export function finishBackendGraphicalDrawing(
   // output-only projection: the shared request receipt retains authored
   // security intent, while no native/WASM/browser rasterizer can receive a
   // fetching reference from a conditional host backend.
-  const secured = measureRenderStage('svg-security', () => securityPolicy(svg, outputSecurity))
+  // Our own direct drawing is safe as written: the writer escapes every value
+  // and admission refused fetching or active CSS, so its stylesheets alone
+  // can carry a reference. The same decision then applies to those findings.
+  const secured = measureRenderStage('svg-security', () => written && securityPolicy === applyWrittenOutputSecurityPolicy
+    ? applyOutputSecurityFindings(svg, outputSecurity ?? 'default', writtenStylesheetFindings(svg))
+    : securityPolicy(svg, outputSecurity))
   securityDiagnostics.push(...secured.diagnostics)
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')
