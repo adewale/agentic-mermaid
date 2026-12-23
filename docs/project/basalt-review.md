@@ -1102,7 +1102,31 @@ Cross-examination confirmed both findings.
     switch-on paths.
   - `verify` reports that refusal instead of `INTERNAL_ERROR`.
   - The corpus digest is unchanged.
-- Response:
+- Response: Fixed on `basalt/r8`. `checkedAuthoredStyle`
+  (`src/shared/authored-style-paint.ts`), which every `style`, `classDef` and
+  `linkStyle` record passes on its way to layout in both pipelines, now
+  refuses a `stroke-width` whose `parseFloat` reading exceeds
+  `SCENE_VALIDATION_LIMITS.maxExtent` with a `SceneValidationError`
+  (`SCENE_BOUNDS`, path = the directive). The Gantt `todayMarker` check now
+  passes its width too.
+  - Basalt's edge-only `admitEdgeStrokeWidth` (`route-graph-source.ts`) is
+    deleted with its internal test; the public test replaces it. The Scene
+    admission check of `hit.strokeWidth` in `scene-validation-core.ts`
+    stays, because it also validates external Scenes.
+  - New test in `authored-style-color-admission.test.ts`: `style` and
+    `classDef` on a flowchart node, `classDef` on a state, `linkStyle 0`,
+    `linkStyle default` and `todayMarker`, at 1.7e308px, 2e6px and 1000001,
+    refused by `renderMermaidSVG` and ASCII. `verifyMermaid` reports
+    `RENDER_FAILED`, origin `source`, and 1e6px still renders. Without the fix
+    it fails (`RangeError: SVG number must be finite`). It passes on the
+    default run and with `AM_TEST_BACKEND=basalt`; the staged path
+    (`withBasaltPublicSvg`) refuses the same three sources.
+  - Corpus scan: 23 of 656 real diagrams author a stroke width, the largest
+    10; 0 exceed 1e6. The corpus digest is unchanged, `5c26de4c5e29c74a` over
+    1,312 renders, 0 errors, by default and with the switch on.
+  - Behaviour change, in CHANGELOG: node, group and todayMarker widths from
+    1e6 to about 8.5e307 are refused, as edge widths already were; ASCII
+    refuses the same sources.
 
 ### R8-2 (minor): the Basalt graph writer re-checks rows recording just wrote
 
@@ -1138,4 +1162,27 @@ Cross-examination confirmed both findings.
 - **How to confirm.**
   - The staged and switch-on corpus digests are unchanged.
   - The G3 seeded defects still fail.
-- Response:
+- Response: Fixed on `basalt/r8`, a behaviour-preserving deletion.
+  - `graph-document.ts` `body()`: the owner, `active` and role comparisons
+    are deleted for circles and ellipses, polygons, lines, lane frames,
+    curated-icon poses, image landscapes, semantic paths and document
+    paths, with the polygon `count < 3` and circle `rx !== ry` gates. The
+    document path's H/V/Q agreement gate stays.
+  - `connector-writer.ts`: the note-leader point comparison is deleted.
+    The path-level check above it (span, owner, note role) is not in the
+    finding and stays.
+  - `viewport.ts`: the `point()` helper no longer compares owner, `active`
+    or role, and the text-anchor comparison is deleted. Bound connector and
+    note-leader spans are current path rows: `setPath`, `appendPath` and the
+    route and place writers append them with the path's owner, role `route`,
+    active. One role test stays because it is not tautological. A `line`
+    recorded without a source box has `route` endpoints, and the viewport
+    has always declined those. It stays as an explicit line check. In the
+    corpus, 78 of 78 recorded lines have a source box.
+  - The slab's `active` column stays.
+  - Evidence: corpus digest `5c26de4c5e29c74a` over 1,312 renders, 0 errors,
+    by default and with the switch on. The kit oracle `--quick` report
+    (64 diagrams, all output kinds) is identical to `basalt-backend`
+    apart from timing. `basalt-graph-certify`, `basalt-certified-svg`
+    and `basalt-writer` pass by default and with `AM_TEST_BACKEND=basalt`,
+    so their seeded defects still fail certification. No new test.

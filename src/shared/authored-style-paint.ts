@@ -3,6 +3,7 @@
 // style-props.ts loads only with the families that parse styles.
 import { authoredCssPaintDescription, drawableAuthoredCssPaint } from './css-color.ts'
 import { syntaxError } from './syntax-error.ts'
+import { SCENE_VALIDATION_LIMITS, SceneValidationError } from '../scene/scene-validation-core.ts'
 
 /** Authored style properties that become a fill, a stroke or text ink. */
 const PAINT_PROPERTIES = ['fill', 'stroke', 'color'] as const
@@ -51,11 +52,25 @@ export function unsafeStylePaintError(subject: string, paint: StylePaint, direct
 }
 
 /** An authored `style`, `classDef` or `linkStyle` record on its way to layout,
- *  refused when it paints with something other than a CSS color. The error
- *  names the directive, the property and the value; scene validation, which
- *  still backs this check, can only name a scene path. */
+ *  refused when it paints with something other than a CSS color, or with a
+ *  stroke width past the Scene extent. The error names the directive, the
+ *  property and the value; scene validation, which still backs the color
+ *  check, can only name a scene path. */
 export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> | undefined>(style: T, directive: string): T {
   const paint = style && unsafeStylePaint(style)
   if (paint) throw unsafeStylePaintError(directive, paint, directive)
+  const width = style?.['stroke-width']
+  if (width !== undefined) admitAuthoredStrokeWidth(width, directive)
   return style
+}
+
+/** Every node, group and edge outline, hit stroke and viewport reads an
+ *  authored width as `parseFloat` reads it, so one past the Scene extent is
+ *  refused here, for every pipeline, before any of them derives geometry from
+ *  it. A width `parseFloat` cannot read (`var(--w)`) is left to the paint. */
+function admitAuthoredStrokeWidth(width: string, directive: string): void {
+  const parsed = Number.parseFloat(width)
+  if (Math.abs(parsed) > SCENE_VALIDATION_LIMITS.maxExtent) {
+    throw new SceneValidationError([{ code: 'SCENE_BOUNDS', path: directive, message: `stroke-width ${JSON.stringify(width)} must not exceed ${SCENE_VALIDATION_LIMITS.maxExtent} user units` }])
+  }
 }
