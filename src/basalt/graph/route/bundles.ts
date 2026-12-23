@@ -33,9 +33,12 @@ export function bundleRoutePaths(state: RouteStorage): ReadonlySet<number> {
       return edges.filter(other => hits.has(other))
     },
     trial(changes, check) {
-      const frame = access.begin()
+      // The check reads routes, never the port or crossing counters, so a
+      // bare slab frame serves: a port-lane frame would build both counters
+      // for its before-metrics and then forget them on rollback.
+      const frame = state.checkpoint()
       try { for (const [at, route] of changes) access.setPoints(at, route); return check() }
-      finally { frame.rollback() }
+      finally { state.rollback(frame) }
     },
   })
   // Each trade stages a few candidates over the same roster: keep the marker
