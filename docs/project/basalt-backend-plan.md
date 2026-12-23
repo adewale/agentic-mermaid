@@ -634,7 +634,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `src/basalt/core/text` | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |

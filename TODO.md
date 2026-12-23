@@ -388,8 +388,8 @@ gone from code and current docs. Dated documents may keep old words.
   and `header-lanes.ts` and the self-loop contact construction in `route.ts`
   repeat their positioned counterparts on the slab. The class model's
   `ambientTextTable` measures under the request's installed measurement
-  profile instead of `createMeasuredTextTable`, which installs its own; it
-  goes when Basalt owns the request's measurement profile. The marker-ink
+  profile rather than installing its own; it goes when Basalt owns the
+  request's measurement profile. The marker-ink
   verdict (`ClassPlacement.markerInk`) is not yet read by any receipt; at
   cutover an `'unverified'` verdict must make the layout certification
   unverified, never passed (decision 15).
@@ -402,8 +402,7 @@ gone from code and current docs. Dated documents may keep old words.
   from `scene/path-literal-writer.ts` because `basalt/svg/{paint-path,
   graph-document,semantic-path}.ts` import them from the old module, and
   `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in the core)
-  because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
-  import it there. Point those imports at the new modules, then drop the
+  because `basalt/graph/resolved-produce.ts` imports it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
 - [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
   (`todo`). The placement input (ELK graph construction, port hints, state
