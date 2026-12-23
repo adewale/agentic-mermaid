@@ -3,6 +3,7 @@
 //   bun eval/basalt/probe/cold.mjs <public|basalt> <fixtures|quick|corpus> > out.json
 //   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
 //   bun eval/basalt/probe/cold.mjs paired <cold|warm> [quick|corpus]   time only, see below
+//   bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>  G7(a)'s two-run count
 // `basalt` is the synchronous public SVG API under the internal native scope. The ELK
 // and position caches are off so repeated renders time the work. Fixtures get a
 // never-seen label per call; real Flow/State diagrams take the minimum of three
@@ -17,17 +18,30 @@
 // follows each arm equally often: a render is faster after a render of the
 // same path (warm processor and allocator state), so a fixed rotation with two
 // public arms timed the first public arm mostly after the second and Basalt
-// always after public, and read small diagrams up to 20% slower on Basalt. The
-// second public timing is an A/A control measured in the same run: each
-// comparison carries its own noise band; the second Basalt timing only keeps
-// the order balanced. Per input it reports the median Basalt / public ratio; over inputs, the geometric mean with a 95%
-// bootstrap interval, and the inputs slower than the A/A band (G7's second
-// clause). `cold` turns the ELK and position caches off and times new renders
-// (1 untimed then 5 rounds). `warm` leaves every cache on and times repeated
-// renders of the same source, as G7 and Trident do: 15 untimed calls per path,
-// then 20 rounds of four, giving 20 timings per arm. Warm
-// Basalt uses the actual public request and existing drawing/finished cache.
-// Its untimed call verifies native selection; ineligible fallbacks are failures.
+// always after public, and read small diagrams up to 20% slower on Basalt.
+// The second timing of each path is a self-against-self control measured in
+// the same run. Over inputs it reports the geometric-mean Basalt / public
+// ratio with a 95% bootstrap interval, the same for public / public again (the
+// A/A control), the A/A band, the inputs slower than that band (G7's second
+// clause) and `selfFlags`, the self-against-self ratios (public again / public,
+// Basalt again / Basalt) beyond the same band. `warm` leaves every cache on and
+// times repeated renders of the same source, as G7(b) and Trident do, in wall
+// time: 15 untimed calls per path, then 20 rounds of four; per input, the
+// ratio of the arms' medians. Warm Basalt uses the actual public request and
+// existing drawing/finished cache. The untimed call verifies native selection;
+// ineligible fallbacks are failures.
+// `cold` (G7(a), decision 27) turns the ELK and position caches off and times
+// new renders in this thread's CPU time, so a render the scheduler preempts on
+// a loaded machine is not charged the ticks it waited. After one untimed
+// render per path, rounds are sized so each arm totals about 100 ms (at least
+// 5 rounds); per input, the median over rounds of each round's ratio, so a
+// phase of the machine or of JIT warm-up falls on both arms of a round. Wall
+// time is measured alongside, summarised the same way under `wall`, and is not
+// the gate. CPU spent on other threads (concurrent GC, JIT) is not in the gate;
+// `otherThreadsShare` gives its share of process CPU while each path rendered.
+// A diagram counts against G7(a) when it is slower than the band in two runs:
+// `paired-both` intersects two runs' outputs, for Basalt / public and for the
+// self-against-self ratios, which must count none.
 // Memory is not measured here because both paths share the process: use `check`.
 import { readFileSync } from 'node:fs'
 
@@ -45,6 +59,18 @@ async function selectDiagrams(set) {
     return family === 'flowchart' || family === 'state'
   })
     .filter((diagram, index) => set !== 'quick' || slowest.has(diagram.id) || index % 10 === 0)
+}
+// Per-thread and process CPU clocks in ms: Linux clock_gettime through bun:ffi.
+// CLOCK_THREAD_CPUTIME_ID counts this thread only, to the nanosecond.
+// process.threadCpuUsage() reads getrusage, which the kernel advances only at
+// scheduler events, so one render often reads 0 or a whole step.
+async function cpuClocks() {
+  if (process.platform !== 'linux') throw Error('paired cold needs Linux clock_gettime(CLOCK_THREAD_CPUTIME_ID)')
+  const { dlopen, ptr } = await import('bun:ffi')
+  const { symbols } = dlopen('libc.so.6', { clock_gettime: { args: ['i32', 'ptr'], returns: 'i32' } })
+  const spec = new BigInt64Array(2), at = ptr(spec)
+  const read = id => { symbols.clock_gettime(id, at); return Number(spec[0]) * 1e3 + Number(spec[1]) / 1e6 }
+  return { thread: () => read(3), process: () => read(2) }
 }
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const compare = (a, b) => {
@@ -73,6 +99,20 @@ if (path === 'check') {
   console.log(JSON.stringify(compare(run('public'), run('basalt')), null, 1))
   process.exit(0)
 }
+if (path === 'paired-both') {
+  // G7(a)'s count: inputs beyond their own run's band in both runs, for Basalt / public
+  // and for the self-against-self ratios (which must count none).
+  const runs = [read(mode), read(third)]
+  const beyond = (run, key) => new Set(run.rows.filter(r => r[key] > run.aaBand).map(r => r.id))
+  const both = key => { const [x, y] = runs.map(run => beyond(run, key)); return [...x].filter(id => y.has(id)) }
+  const slower = both('ratio'), self = { public: both('aa'), basalt: both('bb') }
+  console.log(JSON.stringify({
+    measure: runs.map(run => run.measure ?? 'wall'), timeRatio: runs.map(run => run.timeRatio), interval95: runs.map(run => run.interval95), aaBand: runs.map(run => run.aaBand),
+    slowerInBoth: slower.length, selfFlagsInBoth: self.public.length + self.basalt.length,
+    slower: slower.map(id => ({ id, ratio: runs.map(run => +run.rows.find(r => r.id === id).ratio.toFixed(2)) })), self,
+  }, null, 1))
+  process.exit(0)
+}
 if (path === 'paired') {
   if (!['cold', 'warm'].includes(mode) || !['quick', 'corpus', undefined].includes(third)) {
     console.error('Usage: cold.mjs paired <cold|warm> [quick|corpus]')
@@ -99,11 +139,25 @@ if (path === 'paired') {
     if (!native) throw new Error('Internal native staging did not select this public request')
     return svg
   })
-  const [untimed, rounds] = mode === 'cold' ? [1, 5] : [15, 20]
+  const measure = mode === 'cold' ? 'thread-cpu' : 'wall'
+  const clock = mode === 'cold' ? await cpuClocks() : undefined
+  const [untimed, minimumRounds] = mode === 'cold' ? [1, 5] : [15, 20]
   const diagrams = await selectDiagrams(third ?? 'quick')
   const median = values => { const v = [...values].sort((x, y) => x - y), h = v.length >> 1; return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2 }
-  const time = (render, source) => { const start = performance.now(); render(source); return performance.now() - start }
-  const rows = [], errors = {}
+  // One sample: [thread CPU ms, wall ms, process CPU ms] when cold, wall ms only when warm.
+  const time = (render, source) => {
+    const wall = performance.now(), thread = clock?.thread(), all = clock?.process()
+    render(source)
+    const elapsed = performance.now() - wall
+    return clock ? [clock.thread() - thread, elapsed, clock.process() - all] : [elapsed, elapsed]
+  }
+  // Cold: median over rounds of the per-round ratio. Warm (G7(b), unchanged): ratio of medians.
+  const ratioOf = (t, k, over, under) => clock
+    ? median(t[under].map((sample, round) => t[over][round][k] / sample[k]))
+    : median(t[over].map(s => s[k])) / median(t[under].map(s => s[k]))
+  // The first diagrams would otherwise be timed while the process is still compiling both paths.
+  if (clock) for (const diagram of diagrams.slice(0, 10)) for (let i = 0; i < 3; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
+  const rows = [], errors = {}, cpu = { public: [0, 0], basalt: [0, 0] }
   // Seeded, so a run's arm order is reproducible.
   let order = 0x9e3779b9
   const shuffle = () => ((order = (Math.imul(order, 1103515245) + 12345) >>> 0) / 4294967296)
@@ -111,6 +165,10 @@ if (path === 'paired') {
     try {
       const a = renderMermaidSVG(diagram.source), b = selectedBasalt(diagram.source)
       for (let i = 1; i < untimed; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
+      // About 100 ms per arm (decision 27), from one more untimed render of each path.
+      const rounds = clock
+        ? Math.min(1000, Math.max(minimumRounds, Math.ceil(200 / (time(renderMermaidSVG, diagram.source)[0] + time(basalt, diagram.source)[0]))))
+        : minimumRounds
       const t = { a: [], b: [], aa: [], bb: [] }
       const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG], ['bb', basalt]]
       for (let round = 0; round < rounds; round++) {
@@ -118,8 +176,16 @@ if (path === 'paired') {
         for (let i = 3; i > 0; i--) { const j = Math.floor(shuffle() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
         for (const k of order) { const [arm, render] = arms[k]; t[arm].push(time(render, diagram.source)) }
       }
-      const pub = median(t.a), aa = median(t.aa)
-      rows.push({ id: diagram.id, publicMs: +pub.toFixed(3), basaltMs: +median(t.b).toFixed(3), ratio: median(t.b) / pub, aa: aa / pub, same: a === b, timingsMs: t })
+      const at = k => ({
+        publicMs: median(t.a.map(s => s[k])), basaltMs: median(t.b.map(s => s[k])),
+        ratio: ratioOf(t, k, 'b', 'a'), aa: ratioOf(t, k, 'aa', 'a'), bb: ratioOf(t, k, 'bb', 'b'),
+      })
+      const [gate, wall] = [at(0), at(1)]
+      if (clock) for (const [path, arm] of [['public', 'a'], ['public', 'aa'], ['basalt', 'b'], ['basalt', 'bb']]) for (const s of t[arm]) { cpu[path][0] += s[0]; cpu[path][1] += s[2] }
+      rows.push({
+        id: diagram.id, rounds, ...gate, publicMs: +gate.publicMs.toFixed(4), basaltMs: +gate.basaltMs.toFixed(4), same: a === b,
+        ...(clock ? { wall: { ...wall, publicMs: +wall.publicMs.toFixed(3), basaltMs: +wall.basaltMs.toFixed(3) } } : {}),
+      })
     } catch (error) { errors[diagram.id] = String(error?.message ?? error).slice(0, 120) }
   }
   // Seeded bootstrap over inputs, so the interval is reproducible for a given run.
@@ -132,17 +198,29 @@ if (path === 'paired') {
     means.sort((x, y) => x - y)
     return [+means[50].toFixed(3), +means[1949].toFixed(3)]
   }
-  // The A/A band is the 95th percentile of |log(public again / public)| over inputs.
-  const spread = rows.map(r => Math.abs(Math.log(r.aa))).sort((x, y) => x - y)
-  const band = Math.exp(spread[Math.min(spread.length - 1, Math.floor(spread.length * 0.95))] ?? 0)
-  const slower = rows.filter(r => r.ratio > band).sort((x, y) => y.ratio - x.ratio)
+  const summary = of => {
+    const r = rows.map(of)
+    // The A/A band is the 95th percentile of |log(public again / public)| over inputs.
+    const spread = r.map(x => Math.abs(Math.log(x.aa))).sort((x, y) => x - y)
+    const band = Math.exp(spread[Math.min(spread.length - 1, Math.floor(spread.length * 0.95))] ?? 0)
+    const slower = rows.filter(row => of(row).ratio > band).sort((x, y) => of(y).ratio - of(x).ratio)
+    return {
+      timeRatio: +geo(r.map(x => x.ratio)).toFixed(3), interval95: interval(r.map(x => x.ratio)),
+      aaRatio: +geo(r.map(x => x.aa)).toFixed(3), aaInterval95: interval(r.map(x => x.aa)), aaBand: +band.toFixed(3),
+      slowerThanBand: slower.length, fasterThanBand: r.filter(x => x.ratio < 1 / band).length,
+      // Public against itself sits beyond the band on about 2.5% of inputs by the
+      // band's definition; one run's count is therefore not zero. See `paired-both`.
+      selfFlags: r.filter(x => x.aa > band).length + r.filter(x => x.bb > band).length,
+      worst: slower.slice(0, 8).map(row => ({ id: row.id, ratio: +of(row).ratio.toFixed(2), publicMs: of(row).publicMs, basaltMs: of(row).basaltMs })),
+    }
+  }
+  const share = ([own, all]) => +(1 - own / all).toFixed(3)
   console.log(JSON.stringify({
-    boundary: 'staged synchronous public SVG API', rows, mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
+    boundary: 'staged synchronous public SVG API', measure, rows, mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
     identicalOutput: rows.filter(r => r.same).length,
-    timeRatio: +geo(rows.map(r => r.ratio)).toFixed(3), interval95: interval(rows.map(r => r.ratio)),
-    aaRatio: +geo(rows.map(r => r.aa)).toFixed(3), aaInterval95: interval(rows.map(r => r.aa)), aaBand: +band.toFixed(3),
-    slowerThanBand: slower.length, fasterThanBand: rows.filter(r => r.ratio < 1 / band).length,
-    worst: slower.slice(0, 8).map(r => ({ id: r.id, ratio: +r.ratio.toFixed(2), publicMs: r.publicMs, basaltMs: r.basaltMs })),
+    ...summary(r => r),
+    ...(clock ? { otherThreadsShare: { public: share(cpu.public), basalt: share(cpu.basalt) }, wall: summary(r => r.wall) } : {}),
+    runSeconds: +(performance.now() / 1000).toFixed(1),
   }, null, 1))
   process.exit(0)
 }
