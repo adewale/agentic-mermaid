@@ -1,7 +1,7 @@
 import { routeNodeShape } from './data.ts'
 import { equalizePeerGeometry } from '../../../layout/passes/peers.ts'
 import { routeClearOfNodes } from '../../../layout/passes/shared.ts'
-import { rectangleFromEdges, rectangleFromSize } from '../../../shared/rectangle.ts'
+import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import type { RouteStorage } from './model.ts'
 const BOXES = { kind: 'box' } as const
 
@@ -21,16 +21,7 @@ export function equalizeRoutePeers(state: RouteStorage) {
     label: at => { const row = state.edges[at]!.label; return row === undefined ? undefined : state.point(row) },
     setPoints: (at, points) => state.setRoute(at, points),
     setLabel: (at, point) => state.setLabel(at, point),
-    setBox(at, frame) {
-      const node = state.nodes[at]!, old = state.box(node.box), dx = frame.x - old.x, dy = frame.y - old.y
-      state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(frame.x, frame.y, frame.width, frame.height) })
-      for (const portAt of state.placement.nodes[node.placed]!.ports) {
-        const port = state.placement.ports[portAt]!, row = state.portPoints[portAt]!, point = state.point(row)
-        state.translateBox(port.box, dx, dy)
-        state.setAnchorPoint(row, { owner: node.owner, role: 'port', x: point.x + dx, y: point.y + dy })
-      }
-      for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, dx, dy)
-    },
+    setBox: (at, frame) => state.setNodeBox(at, frame),
     *frames() { for (const group of state.groups) yield state.box(group.box) },
     clearRoute(points, exclude) {
       const hits = new Set<number>()

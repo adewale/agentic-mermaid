@@ -5,7 +5,6 @@ import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { seatMeetingGeometry } from '../../../layout/passes/arrival-slots.ts'
 import { offOutlineRoute } from '../../../layout/passes/obstacle-routing.ts'
 import { routeClearOfNodes } from '../../../layout/passes/shared.ts'
-import { countEdgeCrossings } from '../../../layout-rubric.ts'
 import { LayoutMetricBudgetError } from '../../../layout/pass.ts'
 import { createRouteAccess } from './access.ts'
 import type { RouteStorage } from './model.ts'
@@ -15,7 +14,7 @@ import type { RouteStorage } from './model.ts'
 export function alignRoutePorts(state: RouteStorage) {
   const access = createRouteAccess(state), { nodes, edges, id, shape, edge: data, points } = access
   const nodeById = new Map(nodes.map(at => [id(at), at]))
-  const before = { ...state.preContractMetrics, portRate: access.metrics!().portRate, crossings: countEdgeCrossings(edges.map(at => ({ style: data(at).style, points: points(at) }))) }
+  const before = { ...state.preContractMetrics, ...access.metrics!() }
   if (!withinPortLaneGeometryBudget(access)) return { before, after: before }
   const transaction = access.begin(), sourceCopy = state.beginSourceValueCopy(), terminals = assignTerminalRoster(edges, data)
   const room = stateNoteRoomFromFrames(nodes.map(at => ({ id: id(at), ...state.box(state.nodes[at]!.box) })), state.groups.map(group => ({ id: state.placement.nodes[group.placed]!.id, ...state.box(group.box) })), state.graph, state.setup.style, state.setup.stateNoteMargin)

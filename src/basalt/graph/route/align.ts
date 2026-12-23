@@ -28,18 +28,7 @@ export function alignRouteLayers(state: RouteStorage) {
     points: at => state.pathPoints(state.edges[at]!.path),
     label: at => { const anchor = state.edges[at]!.label; return anchor === undefined ? undefined : state.point(anchor) },
     setPoints: (at, points) => state.setRoute(at, points),
-    setAxis(at, axis, value) {
-      const node = state.nodes[at]!, before = state.box(node.box), next = { ...before, [axis]: value }, delta = value - before[axis]
-      state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(next.x, next.y, next.width, next.height) })
-      // Source-contact frames follow their body; immutable kernel pieces are
-      // retained separately, so this does not mutate placement or its oracle.
-      for (const portAt of state.placement.nodes[node.placed]!.ports) {
-        const port = state.placement.ports[portAt]!, index = state.portPoints[portAt]!, point = state.point(index)
-        state.translateBox(port.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-        state.setAnchorPoint(index, { owner: node.owner, role: 'port', x: axis === 'x' ? point.x + delta : point.x, y: axis === 'y' ? point.y + delta : point.y })
-      }
-      for (const labelAt of state.placement.nodes[node.placed]!.labels) state.translateBox(state.placement.labels[labelAt]!.box, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-    },
+    setAxis(at, axis, value) { state.setNodeBox(at, { ...state.box(state.nodes[at]!.box), [axis]: value }) },
     *frames() { for (const group of state.groups) yield state.box(group.box) },
     nearNodes(box: AlignmentBox) {
       const hits = new Set<number>()
