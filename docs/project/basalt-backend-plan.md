@@ -1389,6 +1389,19 @@ if a family's Basalt path is not faster than its current one.
     throws. This predates Basalt and is out of scope until the Flowchart and
     State cutover is done.
 
+30. A standing queue, and work does not stop for open questions (owner
+    decision, 23 December 2026). This amends decision 26.
+    - **Idle slots.** When an agent finishes, the next item starts at once.
+      Critical-path items come first. When the critical path has nothing
+      ready, the slot takes the next parked item, in this order:
+      1. R9-4;
+      2. W5.12 timing;
+      3. decision 23 for the 23 directly drawn families.
+    - **Open questions.** While a question to the owner is open, the
+      affected lane builds the integrator's recommended answer on its branch,
+      and other work continues. Nothing that depends on the answer merges
+      until the owner answers. A different answer redoes only that branch.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
