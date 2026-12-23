@@ -15,8 +15,8 @@ import { positionFamilyForDirectRender, retainedFamilyProjection } from '../posi
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 
-// Both arms run with the position cache off: the old arm must not read a
-// final programme Basalt retained, and the adapter must not need one.
+// Both arms run with the output cache off, so each one lays out and draws
+// afresh.
 const uncached = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache')
 const fixture = (name: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}`, import.meta.url), 'utf8')
 const official = (id: string) => {
