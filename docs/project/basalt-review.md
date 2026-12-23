@@ -1824,7 +1824,11 @@ Response:
 - **How to confirm:** digest unchanged; the candidate, final-field and
   viewport tests pass.
 
-Response:
+Response: Fixed by "Read candidate comparisons straight from their records".
+Both readers call `facts(handle)` directly, and the viewport reader shares
+its `width` and `height` with the comparison. Corpus digest
+`5c26de4c5e29c74a`; SVG and receipt digests over the 656 real diagrams are
+unchanged with a balanced quality search and with an 800×600 viewport.
 
 ### R12-4 (minor): the glossary defines the two cache terms by removed behaviour
 

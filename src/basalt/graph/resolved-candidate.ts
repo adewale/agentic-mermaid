@@ -13,7 +13,7 @@ import { nonRegressingAlternativeRead } from '../../layout/non-regressing-altern
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
-import { type RouteStorage, type RouteFinalInputs } from './route/model.ts'
+import { type RouteStorage } from './route/model.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
 import { projectRouteGraphTitle, type RouteTitleProjection, type RouteTitle } from './route/title.ts'
 
@@ -56,23 +56,13 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, consume
     const plan = prepareColdRouteCandidates(producer)
     let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
-    handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => {
-      // Share scalar reads for the two candidates during comparison.
-      const reads = new Map<RouteProduction, ReturnType<typeof facts>>()
-      const read = (handle: RouteProduction) => {
-        let entry = reads.get(handle)
-        if (!entry) { entry = facts(handle); reads.set(handle, entry) }
-        return entry
-      }
-      const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
-        width: value => read(value).read.width(), height: value => read(value).read.height(),
-        edges: value => read(value).read.edges, style: (value, edge) => read(value).read.edge(edge).style,
-        points: (value, edge) => read(value).read.points(edge),
-        members: value => [...read(value).read.nodes.map(at => ({ kind: 'node' as const, at })), ...read(value).read.edges.map(at => ({ kind: 'edge' as const, at }))],
-        block: (value, member) => member.kind === 'node' ? read(value).read.nodeBlock(member.at) : read(value).read.edgeBlock(member.at),
-      })
-      return result
-    })
+    handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+      width: value => facts(value).read.width(), height: value => facts(value).read.height(),
+      edges: value => facts(value).read.edges, style: (value, edge) => facts(value).read.edge(edge).style,
+      points: (value, edge) => facts(value).read.points(edge),
+      members: value => { const { nodes, edges } = facts(value).read; return [...nodes.map(at => ({ kind: 'node' as const, at })), ...edges.map(at => ({ kind: 'edge' as const, at }))] },
+      block: (value, member) => member.kind === 'node' ? facts(value).read.nodeBlock(member.at) : facts(value).read.edgeBlock(member.at),
+    }))
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
     return handle
   }
@@ -130,35 +120,21 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
     const input = (trial.produced.state).final
     return { trial, input }
   }
+  const width = (handle: RouteProduction) => { const { input, trial } = facts(handle); return input.geometry.boxes.width[trial.produced.canvas]! }
+  const height = (handle: RouteProduction) => { const { input, trial } = facts(handle); return input.geometry.boxes.height[trial.produced.canvas]! }
   const read: ViewportSearchRead<RouteProduction, number> = {
-    width: handle => { const value = facts(handle); return value.input.geometry.boxes.width[value.trial.produced.canvas]! },
-    height: handle => { const value = facts(handle); return value.input.geometry.boxes.height[value.trial.produced.canvas]! },
+    width, height,
     nodes: handle => facts(handle).trial.nodes,
     labelWidth: (handle, at) => facts(handle).input.nodes[at]!.labelBlock?.width,
     label: (handle, at) => facts(handle).input.nodes[at]!.source.label,
-    nonRegressing(first, other) {
-      const reads = new Map<RouteProduction, { value: ReturnType<typeof facts>; paths: Map<number, ReturnType<RouteFinalInputs['pathPoints']>> }>()
-      const current = (handle: RouteProduction) => {
-        let entry = reads.get(handle)
-        if (!entry) { const value = facts(handle); entry = { value, paths: new Map() }; reads.set(handle, entry) }
-        return entry
-      }
-      const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
-        width: handle => { const value = current(handle).value; return value.input.geometry.boxes.width[value.trial.produced.canvas]! },
-        height: handle => { const value = current(handle).value; return value.input.geometry.boxes.height[value.trial.produced.canvas]! },
-        edges: handle => current(handle).value.input.edges.map((_, at) => at),
-        style: (handle, at) => current(handle).value.input.edges[at]!.presentation.style,
-        points(handle, at) {
-          const entry = current(handle)
-          let points = entry.paths.get(at)
-          if (!points) { points = entry.value.input.pathPoints(entry.value.input.edges[at]!.path); entry.paths.set(at, points) }
-          return points
-        },
-        members: handle => { const value = current(handle).value.input; return [...value.nodes.map((_, at) => ({ kind: 'node' as const, at })), ...value.edges.map((_, at) => ({ kind: 'edge' as const, at }))] },
-        block: (handle, member) => { const value = current(handle).value.input; return member.kind === 'node' ? value.nodes[member.at]!.labelBlock : value.edges[member.at]!.labelBlock },
-      })
-      return result
-    },
+    nonRegressing: (first, other) => nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+      width, height,
+      edges: handle => facts(handle).input.edges.map((_, at) => at),
+      style: (handle, at) => facts(handle).input.edges[at]!.presentation.style,
+      points: (handle, at) => { const { input } = facts(handle); return input.pathPoints(input.edges[at]!.path) },
+      members: handle => { const { input } = facts(handle); return [...input.nodes.map((_, at) => ({ kind: 'node' as const, at })), ...input.edges.map((_, at) => ({ kind: 'edge' as const, at }))] },
+      block: (handle, member) => { const { input } = facts(handle); return (member.kind === 'node' ? input.nodes : input.edges)[member.at]!.labelBlock },
+    }),
   }
   return {
     place(producer: RouteGraphProducer): RouteProduction {
