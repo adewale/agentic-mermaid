@@ -242,8 +242,9 @@ function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderP
   const files = elk ? staticClosure([...reached, elkOutput]) : reached
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
 }
-// The ceilings judge the path a default render takes: the switch setting of
-// the measured checkout. The other setting is reported for the cutover.
+// The ceilings judge both switch settings: the path a default render takes
+// (the measured checkout's setting) and the other one, so the cutover that
+// flips the switch stays within the same ceilings (Basalt plan, G8).
 async function graphKitSwitchSetting(): Promise<SwitchSetting> {
   try {
     const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelected?: () => boolean }
@@ -402,8 +403,8 @@ const report = {
       },
     ]),
   ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
-  // Informational: the budgeted closure with the graph-kit switch set the
-  // other way, for the cutover that flips it.
+  // The budgeted closure with the graph-kit switch set the other way; the
+  // same ceilings judge it.
   switchedFamilies: {
     graphKitSwitch: otherSwitch,
     families: Object.fromEntries(
@@ -436,11 +437,14 @@ function checkBudget(label: string, actual: TransferSize & { requests: number },
 }
 if (!MEASURE_ONLY) {
   checkBudget('initial', report.initial, budgets.initial)
-  for (const id of BROWSER_BUILTIN_FAMILY_IDS) checkBudget(id, report.budgetedFamilies[id], budgets.families[id])
+  for (const id of BROWSER_BUILTIN_FAMILY_IDS) {
+    checkBudget(`${id} (graph-kit switch ${defaultSwitch})`, report.budgetedFamilies[id], budgets.families[id])
+    checkBudget(`${id} (graph-kit switch ${otherSwitch})`, report.switchedFamilies.families[id], budgets.families[id])
+  }
 }
 if (problems.length > 0) throw new Error(`Async browser size budgets exceeded:\n${problems.join('\n')}`)
 
 if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
 else {
-  process.stdout.write(`browser lazy build verified: ${report.initial.gzip} B initial gzip; ` + `${elkFamilies.length} families budget the shared on-demand ELK transfer; ` + `${MEASURED_FAMILY_IDS.length - elkFamilies.length} family graphs exclude it\n`)
+  process.stdout.write(`browser lazy build verified with the graph-kit switch ${defaultSwitch} (default) and ${otherSwitch}: ${report.initial.gzip} B initial gzip; ` + `${elkFamilies.length} families budget the shared on-demand ELK transfer; ` + `${MEASURED_FAMILY_IDS.length - elkFamilies.length} family graphs exclude it\n`)
 }
