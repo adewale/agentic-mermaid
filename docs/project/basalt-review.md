@@ -815,7 +815,7 @@ dropped one; three survived, one important and two minor.
   - Typecheck and lint are clean.
   - The grep finds no unreferenced export.
   - G1 is unchanged.
-- Response:
+- Response: done on `basalt/certify-b`. `renderer.ts` loses the 18 functions that had no production caller once followed through (`graphMarkersWithoutEdges`, `lowerGraphConnectorDrawing`, the six `render*Node` programs for plain rectangles, semantic paths, images and icons with `renderMediaNodeBody`, and the predicates only they used, `isClassicNumericNodeBody` included), and its own copies of the classic-numeric and numeric-semantic shape tables. Both pipelines now classify node bodies through `src/basalt/paint/nodes.ts` (`isClassicNumericShape`, `isNumericSemanticNodeBody`, `isSemanticPathNodeBody`). `curated-icon-programs.test.ts` now compares Basalt's `paintNode` known-icon program with `renderNode` and checks `nodePaintProgram`; it fails when Basalt's artwork paint changes. Typecheck and lint are clean, the importer grep finds no unreferenced function, G1 unchanged (`5c26de4c5e29c74a`, 1312 renders).
 
 ### R6-4 (minor): marker-view retention compares every edge on every geometry revision
 

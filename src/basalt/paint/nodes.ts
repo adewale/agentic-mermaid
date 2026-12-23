@@ -55,7 +55,10 @@ const NUMERIC_SEMANTIC_SHAPES: ReadonlySet<string> = new Set([
 ])
 const noMedia = (node: Media): boolean => node.icon === undefined && node.image === undefined && node.imageFrame === undefined
 const allBorders = (node: Body): boolean => node.borders === undefined || ['l', 'r', 't', 'b'].every(side => node.borders!.includes(side))
-const classicBody = (node: Body): boolean => CLASSIC_NUMERIC_SHAPES.has(node.shape) && node.semanticShape === undefined && (node.shape !== 'rectangle' || allBorders(node))
+/** A classic numeric shape with no semantic program; both pipelines classify
+ * node bodies with these tables. */
+export function isClassicNumericShape(node: Pick<Body, 'shape' | 'semanticShape'>): boolean { return CLASSIC_NUMERIC_SHAPES.has(node.shape) && node.semanticShape === undefined }
+const classicBody = (node: Body): boolean => isClassicNumericShape(node) && (node.shape !== 'rectangle' || allBorders(node))
 const numericSemanticBody = (node: Body): boolean => node.semanticShape !== undefined
   ? NUMERIC_SEMANTIC_SHAPES.has(node.semanticShape) && FLOWCHART_V11_SHAPES[node.semanticShape]?.geometry === node.shape
   : node.shape === 'rectangle' && !allBorders(node)
@@ -94,6 +97,8 @@ export function isNumericNodeBody(node: Body): boolean {
 }
 /** The writer's admission of a classic numeric body. */
 export function isClassicNumericNodeBody(node: Body): boolean { return classicBody(node) }
+/** The writer's admission of a numeric semantic body. */
+export function isNumericSemanticNodeBody(node: Body): boolean { return numericSemanticBody(node) }
 /** The writer's admission of a semantic path body. */
 export function isSemanticPathNodeBody(node: Body): boolean { return semanticPathBody(node) }
 
