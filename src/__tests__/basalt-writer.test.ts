@@ -273,6 +273,19 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(kinds).toEqual(new Set(['polygon', 'circle', 'line']))
     expect(roundedRefs).toBeGreaterThan(0)
   })
+  test('earlier renders release their recorded drawings, whatever idPrefix each used', async () => {
+    const draw = (idPrefix: string): WeakRef<object> => {
+      const recorded = recordSourceGraph('flowchart LR\nA --> B\nB <--> C')
+      writeFinalGraphSvg(recorded, { idPrefix })
+      return new WeakRef(recorded)
+    }
+    const drawings = Array.from({ length: 8 }, (_, at) => draw(`released-${at}-`))
+    // A WeakRef holds its target until the current turn ends.
+    await Bun.sleep(0)
+    Bun.gc(true)
+    // The newest drawing can outlive this collection in Bun; the next render frees it.
+    expect(drawings.slice(0, -1).filter(drawing => drawing.deref() !== undefined).length).toBe(0)
+  })
   test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
     const sources = [
       'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
