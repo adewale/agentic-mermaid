@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { renderMermaidSVGWithReceipt, renderResolvedScene } from '../index.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { verifyMermaid } from '../agent/verify.ts'
+import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -74,6 +75,8 @@ describe('Basalt Scene adapter', () => {
     ['PNG and receipt', official('official/state:stateDiagram.md#16'), source => { const rendered = renderMermaidPNGWithReceipt(source); return { png: Buffer.from(rendered.png).toString('base64'), receipt: rendered.receipt } }],
     ['resolved Scene', fixture('mermaid-660.mmd'), source => renderResolvedScene(source)],
     ['verify', official('official/state:stateDiagram.md#15'), source => verifyMermaid(source)],
+    ['a sketch look', fixture('mermaid-6337.mmd'), source => renderMermaidSVGWithReceipt(source, { embedFontImport: false, style: 'look:hand-drawn' })],
+    ['layout JSON', official('official/flowchart:flowchart.md#83'), source => layoutMermaidWithReceipt(source)],
   ]
   for (const [name, source, render] of surfaces) test(`the staged scope serves ${name} from Basalt's layout, identical to the public path`, () => {
     let stages = 0
