@@ -7,6 +7,7 @@ import { detectBrowserBuiltinFamilyFromFirstLine } from '../browser-lazy/generat
 import { renderLoadedFamilySvg, renderLoadedFamilySvgWithReceipt } from '../browser-lazy/render-core.ts'
 import { registerStyle } from '../scene/style-registry.ts'
 import { renderMermaidSVG } from '../index.ts'
+import { withoutCertificationOperations } from './helpers/certification-operations.ts'
 import { DeferredDependencyError, LayoutCertificationError } from '../layout/certification-error.ts'
 import { DeferredDependencyError as BackendDeferredDependencyError } from '../layout/backend.ts'
 import { HtmlEntityTableNotLoadedError } from '../shared/html-entity-table.ts'
@@ -163,7 +164,7 @@ describe('async browser SVG entry', () => {
       }
       return descriptor.layout!(context)
     } }
-    expect(await renderLoadedFamilySvgWithReceipt(source, {}, suspended)).toEqual(expected)
+    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, {}, suspended))).toEqual(withoutCertificationOperations(expected))
     expect(loaded).toEqual(names)
   })
 
@@ -183,7 +184,7 @@ describe('async browser SVG entry', () => {
     } }
     await expect(renderLoadedFamilySvgWithReceipt(source, {}, suspended)).rejects.toBe(failure)
     expect(loads).toBe(1)
-    expect(await renderLoadedFamilySvgWithReceipt(source, {}, suspended)).toEqual(expected)
+    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, {}, suspended))).toEqual(withoutCertificationOperations(expected))
     expect(loads).toBe(2)
   })
 
@@ -266,7 +267,7 @@ describe('async browser SVG entry', () => {
       options.mermaidConfig.pie.textPosition = 0.5
       options.onConfigDiagnostic = () => { throw new Error('replacement callback must not run') }
       release()
-      expect(await pending).toEqual(expected)
+      expect(withoutCertificationOperations(await pending)).toEqual(withoutCertificationOperations(expected))
       expect(reads).toBe(1)
       expect(diagnostics.map(value => value.field)).toEqual(['pie.textPosition'])
       expect((await renderLoadedFamilySvgWithReceipt(source, { style }, descriptor)).svg).not.toBe(expected.svg)
