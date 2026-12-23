@@ -1,7 +1,7 @@
 import type { MermaidGraph } from '../../../types.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { RouteProductionOptions } from '../../graph/produce.ts'
-import { withSwimlanePlacement } from '../../swimlane/place.ts'
+import { withFamilyPlacement } from '../../graph/place-families.ts'
 import type { ArchitectureLayout } from './positioned.ts'
 
 /** A placed node's box row in the layout's slab. */
@@ -23,7 +23,7 @@ export interface ArchitecturePlacement {
  * size leave with them. Nodes without an authored unit (an empty group's
  * body) get no row. */
 export function placeArchitectureGraph(graph: MermaidGraph, options: RouteProductionOptions, layout: ArchitectureLayout): ArchitecturePlacement {
-  return withSwimlanePlacement(graph, options, placement => {
+  return withFamilyPlacement(graph, options, placement => {
     const boxes = placement.geometry.boxes, groups = placement.input.groups
     const row = (owner: number, role: 'node' | 'group', box: number) => layout.slab.appendBox({ owner, role, ...rectangleFromSize(boxes.x[box]!, boxes.y[box]!, boxes.width[box]!, boxes.height[box]!) })
     const group = (at: number): ArchitecturePlacedGroup => ({ id: groups[at]!.id, box: row(layout.owner(groups[at]!.id, 'group'), 'group', groups[at]!.box), headerHeight: placement.text.groups[at]!.headerHeight, children: groups[at]!.children.map(group) })
