@@ -1,10 +1,6 @@
 import { projectGraphFields, type GraphProjectionRead, type GraphProjectionSink } from '../../../agent/layout-to-rendered.ts'
-import type { DiagramKind, RenderedLayout } from '../../../agent/types.ts'
-import { assessRenderedLayoutHardViolations } from '../../../family-rubric.ts'
-import { finalFamilyReceipt, withFinalFamilyCheck } from '../../../layout/final-family-policy.ts'
-import type { UncertifiedLayoutReceipt } from '../../../layout/uncertified-layout.ts'
+import type { FamilyPositionedView } from '../../../agent/family-registry.ts'
 import { projectionFromEntries } from '../../../positioned-views/label-geometry.ts'
-import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import type { RouteStorage } from './model.ts'
 
 /** The normalized graph projection's source accessors over selected slab
@@ -30,16 +26,9 @@ export function routeProjectionRead(state: RouteStorage, canvas: number, members
 
 const objectSink: GraphProjectionSink<unknown> = { value: value => value, record: fields => projectionFromEntries(fields), list: values => values }
 
-/** The original final family check (`<family>:final`) over the normalized
- * projection of a selected read, assessed as `kind`: the positioning
- * controller's report/strict policy, merged with the read's earlier
- * uncertified receipt. A non-finite value throws the projection's own error
- * inside the check's error boundary. */
-export function assessFinalProjection<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, kind: DiagramKind, request: ResolvedRenderRequest,
-  previous: () => UncertifiedLayoutReceipt | undefined): UncertifiedLayoutReceipt | undefined {
-  const strategy = `${kind}:final`
-  return withFinalFamilyCheck(strategy, () => {
-    const projected = projectGraphFields(read, objectSink) as Omit<RenderedLayout, 'kind'>
-    return finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projected, kind }), () => undefined, previous)
-  })
+/** The normalized graph projection of a read, as plain records: the view
+ * `projectGraphPositioned` gives for the same rows. A non-finite value throws
+ * the projection's own error. */
+export function projectRouteRead<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>): FamilyPositionedView {
+  return projectGraphFields(read, objectSink) as FamilyPositionedView
 }

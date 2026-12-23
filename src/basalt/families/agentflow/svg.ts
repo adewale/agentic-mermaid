@@ -24,7 +24,8 @@ import type { MermaidGraph } from '../../../types.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { withPreparedRouteProducer, type RouteProductionOptions } from '../../graph/resolved-produce.ts'
 import { withCheckedColdRouteGraph } from '../../graph/resolved-candidate.ts'
-import { assessFinalProjection, routeProjectionRead } from '../../graph/route/projection.ts'
+import { projectRouteRead, routeProjectionRead } from '../../graph/route/projection.ts'
+import { checkFamilyView } from '../direct-drawing.ts'
 
 /** Internal selection for the Agentflow family, not wired into any public
  * entry: a request it serves runs on Basalt's graph stages and writer; any
@@ -72,7 +73,7 @@ export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: 
     withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'), () => withTextMeasurementExecution(plan.textMeasurement, () => {
       const { graph, options } = agentflowRouteSource(effectiveFamilyLayoutContext(request))
       return withPreparedRouteProducer(graph, options, request, producer => withCheckedColdRouteGraph(producer,
-        read => assessFinalProjection(routeProjectionRead(read.state, read.canvas, read.membership), 'agentflow', request, () => read.uncertifiedLayout),
+        read => checkFamilyView(request, 'agentflow', () => projectRouteRead(routeProjectionRead(read.state, read.canvas, read.membership)), () => read.uncertifiedLayout).uncertifiedLayout,
         (layout, write) => {
           closeLayout()
           const output = measureRenderStage('drawing', () => {
