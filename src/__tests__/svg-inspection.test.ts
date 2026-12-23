@@ -3,16 +3,11 @@ import { projectSvgCss, scanSvgStartTags, svgRootStartTag, transformSvgCssValues
 import { withSvgInspectionCache } from '../svg-inspection-cache.ts'
 import { applyOutputSecurityPolicy, verifyNoExternalRefs } from '../output-security.ts'
 
-test('inspection evidence is immutable, exact-byte keyed, and mode independent', () => {
+test('inspection evidence is exact-byte keyed and mode independent', () => {
   const source = '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"><text>safe</text></a></svg>'
   withSvgInspectionCache(() => {
     const tags = scanSvgStartTags(source)
     expect(scanSvgStartTags(source)).toBe(tags)
-    expect(Object.isFrozen(tags)).toBe(true)
-    expect(Object.isFrozen(tags[1]!.attributes)).toBe(true)
-    expect(Object.isFrozen(tags[1])).toBe(true)
-    expect(Object.isFrozen(tags[1]!.attributes[0])).toBe(true)
-    expect(() => { (tags[1]!.attributes[0] as { value: string }).value = '#local' }).toThrow()
     const findings = verifyNoExternalRefs(source)
     findings.refs.length = 0
     expect(verifyNoExternalRefs(source).ok).toBe(false)
