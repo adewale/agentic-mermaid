@@ -3,7 +3,8 @@
  * restores it. Read from the slab, as the writer will place each marker; the
  * positioned path's check (src/class/marker-admission.ts) proves the same
  * through the Scene paint certification. Unsupported marker geometry and
- * exhausted work admit, as there. */
+ * exhausted work admit the layout, as there, but the verdict is then
+ * unverified rather than passed. */
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { classMarkerResources, getMarkerDefId, RELATION_LABEL_HALO_WIDTH, RELATION_LABEL_OFFSET_Y } from '../../../class/relationship-paint.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
@@ -120,10 +121,16 @@ function coveredStroke(earlier: MarkerInk, later: MarkerInk, from: number, work:
   return undefined
 }
 
-/** Reject a placement whose later marker hides an earlier marker's stroke. */
-export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork): void {
+/** The marker check's verdict: passed only when it ran to the end. */
+export type MarkerInkVerdict = 'passed' | 'unverified'
+
+/** Reject a placement whose later marker hides an earlier marker's stroke.
+ * Passes only after checking every overlapping pair; rounded routes, a
+ * caption without a seat, the pair limit and an exhausted ledger leave the
+ * check unverified (decision 15: never certified unless completed). */
+export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramColors, ledger: ClassWork): MarkerInkVerdict {
   const { model, slab } = placement, style = model.style, diagram = model.diagram
-  if (style.edgeBendRadius > 0 || ledger.exhausted) return
+  if (style.edgeBendRadius > 0 || ledger.exhausted) return 'unverified'
   const work = (): boolean => chargeClassWork(ledger)
   const resolve = createInlineColorAttributeResolver()
   const color = (value: string | undefined): RgbaColor | undefined => {
@@ -134,7 +141,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
   const width = Number.parseFloat(formatSvgNumericAttribute('stroke-width', String(style.lineWidth)))
   const resources = classMarkerResources(style), markers: MarkerInk[] = []
   for (let index = 0; index < diagram.relationships.length; index++) {
-    if (!work()) return
+    if (!work()) return 'unverified'
     const rel = diagram.relationships[index]!, points = routePoints(slab, placement.routes[index]!.path)
     if (points.length < 2) continue
     const start = rel.markerAt === 'from' || rel.markerAt === 'both' ? resources.find(marker => marker.id === getMarkerDefId(rel.fromType ?? rel.type)) : undefined
@@ -144,29 +151,29 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
     const first = { x: written(points[0]!.x), y: written(points[0]!.y) }, last = { x: written(points.at(-1)!.x), y: written(points.at(-1)!.y) }
     let next = first, previous = last
     for (let i = 1; i < points.length; i++) {
-      if (!work()) return
+      if (!work()) return 'unverified'
       const p = { x: written(points[i]!.x), y: written(points[i]!.y) }
       if (p.x !== first.x || p.y !== first.y) { next = p; break }
     }
     for (let i = points.length - 2; i >= 0; i--) {
-      if (!work()) return
+      if (!work()) return 'unverified'
       const p = { x: written(points[i]!.x), y: written(points[i]!.y) }
       if (p.x !== last.x || p.y !== last.y) { previous = p; break }
     }
     const mark = connector({ id: `class-marker-ink:${index}`, role: 'chrome', geometry: { kind: 'polyline', points: [first, next, previous, last] }, lineStyle: 'solid', paint: { fill: 'none', strokeWidth: String(width) }, markers: { ...(start ? { start } : {}), mid: [], ...(end ? { end } : {}) } })
     for (const region of connectorMarkerPaintRegions(mark)) {
-      if (!work() || !region.bounds) return
+      if (!work() || !region.bounds) return 'unverified'
       const position = region.position === 'start' ? 'start' : 'end', descriptor = position === 'start' ? start! : end!
       const owner = `relationship ${index} ${rel.from}->${rel.to} ${position}`
       const ink = position === 'start' ? markerInk(owner, region.bounds, descriptor, 'start', first, next, width, color, work) : markerInk(owner, region.bounds, descriptor, 'end', last, previous, width, color, work)
-      if (ledger.exhausted) return
+      if (ledger.exhausted) return 'unverified'
       markers.push(ink ?? { owner, bounds: region.bounds, hull: [], witnesses: [], fill: 'unknown', stroke: 'unknown', innerStroke: undefined })
     }
   }
-  if (markers.length < 2) return
+  if (markers.length < 2) return 'passed'
   // Notes, captions and cardinalities paint after the markers; their boxes may
   // restore covered ink, never establish it.
-  if (diagram.relationships.some((rel, i) => !!rel.label && placement.routes[i]!.label < 0)) return
+  if (diagram.relationships.some((rel, i) => !!rel.label && placement.routes[i]!.label < 0)) return 'unverified'
   const later: Rectangle[] = [], halo = RELATION_LABEL_HALO_WIDTH / 2
   diagram.relationships.forEach((rel, i) => {
     const route = placement.routes[i]!, points = routePoints(slab, route.path)
@@ -184,7 +191,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
     }
   })
   for (const place of placement.notes) {
-    if (!work()) return
+    if (!work()) return 'unverified'
     const b = boxOf(slab, place.box), target = pointOf(slab, place.target), anchor = pointOf(slab, place.anchor)
     later.push(rectangleFromEdges(b.x - 1, b.y - 1, b.x + b.width + 1, b.y + b.height + 1))
     if (target) {
@@ -194,10 +201,10 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
   }
   let pairs = 0
   for (let earlier = 0; earlier < markers.length; earlier++) for (let after = earlier + 1; after < markers.length; after++) {
-    if (!work()) return
+    if (!work()) return 'unverified'
     const a = markers[earlier]!, b = markers[after]!
     if (!rectanglesOverlap(a.bounds, b.bounds)) continue
-    if (pairs++ >= MAX_OCCLUSION_PAIRS) return
+    if (pairs++ >= MAX_OCCLUSION_PAIRS) return 'unverified'
     for (let from = 0; ;) {
       const witness = coveredStroke(a, b, from, work)
       if (ledger.exhausted || witness === undefined) break
@@ -206,5 +213,7 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
       if (markers.slice(after + 1).some(m => contains(m.bounds, point)) || later.some(box => contains(box, point))) continue
       throw new LayoutCertificationError([{ strategy: 'class-marker-meaning', violations: [`Later marker ${b.owner} covers actual stroke ink of ${a.owner}`] }])
     }
+    if (ledger.exhausted) return 'unverified'
   }
+  return 'passed'
 }

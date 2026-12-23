@@ -1,16 +1,24 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { layoutClassDiagram } from '../class/layout.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { classModel } from '../basalt/families/class/model.ts'
-import { ClassDecline, layoutClassModel } from '../basalt/families/class/index.ts'
+import { layoutClassModel } from '../basalt/families/class/index.ts'
 import { boxOf, type ClassPlacement, pointOf, routePoints } from '../basalt/families/class/place.ts'
 import type { PositionedClassDiagram } from '../class/types.ts'
+import { assertClassElkSelfContactsClear, constructClassElkSelfContacts } from '../class/elk-contacts.ts'
+import { CLASS_STYLE_DEFAULTS } from '../class/layout.ts'
+import { createClassMarkerAdmissionWork } from '../class/marker-admission-work.ts'
+import { assertSelfContactsClear, constructSelfContacts } from '../basalt/families/class/route.ts'
+import { createClassWork } from '../basalt/families/class/surfaces.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
+import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
+import { resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 
 // Basalt's class finishing (contact projection, the title band, arrivals
 // beside namespace titles, note and annotation seats) against the positioned
 // class layout, the oracle. Each case has a stage that moves geometry.
-const CASES: Array<{ name: string; source: string; title?: string; options?: RenderOptions }> = [
+const CASES: Array<{ name: string; source: string; title?: string; options?: RenderOptions; look?: string }> = [
   {
     // official Class #1: annotation seats move a cardinality off a marker.
     name: 'annotation seats beside markers',
@@ -26,6 +34,25 @@ const CASES: Array<{ name: string; source: string; title?: string; options?: Ren
   {
     name: 'lollipop interfaces and a note beside marked routes',
     source: 'classDiagram\nclass Engine\nEngine ()-- Car\nCar o-- Wheel : has\nnote for Car "drives"',
+  },
+  {
+    // Generated inputs (eval/basalt/class-probe.ts --sources): no real
+    // diagram reaches these stages. A dependency crossing a namespace header
+    // takes a bypass lane around it.
+    name: 'the header-route repair',
+    source: 'classDiagram\ndirection TB\nnamespace Company.Engineering.Backend0 {\n  class C2\n}\nnamespace A.Very.Long.Namespace.Title1 {\n  class C1\n}\nC2 ..> C2\nC1 <|-- C0\nC2 ..> C1 : rel2\nC0 <|-- C2\nC2 ..> C1',
+  },
+  {
+    // Rounded bypasses, proved clear of every other carrier, and rounded
+    // routes beside a note.
+    name: 'rounded header bypasses beside a note',
+    source: 'classDiagram\ndirection BT\nnamespace Core0 {\n  class C2\n}\nnamespace A.Very.Long.Namespace.Title1 {\n  class C4\n}\nC4 --> C3\nC4 ..> C0\nC2 o-- C2\nC2 ..|> C2 : rel3\nC4 o-- C0 : rel4\nC4 *-- C0\nnote for C4 "a note"',
+    look: 'status-dashboard',
+  },
+  {
+    name: 'rounded routes beside a moved note',
+    source: 'classDiagram\ndirection LR\nnamespace Core0 {\n  class C2\n}\nC0 --> C1\nC2 ..> C2\nC2 .. C1 : rel2\nC1 o-- C0\nC2 --> C2\nC2 ..> C2\nnote for C2 "a note"',
+    look: 'accessible-high-contrast',
   },
 ]
 
@@ -54,12 +81,68 @@ const parse = (source: string, title?: string) => {
   return { ...parseClassDiagram(lines, lines), ...(title ? { title } : {}) }
 }
 
-for (const { name, source, title, options = {} } of CASES) test(`class layout geometry equals the positioned layout: ${name}`, () => {
-  const diagram = parse(source, title)
-  expect(view(layoutClassModel(classModel(diagram, options, source)))).toEqual(expected(layoutClassDiagram(structuredClone(diagram), options)))
+for (const { name, source, title, options = {}, look } of CASES) test(`class layout geometry equals the positioned layout: ${name}`, () => {
+  const diagram = parse(source, title), face = look ? resolveStyleStackWithFace(look).face : undefined
+  if (look) expect(face?.edge?.bendRadius).toBeGreaterThan(0)
+  expect(view(layoutClassModel(classModel(diagram, options, source, face)))).toEqual(expected(layoutClassDiagram(structuredClone(diagram), options, face)))
 })
 
-test('class layout declines a route the header-route repair would move', () => {
-  const source = 'classDiagram\nnamespace Company.Engineering.Backend {\n  class Api\n  class Store\n}\nnamespace Company.Engineering.Frontend {\n  class View\n}\nView --> Api : calls\nApi *-- Store\nView ..|> Api'
-  expect(() => layoutClassModel(classModel(parse(source), {}, source))).toThrow(ClassDecline)
+// Real diagrams and generated ones never reach the self-loop constructor (it
+// rebuilds a loop whose solver legs drifted off axis), so it is compared with
+// the positioned path's constructor on that path's own drifted fixture.
+describe('self-loop contact construction equals the positioned constructor', () => {
+  const card = { x: 13038.936000000002, y: 248.7, width: 464.11, height: 96.7 }
+  const loop = [{ x: 13348.342666666667, y: 248.7 }, { x: 13348.34266666667, y: 238.7 }, { x: 13193.639333333334, y: 238.7 }, { x: 13193.639333333334, y: 248.7 }]
+  type Kind = 'constructed' | 'rounded-carrier' | 'rounded-card' | 'corner' | 'label' | 'marker' | 'cardinality' | 'nonparallel-inner' | 'reversed-inner' | 'narrow-loop' | 'axial' | 'foreign-marker'
+  function fixtures(kind: Kind) {
+    const source = 'classDiagram\nclass C2\nC2 -- C2', points = structuredClone(loop)
+    const diagram = parse(source), rel = diagram.relationships[0]!
+    const style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), cornerRadius: 0, edgeBendRadius: 0, lineWidth: 1 }
+    if (kind === 'rounded-carrier') style.edgeBendRadius = 8
+    if (kind === 'rounded-card') style.cornerRadius = 8
+    if (kind === 'corner') points[0]!.x = card.x
+    if (kind === 'label') rel.label = 'retained spine'
+    if (kind === 'marker') { rel.markerAt = 'to'; rel.type = 'association' }
+    if (kind === 'cardinality') rel.fromCardinality = '1'
+    if (kind === 'nonparallel-inner') points[2]!.y += 1
+    if (kind === 'reversed-inner') points[2]!.x = points[1]!.x + 1
+    if (kind === 'narrow-loop') { points[3]!.x = points[0]!.x - 0.25; points[2]!.x = points[3]!.x }
+    if (kind === 'axial') points[1]!.x = points[0]!.x
+    const model = classModel(diagram, {}, source)
+    model.style = style
+    const placement = layoutClassModel(model)
+    const at = placement.cards[0]!.box
+    placement.slab.setBox(at, { owner: placement.slab.boxes.owner[at]!, role: placement.slab.boxes.role[at]!, ...rectangleFromSize(card.x, card.y, card.width, card.height) })
+    placement.slab.replacePathPoints(placement.routes[0]!.path, model.relationOwners[0]!, points)
+    placement.width = 15000; placement.height = 1000
+    const positioned: PositionedClassDiagram = {
+      width: 15000, height: 1000, namespaces: [], notes: [],
+      classes: [{ id: 'C2', label: 'C2', ...card, headerHeight: 32.9, attrHeight: 28, methodHeight: 35.8, attributes: [], methods: [] }],
+      relationships: [{ ...rel, points: structuredClone(points) }],
+    }
+    return { placement, positioned, style }
+  }
+  test.each(['constructed', 'rounded-carrier', 'rounded-card', 'corner', 'label', 'marker', 'cardinality', 'nonparallel-inner', 'reversed-inner', 'narrow-loop', 'axial'] as const)('%s loop', kind => {
+    const { placement, positioned, style } = fixtures(kind)
+    const changed = constructSelfContacts(placement, createClassWork()), expected = constructClassElkSelfContacts(positioned, style, createClassMarkerAdmissionWork())
+    expect(changed && [...changed]).toEqual(expected && [...expected])
+    expect(routePoints(placement.slab, placement.routes[0]!.path)).toEqual(positioned.relationships[0]!.points)
+    if (kind === 'constructed') expect([...changed!]).toEqual([0])
+  })
+  test('a constructed loop is refused beside a final foreign marker, as the positioned check refuses it', () => {
+    const { placement, positioned, style } = fixtures('constructed')
+    const work = createClassWork(), changed = constructSelfContacts(placement, work), expected = constructClassElkSelfContacts(positioned, style, createClassMarkerAdmissionWork())
+    expect(() => assertSelfContactsClear(placement, changed, work)).not.toThrow()
+    expect(() => assertClassElkSelfContactsClear(positioned, style, expected, createClassMarkerAdmissionWork())).not.toThrow()
+    // A foreign inheritance arrowhead under the loop's middle.
+    const x = (loop[0]!.x + loop[3]!.x) / 2, marked = parse('classDiagram\nclass C2\nC2 -- C2\nF <|-- T')
+    marked.relationships[1] = { ...marked.relationships[1]!, from: 'F', to: 'T', markerAt: 'to', type: 'inheritance' }
+    const model = classModel(marked, {}, 'classDiagram'), foreign = layoutClassModel(model)
+    model.style = style
+    foreign.slab.replacePathPoints(foreign.routes[0]!.path, model.relationOwners[0]!, routePoints(placement.slab, placement.routes[0]!.path))
+    foreign.slab.replacePathPoints(foreign.routes[1]!.path, model.relationOwners[1]!, [{ x, y: 202 }, { x, y: 244.7 }])
+    expect(() => assertSelfContactsClear(foreign, changed, createClassWork())).toThrow('unproved final support')
+    positioned.relationships.push({ ...marked.relationships[1]!, points: [{ x, y: 202 }, { x, y: 244.7 }] })
+    expect(() => assertClassElkSelfContactsClear(positioned, style, expected, createClassMarkerAdmissionWork())).toThrow('unproved final support')
+  })
 })
