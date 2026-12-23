@@ -120,7 +120,10 @@ Structural findings that shape the plan:
 
 ## 2. The P groups: what Basalt uses, what replaces it, how to prove it
 
-Identity proof for every row: **G1 digest** (all 656 real diagrams through
+Proof for every row: **G1** as decision 25 defines it (plan §6): G1a over the
+family's real diagrams and one-step variants, and every byte difference from
+the **G1 digest** classified by G1b; a row meant to preserve output shows the
+digest unchanged (all 656 real diagrams through
 `renderMermaidSVG`, cold then warm, default and `look:tufte`; 2,624 SVGs,
 digest `2afcd7aaa088a117` at `de8f693f1`) plus `cold.mjs paired cold corpus`
 `identicalOutput` on the 217 Flowchart/State diagrams. Where a row touches
@@ -253,7 +256,8 @@ statically. Gate: heap after GC ≤ 66.7 MB on the same 217-diagram fixture
 Rules for every package: branch from current `basalt-backend`; one coherent
 commit per package; owned files listed, nothing else edited. Gates in every
 package: `bun run typecheck`, `bunx biome lint <changed>`, focused `bun test`
-for touched behaviour, **G1 digest** unchanged, `cold.mjs paired cold corpus`
+for touched behaviour, **G1** (decision 25: G1a passes, and the **G1 digest**
+is unchanged or each difference is classified by G1b), `cold.mjs paired cold corpus`
 `identicalOutput` 217/217 with ratio and A/A, **line delta** of `src/`
 (`git diff --numstat`, reported split inside/outside `src/basalt/`). Extra
 gates named per package. Packages marked ⚑ edit files that
@@ -308,8 +312,9 @@ the whole interval below 1.00, so W1.3 and W1.4 are required.
 
 Each package: family model → identity table and slab, family paint
 operations, family placement/routing on Basalt stages; the family's lazy
-descriptor gains `renderStagedSvg`. Gates: W0.2 oracle 100% identical for the
-family (SVG, tufte, sketch, PNG, Scene, layout JSON), G3, the family's G8
+descriptor gains `renderStagedSvg`. Gates: G1a for the family, and every
+difference the W0.2 oracle reports for it (SVG, tufte, sketch, PNG, Scene,
+layout JSON) classified by G1b (decision 25), G3, the family's G8
 download no larger than today, G7(a) on the family's real diagrams reported.
 
 | WP | Family | Owned files | Depends on | Size |
