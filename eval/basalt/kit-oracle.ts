@@ -50,6 +50,9 @@ const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../..
 const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
 const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
+// Arm B turns the switch on: install Basalt's producers here rather than
+// through whichever entry happens to import them.
+await import('../../src/basalt/graph-kit.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
