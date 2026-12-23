@@ -620,11 +620,20 @@ function bundledTextFace(stack: string | undefined): TextInkOverhang {
   return TEXT_INK_OVERHANG.inter!
 }
 
-/** A directly named bundled ink face; an unknown earlier family may resolve
- * to an installed face that the existing allowance table does not describe. */
+/** The CSS generic families resvg resolves itself. */
+const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy'])
+
+/** A first family whose ink the allowance table describes: a directly named
+ * bundled face, or an unquoted generic family where the allowance also falls
+ * back to Inter, as both resvg rasterizers draw every generic family in their
+ * default family, bundled Inter (src/agent/png.ts, website/src/png-wasm.ts),
+ * whatever system fonts load. An unknown earlier family may resolve to an
+ * installed face that the table does not describe. */
 export function hasBundledTextInkFont(stack: string): boolean {
-  const first = stack.split(',')[0]!.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()
-  return Object.hasOwn(TEXT_INK_OVERHANG, first)
+  const written = stack.split(',')[0]!.trim()
+  const first = written.replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, ' ').toLowerCase()
+  if (Object.hasOwn(TEXT_INK_OVERHANG, first)) return true
+  return written.toLowerCase() === first && GENERIC_FAMILIES.has(first) && bundledTextFace(stack) === TEXT_INK_OVERHANG.inter
 }
 
 /** How much a fitted advance stretches glyphs beyond the default estimate's
