@@ -28,6 +28,7 @@ import { layoutTreemapDiagram } from '../treemap/layout.ts'
 import { parseIshikawaDiagram } from '../ishikawa/parser.ts'
 import { layoutIshikawaDiagram } from '../ishikawa/layout.ts'
 import { withPerformanceObserver, type PerformanceWorkOwner } from '../performance-observations.ts'
+import { withRenderStageObserver } from '../render-stages.ts'
 
 function cartesian(sources: number, targets: number): string {
   const from = Array.from({ length: sources }, (_, i) => `a${i}`).join(' & ')
@@ -182,16 +183,24 @@ describe('graph work admission', () => {
       [header, ...Array.from({ length: sources }, (_, a) => Array.from({ length: targets }, (_, b) => `  A${a} --> B${b}`)).flat()].join('\n')
     const complete = (size: number): string =>
       ['classDiagram', ...Array.from({ length: size }, (_, i) => Array.from({ length: size - 1 - i }, (_, k) => `  K${i} <|-- K${i + k + 1}`)).flat()].join('\n')
-    const elk = spyOn(elkAdapter, 'elkLayoutSync').mockImplementation(() => { throw new Error('ELK started') })
-    try {
-      for (const [source, options] of [[table(30, 30), {}], [table(40, 40, 'classDiagram\ndirection LR'), {}], [complete(40), {}],
-        [table(30, 30), { graphLayout: {} }]] as const) expect(() => renderMermaidSVG(source, options)).toThrow(ClassLayoutWorkLimitError)
-      expect(elk).not.toHaveBeenCalled()
-      // Rounded routes skip that admission; 19 x 19 (145 bent pairs) renders.
-      for (const [source, options] of [[table(30, 30), { style: { roles: { edge: { bendRadius: 6 } } } }], [table(19, 19), {}]] as const) {
-        expect(() => renderMermaidSVG(source, options)).toThrow('ELK started')
-      }
-    } finally { elk.mockRestore() }
+    // Whether ELK placed the cards, observed at the public 'elk' render stage.
+    const elkStages = (run: () => unknown): { stages: number; error?: unknown } => {
+      let stages = 0
+      try { withRenderStageObserver(sample => { if (sample.stage === 'elk') stages++ }, run) } catch (error) { return { stages, error } }
+      return { stages }
+    }
+    for (const [source, options] of [[table(30, 30), {}], [table(40, 40, 'classDiagram\ndirection LR'), {}], [complete(40), {}],
+      [table(30, 30), { graphLayout: {} }]] as const) {
+      const run = elkStages(() => renderMermaidSVG(source, options))
+      expect(run.error).toBeInstanceOf(ClassLayoutWorkLimitError)
+      expect(run.stages).toBe(0)
+    }
+    // Rounded routes skip that admission; 19 x 19 (145 bent pairs) passes it.
+    for (const [source, options] of [[table(30, 30), { style: { roles: { edge: { bendRadius: 6 } } } }], [table(19, 19), {}]] as const) {
+      const run = elkStages(() => renderMermaidSVG(source, options))
+      expect(run.error).not.toBeInstanceOf(ClassLayoutWorkLimitError)
+      expect(run.stages).toBeGreaterThan(0)
+    }
   })
 
   test('graph and ELK admission count exactly 64 containers without counting the leaf as nesting', () => {

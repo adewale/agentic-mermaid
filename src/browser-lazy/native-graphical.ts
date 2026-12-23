@@ -3,9 +3,9 @@ import { originalGraphicalStagingEligibleFor, type GraphicalStagingHooks } from 
 import type { StagedGraphicalRenderer } from '../render-options-snapshot.ts'
 
 /** No native fetch for a request that the original selector must decline. */
-export async function resolveNativeGraphicalRendererFor(request: ResolvedRenderRequest, expected: GraphicalStagingHooks): Promise<StagedGraphicalRenderer | null> {
+export async function resolveNativeGraphicalRendererFor(request: ResolvedRenderRequest, expected: GraphicalStagingHooks, load: () => Promise<StagedGraphicalRenderer> = loadNativeGraphicalRenderer): Promise<StagedGraphicalRenderer | null> {
   if (!originalGraphicalStagingEligibleFor(request, expected)) return null
-  return loadNativeGraphicalRenderer()
+  return load()
 }
 
 /** The actual family-owned native dependency, shared by Flowchart and State. */

@@ -106,7 +106,9 @@ describe('scene fidelity', () => {
     expect(admitBackendSceneDocument(proxy)).not.toBe(admitted)
   })
 
-  test('admitted Scene reuse retains backend mode inference and family role authority', () => {
+  // Built-in role reconciliation runs only with Scene cross-checks
+  // (src/scene/admission.ts), which the Basalt run of the suites turns off.
+  test.skipIf(process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS !== '1')('admitted Scene reuse retains backend mode inference and family role authority', () => {
     const builtIn = scenes[0]!
     const family = getFamily(builtIn.family)!
     const internalOnly = admitFamilyScene(family, {

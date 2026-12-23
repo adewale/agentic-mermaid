@@ -32,3 +32,17 @@ export function expectBasaltReceiptParity(native: unknown, source: unknown) {
   expect(staged.operations.length).toBe(original.operations.length)
   staged.operations.forEach((count, at) => expect(count).toBeLessThanOrEqual(original.operations[at]!))
 }
+
+/** A value without its certification operation counts, for comparing two
+ * receipts whose paint checks were counted by different producers. */
+export function withoutCertificationOperations(value: unknown): unknown {
+  return splitCertificationOperations(value).value
+}
+
+/** Paint checks match apart from the operation count, which Basalt may
+ * spend less of than the original drawer (decision 14). */
+export function expectBasaltChecksParity(native: { operations: number }, source: { operations: number }) {
+  const { operations, ...rest } = native, { operations: sourceOperations, ...sourceRest } = source
+  expect(rest).toEqual(sourceRest)
+  expect(operations).toBeLessThanOrEqual(sourceOperations)
+}

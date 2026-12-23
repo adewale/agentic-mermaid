@@ -25,6 +25,8 @@ import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
+import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
 
 const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
 
@@ -192,7 +194,7 @@ for (const { direction, padding, shadow } of cases) {
   test(`actual ${direction} lane paint retains original evidence and work at padding ${padding}, shadow ${shadow}`, () => {
     const source = `---\nconfig:\n  layout: swimlane\n---\nflowchart ${direction}\n${body}`
     const options: RenderOptions = { padding, embedFontImport: false, ...(shadow ? { shadow: true } : {}) }
-    const expectedSvg = renderMermaidSVG(source, options)
+    const expectedSvg = onOriginalPath(() => renderMermaidSVG(source, options))
     const request = resolveRenderRequestForExecution(source, options, 'svg'), layout = positionFamilyForDirectRender(request)
     const context: RenderContext<PositionedGraph> = { positioned: layout.positioned as PositionedGraph, colors: request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(request) }
     const original = drawDirect(lowerGraphDrawing as DrawingProducer, context, 'flowchart', sceneBackendContext(request).style, true)
@@ -226,7 +228,7 @@ for (const { direction, padding, shadow } of cases) {
     const expected = sceneAssertionsEnabled(request)
       ? certifyScenePaint(lowerPositionedFamilyScene(request, layout), projection, { outputSupported: !request.appearance.colors.shadow })
       : directExpected
-    expect(actual.checks).toEqual(expected.checks)
+    expectBasaltChecksParity(actual.checks, expected.checks)
     expect(actual.coverage).toEqual(expected.coverage)
     const root = scanSvgStartTags(output.svg).find(tag => tag.name === 'svg')!
     const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
@@ -236,7 +238,9 @@ for (const { direction, padding, shadow } of cases) {
     expect(output.emission.document?.root.viewBox).toBe([directExpected.viewport.x, directExpected.viewport.y, directExpected.viewport.width, directExpected.viewport.height].map(formatSvgNumber).join(' '))
     if (direction === 'TD' && padding !== 13.125) {
       expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')
-      expect(expectedSvg).toContain('viewBox="-243 -243 1868.06371638 638"')
+      // The Scene cross-check path rounds the original's viewBox one unit lower;
+      // without it (the Basalt run) the original writes the same scalars.
+      expect(expectedSvg).toContain(sceneAssertionsEnabled(request) ? 'viewBox="-243 -243 1868.06371638 638"' : 'viewBox="-243 -243 1868.06371639 638"')
     }
     expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
     expect(actual.status).toBe(expected.status)

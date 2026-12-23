@@ -22,6 +22,8 @@ import { retainComparisonMetrics, nonRegressingAlternative } from '../layout/non
 import { withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
 import { invalidEndpointApproaches, laneContextFor, directLaneBlockers } from '../route-contracts.ts'
 import type { MermaidGraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
+
 
 const source = 'flowchart LR\nA -- first --> B\nB -- second --> A'
 
@@ -177,9 +179,10 @@ describe('bounded final layout certification', () => {
       run(context)
     }
     try {
-      const result = withPerformanceExperiments([], () => renderMermaidSVGWithReceipt('flowchart LR\nA --> B', {
+      // LAYOUT_PIPELINE is the original pipeline's pass list.
+      const result = onOriginalPath(() => withPerformanceExperiments([], () => renderMermaidSVGWithReceipt('flowchart LR\nA --> B', {
         graphLayout: { ...(balanced ? { quality: 'balanced' as const } : {}) },
-      }))
+      })))
       expect(mandatory).toBe(3)
       expect(optional).toBe(0)
       expect(result.svg).toContain('data-id="A"')

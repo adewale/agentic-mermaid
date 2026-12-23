@@ -15,6 +15,7 @@ import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
 
 // A render that another test file left in the positioned-layout cache would
 // skip graph placement, so the default source runs with that cache off.
@@ -32,7 +33,8 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
     const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
     states.push(state); visit?.(state, input.tracks)
-  }, execute)
+    // The placement input observer belongs to the original pipeline.
+  }, () => onOriginalPath(execute))
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
 }
