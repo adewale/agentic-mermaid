@@ -186,8 +186,6 @@ export function diamondSpreadLane(edge: PositionedEdge, source: PositionedNode, 
   return diamondSpreadAssignment(edge, source, ctx, axis)?.sourceLane
 }
 
-
-
 export interface DiamondSpreadTargetPortConstraint {
   sourcePort: PortSide | DiamondFacet
   sourceLane: number
@@ -229,16 +227,6 @@ export function satisfiesGeometryDiamondSpreadTargetPortConstraint(points: () =>
   const sourcePort = portPoint(source, constraint.sourcePort)
   const targetPort = shapePorts(target)[constraint.targetPort]
   return Math.abs(start.x - sourcePort.x) <= PORT_TOLERANCE && Math.abs(start.y - sourcePort.y) <= PORT_TOLERANCE && Math.abs(end.x - targetPort.x) <= PORT_TOLERANCE && Math.abs(end.y - targetPort.y) <= PORT_TOLERANCE
-}
-
-/**
- * Primary edges own the straight lane (spec §5): when proving a primary
- * lane, the reciprocal feedback partner's label is movable decoration —
- * the partner re-places it when it straightens, or keeps it on its detour —
- * so it must not veto the primary's lane.
- */
-export function isMovableReciprocalLabel(edge: PositionedEdge, other: PositionedEdge, ctx: LaneContext): boolean {
-  return movableGeometryReciprocalLabel(positionedLaneProofRead(ctx), edge, other)
 }
 
 export function edgeId(e: { source: string; target: string }): string {

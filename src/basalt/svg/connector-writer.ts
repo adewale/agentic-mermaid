@@ -199,7 +199,6 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     if (start === undefined || count === undefined || count < 2 || view.paths.owner[op.path] !== op.owner || recorded.identities[op.owner]?.role !== 'note' || recorded.identities[op.identity]?.id !== op.id) throw new TypeError('Invalid actual note-owned leader')
     const points: string[] = [], refs: number[] = []
     for (let at = start; at < start + count; at++) {
-      if (view.points.owner[at] !== op.owner || view.points.active[at] !== 1 || view.points.role[at] !== 'route') throw new TypeError('Note leader requires its current owned route points')
       const x = formatSvgNumber(view.points.x[at]!), y = formatSvgNumber(view.points.y[at]!)
       points.push(x + ',' + y); refs.push(written.appendPoint({ owner: op.owner, role: 'route', x: Number(x), y: Number(y) }))
     }

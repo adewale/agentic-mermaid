@@ -19,9 +19,11 @@ interface CanonicalWrapper {
 /** Canonical output owns configuration values; verbatim output owns authored
  * bytes. Multiple init layers must stay separate: sanitize-before-merge and
  * type-preserving assignment cannot be reconstructed from the folded map. */
-export function canonicalWrapperConfig(meta: RenderWrapperMetadata, family?: string): CanonicalWrapper {
+export function canonicalWrapperConfig(meta: RenderWrapperMetadata, family?: string, ownedFrontmatter = false): CanonicalWrapper {
   const captured = meta.wrapperSource !== undefined
-  const raw = captured ? mermaidAuthoredFrontmatter(meta.wrapperSource!) : mergeFrontmatterMaps({}, meta.frontmatter ?? {})
+  // Render admission hands over a frontmatter copy it owns; any other caller's
+  // map is copied here before its keys are moved.
+  const raw = captured ? mermaidAuthoredFrontmatter(meta.wrapperSource!) : ownedFrontmatter ? meta.frontmatter ?? {} : mergeFrontmatterMaps({}, meta.frontmatter ?? {})
   const top: MermaidFrontmatterMap = {}
   for (const key of ['title', 'displayMode']) {
     if (raw[key] !== undefined) { top[key] = raw[key]!; delete raw[key] }

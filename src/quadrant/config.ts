@@ -52,17 +52,6 @@ export interface QuadrantVisualConfig {
   useMaxWidth?: boolean
 }
 
-export const QUADRANT_WIRED_CONFIG_FIELDS = [
-  'chartWidth', 'chartHeight',
-  'titleFontSize', 'titlePadding',
-  'quadrantPadding', 'quadrantLabelFontSize',
-  'xAxisLabelFontSize', 'yAxisLabelFontSize',
-  'xAxisLabelPadding', 'yAxisLabelPadding',
-  'pointLabelFontSize', 'pointRadius', 'pointTextPadding',
-  'quadrantInternalBorderStrokeWidth', 'quadrantExternalBorderStrokeWidth',
-  'useMaxWidth',
-] as const
-
 const POSITIVE_FIELDS = [
   'chartWidth', 'chartHeight', 'titleFontSize', 'quadrantLabelFontSize',
   'xAxisLabelFontSize', 'yAxisLabelFontSize', 'pointLabelFontSize', 'pointRadius',

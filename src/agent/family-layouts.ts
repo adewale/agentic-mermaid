@@ -42,6 +42,7 @@ import { PaintLayoutCertificationError, retainRenderedPaintCertification } from 
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
+import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamilyForProjection, retainedFamilyProjection } from '../positioning.ts'
 import { clonePositioned, isRetainedPositionedSnapshot, sharesPositioned } from '../experimental/position-cache.ts'
@@ -108,7 +109,7 @@ export class FamilyLayoutError extends Error {
 }
 
 /** Project one already-resolved request without re-reading raw public options. */
-export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): ProjectedFamilyArtifact | null {
+export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): ProjectedFamilyArtifact | null {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== d.kind) {
@@ -266,7 +267,7 @@ export function layoutFamilyToRendered(d: ParsedDiagram, options: PositionFamily
 }
 
 /** Facade for adapters that already own a canonical request receipt. */
-export function layoutResolvedFamilyToRendered(d: ParsedDiagram, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
+export function layoutResolvedFamilyToRendered(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
   return positionResolvedFamilyArtifact(d, request, options)?.rendered ?? null
 }
 
@@ -290,7 +291,8 @@ export function ganttScheduleWarning(d: ValidDiagram): LayoutWarning | null {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     if (message.startsWith('GANTT_EMPTY')) return { code: 'EMPTY_DIAGRAM' }
-    return e instanceof AuthoredStyleColorError
+    // A refused todayMarker paint (color or stroke width) is the author's.
+    return e instanceof AuthoredStyleColorError || e instanceof SceneValidationError
       ? { code: 'RENDER_FAILED', reason: message, origin: 'source' }
       : { code: 'UNRESOLVABLE_SCHEDULE', reason: message }
   }

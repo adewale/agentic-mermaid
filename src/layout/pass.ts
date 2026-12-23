@@ -296,15 +296,3 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
   }
 }
 
-/** A pipeline is well-formed iff its array order is a topological order of `after`. */
-export function assertTopologicalOrder<C extends PassContextBase>(passes: ReadonlyArray<LayoutPass<C>>): void {
-  const seen = new Set<string>()
-  for (const pass of passes) {
-    for (const dep of pass.after) {
-      if (!seen.has(dep)) {
-        throw new Error(`LayoutPass pipeline order: '${pass.id}' precedes its dependency '${dep}'`)
-      }
-    }
-    seen.add(pass.id)
-  }
-}

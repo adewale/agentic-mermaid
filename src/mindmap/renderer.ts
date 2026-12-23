@@ -5,7 +5,6 @@ import type { PositionedMindmapDiagram, PositionedMindmapNode } from './types.ts
 import { MINDMAP_BRANCH_STROKE_WIDTH, MINDMAP_NODE_STROKE_WIDTH, mindmapBangPoints, mindmapCloud, mindmapCloudOutline } from './geometry.ts'
 import type { Geometry, MarkPaint } from '../scene/ir.ts'
 import { iconFallbackToken } from '../shared/icon-fallback.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolveColors } from '../theme.ts'
 import { ensureContrast, isHexColor, mixHex } from '../shared/color-math.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
@@ -16,10 +15,6 @@ import { categoricalPalette } from '../shared/categorical-palette.ts'
 import { projectConnectorPath } from '../scene/connector-path-projection.ts'
 
 const FONT_SIZE = 13
-
-export function renderMindmapSvg(ctx: RenderContext<PositionedMindmapDiagram>): string {
-  return DefaultBackend.render(lowerMindmapScene(ctx), { seed: 0 })
-}
 
 export function lowerMindmapDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedMindmapDiagram>): DrawingDocument<T> {
   const { positioned: diagram, colors, resolved } = ctx

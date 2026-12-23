@@ -8,12 +8,6 @@ import { layoutFlow, nodeCrossSize, nodeCrossStart, nodeMainStart, positionedNod
 
 export type FlowBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
 
-export function positionedEdgeForwardish(edge: Pick<PositionedEdge, 'source' | 'target'>, nodeMap: ReadonlyMap<string, FlowBox>, direction: Direction): boolean {
-  if (edge.source === edge.target) return false
-  const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
-  return !!source && !!target && flowForwardish(source, target, direction)
-}
-
 export function flowForwardish(source: FlowBox, target: FlowBox, direction: Direction): boolean {
   const f = layoutFlow(direction)
   const s = positionedNodeCenter(source), t = positionedNodeCenter(target)
@@ -24,10 +18,6 @@ export function sameFlowLayer(group: readonly FlowBox[], direction: Direction, t
   if (group.length < 2) return false
   const values = group.map(n => nodeMainStart(n, direction))
   return Math.max(...values) - Math.min(...values) <= tolerance
-}
-
-export function packFlowLayerCrossAxis(nodes: PositionedNode[], direction: Direction): void {
-  packFlowLayerGeometry(nodes, node => node, (node, axis, value) => { node[axis] = value }, direction)
 }
 
 export function packFlowLayerGeometry<Node>(nodes: readonly Node[], box: (node: Node) => FlowBox, setAxis: (node: Node, axis: 'x' | 'y', value: number) => void, direction: Direction): void {
@@ -85,16 +75,6 @@ export function rectInsideGroup(rect: { x: number; y: number; width: number; hei
     rect.y + rect.height <= group.y + group.height + 0.5
 }
 
-/** A post-ELK node move keeps its node inside every group frame that held it.
- * ELK places each authored member inside its group; a cosmetic snap, resize or
- * symmetric placement that would carry a member across a frame it does not
- * also refit must be declined, or the result cannot certify. */
-export function moveKeepsGroupContainment(before: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, after: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, groups: PositionedGroup[]): boolean {
-  // The frame tolerance identifies which frames held the node; the move
-  // itself may not push it any further past their edges than ELK placed it.
-  return moveKeepsFrameContainment(before, after, flattenPositionedGroups(groups))
-}
-
 /** Same frame test for a lazy stream of slab boxes or the existing groups. */
 export function moveKeepsFrameContainment(before: { x: number; y: number; width: number; height: number }, after: { x: number; y: number; width: number; height: number }, groups: Iterable<{ x: number; y: number; width: number; height: number }>): boolean {
   for (const group of groups) if (rectInsideGroup(before, group) && !(frameExcess(after, group) <= Math.max(frameExcess(before, group), 1e-6))) return false
@@ -104,15 +84,6 @@ export function moveKeepsFrameContainment(before: { x: number; y: number; width:
 /** How far a rectangle reaches past a group frame's nearest edge. */
 export function frameExcess(rect: Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): number {
   return Math.max(0, group.x - rect.x, group.y - rect.y, rect.x + rect.width - group.x - group.width, rect.y + rect.height - group.y - group.height)
-}
-
-export function expandGroupsForMainShift(
-  groups: PositionedGroup[],
-  rects: Array<{ x: number; y: number; width: number; height: number }>,
-  direction: Direction,
-  delta: number,
-): void {
-  expandGroupGeometryForMainShift(groups, group => group, group => group.children, (group, field, value) => { group[field] = value }, rects, direction, delta)
 }
 
 /** Same preorder, per-instance expansion and original scalar addition order. */
@@ -231,10 +202,6 @@ export function routeClearOfGeometryNodes<Node>(points: readonly Point[], read: 
   return true
 }
 
-export function shiftTerminalRunCross(edge: PositionedEdge, direction: Direction, fromEnd: boolean, delta: number): void {
-  shiftTerminalRun(edge, fromEnd, layoutFlow(direction).cross, delta)
-}
-
 type CrossShiftRead<Node, Edge> = Pick<PortLaneRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'nearNodes' | 'nearEdges'>
 type CrossShiftAccess<Node, Edge> = CrossShiftRead<Node, Edge> & Pick<PortLaneAccess<Node, Edge, never>, 'setAxis' | 'setPoints' | 'setLabel'>
 
@@ -266,10 +233,6 @@ export function shiftNodeGeometryCross<Node, Edge>(access: CrossShiftAccess<Node
     else if (target) shiftGeometryRoute(access, edge, f.cross, delta, true)
     else if (source) shiftGeometryRoute(access, edge, f.cross, delta, false)
   }
-}
-
-export function crossShiftSafe(movedIds: ReadonlySet<string>, nodes: PositionedNode[], edges: PositionedEdge[], direction: Direction, delta: number, style: LabelMetricsStyle): boolean {
-  return crossShiftGeometrySafe(positionedCrossShift(nodes, edges), movedIds, direction, delta, style)
 }
 
 export function crossShiftGeometrySafe<Node, Edge>(access: CrossShiftRead<Node, Edge>, movedIds: ReadonlySet<string>, direction: Direction, delta: number, style: LabelMetricsStyle): boolean {
