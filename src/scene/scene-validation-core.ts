@@ -1551,6 +1551,174 @@ export function sceneValidationMode(value: unknown, options: SceneValidationOpti
  * The caller reports final nesting depth and actual semantic enclosures while
  * composing fragments, then applies the final SVG security and byte gates.
  */
+// A drawing written by a built-in family's own producer is trusted as built
+// (owner decision 17, extending decision 8 to the shared direct writer). The
+// mark constructors and the one SVG writer give it its shape, escaping and
+// identity, so it is not validated again as a Scene. Only the drawn-scene
+// work limits and the one check that real hostile input still reaches are
+// kept. They consume the budgets in the same order and with the same paths
+// as validateNode and validateNodeSerialization, so a drawing that outgrows
+// a limit is refused exactly as before.
+
+function chargeDrawnPoint(state: ValidationState, path: () => string): void {
+  if (!state.budget.pointsExceeded) consumePointBudget(state.budget, path(), state.diagnostics)
+}
+
+function chargeDrawnPoints(value: readonly unknown[] | undefined, state: ValidationState, path: () => string): void {
+  if (!Array.isArray(value) || state.budget.pointCollections.has(value)) return
+  state.budget.pointCollections.add(value)
+  if (value.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', path(), 'contains too many points')
+  const count = Math.min(value.length, MAX_SCENE_NODES, Math.max(0, MAX_SCENE_POINTS - state.budget.points + 1))
+  for (let index = 0; index < count; index++) chargeDrawnPoint(state, () => `${path()}[${index}]`)
+}
+
+function chargeDrawnGeometry(value: Geometry | undefined, state: ValidationState, path: () => string, depth = 0): void {
+  if (!value || depth > MAX_SCENE_DEPTH) return
+  switch (value.kind) {
+    case 'polygon': case 'polyline': chargeDrawnPoints(value.points, state, () => `${path()}.points`); return
+    case 'path': {
+      chargeDrawnPathData(value.d, state, path)
+      // Connector and marker paths carry their sampled points beside `d`.
+      const sampled = value as { readonly points?: readonly unknown[]; readonly markerMidpoints?: readonly unknown[]; readonly subpaths?: readonly { readonly points?: readonly unknown[] }[] }
+      chargeDrawnPoints(sampled.points, state, () => `${path()}.points`)
+      chargeDrawnPoints(sampled.markerMidpoints, state, () => `${path()}.markerMidpoints`)
+      if (sampled.subpaths) for (let index = 0; index < Math.min(sampled.subpaths.length, MAX_SCENE_NODES); index++) {
+        chargeDrawnPoints(sampled.subpaths[index]!.points, state, () => `${path()}.subpaths[${index}].points`)
+      }
+      return
+    }
+    case 'compound':
+      if (value.children.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path()}.children`, 'contains too many geometries')
+      for (let index = 0; index < Math.min(value.children.length, MAX_SCENE_NODES); index++) {
+        chargeDrawnGeometry(value.children[index], state, () => `${path()}.children[${index}]`, depth + 1)
+      }
+  }
+}
+
+// Path data is bounded like a points list. A group of path parameters takes
+// at least two characters, so only data this long can hold more groups than
+// the limit, and only it is read again.
+const LONG_PATH_DATA = 2 * MAX_SCENE_POINTS
+
+function chargeDrawnPathData(d: string, state: ValidationState, path: () => string): void {
+  if (typeof d !== 'string' || d.length === 0 || d.length > MAX_TEXT_LENGTH) {
+    add(state.diagnostics, 'SCENE_SECURITY', `${path()}.d`, 'must use bounded SVG path data')
+  } else if (d.length >= LONG_PATH_DATA) {
+    const problem = svgPathDataProblem(d)
+    if (problem) add(state.diagnostics, 'SCENE_SECURITY', `${path()}.d`, `must use semantic SVG path data: ${problem}`)
+  }
+}
+
+function longPathData(value: Geometry | undefined, depth = 0): boolean {
+  if (!value || depth > MAX_SCENE_DEPTH) return false
+  if (value.kind === 'path') return typeof value.d === 'string' && value.d.length >= LONG_PATH_DATA
+  return value.kind === 'compound' && value.children.slice(0, MAX_SCENE_NODES).some(child => longPathData(child, depth + 1))
+}
+
+/** A terminal projection is derived from its route and charges no points;
+ * like the route, only its path data is bounded. */
+function chargeDrawnProjectionPathData(value: Geometry | undefined, state: ValidationState, path: () => string, depth = 0): void {
+  if (!value || depth > MAX_SCENE_DEPTH) return
+  if (value.kind === 'path') chargeDrawnPathData(value.d, state, path)
+  else if (value.kind === 'compound') {
+    for (let index = 0; index < Math.min(value.children.length, MAX_SCENE_NODES); index++) {
+      chargeDrawnProjectionPathData(value.children[index], state, () => `${path()}.children[${index}]`, depth + 1)
+    }
+  }
+}
+
+function chargeDrawnMarker(marker: MarkerDescriptor | undefined, state: ValidationState, path: () => string): void {
+  if (!marker) return
+  chargeDrawnGeometry(marker.geometry, state, () => `${path()}.geometry`)
+  if (marker.ref) chargeDrawnPoint(state, () => `${path()}.ref`)
+}
+
+function chargeDrawnText(value: string, state: ValidationState, path: () => string): void {
+  if (!state.budget.textExceeded) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', value, path(), state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
+}
+
+function chargeDrawnSerialization(node: SceneNode, path: string, state: ValidationState): string | undefined {
+  const serialized = sceneNodeSerialization(node)
+  // Three UTF-8 bytes per UTF-16 unit bound the exact count, which is
+  // needed only when the bound could cross either serialization budget.
+  if (serialized.length * 3 <= MAX_SERIALIZATION_BYTES_PER_NODE && state.budget.serializationBytes + serialized.length * 3 <= MAX_AGGREGATE_SERIALIZATION_BYTES) {
+    state.budget.serializationBytes += boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
+    return serialized
+  }
+  return validateNodeSerialization(node, path, state)
+}
+
+/** The trusted counterpart of validateNode followed by node()'s serialization. */
+function chargeDrawnNode(node: SceneNode, state: ValidationState): string | undefined {
+  const path = `scene.parts[${state.nodeCount}]`
+  if (++state.nodeCount > MAX_SCENE_NODES) {
+    if (state.nodeCount === MAX_SCENE_NODES + 1) add(state.diagnostics, 'SCENE_BOUNDS', path, 'contains too many Scene nodes', 'nodes')
+    return undefined
+  }
+  if (node.kind === 'document') {
+    const serialized = chargeDrawnSerialization(node, path, state)
+    const markers = node.markerResources ?? []
+    if (markers.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many marker resources')
+    for (let index = 0; index < Math.min(markers.length, MAX_SCENE_NODES); index++) {
+      if (state.markerIds.size >= MAX_SCENE_NODES) {
+        add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many aggregate marker resources')
+        return serialized
+      }
+      const marker = markers[index]!
+      chargeDrawnMarker(marker, state, () => `${path}.markerResources[${index}]`)
+      if (!state.markerIds.has(marker.id)) state.markerIds.set(marker.id, marker)
+    }
+    if (node.element === 'title' || node.element === 'description') {
+      const text = node.text ?? ''
+      // Accessibility metadata is the one drawn field where real hostile
+      // input (a control character in accTitle or accDescr) still reaches
+      // this check; keep refusing it as before.
+      if (text.length > MAX_TEXT_LENGTH) add(state.diagnostics, 'SCENE_ID', `${path}.text`, 'is too long')
+      if (CONTROL_CHARACTER.test(text)) add(state.diagnostics, 'SCENE_ID', `${path}.text`, 'contains a control character')
+      chargeDrawnText(text, state, () => `${path}.text`)
+    }
+    return serialized
+  }
+  if (node.kind === 'shape') chargeDrawnGeometry(node.geometry, state, () => `${path}.geometry`)
+  else if (node.kind === 'text') {
+    chargeDrawnText(node.text, state, () => `${path}.text`)
+    if (node.spans && node.spans.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.spans`, 'contains too many text runs')
+    if (node.spans) for (let index = 0; index < Math.min(node.spans.length, MAX_SCENE_NODES); index++) chargeDrawnText(node.spans[index]!.text, state, () => `${path}.spans[${index}].text`)
+  } else if (node.kind === 'connector') {
+    for (const field of ['start', 'end'] as const) if (node.endpoints[field]?.point) chargeDrawnPoint(state, () => `${path}.endpoints.${field}.point`)
+    const route = node.route
+    chargeDrawnGeometry(route.geometry as Geometry, state, () => `${path}.route.geometry`)
+    if (route.startTangent) chargeDrawnPoint(state, () => `${path}.route.startTangent`)
+    if (route.endTangent) chargeDrawnPoint(state, () => `${path}.route.endTangent`)
+    if (route.labelAnchors.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.route.labelAnchors`, 'contains too many points')
+    const anchors = Math.min(route.labelAnchors.length, MAX_SCENE_NODES, Math.max(0, MAX_SCENE_POINTS - state.budget.points + 1))
+    for (let index = 0; index < anchors; index++) chargeDrawnPoint(state, () => `${path}.route.labelAnchors[${index}]`)
+    for (let index = 0; index < Math.min(route.contours.length, MAX_SCENE_NODES); index++) {
+      const contour = route.contours[index]!
+      chargeDrawnPoint(state, () => `${path}.route.contours[${index}].start`)
+      chargeDrawnPoint(state, () => `${path}.route.contours[${index}].end`)
+      if (contour.startTangent !== undefined) chargeDrawnPoint(state, () => `${path}.route.contours[${index}].startTangent`)
+      if (contour.endTangent !== undefined) chargeDrawnPoint(state, () => `${path}.route.contours[${index}].endTangent`)
+    }
+    chargeDrawnGeometry(node.hit.geometry as Geometry, state, () => `${path}.hit.geometry`)
+    if (node.labels.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.labels`, 'contains too many connector labels')
+    for (let index = 0; index < Math.min(node.labels.length, MAX_SCENE_NODES); index++) {
+      const label = node.labels[index]!
+      chargeDrawnText(label.text, state, () => `${path}.labels[${index}].text`)
+      if (label.anchor !== undefined) chargeDrawnPoint(state, () => `${path}.labels[${index}].anchor`)
+    }
+    if (node.markers.mid.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markers.mid`, 'contains too many mid markers')
+    chargeDrawnMarker(node.markers.start, state, () => `${path}.markers.start`)
+    chargeDrawnMarker(node.markers.end, state, () => `${path}.markers.end`)
+    for (let index = 0; index < Math.min(node.markers.mid.length, MAX_SCENE_NODES); index++) chargeDrawnMarker(node.markers.mid[index], state, () => `${path}.markers.mid[${index}]`)
+    // Reading the projection derives a deferred one, so it is read only when
+    // the route it comes from carries path data long enough to exceed a limit.
+    if (longPathData(route.geometry as Geometry)) chargeDrawnProjectionPathData(node.terminalProjection?.geometry as Geometry | undefined, state, () => `${path}.terminalProjection.geometry`)
+  }
+  if (state.diagnostics.length > 0) return undefined
+  return chargeDrawnSerialization(node, path, state)
+}
+
 export interface DirectSceneValidator {
   /** Rejects invalid source fields before writing; groups must have children: []. */
   node(node: SceneNode, depth?: number): string
@@ -1573,8 +1741,9 @@ export function validateDirectSceneHeader(header: Omit<SceneDoc, 'parts'>): Scen
 
 export function createDirectSceneValidator(
   header: Omit<SceneDoc, 'parts'>,
-  options: { readonly crossChecks?: boolean } = {},
+  options: { readonly crossChecks?: boolean; readonly trusted?: boolean } = {},
 ): DirectSceneValidator {
+  const trusted = options.trusted === true && options.crossChecks !== true
   const diagnostics = validateDirectSceneHeader(header)
   const direct = { artwork: [] as Array<{ id: string; owner: SceneOwner; path: string }>, enclosures: new Map<string, SceneOwner>() }
   const state = { ...createValidationState(diagnostics, false, options.crossChecks ?? false, true), direct }
@@ -1594,6 +1763,11 @@ export function createDirectSceneValidator(
     node(node, nesting = 0) {
       open()
       depth(nesting)
+      if (trusted) {
+        const serialized = chargeDrawnNode(node, state)
+        if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
+        return serialized!
+      }
       if (node.kind === 'group' && (!Array.isArray(node.children) || node.children.length !== 0)) {
         add(diagnostics, 'SCENE_DOCUMENT', 'scene.parts', 'direct groups must be shallow headers with separately submitted children')
         throw sceneAdmissionError(diagnostics, true)
@@ -1609,6 +1783,7 @@ export function createDirectSceneValidator(
     depth,
     enclosure(artworkId, owner) {
       open()
+      if (trusted) return
       boundedString(artworkId, 'scene.enclosure.id', diagnostics, { authored: true })
       boundedString(owner.id, 'scene.enclosure.owner.id', diagnostics, { authored: true })
       const prior = direct.enclosures.get(artworkId)
@@ -1631,6 +1806,10 @@ export function createDirectSceneValidator(
     },
     finish() {
       if (result) return result
+      if (trusted) {
+        result = Object.freeze({ valid: diagnostics.length === 0, diagnostics: Object.freeze(diagnostics.map(item => Object.freeze(item))) })
+        return result
+      }
       validateAggregateReferences(state)
       for (const artwork of direct.artwork) {
         const enclosing = direct.enclosures.get(artwork.id)

@@ -185,10 +185,12 @@ export function drawDirect(
   const external = family.startsWith('family:')
   if (external) emission.uncertain()
   let emittedHeader = emission.snapshot(header)
-  const validator = createDirectSceneValidator(header)
   // positioned.ts grants ownership only to the enrolled family's original
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
+  // That producer's drawing is trusted as written (owner decision 17): only
+  // its work limits are kept. A borrowed producer is still validated in full.
+  const validator = createDirectSceneValidator(header, { trusted: privateGroups })
   const ownedFragments = new WeakSet<object>()
   // A fragment goes back to the producer that drew it. Built-in producers are
   // trusted; an extension or borrowed producer gets a frozen fragment so it
