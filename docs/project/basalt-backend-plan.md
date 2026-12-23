@@ -1221,6 +1221,21 @@ if a family's Basalt path is not faster than its current one.
     - **Later.** A terminal-native connector check built from the cell
       document can be added as its own package.
 
+19. PNG rasterises Basalt's SVG for the graph kit (owner decision, 23
+    December 2026). With the graph-kit switch on, the default PNG look for
+    the graph-kit families rasterises the SVG Basalt writes, as §4.2(9)
+    intends. It no longer draws a second time through the Scene adapter and
+    `renderer.ts`. PNG bytes may change; the PNG is checked against the
+    written SVG, not against the old drawing. The sketch looks, strict mode,
+    `verify`, layout JSON and the resolved-Scene API still use the Scene
+    adapter until a later decision.
+20. One admission for parsed input (owner decision, 23 December 2026).
+    `src/basalt/admission.ts`, the §4.5 "one way in" for a parsed Flowchart
+    or State diagram, is wired into the public render path. It replaces,
+    rather than adds to, the checks the current input preparation makes on
+    the same fields: caller data is copied once into owned data there and
+    trusted afterwards.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
