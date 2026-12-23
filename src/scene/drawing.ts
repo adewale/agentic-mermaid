@@ -288,30 +288,27 @@ export function adaptOwnedSceneLowering<T extends object>(source: object, target
   if (originalLowerings.has(source)) originalLowerings.add(target)
   return target
 }
-const directDrawings = new WeakMap<object, { readonly original: DrawingProducer; current: DrawingProducer }>()
+// A lowering's drawing producer is installed once, when the lowering is
+// made or adapted, and never replaced.
+const directDrawings = new WeakMap<object, DrawingProducer>()
 
 export function sceneLowering<P extends PositionedDiagram>(draw: DrawingProducer<P>): (context: RenderContext<P>) => SceneDoc {
   const lower = (context: RenderContext<P>): SceneDoc => draw<SceneNode>(marks.writtenMarks, context)
   originalLowerings.add(lower)
-  directDrawings.set(lower, { original: draw as DrawingProducer, current: draw as DrawingProducer })
+  directDrawings.set(lower, draw as DrawingProducer)
   return lower
 }
 
-/** Keep the private direct capability when adapting a typed built-in hook. */
+/** Keep the private direct capability when adapting a typed built-in hook.
+ * The target is a new lowering: one that already has a producer keeps it. */
 export function inheritDirectDrawing<T extends object>(source: object, target: T): T {
-  const drawing = directDrawings.get(source)?.current
+  const drawing = directDrawings.get(source)
   if (drawing) {
-    const installed = directDrawings.get(target)
-    if (installed) installed.current = drawing
-    else directDrawings.set(target, { original: drawing, current: drawing })
+    if (directDrawings.has(target)) throw new Error('A lowering keeps the drawing producer it was installed with')
+    directDrawings.set(target, drawing)
   }
   return target
 }
 export function directDrawingOf(lower: object | undefined): DrawingProducer | undefined {
-  return lower && directDrawings.get(lower)?.current
-}
-
-/** Later capability inheritance cannot rewrite the originally installed producer. */
-export function originalDirectDrawingOf(lower: object | undefined): DrawingProducer | undefined {
-  return lower && directDrawings.get(lower)?.original
+  return lower && directDrawings.get(lower)
 }

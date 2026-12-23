@@ -1,6 +1,6 @@
 // Selected performance paths. Read configuration before startup; an explicit
 // list replaces the defaults, including an empty list for the legacy paths.
-export const PERFORMANCE_EXPERIMENTS = ['text-spans', 'position-cache'] as const
+export const PERFORMANCE_EXPERIMENTS = ['text-spans', 'output-cache'] as const
 export type PerformanceExperiment = (typeof PERFORMANCE_EXPERIMENTS)[number]
 const host = globalThis as { process?: { env?: Record<string, string | undefined> }; AGENTIC_MERMAID_EXPERIMENTS?: unknown }
 const raw = host.process?.env?.AGENTIC_MERMAID_EXPERIMENTS ?? host.AGENTIC_MERMAID_EXPERIMENTS

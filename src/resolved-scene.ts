@@ -6,7 +6,8 @@ import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf, type R
 import { positionFamilyForDirectRender } from './positioning.ts'
 import { graphicalSvgArtifact, renderPositionedMermaidSVG, type GraphicalSvgArtifact } from './graphical-render.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { withSvgInspectionCache } from './svg-inspection-cache.ts'
+import { observeGraphicalExecution } from './performance-observations.ts'
+import { withRequestLocalCaches } from './shared/request-local.ts'
 import { createScenePartCapture } from './scene/part-capture.ts'
 import { resolveSvgScene } from './scene/resolve-svg.ts'
 import type { ResolvedScene } from './scene/resolved-types.ts'
@@ -38,7 +39,8 @@ export function executeResolvedScene(
   options: RenderOptions,
   host: RenderExecutionResolutionOptions = {},
 ): RenderedResolvedScene {
-  return withSvgInspectionCache(() => {
+  return withRequestLocalCaches(() => {
+    observeGraphicalExecution()
     const input = prepareRenderInput(text)
     const request = resolveRenderRequestForExecution(input.source, options, 'svg', undefined, { ...host, ...input.resolutionOptions })
     const plan = resolvedRenderExecutionPlanOf(request)

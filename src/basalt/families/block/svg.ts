@@ -6,7 +6,6 @@ import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
-import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
@@ -22,9 +21,7 @@ export function blockStagingEligible(request: ResolvedRenderRequest): boolean {
   if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   if (family.id !== 'block' || family.layout !== BLOCK_SVG_HOOKS.layout || family.lowerScene !== BLOCK_SVG_HOOKS.lowerScene) return false
-  if (request.renderOptions.layoutSafety === 'strict') return false
-  const producer = directDrawingOf(family.lowerScene)
-  return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)
+  return request.renderOptions.layoutSafety !== 'strict'
 }
 
 export function renderStagedBlock(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {

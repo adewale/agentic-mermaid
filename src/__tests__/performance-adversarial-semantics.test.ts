@@ -5,7 +5,6 @@ import { renderMermaidSVG } from '../index.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
-import { withSvgInspectionCache } from '../svg-inspection-cache.ts'
 import { transformSvgAttributes, transformSvgCssValues } from '../svg-structure.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
 import { EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
@@ -107,7 +106,10 @@ test('combined reuse cannot retain custom metrics from a reentrant profile or an
     const normal = preparePixelText(source, options)
     const measured = (width: number) => withTextMeasurementExecution(createTextMeasurementExecution({
       id: `adversarial:${width}`, version: '1.0.0', measure: () => {
-        expect(preparePixelText(source, options)).toBe(normal)
+        // A render here is its own request and empties request-local text
+        // caches when it returns, so later reads prepare equal blocks
+        // afresh: compare values, not identity.
+        expect(preparePixelText(source, options)).toEqual(normal)
         expect(renderMermaidSVG('flowchart LR\nNestedA --> NestedB')).toContain('<svg')
         return width
       },
@@ -115,42 +117,34 @@ test('combined reuse cannot retain custom metrics from a reentrant profile or an
     const wide = measured(400)
     const narrow = measured(80)
     expect(wide.width).toBeGreaterThan(narrow.width)
-    expect(preparePixelText(source, options)).toBe(normal)
+    expect(preparePixelText(source, options)).toEqual(normal)
   })
 })
 
-test('position reuse shares only frozen returned geometry and keeps prepared Unicode text evidence', () => {
-  const prior = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-  try {
-    experiments(PERFORMANCE_EXPERIMENTS, () => {
-      const input = 'flowchart LR\nAuditA[Read 界 👩‍💻] --> AuditB[Untouched]'
-      const request = resolveRenderRequestForExecution(input, {}, 'svg')
-      const original = renderMermaidSVG(input)
-      // A finished graph is frozen and shared: what one caller holds, no caller
-      // can edit, so it cannot poison a later render.
-      const first = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
-      const second = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
-      expect(second).toBe(first)
-      expect(() => { first.nodes[0]!.width = 98765 }).toThrow(TypeError)
-      expect(() => { second.nodes[0]!.label = 'Poisoned cached clone' }).toThrow(TypeError)
-      expect(renderMermaidSVG(input)).toBe(original)
-      expect(renderMermaidSVG(input, { padding: 48 })).not.toBe(original)
-    })
-  } finally {
-    if (prior === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE
-    else process.env.AGENTIC_MERMAID_ELK_CACHE = prior
-  }
+test('a caller editing returned geometry changes no later layout or render', () => {
+  experiments(PERFORMANCE_EXPERIMENTS, () => {
+    const input = 'flowchart LR\nAuditA[Read 界 👩‍💻] --> AuditB[Untouched]'
+    const request = resolveRenderRequestForExecution(input, {}, 'svg')
+    const original = renderMermaidSVG(input)
+    const first = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
+    const { width, label } = first.nodes[0]!
+    // A finished graph may be frozen; either way the edit stays the caller's.
+    try { first.nodes[0]!.width = 98765; first.nodes[0]!.label = 'Poisoned clone' } catch {}
+    const second = positionResolvedFamily('flowchart', request).positioned as PositionedGraph
+    expect({ width: second.nodes[0]!.width, label: second.nodes[0]!.label }).toEqual({ width, label })
+    expect(renderMermaidSVG(input)).toBe(original)
+    expect(renderMermaidSVG(input, { padding: 48 })).not.toBe(original)
+  })
 })
 
 test('selected optimizations retain XML/security admission after malicious transformed attributes or style content', () => {
-  experiments(PERFORMANCE_EXPERIMENTS, () => withSvgInspectionCache(() => {
+  experiments(PERFORMANCE_EXPERIMENTS, () => {
     const source = '<svg xmlns="http://www.w3.org/2000/svg"><style>.x{fill:red}</style><rect fill="red"/></svg>'
     const activeAttribute = transformSvgAttributes(source, attribute => attribute.name === 'fill' ? 'red" onload="alert(1)' : undefined)
     expect(() => applyOutputSecurityPolicy(activeAttribute)).toThrow('active content')
     const activeStyle = transformSvgCssValues(source, css => css.includes('.x') ? '</style><script>alert(1)</script><style>' : css)
     expect(() => applyOutputSecurityPolicy(activeStyle)).toThrow('active content')
-  }))
+  })
 })
 
 test('selected optimizations keep external accessors inert and repeated UTF8 property keys within aggregate limits', () => {

@@ -17,7 +17,7 @@ import type { RenderOptions } from '../types.ts'
 
 // Both arms run with the position cache off: the old arm must not read a
 // final programme Basalt retained, and the adapter must not need one.
-const uncached = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache')
+const uncached = PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache')
 const fixture = (name: string) => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}`, import.meta.url), 'utf8')
 const official = (id: string) => {
   const row = officialDiagrams().find(diagram => diagram.id === id)

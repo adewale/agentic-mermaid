@@ -9,6 +9,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint, type A
 import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metrics.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
+import { RequestLocalMap } from '../shared/request-local.ts'
 
 export function pointEnvelopeBounds(points: readonly Readonly<{ x: number; y: number }>[]): Rectangle | undefined {
   if (points.length === 0) return undefined
@@ -426,7 +427,8 @@ function markerLocalInk(geometry: Geometry): { points: ScenePoint[]; reach: numb
 /** What a marker resource contributes to each of its occurrences, read once
  * per resource. Many connectors draw the same few markers, written as fresh
  * but equal descriptors, so the facts are kept under the descriptor's JSON,
- * which the repaint key spells out anyway. JSON writes a non-finite number
+ * which the repaint key spells out anyway, for the length of one request
+ * (src/shared/request-local.ts). JSON writes a non-finite number
  * as null, so a descriptor whose JSON holds null is read afresh each time.
  * `frame` is the painted local frame of markerBoundsAt; `ink` is read only
  * for a marker drawn at its own scale (see the hull below). */
@@ -437,17 +439,14 @@ interface MarkerResourceFacts {
   readonly inkExtent: number | undefined
   readonly bandHalf: number | undefined
 }
-const markerResources = new Map<string, MarkerResourceFacts>()
+const markerResources = new RequestLocalMap<string, MarkerResourceFacts>()
 function markerResourceFacts(marker: MarkerDescriptor): MarkerResourceFacts {
   const json = JSON.stringify({ ...marker, orient: marker.orient ?? 'auto' })
   let facts = markerResources.get(json)
   if (!facts) {
     const ink = marker.geometry && (marker.scale ?? 1) === 1 ? markerLocalInk(marker.geometry) : undefined
     facts = { json, frame: markerLocalFrame(marker, true), ink, inkExtent: ink && paintedStrokeExtent(marker.paint ?? {}, ink.joins), bandHalf: paintedStrokeExtent({ ...marker.paint, strokeLinecap: 'butt' }, false) }
-    if (!json.includes('null')) {
-      if (markerResources.size >= 256) markerResources.clear()
-      markerResources.set(json, facts)
-    }
+    if (!json.includes('null')) markerResources.set(json, facts)
   }
   return facts
 }

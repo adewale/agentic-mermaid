@@ -8,7 +8,7 @@
 // paint differently from equal options), paint style, spacing, wrapping, font
 // and quality options, and theme, look and family config in the frontmatter.
 
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
@@ -54,16 +54,6 @@ function request(source: string, value: Variant): { text: string; options: Rende
   return { text, options }
 }
 
-let previous: string | undefined
-beforeAll(() => {
-  previous = process.env.AGENTIC_MERMAID_ELK_CACHE
-  process.env.AGENTIC_MERMAID_ELK_CACHE = '1'
-})
-afterAll(() => {
-  if (previous === undefined) delete process.env.AGENTIC_MERMAID_ELK_CACHE
-  else process.env.AGENTIC_MERMAID_ELK_CACHE = previous
-})
-
 test('a cached render equals the uncached render of the same request', () => {
   expect(examples.length).toBeGreaterThan(0)
   fc.assert(fc.property(fc.constantFrom(...examples), requests, (example, sequence) => {
@@ -71,7 +61,7 @@ test('a cached render equals the uncached render of the same request', () => {
       const { text, options } = request(example.source, value)
       const outcome = (cache: boolean) => {
         try {
-          return withPerformanceExperiments(cache ? ['text-spans', 'position-cache'] : ['text-spans'],
+          return withPerformanceExperiments(cache ? ['text-spans', 'output-cache'] : ['text-spans'],
             () => value.output === 'ascii' ? renderMermaidASCII(text, options)
               : value.output === 'layout' ? JSON.stringify(layoutMermaidWithReceipt(text, options).layout) : renderMermaidSVG(text, options))
         } catch (error) {

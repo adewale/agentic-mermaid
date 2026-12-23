@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import raynerTitles from './testdata/rayner-528/xy-axis-titles.json'
 import raynerGroups from './testdata/rayner-528/architecture-groups.json'
 import { createScenePartCapture } from '../scene/part-capture.ts'
+import { withoutCertificationOperations } from './helpers/certification-operations.ts'
 
 describe('renderResolvedScene', () => {
   // Open Basalt bug: for these host-bound options Basalt's SVG receipt carries
@@ -93,7 +94,9 @@ describe('renderResolvedScene', () => {
       const svg = renderMermaidSVGWithReceipt(source, options)
       expect(result.scene).toEqual(renderResolvedScene(source, options))
       expect(result.scene.svg).toBe(svg.svg)
-      expect(result.receipt).toEqual(svg.receipt)
+      // The two surfaces certify different drawings, so only their work counts
+      // may differ (decision 28); everything else in the receipt is shared.
+      expect(withoutCertificationOperations(result.receipt)).toEqual(withoutCertificationOperations(svg.receipt))
       expect(result.receipt).toBe(result.receipt)
       expect(result.receipt.textMeasurement).toBeUndefined()
     }

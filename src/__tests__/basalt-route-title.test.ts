@@ -12,6 +12,7 @@ import { withGraphPlacementInputObserver, translatePositionedGraph } from '../la
 import { resolvedRenderExecutionPlanOf, resolvedFamilyRenderContextOf, resolveRenderRequestForExecution, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { withTextMeasurementExecution, createTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { hasDefaultPixelTextMeasurement } from '../shared/prepared-text.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { positionDiagramTitle, titleOnlyCanvas, DIAGRAM_TITLE_GAP } from '../styles.ts'
 import { drawnStateNoteConnector } from '../state-note-connector.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -132,7 +133,9 @@ test('actual request measurement overrides an ambient host and default execution
   expect(hasDefaultPixelTextMeasurement(customTitle.block)).toBe(false)
 })
 
-test('one enclosing journal restores canvas, rows and proof counters while preserving authored semantic identity', () => {
+// A retry runs inside the request that measured the title, which reuses its
+// prepared block.
+test('one enclosing journal restores canvas, rows and proof counters while preserving authored semantic identity', () => withRequestLocalCaches(() => {
   const value = prepared(titled('stateDiagram-v2\nA --> B\nnote left of A : retained'))
   const before = project(value.state), canvas = value.state.box(value.canvas), metrics = value.state.preContractMetrics, checkpoint = value.state.checkpoint()
   const recipe = checkTranslated(value), block = recipe.block
@@ -144,7 +147,7 @@ test('one enclosing journal restores canvas, rows and proof counters while prese
   if (!again) throw new Error('Missing retried title')
   expect(again.owner).toBe(recipe.owner)
   expect(again.block).toBe(block)
-})
+}))
 
 test('title translation preserves actual bus construction evidence without renewing an invalid lane', () => {
   const fixture = officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#83')

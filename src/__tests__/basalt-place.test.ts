@@ -62,15 +62,14 @@ test('an authored direct port survives numeric emission without a JSON object or
 })
 
 
-test('placement observation scopes retain exact cache geometry and restore after nested, reentrant, throwing and async callbacks', async () => {
-  const { clearElkLayoutCache, elkLayoutSync, withElkPlacementObserver } = await import('../elk-instance.ts')
+test('placement observation scopes see snapped geometry and restore after nested, reentrant, throwing and async callbacks', async () => {
+  const { elkLayoutSync, withElkPlacementObserver } = await import('../elk-instance.ts')
   const input = () => ({ id: 'gift-root', children: [{ id: 'Christmas', width: 60.001, height: 30 }, { id: 'Go shopping', width: 60, height: 30 }], edges: [{ id: 'gift', sources: ['Christmas'], targets: ['Go shopping'] }] })
-  clearElkLayoutCache()
   const kinds: string[] = [], retained: unknown[] = []
   withElkPlacementObserver(event => {
     kinds.push(event.kind)
     retained.push(structuredClone(event.graph))
-    // A render started by the callback must not recursively observe itself.
+    // A layout started by the callback must not recursively observe itself.
     elkLayoutSync(input())
   }, () => {
     elkLayoutSync(input())
@@ -78,11 +77,32 @@ test('placement observation scopes retain exact cache geometry and restore after
     expect(() => withElkPlacementObserver(() => { throw Error('diagnostic failed') }, () => elkLayoutSync(input()))).toThrow('diagnostic failed')
     elkLayoutSync(input())
   })
-  expect(kinds).toEqual(['cache-miss', 'inner-cache-hit', 'cache-hit'])
+  expect(kinds).toEqual(['elk', 'inner-elk', 'elk'])
   expect(retained[0]).toEqual(retained[1])
+  expect((retained[0] as { children: Array<{ width: number }> }).children[0]!.width * 128 % 1).toBe(0)
   expect(() => withElkPlacementObserver(() => {}, () => Promise.resolve())).toThrow('must be synchronous')
   elkLayoutSync(input())
   expect(kinds).toHaveLength(3)
+})
+
+test('dense placement keeps a duplicated authored port spelling on its genuine endpoint, as ELK places it', async () => {
+  const { createIdentityTable } = await import('../basalt/core/ids.ts')
+  const { createPlacementTopology, compilePlacementTopology } = await import('../basalt/graph/place/topology.ts')
+  const { placeGraph } = await import('../basalt/graph/place/direct.ts')
+  const { elkLayoutSync } = await import('../elk-instance.ts')
+  const identities = createIdentityTable('duplicate authored source ports'), rootOwner = identities.intern({ id: 'root', role: 'chrome' })
+  for (const id of ['A', 'B', 'C']) identities.intern({ id, role: 'node' })
+  const edgeOwner = identities.intern({ id: 'edge', role: 'edge' }), { target, topology } = createPlacementTopology()
+  const root = target.createNode({ id: 'root', layoutOptions: { 'elk.direction': 'RIGHT' } }, { kind: 'root' }, true)
+  for (const id of ['A', 'B', 'C']) target.addChild(root, target.createNode({ id, width: 60, height: 30, ...(id === 'C' ? {} : { ports: [{ id: 'same-authored-port' }] }) }, { kind: 'node', id }))
+  target.addEdge(root, target.createEdge({ id: 'edge', sources: ['same-authored-port'], targets: ['C'] }, 0))
+  const dense = compilePlacementTopology(topology, root)
+  const placed = placeGraph(dense, { identities, root: rootOwner, edges: [edgeOwner] })
+  expect(placed.edges[0]!.incomingShape).toBe(dense.sources[0]![0])
+  const legacy = elkLayoutSync({ id: 'root', layoutOptions: { 'elk.direction': 'RIGHT' }, children: ['A', 'B', 'C'].map(id => ({ id, width: 60, height: 30, ...(id === 'C' ? {} : { ports: [{ id: 'same-authored-port' }] }) })), edges: [{ id: 'edge', sources: ['same-authored-port'], targets: ['C'] }] })
+  const section = legacy.edges![0]!.sections![0]!, first = placed.geometry.paths.pointStart[placed.edges[0]!.path!]!
+  expect(section.incomingShape).toBe('same-authored-port')
+  expect([section.startPoint.x, section.startPoint.y]).toEqual([placed.geometry.points.x[first]! / 128, placed.geometry.points.y[first]! / 128])
 })
 
 

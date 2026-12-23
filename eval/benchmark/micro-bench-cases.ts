@@ -107,7 +107,6 @@ const src = {
   conformance: () => import('../../src/scene/backend-conformance.ts'),
   paintCertification: () => import('../../src/scene/paint-certification.ts'),
   builtinBackends: () => import('../../src/scene/builtin-backends.ts'),
-  inspection: () => import('../../src/svg-inspection-cache.ts'),
   emission: () => import('../../src/scene/direct-paint-emission.ts'),
 }
 
@@ -193,7 +192,7 @@ function receiptCase(workload: Workload, postLayout: boolean): MicroCase {
       const expected = renderMermaidSVGWithReceipt(MICRO_WORKLOADS[workload])
       const consumer = await receiptConsumer(expected, workload)
       if (!postLayout) return { call: () => renderMermaidSVGWithReceipt(MICRO_WORKLOADS[workload]), input: MICRO_WORKLOADS[workload], ...consumer }
-      const [{ resolveRenderRequest, resolvedRenderExecutionPlanOf, receiptOf }, { positionResolvedFamily }, { renderPositionedMermaidSVG, renderedSvgDigest }, { withSvgInspectionCache }] = await Promise.all([src.contract(), src.positioning(), src.graphical(), src.inspection()])
+      const [{ resolveRenderRequest, resolvedRenderExecutionPlanOf, receiptOf }, { positionResolvedFamily }, { renderPositionedMermaidSVG, renderedSvgDigest }] = await Promise.all([src.contract(), src.positioning(), src.graphical()])
       let request = resolveRenderRequest(MICRO_WORKLOADS[workload], {}, 'svg')
       const layout = positionResolvedFamily(resolvedRenderExecutionPlanOf(request).family.id, request)
       return {
@@ -202,7 +201,7 @@ function receiptCase(workload: Workload, postLayout: boolean): MicroCase {
         captureBatchSize: 1,
         evidence: { ...consumer.evidence, inputPreparation: 'fresh equivalent resolved request before every call, outside clock/GCProfiler; original positioned wrapper retains its final geometry projection; layout generation excluded' },
         beforeCall: () => { request = resolveRenderRequest(MICRO_WORKLOADS[workload], {}, 'svg') },
-        call: () => withSvgInspectionCache(() => {
+        call: () => {
           const diagnostics: OutputSecurityDiagnostic[] = []
           // Fresh requests defeat Scene/certification reuse without losing the
           // original layout wrapper's private final geometry projection.
@@ -218,7 +217,7 @@ function receiptCase(workload: Workload, postLayout: boolean): MicroCase {
               ...(rendered.layoutCertification ? { layoutCertification: Object.freeze({ ...rendered.layoutCertification, outputDigest }) } : {}),
             }),
           })
-        }),
+        },
       }
     },
   }

@@ -472,13 +472,11 @@ jobs:
               --out "$directory/elk.json"
           done
           for cache in off normal; do
-            cache_flag=0
             features=text-spans
             if [ "$cache" = normal ]; then
-              cache_flag=1
-              features=text-spans,position-cache
+              features=text-spans,output-cache
             fi
-            AGENTIC_MERMAID_ELK_CACHE="$cache_flag" AGENTIC_MERMAID_EXPERIMENTS="$features" \
+            AGENTIC_MERMAID_EXPERIMENTS="$features" \
               bun run eval/layout-compare/edit-run.ts --out "$EVIDENCE_DIR/edits-$cache.json"
           done
       - name: Report generated inputs that did not render

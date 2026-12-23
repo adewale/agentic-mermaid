@@ -56,8 +56,13 @@ let basaltLower: ((ctx: Parameters<typeof originalLower>[0]) => ReturnType<typeo
 spyOn(hooks.ER_RENDER_HOOKS, 'lowerScene').mockImplementation(ctx => (basaltLower ?? originalLower)(ctx))
 const installed = hooks.ER_RENDER_HOOKS.lowerScene
 drawing.adaptOwnedSceneLowering(originalLower, installed)
-drawing.inheritDirectDrawing(originalLower, installed)
+// A lowering's producer is installed once: this one draws with Basalt's
+// producer while a Basalt render runs, and with the public one otherwise.
+const publicDraw = drawing.directDrawingOf(originalLower)!
+let basaltDraw: typeof publicDraw | undefined
+drawing.inheritDirectDrawing(drawing.sceneLowering((marks, context) => (basaltDraw ?? publicDraw)(marks, context)), installed)
 const { renderMermaidSVG } = await import('../../src/index.ts')
+const { withPerformanceExperiments } = await import('../../src/experimental-performance.ts')
 const { layoutBasaltEr, basaltErDrawing } = await import('../../src/basalt/families/er/index.ts')
 const { renderErSvg } = await import('../../src/er/renderer.ts')
 const { projectErPositioned } = await import('../../src/positioned-views/er.ts')
@@ -97,12 +102,12 @@ function basaltSvg(input: Input, ctx: Ctx): { svg: string; paint?: PaintCtx } {
   const { layout } = layoutBasaltEr(ctx)
   let paint: PaintCtx | undefined
   const draw = basaltErDrawing(layout)
-  const lower = drawing.sceneLowering<Positioned>(<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return draw(marks, context) })
-  basaltLower = lower as never
-  drawing.inheritDirectDrawing(lower, installed)
-  try { return { svg: renderMermaidSVG(input.source, input.options), paint } } finally {
+  basaltDraw = (<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return draw(marks, context) }) as typeof publicDraw
+  basaltLower = drawing.sceneLowering(basaltDraw) as never
+  // The output cache would answer with the public render of the same source.
+  try { return { svg: withPerformanceExperiments(['text-spans'], () => renderMermaidSVG(input.source, input.options)), paint } } finally {
     basaltLower = undefined
-    drawing.inheritDirectDrawing(originalLower, installed)
+    basaltDraw = undefined
   }
 }
 const firstByte = (a: string, b: string): string => { let i = 0; while (a[i] === b[i]) i++; return `byte ${i}: basalt ${JSON.stringify(a.slice(Math.max(0, i - 30), i + 50))} public ${JSON.stringify(b.slice(Math.max(0, i - 30), i + 50))}` }

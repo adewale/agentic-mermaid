@@ -8,7 +8,6 @@
 // innerHTML.
 // ============================================================================
 
-import { createSvgInspector } from './svg-inspection-cache.ts'
 import { asciiXmlNameEnd } from './shared/xml-name.ts'
 
 export const OUTPUT_SECURITY_POLICY_VERSION = 2 as const
@@ -154,15 +153,13 @@ function hasWellFormedXmlReferences(source: string): boolean {
   return true
 }
 
-const inspectDocumentEnvelope = createSvgInspector('xml-envelope', (svg: string) => verifyDocumentEnvelope(svg))
-
 /** Linear, dependency-free XML well-formedness gate shared by backend
  * admission and every final SVG result. It deliberately accepts only the
  * bounded XML subset an SVG serializer needs: one paired `<svg>` root,
  * quoted attributes, no DTD/processing instructions, balanced tags, valid
  * characters/references, and no duplicate attributes. */
 export function verifySvgDocumentEnvelope(svg: string): boolean {
-  return inspectDocumentEnvelope(svg)
+  return verifyDocumentEnvelope(svg)
 }
 
 /** Element kinds and style ranges recorded during one envelope walk, so the
@@ -486,8 +483,6 @@ export interface SecurityFindings {
   readonly refs: readonly string[]
 }
 
-const securityFindings = createSvgInspector('security', inspectSecurity)
-
 function inspectAttributeSecurity(qualified: string, value: string, refs: string[], active: string[]): void {
   const lower = qualified.toLowerCase()
   const colon = lower.lastIndexOf(':')
@@ -568,7 +563,7 @@ function inspectSecurityTail(markup: string, refs: string[], active: string[], k
 }
 
 export function verifyNoExternalRefs(svg: string): { ok: boolean; refs: string[] } {
-  const { refs } = securityFindings(svg)
+  const { refs } = inspectSecurity(svg)
   return { ok: refs.length === 0, refs: [...refs] }
 }
 
@@ -608,13 +603,8 @@ function inspectFinalDocument(svg: string, useWritten = false): SecurityFindings
   return inspectSecurityTail(svg.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
 }
 
-// Private owners: public inspectSvgOnce probes cannot supply these decisions,
-// and the written walk never answers for the full public inspection.
-const inspectFinalSvg = createSvgInspector('final-security', (svg: string) => inspectFinalDocument(svg))
-const inspectFinalWrittenSvg = createSvgInspector('final-security', (svg: string) => inspectFinalDocument(svg, true))
-
 function applySecurityPolicy(svg: string, mode: OutputSecurityMode, useWritten: boolean): OutputSecurityResult {
-  const inspection = useWritten ? inspectFinalWrittenSvg(svg) : inspectFinalSvg(svg)
+  const inspection = inspectFinalDocument(svg, useWritten)
   return applyOutputSecurityFindings(svg, mode, inspection)
 }
 

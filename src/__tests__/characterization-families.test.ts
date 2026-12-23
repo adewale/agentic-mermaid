@@ -23,7 +23,7 @@ import fc from 'fast-check'
 import { renderMermaidPNG } from '../agent/png.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
 import { hasDiagonalLines } from './helpers/ascii-diagonals.ts'
-import { clearElkLayoutCache } from '../elk-instance.ts'
+import { withPerformanceExperiments } from '../experimental-performance.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { METAMORPHIC_FAMILIES } from './helpers/metamorphic-families.ts'
@@ -305,11 +305,9 @@ describe('characterisation · families · universal invariants', () => {
 
   it('all registered families are byte-stable across repeated renders', () => {
     for (const { source } of RENDERER_CASES) {
-      // Lay out afresh each time: a cached ELK result would compare with itself.
-      clearElkLayoutCache()
-      const first = renderCase(source)
-      clearElkLayoutCache()
-      const second = renderAll(source)
+      // Render afresh each time: a cached output would compare with itself.
+      const first = withPerformanceExperiments(['text-spans'], () => renderCase(source))
+      const second = withPerformanceExperiments(['text-spans'], () => renderAll(source))
       expect(second.unicode).toBe(first.unicode)
       expect(second.ascii).toBe(first.ascii)
       expect(second.svg).toBe(first.svg)

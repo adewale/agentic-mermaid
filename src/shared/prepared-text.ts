@@ -1,7 +1,7 @@
 import { discretionaryBreakKind, stripDiscretionaryBreaks } from './discretionary-breaks.ts'
 import { asciiAdvanceSpans } from '../experimental/ascii-advances.ts'
 import { performanceExperimentEnabled } from '../experimental-performance.ts'
-import { WeightedLru } from '../experimental/weighted-lru.ts'
+import { RequestLocalMap } from './request-local.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { LINE_HEIGHT_RATIO, measureFittedTextWidth, measureTextWidth, measureSystemFontSafeTextWidth, measureMonospaceTextWidth, getCharWidth, isKnownMonospaceFontFamily } from '../text-metrics.ts'
@@ -72,7 +72,7 @@ export interface PixelTextBlock {
 
 // This evidence belongs to actual preparation, not to a caller-supplied copy
 // of the metrics. Scene admission carries it across its own immutable snapshot.
-const pixelBlocks = new WeightedLru<string, PixelTextBlock>(256, 8 * 1024 * 1024)
+const pixelBlocks = new RequestLocalMap<string, PixelTextBlock>()
 const preparedBlocks = new WeakSet<object>()
 // Execution provenance is narrower than retention. Exported brand transfer
 // must not authorize a different genuine block measured by a host profile.
@@ -358,7 +358,7 @@ export function preparePixelText(source: DisplayTextInput, options: PixelTextOpt
   const block: PixelTextBlock = immutablePixelParts.freeze({ unit: 'px', prepared, text: lines.join('\n'), lines, lineBlocks: immutablePixelParts.freeze(lineBlocks), breaks: immutablePixelParts.freeze(breaks), width, height: lines.length * lineHeight, lineHeight, fontSize: options.fontSize, fontWeight: options.fontWeight, letterSpacing: options.letterSpacing ?? 0, monospace: options.monospace ?? false, safeFont: options.safeFont ?? false, ...(options.fontFamily ? { fontFamily: options.fontFamily } : {}) })
   preparedBlocks.add(block)
   if (defaultMeasurement) defaultMeasuredBlocks.add(block)
-  if (cacheKey !== undefined) pixelBlocks.set(cacheKey, block, cacheKey.length * 2 + block.prepared.source.length * 128 + block.lines.length * 256 + 512)
+  if (cacheKey !== undefined) pixelBlocks.set(cacheKey, block)
   return block
 }
 

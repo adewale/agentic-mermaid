@@ -1,4 +1,3 @@
-import { cachedPlacementEmission, type PlacementEmission, type PlacementEmissionEvent } from './cache.ts'
 import { directElkSolver } from '../../../elk-solver.ts'
 import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
@@ -9,6 +8,20 @@ import { layoutPrimitiveNumber } from '../../../elk-layered/kernel/json.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-grid.ts'
 import type { DensePlacementTopology } from './topology.ts'
 import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
+
+type Point = Readonly<{ x: number; y: number }>
+type ShapeEmission = Readonly<{ kind: 'graph' | 'node' | 'port' | 'label'; at: number; scope: number; x: number; y: number; width: number; height: number }>
+type EdgeEmission = Readonly<{ kind: 'edge'; at: number; scope: number; container: number; points?: readonly Point[]; junctions?: readonly Point[]; incomingShape?: number; outgoingShape?: number }>
+export type PlacementEmissionEvent = ShapeEmission | EdgeEmission
+export interface PlacementEmission {
+  readonly events: Iterable<PlacementEmissionEvent>
+  readonly parents: readonly (number | undefined)[]
+  readonly nodeLabels: readonly (readonly number[])[]
+  readonly nodePorts: readonly (readonly number[])[]
+  readonly ports: readonly Readonly<{ id: string; node: number; labels: readonly number[] }>[]
+  readonly labels: readonly Readonly<{ id?: string; text?: string; frame: number; node?: number; edge?: number; port: boolean }>[]
+  readonly edgeLabels: readonly (readonly number[])[]
+}
 
 export interface PlacementOwners {
   readonly identities: IdentityTable
@@ -85,7 +98,7 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
   if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
   assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
-  const emission = cachedPlacementEmission(topology, () => directElkSolver().withParsedOptionValues(() => emitPlacement(topology, reuse)))
+  const emission = directElkSolver().withParsedOptionValues(() => emitPlacement(topology, reuse))
   return materializePlacement(topology, owners, emission)
 }
 

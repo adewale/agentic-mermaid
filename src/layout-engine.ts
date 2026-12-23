@@ -1,4 +1,3 @@
-import { graphFinalSnapshotOperations } from './layout/final-graph-program.ts'
 import { assembledPositionedGraph, stateNoteMetadata, graphNodeMetadata, graphGroupMetadata } from './layout/positioned-metadata.ts'
 import { elkPlacementTarget, singleLeafOuterSize, type PlacementTarget } from './basalt/graph/place/target.ts'
 import { estimateNodeSize, graphGroupTitleBlocks, retainGraphText } from './layout/graph-measurement.ts'
@@ -593,7 +592,7 @@ export function layoutGraphSync(
 ): PositionedGraph {
   graph = graphWithLayoutLinkCurves(graph)
   const optimization = layoutOptimization(Boolean(options.graphLayout?.quality || options.graphLayout?.viewport))
-  return finishPositionedGraph(withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(graph, options.graphLayout, () => layoutGraphWithBudget(graph, options)) : layoutGraphWithBudget(graph, options)), graphFinalSnapshotOperations)
+  return finishPositionedGraph(withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(graph, options.graphLayout, () => layoutGraphWithBudget(graph, options)) : layoutGraphWithBudget(graph, options)))
 }
 
 function layoutGraphWithBudget(graph: MermaidGraph, options: LayoutEngineOptions): PositionedGraph {

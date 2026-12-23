@@ -1,3 +1,4 @@
+import { transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 import { describe, expect, it, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -41,7 +42,6 @@ import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
-import { clonePositioned } from '../experimental/position-cache.ts'
 import { separateFixedLabelPills } from '../route-finishing.ts'
 import { denseLabelSeats, fixedLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
@@ -51,7 +51,13 @@ import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
 // which keeps the original's bundle-route ownership.
-const editableLayout = (...args: Parameters<typeof layoutGraphSync>): PositionedGraph => clonePositioned(layoutGraphSync(...args))
+// A finished layout may be frozen; edit a copy whose edges keep their
+// constructed bundle routes.
+const editableLayout = (...args: Parameters<typeof layoutGraphSync>): PositionedGraph => {
+  const layout = layoutGraphSync(...args), copy = structuredClone(layout)
+  layout.edges.forEach((edge, at) => transferConstructedBundleRoute(edge, copy.edges[at]!))
+  return copy
+}
 
 describe('outward exact endpoint approaches', () => {
   it.each((['LR', 'RL', 'TD', 'BT'] as const).flatMap(direction => [false, true].map(labelled => [direction, labelled] as const)))('keeps feedback approaches outward through optional alignment in %s layouts (labels: %s)', (direction, labelled) => {

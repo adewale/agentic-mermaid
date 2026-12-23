@@ -75,6 +75,21 @@ export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<Ren
  * dependency on the staged renderer or its implementation. */
 export type StagedGraphicalRenderer = (request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]) => ResolvedGraphicalExecution | undefined
 export type FamilyStagedGraphicalResolver = (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null>
+
+// A renderer that forwards to one acquired after the request is resolved (the
+// lazy browser entry's native renderer). The output cache keys a request on the
+// renderer that serves it, so it reads through the forwarding one.
+const forwarded = new WeakMap<StagedGraphicalRenderer, () => StagedGraphicalRenderer | null>()
+export function forwardingStagedRenderer(target: () => StagedGraphicalRenderer | null): StagedGraphicalRenderer {
+  const forward: StagedGraphicalRenderer = (request, diagnostics) => target()?.(request, diagnostics)
+  forwarded.set(forward, target)
+  return forward
+}
+/** The renderer that actually serves a request staged on `renderer`. */
+export function servingStagedRenderer(renderer: StagedGraphicalRenderer | undefined): StagedGraphicalRenderer | undefined {
+  const target = renderer && forwarded.get(renderer)
+  return target ? target() ?? undefined : renderer
+}
 type AsyncStagedGraphicalResolver = (request: ResolvedRenderRequest, family: FamilyStagedGraphicalResolver | undefined) => Promise<StagedGraphicalRenderer | null>
 export interface CapturedGraphicalSelection {
   readonly render: StagedGraphicalRenderer | null

@@ -421,10 +421,10 @@ must agree." This sidesteps the oracle problem without a human:
   class, for every family at once). `property-invariance-source.test.ts`:
   inserting `%%` comments and blank lines leaves SVG byte-identical, and a
   chained flowchart edge equals its split form in facts, layout, and bytes.
-- **Cache relation** — `property-position-cache-soundness.test.ts`: a
+- **Cache relation** — `property-output-cache-soundness.test.ts`: a
   sequence of cached renders of every registered family's example, varying
   paint style, spacing, wrapping, font, quality and frontmatter theme/look/
-  family config, equals the same requests rendered with the position cache
+  family config, equals the same requests rendered with the output cache
   off. A key that forgets any input that changes output fails here.
 - **Occurrence distinctness** — `property-edge-distinctness.test.ts`: in
   random multigraphs with duplicates, mixed strokes and captions, a duplicate

@@ -46,7 +46,7 @@ test('a conservative first drawing retains its exact receipt and secured output 
   expect(JSON.parse(child.stdout)).toEqual({ emitted: 1, checked: 1, finishedHits: 2, status: 'unverified' })
 })
 
-test('a floating State note renders through Basalt after a layout or verify request warmed the position cache', async () => {
+test('a floating State note renders through Basalt after a layout or verify request of the same source', async () => {
   const child = await run(process.execPath, [join(import.meta.dir, 'children', 'basalt', 'warm-floating-note.ts')], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   for (const row of JSON.parse(child.stdout)) expect(row).toMatchObject({ staged: 'svg', same: true })

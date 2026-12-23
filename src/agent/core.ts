@@ -435,6 +435,7 @@ import { collectActionRecords as collectRenderedActionRecords } from './analyze.
 import { layoutResolvedFamilyToRendered } from './family-layouts.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import type { ParsedDiagram, RenderedLayout, ValidDiagram } from './types.ts'
 import { buildRenderedRegions } from './rendered-regions.ts'
 
@@ -466,6 +467,10 @@ export interface RenderedLayoutArtifact {
 
 /** Canonical layout transport for Code Mode and other receipt-aware adapters. */
 export function layoutMermaidWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOptions = {}): RenderedLayoutArtifact {
+  return withRequestLocalCaches(() => layoutWithReceipt(input, opts))
+}
+
+function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOptions): RenderedLayoutArtifact {
   const { debug, regions, actions, ...renderOptions } = opts
   const layoutOptions = { debug, regions, actions }
   const preparedInput = prepareRenderInput(input)

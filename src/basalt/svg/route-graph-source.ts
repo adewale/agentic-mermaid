@@ -1,4 +1,3 @@
-import type { CachedFinalGraphProgram } from '../../experimental/position-cache.ts'
 
 
 
@@ -23,7 +22,7 @@ import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphD
 
 
 
-import { restoreCachedRouteDrawing, type RouteDrawingInputs, type RouteStorage } from '../graph/route/model.ts'
+import { type RouteDrawingInputs, type RouteStorage } from '../graph/route/model.ts'
 import { type RouteTitleProjection, type RouteTitle } from '../graph/route/title.ts'
 
 
@@ -104,10 +103,6 @@ export interface FinalRouteDrawingData {
 }
 export function prepareFinalRouteRectangleDrawing(input: FinalRouteDrawingData, request: ResolvedRenderRequest): RouteRectangleDrawing {
   return prepareDrawing(input.drawing, input.groupRoots, input.canvas, request, input.title)
-}
-export function prepareCachedRouteRectangleDrawing(operation: CachedFinalGraphProgram, request: ResolvedRenderRequest): RouteRectangleDrawing {
-  const restored = restoreCachedRouteDrawing(operation, request)
-  return prepareFinalRouteRectangleDrawing({ drawing: restored.owner.drawing, groupRoots: restored.groupRoots, canvas: restored.canvas, title: restored.title }, request)
 }
 
 /** One genuine source program over numeric frame references. No legacy graph

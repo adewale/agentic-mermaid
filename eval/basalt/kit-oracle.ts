@@ -25,7 +25,7 @@
 //                       a certificate no worse than the current pipeline's (allow list:
 //                       g1a-allow.json); exits 1 on any failure; reports time per pipeline
 //
-// Caches are off by default (the ELK cache and the position-cache experiment,
+// Caches are off by default (the ELK cache and the output-cache experiment,
 // as eval/basalt/probe/cold.mjs does): with them on, whichever pipeline renders
 // a source first decides the certificate the other reports.
 //
@@ -353,8 +353,8 @@ const SYMBOL = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as unknown as Record<symbol, unknown>
 const cacheHits: Record<string, number> = {}
 /** Hits of the caches that outlive a request: with caches off there should be none. (SVG inspection,
- * positioned-scene and positioned paint-certification memos are keyed by one request's own objects.) */
-const CROSS_REQUEST = new Set(['elk-layout', 'positioned-layout', 'direct-drawing'])
+ * positioned-scene, direct-drawing and paint-certification memos are keyed by one request's own objects.) */
+const CROSS_REQUEST = new Set(['elk-layout', 'graphical-output'])
 async function observing<T>(run: () => T | Promise<T>): Promise<T> {
   host[SYMBOL] = (event: { kind: string; owner?: string; outcome?: string }) => {
     if (event.kind === 'cache' && event.outcome === 'hit' && CROSS_REQUEST.has(event.owner!)) cacheHits[event.owner!] = (cacheHits[event.owner!] ?? 0) + 1
@@ -502,7 +502,7 @@ if (flag('--cache')) {
 
 const report = {
   arms: aa ? 'A/A: public vs public' : 'A: public, B: Basalt where it serves',
-  caches: 'off (AGENTIC_MERMAID_ELK_CACHE=0, position-cache experiment off)',
+  caches: 'off (AGENTIC_MERMAID_ELK_CACHE=0, output-cache experiment off)',
   diagrams: diagrams.length, perFamily: Object.fromEntries(GRAPH_KIT.map(f => [f, diagrams.filter(d => d.family === f).length]).filter(([, n]) => n)),
   seconds: +((performance.now() - started) / 1000).toFixed(1),
   crossRequestCacheHits: cacheHits,

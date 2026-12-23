@@ -4,7 +4,7 @@
 // live in display-text.ts, which re-exports this module.
 import { discretionaryBreakKind } from './discretionary-breaks.ts'
 import { performanceExperimentEnabled } from '../experimental-performance.ts'
-import { WeightedLru } from '../experimental/weighted-lru.ts'
+import { RequestLocalMap } from './request-local.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { openInlineFormat, parseInlineFormatting, FORMAT_TAG_SOURCE, HAS_FORMAT_TAGS, type StyledSegment } from './inline-format.ts'
@@ -26,7 +26,7 @@ export interface PreparedDisplayText {
   readonly lineStarts: readonly number[]
 }
 
-const displayPlans = new WeightedLru<string, PreparedDisplayText>(512, 4 * 1024 * 1024)
+const displayPlans = new RequestLocalMap<string, PreparedDisplayText>()
 const retainedPlans = new WeakSet<object>()
 export const immutableDisplayParts = createImmutableParts()
 export function isImmutableDisplayTextPart(value: object): boolean { return immutableDisplayParts.has(value) }
@@ -128,7 +128,7 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
   })
   const prepared = retainDisplayPlan(immutableDisplayParts.freeze({ source, display, lines: immutableDisplayParts.freeze(lines), lineStarts: immutableDisplayParts.freeze(lineStarts) }))
   const result = transform ? transformPreparedDisplayText(prepared, transform) : prepared
-  if (cacheKey !== undefined) displayPlans.set(cacheKey, result, cacheKey.length * 2 + source.length * 96 + 256)
+  if (cacheKey !== undefined) displayPlans.set(cacheKey, result)
   return result
 }
 

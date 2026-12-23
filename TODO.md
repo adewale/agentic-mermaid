@@ -337,6 +337,23 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-16 — Backend-SVG capture in the Basalt SVG writer** (`todo`).
+  The drawing cache that replayed a captured `backendSvg` is gone; the output
+  cache (`src/output-cache.ts`) stores the finished SVG instead. The writers in
+  `src/basalt/svg/` (`writeFinalGraphSvg`, `writeGraphConnectors`,
+  `writeLeaves` and the route writers in `graph-connectors.ts`) still take a
+  `captureBackend` flag that no production caller sets; only tests pass it.
+  Remove the flag, `backendSvg` and the tests that read it.
+- [ ] **TRANS-17 — The `AGENTIC_MERMAID_ELK_CACHE` switch in benchmark harnesses** (`todo`).
+  The ELK layout cache is gone, so the switch does nothing in the current
+  source. Harnesses that also load older revisions (`eval/quality/impact.ts`,
+  `eval/layout-compare/gate.ts`, `eval/basalt/*`, `eval/font-layout/*`) still
+  set it so those revisions run cold; keep it there while they compare such
+  revisions. The `elkCache` on/off dimension in `eval/benchmark/` (release,
+  micro, peer, pipeline-audit, experiment-matrix, browser and campaign runners)
+  now times identical arms for the current source: drop that dimension and
+  the cache-on/off wording in `docs/testing-strategy.md`.
+
 - [ ] **TRANS-15 — `withSwimlanePlacement`, the old name of the family
   placement routine** (`todo`). The graph engine's placement lifecycle for
   families that finish with their own stages moved from

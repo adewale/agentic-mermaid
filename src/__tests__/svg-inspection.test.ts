@@ -1,22 +1,17 @@
 import { expect, test } from 'bun:test'
 import { projectSvgCss, scanSvgStartTags, svgRootStartTag, transformSvgCssValues, svgStyleRanges } from '../svg-structure.ts'
-import { withSvgInspectionCache } from '../svg-inspection-cache.ts'
 import { applyOutputSecurityPolicy, verifyNoExternalRefs } from '../output-security.ts'
 
-test('inspection evidence is exact-byte keyed and mode independent', () => {
+test('security inspection reads the exact bytes in either mode', () => {
   const source = '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"><text>safe</text></a></svg>'
-  withSvgInspectionCache(() => {
-    const tags = scanSvgStartTags(source)
-    expect(scanSvgStartTags(source)).toBe(tags)
-    const findings = verifyNoExternalRefs(source)
-    findings.refs.length = 0
-    expect(verifyNoExternalRefs(source).ok).toBe(false)
-    expect(applyOutputSecurityPolicy(source).diagnostics.length).toBeGreaterThan(0)
-    expect(() => applyOutputSecurityPolicy(source, 'strict')).toThrow(/strict/)
-    const rewritten = source.replace('https://example.com', 'javascript:alert(1)')
-    expect(() => applyOutputSecurityPolicy(rewritten)).toThrow(/active content/)
-    expect(() => applyOutputSecurityPolicy(source.replace('</svg>', ''))).toThrow(/envelope/)
-  })
+  const findings = verifyNoExternalRefs(source)
+  findings.refs.length = 0
+  expect(verifyNoExternalRefs(source).ok).toBe(false)
+  expect(applyOutputSecurityPolicy(source).diagnostics.length).toBeGreaterThan(0)
+  expect(() => applyOutputSecurityPolicy(source, 'strict')).toThrow(/strict/)
+  const rewritten = source.replace('https://example.com', 'javascript:alert(1)')
+  expect(() => applyOutputSecurityPolicy(rewritten)).toThrow(/active content/)
+  expect(() => applyOutputSecurityPolicy(source.replace('</svg>', ''))).toThrow(/envelope/)
   expect(svgRootStartTag('<!--not a root--><svg></svg>')).toBeUndefined()
   expect(svgRootStartTag(' <svg data-label="a > b"><text>ok</text></svg>')?.attributes[0]?.value).toBe('a > b')
 })

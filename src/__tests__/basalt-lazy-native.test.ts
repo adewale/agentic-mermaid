@@ -21,8 +21,3 @@ test('initial bypasses do not fetch native code; captured off, inherited fields,
   expect(JSON.parse(child.stdout)).toEqual({ bypasses: 3, inherited: 0, recovered: true })
 })
 
-test('a successful null acquisition stays null when legacy ELK loading restores native eligibility', async () => {
-  const child = await run(process.execPath, [join(directory, 'lazy-native-null.ts')], options)
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual({ resolved: 1, loaded: 0, written: 0 })
-})

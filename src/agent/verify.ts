@@ -86,6 +86,7 @@ import type { ExtensionValidDiagram, LayoutWarning, ParseError, ParsedDiagram, R
 import { DEFAULT_LABEL_CHAR_CAP, WARNING_SEVERITY } from './types.ts'
 import type { PositionedC4Diagram } from '../c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 
 function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
@@ -177,7 +178,7 @@ function roundtripFaithfulnessWarnings(d: ParsedDiagram): LayoutWarning[] {
 /** The legacy ok flag is an error gate, never a task-correctness certificate. */
 export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
   admitVerifyOptions(opts)
-  return verifyMermaidInternal(input, opts)
+  return withRequestLocalCaches(() => verifyMermaidInternal(input, opts))
 }
 
 interface SharedVerificationRender {
@@ -189,6 +190,10 @@ interface SharedVerificationRender {
 
 /** Internal editor operation. No caller-owned positioned evidence is accepted. */
 export function renderAndVerifyMermaid(source: string, options: RenderOptions = {}): GraphicalSvgArtifact & { verification: VerifyResult } {
+  return withRequestLocalCaches(() => renderAndVerify(source, options))
+}
+
+function renderAndVerify(source: string, options: RenderOptions): GraphicalSvgArtifact & { verification: VerifyResult } {
   const captured = captureRenderOptions(options)
   const shared: SharedVerificationRender = { source, diagnostics: [] }
   const verification = verifyMermaidInternal(source, { renderOptions: captured }, shared)

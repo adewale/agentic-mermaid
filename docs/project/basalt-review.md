@@ -1328,7 +1328,21 @@ Response: **Fixed (option b)** by "Walk a trusted direct drawing with the one Sc
   the changed-producer case passes, and fails if a raced render is served
   from the finished cache.
 
-Response:
+Response: Superseded on `basalt/output-cache` (owner decision 21). The
+position-cache children and the finished-drawing cache they observed are
+deleted with the one output cache. The contract they protected, that a
+render whose drawing producer changed is never answered with another
+producer's output, is held at the output cache instead: the key holds the
+current drawing producer, and a render whose key changed while it ran is not
+stored (`store-skipped` `changed-producer`). The new child
+`src/__tests__/children/output-cache/drawing-producer-keys.ts` tells a fresh
+render from a reused output by the output-cache hit and miss events; it fails
+without the producer in the key and fails when a raced render is stored and
+served. The "wide 界" refusal in `repeated-private` is not path-specific: no
+path fits CJK advances, so paint certification reports OUTPUT_SCOPE
+unverified (strict throws) on the public, staged and PNG paths alike, at
+2916961f6 and on this branch; output-cache.test.ts keeps two wide-glyph
+cases whose cached receipts must repeat that verdict.
 
 ### R9-4 (minor): a test-only second entry and a second copy of the cold write stage in `src/basalt/graph`
 
@@ -1428,7 +1442,7 @@ against the code.
   - `projectGraphFields` runs once per adapter call.
   - `final-fields.ts` keeps only the projection and the check.
 
-Response:
+Response: **Fixed** by "Write the Basalt layout result directly from the slab" on `basalt/output-cache`. `final-fields.ts` now has one check per layout kind (`routeFinalCheck`, `swimlaneFinalCheck`: one `projectGraphFields` into plain records, handed to `finalFamilyReceipt`, and kept as the result's projection) and one writer per kind (`routeFinalResult`, `swimlaneFinalResult`) that builds the records directly: values copied once each through one local Map, so shared points and anchors stay shared and prepared text parts are kept; `transferConstruction` is called on the edge record. The cold SVG path calls only the check. `FlatFinalGraphProgram`, `finalFieldWriter`, `materializeFinalGraphProgram`, the witnesses, the metadata re-check plumbing in `resolved-candidate.ts`, the 12 internal `TypeError`s in `final-fields.ts` and the two in `scene/layout.ts` are deleted, and the `constructed-routes.ts` comment no longer names the position cache. `final-fields.ts` is 176 lines (was 244); non-test `src/` is 102 lines shorter. Tests that read only the flat form (the writer's repeated-transfer refusal) are deleted; the encode/assess equality cases now check the one function. Evidence: over 1,312 real-diagram renders with the switch on and the Basalt layout scope (the adapter serves layout JSON, the resolved Scene and Swimlane), SVG, layout JSON (`regions`, `actions`, `debug`) and resolved-Scene digests are identical to `34ed683e4`; corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ### R10-2 (minor): the cache key and a post-render recompute guard a test-only producer swap
 
@@ -1457,7 +1471,7 @@ Response:
 - **How to confirm:** corpus unchanged; `output-cache.test.ts` passes apart
   from the deleted producer case; one pipeline evaluation per request.
 
-Response:
+Response: **Fixed** by "Install a lowering's drawing producer once" on `basalt/output-cache`. `directDrawings` holds one producer per lowering; `inheritDirectDrawing` throws if its target already has one. `originalDirectDrawingOf`, the `current` slot and the "still original" checks are deleted (staging policy, the four staged families' eligibility, `positioned.ts`'s direct-drawing cache and trust flag). The output-cache key no longer holds the producer, and the pipeline is read once per request with no recompute after the render. Three test children that only reinstalled producers on a built-in lowering are deleted with their cases (`output-cache/drawing-producer-keys`, `extension-registries/replaced-producer-cannot-poison-original`, `basalt/lazy-native-null`); the cases that extensions and host backends bypass the cache stay. No production path replaces a producer: the one production call (`browser-lazy/family.ts`) passes a fresh target. `eval/basalt/er-probe.ts` and `class-probe.ts`, which swapped producers per render, now install one dispatching producer and render Basalt's arm with the output cache off: 25/25 ER and 38/38 class SVGs identical, as before, and the Basalt producer draws each class diagram once. Corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ### R10-3 (minor): "request-local" caches outlive the request
 
@@ -1480,7 +1494,7 @@ Response:
   releases about 0 KB; corpus digest unchanged; the scope A/A timing stays
   within its band.
 
-Response:
+Response: **Fixed** by "End request-local caches with the request" on `basalt/output-cache`. The three caches are plain `RequestLocalMap`s: they store only inside a request and are emptied in `finally` when the outermost request returns; the 256-entry marker cap and the two weighted LRUs are gone, as no request needs a cap. Layout JSON (`layoutMermaidWithReceipt`), `verifyMermaid`, `renderAndVerifyMermaid` and terminal output (`executeTerminalRender`) run in the same scope as SVG, PNG and the resolved Scene. A test in `performance-other-experiments.test.ts` checks that nested requests share an entry, that nothing is kept once the outermost returns, and that nothing is kept outside a request; it fails on `47386dec9` and passes after. Retained heap, five largest real diagrams, after one render and two full GCs, text caches on, output cache off: emptying the caches afterwards released 260–498 KB on `47386dec9` and 0 KB (−1 to 1) now. Timing, 25d55f544's method (separate processes per arm, seeded balanced order, per-input geometric mean, 95% bootstrap): first render, 656 real diagrams × 2 rounds, 0.994 [0.958, 1.031] with A/A 0.990 [0.953, 1.026]; edit sessions, 207 Flow/State diagrams × 20 edits, 0.993 [0.972, 1.014] with A/A 0.994 [0.971, 1.016]. No measurable change. Corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ### R10-4 (minor): with the output cache on, callers receive frozen receipt evidence
 
@@ -1503,7 +1517,7 @@ Response:
   off, on miss and on hit, and that writing to one caller's receipt does
   not change a later hit.
 
-Response:
+Response: **Fixed** by "Hand each caller its own copy of cached receipt evidence" on `basalt/output-cache`. The cache stores its own copy on insert and hands each hit a fresh copy; the miss caller gets the render's own evidence, as an uncached caller does. A copy freezes a record or array exactly where the original was, so receipts have the same mutability with the cache on and off: `layoutCertification.issues` stays mutable where the unmeasured-text step builds it, and `layoutDecisions` stays frozen as its producer makes it. `output-cache.test.ts` now compares, per path, which receipt records are frozen with the cache off, on a miss and on a hit, for three sources on all three pipelines (wide glyph for `issues`, `graphLayout` for `layoutDecisions`, strict security), writes into each served receipt and checks a later hit still equals the cold receipt. It failed before the fix on the miss (`issues` frozen) and passes after, in both test modes. Corpus digest `5c26de4c5e29c74a` with the switch off and on.
 
 ## Round 11, 23 December 2026, 20:55–22:10 UTC
 

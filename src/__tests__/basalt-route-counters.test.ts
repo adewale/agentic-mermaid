@@ -17,7 +17,7 @@ import { freshRouteCounts } from './helpers/route-counts.ts'
 // on rollback. A missed write or a wrong undo shows as a difference from a
 // recount of the current geometry by the rubric's own measures.
 
-const renderBasalt = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'position-cache' && performanceExperimentEnabled(flag)),
+const renderBasalt = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)),
   () => withBasaltPublicSvg(() => renderMermaidSVG(source, { embedFontImport: false })))
 
 function keptCounts(state: RouteStorage, involved?: ReadonlySet<number>) {

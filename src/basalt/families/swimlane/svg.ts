@@ -6,11 +6,10 @@ import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
-import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
 import { layoutOptimization } from '../../../layout/optimization-context.ts'
-import { positionedCachePolicy, retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
+import { familyLayoutPolicy, retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
@@ -19,7 +18,7 @@ import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
-import { assessSwimlaneFinalLayout } from '../../graph/final-cache.ts'
+import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { createSwimlaneStorage } from '../../swimlane/storage.ts'
@@ -30,9 +29,7 @@ export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean
   if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   if (family.id !== 'swimlane' || family.layout !== SWIMLANE_SVG_HOOKS.layout || family.lowerScene !== SWIMLANE_SVG_HOOKS.lowerScene) return false
-  if (request.renderOptions.layoutSafety === 'strict') return false
-  const producer = directDrawingOf(family.lowerScene)
-  return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)
+  return request.renderOptions.layoutSafety !== 'strict'
 }
 
 export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
@@ -45,7 +42,7 @@ export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics
  * cache is read or written. */
 export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
-  const strategy = positionedCachePolicy('swimlane', request, request.source, {}, true).strategy
+  const strategy = familyLayoutPolicy('swimlane', request, true).strategy
   return withRenderStageContinuation('layout', closeLayout => {
     const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
       () => withTextMeasurementExecution(plan.textMeasurement, () => {
@@ -54,7 +51,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         checkAllGraphAuthoredStyles(graph)
         applyFlowchartLabelWrapping(graph, context.renderOptions, context.styleFace)
         const drawing = createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
-        const uncertifiedLayout = assessSwimlaneFinalLayout(drawing, request, strategy)
+        const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
         const value = measureRenderStage('drawing', () => {
           if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)

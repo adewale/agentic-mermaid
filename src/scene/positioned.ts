@@ -1,12 +1,12 @@
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { assertBackendConformance, isBuiltinDefaultBackend } from './backend.ts'
-import { directDrawingOf, originalDirectDrawingOf, isOriginalSceneLowering, type DrawingProducer } from './drawing.ts'
+import { directDrawingOf, isOriginalSceneLowering } from './drawing.ts'
 import { drawDirect, type DirectDrawing } from './direct-drawing.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
-import { positionedForDirectProducer, positionedForSceneLowering, retainedFamilyProjection } from '../positioning.ts'
+import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { admitFamilyScene } from './admission.ts'
 import { sceneAssertionsEnabled } from './assertions.ts'
@@ -17,13 +17,12 @@ import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, unmeasure
 import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
-import { cachedDirectDrawing, retainDirectDrawing, type RetainedDirectDrawing } from '../experimental/position-cache.ts'
 import { composeGeometryCertification } from './geometry-certification.ts'
 import { graphicalOutputColors } from '../shared/graphical-output.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
-type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText'> & { readonly written?: boolean }
-interface PositionedDirect { drawing: RenderableDirectDrawing; retained: RetainedDirectDrawing | undefined; producer: DrawingProducer; evidence?: DirectDrawing; certification?: PaintLayoutCertification }
+type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
+interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
 // Above this conservative direct custody capacity, retain one immutable Scene
@@ -51,7 +50,7 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
   const colors = graphicalOutputColors(request)
   const assertions = sceneAssertionsEnabled(request)
   const lower = () => {
-    const scene = plan.family.lowerScene!({ positioned: positionedForSceneLowering(layout), colors, resolved: resolvedFamilyRenderContextOf(request) })
+    const scene = plan.family.lowerScene!({ positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) })
     // Freeze only the unwrapped constructor program's result, directly at its
     // owning boundary. Replaced/inherited hooks retain external-data copying.
     return isOwnedFamily(plan.family) && isOriginalSceneLowering(plan.family.lowerScene) ? finalizeOwnedScene(scene) : scene
@@ -70,7 +69,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
       : !(plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default') ? 'unsupported-mode' : undefined
   if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
-  let producer = bypass ? undefined : directDrawingOf(plan.family.lowerScene)
+  const producer = bypass ? undefined : directDrawingOf(plan.family.lowerScene)
   if (!producer) bypass ??= 'no-direct-producer'
   if (bypass) {
     observeCache('direct-drawing', 'bypass', bypass)
@@ -82,42 +81,15 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   const prior = requests.get(request)
   if (prior) {
     observeCache('direct-drawing', 'hit')
-    if (prior.producer === directDrawingOf(plan.family.lowerScene)) return prior.drawing
-    observeCache('direct-drawing', 'bypass', 'changed-producer')
-    requests.delete(request)
+    return prior.drawing
   }
   // Reading conformance proves the same default writer capability as render().
   if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
-  // Positioning's ownership proof must still hold after layout observers run.
-  // A changed producer executes on its detached graph and cannot publish a
-  // drawing under the original producer's private cache entry.
-  producer = directDrawingOf(plan.family.lowerScene)
-  const cached = cachedDirectDrawing(request, layout, producer === originalDirectDrawingOf(plan.family.lowerScene))
-  if (cached) {
-    observeCache('direct-drawing', 'hit', undefined, 'positioned-owner')
-    const cachedProducer = producer
-    if (cachedProducer && cachedProducer === directDrawingOf(plan.family.lowerScene) && cachedProducer === originalDirectDrawingOf(plan.family.lowerScene)) {
-      requests.set(request, { drawing: cached, retained: cached, producer: cachedProducer, certification: cached.certification })
-      return cached
-    }
-    // An observation callback changed the producer after the lookup. Revoke
-    // this operation's proof and construct from the producer now installed.
-    observeCache('direct-drawing', 'bypass', 'changed-producer')
-    cachedDirectDrawing(request, layout, false)
-    producer = directDrawingOf(plan.family.lowerScene)
-  }
   observeCache('direct-drawing', 'miss')
-  producer = directDrawingOf(plan.family.lowerScene)
-  if (!producer) {
-    observeCache('direct-drawing', 'bypass', 'no-direct-producer')
-    observeFallback('direct-drawing', 'no-direct-producer')
-    return undefined
-  }
-  const drawingProducer = producer
   const colors = graphicalOutputColors(request)
-  const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(drawingProducer,
-    { positioned: positionedForDirectProducer(layout, drawingProducer), colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family) && drawingProducer === originalDirectDrawingOf(plan.family.lowerScene)))
-  requests.set(request, { drawing, retained: undefined, producer: drawingProducer, evidence: drawing })
+  const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer!,
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family)))
+  requests.set(request, { drawing })
   return drawing
 }
 
@@ -150,17 +122,8 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     const entry = direct.get(layout)!.get(request)!
     observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
-    const evidence = entry.evidence!
-    const certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow }), evidence.paint), layout)
-    entry.certification = certification
-    const retained: RetainedDirectDrawing = Object.freeze({ svg: drawing.svg, preparedText: drawing.preparedText, certification })
-    const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene
-    if (entry.producer === directDrawingOf(lower) && entry.producer === originalDirectDrawingOf(lower)) entry.retained = retainDirectDrawing(request, layout, retained)
-    else {
-      observeCache('direct-drawing', 'store-skipped', 'changed-producer')
-      cachedDirectDrawing(request, layout, false)
-    }
-    return certification
+    const evidence = entry.drawing
+    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow }), evidence.paint), layout)
   }
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!
@@ -176,15 +139,6 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
   const paint = inspectScenePaintGeometry(scene)
   return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputSupported: supported }), paint), layout)
-}
-
-/** Keep construction evidence request-local. Only a compact artifact
- * accepted for this exact drawing and producer may reuse secured output. */
-export function directDrawingForFinish(request: ResolvedRenderRequest, layout: FamilyLayoutResult, drawing: RenderableDirectDrawing, certification: PaintLayoutCertification | undefined): RetainedDirectDrawing | undefined {
-  const entry = direct.get(layout)?.get(request)
-  if (!entry?.retained || entry.drawing !== drawing || entry.retained.certification !== certification) return
-  const lower = resolvedRenderExecutionPlanOf(request).family.lowerScene
-  if (entry.producer === directDrawingOf(lower) && entry.producer === originalDirectDrawingOf(lower)) return entry.retained
 }
 
 /** The context a Scene render hands its backend. */
