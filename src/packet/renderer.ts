@@ -3,7 +3,7 @@ import { inkOnNodeFill } from '../color-resolver.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { preparedDisplayTextValue } from '../shared/display-text.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedPacketDiagram } from './types.ts'
@@ -11,7 +11,7 @@ import type { PositionedPacketDiagram } from './types.ts'
 export function lowerPacketDrawing<T>(marks: DrawingFactory<T>, { positioned: diagram, colors, resolved }: RenderContext<PositionedPacketDiagram>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace)
   const transparent = resolved.renderOptions.transparent ?? false
-  const parts: T[] = []
+  const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, transparent)]
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
   const fill = style.nodeFillColor ?? 'var(--_node-fill)'
   const ink = style.nodeTextColor ?? inkOnNodeFill(undefined, colors, fill)('var(--_text)')

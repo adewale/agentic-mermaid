@@ -2,7 +2,7 @@ import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../sce
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 import type { SceneOwner } from '../scene/ir.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import type { KanbanText, PositionedKanbanDiagram } from './types.ts'
@@ -11,7 +11,7 @@ export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: di
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace)
   const inkOnFill = createFillInkResolver(colors)
   const transparent = resolved.renderOptions.transparent ?? false
-  const parts: T[] = []
+  const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, transparent)]
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
   const textMark = (id: string, text: KanbanText, fill: string, owner: SceneOwner): T =>
     marks.text({ id, role: 'label', owner, text: text.block.text, block: text.block, x: text.x, y: text.y, fontSize: text.block.fontSize, fontWeight: text.block.fontWeight, letterSpacing: text.block.letterSpacing, anchor: 'start', paint: { fill } })

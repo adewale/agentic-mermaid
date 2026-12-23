@@ -189,7 +189,9 @@ function renderPositionedWithTextMeasurement(
 
 /** The same original finishing body consumes new or cached backend bytes.
  * `written` marks bytes the built-in direct writer produced for the enrolled
- * family's original producer; they are not walked again (owner decision 17). */
+ * family's original producer; they are not walked again (owner decision 17),
+ * and their colours and numbers were resolved and spelled as they were
+ * written (W5.14). */
 export function finishBackendGraphicalDrawing(
   request: ResolvedRenderRequest, rawSvg: string, preparedText: boolean,
   layoutCertification: PaintLayoutCertification | undefined, colors: DiagramColors,
@@ -209,8 +211,10 @@ export function finishBackendGraphicalDrawing(
   const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
   const outputSecurity = graphicalOutputSecurityMode(request)
   const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
-  let svg = inlineResolvedColors(trustedProducer ? xmlCarriableText(rawSvg) : rawSvg, colors)
-  if (layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default') svg = expandSvgViewport(svg, layoutCertification.viewport)
+  const carried = trustedProducer ? xmlCarriableText(rawSvg) : rawSvg
+  let svg = written ? carried : inlineResolvedColors(carried, colors)
+  const repaired = !!layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default'
+  if (repaired) svg = expandSvgViewport(svg, layoutCertification!.viewport)
   assertFinalSvgByteBudget(svg, 'color-resolved SVG output')
   if (!preparedText) svg = fitUncalibratedSvgText(svg, request.appearance.font)
   assertFinalSvgByteBudget(svg, 'font-geometry-fitted SVG output')
@@ -225,7 +229,7 @@ export function finishBackendGraphicalDrawing(
   if (capture) svg = capture.finish(svg)
   // Scope identity belongs to the canonical written numbers, including late
   // viewport repairs, so equivalent drawing/Scene paths share identical CSS.
-  svg = scopeSvgStyles(formatSvgNumbers(svg))
+  svg = scopeSvgStyles(written && preparedText && !repaired ? svg : formatSvgNumbers(svg))
   assertFinalSvgByteBudget(svg, 'style-scoped SVG output')
   // Every byte-changing projection must run before the final output-security
   // gate. In particular, compaction must never be able to join an inert split

@@ -319,7 +319,8 @@ identity and text tables. Cell layout rules stay in `src/ascii/`.
    peer sizing, centring and fan-out (no node with two edges at one end),
    and rank distance. The other passes (route contracts, port lanes,
    arrivals, obstacle rerouting, label settling, layer alignment and
-   clipping) act on any edge and always run. Measured over the real corpus,
+   clipping) act on any edge and run whenever the graph has one; a graph
+   with no edges skips all nine edge stages. Measured over the real corpus,
    the skips save 0.65% of render time; the remaining route cost belongs to
    W5.4.
    Metric budgets are computed from counters the index maintains, not by
@@ -1311,6 +1312,26 @@ if a family's Basalt path is not faster than its current one.
     kits share into many small chunks. Their byte ceilings are met. The
     ceilings are not raised. The cutover packages each Basalt kit as one
     chunk, so that switching on adds one or two requests per family.
+    - **Packaged (measured, `basalt/packaging` `4b092b710`).** The lazy
+      build groups emitted chunks by the render paths that load them: the
+      33 switch-off families and the 10 switch-on kits. Groups then merge
+      while a saved request outweighs the bytes added, at 2,000 minified
+      bytes per request.
+      - With the switch on, every family is within every ceiling. Flowchart
+        makes 31 requests (was 53) and State 31 (was 53). The closest is
+        Usecase, at 33 against 37.
+      - With the switch off, every family makes fewer requests (Flowchart
+        43 → 27). Downloads grow by at most 8.1 KB gzip (State), and the
+        shared core by 1.8 KB.
+      - Switch-on downloads fall by 1.5–154 KB gzip (Class −154 KB), except
+        Block (+0.2 KB). The old-path groups a kit imported no longer drag
+        in other families' code.
+      - Switching on adds 1–9 requests (Flowchart 4), not one or two. The
+        Basalt graph code stays in several chunks, each shared by a
+        different set of kits. One chunk would add route code that
+        Architecture, Class, ER and Block do not import to their downloads.
+      - With the switch on by default, the build chunks identically and
+        `check:browser-lazy` passes, so the flip needs no packaging work.
 25. Verification gates (owner decision, 23 December 2026). This amends
     decision 6.
     - **G1 is split in two.**
@@ -1441,6 +1462,47 @@ if a family's Basalt path is not faster than its current one.
 
       Merging the pieces to reach 1–2 would make the families that use
       part of the kit download more bytes.
+
+33. Routing cost by pass is measured next (owner decision, 23 December
+    2026). This amends decision 30's queue.
+    - **Why.** Per-stage CPU timers over 217 real diagrams put a Basalt
+      render at 10.6 ms on average, against 10.2 ms for the current
+      pipeline (measured before batch 2). The routing passes take 4.8 ms of
+      it (46%), placement 1.6 ms (15%, of which ELK.ts is 1.3 ms), other
+      layout-candidate checks 1.1 ms (10%), and drawing, writing and paint
+      certification 2.6 ms (25%). Phase A rebuilt the last part and ported
+      the rest pass for pass, so most of the time is in work it must
+      reproduce.
+    - **What.** One read-only lane produces a cost table for the 19 route
+      passes over the real corpus: time, calls and reads per pass, on both
+      pipelines, and which passes could cost much less with identical
+      output. It changes no source.
+    - **Order.** After the review round of the merged batches, ahead of the
+      parked items.
+    - **Use.** The table goes to the owner with the numbers §9 asks for
+      after A1, for the choice between staffing A2 and opening Phase B on
+      routing.
+
+34. G7(a)'s second clause has a fixed limit (owner decision, 23 December
+    2026). This amends decisions 13, 27 and 31.
+    - **The rule.** No real diagram is confirmed slower than 1.15. A
+      diagram counts when it is slower than the band in both runs and its
+      re-timed ratio (100 interleaved rounds per arm) is above 1.15. Every
+      diagram confirmed beyond the band but within 1.15 is listed in the
+      progress log with its ratio.
+    - **Why.** The corpus average is 0.97–0.98, and single diagrams spread
+      around it. Three pairs of runs on near-identical code confirmed three
+      different lists at 1.06–1.10, right at the band:
+      - `mermaid-4813` and `mermaid-6131`;
+      - `beautiful-mermaid-133`, `4813`, `5876`, `6131` and `6337`;
+      - `stateDiagram.md#0`, `beautiful-mermaid-133`, `2775` and `6337`.
+
+      Two lanes found the difference spread over Basalt's own glue, with no
+      single cause above 1%. "Beyond the band" therefore asked that no
+      diagram be more than about 6% slower, which is stricter than the
+      first clause.
+    - **`mermaid-6337` is fixed before the flip.** It is confirmed at
+      1.18–1.20 in both pairs of runs that flagged it.
 
 ## 11. Sources
 

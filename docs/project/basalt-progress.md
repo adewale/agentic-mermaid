@@ -13,29 +13,27 @@ batch integration, critical path first, the CPU-time G7(a) gate.
 - **State.**
   - All ten graph-kit families render on Basalt behind the graph-kit switch,
     which is off by default.
-  - Batch 1 is merged (see the integration record below). Batch 2 is the
-    candidate `basalt/batch2`: `colours`, `fixed-cost`, `packaging` and
-    `outliers` on top of batch 1. Its local CI run is next.
+  - Batches 1 and 2 are merged (see the integration record below).
   - The flip (W4.1 for Flowchart and State) is being built on `basalt/flip2`.
 - **Gates.**
   - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds on
     `basalt-backend` and on `basalt/batch2`. G1a and G1b ran on the `gates`
     lane with 0 failures and 0 differences.
-  - G7(a), CPU time, on `basalt/batch2`: 0.971 [0.961–0.981] and 0.973
-    [0.963–0.984]. Four diagrams are slower than the band in both runs, and
-    one self-against-self comparison is beyond it in both; the `outliers2`
-    lane is on the four. On `basalt-backend` itself: 1.011 [1.004–1.017].
+  - G7(a), CPU time, with batch 2: 0.971 [0.961–0.981] and 0.973
+    [0.963–0.984]. After re-timing (decision 31), `mermaid-4813` and
+    `mermaid-6131` stay beyond the band; the `alloc` lane is on them.
   - G7(b): 1.002 on the `output-cache` lane, which is not merged yet.
-  - G8: passes on the default path; with the switch on it passes on
-    `packaging` (in batch 2). Enforcing it on the switch-on path is built
-    on `basalt/g8-on`, waiting for the owner.
+  - G8: passes on the default path. With the switch on, every family is
+    within its ceilings (decision 32); G8 judges that path from the flip
+    (decision 31).
   - Memory: Basalt 359 MB peak RSS and 66.0 MB heap after GC, head public
     390 and 67.0, pre-Basalt 358 and 61.4 (18:15 check).
   - G5/G6: not run.
-- **Running lanes.** `flip`, `cache-followup` (review round 10 findings and
-  R9-4 on `basalt/output-cache`), `outliers2`.
-- **Next.** Local CI on batch 2, then merge it; merge `output-cache` after
-  its follow-up; G7 on the combined head; the flip; G5/G6.
+- **Running lanes.** `cache-followup` (review round 10 findings and R9-4 on
+  `basalt/output-cache`), `alloc` (the two G7(a) diagrams), `flip-gaps`
+  (the flip's four receipt gaps on `basalt/flip2`).
+- **Next.** Merge `output-cache` after its follow-up; G7 on the combined
+  head; the flip once its gaps close and G7 clears; G5/G6.
 - **Where things are.**
   - Review findings: `docs/project/basalt-review.md`.
   - Packages: `docs/project/basalt-kit-plan.md`, waves 0–5.
@@ -76,6 +74,27 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-23 — Batch 2 merged after local CI
+
+Batch 2 joins `colours`, `fixed-cost`, `packaging` and `outliers` on top of
+batch 1. Local CI ran on it against batch 1 (`cafc94583`).
+- **Same as batch 1:** every step's status. The layout gate passes against
+  `0d00b30f4`. `package` still fails on the 24-file publish manifest.
+- **New failure, fixed here:** `src/scene/svg-writer.ts` gained a
+  TypeScript parameter property in the colours lane. Node's type stripping
+  rejects that, so the Node child processes in `er-multi-class-fidelity`
+  and `position-cache-ownership` exited 1 (three tests). The field is now
+  declared and assigned in the constructor; the three tests pass in both
+  modes.
+- **Load-only failures:** `styled-output` and `property-readability` timed
+  out under load and pass with their files alone.
+- **G1:** the digest `5c26de4c5e29c74a` over 1,312 renders holds.
+- **G7(a), CPU time, two runs on the candidate:** 0.971 [0.961–0.981] and
+  0.973 [0.963–0.984]; a second pair read 0.973 and 0.975. After the
+  re-timing of decision 31, two diagrams stay beyond the band of 1.06:
+  `mermaid-4813` (1.101) and `mermaid-6131` (1.086). The `alloc` lane is on
+  them.
 
 ### 2026-12-23 — Batch 1 merged after local CI
 

@@ -231,6 +231,13 @@ test('actual route stage observation restores scope on throw, rejects async work
     producer.produce()
     expect(calls).toHaveLength(19)
   })
+  // No edge: every edge stage reports that it did not run; layer alignment
+  // and origin translation still act on the nodes.
+  withRouteGraphProducer('flowchart LR\nLoneA\nLoneB', {}, {}, producer => {
+    const ran = new Map<string, boolean>()
+    withRouteStageObserver((pass, _state, value) => { ran.set(pass, value) }, () => producer.produce())
+    expect([...ran].filter(([, value]) => value).map(([pass]) => pass)).toEqual(['extractEdgesRecursively', 'alignLayerNodes', 'translateGeometryToNonNegativeOrigin'])
+  })
 })
 
 test('junction expansion reindexes actual kept bundle construction and does not relax authored work limits', () => {

@@ -12,12 +12,75 @@ interface BrowserRuntimeGraph {
   entry: string
   core: string
   families: string
+  /** Shared module whose dynamic import fetches the Basalt kit of a family
+   * module that names none itself (the graph-kit switch, Basalt plan
+   * decision 14). */
+  kitLoader?: string
+  /** Minified bytes one request is worth: groups merge while the requests a
+   * merge saves outweigh the bytes it adds. Absent, groups stay exact. */
+  requestBytes?: number
 }
+// A request is worth 2,000 minified bytes (about 700 gzip here). Measured on
+// the lazy build: at 1,000, Usecase with the switch on makes 38 requests
+// against its ceiling of 37; at 2,000 every family stays at least four
+// requests under its ceiling with the switch on or off, and no family's
+// switch-off download grows by more than about 8 KB gzip.
 const publicSvgGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-lazy.ts', core: 'src/browser-lazy/render-core.ts', families: 'src/browser-lazy/families/',
+  kitLoader: 'src/browser-lazy/native-graphical.ts', requestBytes: 2000,
 }
 const editorWorkerGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-preview-worker.ts', core: 'src/agent/verify.ts', families: 'src/browser-lazy/generated/verified/',
+}
+
+/** Merge groups of emitted modules while a request saved on a render path is
+ * worth more than the bytes the merge adds to the paths that load only one
+ * side, counting the chunks that side then imports. Each round takes the
+ * largest strict gain over a fixed group order, so the result is a function
+ * of the emitted modules alone. */
+function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, paths: readonly Set<string>[], imports: (path: string) => string[], bytes: (path: string) => number, requestBytes: number): void {
+  for (;;) {
+    const members = new Map<number, string[]>()
+    for (const [path, group] of groupOf) members.set(group, [...(members.get(group) ?? []), path])
+    const size = new Map([...members].map(([group, outputs]) => [group, outputs.reduce((total, path) => total + bytes(path), 0)]))
+    const edges = new Map([...members].map(([group, outputs]) => [group, new Set(outputs.flatMap(imports).map(path => groupOf.get(path)!).filter(other => other !== group))]))
+    const reach = (roots: Iterable<number>) => {
+      const seen = new Set<number>()
+      const visit = (group: number) => { if (!seen.has(group)) { seen.add(group); edges.get(group)!.forEach(visit) } }
+      for (const root of roots) visit(root)
+      return seen
+    }
+    const loaded = paths.map(path => reach([...path].map(member => groupOf.get(member)!)))
+    const candidates = [...mergeable].sort((a, b) => a - b)
+    const loaders = new Map(candidates.map(group => [group, loaded.flatMap((set, index) => set.has(group) ? [index] : [])]))
+    const reached = new Map(candidates.map(group => [group, reach([group])]))
+    // Bytes and requests a path that loads only `from` pays to load `to`.
+    const charge = (from: readonly number[], to: number, other: ReadonlySet<number>) => {
+      let added = 0, requests = 0
+      for (const index of from) {
+        if (other.has(index)) continue
+        for (const group of reached.get(to)!) if (!loaded[index]!.has(group)) { added += size.get(group)!; if (group !== to) requests++ }
+      }
+      return { added, requests }
+    }
+    let best: { a: number; b: number; gain: number } | undefined
+    for (const [x, a] of candidates.entries()) {
+      const onA = loaders.get(a)!, setA = new Set(onA)
+      for (const b of candidates.slice(x + 1)) {
+        const onB = loaders.get(b)!, setB = new Set(onB)
+        const both = onA.filter(index => setB.has(index)).length
+        if (!both) continue
+        const floor = size.get(b)! * (onA.length - both) + size.get(a)! * (onB.length - both)
+        if (requestBytes * both - floor <= (best?.gain ?? 0)) continue
+        const first = charge(onA, b, setB), second = charge(onB, a, setA)
+        const gain = requestBytes * (both - first.requests - second.requests) - first.added - second.added
+        if (gain > (best?.gain ?? 0)) best = { a, b, gain }
+      }
+    }
+    if (!best) return
+    for (const [path, group] of groupOf) if (group === best.b) groupOf.set(path, best.a)
+    mergeable.delete(best.b)
+  }
 }
 
 export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outputFiles' | 'metafile'>, cwd: string, recipe: string, graph = publicSvgGraph): Promise<void> {
@@ -26,14 +89,17 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   const entry = entries.find(([, output]) => output.entryPoint === graph.entry)
   if (!entry) return // The optional ZenUML build owns a different public graph.
   const core = entries.find(([, output]) => output.entryPoint === graph.core)!
-  const families = entries.filter(([, output]) => output.entryPoint?.startsWith(graph.families))
+  // Ordered by source path, not by content-hashed output name, so merge ties
+  // below break the same way whatever the names hash to.
+  const families = entries.filter(([, output]) => output.entryPoint?.startsWith(graph.families)).sort(([, a], [, b]) => a.entryPoint! < b.entryPoint! ? -1 : 1)
   if (!core || !families.length) throw new Error('Browser consolidation requires the render core and family entrypoints')
+  const staticImports = (path: string) => meta.outputs[path]!.imports.filter(edge => edge.kind !== 'dynamic-import').map(edge => edge.path)
   const closure = (roots: string[]) => {
     const seen = new Set<string>()
     const visit = (path: string) => {
       if (seen.has(path)) return
       seen.add(path)
-      for (const edge of meta.outputs[path]!.imports) if (edge.kind !== 'dynamic-import') visit(edge.path)
+      staticImports(path).forEach(visit)
     }
     roots.forEach(visit)
     return seen
@@ -42,36 +108,56 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   const closures = families.map(([path]) => closure([core[0], path]))
   const shared = new Set([...closures[0]!].filter(path => !initial.has(path) && !meta.outputs[path]!.entryPoint && closures.every(group => group.has(path))))
   if (shared.size < 2) return
+  // With the graph-kit switch on, a family also fetches its Basalt kit: the
+  // family module's own dynamic import or, when it names none, the kit
+  // loader's. That is a second render path per kit family, so a kit's
+  // modules, and the old-path modules a kit imports, group by the paths that
+  // load them rather than by the switch-off families alone.
+  const outputOfEntry = new Map(entries.flatMap(([path, output]) => output.entryPoint ? [[output.entryPoint, path] as const] : []))
+  const dynamicTargets = (input: string) => (meta.inputs[input]?.imports ?? []).filter(edge => edge.kind === 'dynamic-import').map(edge => edge.path)
+  const kitTargets = (input: string) => {
+    const own = dynamicTargets(input)
+    const viaLoader = !own.length && graph.kitLoader && meta.inputs[input]?.imports.some(edge => edge.kind !== 'dynamic-import' && edge.path === graph.kitLoader)
+    return (viaLoader ? dynamicTargets(graph.kitLoader!) : own).map(target => outputOfEntry.get(target)!)
+  }
+  const kits = families.map(([path, output]) => [path, kitTargets(output.entryPoint!)] as const).filter(([, kit]) => kit.length)
+  const kitEntries = new Set(kits.flatMap(([, kit]) => kit))
+  const paths = [...closures, ...kits.map(([path, kit]) => closure([core[0], path, ...kit]))]
   const files = new Map(result.outputFiles!.filter(file => file.path.endsWith('.js')).map(file => [file.path, file]))
   const oldOutputs = new Map(entries.map(([path, output]) => [resolve(cwd, path), output]))
-  const sharedIds = new Set([...shared].map(path => resolve(cwd, path)))
-  const digest = createHash('sha256').update(recipe)
-  for (const id of [...sharedIds].sort()) digest.update(basename(id)).update(files.get(id)!.text)
-  const sharedName = 'chunk-' + digest.digest('hex').slice(0, 8).toUpperCase()
   // esbuild splits by the set of entries that reach a module, and on-demand
   // providers are entries too, so several chunks can serve exactly the same
-  // families. Link each such group into one chunk: every family downloads the
-  // same bytes in fewer requests; only a provider may fetch a sibling it
-  // would not otherwise need.
-  const servedFamilies = new Map<string, string>()
+  // render paths. Link each such group into one chunk: every path downloads
+  // the same bytes in fewer requests; only a provider may fetch a sibling it
+  // would not otherwise need. A kit's own entry joins its group, since only
+  // a family's dynamic import names it.
+  const groupOf = new Map<string, number>(), servedBy = new Map<string, string>()
   for (const path of Object.keys(meta.outputs)) {
-    if (initial.has(path) || shared.has(path) || meta.outputs[path]!.entryPoint) continue
-    const served = closures.flatMap((group, index) => group.has(path) ? [index] : [])
-    if (served.length) servedFamilies.set(path, served.join(','))
+    const served = paths.flatMap((group, index) => group.has(path) ? [index] : []).join(',')
+    if (!initial.has(path) && (!meta.outputs[path]!.entryPoint || kitEntries.has(path)) && served) servedBy.set(path, served)
+    else groupOf.set(path, -1 - groupOf.size)
   }
+  const signatures = new Map([...new Set(servedBy.values())].sort().map((served, index) => [served, index]))
+  for (const [path, served] of servedBy) groupOf.set(path, signatures.get(served)!)
+  const mergeable = new Set(signatures.values())
+  // The remaining split is by exact path sets, which the kit paths cut finely.
+  // Trade bytes for requests where a graph sets a request's worth.
+  if (graph.requestBytes) mergeForRequests(groupOf, mergeable, paths, staticImports, path => meta.outputs[path]!.bytes, graph.requestBytes)
   const groupNames = new Map<string, string>()
-  for (const key of new Set(servedFamilies.values())) {
-    const members = [...servedFamilies].filter(([, served]) => served === key).map(([path]) => resolve(cwd, path)).sort()
+  let sharedName = ''
+  for (const key of mergeable) {
+    const members = [...groupOf].filter(([, group]) => group === key).map(([path]) => resolve(cwd, path)).sort()
     if (members.length < 2) continue
     const group = createHash('sha256').update(recipe)
     for (const id of members) group.update(basename(id)).update(files.get(id)!.text)
     const name = 'chunk-' + group.digest('hex').slice(0, 8).toUpperCase()
     for (const id of members) groupNames.set(id, name)
+    if (key === groupOf.get([...shared][0]!)) sharedName = name
   }
   const root = dirname(resolve(cwd, entry[0]))
   const entryName = graph === publicSvgGraph ? 'index' : basename(entry[0], '.js')
   const bundle = await rollup({
-    input: Object.fromEntries(entries.filter(([, output]) => output.entryPoint).map(([path]) => [path === entry[0] ? entryName : basename(path, '.js'), resolve(cwd, path)])),
+    input: Object.fromEntries(entries.filter(([path, output]) => output.entryPoint && !groupNames.has(resolve(cwd, path))).map(([path]) => [path === entry[0] ? entryName : basename(path, '.js'), resolve(cwd, path)])),
     preserveEntrySignatures: 'strict', treeshake: false,
     plugins: [{ name: 'emitted-browser-modules',
       resolveId(source, importer) {
@@ -85,7 +171,7 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   })
   try {
     const linked = await bundle.generate({ format: 'es', entryFileNames: chunk => chunk.name === entryName ? `${entryName}.js` : 'chunks/[name].js', chunkFileNames: 'chunks/[name].js',
-      manualChunks: id => sharedIds.has(id) ? sharedName : groupNames.get(id), onlyExplicitManualChunks: true,
+      manualChunks: id => groupNames.get(id), onlyExplicitManualChunks: true,
       hoistTransitiveImports: false, generatedCode: 'es2015',
     })
     const outputs: Metafile['outputs'] = {}
@@ -103,7 +189,7 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
     }
     result.outputFiles = emitted
     meta.outputs = outputs
-    Object.assign(meta, { browserSharedRuntime: { modules: shared.size, owner: sharedName, policy: 'all-family static intersection, excluding initial detection and public entry facades' } })
+    Object.assign(meta, { browserSharedRuntime: { modules: [...groupNames.values()].filter(name => name === sharedName).length, owner: sharedName, policy: 'all-family static intersection, excluding initial detection and public entry facades, with the groups merged into it' } })
   } finally { await bundle.close() }
 }
 

@@ -1,11 +1,11 @@
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedCynefin, CynefinPlacedLabel } from './types.ts'
 export function lowerCynefinDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedCynefin>): DrawingDocument<T> {
-  const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace), parts: T[] = []
+  const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace), parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
   const stroke = style.edgeStrokeColor ?? 'var(--_line)', ink = style.nodeTextColor ?? 'var(--_text)'
   const arrow = tipAnchoredArrow('cynefin-arrow', { width: 8, height: 8 }, 'end', { fill: stroke }, 'userSpaceOnUse')
   parts.push(marks.definitions({ id: 'defs', markerResources: [arrow] }, `<defs>${serializeMarkerResources([arrow])}</defs>`))

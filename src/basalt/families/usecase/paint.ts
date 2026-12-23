@@ -6,7 +6,7 @@ import type { Geometry, MarkerDescriptor } from '../../../scene/ir.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../../../scene/marker-resources.ts'
 import { LABEL_PILL_PADDING, labelHaloExtension } from '../../../shared/edge-label-geometry.ts'
 import { preparePixelText } from '../../../shared/prepared-text.ts'
-import { drawingDocument } from '../../../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../../../shared/scene-document.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../../../styles.ts'
 import type { PositionedDiagram, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RenderContext } from '../../../types.ts'
@@ -30,7 +30,7 @@ export interface UsecaseDrawingSource extends PositionedDiagram {
 export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<UsecaseDrawingSource>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace),
     body = chart.body,
-    parts: T[] = []
+    parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
   const ink = style.nodeTextColor ?? 'var(--_text)',
     line = style.edgeStrokeColor ?? 'var(--_line)'
   const arrow = tipAnchoredArrow('usecase-arrow', { width: 8, height: 6 }, 'end', { fill: line, stroke: 'none' }, 'userSpaceOnUse')

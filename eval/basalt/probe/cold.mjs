@@ -105,13 +105,15 @@ if (path === 'paired-both') {
   // runs only when it is beyond the band in both). Each input flagged in both runs is
   // timed again with 100 interleaved rounds per arm and counts only if it is still
   // beyond the band (decision 31). The confirming run uses the smaller of the two
-  // runs' bands, since a few inputs cannot set a band of their own.
+  // runs' bands, since a few inputs cannot set a band of their own. G7(a) fails on
+  // an input confirmed slower than 1.15 (decision 34); the inputs confirmed beyond
+  // the band but within 1.15 are listed for the progress log.
   const runs = [read(mode), read(third)]
   const beyond = (run, key) => new Set(run.rows.filter(r => r[key] > run.aaBand).map(r => r.id))
   const both = key => { const [x, y] = runs.map(run => beyond(run, key)); return [...x].filter(id => y.has(id)) }
   const slower = both('ratio'), self = { public: both('aa'), basalt: both('bb') }
   const flagged = [...new Set([...slower, ...self.public, ...self.basalt])]
-  const band = Math.min(...runs.map(run => run.aaBand)), confirmRounds = 100
+  const band = Math.min(...runs.map(run => run.aaBand)), confirmRounds = 100, gate = 1.15
   let confirm
   if (flagged.length && runs.every(run => run.measure === 'thread-cpu')) {
     const child = Bun.spawnSync([process.execPath, import.meta.path, 'paired', 'cold', runs[0].set ?? 'corpus'], {
@@ -124,13 +126,14 @@ if (path === 'paired-both') {
       rounds: confirmRounds, band,
       rows: rows.map(r => ({ id: r.id, ratio: +r.ratio.toFixed(3), aa: +r.aa.toFixed(3), bb: +r.bb.toFixed(3) })),
       slower: still(slower, 'ratio'), self: { public: still(self.public, 'aa'), basalt: still(self.basalt, 'bb') },
+      gate, slowerThanGate: slower.filter(id => (rows.find(r => r.id === id)?.ratio ?? Infinity) > gate),
     }
   }
   console.log(JSON.stringify({
     measure: runs.map(run => run.measure ?? 'wall'), timeRatio: runs.map(run => run.timeRatio), interval95: runs.map(run => run.interval95), aaBand: runs.map(run => run.aaBand),
     slowerInBoth: slower.length, selfFlagsInBoth: self.public.length + self.basalt.length,
     slower: slower.map(id => ({ id, ratio: runs.map(run => +run.rows.find(r => r.id === id).ratio.toFixed(2)) })), self,
-    ...(confirm ? { confirm, slowerConfirmed: confirm.slower.length, selfFlagsConfirmed: confirm.self.public.length + confirm.self.basalt.length } : {}),
+    ...(confirm ? { confirm, slowerConfirmed: confirm.slower.length, slowerThanGate: confirm.slowerThanGate.length, selfFlagsConfirmed: confirm.self.public.length + confirm.self.basalt.length } : {}),
   }, null, 1))
   process.exit(0)
 }
