@@ -8,6 +8,7 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { PreviewWorkerClient, PreviewSupersededError } from '../browser-preview-client.ts'
 import { buildDocsEditDemo } from '../../website/docs-edit-demo.ts'
 import { parseRegisteredMermaid } from '../agent/parse.ts'
+import { withoutCertificationOperations } from './helpers/certification-operations.ts'
 import { asFlowchart } from '../agent/types.ts'
 import { DeferredDependencyError } from '../layout/certification-error.ts'
 import { createBrowserEditorAdapter } from '../browser-editor-adapter.ts'
@@ -89,7 +90,9 @@ describe('one positioned artifact for preview and verification', () => {
       const result = withRenderStageObserver(sample => stages.push(sample.stage), () => renderAndVerifyMermaid(source, options))
       expect(calls).toBe(1)
       expect(result.svg).toBe(expected.svg)
-      expect(result.receipt).toEqual(expected.receipt)
+      // The public SVG may be Basalt's, which counts its own paint-check work
+      // (decision 14); every other receipt field matches.
+      expect(withoutCertificationOperations(result.receipt)).toEqual(withoutCertificationOperations(expected.receipt))
       expect(result.verification).toEqual(expectedVerification)
       expect(result.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     } finally { restore() }
@@ -107,7 +110,7 @@ describe('one positioned artifact for preview and verification', () => {
         const result = renderAndVerifyMermaid(source, options)
         expect(calls, id).toBe(1)
         expect(result.svg, id).toBe(expected.svg)
-        expect(result.receipt, id).toEqual(expected.receipt)
+        expect(withoutCertificationOperations(result.receipt), id).toEqual(withoutCertificationOperations(expected.receipt))
         expect(result.verification, id).toEqual(expectedVerification)
       } finally { restore() }
     }

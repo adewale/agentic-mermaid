@@ -23,23 +23,17 @@ import { graphStressSamples } from '../../eval/layout-compare/generated.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
-import { basaltGraphKitSelected, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+// The original Class layout also serves the input Basalt's class kit declines
+// (self contacts the ELK contact constructor builds, header-route repair).
+// Tests that inject ELK geometry reach only it: Basalt places through the ELK
+// kernel, not elkLayoutSync.
+import { onOriginalPath as onOriginalClassLayout } from './helpers/original-path.ts'
 
 /** The Class layout hook's own output for a source, as every public surface consumes it. */
 function positionedClass(source: string, renderOptions: Parameters<typeof renderMermaidSVGWithReceipt>[1] = {}): PositionedClassDiagram {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('Class source must parse')
   return positionFamilyArtifact(parsed.value, { renderOptions, output: 'svg' })!.positioned as PositionedClassDiagram
-}
-
-/** The original Class layout, which also serves the input Basalt's class kit
- * declines (self contacts the ELK contact constructor must build, header-route
- * repair). Tests that inject ELK geometry reach only this path: Basalt places
- * through the ELK kernel, not elkLayoutSync. */
-function onOriginalClassLayout<T>(run: () => T): T {
-  const selected = basaltGraphKitSelected()
-  selectBasaltGraphKit(false)
-  try { return run() } finally { selectBasaltGraphKit(selected) }
 }
 
 const elkOptions = { graphLayout: {} }

@@ -14,6 +14,7 @@ import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
 
 function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderMermaidSVG(source, { embedFontImport: false })): RouteStorage {
   const states: RouteStorage[] = []
@@ -27,7 +28,8 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
     const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
     states.push(state); visit?.(state, input.tracks)
-  }, execute)
+    // The placement input observer belongs to the original pipeline.
+  }, () => onOriginalPath(execute))
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
 }
