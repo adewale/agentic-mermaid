@@ -26,7 +26,7 @@ Current scope covers:
 
 ### Layout
 
-`src/architecture/layout.ts` starts from deterministic layered placement and then solves Architecture-specific constraints before geometry freezes:
+`src/basalt/families/architecture/layout.ts` starts from deterministic layered placement and then solves Architecture-specific constraints before geometry freezes:
 
 - side declarations constrain the lowest-common-container sibling units; connected components move together and legal contradictory constraints remain renderable with `placement: 'conflicted'`;
 - services and junctions expose the authored `L`/`R`/`T`/`B` anchors, including group-boundary endpoints;
@@ -36,7 +36,7 @@ Current scope covers:
 
 ### Render
 
-`src/architecture/renderer.ts` renders architecture-specific SVG primitives rather than generic flowchart boxes:
+`src/basalt/families/architecture/paint.ts` renders architecture-specific SVG primitives rather than generic flowchart boxes:
 
 - visible diagram-title header furniture with an accessible-name fallback
 - framed groups with header bands
@@ -68,7 +68,7 @@ item 2, option (b)):
   rewrites members; `remove_service` drops the member and dissolves any
   directive left with fewer than two members (the edge-cascade idiom).
 - **Deterministic geometry constraint** — after layered placement establishes
-  stable source order, `src/architecture/layout.ts` gives row members one
+  stable source order, `src/basalt/families/architecture/arrange.ts` gives row members one
   center-y or column members one center-x and packs them on the free axis with
   configured node spacing. This happens before group bounds and edge routes
   freeze, so containment and side anchors reflect the aligned geometry. Verify

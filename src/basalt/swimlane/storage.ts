@@ -6,7 +6,7 @@ import { layoutFlowchartLaneGeometry } from '../../swimlane/flowchart-lanes.ts'
 import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from './controller.ts'
 import type { SwimlaneAccess, SwimlaneFrame, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions, SwimlaneFinalRead } from './access.ts'
 import type { SwimlanePartition } from '../../swimlane/model.ts'
-import { withSwimlanePlacement } from './place.ts'
+import { withFamilyPlacement } from '../graph/place-families.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-metadata.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
@@ -84,7 +84,7 @@ class SwimlaneGeometry {
     }
   }
   #measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle): { nodes: Node[]; groups: Group[] } {
-    return withSwimlanePlacement(graph, options, placed => {
+    return withFamilyPlacement(graph, options, placed => {
       const nodes = placed.input.nodes.map((row, at) => {
         const source = placed.produced.graph.nodes.get(row.source.id)!
         const drawing = placed.drawing.nodes[at]!, text = placed.text.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined

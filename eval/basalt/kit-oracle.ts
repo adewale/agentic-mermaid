@@ -54,14 +54,8 @@ const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/bas
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const basaltClass = await import('../../src/basalt/families/class/index.ts')
 const basaltEr = await import('../../src/basalt/families/er/index.ts')
-const { layoutArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/layout.ts')
-const { drawArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/paint.ts')
-const { layoutC4OnBasalt } = await import('../../src/basalt/families/c4/layout.ts')
-const { drawC4OnBasalt } = await import('../../src/basalt/families/c4/paint.ts')
 const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
 const { installBasaltErKit } = await import('../../src/svg-family-hooks/er.ts')
-const { installBasaltArchitectureKit } = await import('../../src/svg-family-hooks/architecture.ts')
-const { installBasaltC4Kit } = await import('../../src/svg-family-hooks/c4.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -71,8 +65,7 @@ const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-de
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
   await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
   await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
-  await import('../../src/browser-lazy/families/block.ts'), await import('../../src/browser-lazy/families/er.ts'),
-  await import('../../src/browser-lazy/families/architecture.ts'), await import('../../src/browser-lazy/families/c4.ts')]
+  await import('../../src/browser-lazy/families/block.ts'), await import('../../src/browser-lazy/families/er.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -160,16 +153,15 @@ async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
   try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit(false) }
 }
 
-// Class, er, architecture and C4: Basalt serves through the family's hooks
-// (every output), not a staged renderer. Count its layouts through
-// recording kits.
+// Class and er: Basalt serves through the family's hooks (every output), not
+// a staged renderer. Count its layouts through recording kits. Architecture
+// and C4 have no other path.
+const BASALT_ONLY = new Set(['architecture', 'c4'])
 let hookLayouts = 0
 const counted = <A extends unknown[], R>(layout: (...args: A) => R) => (...args: A): R => { const value = layout(...args); hookLayouts++; return value }
 const installRecordingKits = () => {
   installBasaltClassKit({ ...basaltClass, basaltClassLayout: counted(basaltClass.basaltClassLayout) })
   installBasaltErKit({ ...basaltEr, layoutBasaltEr: counted(basaltEr.layoutBasaltEr) })
-  installBasaltArchitectureKit(counted(layoutArchitectureOnBasalt), drawArchitectureOnBasalt)
-  installBasaltC4Kit(counted(layoutC4OnBasalt), drawC4OnBasalt)
 }
 installRecordingKits()
 
@@ -184,7 +176,7 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
   }
   hookLayouts = 0
   const service = (): Service => {
-    if (hookLayouts) return { served: true }
+    if (hookLayouts || basaltOnlySources.has(source)) return { served: true }
     return served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` }
   }
   if (kind.scope === 'sync') {
@@ -251,6 +243,7 @@ const diagrams = (await realDiagrams()).map(diagram => ({ ...diagram, family: fa
   .filter(diagram => families.includes(diagram.family))
   .filter(diagram => { const index = seen.get(diagram.family) ?? 0; seen.set(diagram.family, index + 1); return !quick || index % 8 === 0 || LANDMARKS.has(diagram.id) })
   .filter(diagram => !ids || ids.includes(diagram.id))
+const basaltOnlySources = new Set(diagrams.filter(diagram => BASALT_ONLY.has(diagram.family)).map(diagram => diagram.source))
 
 // ---------------------------------------------------------------- comparison
 const encoder = new TextEncoder(), decoder = new TextDecoder()

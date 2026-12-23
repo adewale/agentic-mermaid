@@ -1,7 +1,5 @@
 /** Architecture arrangement stages after placement: `align row|column`,
- * side-port constraints with level packing, group frames and their titles.
- * Moved from the original family layout (src/architecture/layout.ts), which
- * keeps its copy until the public path switches to Basalt. */
+ * side-port constraints with level packing, group frames and their titles. */
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { compareCodePointStrings } from '../../../shared/deterministic-order.ts'
 import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'

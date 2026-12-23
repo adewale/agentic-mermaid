@@ -4,10 +4,9 @@
  * kit's orthogonal router finds each route around the other cells, and its
  * label search seats the captions. The finished routes and caption centres
  * are written to the slab, the drawing is moved clear of the margin there,
- * and the canvas and title are fitted last. Moved from src/block/layout.ts
- * (layoutBlockDiagram's routing and fitting steps). */
+ * and the canvas and title are fitted last. */
 import { arrowMask, blockArrowPoints } from '../../../block/arrows.ts'
-import { blockShapeNode as shapeOf } from '../../../block/layout.ts'
+import { blockShapeNode as shapeOf } from '../../../block/shapes.ts'
 import type { Block } from '../../../block/types.ts'
 import { simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { routeStraight, type OrthogonalRouteRequest, type RouterDirection } from '../../../layout/orthogonal-router.ts'

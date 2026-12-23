@@ -1,10 +1,10 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
-import { lowerArchitectureScene } from '../architecture/renderer.ts'
+import { lowerArchitectureOnBasalt } from '../basalt/families/architecture/paint.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { lowerClassScene } from '../class/renderer.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
-import { layoutBlockDiagram } from '../block/layout.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
@@ -291,7 +291,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('architecture rounded edges share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerArchitectureScene({
+    assertRoundedProjection(onlyConnector(lowerArchitectureOnBasalt({
       positioned: {
         width: 120,
         height: 120,
@@ -342,7 +342,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('block rounded edges retain the same normal joins at offset %s', offset => {
-    const positioned = layoutBlockDiagram(parseBlockDiagram('block-beta\nA-->B'))
+    const positioned = layoutBlockOnBasalt(parseBlockDiagram('block-beta\nA-->B'))
     assertRoundedProjection(onlyConnector(lowerBlockScene({
       positioned: {
         ...positioned,

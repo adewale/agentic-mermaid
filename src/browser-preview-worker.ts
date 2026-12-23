@@ -7,7 +7,7 @@ import { sharedRenderOptionsOf } from './shared-render-options.ts'
 import { deferredDependency } from './layout/certification-error.ts'
 import { VERIFIED_FAMILY_LOADERS } from './browser-lazy/generated/verified-loaders.ts'
 
-const GRAPH_KIT_FAMILIES: ReadonlySet<string> = new Set(['flowchart', 'state', 'swimlane', 'agentflow', 'usecase', 'block', 'class', 'er', 'architecture', 'c4'])
+const GRAPH_KIT_FAMILIES: ReadonlySet<string> = new Set(['flowchart', 'state', 'swimlane', 'agentflow', 'usecase', 'block', 'class', 'er'])
 
 const host = globalThis as unknown as { onmessage: (event: MessageEvent<PreviewWorkerRequest | EditorRasterResponse>) => void; postMessage: (response: PreviewWorkerResponse, transfer?: Transferable[]) => void }
 let busy = false

@@ -31,8 +31,7 @@ import { arrowheadDirection } from '../../../shared/relation-direction.ts'
 /** Architecture paint on Basalt: the family's marks (frames, cards, icons,
  * junctions, side-port connectors, labels) written through the shared drawing
  * factory, so the direct SVG writer and the Scene adapter read one program.
- * Moved from src/architecture/renderer.ts, which keeps its copy until the
- * public path switches to Basalt. Marks are written in canonical order. */
+ * Marks are written in canonical order. */
 export function drawArchitectureOnBasalt<T>(
   marks: DrawingFactory<T>,
   ctx: RenderContext<PositionedArchitectureDiagram>,

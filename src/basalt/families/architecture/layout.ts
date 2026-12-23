@@ -20,7 +20,8 @@ import { GROUP_EDGE_PAD, JUNCTION_PLACEMENT_PADDING, EMPTY_GROUP_BODY, ARCHITECT
  * (place.ts), then the family stages moved from the original layout
  * (alignments, side constraints, group frames, titles, side-port routing
  * through the orthogonal router), which read and write the layout's slab
- * rows through the faces (positioned.ts). Internal entry; not wired publicly.
+ * rows through the faces (positioned.ts). The Architecture layout of every
+ * entry, SVG and terminal alike.
  */
 export function layoutArchitectureOnBasalt(
   diagram: ArchitectureDiagram,

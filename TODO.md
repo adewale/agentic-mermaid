@@ -337,38 +337,6 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
-- [ ] **TRANS-15 — `withSwimlanePlacement`, the old name of the family
-  placement routine** (`todo`). The graph engine's placement lifecycle for
-  families that finish with their own stages moved from
-  `src/basalt/swimlane/place.ts` to `withFamilyPlacement` in
-  `src/basalt/graph/place-families.ts`; Architecture calls the new name.
-  `swimlane/place.ts` re-exports it as `withSwimlanePlacement` for
-  `swimlane/storage.ts` and `basalt-swimlane-placement.test.ts`. Point
-  those at `withFamilyPlacement`, then delete `swimlane/place.ts`.
-
-- [ ] **TRANS-14 — Basalt Block placement beside the positioned Block layout**
-  (`todo`). `src/basalt/families/block/{place,route}.ts` hold moved copies
-  of `layoutBlockDiagram`'s sizing, routing and fitting steps
-  (`src/block/layout.ts`) on the placed-graph kit's slab
-  (`src/basalt/kits/placed/**`), until the graph-kit cutover (decision 14)
-  switches Block's hook and deletes them from `layout.ts`; `BLOCK_SHAPES`
-  and `blockShapeNode` stay shared with ASCII and the renderer.
-  `basalt-block.test.ts` fails if the copies diverge. Block's paint
-  (`src/block/renderer.ts`) is still the original's, drawing the view read
-  from the slab.
-
-- [ ] **TRANS-13 — Basalt c4 kit beside the positioned c4 pipeline**
-  (`todo`). `src/basalt/families/c4/**` holds moved copies of the c4
-  family's pixel stages until the graph-kit cutover (decision 14) deletes
-  `src/c4/layout.ts`, `routing.ts`, `compaction.ts`, `pixel-labels.ts` and
-  `renderer.ts`. `paint.ts` repeats the part of `lowerGraphDrawing`
-  (`src/renderer.ts`) that C4 reaches: header, marker definitions, title and
-  routed connectors. `PositionedC4Diagram` is declared in both layouts, and
-  `positioned-views/c4.ts` reads `c4BoundaryTitleAnchor` from the original
-  `routing.ts`. The stages still compute on the positioned graph shape, not
-  slab rows. The semantic modules (parser, config, projection, identity,
-  legend, placement) stay shared with ASCII and the agent surfaces.
-
 - [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
   (`todo`). `src/basalt/families/er/**` holds moved copies of the er
   family's stages until the graph-kit cutover (decision 14) deletes
@@ -432,18 +400,17 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`, off) selects Basalt for Flowchart, State,
-  Swimlane, Agentflow, Use Case and Block (staged SVG producers) and Class,
-  ER, Architecture and C4 (hook-level kits) through every entry. The earlier
-  private scopes remain: `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`,
-  `withBasaltSwimlaneSvg`, `withBasalt{Agentflow,Usecase,Block}Svg`,
-  `withBasaltGraphLayout`, the per-family staging predicates and their
-  hook-identity checks. The positioning seam's selection
-  (`src/basalt/scene/selection.ts`) has no installed default yet, so only the
-  Basalt test preload gives positioned Flowchart and State consumers the Scene
-  adapter behind the switch. When the cutover turns the switch on, delete the
-  scopes and the switch with them, and point the tests that open a scope at
-  the default path.
+  `render-options-snapshot.ts`) is on: it selects Basalt for Flowchart,
+  State, Swimlane, Agentflow, Use Case and Block SVG (staged SVG producers),
+  every output of Class and ER (hook-level kits), and positioned Flowchart
+  and State consumers (the Scene adapter, installed by `basalt/graph-kit.ts`
+  through `installGraphKitLayout`). Architecture, C4 and Block lay out only
+  on Basalt. The earlier private scopes remain: `withBasaltPublicSvg`,
+  `withBasaltAsyncPublicSvg`, `withBasaltSwimlaneSvg`,
+  `withBasalt{Agentflow,Usecase,Block}Svg`, `withBasaltGraphLayout`, and the
+  per-family staging predicates; tests of the original path turn the switch
+  off (`onOriginalPath`). Delete the scopes and the switch once no family
+  falls back to the original path.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word

@@ -1,12 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import * as graphPlacement from '../layout-engine.ts'
+import * as basaltPlace from '../basalt/families/architecture/place.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { readFileSync } from 'node:fs'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -21,9 +21,9 @@ const literalIcons = 'architecture-beta\nservice a "<b>日本 API</b>\\nSecond l
 describe('Architecture layout backends', () => {
   test.each([['alignment', fixture, elkOptions, 'elk'], ['four faces', faces, elkOptions, 'elk'], ['literal icons', literalIcons, elkOptions, 'elk'], ['high-contrast stock alignment', fixture, highContrastElk, 'elk']] as const)('retains authored ports, junctions, alignments and complete routes: %s', (_name, source, options, backend) => {
     const model = parseArchitectureDiagram(toMermaidLines(source)), original = structuredClone(model)
-    const placed = layoutArchitectureDiagram(model, options)
+    const placed = layoutArchitectureOnBasalt(model, options)
     expect(model).toEqual(original)
-    expect(layoutArchitectureDiagram(model, options)).toEqual(placed)
+    expect(layoutArchitectureOnBasalt(model, options)).toEqual(placed)
     expect(placed.services.map(service => [service.id, service.label, service.icon, service.iconText, service.parentId])).toEqual(model.services.map(service => [service.id, service.label, service.icon, service.iconText, service.parentId]))
     expect(placed.junctions.map(junction => junction.id)).toEqual(model.junctions.map(junction => junction.id))
     expect(placed.edges.map(edge => [edge.source, edge.target, edge.hasArrowStart, edge.hasArrowEnd, edge.label])).toEqual(model.edges.map(edge => [edge.source, edge.target, edge.hasArrowStart, edge.hasArrowEnd, edge.label]))
@@ -80,7 +80,7 @@ describe('Architecture layout backends', () => {
   const compounds = JSON.parse(readFileSync(new URL('../../eval/mermaid-docs-corpus/corpus.json', import.meta.url), 'utf8')) as Array<{ family: string; index: number; source: string }>
   test.each(compounds.filter(entry => entry.family === 'architecture'))('retains all authored Architecture relationships and certifies final compound paint: $index', ({ source }) => {
     const model = parseArchitectureDiagram(toMermaidLines(source)), original = structuredClone(model)
-    const placed = layoutArchitectureDiagram(model, elkOptions)
+    const placed = layoutArchitectureOnBasalt(model, elkOptions)
     expect(model).toEqual(original)
     expect(placed.edges.map(edge => [edge.source, edge.target])).toEqual(model.edges.map(edge => [edge.source, edge.target]))
     expect(placed.services.map(service => [service.id, service.parentId])).toEqual(model.services.map(service => [service.id, service.parentId]))
@@ -105,7 +105,7 @@ describe('Architecture layout backends', () => {
 test('composes row and column alignment before final ELK routes', () => {
   const source = compounds.find(entry => entry.family === 'architecture' && entry.index === 3)!.source
   const model = parseArchitectureDiagram(toMermaidLines(source))
-  const positioned = layoutArchitectureDiagram(model, { graphLayout: {} })
+  const positioned = layoutArchitectureOnBasalt(model, { graphLayout: {} })
   const byId = new Map([...positioned.services, ...positioned.junctions].map(node => [node.id, node]))
   for (const alignment of model.alignments) {
     const values = alignment.members.map(id => {
@@ -158,7 +158,7 @@ test('composes row and column alignment before final ELK routes', () => {
 test('rejects inconsistent row and column centers explicitly with ELK', () => {
   const source = 'architecture-beta\nservice z(server)[Z]\nservice a(server)[A]\nalign row z a\nalign column a z'
   const model = parseArchitectureDiagram(toMermaidLines(source))
-  expect(() => layoutArchitectureDiagram(model, { graphLayout: {} })).toThrow('incompatible row and column constraints')
+  expect(() => layoutArchitectureOnBasalt(model, { graphLayout: {} })).toThrow('incompatible row and column constraints')
 })
 
 
@@ -169,7 +169,7 @@ test('composes complete overlapping alignment components with ELK', () => {
     const overlapping = ids.slice(1).map((id, index) => `align ${axis} ${ids[index]} ${id}`).reverse().join('\n')
     const positioned = [overlapping, `align ${axis} ${ids.join(' ')}`].map(directives => {
       const model = parseArchitectureDiagram(toMermaidLines(body + '\n' + directives)), original = structuredClone(model)
-      const placed = layoutArchitectureDiagram(model, { graphLayout: {} })
+      const placed = layoutArchitectureOnBasalt(model, { graphLayout: {} })
       expect(model).toEqual(original)
       const values = placed.services.filter(item => ids.includes(item.id)).map(item => axis === 'row' ? item.y + item.height / 2 : item.x + item.width / 2)
       expect(Math.max(...values) - Math.min(...values)).toBeLessThan(0.00001)
@@ -186,17 +186,17 @@ test('composes complete overlapping alignment components with ELK', () => {
 
 test('selects only a completed Architecture artifact', () => {
   const model = parseArchitectureDiagram(toMermaidLines('architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:T --> B:b'))
-  const original = structuredClone(model), elk = graphPlacement.layoutElkGraphPlacementSync
+  const original = structuredClone(model), place = basaltPlace.placeArchitectureGraph
   // Corrupt the raw placement: actual header admission must reject the
   // candidate before any selected decision escapes. (A card placed in the band
   // no longer serves: the frame refit keeps members below their header.)
-  const producer = spyOn(graphPlacement, 'layoutElkGraphPlacementSync').mockImplementation((graph, options) => {
-    const placed = elk(graph, options)
+  const producer = spyOn(basaltPlace, 'placeArchitectureGraph').mockImplementation((graph, options, layout) => {
+    const placed = place(graph, options, layout)
     return { ...placed, groups: placed.groups.map(group => group.id === 'g' ? { ...group, headerHeight: Number.NaN } : group) }
   })
   const decisions: GraphLayoutDecision[] = []
   try {
-    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: {} }))).toThrow(LayoutCertificationError)
+    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureOnBasalt(model, { graphLayout: {} }))).toThrow(LayoutCertificationError)
     expect(producer).toHaveBeenCalledTimes(1)
     expect(decisions).toEqual([])
     expect(model).toEqual(original)
@@ -206,11 +206,11 @@ test('selects only a completed Architecture artifact', () => {
 test('Architecture complete producer propagates unexpected defects without fallback', () => {
   const model = parseArchitectureDiagram(toMermaidLines('architecture-beta\nservice a(server)[A]'))
   const defect = new TypeError('controlled raw provider defect')
-  const elk = spyOn(graphPlacement, 'layoutElkGraphPlacementSync').mockImplementation(() => { throw defect })
+  const elk = spyOn(basaltPlace, 'placeArchitectureGraph').mockImplementation(() => { throw defect })
   const decisions: GraphLayoutDecision[] = []
   let caught: unknown
   try {
-    try { withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: {} })) } catch (error) { caught = error }
+    try { withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureOnBasalt(model, { graphLayout: {} })) } catch (error) { caught = error }
     expect(caught).toBe(defect)
     expect(elk).toHaveBeenCalledTimes(1)
     expect(decisions).toEqual([])
@@ -219,10 +219,10 @@ test('Architecture complete producer propagates unexpected defects without fallb
 
 test('Architecture rejects incompatible constraints without selecting an artifact', () => {
   const model = parseArchitectureDiagram(toMermaidLines('architecture-beta\nservice z(server)[Z]\nservice a(server)[A]\nalign row z a\nalign column a z'))
-  const elk = spyOn(graphPlacement, 'layoutElkGraphPlacementSync')
+  const elk = spyOn(basaltPlace, 'placeArchitectureGraph')
   const decisions: GraphLayoutDecision[] = []
   try {
-    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureDiagram(model, { graphLayout: {} }))).toThrow('incompatible row and column constraints')
+    expect(() => withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutArchitectureOnBasalt(model, { graphLayout: {} }))).toThrow('incompatible row and column constraints')
     expect(elk).toHaveBeenCalledTimes(1)
     expect(decisions).toEqual([])
   } finally { elk.mockRestore() }
@@ -232,7 +232,7 @@ test('Architecture rejects incompatible constraints without selecting an artifac
 test('reversed equivalent alignment membership stays feasible with ELK', () => {
   for (const axis of ['row', 'column'] as const) {
     const model = parseArchitectureDiagram(toMermaidLines(`architecture-beta\nservice z(server)[Z]\nservice a(server)[A]\nalign ${axis} z a\nalign ${axis} a z`))
-    const original = structuredClone(model), placed = layoutArchitectureDiagram(model, { graphLayout: {} })
+    const original = structuredClone(model), placed = layoutArchitectureOnBasalt(model, { graphLayout: {} })
     expect(model).toEqual(original)
     const [a, b] = placed.services
     expect(axis === 'row' ? a!.y + a!.height / 2 : a!.x + a!.width / 2).toBeCloseTo(axis === 'row' ? b!.y + b!.height / 2 : b!.x + b!.width / 2, 6)

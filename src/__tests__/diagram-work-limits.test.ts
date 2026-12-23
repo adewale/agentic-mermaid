@@ -20,7 +20,7 @@ import { ClassLayoutWorkLimitError } from '../class/errors.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
-import { layoutBlockDiagram } from '../block/layout.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseRequirementDiagram } from '../requirement/parser.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
 import { parseTreemapDiagram } from '../treemap/parser.ts'
@@ -262,7 +262,7 @@ describe('graph work admission', () => {
     ishikawa.nodes = Array.from({ length: 5001 }, (_, i) => ({ id: `i${i}`, label: 'Cause' }))
     const measurement = spyOn(preparedText, 'preparePixelText').mockImplementation(() => { throw new Error('measurement before admission') })
     try {
-      for (const layout of [() => layoutBlockDiagram(block), () => layoutRequirementDiagram(requirement), () => layoutTreemapDiagram(treemap), () => layoutIshikawaDiagram(ishikawa)]) expect(layout).toThrow(/DIAGRAM_WORK_LIMIT/)
+      for (const layout of [() => layoutBlockOnBasalt(block), () => layoutRequirementDiagram(requirement), () => layoutTreemapDiagram(treemap), () => layoutIshikawaDiagram(ishikawa)]) expect(layout).toThrow(/DIAGRAM_WORK_LIMIT/)
       expect(measurement).not.toHaveBeenCalled()
     } finally { measurement.mockRestore() }
     const nested = `block\n${'block\n'.repeat(64)}A\n${'end\n'.repeat(64)}`
