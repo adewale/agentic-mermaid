@@ -46,12 +46,6 @@ export function captionGeometryMasksLine<Edge>(read: CaptionMaskRead<Edge>, edge
   })
 }
 
-/** A caption seated beside its run (not on it) may not knock out another
- * line: beside its own line, it would read as naming that one too. */
-export function besideSeatMasks(edge: PositionedEdge, point: Point, edges: readonly PositionedEdge[], style: LabelMetricsStyle): boolean {
-  return besideGeometrySeatMasks({ edges, edge: value => value, points: value => value.points }, edge, point, style)
-}
-
 export function besideGeometrySeatMasks<Edge>(read: CaptionMaskRead<Edge>, edge: Edge, point: Point, style: LabelMetricsStyle): boolean {
   const data = read.edge(edge), block = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label!, data.labelContent), style)
   return !captionCentredOnRun(point, block, read.points(edge)) && captionGeometryMasksLine(read, edge, point, style)

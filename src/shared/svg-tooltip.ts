@@ -14,32 +14,12 @@ import type { DrawingFactory } from '../scene/drawing.ts'
 // callout above the anchor; clamps to the canvas top.
 // ============================================================================
 
-import { TEXT_BASELINE_SHIFT } from '../styles.ts'
-import { escapeXml } from '../multiline-utils.ts'
-import { layoutTooltip, TIP, type TooltipLayout } from './tooltip-layout.ts'
+import { TIP, type TooltipLayout } from './tooltip-layout.ts'
 export { TIP } from './tooltip-layout.ts'
-import type { GroupMark, SceneOwner } from '../scene/ir.ts'
-import * as marks from '../scene/marks.ts'
+import type { SceneOwner } from '../scene/ir.ts'
 
 function r(value: number): string {
   return (Math.round(value * 100) / 100).toString()
-}
-
-/** Direct string consumers own their own text/layout preparation. */
-export function tooltipMarkup(prefix: string, cx: number, topY: number, text: string): string {
-  const { bgW, bgX, bgY, textX, textY, ptrPath } = layoutTooltip(cx, topY, text)
-  return (
-    `<g class="${prefix}-tip">` +
-    `<rect x="${r(bgX)}" y="${r(bgY)}" width="${r(bgW)}" height="${TIP.height}" rx="${TIP.rx}" class="${prefix}-tip ${prefix}-tip-bg"/>` +
-    `<path d="${ptrPath}" class="${prefix}-tip ${prefix}-tip-ptr"/>` +
-    `<text x="${r(textX)}" y="${r(textY)}" text-anchor="middle" dy="${TEXT_BASELINE_SHIFT}" class="${prefix}-tip ${prefix}-tip-text">${escapeXml(text)}</text>` +
-    `</g>`
-  )
-}
-
-/** The same owned tooltip geometry, retained as paint rather than opaque SVG. */
-export function tooltipArtwork(prefix: string, plan: TooltipLayout | undefined, id: string, owner: SceneOwner): GroupMark {
-  return drawTooltipArtwork(marks.writtenMarks, prefix, plan, id, owner) as GroupMark
 }
 
 export function drawTooltipArtwork<T>(marks: DrawingFactory<T>, prefix: string, plan: TooltipLayout | undefined, id: string, owner: SceneOwner): T {

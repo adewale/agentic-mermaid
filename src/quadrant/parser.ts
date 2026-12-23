@@ -160,18 +160,6 @@ function quadrantText(text: string, construct: string, report?: QuadrantTextRepo
   return normalizeBrTags(quoted ? quoted[1]! + text.slice(quoted[0].length) : text)
 }
 
-/** What Mermaid's quadrant lexer rejects in one statement line's unquoted
- * text, read by the parser's own statement grammar. */
-export function quadrantTextRejections(line: string): string[] {
-  const rejections: string[] = []
-  try {
-    parseQuadrantChart(['quadrantChart', line], what => rejections.push(what))
-  } catch {
-    // A statement the parser rejects fails the render; verify reports that.
-  }
-  return rejections
-}
-
 /**
  * Parse a Mermaid quadrant chart from preprocessed lines (trimmed,
  * comment-stripped). The first line is expected to be the `quadrantChart`

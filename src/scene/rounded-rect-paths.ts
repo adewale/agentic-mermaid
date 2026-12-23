@@ -25,9 +25,6 @@ export function visitGroupLanePathCommand(command: LanePathCommand, args: readon
   else if (command === 'H' || command === 'V') n(0)
   else if (command === 'A') { n(0); comma(); n(1); space(); n(2); space(); n(3); space(); n(4); space(); n(5); comma(); n(6) }
 }
-export function groupLanePathCommand(command: LanePathCommand, args: readonly number[], observe?: LanePathObserver): string {
-  return collectNodePathLiteral(write => visitGroupLanePathCommand(command, args, write, observe))
-}
 
 /** The original lane controller; default output and owned reads share it. */
 export function visitLanePathLiteral(program: (command: LanePathObserver) => void, write: NodePathLiteralWrite, observe?: LanePathObserver): void {

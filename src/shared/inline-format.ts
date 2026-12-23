@@ -53,13 +53,6 @@ export function parseInlineFormatting(line: string, state: InlineFormatState = o
   return segments
 }
 
-/** Canonical formatting-tag serialization used when wrapping reconstructs a
- * line from styled runs. */
-export function plainTextFromInlineFormatting(text: string): string {
-  const state = openInlineFormat()
-  return text.split('\n').map(line => parseInlineFormatting(line, state).map(segment => segment.text).join('')).join('\n')
-}
-
 export function serializeStyledSegment(segment: StyledSegment): string {
   let text = segment.text
   if (segment.strikethrough) text = `<s>${text}</s>`

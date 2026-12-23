@@ -619,11 +619,3 @@ export function layoutQuadrantChart(
   }
 }
 
-/** Historical layout constants (defaults; config overrides via
- *  quadrantStyleDefaults / layoutQuadrantChart). Kept exported for tests. */
-export const QUADRANT_METRICS = {
-  titleFontSize: Q.titleFontSize,
-  axisFontSize: Q.axisFontSize,
-  quadrantFontSize: Q.quadrantFontSize,
-  pointFontSize: Q.pointFontSize,
-} as const

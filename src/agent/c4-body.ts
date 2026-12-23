@@ -623,7 +623,6 @@ export function lintC4(body: C4Body, opts: VerifyOptions): LayoutWarning[] {
   }
   return warnings
 }
-export const verifyC4 = lintC4
 
 export function buildC4SourceMap(body: C4Body, canonicalSource: string): SourceMap {
   const result: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
