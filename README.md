@@ -11,11 +11,15 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 
 - **Paired** is the number to decide on: `bun eval/basalt/probe/cold.mjs paired cold corpus`
   at that head. It times Basalt and the public render in one process, interleaved per
-  diagram with a second public run as an A/A control, so it is not subject to the drift
-  between processes that moves the other columns by about 10%. Shown as Basalt ÷ public
-  with its 95% interval, then the number of diagrams slower than the A/A band
-  (G7 needs none). Cold renders only: G7 is defined on warm renders, which are measured
-  once Basalt is staged behind the public API.
+  diagram, each path twice, so each comparison carries its own self-against-self control
+  and is not subject to the drift between processes that moves the other columns by about
+  10%. Since 23 December (decision 27) the gate is per-thread CPU time, with rounds sized
+  to about 100 ms per arm: Basalt ÷ public with its 95% interval, the A/A control, the
+  diagrams slower than the A/A band, and the self-against-self ratios beyond that band
+  (`selfFlags`; one run counts about 5% by the band's definition). G7(a) needs the
+  interval wholly below 1.00 and no diagram slower than the band in two runs, with no
+  self-against-self ratio beyond it in both. Wall time is shown beside it and is not the
+  gate; entries before then are wall time only.
 - **Basalt ÷ base** is the older headline: the Basalt cold path
   (`writeCertifiedColdRouteGraphSvg(source, {}, {})`) over pre-Basalt AM, geometric
   mean over the real Flow/State diagrams. Lower is better; below 1.00 is faster
@@ -39,38 +43,39 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-23T14:32:17Z at `fe93619a4`
+## Latest: 2026-12-23T16:23:48Z at `875038e4b`
 
-Paired Basalt ÷ public **1.012** (95% 0.958–1.071; A/A 0.970), 6/217 diagrams slower than the A/A band of 2.72 (worst official/flowchart:flowchart.md#53 5.98×).
+Paired in wall time (before the CPU-time gate): Basalt ÷ public 1.019 (95% 0.968–1.069; A/A 0.996), 6/217 slower than its A/A band of 1.97 (worst official/flowchart:flowchart.md#46 3.43×).
 
-G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 2593 B gzip; flowchart 42288 B, state 42140 B; initial 7669 B.
+G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 1544 B gzip; flowchart 41237 B, state 41093 B; initial 7675 B.
 
-Basalt ÷ base 0.59 (noise band ±33%), head ÷ base 0.95, Mermaid 13 ÷ base 0.021, Pele ÷ base 0.009. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.69 (noise band ±11%), head ÷ base 1.04, Mermaid 13 ÷ base 0.039, Pele ÷ base 0.013. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
-| When (UTC) | Head | Paired (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-23 14:32 | `fe93619a4` | 1.012 (6) | 0.59 | 0.67 | 0.95 | 0.021 | 0.009 | 216/216 | 1.12 | 1263 | 338 / 371 / 353 | 60 / 64 |
-| 2026-12-23 12:27 | `5dd6c9b25` | 0.981 (6) | 0.72 | 1.17 | 1.19 | 0.030 | 0.010 | 216/216 | 0.83 | 780 | 349 / 375 / 354 | 61 / 66 |
-| 2026-12-23 10:26 | `f70207ee0` | 0.969 (5) | 0.55 | 0.93 | 0.93 | 0.023 | 0.009 | 216/216 | 0.91 | 782 | 350 / 384 / 362 | 60 / 66 |
-| 2026-12-23 08:20 | `b5521e57a` | 1.059 (18) | 0.89 | 1.11 | 1.14 | 0.069 | 0.029 | 216/216 | 1.06 | 228 | 363 / 386 / 363 | 62 / 66 |
-| 2026-12-23 06:18 | `65d000254` | 1.071 (20) | 0.98 | 1.05 | 1.20 | 0.073 | 0.034 | 216/216 | 0.99 | 179 | 359 / 380 / 373 | 62 / 68 |
-| 2026-12-23 04:21 | `a11e3399a` | 1.087 (3) | 0.77 | 0.47 | 1.15 | 0.033 | 0.011 | 216/216 | 1.32 | 652 | 351 / 370 / 363 | 61 / 66 |
-| 2026-12-23 02:57 | `57f50007c` | 1.069 (2) | 0.82 | 1.68 | 1.02 | 0.041 | 0.020 | 216/216 | 0.69 | 573 | 338 / 373 / 361 | 61 / 66 |
-| 2026-12-23 00:34 | `e854e616e` | 1.269 (10) | 1.39 | 1.25 | 1.23 | 0.031 | 0.006 | 216/216 | 1.08 | 1425 | 347 / 356 / 364 | 61 / 62 |
-| 2026-12-22 22:18 | `78441ff2b` | 1.181 (117) | 0.98 | 0.92 | 1.04 | 0.076 | 0.029 | 216/216 | 1.00 | 304 | 359 / 375 / 369 | 63 / 69 |
-| 2026-12-22 20:18 | `ee747ec19` | 1.056 (33) | 1.18 | 1.13 | 1.21 | 0.078 | 0.030 | 216/216 | 0.96 | 318 | 355 / 388 / 382 | 63 / 69 |
-| 2026-12-22 18:17 | `9c0a4b533` | — | 1.05 | 0.97 | 1.12 | 0.080 | 0.031 | 216/216 | 1.05 | 369 | 349 / 377 / 382 | 62 / 69 |
-| 2026-12-22 16:17 | `4b108d5ce` | — | 1.26 | 1.16 | 1.20 | 0.107 | 0.055 | 216/216 | 1.00 | 361 | 358 / 377 / 398 | 63 / 69 |
-| 2026-12-22 14:19 | `2cefe8cac` | — | 1.25 | 0.98 | 1.18 | 0.075 | 0.030 | 216/216 | 1.68 | 1638 | 338 / 371 / 607 | 62 / 67 |
-| 2026-12-22 12:24 | `a45f996fd` | — | 3.27 | 0.97 | 1.09 | 0.074 | 0.034 | 216/216 | 3.41 | 5395 | 356 / 389 / 472 | 63 / 67 |
-| 2026-12-22 10:27 | `a2cc43207` | — | 4.24 | 0.96 | 1.30 | 0.066 | 0.027 | 216/216 | 4.22 | 8677 | 361 / 378 / 400 | 63 / 67 |
-| 2026-12-22 08:25 | `f61736bd7` | — | 4.73 | — | 1.18 | 0.069 | 0.038 | 216/216 | — | 8056 | — / — / — | — / — |
-| 2026-12-22 06:26 | `20c2d1c1f` | — | 4.07 | — | 1.07 | 0.066 | 0.024 | 216/216 | — | 8909 | — / — / — | — / — |
-| 2026-12-22 04:27 | `a04dbb636` | — | 3.83 | — | 1.15 | 0.084 | 0.025 | 216/216 | — | 9144 | — / — / — | — / — |
-| 2026-12-22 03:40 | `304b7c308` | — | 3.81 | — | 1.05 | 0.070 | 0.030 | 216/216 | — | 6542 | — / — / — | — / — |
+| When (UTC) | Head | Paired CPU (slower, self) | Paired wall (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 16:23 | `875038e4b` | — | 1.019 (6) | 0.69 | 0.89 | 1.04 | 0.039 | 0.013 | 216/216 | 1.11 | 367 | 349 / 386 / 357 | 61 / 66 |
+| 2026-12-23 14:32 | `fe93619a4` | — | 1.012 (6) | 0.59 | 0.67 | 0.95 | 0.021 | 0.009 | 216/216 | 1.12 | 1263 | 338 / 371 / 353 | 60 / 64 |
+| 2026-12-23 12:27 | `5dd6c9b25` | — | 0.981 (6) | 0.72 | 1.17 | 1.19 | 0.030 | 0.010 | 216/216 | 0.83 | 780 | 349 / 375 / 354 | 61 / 66 |
+| 2026-12-23 10:26 | `f70207ee0` | — | 0.969 (5) | 0.55 | 0.93 | 0.93 | 0.023 | 0.009 | 216/216 | 0.91 | 782 | 350 / 384 / 362 | 60 / 66 |
+| 2026-12-23 08:20 | `b5521e57a` | — | 1.059 (18) | 0.89 | 1.11 | 1.14 | 0.069 | 0.029 | 216/216 | 1.06 | 228 | 363 / 386 / 363 | 62 / 66 |
+| 2026-12-23 06:18 | `65d000254` | — | 1.071 (20) | 0.98 | 1.05 | 1.20 | 0.073 | 0.034 | 216/216 | 0.99 | 179 | 359 / 380 / 373 | 62 / 68 |
+| 2026-12-23 04:21 | `a11e3399a` | — | 1.087 (3) | 0.77 | 0.47 | 1.15 | 0.033 | 0.011 | 216/216 | 1.32 | 652 | 351 / 370 / 363 | 61 / 66 |
+| 2026-12-23 02:57 | `57f50007c` | — | 1.069 (2) | 0.82 | 1.68 | 1.02 | 0.041 | 0.020 | 216/216 | 0.69 | 573 | 338 / 373 / 361 | 61 / 66 |
+| 2026-12-23 00:34 | `e854e616e` | — | 1.269 (10) | 1.39 | 1.25 | 1.23 | 0.031 | 0.006 | 216/216 | 1.08 | 1425 | 347 / 356 / 364 | 61 / 62 |
+| 2026-12-22 22:18 | `78441ff2b` | — | 1.181 (117) | 0.98 | 0.92 | 1.04 | 0.076 | 0.029 | 216/216 | 1.00 | 304 | 359 / 375 / 369 | 63 / 69 |
+| 2026-12-22 20:18 | `ee747ec19` | — | 1.056 (33) | 1.18 | 1.13 | 1.21 | 0.078 | 0.030 | 216/216 | 0.96 | 318 | 355 / 388 / 382 | 63 / 69 |
+| 2026-12-22 18:17 | `9c0a4b533` | — | — | 1.05 | 0.97 | 1.12 | 0.080 | 0.031 | 216/216 | 1.05 | 369 | 349 / 377 / 382 | 62 / 69 |
+| 2026-12-22 16:17 | `4b108d5ce` | — | — | 1.26 | 1.16 | 1.20 | 0.107 | 0.055 | 216/216 | 1.00 | 361 | 358 / 377 / 398 | 63 / 69 |
+| 2026-12-22 14:19 | `2cefe8cac` | — | — | 1.25 | 0.98 | 1.18 | 0.075 | 0.030 | 216/216 | 1.68 | 1638 | 338 / 371 / 607 | 62 / 67 |
+| 2026-12-22 12:24 | `a45f996fd` | — | — | 3.27 | 0.97 | 1.09 | 0.074 | 0.034 | 216/216 | 3.41 | 5395 | 356 / 389 / 472 | 63 / 67 |
+| 2026-12-22 10:27 | `a2cc43207` | — | — | 4.24 | 0.96 | 1.30 | 0.066 | 0.027 | 216/216 | 4.22 | 8677 | 361 / 378 / 400 | 63 / 67 |
+| 2026-12-22 08:25 | `f61736bd7` | — | — | 4.73 | — | 1.18 | 0.069 | 0.038 | 216/216 | — | 8056 | — / — / — | — / — |
+| 2026-12-22 06:26 | `20c2d1c1f` | — | — | 4.07 | — | 1.07 | 0.066 | 0.024 | 216/216 | — | 8909 | — / — / — | — / — |
+| 2026-12-22 04:27 | `a04dbb636` | — | — | 3.83 | — | 1.15 | 0.084 | 0.025 | 216/216 | — | 9144 | — / — / — | — / — |
+| 2026-12-22 03:40 | `304b7c308` | — | — | 3.81 | — | 1.05 | 0.070 | 0.030 | 216/216 | — | 6542 | — / — / — | — / — |
 
-Paired runs start at 20:15 UTC on 22 December.
+Paired runs start at 20:15 UTC on 22 December; CPU-time paired runs on 23 December (decision 27).
 Entries before 10:15 UTC on 22 December have no memory, A/A or Quick columns.
 The first entry compared output by byte length only; later entries compare hashes.
