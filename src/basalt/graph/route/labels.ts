@@ -1,4 +1,4 @@
-import { routeNodeShapeAt } from './data.ts'
+import { routeNodeShapeAt, type RouteEdgeData } from './data.ts'
 import { repairSharedTrunkCaptions, settleCaptionGeometry, repairCaptionChannelGeometry, recertifyReroutedGeometry, scanGeometryRouteHitches, type RouteHitch } from '../../../route-finishing.ts'
 import { labelGeometryPaintClearance } from '../../../layout/label-seat.ts'
 import { labelGeometryShafts, measureLabelGeometryPaint, orthogonalShaftInk } from '../../../layout/graph-paint-support.ts'
@@ -26,7 +26,20 @@ export function createRouteCaptionContext(state: RouteStorage) {
   const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle } }
   const access = { nodes, edges, groups, id: (at: number) => input.nodes[at]!.source.id, shape, edge, points, label, group, children: (at: number) => input.groups[at]!.children,
     ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
-  const route = (at: number) => ({ ...edge(at), points: points(at), labelPosition: label(at) })
+  // Caption seating reads an edge's route view many times between writes.
+  // Its parts keep their identity until a write replaces them: the edge's
+  // data row, the slab's path values and its label point. An unchanged view
+  // is therefore served again rather than spread afresh; it is frozen, as
+  // readers only read it.
+  const view = (data: RouteEdgeData, values: readonly Point[], labelPosition: Point | undefined) => Object.freeze({ ...data, points: values, labelPosition })
+  const routes: Array<{ data: RouteEdgeData; points: readonly Point[]; label: Point | undefined; value: ReturnType<typeof view> } | undefined> = []
+  const route = (at: number) => {
+    const data = edge(at), values = points(at), labelPosition = label(at), last = routes[at]
+    if (last && last.data === data && last.points === values && last.label === labelPosition) return last.value
+    const value = view(data, values, labelPosition)
+    routes[at] = { data, points: values, label: labelPosition, value }
+    return value
+  }
   const revisionRecord = (at: number) => {
     const value: Record<string, unknown> = { ...edge(at), points: input.sourceReferences(at).points }, values = points(at), refs = input.sourceReferences(at)
     for (const [index, point] of values.entries()) { value[`vertex:${index}`] = refs.vertices[index]; value[`x:${index}`] = point.x; value[`y:${index}`] = point.y }
