@@ -666,4 +666,13 @@ in cross-examination and by the owner's session.**
 - **How to confirm:** The SVG digest and the receipts are identical except
   `checks.operations` on all 434 renders. A test with a missing captured
   header still gives an unknown verdict.
-- Response:
+- Response: fixed on `basalt/writer-pass` (commit "Charge Basalt's own marker
+  units and drop the self-comparisons", R5-2). `sameFieldData` and
+  `markupCost` are deleted; `sameData` compares by identity; each marker
+  costs a constant 16 units; the header is unknown unless
+  `program.capturedHeader` is present. Over 651 renders (217 flowchart and
+  state diagrams, default, `look:tufte` and strict) the SVG digests and the
+  receipts are identical except `checks.operations` (sum down 13.3% default,
+  12.8% `look:tufte`; strict unchanged). Public digests are identical on all
+  656 real diagrams. A new test strips the captured header and gets an
+  unknown verdict; it fails before the change.

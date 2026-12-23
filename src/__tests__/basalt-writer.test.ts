@@ -2252,6 +2252,16 @@ describe('Basalt authentic final output gate', () => {
     }
   })
 
+  test('a written graph without its own captured header read stays unknown', () => {
+    const value = nativeRouteRequest('flowchart LR\nA --> B')
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
+    expect(certifyWrittenGraphPaint(writeFinalGraphSvg(recorded)).status).toBe('passed')
+    const { capturedHeader: _captured, ...program } = recorded.paint.program
+    recorded.paint = { ...recorded.paint, program }
+    const output = writeFinalGraphSvg(recorded)
+    expect(output.inputs.sourceEmission.uncertain).toBe(true)
+    expect(certifyWrittenGraphPaint(output).status).toBe('unverified')
+  })
   test('keeps a genuine known paint failure failed after security and hashing', () => {
     const value = nativeRouteRequest('flowchart LR\nA[Wide actual target] -->|Covered| B', {}, {}, state => {
       const row = state.nodes[0]!, body = state.box(row.box)

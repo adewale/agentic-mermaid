@@ -1,7 +1,6 @@
 import type { GraphEvent, RecordedGraphDocument, WrittenGraphConnectors, GraphSourceConnectorRead, SourceMarkerLiteral, GraphSourceEmissionWork } from './graph-records.ts'
 import { drawingHeaderFields } from '../../scene/drawing.ts'
-import { createPaintWork, MAX_OCCLUSION_OPERATIONS, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, captureDirectPaintDefinitions, verifyDirectPaintMarkerResources, directPaintMarkupScalarCost, directPaintMarkupObjectCost, directPaintMarkupChildCost } from '../../scene/direct-paint-emission.ts'
-import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
+import { createPaintWork, MAX_OCCLUSION_OPERATIONS, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, captureDirectPaintDefinitions, verifyDirectPaintMarkerResources } from '../../scene/direct-paint-emission.ts'
 import type { MarkerDescriptor } from '../../scene/ir.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 
@@ -11,6 +10,10 @@ export function readRecordedGraphConnectorPaint(value: RecordedGraphDocument, ev
   const operation = event.noteLeader ? value.noteLeaders[event.index] : value.operations[event.index]
   return operation && authority.connectors.get(operation)?.read
 }
+
+/** Basalt's own work for checking one emitted marker definition: markers
+ * come from a closed set of admitted programmes, so a constant bounds it. */
+const MARKER_UNITS = 16
 
 export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, components: WrittenGraphConnectors): GraphSourceEmissionWork {
   const source = recorded.data, emitted = components.emission, input = recorded.paint
@@ -36,10 +39,9 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
   const captured = input.program.capturedHeader ?? (input.work.initialHeaderCaptured ? source.initialHeader : undefined)
     ?? ({ ...(source.initialHeader ?? drawingHeaderFields('flowchart', recorded.header.width, recorded.header.height, recorded.header.colors, recorded.header.transparent)), colors: ({ bg: 'none', fg: 'none' }) })
   const header = ({ ...captured, family: capturedFinal && finalHeader ? finalHeader.family : source.initialHeader?.family ?? 'flowchart' })
-  if (!capturedFinal || !finalHeader) unknown()
-  else {
-    if (!work.pay() || !sameFieldData({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, header)) unknown()
-  }
+  // Only the header read from Basalt's own written root is known; the
+  // fallback above, with its `none` colours, never is.
+  if (!capturedFinal || !finalHeader || !input.program.capturedHeader || !work.pay()) unknown()
   const references: MarkerDescriptor[] = [], resources = new Map<string, SourceMarkerLiteral | undefined>()
   const observations: Array<GraphSourceEmissionWork['observations'][number]> = []
   for (const occurrence of input.program.occurrences) {
@@ -62,36 +64,10 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
     expected(marker) { const value = emitted.markerLiterals.get(marker); if (!value) throw new TypeError('Source marker was not emitted by this definition program'); return value },
     characters: expected => expected.trimmedCharacters,
     same: (actual, expected) => actual === expected,
-    sameData(prior, marker, pay) {
-      return (prior !== marker || emitted.markerLiterals.has(marker)) && pay() && sameFieldData(prior, marker)
-    },
-    markupCost(marker, pay) {
-      return emitted.markerLiterals.has(marker) && pay() ? markupCost(marker, MAX_OCCLUSION_OPERATIONS) : undefined
-    },
+    // The same descriptor was already checked; another object under the
+    // same id is checked again.
+    sameData: (prior, marker) => prior === marker,
+    markupCost: marker => emitted.markerLiterals.has(marker) ? MARKER_UNITS : undefined,
   })
   return retain(({ scope: 'partial-source-emission', operations: work.operations, exhausted: work.exhausted, uncertain, complete: false, missingCaptureFacts, outsideOriginalLimits: emitted.outsideOriginalLimits, observations: (observations), header }))
-}
-
-/** Constructor-owned field data: the same own fields with equal values.
- * Strings compare by value and retained text parts by identity. */
-function sameFieldData(a: unknown, b: unknown): boolean {
-  if (typeof a === 'string' && typeof b === 'string') return a === b
-  if (a === b && (a === null || typeof a !== 'object' || isImmutablePixelTextPart(a))) return true
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-  const ak = Object.getOwnPropertyNames(a), bk = Object.getOwnPropertyNames(b), present = new Set(bk)
-  for (const key of ak) if (!present.has(key) || !sameFieldData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false
-  return ak.length === bk.length
-}
-/** The marker's markup cost, or undefined beyond `maximum`. */
-function markupCost(value: unknown, maximum: number): number | undefined {
-  if (typeof value === 'string' || typeof value === 'number' || !value || typeof value !== 'object') return directPaintMarkupScalarCost(value)
-  let cost = directPaintMarkupObjectCost()
-  for (const key of Object.getOwnPropertyNames(value)) {
-    const child = markupCost((value as Record<string, unknown>)[key], maximum)
-    if (child === undefined) return undefined
-    const next = directPaintMarkupChildCost(cost, key, child, maximum)
-    if (next === undefined) return undefined
-    cost = next
-  }
-  return cost
 }
