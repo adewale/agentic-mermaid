@@ -1290,6 +1290,26 @@ if a family's Basalt path is not faster than its current one.
     kits share into many small chunks. Their byte ceilings are met. The
     ceilings are not raised. The cutover packages each Basalt kit as one
     chunk, so that switching on adds one or two requests per family.
+    - **Packaged (measured, `basalt/packaging` `4b092b710`).** The lazy
+      build groups emitted chunks by the render paths that load them: the
+      33 switch-off families and the 10 switch-on kits. Groups then merge
+      while a saved request outweighs the bytes added, at 2,000 minified
+      bytes per request.
+      - With the switch on, every family is within every ceiling. Flowchart
+        makes 31 requests (was 53) and State 31 (was 53). The closest is
+        Usecase, at 33 against 37.
+      - With the switch off, every family makes fewer requests (Flowchart
+        43 → 27). Downloads grow by at most 8.1 KB gzip (State), and the
+        shared core by 1.8 KB.
+      - Switch-on downloads fall by 1.5–154 KB gzip (Class −154 KB), except
+        Block (+0.2 KB). The old-path groups a kit imported no longer drag
+        in other families' code.
+      - Switching on adds 1–9 requests (Flowchart 4), not one or two. The
+        Basalt graph code stays in several chunks, each shared by a
+        different set of kits. One chunk would add route code that
+        Architecture, Class, ER and Block do not import to their downloads.
+      - With the switch on by default, the build chunks identically and
+        `check:browser-lazy` passes, so the flip needs no packaging work.
 25. Verification gates (owner decision, 23 December 2026). This amends
     decision 6.
     - **G1 is split in two.**
