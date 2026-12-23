@@ -10,28 +10,32 @@ import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../s
 import type { MarkerDescriptor, MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
-import { readRecordedGraphConnectorPaint, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField } from './graph-connectors.ts'
-import { type WrittenGraphDocument } from './graph-document.ts'
+import { readRecordedGraphConnectorPaint, readRecordedGraphEmissionWork, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField, type RecordedGraphDocument } from './graph-connectors.ts'
+import type { WrittenGraphBody, WrittenGraphDocument } from './graph-document.ts'
 import { readWrittenGraphPath, readWrittenGraphConnectorPath } from './paint-path.ts'
 
-/** Actual logical source occurrences read from one authentic written document.
+/** Actual logical source occurrences read from one authentic written document,
+ * with each occurrence's painted envelope recorded once from the numbers the
+ * writer emitted: the inspection's bounds, and the piece envelopes and marker
+ * regions its reads carry. The viewport and the checker read these.
  * Missing scalar bindings are explicit gaps, never a smaller successful proof.
  * Final security/digest binding is outside this construction boundary. */
 export interface WrittenGraphPaintRead {
   readonly inspection: ScenePaintGeometryInspection
-  /** Emitted paint bindings only, independent of the checker verdict. */
+  /** Emitted paint bindings, independent of the checker verdict. The written
+   * document narrows it to its own final context (no shadow, no font import). */
   readonly complete: boolean
   /** Named uncertainties in this read, already covered by the receipt scope. */
   readonly limitations: readonly string[]
   readonly gaps: readonly Readonly<{ id: string; message: string }>[]
 }
 
-export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenGraphPaintRead {
-  const input = output.inputs, recorded = input.recorded, source = input.sourceEmission
-  if (source.outsideOriginalLimits.length) throw new TypeError('Written paint is outside the original bounded SVG path data domain')
+/** Read once, as the drawing is written and before its header. Absent for
+ * paint outside the original bounded path data domain, which has no read. */
+export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: WrittenGraphBody): WrittenGraphPaintRead | undefined {
+  const source = readRecordedGraphEmissionWork(recorded, output.components), program = recorded.paint.program
+  if (source.outsideOriginalLimits.length) return undefined
   const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = [], limitations: string[] = []
-  const styling = output.emission.document?.styling
-  const finalContext = output.boundary === 'final' && styling?.kind === 'common-graph' && !styling.shadow && !styling.fontImport
   let unboundAdvance = false, unboundTextInk = false
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
@@ -59,7 +63,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   }
   const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && [bounds.x, bounds.y, bounds.right, bounds.bottom].every(Number.isFinite) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
   const gap = (id: string, message: string): void => { gaps.push(({ id, message })) }
-  if (!input.creation.initialHeaderCaptured) gap('source-context', 'Original creation/header accounting was not captured')
+  if (!recorded.paint.work.initialHeaderCaptured) gap('source-context', 'Original creation/header accounting was not captured')
   const scalarGeometry = (kind: 'rect' | 'circle' | 'ellipse' | 'line', read: (field: PaintBoundsScalar) => number, rx?: number, ry?: number): PaintGeometryRead => {
     const bounds = () => primitivePaintBounds(kind, read)
     const common = { bounds, outline: () => kind === 'rect' ? ['rect', read('x'), read('y'), read('width'), read('height'), rx, ry] : kind === 'circle' ? ['circle', read('cx'), read('cy'), read('r')] : kind === 'ellipse' ? ['ellipse', read('cx'), read('cy'), read('rx'), read('ry')] : ['line', read('x1'), read('y1'), read('x2'), read('y2')],
@@ -235,7 +239,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
         hidden = groupOpacity === 0 || !textPaints(emissions.some(part => (!descendants || part.kind !== 'root') && part.text.trim() !== ''), fact.paint)
         if (!hidden) {
           const extent = paintedStrokeExtent(fact.paint, false)
-          const fontFamily = typography.fontFamily ?? output.emission.document?.fontFamilyTemplate ?? recorded.header.font
+          const fontFamily = typography.fontFamily ?? recorded.header.font
           if (!hasBundledTextInkFont(fontFamily) || block.lineBlocks.some(line => line.runs.some(run => run.italic && run.text.trim()))) unboundTextInk = true
           const local = writtenPreparedTextBounds({ block, x: points.x[at]!, y: points.y[at]!, fontSize: Number(typography.fontSize), fontWeight: Number(typography.fontWeight),
             fontFamily, letterSpacing: Number(typography.letterSpacing ?? 0), emissions })
@@ -260,10 +264,13 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
         const pieces = children.filter((child): child is NonNullable<typeof child> => child !== undefined), first = pieces[0]!
         // Summary paint is the original whole-envelope policy, never a claim
         // about child ink. Every actual child supplies its own written paint.
-        const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = pieces.length > 1 ? pieces.map(piece => piece.paint) : undefined
-        hidden = groupOpacity === 0 || pieces.every(piece => !shapePaints(piece.paint))
+        // A source compound stays one, as in the Scene, even with one child:
+        // its summary paints in its own right under the compound path policy.
+        const compound = events[0]?.compound !== undefined
+        const summary = events[0]?.compound?.sourcePaint ?? first.paint, paints = compound ? pieces.map(piece => piece.paint) : undefined
+        hidden = groupOpacity === 0 || [summary, ...paints ?? []].every(paint => !shapePaints(paint))
         let geometry = first.geometry
-        if (pieces.length > 1) {
+        if (compound) {
           const components = (pieces.map(piece => piece.geometry)), local = (): Rectangle | undefined => {
             let result: Rectangle | undefined
             for (const child of pieces) { const next = child.geometry.bounds(); if (!next) return undefined; result = unionSceneBounds(result, next) }
@@ -296,19 +303,19 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
     })
     recorder.read(primitive, reads, directPaintOccurrenceMatrix(parent, () => ownTransform), parent === undefined && ownTransform === undefined, ownBounds)
   }
-  for (const entry of input.program.occurrences) occurrence(entry)
+  for (const entry of program.occurrences) occurrence(entry)
   const inspection = recorder.finish()
-  retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header, workModel: input.program.workModel }, primitive => source.observations[primitive.order]?.observed === true)
-  output.inputs
-  return ({ inspection, complete: finalContext && !unboundAdvance && !unboundTextInk && gaps.length === 0, gaps: (gaps), limitations })
+  retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header, workModel: program.workModel }, primitive => source.observations[primitive.order]?.observed === true)
+  return ({ inspection, complete: !unboundAdvance && !unboundTextInk && gaps.length === 0, gaps: (gaps), limitations })
 }
 
-/** The shared controller over actual emitted operands, checking the viewport
- * the writer emitted and counting its own work (decision 15); `allowance`
+/** The shared controller over the paint read the writer recorded, checking the
+ * viewport it emitted and counting its own work (decision 15); `allowance`
  * narrows that work for budget tests. Incomplete binding domains retain their
  * scope; failures and unknowns are never promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument, allowance: PaintCertificationOptions['ownWork'] = {}): PaintLayoutCertification {
-  const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
+  const read = output.paintRead, input = output.inputs, source = input.sourceEmission
+  if (!read) throw new TypeError('Written paint is outside the original bounded SVG path data domain')
   const outputSupported = !input.recorded.header.colors.shadow, viewport = { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport }
   const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport, ownWork: allowance })
   if (read.complete && result.status === 'passed') return result
