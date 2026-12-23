@@ -1,14 +1,14 @@
-/** er routing and finishing on Basalt: frames derived around their
+/** er routing and finishing on Basalt's slab: frames derived around their
  * members, compound separation, interior and member-entry corridors,
  * self-relationship arches, frame-route repair, the canvas translation, the
  * title band, contact canonicalisation, obstacle rerouting and caption seats.
- * Moved from src/er/layout.ts; it reads the ELK solve from the slab
- * (place.ts) and works on the positioned er shape until the final geometry
- * is written back to the slab (index.ts). */
+ * Moved from src/er/layout.ts. Every stage reads the card and frame boxes,
+ * routes and caption centres from the layout's slab rows (positioned.ts) and
+ * writes its result back to them; the faces hold only authored fields. */
 import { erCardinalityEnvelope, erCardinalityInk, erLabelPillInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
-import { ErRouteGeometryError } from '../../../er/errors.ts'
+import { ErLabelWorkLimitError, ErRouteGeometryError } from '../../../er/errors.ts'
 import { erInkIndex } from '../../../er/ink-index.ts'
-import type { ErDiagram, ErEntity, PositionedErDiagram, PositionedErEntity, PositionedErRelationship } from '../../../er/types.ts'
+import type { ErDiagram, ErEntity, PositionedErRelationship } from '../../../er/types.ts'
 import { calculatePathMidpoint } from '../../../layout/geometry.ts'
 import { rerouteEdgesThroughNodes } from '../../../layout/passes/obstacle-routing.ts'
 import { simplifyPolyline } from '../../../route-contracts.ts'
@@ -24,21 +24,34 @@ import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../
 import { checkedAuthoredStyle } from '../../../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, type ResolvedRenderStyle, titleOnlyCanvas } from '../../../styles.ts'
 import type { Direction, Point, PositionedEdge, PositionedNode } from '../../../types.ts'
-import { erCandidateCaptionClear, erCharge, erRelationshipBlock, erRelationshipStyle, finalizeErRelationshipLabels, retainedErRelationshipLabels, separateRelationshipLabels } from './labels.ts'
+import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels, retainedErCaptions } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
-import { erAttributeBlocks, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock, type EntitySizeMap } from './place.ts'
+import { erAttributeBlocks, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
+import { addEntity, addGroup, addRelationship, anchorOf, boxAt, canvasOf, type ErBox, type ErLayout, moveBox, placeBox, routeOf, setAnchor, setCanvas, setRouteOf } from './positioned.ts'
 
-export function prepareErText(positioned: PositionedErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>): PositionedErDiagram {
-  for (const entity of positioned.entities) {
+const entityBox = (layout: ErLayout, at: number): ErBox => boxAt(layout, layout.entityBoxes[at]!)
+const groupBox = (layout: ErLayout, at: number): ErBox => boxAt(layout, layout.groupBoxes[at]!)
+/** A box with its header height when it is a frame's. */
+type Framed = ErBox & { header?: number }
+/** The box an endpoint id names: the frame's, with its header, when a frame
+ * has that id, else the card's. */
+function subjectBox(layout: ErLayout, id: string): Framed | undefined {
+  const group = layout.groupIndex.get(id)
+  if (group !== undefined) return { ...groupBox(layout, group), header: layout.groups[group]!.headerHeight }
+  const entity = layout.entityIndex.get(id)
+  return entity === undefined ? undefined : entityBox(layout, entity)
+}
+
+export function prepareErText(layout: ErLayout): void {
+  const { style, styleFace } = layout.model
+  for (const entity of layout.entities) {
     entity.labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
     entity.attributeBlocks = entity.attributes.map(erAttributeBlocks)
     if (entity.attributes.length === 0) entity.emptyAttributeBlock = erEmptyAttributeBlock()
   }
-  for (const group of positioned.groups) group.labelBlock ??= erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
-  for (const rel of positioned.relationships) rel.labelBlock ??= erRelationshipBlock(rel, style, styleFace)
-  return positioned
+  for (const group of layout.groups) group.labelBlock ??= erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
+  for (const rel of layout.relationships) rel.labelBlock ??= erRelationshipBlock(rel, style, styleFace)
 }
-
 
 /** An ancestor endpoint meets its descendant from the same bottom face, in
  * reserved interior space rather than through the descendant's contents. */
@@ -84,7 +97,6 @@ function erInteriorRoute(from: { x: number; y: number; width: number; height: nu
 
 type ErFace = 'N' | 'E' | 'S' | 'W'
 type ErLoop = { index: number; lineWidth: number; radius: number; depth: number; cross: number; caption?: { width: number; height: number } }
-type ErLoopRoute = Pick<PositionedErRelationship, 'entity1' | 'entity2' | 'points'>
 const ER_OPPOSITE: Record<ErFace, ErFace> = { N: 'S', S: 'N', E: 'W', W: 'E' }
 
 function erOverlaps(a: Rectangle, b: Rectangle): boolean {
@@ -114,18 +126,19 @@ function erSelfLoops(entityIds: ReadonlySet<string>, relationships: readonly Pic
 /** The usable faces for an entity's arches, from the face whose space the
  * producer reserved for its loops; faces holding another relationship's
  * terminal stay with it. */
-function erArchFaces(id: string, box: { x: number; y: number; width: number; height: number }, loops: readonly ErLoop[], routes: readonly ErLoopRoute[], work: ErGeometryWork): { preferred: ErFace; faces: ErFace[] } {
+function erArchFaces(id: string, box: { x: number; y: number; width: number; height: number }, loops: readonly ErLoop[], relationships: readonly Pick<PositionedErRelationship, 'entity1' | 'entity2'>[], routes: readonly (readonly Point[])[], work: ErGeometryWork): { preferred: ErFace; faces: ErFace[] } {
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2
   const nearest = (point: Point): ErFace => ([['N', Math.abs(point.y - box.y)], ['S', Math.abs(point.y - box.y - box.height)], ['W', Math.abs(point.x - box.x)], ['E', Math.abs(point.x - box.x - box.width)]] as Array<[ErFace, number]>)
     .reduce((best, next) => next[1] < best[1] ? next : best)[0]
   const taken = new Set<ErFace>()
-  for (const rel of routes) {
+  for (const [index, rel] of relationships.entries()) {
     erCharge(work)
-    if (rel.entity1 === rel.entity2 || rel.points.length < 2) continue
-    if (rel.entity1 === id) taken.add(nearest(rel.points[0]!))
-    if (rel.entity2 === id) taken.add(nearest(rel.points.at(-1)!))
+    const points = routes[index]!
+    if (rel.entity1 === rel.entity2 || points.length < 2) continue
+    if (rel.entity1 === id) taken.add(nearest(points[0]!))
+    if (rel.entity2 === id) taken.add(nearest(points.at(-1)!))
   }
-  const interior = routes[loops[0]!.index]?.points.slice(1, -1) ?? []
+  const interior = routes[loops[0]!.index]?.slice(1, -1) ?? []
   erCharge(work, interior.length)
   const reference = interior.length ? { x: interior.reduce((sum, p) => sum + p.x, 0) / interior.length, y: interior.reduce((sum, p) => sum + p.y, 0) / interior.length } : { x: cx, y: box.y - 1 }
   const relX = (reference.x - cx) / Math.max(box.width / 2, 1), relY = (reference.y - cy) / Math.max(box.height / 2, 1)
@@ -218,9 +231,11 @@ function planErArches(box: { x: number; y: number; width: number; height: number
  * producer route, an exterior route rebuilt between moved ends or toward a
  * frame's members, or an ancestor's bottom corridor. Return what each arch
  * envelope adds beyond its card on every side. */
-function erSelfLoopReach(entities: readonly PositionedErEntity[], diagram: ErDiagram, routes: ReadonlyMap<number, Point[]>, original: ReadonlyMap<string, { x: number; y: number }>, blocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, ErReach> {
-  const byId = new Map(entities.map(entity => [entity.id, entity]))
-  const loops = erSelfLoops(new Set(byId.keys()), diagram.relationships, blocks, style, styleFace, work)
+function erSelfLoopReach(layout: ErLayout, solveRoutes: ReadonlyMap<number, number>, original: (id: string) => ErBox | undefined, blocks: readonly PixelTextBlock[], work: ErGeometryWork): Map<string, ErReach> {
+  const { diagram, style, styleFace } = layout.model
+  const boxes = layout.entityBoxes.map(at => boxAt(layout, at))
+  const byId = (id: string): ErBox | undefined => { const at = layout.entityIndex.get(id); return at === undefined ? undefined : boxes[at] }
+  const loops = erSelfLoops(new Set(layout.entityIndex.keys()), diagram.relationships, blocks, style, styleFace, work)
   const reach = new Map<string, ErReach>()
   if (!loops.size) return reach
   const parents = new Map<string, string | undefined>([...diagram.entities.map(entity => [entity.id, entity.groupId] as const), ...diagram.groups.map(group => [group.id, group.parentId] as const)])
@@ -229,31 +244,31 @@ function erSelfLoopReach(entities: readonly PositionedErEntity[], diagram: ErDia
     return false
   }
   const frame = (group: string) => {
-    const members = entities.filter(entity => within(group, entity.id))
-    erCharge(work, entities.length)
+    const members = boxes.filter((_, at) => within(group, layout.entities[at]!.id))
+    erCharge(work, boxes.length)
     if (!members.length) return undefined
     const x = Math.min(...members.map(member => member.x)), y = Math.min(...members.map(member => member.y))
     return { x, y, width: Math.max(...members.map(member => member.x + member.width)) - x, height: Math.max(...members.map(member => member.y + member.height)) - y }
   }
-  const anticipated = diagram.relationships.map((rel, index): ErLoopRoute => {
-    const from = byId.get(rel.entity1), to = byId.get(rel.entity2), none = { entity1: rel.entity1, entity2: rel.entity2, points: [] }
-    if (!loops.has(rel.entity1) && !loops.has(rel.entity2)) return none
+  const anticipated = diagram.relationships.map((rel, index): Point[] => {
+    const from = byId(rel.entity1), to = byId(rel.entity2)
+    if (!loops.has(rel.entity1) && !loops.has(rel.entity2)) return []
     if (from && to) {
-      const route = routes.get(index), a = original.get(from.id), b = original.get(to.id)
+      const path = solveRoutes.get(index), route = path === undefined ? undefined : pathPoints(layout.slab, path), a = original(rel.entity1), b = original(rel.entity2)
       const dx = a ? from.x - a.x : NaN, dy = a ? from.y - a.y : NaN
-      return { ...none, points: route?.length && b && to.x - b.x === dx && to.y - b.y === dy ? route.map(point => ({ x: point.x + dx, y: point.y + dy })) : erExteriorRoute(from, to) }
+      return route?.length && b && to.x - b.x === dx && to.y - b.y === dy ? route.map(point => ({ x: point.x + dx, y: point.y + dy })) : erExteriorRoute(from, to)
     }
     const card = from ?? to, group = from ? rel.entity2 : rel.entity1
-    if (!card) return none
-    if (within(group, card.id)) {
+    if (!card) return []
+    if (within(group, from ? rel.entity1 : rel.entity2)) {
       const bottom = { x: card.x + card.width / 2, y: card.y + card.height }
-      return { ...none, points: [bottom, bottom] }
+      return [bottom, bottom]
     }
     const box = frame(group)
-    return { ...none, points: !box ? [] : from ? erExteriorRoute(card, box) : erExteriorRoute(box, card) }
+    return !box ? [] : from ? erExteriorRoute(card, box) : erExteriorRoute(box, card)
   })
   for (const [id, members] of loops) {
-    const box = byId.get(id)!, { preferred, faces } = erArchFaces(id, box, members, anticipated, work)
+    const box = byId(id)!, { preferred, faces } = erArchFaces(id, box, members, diagram.relationships, anticipated, work)
     const plan = planErArches(box, members, preferred, faces, style, work, () => true)
     if (plan) reach.set(id, { left: box.x - plan.content.x, top: box.y - plan.content.y, right: plan.content.right - box.x - box.width, bottom: plan.content.bottom - box.y - box.height })
   }
@@ -261,22 +276,23 @@ function erSelfLoopReach(entities: readonly PositionedErEntity[], diagram: ErDia
 }
 
 /** A card's box together with its planned self-relationship arches. */
-function erOccupied(entity: PositionedErEntity, reach: ReadonlyMap<string, ErReach>): Rectangle {
-  const extra = reach.get(entity.id)
+function erOccupied(id: string, entity: ErBox, reach: ReadonlyMap<string, ErReach>): Rectangle {
+  const extra = reach.get(id)
   return extra ? rectangleFromSize(entity.x - extra.left, entity.y - extra.top, entity.width + extra.left + extra.right, entity.height + extra.top + extra.bottom) : rectangleFromSize(entity.x, entity.y, entity.width, entity.height)
 }
 
 /** The frames, innermost first, that hold `content` with each frame's own
  * padding and header, as deriveErGroups would place them; undefined fields
  * mean the frame already holds it. */
-function erGrownFrames(content: Rectangle, chain: readonly PositionedErDiagram['groups'][number][], framePadding: ReadonlyMap<string, number>, bottomPadding: ReadonlyMap<string, number>): Array<{ group: PositionedErDiagram['groups'][number]; frame: { x: number; y: number; width: number; height: number } }> {
+function erGrownFrames(layout: ErLayout, content: Rectangle, chain: readonly number[], framePadding: ReadonlyMap<string, number>, bottomPadding: ReadonlyMap<string, number>): Array<{ group: number; frame: ErBox }> {
   let need = content
-  return chain.map(group => {
+  return chain.map(at => {
+    const group = layout.groups[at]!, box = groupBox(layout, at)
     const pad = framePadding.get(group.id) ?? 20
-    const x0 = Math.min(group.x, need.x - pad), y0 = Math.min(group.y, need.y - pad - group.headerHeight)
-    const x1 = Math.max(group.x + group.width, need.right + pad), y1 = Math.max(group.y + group.height, need.bottom + Math.max(pad, bottomPadding.get(group.id) ?? 0))
+    const x0 = Math.min(box.x, need.x - pad), y0 = Math.min(box.y, need.y - pad - group.headerHeight)
+    const x1 = Math.max(box.x + box.width, need.right + pad), y1 = Math.max(box.y + box.height, need.bottom + Math.max(pad, bottomPadding.get(group.id) ?? 0))
     need = rectangleFromEdges(x0, y0, x1, y1)
-    return { group, frame: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } }
+    return { group: at, frame: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } }
   })
 }
 
@@ -288,56 +304,59 @@ function erGrownFrames(content: Rectangle, chain: readonly PositionedErDiagram['
  * planErArches). Foreign routes may cross an arch's middle, never its glyphs
  * or caption. An entity whose arches would meet a foreign card, frame, glyph
  * or caption keeps the producer's routes for the existing repair. */
-function erSelfLoopArches(entities: readonly PositionedErEntity[], groups: PositionedErDiagram['groups'], relationships: PositionedErRelationship[], blocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, framePadding: ReadonlyMap<string, number> = new Map(), bottomPadding: ReadonlyMap<string, number> = new Map()): Set<number> {
+function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, framePadding: ReadonlyMap<string, number> = new Map(), bottomPadding: ReadonlyMap<string, number> = new Map()): Set<number> {
+  const { style, styleFace } = layout.model, { entities, groups, relationships } = layout
   const parents = new Map<string, string | undefined>([...entities.map(entity => [entity.id, entity.groupId] as const), ...groups.map(group => [group.id, group.parentId] as const)])
-  const byId = new Map(entities.map(entity => [entity.id, entity]))
+  const byId = layout.entityIndex
   const loops = erSelfLoops(new Set(byId.keys()), relationships, blocks, style, styleFace, work)
   const arched = new Set<number>()
   if (!loops.size) return arched
+  // The current routes; every arch written below is written to both.
+  const routes = relationships.map((_, index) => routeOf(layout, index))
   const charge = (count = 1) => erCharge(work, count)
   const gap = style.lineWidth + .25
   // A route's shafts, and its glyphs with the caption audit's legacy endpoint
   // zone plus any reserved caption.
   const ink = (index: number): { shafts: Rectangle[]; solid: Rectangle[] } => {
-    const rel = relationships[index]!, half = (erRelationshipStyle(rel, styleFace)?.lineWidth ?? style.lineWidth) / 2
-    if (rel.points.length < 2) return { shafts: [], solid: [] }
-    charge(rel.points.length + 12)
-    const ends = [[rel.points[0]!, rel.points[1]!, rel.cardinality1], [rel.points.at(-1)!, rel.points.at(-2)!, rel.cardinality2]] as const
-    const at = rel.labelPosition, block = blocks[index]!
+    const rel = relationships[index]!, points = routes[index]!, half = (erRelationshipStyle(rel, styleFace)?.lineWidth ?? style.lineWidth) / 2
+    if (points.length < 2) return { shafts: [], solid: [] }
+    charge(points.length + 12)
+    const ends = [[points[0]!, points[1]!, rel.cardinality1], [points.at(-1)!, points.at(-2)!, rel.cardinality2]] as const
+    const at = anchorOf(layout, index, 'preferred'), block = blocks[index]!
     return {
-      shafts: rel.points.slice(1).map((b, i) => {
-        const a = rel.points[i]!
+      shafts: points.slice(1).map((b, i) => {
+        const a = points[i]!
         return rectangleFromEdges(Math.min(a.x, b.x) - half, Math.min(a.y, b.y) - half, Math.max(a.x, b.x) + half, Math.max(a.y, b.y) + half)
       }),
       solid: [...ends.flatMap(([point, toward, cardinality]) => [rectangleFromEdges(point.x - 18, point.y - 18, point.x + 18, point.y + 18), ...erCardinalityInk(point, toward, cardinality, style.lineWidth) ?? []]),
         ...(rel.label && at ? [rectangleFromEdges(at.x - block.width / 2 - 8, at.y - block.height / 2 - 8, at.x + block.width / 2 + 8, at.y + block.height / 2 + 8)] : [])],
     }
   }
-  const cards = new Map(entities.map(entity => {
+  const cards = new Map(entities.map((entity, at) => {
     const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-    const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-    return [entity.id, rectangleFromEdges(entity.x - half, entity.y - half, entity.x + entity.width + half, entity.y + entity.height + half)] as const
+    const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
+    return [entity.id, rectangleFromEdges(box.x - half, box.y - half, box.x + box.width + half, box.y + box.height + half)] as const
   }))
   // Fixed ink is indexed once; each entity's settled loops join it afterwards.
   const fixed = relationships.map((rel, index) => rel.entity1 === rel.entity2 && loops.has(rel.entity1) ? { shafts: [], solid: [] } : ink(index))
-  const strips = (group: { x: number; y: number; width: number; height: number; headerHeight: number }): Rectangle[] => [
-    rectangleFromEdges(group.x - .75, group.y - .75, group.x + group.width + .75, group.y + group.headerHeight),
+  const strips = (group: ErBox, headerHeight: number): Rectangle[] => [
+    rectangleFromEdges(group.x - .75, group.y - .75, group.x + group.width + .75, group.y + headerHeight),
     rectangleFromEdges(group.x - .75, group.y - .75, group.x + .75, group.y + group.height + .75),
     rectangleFromEdges(group.x + group.width - .75, group.y - .75, group.x + group.width + .75, group.y + group.height + .75),
     rectangleFromEdges(group.x - .75, group.y + group.height - .75, group.x + group.width + .75, group.y + group.height + .75),
   ]
-  const frameInk = new Map(groups.map(group => [group.id, strips(group)]))
+  const frameInk = new Map(groups.map((group, at) => [group.id, strips(groupBox(layout, at), group.headerHeight)]))
   const fixedSolid: Rectangle[] = [...cards.values(), ...[...frameInk.values()].flat(), ...fixed.flatMap(entry => entry.solid)]
   const solidQuery = erInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = erInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)
   const settledSolid: Rectangle[] = [], settledShafts: Rectangle[] = [], stale = new Set<Rectangle>()
-  const groupById = new Map(groups.map(group => [group.id, group]))
+  const groupById = layout.groupIndex
   const ancestors = (id: string | undefined): string[] => {
     const chain: string[] = []
-    for (let group = id === undefined ? undefined : groupById.get(id); group && chain.length < DIAGRAM_WORK_LIMITS.nesting; group = group.parentId === undefined ? undefined : groupById.get(group.parentId)) chain.push(group.id)
+    for (let at = id === undefined ? undefined : groupById.get(id); at !== undefined && chain.length < DIAGRAM_WORK_LIMITS.nesting; at = groups[at]!.parentId === undefined ? undefined : groupById.get(groups[at]!.parentId!)) chain.push(groups[at]!.id)
     return chain
   }
   for (const [id, members] of loops) {
-    const box = byId.get(id)!, { preferred, faces } = erArchFaces(id, box, members, relationships, work)
+    const card = byId.get(id)!, box = entityBox(layout, card), { preferred, faces } = erArchFaces(id, box, members, relationships, routes, work)
     // Broad phase: no stack of these arches can reach beyond this bound.
     const reach = members.reduce((sum, loop) => sum + loop.depth + 2 * loop.radius + 4 * loop.lineWidth + 4 * gap + 20 + (loop.caption ? loop.caption.width + loop.caption.height : 0), 0)
     const near = rectangleFromEdges(box.x - reach, box.y - reach, box.x + box.width + reach, box.y + box.height + reach)
@@ -354,33 +373,39 @@ function erSelfLoopArches(entities: readonly PositionedErEntity[], groups: Posit
     // final routes took a planned face, grow the card's own frames around the
     // arches instead, if every grown frame keeps clear of foreign cards,
     // frames, glyphs and captions and of the routes attached to it.
-    const chain = ancestors(byId.get(id)!.groupId)
+    const chain = ancestors(entities[card]!.groupId)
     if (!plan && chain.length) {
       const own = new Set(chain.flatMap(group => frameInk.get(group)!))
       const grown = planErArches(box, members, preferred, faces, style, work, clearOf(solid.filter(part => !own.has(part))))
-      const frames = grown && erGrownFrames(grown.content, chain.map(group => groupById.get(group)!), framePadding, bottomPadding)
-      if (grown && frames && frames.every(({ group, frame }) => {
+      const frames = grown && erGrownFrames(layout, grown.content, chain.map(group => groupById.get(group)!), framePadding, bottomPadding)
+      if (grown && frames && frames.every(({ group: at, frame }) => {
+        const group = groups[at]!
         const inside = (other: string) => other === group.id || ancestors(parents.get(other)).includes(group.id)
         const outer = ancestors(group.id)
         const area = rectangleFromEdges(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height)
         charge(cards.size + groups.length + relationships.length)
         if ([...cards].some(([other, card]) => !inside(other) && erOverlaps(card, area))) return false
-        if (groups.some(other => !inside(other.id) && !outer.includes(other.id) && erOverlaps(rectangleFromEdges(other.x, other.y, other.x + other.width, other.y + other.height), area))) return false
+        if (groups.some((other, at) => {
+          if (inside(other.id) || outer.includes(other.id)) return false
+          const box = groupBox(layout, at)
+          return erOverlaps(rectangleFromEdges(box.x, box.y, box.x + box.width, box.y + box.height), area)
+        })) return false
         // Attached routes keep their outward terminal leg beyond the frame.
-        if (relationships.some(rel => ([[rel.entity1, rel.points[0], rel.points[1]], [rel.entity2, rel.points.at(-1), rel.points.at(-2)]] as const).some(([end, at, next]) => end === group.id && at && next
+        if (relationships.some((rel, index) => ([[rel.entity1, routes[index]![0], routes[index]![1]], [rel.entity2, routes[index]!.at(-1), routes[index]!.at(-2)]] as const).some(([end, at, next]) => end === group.id && at && next
           && !(ancestors(parents.get(rel.entity1 === group.id ? rel.entity2 : rel.entity1)).includes(group.id))
           && next.x > area.x && next.x < area.right && next.y > area.y && next.y < area.bottom))) return false
         const attached = new Set(relationships.flatMap((rel, index) => rel.entity1 === group.id || rel.entity2 === group.id ? [index] : []))
-        const border = strips({ ...frame, headerHeight: group.headerHeight })
+        const border = strips(frame, group.headerHeight)
         const foreign = [...fixed.filter((_, index) => !attached.has(index)).flatMap(entry => entry.solid), ...settledSolid]
         charge(border.length * (foreign.length + shafts.length))
         return !border.some(part => foreign.some(other => erOverlaps(part, other))) && !shafts.some(other => erOverlaps(border[0]!, other))
       })) {
         plan = grown
-        for (const { group, frame } of frames) {
+        for (const { group: at, frame } of frames) {
+          const group = groups[at]!
           for (const part of frameInk.get(group.id)!) stale.add(part)
-          Object.assign(group, frame)
-          frameInk.set(group.id, strips(group))
+          placeBox(layout, layout.groupBoxes[at]!, frame.x, frame.y, frame.width, frame.height)
+          frameInk.set(group.id, strips(frame, group.headerHeight))
           settledSolid.push(...frameInk.get(group.id)!)
         }
       }
@@ -388,9 +413,9 @@ function erSelfLoopArches(entities: readonly PositionedErEntity[], groups: Posit
     for (const { index, points, apex } of plan?.arches ?? []) {
       const rel = relationships[index]!
       arched.add(index)
-      rel.points = points
-      if (rel.label) rel.labelPosition = apex
-      else delete rel.labelPosition
+      routes[index] = points
+      setRouteOf(layout, index, points)
+      setAnchor(layout, index, 'preferred', rel.label ? apex : undefined)
     }
     for (const { index } of members) {
       const settled = ink(index)
@@ -400,17 +425,14 @@ function erSelfLoopArches(entities: readonly PositionedErEntity[], groups: Posit
   return arched
 }
 
-function erPreferredLabelBounds(relationships: readonly PositionedErRelationship[], blocks: readonly PixelTextBlock[]) {
-  return relationships.flatMap((rel, index) => {
-    if (!rel.label || rel.points.length < 2) return []
-    const mid = rel.labelPosition ?? calculatePathMidpoint(rel.points), block = blocks[index]!
+function erPreferredLabelBounds(layout: ErLayout, blocks: readonly PixelTextBlock[]) {
+  return layout.relationships.flatMap((rel, index) => {
+    const points = routeOf(layout, index)
+    if (!rel.label || points.length < 2) return []
+    const mid = anchorOf(layout, index, 'preferred') ?? calculatePathMidpoint(points), block = blocks[index]!
     return [{ x0: mid.x - block.width / 2 - 8, x1: mid.x + block.width / 2 + 8, y0: mid.y - block.height / 2 - 8, y1: mid.y + block.height / 2 + 8 }]
   })
 }
-
-
-
-
 
 function erSimpleRoute(points: readonly Point[], work: ErGeometryWork): boolean {
   for (let i = 1; i < points.length; i++) {
@@ -436,8 +458,8 @@ function erSimpleRoute(points: readonly Point[], work: ErGeometryWork): boolean 
   return true
 }
 
-function canonicalErContacts(entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], relationships: PositionedErRelationship[], work: ErGeometryWork): void {
-  const subjects = new Map([...entities, ...groups].map(box => [box.id, box]))
+function canonicalErContacts(layout: ErLayout, work: ErGeometryWork): void {
+  const { entities, groups, relationships } = layout
   const groupIds = new Set(groups.map(group => group.id))
   const charge = (count = 1) => erCharge(work, count)
   const parents = new Map([...entities.map(entity => [entity.id, entity.groupId] as const), ...groups.map(group => [group.id, group.parentId] as const)])
@@ -448,54 +470,60 @@ function canonicalErContacts(entities: PositionedErEntity[], groups: PositionedE
     }
     return false
   }
-  for (const rel of relationships) for (const end of [false, true]) {
-    const id = end ? rel.entity2 : rel.entity1, other = end ? rel.entity1 : rel.entity2, box = subjects.get(id)
-    const point = end ? rel.points.at(-1) : rel.points[0]
-    if (!box || !point) continue
-    const next = (end ? [...rel.points].reverse() : rel.points).find(q => q.x !== point.x || q.y !== point.y)
-    charge(rel.points.length)
-    if (!next) continue
-    // The family owns clipping: select the existing owned ray, then construct
-    // its plane from the final retained rectangle. Never compare with epsilon
-    // or the SVG number formatter. An ancestor's inward contact stays on S.
-    if (groupIds.has(id) && ancestor(id, other)) {
-      if (next.x !== point.x) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
-      point.y = box.y + box.height
-    } else {
-      // An exact retained face also identifies the terminal axis when producer
-      // arithmetic gave its neighboring corner a different last bit. Rebuild
-      // that corner from the endpoint's one authoritative cross coordinate.
-      const horizontal = next.y === point.y && next.x !== point.x || (point.x === box.x || point.x === box.x + box.width) && next.x !== point.x
-      const vertical = next.x === point.x && next.y !== point.y || (point.y === box.y || point.y === box.y + box.height) && next.y !== point.y
-      if (horizontal) { point.x = next.x > point.x ? box.x + box.width : box.x; next.y = point.y }
-      else if (vertical) { point.y = next.y > point.y ? box.y + box.height : box.y; next.x = point.x }
+  for (const [index, rel] of relationships.entries()) {
+    const points = routeOf(layout, index)
+    for (const end of [false, true]) {
+      const id = end ? rel.entity2 : rel.entity1, other = end ? rel.entity1 : rel.entity2, box = subjectBox(layout, id)
+      const point = end ? points.at(-1) : points[0]
+      if (!box || !point) continue
+      const next = (end ? [...points].reverse() : points).find(q => q.x !== point.x || q.y !== point.y)
+      charge(points.length)
+      if (!next) continue
+      // The family owns clipping: select the existing owned ray, then construct
+      // its plane from the final retained rectangle. Never compare with epsilon
+      // or the SVG number formatter. An ancestor's inward contact stays on S.
+      if (groupIds.has(id) && ancestor(id, other)) {
+        if (next.x !== point.x) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
+        point.y = box.y + box.height
+      } else {
+        // An exact retained face also identifies the terminal axis when producer
+        // arithmetic gave its neighboring corner a different last bit. Rebuild
+        // that corner from the endpoint's one authoritative cross coordinate.
+        const horizontal = next.y === point.y && next.x !== point.x || (point.x === box.x || point.x === box.x + box.width) && next.x !== point.x
+        const vertical = next.x === point.x && next.y !== point.y || (point.y === box.y || point.y === box.y + box.height) && next.y !== point.y
+        if (horizontal) { point.x = next.x > point.x ? box.x + box.width : box.x; next.y = point.y }
+        else if (vertical) { point.y = next.y > point.y ? box.y + box.height : box.y; next.x = point.x }
+      }
     }
+    setRouteOf(layout, index, points)
   }
 }
 
 /** Reroute each relationship whose route crosses an unrelated card or a group
  * header: a route to a group frame, or one rebuilt after separating compounds
  * moved only one of its ends. */
-function repairErFrameRoutes(entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], relationships: PositionedErRelationship[], blocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }, caption?: { indices: ReadonlySet<number>; admit: (index: number, points: Point[]) => boolean }, scope?: (index: number) => boolean): void {
-  canonicalErContacts(entities, groups, relationships, work)
+function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, caption?: { indices: ReadonlySet<number>; admit: (index: number, points: Point[]) => boolean }, scope?: (index: number) => boolean): void {
+  const { style, styleFace } = layout.model, { entities, groups, relationships } = layout
+  canonicalErContacts(layout, work)
   const glyphLineWidth = style.lineWidth
   const generated = generatedIds([...entities.map(entity => entity.id), ...groups.map(group => group.id)])
   const groupIds = new Set(groups.map(group => group.id)), entityIds = new Map<string, string>(), headerIds = new Map<string, string>()
   const obstacles: PositionedNode[] = [
-    ...entities.map(entity => {
+    ...entities.map((entity, at) => {
       const id = generated(`er-entity:${entity.id}`, ['er', 'entity', entity.id]); entityIds.set(id, entity.id)
       const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-      return { ...entity, id, x: entity.x - half, y: entity.y - half, width: entity.width + 2 * half, height: entity.height + 2 * half, shape: 'rectangle' as const }
+      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
+      return { ...entity, id, x: box.x - half, y: box.y - half, width: box.width + 2 * half, height: box.height + 2 * half, shape: 'rectangle' as const }
     }),
-    ...groups.map(group => { const id = generated(`er-header:${group.id}`, ['er', 'header', group.id]); headerIds.set(id, group.id); return { ...group, id, height: group.headerHeight, shape: 'rectangle' as const } }),
+    ...groups.map((group, at) => { const id = generated(`er-header:${group.id}`, ['er', 'header', group.id]); headerIds.set(id, group.id); return { ...group, ...groupBox(layout, at), id, height: group.headerHeight, shape: 'rectangle' as const } }),
   ]
   const charge = (count: number) => erCharge(work, count)
   for (const [index, rel] of relationships.entries()) {
     if (caption && !caption.indices.has(index)) continue
     if (scope && !scope(index)) continue
-    if (rel.points.length < 2) continue
-    const [start, end] = [rel.points[0]!, rel.points.at(-1)!]
+    let points = routeOf(layout, index)
+    if (points.length < 2) continue
+    const [start, end] = [points[0]!, points.at(-1)!]
     const roleStyle = erRelationshipStyle(rel, styleFace)
     // A clear sharp polyline can still cut a card when its corners are rounded.
     // Both producers reserve their actual rendered bend/stroke envelope.
@@ -511,22 +539,22 @@ function repairErFrameRoutes(entities: PositionedErEntity[], groups: PositionedE
       const horizontal = at.y === toward.y, sign = Math.sign(horizontal ? toward.x - at.x : toward.y - at.y)
       const depth = Math.max(...pieces.map(piece => sign > 0 ? (horizontal ? piece.right - at.x : piece.bottom - at.y) : (horizontal ? at.x - piece.x : at.y - piece.y)))
       const length = Math.abs(horizontal ? toward.x - at.x : toward.y - at.y), radius = roleStyle?.bendRadius ?? style.edgeBendRadius
-      const neighbor = at === start ? rel.points[2] : rel.points.at(-3)
+      const neighbor = at === start ? points[2] : points.at(-3)
       const nextLength = neighbor ? Math.abs(neighbor.x - toward.x) + Math.abs(neighbor.y - toward.y) : length
       // The following corner's stroke reaches half its width back along this
       // leg, as the final glyph-versus-shaft check measures it.
-      const half = rel.points.length > 2 ? (roleStyle?.lineWidth ?? style.lineWidth) / 2 : 0
-      const remaining = length - (rel.points.length > 2 ? Math.min(radius, length / 2, nextLength / 2) : 0)
+      const half = points.length > 2 ? (roleStyle?.lineWidth ?? style.lineWidth) / 2 : 0
+      const remaining = length - (points.length > 2 ? Math.min(radius, length / 2, nextLength / 2) : 0)
       return remaining - half >= depth
     }
-    if (!blocked(rel.points) && erSimpleRoute(rel.points, work)
-      && enoughLead(start, rel.points[1]!, rel.cardinality1)
-      && enoughLead(end, rel.points.at(-2)!, rel.cardinality2) && (!caption || caption.admit(index, rel.points))) continue
+    if (!blocked(points) && erSimpleRoute(points, work)
+      && enoughLead(start, points[1]!, rel.cardinality1)
+      && enoughLead(end, points.at(-2)!, rel.cardinality2) && (!caption || caption.admit(index, points))) continue
     // A replacement route does not preserve the producer's reserved segment.
-    delete rel.labelPosition
+    setAnchor(layout, index, 'preferred', undefined)
     // Keep actual cardinality-bearing face contacts; shared routing owns only
     // the middle beyond each complete emitted glyph and rounded terminal.
-    const next = rel.points.find(point => point.x !== start.x || point.y !== start.y)!, previous = [...rel.points].reverse().find(point => point.x !== end.x || point.y !== end.y)!
+    const next = points.find(point => point.x !== start.x || point.y !== start.y)!, previous = [...points].reverse().find(point => point.x !== end.x || point.y !== end.y)!
     const terminalZones: PositionedNode[] = []
     const middleClearance = 1 // routeClearOfNodes' actual clearance
     const glyphStroke = glyphLineWidth + .25
@@ -567,7 +595,7 @@ function repairErFrameRoutes(entities: PositionedErEntity[], groups: PositionedE
     const padded = physical.map(node => ({ ...node, x: node.x - padX, y: node.y - padY, width: node.width + padX * 2, height: node.height + padY * 2 }))
     const middleScopes: PositionedNode[][] = [padded]
     charge(physical.length)
-    const edge: PositionedEdge = { source: from.id, target: to.id, style: 'solid', hasArrowStart: false, hasArrowEnd: false, points: [{ x: from.x, y: from.y }, ...rel.points.slice(1, -1), { x: to.x, y: to.y }] }
+    const edge: PositionedEdge = { source: from.id, target: to.id, style: 'solid', hasArrowStart: false, hasArrowEnd: false, points: [{ x: from.x, y: from.y }, ...points.slice(1, -1), { x: to.x, y: to.y }] }
     const direction = Math.abs(end.x - start.x) >= Math.abs(end.y - start.y) ? end.x >= start.x ? 'LR' : 'RL' : end.y >= start.y ? 'TB' : 'BT'
     rerouteEdgesThroughNodes([...padded, ...terminalZones, from, to], [edge], { direction }, charge)
     if (middleBlocked(edge.points)) {
@@ -633,51 +661,33 @@ function repairErFrameRoutes(entities: PositionedErEntity[], groups: PositionedE
       if (!found) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
       edge.points = found
     }
-    rel.points = simplifyPolyline([start, ...edge.points, end])
-    if (blocked(rel.points)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
+    points = simplifyPolyline([start, ...edge.points, end])
+    setRouteOf(layout, index, points)
+    if (blocked(points)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
   }
 }
 
-export interface ErPlacement {
-  width?: number
-  height?: number
-  entities: { id: string; x?: number; y?: number; width?: number; height?: number }[]
-  routes: Map<number, Point[]>
-  labelPositions?: Map<number, Point>
-  /** Producer-owned selection metadata, independent of requested backend or surviving anchors. */
-  labelPlacement?: 'shaft-aware'
-  /** Scoped placement repairs must leave cardinalities outside their cards. */
-  preserveTerminalNormals?: true
-}
-
-/** Project either measured placement through the ER-owned geometry rules. */
-export function extractErLayout(
-  result: ErPlacement,
-  diagram: ErDiagram,
-  entitySizes: EntitySizeMap,
-  style: ResolvedRenderStyle,
-  styleFace?: Readonly<InternalStyleFace>,
-  work: ErGeometryWork = { operations: 0 },
-): PositionedErDiagram {
+/** Project the ELK solve through the ER-owned geometry rules: the cards on
+ * their own rows (the solve's rows keep the solve), frames, compound
+ * separation, routes, repairs, arches and the canvas translation. */
+export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, entitySizes: EntitySizeMap, work: ErGeometryWork): void {
+  const { diagram } = layout.model
   const entityLookup = new Map<string, ErEntity>()
   for (const entity of diagram.entities) entityLookup.set(entity.id, entity)
 
-  const positionedEntities: PositionedErEntity[] = []
+  const solved = new Map<string, number>()
   const defaultStyle = checkedAuthoredStyle(diagram.classDefs.get('default'), 'classDef default')
-  for (const child of result.entities) {
+  for (const child of solve.entities) {
     const entity = entityLookup.get(child.id)
     if (entity) {
       const classStyle: Record<string, string> = { ...defaultStyle }
       for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
-      positionedEntities.push({
+      solved.set(entity.id, child.box)
+      addEntity(layout, {
         id: entity.id,
         label: entity.label,
         ...(entity.labelContent ? { labelContent: entity.labelContent } : {}),
         attributes: entity.attributes,
-        x: child.x ?? 0,
-        y: child.y ?? 0,
-        width: child.width ?? entitySizes.get(entity.id)!.width,
-        height: child.height ?? entitySizes.get(entity.id)!.height,
         headerHeight: entitySizes.get(entity.id)!.headerHeight,
         rowHeight: M.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
@@ -685,83 +695,76 @@ export function extractErLayout(
           inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
         } : {}),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
-      })
+      }, boxAt(layout, child.box))
     }
   }
 
-  const originalPositions = new Map(positionedEntities.map(entity => [entity.id, { x: entity.x, y: entity.y, width: entity.width, height: entity.height }]))
-  const relationshipBlocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
+  const original = (id: string): ErBox | undefined => { const at = solved.get(id); return at === undefined ? undefined : boxAt(layout, at) }
+  const relationshipBlocks = diagram.relationships.map(rel => erRelationshipBlock(rel, layout.model.style, layout.model.styleFace))
   const interior = erInteriorCorridors(diagram, relationshipBlocks)
-  const framePadding = erFrameInkPadding(diagram, style, styleFace, work)
+  const framePadding = erFrameInkPadding(diagram, layout.model.style, layout.model.styleFace, work)
   // Frames and sibling packing hold each card's self-relationship arches.
-  applyErGroupDirections(diagram, positionedEntities, relationshipBlocks, style, styleFace, work)
-  const loopReach = diagram.groups.length ? erSelfLoopReach(positionedEntities, diagram, result.routes, originalPositions, relationshipBlocks, style, styleFace, work) : new Map<string, ErReach>()
-  const positionedGroups = deriveErGroups(diagram, positionedEntities, style, interior.padding, framePadding, loopReach)
-  // Reserve a full terminal zone plus the rounded envelopes of both peers.
-  // Otherwise an unrelated card can leave no legal cardinality-bearing stem.
-  const siblingGap = result.preserveTerminalNormals ? 20 + 2 * Math.max(style.edgeBendRadius, ...diagram.relationships.map(rel => erRelationshipStyle(rel, styleFace)?.bendRadius ?? style.edgeBendRadius)) : 20
-  const packed = separateErCompounds(diagram, positionedEntities, positionedGroups, style, relationshipBlocks, interior.padding, interior.exits, siblingGap, styleFace, work, framePadding, loopReach)
-  const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
-  positionedEntities.forEach(entity => boxes.set(entity.id, entity))
-  positionedGroups.forEach(group => boxes.set(group.id, group))
-  const edgeById = result.routes
-  const relationships: PositionedErRelationship[] = []
+  applyErGroupDirections(layout, relationshipBlocks, work)
+  const loopReach = diagram.groups.length ? erSelfLoopReach(layout, solve.routes, original, relationshipBlocks, work) : new Map<string, ErReach>()
+  deriveErGroups(layout, interior.padding, framePadding, loopReach)
+  const packed = separateErCompounds(layout, relationshipBlocks, interior.padding, interior.exits, 20, work, framePadding, loopReach)
   for (let i = 0; i < diagram.relationships.length; i++) {
     const rel = diagram.relationships[i]!
-    const from = boxes.get(rel.entity1), to = boxes.get(rel.entity2)
-    const originalFrom = originalPositions.get(rel.entity1), originalTo = originalPositions.get(rel.entity2)
+    const from = subjectBox(layout, rel.entity1), to = subjectBox(layout, rel.entity2)
+    const originalFrom = original(rel.entity1), originalTo = original(rel.entity2)
     const dx = from && originalFrom ? from.x - originalFrom.x : undefined
     const dy = from && originalFrom ? from.y - originalFrom.y : undefined
     // A local direction or compound repair must not replace an unrelated
     // producer route. Whole-component translations preserve its complete shape.
+    const solvedPath = solve.routes.get(i)
     const placementRoute = dx !== undefined && dy !== undefined && to && originalTo &&
       Math.abs(to.x - originalTo.x - dx) < 0.001 && Math.abs(to.y - originalTo.y - dy) < 0.001
       && from!.width === originalFrom!.width && from!.height === originalFrom!.height && to.width === originalTo.width && to.height === originalTo.height
-      ? edgeById.get(i) : undefined
+      && solvedPath !== undefined ? pathPoints(layout.slab, solvedPath) : undefined
     const points: Point[] = []
-    let labelPosition: Point | undefined
     if (from && to && interior.lanes.has(i)) {
       points.push(...erInteriorRoute(from, to, interior.lanes.get(i)!))
     } else if (placementRoute?.length) {
       points.push(...placementRoute.map(point => ({ x: point.x + dx!, y: point.y + dy! })))
-      const reserved = result.labelPositions?.get(i)
-      if (reserved) labelPosition = { x: reserved.x + dx!, y: reserved.y + dy! }
     } else {
       if (from && to) {
-        points.push(...(erMemberEntryRoute(diagram, positionedEntities, positionedGroups, rel.entity1, rel.entity2) ?? erExteriorRoute(from, to)))
+        points.push(...(erMemberEntryRoute(layout, rel.entity1, rel.entity2) ?? erExteriorRoute(from, to)))
       }
     }
-    relationships.push({
+    // The relationship takes over the solve's path row.
+    addRelationship(layout, {
       entity1: rel.entity1, entity2: rel.entity2,
       cardinality1: rel.cardinality1, cardinality2: rel.cardinality2,
-      label: rel.label, ...(rel.labelContent ? { labelContent: rel.labelContent } : {}), labelBlock: relationshipBlocks[i], identifying: rel.identifying, points,
-      ...(labelPosition ? { labelPosition } : {}),
-    })
+      label: rel.label, ...(rel.labelContent ? { labelContent: rel.labelContent } : {}), labelBlock: relationshipBlocks[i], identifying: rel.identifying,
+    }, points, solvedPath)
   }
 
   // Other routes settle first so arches keep clear of their final ink; only
   // loops left on producer routes then take the generic repair.
-  const loopIds = new Set(positionedEntities.map(entity => entity.id))
+  const relationships = layout.relationships
+  const loopIds = new Set(layout.entities.map(entity => entity.id))
   const loop = (index: number) => relationships[index]!.entity1 === relationships[index]!.entity2 && loopIds.has(relationships[index]!.entity1)
-  repairErFrameRoutes(positionedEntities, positionedGroups, relationships, relationshipBlocks, style, styleFace, work, undefined, index => !loop(index))
-  const arched = erSelfLoopArches(positionedEntities, positionedGroups, relationships, relationshipBlocks, style, styleFace, work, framePadding, interior.padding)
-  repairErFrameRoutes(positionedEntities, positionedGroups, relationships, relationshipBlocks, style, styleFace, work, undefined, index => loop(index) && !arched.has(index))
+  repairErFrameRoutes(layout, relationshipBlocks, work, undefined, index => !loop(index))
+  const arched = erSelfLoopArches(layout, relationshipBlocks, work, framePadding, interior.padding)
+  repairErFrameRoutes(layout, relationshipBlocks, work, undefined, index => loop(index) && !arched.has(index))
 
   // Nested group padding can extend left/top of ELK's entity-only canvas, and
   // group endpoints are routed after ELK. Translate the complete geometry as
   // one unit so group frames, endpoint routes, and their labels retain a real
   // canvas margin instead of being clipped at x/y=0.
+  const entityBoxes = layout.entities.map((_, at) => entityBox(layout, at)), groupBoxes = layout.groups.map((_, at) => groupBox(layout, at))
+  const routes = relationships.map((_, index) => routeOf(layout, index))
   const xs = [
-    ...positionedEntities.flatMap(entity => [entity.x, entity.x + entity.width]),
-    ...positionedGroups.flatMap(group => [group.x, group.x + group.width]),
-    ...relationships.flatMap(relationship => relationship.points.map(point => point.x)),
+    ...entityBoxes.flatMap(entity => [entity.x, entity.x + entity.width]),
+    ...groupBoxes.flatMap(group => [group.x, group.x + group.width]),
+    ...routes.flatMap(points => points.map(point => point.x)),
   ]
   const ys = [
-    ...positionedEntities.flatMap(entity => [entity.y, entity.y + entity.height]),
-    ...positionedGroups.flatMap(group => [group.y, group.y + group.height]),
-    ...relationships.flatMap(relationship => relationship.points.map(point => point.y)),
+    ...entityBoxes.flatMap(entity => [entity.y, entity.y + entity.height]),
+    ...groupBoxes.flatMap(group => [group.y, group.y + group.height]),
+    ...routes.flatMap(points => points.map(point => point.y)),
   ]
-  const labelBounds = erPreferredLabelBounds(relationships, relationshipBlocks)
+  const labelBounds = erPreferredLabelBounds(layout, relationshipBlocks)
   // Once compound packing has moved groups, ELK's entity-only canvas no
   // longer describes the drawing: a group lined up with the one it follows
   // can leave the band ELK stacked it in empty (official ER #18). The
@@ -769,36 +772,32 @@ export function extractErLayout(
   const floor = packed ? -Infinity : 0
   const dx = Math.max(floor, xs.length ? M.padding - Math.min(...xs) : 0, ...labelBounds.map(box => -box.x0))
   const dy = Math.max(floor, ys.length ? M.padding - Math.min(...ys) : 0, ...labelBounds.map(box => -box.y0))
-  if (dx !== 0 || dy !== 0) {
-    for (const entity of positionedEntities) { entity.x += dx; entity.y += dy }
-    for (const group of positionedGroups) { group.x += dx; group.y += dy }
-    for (const relationship of relationships) {
-      for (const point of relationship.points) { point.x += dx; point.y += dy }
-      if (relationship.labelPosition) { relationship.labelPosition.x += dx; relationship.labelPosition.y += dy }
-    }
-  }
+  if (dx !== 0 || dy !== 0) translateEr(layout, dx, dy)
   const width = Math.max(
-    packed ? 0 : (result.width ?? 600) + dx,
-    ...positionedEntities.map(entity => entity.x + entity.width + M.padding),
-    ...positionedGroups.map(group => group.x + group.width + M.padding),
-    ...relationships.flatMap(relationship => relationship.points.map(point => point.x + M.padding)),
+    packed ? 0 : solve.width + dx,
+    ...layout.entityBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding),
+    ...layout.groupBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding),
+    ...relationships.flatMap((_, index) => routeOf(layout, index).map(point => point.x + M.padding)),
     ...labelBounds.map(box => box.x1 + dx),
   )
   const height = Math.max(
-    packed ? 0 : (result.height ?? 400) + dy,
-    ...positionedEntities.map(entity => entity.y + entity.height + M.padding),
-    ...positionedGroups.map(group => group.y + group.height + M.padding),
-    ...relationships.flatMap(relationship => relationship.points.map(point => point.y + M.padding)),
+    packed ? 0 : solve.height + dy,
+    ...layout.entityBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding),
+    ...layout.groupBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding),
+    ...relationships.flatMap((_, index) => routeOf(layout, index).map(point => point.y + M.padding)),
     ...labelBounds.map(box => box.y1 + dy),
   )
-  return {
-    width, height,
-    accessibilityTitle: diagram.accessibilityTitle,
-    accessibilityDescription: diagram.accessibilityDescription,
-    entities: positionedEntities,
-    relationships,
-    groups: positionedGroups,
-    ...(result.labelPlacement ? { labelPlacement: result.labelPlacement } : {}),
+  setCanvas(layout, width, height)
+}
+
+/** Move every card, frame, route and preferred caption centre. */
+function translateEr(layout: ErLayout, dx: number, dy: number): void {
+  for (const at of layout.entityBoxes) moveBox(layout, at, dx, dy)
+  for (const at of layout.groupBoxes) moveBox(layout, at, dx, dy)
+  for (const index of layout.relationships.keys()) {
+    setRouteOf(layout, index, routeOf(layout, index).map(point => ({ x: point.x + dx, y: point.y + dy })))
+    const preferred = anchorOf(layout, index, 'preferred')
+    if (preferred) setAnchor(layout, index, 'preferred', { x: preferred.x + dx, y: preferred.y + dy })
   }
 }
 
@@ -815,7 +814,7 @@ function rectBoundaryToward(box: { x: number; y: number; width: number; height: 
  * selected by clipping. The center-to-center dominant axis does not determine
  * those faces for differently sized frames. Existing obstacle repair owns any
  * blocked middle; retained producer routes and ancestor corridors bypass this. */
-function erExteriorRoute(from: { x: number; y: number; width: number; height: number }, to: { x: number; y: number; width: number; height: number }): Point[] {
+function erExteriorRoute(from: Framed, to: Framed): Point[] {
   const direct = erDirectRoute(from, to)
   if (direct) return direct
   const start = rectBoundaryToward(from, { x: to.x + to.width / 2, y: to.y + to.height / 2 })
@@ -827,23 +826,26 @@ function erExteriorRoute(from: { x: number; y: number; width: number; height: nu
  * a face whose way out to its group's wall passes no sibling card, child
  * frame or header: the nearest such face to the frame, or the clipped face
  * when none is open. The obstacle repair then routes the middle. */
-function erMemberEntryRoute(diagram: ErDiagram, entities: readonly PositionedErEntity[], groups: PositionedErDiagram['groups'], entity1: string, entity2: string): Point[] | undefined {
-  const groupById = new Map(groups.map(group => [group.id, group]))
+function erMemberEntryRoute(layout: ErLayout, entity1: string, entity2: string): Point[] | undefined {
+  const { diagram } = layout.model, { entities, groups } = layout
+  const groupById = layout.groupIndex
   const frameId = groupById.has(entity1) ? entity1 : groupById.has(entity2) ? entity2 : undefined
   const memberId = frameId === entity1 ? entity2 : entity1
-  const card = entities.find(entity => entity.id === memberId)
-  if (!frameId || !card || groupById.has(memberId)) return undefined
-  const home = card.groupId === undefined ? undefined : groupById.get(card.groupId)
-  if (!home || home.id === frameId) return undefined
+  const cardAt = layout.entityIndex.get(memberId)
+  if (!frameId || cardAt === undefined || groupById.has(memberId)) return undefined
+  const cardFace = entities[cardAt]!, card = entityBox(layout, cardAt)
+  const homeAt = cardFace.groupId === undefined ? undefined : groupById.get(cardFace.groupId)
+  if (homeAt === undefined || groups[homeAt]!.id === frameId) return undefined
+  const homeFace = groups[homeAt]!, home = groupBox(layout, homeAt)
   const ancestors = new Set<string>()
-  for (let at: string | undefined = home.parentId, depth = 0; at !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; at = groupById.get(at)?.parentId, depth++) ancestors.add(at)
+  for (let at: string | undefined = homeFace.parentId, depth = 0; at !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; at = groupById.has(at) ? groups[groupById.get(at)!]!.parentId : undefined, depth++) ancestors.add(at)
   if (ancestors.has(frameId)) return undefined
-  if (!diagram.groups.some(group => group.id === home.id)) return undefined
-  const frame = groupById.get(frameId)!
+  if (!diagram.groups.some(group => group.id === homeFace.id)) return undefined
+  const frame = groupBox(layout, groupById.get(frameId)!)
   const siblings = [
-    ...entities.filter(entity => entity.id !== card.id && entity.groupId === home.id),
-    ...groups.filter(group => group.parentId === home.id),
-    { x: home.x, y: home.y, width: home.width, height: home.headerHeight },
+    ...entities.flatMap((entity, at) => entity.id !== cardFace.id && entity.groupId === homeFace.id ? [entityBox(layout, at)] : []),
+    ...groups.flatMap((group, at) => group.parentId === homeFace.id ? [groupBox(layout, at)] : []),
+    { x: home.x, y: home.y, width: home.width, height: homeFace.headerHeight },
   ]
   const cx = card.x + card.width / 2, cy = card.y + card.height / 2
   const faces = [
@@ -884,8 +886,8 @@ const ER_DIRECT_SPAN = 24
  * segment at the middle of that span, rather than two clipped center rays
  * joined by a jog. A group frame's span starts below its header strip when
  * the rest still has room, so the line meets the frame's body. */
-function erDirectRoute(from: { x: number; y: number; width: number; height: number }, to: { x: number; y: number; width: number; height: number }): Point[] | undefined {
-  const headerOf = (box: object) => 'headerHeight' in box && !('attributes' in box) && typeof box.headerHeight === 'number' ? box.headerHeight : 0
+function erDirectRoute(from: Framed, to: Framed): Point[] | undefined {
+  const headerOf = (box: Framed) => box.header ?? 0
   const span = (a0: number, a1: number, b0: number, b1: number, aHead: number, bHead: number) => {
     const body = [Math.max(a0 + aHead, b0 + bHead), Math.min(a1, b1)] as const
     if (body[1] - body[0] >= ER_DIRECT_SPAN) return (body[0] + body[1]) / 2
@@ -923,16 +925,15 @@ function erRouteBetweenContacts(start: Point, end: Point, startHorizontal: boole
   return points
 }
 
-function applyErGroupDirections(diagram: ErDiagram, entities: PositionedErEntity[], relationshipBlocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Set<string> {
-  const moved = new Set<string>()
+function applyErGroupDirections(layout: ErLayout, relationshipBlocks: readonly PixelTextBlock[], work: ErGeometryWork): void {
+  const { diagram, style, styleFace } = layout.model
   for (const group of diagram.groups) {
     if (!group.direction) continue
-    const members = group.entityIds.map(id => entities.find(entity => entity.id === id)).filter((entity): entity is PositionedErEntity => Boolean(entity))
+    const members = group.entityIds.map(id => layout.entityIndex.get(id)).filter((at): at is number => at !== undefined)
     if (members.length < 2) continue
-    for (const member of members) moved.add(member.id)
     const horizontal = group.direction === 'LR' || group.direction === 'RL'
     const ordered = group.direction === 'RL' || group.direction === 'BT' ? [...members].reverse() : members
-    const ids = new Set(members.map(member => member.id))
+    const ids = new Set(members.map(member => layout.entities[member]!.id))
     // The scoped adapter replaces producer routes. Retain enough straight corridor
     // for the actual label plus both cardinality glyphs before rerouting.
     const gap = Math.max(48, ...diagram.relationships.flatMap((rel, i) => {
@@ -946,15 +947,15 @@ function applyErGroupDirections(diagram: ErDiagram, entities: PositionedErEntity
       return [Math.max(rel.label ? relationshipBlocks[i]![horizontal ? 'width' : 'height'] + 56 : 0,
         terminal + (rel.label ? relationshipBlocks[i]![horizontal ? 'width' : 'height'] + 20 : 0))]
     }))
-    const originX = Math.min(...members.map(member => member.x))
-    const originY = Math.min(...members.map(member => member.y))
+    const originX = Math.min(...members.map(member => entityBox(layout, member).x))
+    const originY = Math.min(...members.map(member => entityBox(layout, member).y))
     let cursor = horizontal ? originX : originY
     for (const member of ordered) {
-      if (horizontal) { member.x = cursor; member.y = originY; cursor += member.width + gap }
-      else { member.x = originX; member.y = cursor; cursor += member.height + gap }
+      const row = layout.entityBoxes[member]!, box = boxAt(layout, row)
+      if (horizontal) { placeBox(layout, row, cursor, originY, box.width, box.height); cursor += box.width + gap }
+      else { placeBox(layout, row, originX, cursor, box.width, box.height); cursor += box.height + gap }
     }
   }
-  return moved
 }
 
 /** A child glyph can face any side selected by the producer. Reserve its
@@ -994,12 +995,14 @@ function erFrameInkPadding(diagram: ErDiagram, style: ResolvedRenderStyle, style
   return padding
 }
 
-function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], style: ResolvedRenderStyle, bottomPadding: ReadonlyMap<string, number>, framePadding: ReadonlyMap<string, number>, loopReach: ReadonlyMap<string, ErReach> = new Map()): PositionedErDiagram['groups'] {
-  const positioned: PositionedErDiagram['groups'] = []
-  for (const group of [...diagram.groups].reverse()) {
+function deriveErGroups(layout: ErLayout, bottomPadding: ReadonlyMap<string, number>, framePadding: ReadonlyMap<string, number>, loopReach: ReadonlyMap<string, ErReach> = new Map()): void {
+  const { diagram, style } = layout.model
+  const made: Array<{ group: ErLayout['groups'][number]; box: ErBox }> = []
+  for (let k = diagram.groups.length - 1; k >= 0; k--) {
+    const group = diagram.groups[k]!
     const members = [
-      ...entities.filter(entity => entity.groupId === group.id).map(entity => erOccupied(entity, loopReach)),
-      ...positioned.filter(child => child.parentId === group.id),
+      ...layout.entities.flatMap((entity, at) => entity.groupId === group.id ? [erOccupied(entity.id, entityBox(layout, at), loopReach)] : []),
+      ...made.slice(k + 1).filter(child => child.group.parentId === group.id).map(child => child.box),
     ]
     const pad = framePadding.get(group.id) ?? 20
     const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
@@ -1008,12 +1011,12 @@ function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], styl
     const minY = members.length ? Math.min(...members.map(member => member.y)) - pad - headerHeight : M.padding
     const maxX = Math.max(minX + labelBlock.width + 20, members.length ? Math.max(...members.map(member => member.x + member.width)) + pad : minX + 140)
     const maxY = members.length ? Math.max(...members.map(member => member.y + member.height)) + Math.max(pad, bottomPadding.get(group.id) ?? 0) : minY + 90
-    positioned.unshift({
-      id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}),
-      x: minX, y: minY, width: maxX - minX, height: maxY - minY, headerHeight,
-    })
+    made[k] = {
+      group: { id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}), headerHeight },
+      box: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+    }
   }
-  return positioned
+  for (const { group, box } of made) addGroup(layout, group, box)
 }
 
 /** Measured placement reserves entity boxes, not their surrounding frames.
@@ -1021,39 +1024,40 @@ function deriveErGroups(diagram: ErDiagram, entities: PositionedErEntity[], styl
  * each compound as one unit so scoped directions and ownership survive.
  * Each collision advances beyond a previously placed item, bounding a local
  * repair by the number of siblings; no convergence/retry loop is needed. */
-function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[], groups: PositionedErDiagram['groups'], style: ResolvedRenderStyle, relationshipBlocks: readonly PixelTextBlock[], bottomPadding: ReadonlyMap<string, number>, exitPadding: ReadonlyMap<string, number>, siblingGap = 20, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }, framePadding: ReadonlyMap<string, number> = new Map(), loopReach: ReadonlyMap<string, ErReach> = new Map()): boolean {
+function separateErCompounds(layout: ErLayout, relationshipBlocks: readonly PixelTextBlock[], bottomPadding: ReadonlyMap<string, number>, exitPadding: ReadonlyMap<string, number>, siblingGap: number, work: ErGeometryWork, framePadding: ReadonlyMap<string, number> = new Map(), loopReach: ReadonlyMap<string, ErReach> = new Map()): boolean {
+  const { diagram, style, styleFace } = layout.model, { entities, groups } = layout
   if (groups.length === 0) return false
   // A group item's box is its drawn frame, which ELK never saw: it keeps
   // every non-member at least the sibling gap away, like a card does.
   // `move` translates the item's members and replaces its box.
   type Item = { box: Rectangle; ids: Set<string>; move: (dx: number, dy: number) => void; frame?: true }
-  const byId = new Map(groups.map(group => [group.id, group]))
+  const byId = layout.groupIndex
   const modelById = new Map(diagram.groups.map(group => [group.id, group]))
-  const children = new Map<string | undefined, typeof groups>()
-  const directEntities = new Map<string | undefined, PositionedErEntity[]>()
-  for (const group of groups) {
+  // Frame and card indices by parent frame id.
+  const children = new Map<string | undefined, number[]>()
+  const directEntities = new Map<string | undefined, number[]>()
+  for (const [at, group] of groups.entries()) {
     const parent = group.parentId && byId.has(group.parentId) ? group.parentId : undefined
     const siblings = children.get(parent) ?? []
-    siblings.push(group)
+    siblings.push(at)
     children.set(parent, siblings)
   }
-  for (const entity of entities) {
+  for (const [at, entity] of entities.entries()) {
     const parent = entity.groupId && byId.has(entity.groupId) ? entity.groupId : undefined
     const siblings = directEntities.get(parent) ?? []
-    siblings.push(entity)
+    siblings.push(at)
     directEntities.set(parent, siblings)
   }
-  const subjects = new Map([...entities, ...groups].map(box => [box.id, box]))
   const needsSpace = (index: number): boolean => {
     erCharge(work)
-    const rel = diagram.relationships[index]!, from = subjects.get(rel.entity1)!, to = subjects.get(rel.entity2)!
+    const rel = diagram.relationships[index]!, from = subjectBox(layout, rel.entity1)!, to = subjectBox(layout, rel.entity2)!
     const points = erExteriorRoute(from, to)
     const source = erCardinalityInk(points[0]!, points[1]!, rel.cardinality1, style.lineWidth)
     const target = erCardinalityInk(points.at(-1)!, points.at(-2)!, rel.cardinality2, style.lineWidth)
     if (!source?.length || !target?.length) return true
     const overlaps = (a: Rectangle, b: Rectangle) => { erCharge(work); return a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y }
     if (source.some(a => target.some(b => overlaps(a, b)))) return true
-    const occupied = (id: string, box: typeof from) => rectangleFromEdges(box.x, box.y, box.x + box.width, box.y + (byId.has(id) ? box.headerHeight : box.height))
+    const occupied = (id: string, box: Framed) => rectangleFromEdges(box.x, box.y, box.x + box.width, box.y + (byId.has(id) ? box.header! : box.height))
     if (source.some(piece => overlaps(piece, occupied(rel.entity2, to))) || target.some(piece => overlaps(piece, occupied(rel.entity1, from)))) return true
     if (rel.label) {
       const pill = erLabelPillInk(relationshipBlocks[index]!, calculatePathMidpoint(points))
@@ -1062,14 +1066,15 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
     return false
   }
   let changed = false
-  const moveGroup = (group: typeof groups[number], dx: number, dy: number): void => {
-    group.x += dx; group.y += dy
-    for (const entity of directEntities.get(group.id) ?? []) { entity.x += dx; entity.y += dy }
-    for (const child of children.get(group.id) ?? []) moveGroup(child, dx, dy)
+  const moveGroup = (at: number, dx: number, dy: number): void => {
+    const id = groups[at]!.id
+    moveBox(layout, layout.groupBoxes[at]!, dx, dy)
+    for (const entity of directEntities.get(id) ?? []) moveBox(layout, layout.entityBoxes[entity]!, dx, dy)
+    for (const child of children.get(id) ?? []) moveGroup(child, dx, dy)
   }
-  const idsWithin = (group: typeof groups[number]): Set<string> => new Set([
-    group.id, ...(directEntities.get(group.id) ?? []).map(entity => entity.id),
-    ...(children.get(group.id) ?? []).flatMap(child => [...idsWithin(child)]),
+  const idsWithin = (at: number): Set<string> => new Set([
+    groups[at]!.id, ...(directEntities.get(groups[at]!.id) ?? []).map(entity => entities[entity]!.id),
+    ...(children.get(groups[at]!.id) ?? []).flatMap(child => [...idsWithin(child)]),
   ])
   const pack = (items: Item[], direction: Direction): void => {
     const horizontal = direction === 'LR' || direction === 'RL'
@@ -1081,7 +1086,7 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
       for (const rel of diagram.relationships) {
         erCharge(work)
         if (!item.ids.has(rel.entity1) && !item.ids.has(rel.entity2)) continue
-        const from = subjects.get(rel.entity1), to = subjects.get(rel.entity2)
+        const from = subjectBox(layout, rel.entity1), to = subjectBox(layout, rel.entity2)
         if (!from || !to) continue
         const points = erExteriorRoute(from, to)
         const radius = erRelationshipStyle(rel, styleFace)?.bendRadius ?? style.edgeBendRadius
@@ -1102,7 +1107,7 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
     const itemBorder = (item: Item) => Math.max(0, ...[...item.ids].map(id => {
       erCharge(work)
       if (byId.has(id)) return .75
-      const entity = subjects.get(id) as PositionedErEntity | undefined
+      const at = layout.entityIndex.get(id), entity = at === undefined ? undefined : entities[at]
       const authored = Number.parseFloat(entity?.inlineStyle?.['stroke-width'] ?? '')
       return (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
     }))
@@ -1218,10 +1223,10 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
   }
   const visit = (parent: string | undefined, direction: Direction): void => {
     const childGroups = children.get(parent) ?? []
-    for (const group of childGroups) visit(group.id, modelById.get(group.id)?.direction ?? direction)
+    for (const group of childGroups) visit(groups[group]!.id, modelById.get(groups[group]!.id)?.direction ?? direction)
     const members = directEntities.get(parent) ?? []
-    const memberById = new Map(members.map(entity => [entity.id, entity]))
-    const neighbors = new Map(members.map(entity => [entity.id, [] as string[]]))
+    const memberById = new Map(members.map(at => [entities[at]!.id, at]))
+    const neighbors = new Map(members.map(at => [entities[at]!.id, [] as string[]]))
     for (const rel of diagram.relationships) {
       if (!memberById.has(rel.entity1) || !memberById.has(rel.entity2)) continue
       neighbors.get(rel.entity1)!.push(rel.entity2)
@@ -1229,9 +1234,10 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
     }
     const seen = new Set<string>()
     const components: Item[] = []
-    for (const entity of members) {
+    for (const member of members) {
+      const entity = entities[member]!
       if (seen.has(entity.id)) continue
-      const component: PositionedErEntity[] = []
+      const component: number[] = []
       const pending = [entity.id]
       while (pending.length) {
         const id = pending.pop()!
@@ -1240,41 +1246,44 @@ function separateErCompounds(diagram: ErDiagram, entities: PositionedErEntity[],
         component.push(memberById.get(id)!)
         pending.push(...neighbors.get(id)!)
       }
-      const occupied = component.map(member => erOccupied(member, loopReach))
+      const occupied = component.map(at => erOccupied(entities[at]!.id, entityBox(layout, at), loopReach))
       const x = Math.min(...occupied.map(member => member.x)), y = Math.min(...occupied.map(member => member.y))
-      const item: Item = { box: rectangleFromSize(x, y, Math.max(...occupied.map(member => member.x + member.width)) - x, Math.max(...occupied.map(member => member.y + member.height)) - y), ids: new Set(component.map(member => member.id)), move: (dx, dy) => {
+      const item: Item = { box: rectangleFromSize(x, y, Math.max(...occupied.map(member => member.x + member.width)) - x, Math.max(...occupied.map(member => member.y + member.height)) - y), ids: new Set(component.map(at => entities[at]!.id)), move: (dx, dy) => {
         item.box = rectangleFromSize(item.box.x + dx, item.box.y + dy, item.box.width, item.box.height)
-        for (const member of component) { member.x += dx; member.y += dy }
+        for (const at of component) moveBox(layout, layout.entityBoxes[at]!, dx, dy)
       } }
       components.push(item)
     }
     const items: Item[] = [
       ...components,
       ...childGroups.map(group => {
-        const item: Item = { box: rectangleFromSize(group.x, group.y, group.width, group.height), ids: idsWithin(group), move: (dx, dy) => {
+        const box = groupBox(layout, group)
+        const item: Item = { box: rectangleFromSize(box.x, box.y, box.width, box.height), ids: idsWithin(group), move: (dx, dy) => {
           moveGroup(group, dx, dy)
-          item.box = rectangleFromSize(group.x, group.y, group.width, group.height)
+          const moved = groupBox(layout, group)
+          item.box = rectangleFromSize(moved.x, moved.y, moved.width, moved.height)
         }, frame: true }
         return item
       }),
     ]
     pack(items, direction)
     if (parent === undefined || items.length === 0) return
-    const group = byId.get(parent)!
+    const at = byId.get(parent)!, group = groups[at]!, box = groupBox(layout, at)
     const pad = framePadding.get(group.id) ?? 20
     const minX = Math.min(...items.map(item => item.box.x)) - pad
     const minY = Math.min(...items.map(item => item.box.y)) - pad - group.headerHeight
     const maxX = Math.max(minX + (group.labelBlock?.width ?? erGroupBlock(group.label, style).width) + 20, Math.max(...items.map(item => item.box.x + item.box.width)) + pad)
     const width = maxX - minX
     const height = Math.max(...items.map(item => item.box.y + item.box.height)) + Math.max(pad, bottomPadding.get(group.id) ?? 0) - minY
-    if (group.x !== minX || group.y !== minY || group.width !== width || group.height !== height) changed = true
-    Object.assign(group, { x: minX, y: minY, width, height })
+    if (box.x !== minX || box.y !== minY || box.width !== width || box.height !== height) changed = true
+    placeBox(layout, layout.groupBoxes[at]!, minX, minY, width, height)
   }
   visit(undefined, diagram.direction ?? 'LR')
   return changed
 }
 
-export function layoutErGroupsOnly(diagram: ErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>, work: ErGeometryWork = { operations: 0 }): PositionedErDiagram {
+export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork): void {
+  const { diagram, style, styleFace } = layout.model
   const blocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, blocks)
   const framePadding = erFrameInkPadding(diagram, style, styleFace, work)
@@ -1282,23 +1291,20 @@ export function layoutErGroupsOnly(diagram: ErDiagram, style: ResolvedRenderStyl
   const reverse = diagram.direction === 'RL' || diagram.direction === 'BT'
   const topLevel = diagram.groups.filter(group => !group.parentId)
   const ordered = reverse ? [...topLevel].reverse() : topLevel
-  const groups: PositionedErDiagram['groups'] = []
-  const place = (group: ErDiagram['groups'][number], x: number, y: number): PositionedErDiagram['groups'][number] => {
+  const place = (group: ErDiagram['groups'][number], x: number, y: number): ErBox => {
     const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
     const headerHeight = style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight
-    const positioned = { id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}), x, y, width: Math.max(160, labelBlock.width + 20), height: Math.max(100, headerHeight + 20), headerHeight }
-    groups.push(positioned)
+    const row = layout.groupBoxes[addGroup(layout, { id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}), headerHeight }, { x, y, width: Math.max(160, labelBlock.width + 20), height: Math.max(100, headerHeight + 20) })]!
     const pad = framePadding.get(group.id) ?? 20
     let cursorX = x + pad
     let cursorY = y + headerHeight + pad
     for (const child of diagram.groups.filter(candidate => candidate.parentId === group.id)) {
-      const placed = place(child, cursorX, cursorY)
-      positioned.width = Math.max(positioned.width, placed.x + placed.width - x + pad)
-      positioned.height = Math.max(positioned.height, placed.y + placed.height - y + Math.max(pad, interior.padding.get(group.id) ?? 0))
+      const placed = place(child, cursorX, cursorY), own = boxAt(layout, row)
+      placeBox(layout, row, own.x, own.y, Math.max(own.width, placed.x + placed.width - x + pad), Math.max(own.height, placed.y + placed.height - y + Math.max(pad, interior.padding.get(group.id) ?? 0)))
       if (horizontal) cursorX += placed.width + 20
       else cursorY += placed.height + Math.max(20, interior.exits.get(child.id) ?? 0)
     }
-    return positioned
+    return boxAt(layout, row)
   }
   let cursorX = M.padding
   let cursorY = M.padding
@@ -1307,67 +1313,134 @@ export function layoutErGroupsOnly(diagram: ErDiagram, style: ResolvedRenderStyl
     if (horizontal) cursorX += placed.width + 40
     else cursorY += placed.height + 30
   }
-  separateErCompounds(diagram, [], groups, style, blocks, interior.padding, interior.exits, 20, styleFace, work, framePadding)
-  const boxes = new Map(groups.map(group => [group.id, group]))
-  const relationships: PositionedErRelationship[] = diagram.relationships.map((relation, index) => {
-    const from = boxes.get(relation.entity1), to = boxes.get(relation.entity2)
+  separateErCompounds(layout, blocks, interior.padding, interior.exits, 20, work, framePadding)
+  for (const [index, relation] of diagram.relationships.entries()) {
+    const from = subjectBox(layout, relation.entity1), to = subjectBox(layout, relation.entity2)
     const points: Point[] = []
     if (from && to && interior.lanes.has(index)) {
       points.push(...erInteriorRoute(from, to, interior.lanes.get(index)!))
     } else if (from && to) {
       points.push(...erExteriorRoute(from, to))
     }
-    return { entity1: relation.entity1, entity2: relation.entity2, cardinality1: relation.cardinality1, cardinality2: relation.cardinality2, label: relation.label, ...(relation.labelContent ? { labelContent: relation.labelContent } : {}), identifying: relation.identifying, points }
-  })
-  repairErFrameRoutes([], groups, relationships, blocks, style, styleFace, work)
-  const points = relationships.flatMap(rel => rel.points)
-  const labelBounds = erPreferredLabelBounds(relationships, blocks)
+    addRelationship(layout, { entity1: relation.entity1, entity2: relation.entity2, cardinality1: relation.cardinality1, cardinality2: relation.cardinality2, label: relation.label, ...(relation.labelContent ? { labelContent: relation.labelContent } : {}), identifying: relation.identifying }, points)
+  }
+  repairErFrameRoutes(layout, blocks, work)
+  const groups = layout.groupBoxes.map(at => boxAt(layout, at))
+  const points = layout.relationships.flatMap((_, index) => routeOf(layout, index))
+  const labelBounds = erPreferredLabelBounds(layout, blocks)
   const dx = Math.max(0, M.padding - Math.min(...groups.map(group => group.x), ...points.map(point => point.x)), ...labelBounds.map(box => -box.x0))
   const dy = Math.max(0, M.padding - Math.min(...groups.map(group => group.y), ...points.map(point => point.y)), ...labelBounds.map(box => -box.y0))
-  for (const group of groups) { group.x += dx; group.y += dy }
-  for (const point of points) { point.x += dx; point.y += dy }
-  const width = Math.max(...groups.map(group => group.x + group.width + M.padding), ...points.map(point => point.x + M.padding), ...labelBounds.map(box => box.x1 + dx), 0)
-  const height = Math.max(...groups.map(group => group.y + group.height + M.padding), ...points.map(point => point.y + M.padding), ...labelBounds.map(box => box.y1 + dy), 0)
-  return { width, height, accessibilityTitle: diagram.accessibilityTitle, accessibilityDescription: diagram.accessibilityDescription, entities: [], relationships, groups }
+  for (const at of layout.groupBoxes) moveBox(layout, at, dx, dy)
+  for (const index of layout.relationships.keys()) setRouteOf(layout, index, routeOf(layout, index).map(point => ({ x: point.x + dx, y: point.y + dy })))
+  const width = Math.max(...layout.groupBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding), ...points.map(point => point.x + dx + M.padding), ...labelBounds.map(box => box.x1 + dx), 0)
+  const height = Math.max(...layout.groupBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding), ...points.map(point => point.y + dy + M.padding), ...labelBounds.map(box => box.y1 + dy), 0)
+  setCanvas(layout, width, height)
 }
 
 /** The diagram's title takes a band above everything the layout placed. */
-export function withErTitle(positioned: PositionedErDiagram, title: string | undefined, style: ResolvedRenderStyle): PositionedErDiagram {
-  const band = diagramTitleBand(title, style)
-  if (!band) return positioned
-  if (positioned.width === 0 && positioned.height === 0) return { ...positioned, ...titleOnlyCanvas(band, M.padding) }
-  const dy = band.height
-  for (const entity of positioned.entities) entity.y += dy
-  for (const group of positioned.groups) group.y += dy
-  for (const rel of positioned.relationships) {
-    for (const point of rel.points) point.y += dy
-    if (rel.labelPosition) rel.labelPosition.y += dy
+export function withErTitle(layout: ErLayout, title: string | undefined): void {
+  const { style } = layout.model, band = diagramTitleBand(title, style)
+  if (!band) return
+  const chrome = layout.slab.boxes.owner[layout.canvas]!, canvas = canvasOf(layout)
+  const anchor = (positioned: { text: string; x: number; y: number; block?: PixelTextBlock }) => {
+    layout.title = { text: positioned.text, ...(positioned.block ? { block: positioned.block } : {}), anchor: layout.slab.appendPoint({ owner: chrome, role: 'text-anchor', x: positioned.x, y: positioned.y }) }
   }
-  const width = Math.max(positioned.width, band.width + 2 * M.padding)
-  return { ...positioned, width, height: positioned.height + dy, title: positionDiagramTitle(band, width, M.padding) }
+  if (canvas.width === 0 && canvas.height === 0) {
+    const only = titleOnlyCanvas(band, M.padding)
+    setCanvas(layout, only.width, only.height)
+    anchor(only.title)
+    return
+  }
+  const dy = band.height
+  for (const at of [...layout.entityBoxes, ...layout.groupBoxes]) {
+    const box = boxAt(layout, at)
+    placeBox(layout, at, box.x, box.y + dy, box.width, box.height)
+  }
+  for (const index of layout.relationships.keys()) {
+    setRouteOf(layout, index, routeOf(layout, index).map(point => ({ x: point.x, y: point.y + dy })))
+    const preferred = anchorOf(layout, index, 'preferred')
+    if (preferred) setAnchor(layout, index, 'preferred', { x: preferred.x, y: preferred.y + dy })
+  }
+  const width = Math.max(canvas.width, band.width + 2 * M.padding)
+  setCanvas(layout, width, canvas.height + dy)
+  anchor(positionDiagramTitle(band, width, M.padding))
+}
+
+/** The caption search's view of the layout's rows, with an optional
+ * candidate route in place of its relationship's. */
+function erLayoutCaptionScene(layout: ErLayout, size: { width: number; height: number }, candidate?: { index: number; points: readonly Point[] }): ErCaptionScene {
+  const routes = layout.relationships.map((_, index) => index === candidate?.index ? candidate.points : routeOf(layout, index))
+  return {
+    width: size.width, height: size.height,
+    ink: () => erCaptionInk(layout.entities.map((entity, at) => ({ ...entityBox(layout, at), inlineStyle: entity.inlineStyle })), layout.groups.map((group, at) => ({ ...groupBox(layout, at), headerHeight: group.headerHeight })), layout.model.style),
+    relationships: layout.relationships,
+    points: index => routes[index]!,
+    preferred: index => anchorOf(layout, index, 'preferred'),
+  }
+}
+
+/** Completed ER labels belong to the exact artifact returned by family layout.
+ * The producer reservation is only a preference; the final center is resolved
+ * after every route/frame/title transform with the request's actual style.
+ * Returns the indices of captions with no clear seat. */
+function finalizeErCaptions(layout: ErLayout, work: ErGeometryWork): number[] {
+  const failed: number[] = []
+  const positions = placeRelationshipLabels(erLayoutCaptionScene(layout, canvasOf(layout)), layout.model.style, layout.model.styleFace, work, true, failed, 'indexed-prefix')
+  for (const index of layout.relationships.keys()) {
+    const center = positions.get(index)
+    setAnchor(layout, index, 'final', center ? { ...center } : undefined)
+  }
+  return failed
+}
+
+/** Exact same caption policy, evaluated before a route candidate commits. */
+function erCandidateCaptionClear(layout: ErLayout, index: number, points: Point[], work: ErGeometryWork): boolean {
+  const original = layout.relationships[index]!
+  if (!original.label) return true
+  work.operations += layout.relationships.length + points.length * 2 + 2
+  if (work.operations > 400_000) throw new ErLabelWorkLimitError()
+  const canvas = canvasOf(layout)
+  const width = Math.max(canvas.width, ...points.map(p => p.x + 40)), height = Math.max(canvas.height, ...points.map(p => p.y + 40))
+  const failed: number[] = []
+  placeRelationshipLabels(erLayoutCaptionScene(layout, { width, height }, { index, points }), layout.model.style, layout.model.styleFace, work, true, failed)
+  return !failed.includes(index)
+}
+
+/** The final caption centres, or the standalone search's when one is missing. */
+function erCaptionCentres(layout: ErLayout, routes: readonly (readonly Point[])[], work: ErGeometryWork): Map<number, Point> {
+  return retainedErCaptions(layout.relationships, index => routes[index]!.length, index => anchorOf(layout, index, 'final'))
+    ?? placeRelationshipLabels(erLayoutCaptionScene(layout, canvasOf(layout)), layout.model.style, layout.model.styleFace, work, false)
 }
 
 /** Actual family ink is separate from generic marker-resource certification:
  * cardinalities are ordinary compound shapes and opaque pills are later ink. */
-export function finishErGeometry(positioned: PositionedErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): PositionedErDiagram {
-  const relationships = positioned.relationships
-  if (!relationships.length) return positioned
+export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
+  const { style, styleFace } = layout.model, relationships = layout.relationships
+  if (!relationships.length) return
   const charge = (count = 1) => erCharge(work, count)
   const intersects = (a: Rectangle, b: Rectangle): boolean => {
     charge()
     return a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
   }
-  const subjects = new Map([...positioned.entities, ...positioned.groups].map(box => [box.id, box]))
-  const groupIds = new Set(positioned.groups.map(group => group.id))
-  canonicalErContacts(positioned.entities, positioned.groups, relationships, work)
+  // Cards and frames stay where they are while finishing; only routes and
+  // caption centres move. A frame's id names it before a card's.
+  const subjects = new Map<string, ErBox & { headerHeight?: number; inlineStyle?: Record<string, string> }>([
+    ...layout.entities.map((entity, at) => [entity.id, { ...entityBox(layout, at), ...(entity.inlineStyle ? { inlineStyle: entity.inlineStyle } : {}) }] as const),
+    ...layout.groups.map((group, at) => [group.id, { ...groupBox(layout, at), headerHeight: group.headerHeight }] as const),
+  ])
+  const groupIds = new Set(layout.groups.map(group => group.id))
+  canonicalErContacts(layout, work)
+  // The current routes; every route written below is written to both.
+  let routes = relationships.map((_, index) => routeOf(layout, index))
+  const reread = () => { routes = relationships.map((_, index) => routeOf(layout, index)) }
   const obstacles: Array<{ id: string; box: Rectangle; border?: boolean; group?: boolean }> = [
-    ...positioned.entities.map(entity => {
+    ...layout.entities.map((entity, at) => {
       const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-      return { id: entity.id, box: rectangleFromEdges(entity.x - half, entity.y - half, entity.x + entity.width + half, entity.y + entity.height + half) }
+      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
+      return { id: entity.id, box: rectangleFromEdges(box.x - half, box.y - half, box.x + box.width + half, box.y + box.height + half) }
     }),
-    ...positioned.groups.flatMap(group => {
-      const x0 = group.x, y0 = group.y, x1 = x0 + group.width, y1 = y0 + group.height, half = .75
+    ...layout.groups.flatMap((group, at) => {
+      const box = groupBox(layout, at), x0 = box.x, y0 = box.y, x1 = x0 + box.width, y1 = y0 + box.height, half = .75
       return [
         { id: group.id, group: true, box: rectangleFromEdges(x0, y0, x1, y0 + group.headerHeight) },
         { id: group.id, group: true, border: true, box: rectangleFromEdges(x0 - half, y0 - half, x0 + half, y1 + half) },
@@ -1380,9 +1453,10 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
   charge(obstacles.length + subjects.size)
   const glyphs = () => relationships.flatMap((rel, index) => {
     charge()
-    if (rel.points.length < 2) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
+    const points = routes[index]!
+    if (points.length < 2) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
     return [0, 1].map(end => {
-      const point = end ? rel.points.at(-1)! : rel.points[0]!, toward = end ? rel.points.at(-2)! : rel.points[1]!
+      const point = end ? points.at(-1)! : points[0]!, toward = end ? points.at(-2)! : points[1]!
       const pieces = erCardinalityInk(point, toward, end ? rel.cardinality2 : rel.cardinality1, style.lineWidth)
       charge(2 + (pieces?.length ?? 0))
       if (!pieces?.length) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
@@ -1394,6 +1468,7 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
     return sign > 0 ? (horizontal ? piece.right - point.x : piece.bottom - point.y) : (horizontal ? point.x - piece.x : point.y - piece.y)
   }))
   const shafts = () => relationships.flatMap((rel, index) => {
+    const points = routes[index]!
     const role = erRelationshipStyle(rel, styleFace)
     const half = (role?.lineWidth ?? style.lineWidth) / 2
     const radius = role?.bendRadius ?? style.edgeBendRadius
@@ -1409,8 +1484,8 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
       }
       return box
     }
-    if (radius > 0 && rel.points.length > 2) {
-      const geometry = projectRoundedConnectorPath(rel.points, radius, { metric: 'manhattan' }).geometry
+    if (radius > 0 && points.length > 2) {
+      const geometry = projectRoundedConnectorPath(points, radius, { metric: 'manhattan' }).geometry
       const boxes: Array<{ index: number; box: Rectangle; first: boolean; last: boolean; line?: readonly [Point, Point] }> = []
       let lastLine: readonly [Point, Point] | undefined
       if (geometry.kind !== 'path' || !visitTypedPathSegments(geometry.d, part => {
@@ -1429,23 +1504,23 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
       }
       return boxes
     }
-    return rel.points.slice(1).map((b, i) => {
+    return points.slice(1).map((b, i) => {
       charge()
-      const a = rel.points[i]!
+      const a = points[i]!
       if (a.x !== b.x && a.y !== b.y || ![a.x, a.y, b.x, b.y, half].every(Number.isFinite)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
       // The renderer uses butt caps and miter joins. Orthogonal 90-degree
       // joins are contained in the union of these half-width rectangles.
       let box = rectangleFromEdges(Math.min(a.x, b.x) - half, Math.min(a.y, b.y) - half, Math.max(a.x, b.x) + half, Math.max(a.y, b.y) + half)
       if (i === 0) box = clipButtCap(box, a, b, true)
-      if (i === rel.points.length - 2) box = clipButtCap(box, a, b, false)
-      return { index, box, first: i === 0, last: i === rel.points.length - 2, line: [a, b] as const }
+      if (i === points.length - 2) box = clipButtCap(box, a, b, false)
+      return { index, box, first: i === 0, last: i === points.length - 2, line: [a, b] as const }
     })
   })
-  let failedCaptions = finalizeErRelationshipLabels(positioned, style, styleFace, work, 'indexed-prefix')
-  let labels = retainedErRelationshipLabels(positioned) ?? separateRelationshipLabels(positioned, style, styleFace, work)
+  let failedCaptions = finalizeErCaptions(layout, work)
+  let labels = erCaptionCentres(layout, routes, work)
   const labelBoxes = (occupied: boolean) => relationships.flatMap((rel, index) => {
     charge()
-    const at = labels.get(rel)
+    const at = labels.get(index)
     if (!rel.label || !at) return []
     const block = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
     const box = occupied ? rectangleFromEdges(at.x - block.width / 2 - 8, at.y - block.height / 2 - 8, at.x + block.width / 2 + 8, at.y + block.height / 2 + 8) : erLabelPillInk(block, at)
@@ -1485,8 +1560,9 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
   charge(ordered.length * 2)
   for (const terminal of ordered) {
     charge()
-    const box = subjects.get(terminal.id)!, p = terminal.end ? terminal.rel.points.at(-1)! : terminal.rel.points[0]!
-    const q = terminal.end ? terminal.rel.points.at(-2)! : terminal.rel.points[1]!
+    const route = routes[terminal.index]!
+    const box = subjects.get(terminal.id)!, p = terminal.end ? route.at(-1)! : route[0]!
+    const q = terminal.end ? route.at(-2)! : route[1]!
     const horizontal = q.y === p.y && q.x !== p.x, vertical = q.x === p.x && q.y !== p.y
     const sign = horizontal ? Math.sign(q.x - p.x) : Math.sign(q.y - p.y)
     const onFace = horizontal ? p.x === (sign > 0 ? box.x + box.width : box.x) : p.y === (sign > 0 ? box.y + box.height : box.y)
@@ -1581,7 +1657,7 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
     }
     if (candidate === current) continue
     if (candidate > high) throw new ErRouteGeometryError(terminal.rel.entity1, terminal.rel.entity2)
-    const points = terminal.rel.points.map(point => ({ ...point })), step = terminal.end ? -1 : 1, first = terminal.end ? points.length - 1 : 0
+    const points = route.map(point => ({ ...point })), step = terminal.end ? -1 : 1, first = terminal.end ? points.length - 1 : 0
     const cross = horizontal ? 'y' : 'x', old = p[cross], delta = candidate - old
     let last = first
     for (let i = first; i >= 0 && i < points.length && points[i]![cross] === old; i += step) { charge(); last = i }
@@ -1598,52 +1674,55 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
       const axis = horizontal ? 'x' : 'y', direction = Math.sign(end[axis] - start[axis]), from = start[axis] + direction * needed(a), to = end[axis] - direction * needed(b)
       if ((to - from) * direction < 0) throw new ErRouteGeometryError(terminal.rel.entity1, terminal.rel.entity2)
       const join = Math.max(Math.min(from, to), Math.min(Math.max(from, to), (start[axis] + end[axis]) / 2))
-      terminal.rel.points = simplifyPolyline(horizontal ? [start, { x: join, y: start.y }, { x: join, y: end.y }, end] : [start, { x: start.x, y: join }, { x: end.x, y: join }, end])
+      routes[terminal.index] = simplifyPolyline(horizontal ? [start, { x: join, y: start.y }, { x: join, y: end.y }, end] : [start, { x: start.x, y: join }, { x: end.x, y: join }, end])
     } else {
       for (let i = first; i !== last + step; i += step) { charge(); points[i]![cross] += delta }
-      terminal.rel.points = simplifyPolyline(points)
+      routes[terminal.index] = simplifyPolyline(points)
     }
-    if (!erSimpleRoute(terminal.rel.points, work)) throw new ErRouteGeometryError(terminal.rel.entity1, terminal.rel.entity2)
-    delete terminal.rel.finalLabelPosition
+    setRouteOf(layout, terminal.index, routes[terminal.index]!)
+    if (!erSimpleRoute(routes[terminal.index]!, work)) throw new ErRouteGeometryError(terminal.rel.entity1, terminal.rel.entity2)
+    setAnchor(layout, terminal.index, 'final', undefined)
     changed = true
     retained = snapshot()
   }
   if (changed) {
-    repairErFrameRoutes(positioned.entities, positioned.groups, relationships, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), style, styleFace, work)
-    failedCaptions = finalizeErRelationshipLabels(positioned, style, styleFace, work, 'indexed-prefix')
-    labels = retainedErRelationshipLabels(positioned) ?? separateRelationshipLabels(positioned, style, styleFace, work)
+    repairErFrameRoutes(layout, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), work)
+    reread()
+    failedCaptions = finalizeErCaptions(layout, work)
+    labels = erCaptionCentres(layout, routes, work)
   }
   if (failedCaptions.length) {
     charge(relationships.length + failedCaptions.length)
     const failed = new Set(failedCaptions)
-    const indices = new Set(relationships.flatMap((rel, index) => failed.has(rel) ? [index] : []))
+    const indices = new Set(relationships.flatMap((_, index) => failed.has(index) ? [index] : []))
     // A rerouted caption never takes a self-relationship arch's reserved one.
     const archCaptions = relationships.flatMap((rel, index) => {
-      const at = rel.labelPosition, block = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
-      return rel.entity1 === rel.entity2 && rel.label && at && !failed.has(rel)
+      const at = anchorOf(layout, index, 'preferred'), block = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
+      return rel.entity1 === rel.entity2 && rel.label && at && !failed.has(index)
         ? [{ index, box: { id: '', label: '', shape: 'rectangle' as const, x: at.x - block.width / 2 - 8, y: at.y - block.height / 2 - 8, width: block.width + 16, height: block.height + 16 } }] : []
     })
     const clearOfArchCaptions = (index: number, points: Point[]) => !points.slice(1).some((point, i) => archCaptions.some(caption => { charge(); return caption.index !== index && segmentThroughShape(points[i]!, point, caption.box) }))
-    repairErFrameRoutes(positioned.entities, positioned.groups, relationships, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), style, styleFace, work,
-      { indices, admit: (index, points) => clearOfArchCaptions(index, points) && erCandidateCaptionClear(positioned, index, points, style, styleFace, work) })
-    positioned.width = Math.max(positioned.width, ...relationships.flatMap(rel => rel.points.map(point => point.x + M.padding)))
-    positioned.height = Math.max(positioned.height, ...relationships.flatMap(rel => rel.points.map(point => point.y + M.padding)))
-    finalizeErRelationshipLabels(positioned, style, styleFace, work, 'indexed-prefix')
-    labels = retainedErRelationshipLabels(positioned) ?? separateRelationshipLabels(positioned, style, styleFace, work)
+    repairErFrameRoutes(layout, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), work,
+      { indices, admit: (index, points) => clearOfArchCaptions(index, points) && erCandidateCaptionClear(layout, index, points, work) })
+    reread()
+    const canvas = canvasOf(layout)
+    setCanvas(layout, Math.max(canvas.width, ...routes.flatMap(points => points.map(point => point.x + M.padding))), Math.max(canvas.height, ...routes.flatMap(points => points.map(point => point.y + M.padding))))
+    finalizeErCaptions(layout, work)
+    labels = erCaptionCentres(layout, routes, work)
   }
   const allGlyphs = glyphs(), allShafts = shafts(), allLabels = labelBoxes(false)
-  for (const rel of relationships) if (!erSimpleRoute(rel.points, work)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
+  for (const [index, rel] of relationships.entries()) if (!erSimpleRoute(routes[index]!, work)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
   // Strict body/header interiors apply to every raw segment, including an
   // incident card revisited later in a route. Legitimate outline contacts are
   // on the open boundary and therefore do not enter these rectangles. The
   // painted obstacle index is conservative; keep the exact interior predicate.
-  for (const rel of relationships) for (let i = 1; i < rel.points.length; i++) {
-    const a = rel.points[i - 1]!, b = rel.points[i]!
+  for (const [index, rel] of relationships.entries()) for (let i = 1; i < routes[index]!.length; i++) {
+    const a = routes[index]![i - 1]!, b = routes[index]![i]!
     charge()
     for (const obstacle of obstacleQuery(rectangleFromEdges(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)))) {
       if (obstacle.border) continue
       const box = subjects.get(obstacle.id)!
-      const height = obstacle.group ? (box as PositionedErDiagram['groups'][number]).headerHeight : box.height
+      const height = obstacle.group ? box.headerHeight! : box.height
       if (obstacle.group && height <= 0) continue
       charge()
       if (segmentThroughShape(a, b, { ...box, height, label: '', shape: 'rectangle' })) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
@@ -1651,10 +1730,10 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
   }
   const terminalBorderContact = (shaft: typeof allShafts[number], id: string, box: { x: number; y: number; width: number; height: number }, borderHalf: number, radius: number, group: boolean): boolean => {
     if (groupIds.has(id) !== group) return false
-    const rel = relationships[shaft.index]!
+    const rel = relationships[shaft.index]!, points = routes[shaft.index]!
     const end = shaft.first && rel.entity1 === id ? 0 : shaft.last && rel.entity2 === id ? 1 : undefined
     if (end === undefined) return false
-    const p = end ? rel.points.at(-1)! : rel.points[0]!, q = end ? rel.points.at(-2)! : rel.points[1]!
+    const p = end ? points.at(-1)! : points[0]!, q = end ? points.at(-2)! : points[1]!
     const flatY = p.y >= box.y + radius && p.y <= box.y + box.height - radius
     const flatX = p.x >= box.x + radius && p.x <= box.x + box.width - radius
     charge()
@@ -1670,10 +1749,10 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
     for (const obstacle of obstacleQuery(shaft.box)) {
       if (obstacle.border) continue
       const box = subjects.get(obstacle.id)!
-      if (obstacle.group && (box as PositionedErDiagram['groups'][number]).headerHeight <= 0) continue
-      const authored = obstacle.group ? NaN : Number.parseFloat((box as PositionedErEntity).inlineStyle?.['stroke-width'] ?? '')
+      if (obstacle.group && box.headerHeight! <= 0) continue
+      const authored = obstacle.group ? NaN : Number.parseFloat(box.inlineStyle?.['stroke-width'] ?? '')
       const half = obstacle.group ? .75 : (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-      if (intersects(shaft.box, obstacle.box) && !terminalBorderContact(shaft, box.id, box, half, obstacle.group ? 6 : Math.min(style.cornerRadius ?? 0, box.width / 2, box.height / 2), !!obstacle.group)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
+      if (intersects(shaft.box, obstacle.box) && !terminalBorderContact(shaft, obstacle.id, box, half, obstacle.group ? 6 : Math.min(style.cornerRadius ?? 0, box.width / 2, box.height / 2), !!obstacle.group)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
     }
   }
   const glyphBounds = new Map(allGlyphs.map(glyph => {
@@ -1718,6 +1797,5 @@ export function finishErGeometry(positioned: PositionedErDiagram, style: Resolve
     for (const shaft of shaftQuery(label.box)) if (shaft.index !== label.index && intersects(label.box, shaft.box)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
     for (const other of labelQuery(label.box)) if (other.index < label.index && intersects(label.box, other.box)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
   }
-  return positioned
 }
 

@@ -10,6 +10,7 @@ type StagingFamilyHooks = Pick<FamilyDescriptor, 'layout' | 'lowerScene'>
 export interface GraphicalStagingHooks {
   readonly flowchart: StagingFamilyHooks | undefined
   readonly state: StagingFamilyHooks | undefined
+  readonly swimlane?: StagingFamilyHooks
 }
 
 /** The original predicate, using the genuine hooks already loaded by a family. */
@@ -17,7 +18,7 @@ export function originalGraphicalStagingEligibleFor(request: ResolvedRenderReque
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
   if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
-  const hooks = family.id === 'flowchart' ? expected.flowchart : family.id === 'state' ? expected.state : undefined
+  const hooks = family.id === 'flowchart' ? expected.flowchart : family.id === 'state' ? expected.state : family.id === 'swimlane' ? expected.swimlane : undefined
   if (!hooks || family.layout !== hooks.layout || family.lowerScene !== hooks.lowerScene) return false
   const producer = directDrawingOf(family.lowerScene)
   return producer !== undefined && producer === originalDirectDrawingOf(family.lowerScene)

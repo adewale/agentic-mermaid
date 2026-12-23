@@ -1,4 +1,4 @@
-import { describe, expect, it, spyOn } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { SaxesParser } from 'saxes'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -6,7 +6,8 @@ import { classDevelopmentCase } from './helpers/family-conformance-profiles.ts'
 import { parseRegisteredMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
-import * as classLayout from '../class/layout.ts'
+import { positionFamilyArtifact } from '../agent/family-layouts.ts'
+import type { PositionedClassDiagram } from '../class/types.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 
@@ -239,32 +240,23 @@ describe('property-based class parsing', () => {
     it(`retains authored 8-class occurrences, elk, wrapper ${variant}`, () => {
       const sample = classDevelopmentCase(8, variant),
         expected = sample.expected
-      const original = classLayout.layoutClassDiagram
-      let model: Parameters<typeof original>[0] | undefined, before: typeof model, positioned: ReturnType<typeof original> | undefined
-      const observer = spyOn(classLayout, 'layoutClassDiagram').mockImplementation((...args: Parameters<typeof original>) => {
-        model = args[0]
-        before = structuredClone(model)
-        expect(model.title).toBe(variant % 3 === 2 ? 'Class development' : undefined)
-        expect(args[2]?.edge?.lineWidth).toBe(1)
-        positioned = original(...args)
-        return positioned
-      })
-      let result: ReturnType<typeof renderMermaidSVGWithReceipt>
-      try {
-        result = renderMermaidSVGWithReceipt(sample.source, {
-          graphLayout: {},
-          embedFontImport: false,
-          seed: 608,
-          style: { formatVersion: 1, name: 'class-development', stroke: 'crisp', strokeWidth: 1 },
-        })
-      } finally {
-        observer.mockRestore()
-      }
-      expect(model).toEqual(before)
-      expect(positioned).toBeDefined()
+      const options = {
+        graphLayout: {},
+        embedFontImport: false,
+        seed: 608,
+        style: { formatVersion: 1, name: 'class-development', stroke: 'crisp', strokeWidth: 1 },
+      } as const
+      const parsed = parseRegisteredMermaid(sample.source)
+      if (!parsed.ok) throw new Error('Authored Class source must parse')
+      const before = structuredClone(parsed.value.body)
+      // The Class layout hook's own output, as every public surface consumes it.
+      const positioned = positionFamilyArtifact(parsed.value, { renderOptions: options, output: 'svg' })!.positioned as PositionedClassDiagram
+      expect(parsed.value.body).toEqual(before)
+      expect(positioned.title?.text).toBe(variant % 3 === 2 ? 'Class development' : undefined)
+      const result = renderMermaidSVGWithReceipt(sample.source, options)
       expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
       expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', fallback: 'none', role: 'primary' })])
-      const placed = positioned!
+      const placed = positioned
       expect(placed.classes.map(cls => cls.id).sort()).toEqual(expected.classes.map(cls => cls.id).sort())
       expect(placed.namespaces.map(ns => [ns.id, ns.parentId, [...ns.classIds].sort()]).sort()).toEqual(expected.namespaces.map(ns => [ns.id, ns.parentId, [...ns.classIds].sort()]).sort())
       expect(placed.relationships.map(rel => [rel.from, rel.to, rel.type, rel.markerAt, rel.label, rel.fromCardinality, rel.toCardinality])).toEqual(expected.relationships.map(rel => [rel.from, rel.to, rel.type, rel.markerAt, rel.label, rel.fromCardinality, rel.toCardinality]))

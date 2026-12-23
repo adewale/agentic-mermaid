@@ -180,6 +180,47 @@ jobs:
           AM_WEBSITE_FIXTURE_ROOT: ${{ github.workspace }}
         run: bun run test -- --shard=${{ matrix.shard }} --parallel=2
 
+  unit-basalt:
+    needs: [scope, artifacts]
+    if: needs.scope.outputs.full == 'true'
+    name: Unit tests on Basalt (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    # The graph-kit files with the Basalt graph-kit switch on
+    # (scripts/ci/run-basalt-unit-tests.ts); the unit job runs them on the
+    # current pipeline.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install the CJK coverage fixture
+        run: sudo apt-get update && sudo apt-get install -y fonts-wqy-zenhei
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: portable-test-artifacts
+          path: .
+      - name: Verify the transferred website fixture is usable
+        run: bun scripts/site/prepare-website-fixture.ts --reuse
+
+      - name: Run test shard
+        env:
+          AM_WEBSITE_FIXTURE_ROOT: ${{ github.workspace }}
+        run: bun run test:basalt:graph-kit -- --shard=${{ matrix.shard }} --parallel=2
+
   layout-evidence:
     name: Layout review evidence
     needs: scope

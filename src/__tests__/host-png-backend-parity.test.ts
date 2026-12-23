@@ -139,7 +139,9 @@ describe('host-selected graphical backend parity', () => {
     }
   })
 
-  test('Scene admission rejects undeclared graphical lowering while the built-in terminal remains independent', async () => {
+  // The SVG half reads the built-in Scene cross-checks, which the Basalt run
+  // of the suites turns off (fc-seed.preload.ts); the default run covers it.
+  test.skipIf(process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS !== '1')('Scene admission rejects undeclared graphical lowering while the built-in terminal remains independent', async () => {
     const id = 'backend:test/host-png-admission'
     let backendRenders = 0
     let browserRasters = 0

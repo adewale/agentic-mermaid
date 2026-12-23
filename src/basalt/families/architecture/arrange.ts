@@ -5,16 +5,17 @@
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { compareCodePointStrings } from '../../../shared/deterministic-order.ts'
 import { rectangleFromSize, rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
-import type { ArchitectureChildRef, ArchitectureDiagram, ArchitectureEndpoint, ArchitectureGroup, ArchitectureService, PositionedArchitectureGroup, PositionedArchitectureJunction, PositionedArchitectureService } from '../../../architecture/types.ts'
-import { EDGE_LABEL_PADDING, GROUP_EDGE_PAD, type LayoutGroup, unitRectangle } from './shared.ts'
+import type { ArchitectureChildRef, ArchitectureDiagram, ArchitectureEndpoint, ArchitectureGroup, ArchitectureService } from '../../../architecture/types.ts'
+import type { ArchitectureGroupFace, ArchitectureJunctionFace, ArchitectureServiceFace } from './positioned.ts'
+import { EDGE_LABEL_PADDING, GROUP_EDGE_PAD, unitRectangle } from './shared.ts'
 import { ROUTE_CLEARANCE, ROUTE_EPSILON, architectureHeaderObstacles, groupsEdgeEntersOrLeaves, rectAnchor, titleClearX } from './route.ts'
 
-type AlignableArchitectureItem = PositionedArchitectureService | PositionedArchitectureJunction
+type AlignableArchitectureItem = ArchitectureServiceFace | ArchitectureJunctionFace
 
 export function applyArchitectureAlignments(
   diagram: ArchitectureDiagram,
-  services: PositionedArchitectureService[],
-  junctions: PositionedArchitectureJunction[],
+  services: ArchitectureServiceFace[],
+  junctions: ArchitectureJunctionFace[],
   spacing: number,
 ): void {
   const byId = new Map<string, AlignableArchitectureItem>()
@@ -216,15 +217,15 @@ interface ArchitectureSideConstraint {
  */
 export function applyArchitectureSideConstraints(
   diagram: ArchitectureDiagram,
-  services: PositionedArchitectureService[],
-  junctions: PositionedArchitectureJunction[],
-  groups: Map<string, PositionedArchitectureGroup>,
+  services: ArchitectureServiceFace[],
+  junctions: ArchitectureJunctionFace[],
+  groups: Map<string, ArchitectureGroupFace>,
   spacing: number,
   serviceMeta: Map<string, ArchitectureService>,
   groupMeta: Map<string, ArchitectureGroup>,
   junctionMeta: Map<string, ArchitectureDiagram['junctions'][number]>,
-  positionedServices: Map<string, PositionedArchitectureService>,
-  positionedJunctions: Map<string, PositionedArchitectureJunction>,
+  positionedServices: Map<string, ArchitectureServiceFace>,
+  positionedJunctions: Map<string, ArchitectureJunctionFace>,
   edgeLabels: readonly ({ width: number; height: number } | undefined)[],
   labelPadding: number,
   reservedHeaderPadding?: number,
@@ -675,7 +676,7 @@ export function applyArchitectureSideConstraints(
     for (const item of [...positionedServices.values(), ...positionedJunctions.values()]) if (item !== source && item !== target && enters(unitRectangle(item))) return false
     for (const group of groups.values()) {
       const inSource = sourcePath.has(unitKey('group', group.id)), inTarget = targetPath.has(unitKey('group', group.id))
-      const band = { ...group, height: group.headerHeight ?? 0 }
+      const band = { x: group.x, y: group.y, width: group.width, height: group.headerHeight ?? 0 }
       // A run entering or leaving the group crosses its band beside the title.
       const blocking = !inSource && !inTarget ? group : inSource !== inTarget && run.width <= ROUTE_EPSILON ? { ...band, width: titleClearX(group, labelPadding) - group.x } : band
       if (enters(unitRectangle(blocking))) return false
@@ -793,34 +794,12 @@ function levelPacking(
 
 export const OPPOSITE_SIDE: Record<ArchitectureEndpoint['side'], ArchitectureEndpoint['side']> = { L: 'R', R: 'L', T: 'B', B: 'T' }
 
-export function mapGroup(
-  group: LayoutGroup,
-  groupsById: Map<string, ArchitectureGroup>,
-  flatGroups: Map<string, PositionedArchitectureGroup>,
-): PositionedArchitectureGroup {
-  const meta = groupsById.get(group.id)
-  const mapped: PositionedArchitectureGroup = {
-    id: group.id,
-    label: meta?.label ?? group.id,
-    icon: meta?.icon,
-    parentId: meta?.parentId,
-    x: group.x,
-    y: group.y,
-    width: group.width,
-    height: group.height,
-    headerHeight: group.headerHeight,
-    children: group.children.map((child) => mapGroup(child, groupsById, flatGroups)),
-  }
-  flatGroups.set(mapped.id, mapped)
-  return mapped
-}
-
 /** The horizontal extent of a group's direct members (services, junctions
  * and child frames), or undefined for an empty group. */
 export function memberExtentX(
-  group: PositionedArchitectureGroup,
-  services: readonly PositionedArchitectureService[],
-  junctions: readonly PositionedArchitectureJunction[],
+  group: ArchitectureGroupFace,
+  services: readonly ArchitectureServiceFace[],
+  junctions: readonly ArchitectureJunctionFace[],
 ): { left: number; right: number } | undefined {
   const members = [...group.children, ...services.filter(item => item.parentId === group.id), ...junctions.filter(item => item.parentId === group.id)]
   if (members.length === 0) return undefined
@@ -831,11 +810,11 @@ export function memberExtentX(
  * padding it had before packing, innermost frames first. A side only moves
  * inward, and the frame stays at least as wide as its title needs. */
 export function trimGroupSides(
-  groups: readonly PositionedArchitectureGroup[],
-  services: readonly PositionedArchitectureService[],
-  junctions: readonly PositionedArchitectureJunction[],
+  groups: readonly ArchitectureGroupFace[],
+  services: readonly ArchitectureServiceFace[],
+  junctions: readonly ArchitectureJunctionFace[],
   sidePadding: ReadonlyMap<string, { left: number; right: number } | undefined>,
-  titleWidth: (group: PositionedArchitectureGroup) => number,
+  titleWidth: (group: ArchitectureGroupFace) => number,
 ): void {
   for (const group of groups) {
     trimGroupSides(group.children, services, junctions, sidePadding, titleWidth)
@@ -850,9 +829,9 @@ export function trimGroupSides(
 }
 
 export function expandGroupBounds(
-  groups: PositionedArchitectureGroup[],
-  services: PositionedArchitectureService[],
-  junctions: PositionedArchitectureJunction[],
+  groups: ArchitectureGroupFace[],
+  services: ArchitectureServiceFace[],
+  junctions: ArchitectureJunctionFace[],
   refitAfterAlignment: boolean,
   reservedHeaderPadding?: number,
 ): void {
@@ -860,13 +839,13 @@ export function expandGroupBounds(
 }
 
 function expandSingleGroup(
-  group: PositionedArchitectureGroup,
-  services: PositionedArchitectureService[],
-  junctions: PositionedArchitectureJunction[],
+  group: ArchitectureGroupFace,
+  services: ArchitectureServiceFace[],
+  junctions: ArchitectureJunctionFace[],
   refitAfterAlignment: boolean,
   reservedHeaderPadding?: number,
-): PositionedArchitectureGroup {
-  const childBounds: Array<PositionedArchitectureGroup | PositionedArchitectureService | PositionedArchitectureJunction> = []
+): ArchitectureGroupFace {
+  const childBounds: Array<ArchitectureGroupFace | ArchitectureServiceFace | ArchitectureJunctionFace> = []
   for (const child of group.children) childBounds.push(expandSingleGroup(child, services, junctions, refitAfterAlignment, reservedHeaderPadding))
   for (const service of services) {
     if (service.parentId === group.id) childBounds.push(service)
@@ -909,22 +888,22 @@ function expandSingleGroup(
  */
 export function clearGroupTitlesOverTopContacts(
   diagram: ArchitectureDiagram,
-  roots: PositionedArchitectureGroup[],
-  groups: Map<string, PositionedArchitectureGroup>,
-  services: PositionedArchitectureService[],
-  junctions: PositionedArchitectureJunction[],
+  roots: ArchitectureGroupFace[],
+  groups: Map<string, ArchitectureGroupFace>,
+  services: ArchitectureServiceFace[],
+  junctions: ArchitectureJunctionFace[],
   servicesById: Map<string, ArchitectureService>,
   labelPadding: number,
   reservedHeaderPadding?: number,
 ): boolean {
   const junctionsById = new Map(junctions.map(junction => [junction.id, junction]))
-  const items = new Map<string, PositionedArchitectureService | PositionedArchitectureJunction>([...services, ...junctions].map(item => [item.id, item]))
+  const items = new Map<string, ArchitectureServiceFace | ArchitectureJunctionFace>([...services, ...junctions].map(item => [item.id, item]))
   const ancestors = (id: string | undefined): string[] => {
     const result: string[] = []
     for (let current = id; current && !result.includes(current); current = groups.get(current)?.parentId) result.push(current)
     return result
   }
-  const within = (group: PositionedArchitectureGroup, parentId: string | undefined) => ancestors(parentId).includes(group.id)
+  const within = (group: ArchitectureGroupFace, parentId: string | undefined) => ancestors(parentId).includes(group.id)
   let moved = false
   for (let pass = 0; pass <= groups.size; pass++) {
     let changed = false

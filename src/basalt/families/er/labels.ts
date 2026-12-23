@@ -32,46 +32,67 @@ export function erRelationshipBlock(rel: Pick<PositionedErRelationship, 'label' 
   return preparePixelText(resolveLabelContent(rel.label, rel.labelContent), { transform: role?.textTransform ?? style.edgeTextTransform, fontSize: role?.fontSize ?? style.edgeLabelFontSize, fontWeight: role?.fontWeight ?? style.edgeLabelFontWeight, letterSpacing: role?.letterSpacing ?? style.edgeLetterSpacing })
 }
 
-/** Completed ER labels belong to the exact artifact returned by family layout.
- * The producer reservation is only a preference; the final center is resolved
- * after every route/frame/title transform with the request's actual style. */
-export function finalizeErRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>, work?: ErGeometryWork, planner?: 'indexed-prefix'): PositionedErRelationship[] {
-  const failed: PositionedErRelationship[] = []
-  const positions = placeRelationshipLabels(diagram, style, styleFace, work ?? { operations: 0 }, true, failed, planner)
-  for (const rel of diagram.relationships) {
-    const center = positions.get(rel)
-    if (center) rel.finalLabelPosition = { ...center }
-    else delete rel.finalLabelPosition
+/** What the caption search reads: the canvas, the card and frame ink, and
+ * each relationship's caption fields, route and producer reservation. A
+ * positioned er diagram gives one (positionedErCaptionScene); routing and
+ * finishing give one read from the slab. */
+export interface ErCaptionScene {
+  width: number
+  height: number
+  /** Card outlines (with their stroke) and frame header and border strips. */
+  ink(): Rectangle[]
+  relationships: readonly ErCaptionFields[]
+  points(index: number): readonly Point[]
+  preferred(index: number): Point | undefined
+}
+export type ErCaptionFields = Pick<PositionedErRelationship, 'label' | 'labelContent' | 'labelBlock' | 'identifying' | 'cardinality1' | 'cardinality2'>
+
+/** Card and frame ink as the caption search avoids it. */
+export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; inlineStyle?: Record<string, string> }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>, style: ResolvedRenderStyle): Rectangle[] {
+  const ink: Rectangle[] = []
+  for (const e of entities) {
+    const authored = Number.parseFloat(e.inlineStyle?.['stroke-width'] ?? '')
+    const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
+    ink.push(rectangleFromEdges(e.x - half, e.y - half, e.x + e.width + half, e.y + e.height + half))
   }
-  return failed
+  for (const g of groups) ink.push(
+    rectangleFromEdges(g.x, g.y, g.x + g.width, g.y + g.headerHeight),
+    rectangleFromEdges(g.x - .75, g.y - .75, g.x + .75, g.y + g.height + .75),
+    rectangleFromEdges(g.x + g.width - .75, g.y - .75, g.x + g.width + .75, g.y + g.height + .75),
+    rectangleFromEdges(g.x - .75, g.y - .75, g.x + g.width + .75, g.y + .75),
+    rectangleFromEdges(g.x - .75, g.y + g.height - .75, g.x + g.width + .75, g.y + g.height + .75),
+  )
+  return ink
 }
 
-/** Exact same caption policy, evaluated before a route candidate commits. */
-export function erCandidateCaptionClear(diagram: PositionedErDiagram, index: number, points: Point[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): boolean {
-  const original = diagram.relationships[index]!
-  if (!original.label) return true
-  work.operations += diagram.relationships.length + points.length * 2 + 2
-  if (work.operations > 400_000) throw new ErLabelWorkLimitError()
-  const candidate = { ...original, points }
-  const width = Math.max(diagram.width, ...points.map(p => p.x + 40)), height = Math.max(diagram.height, ...points.map(p => p.y + 40))
-  const copy = { ...diagram, width, height, relationships: diagram.relationships.map((rel, i) => i === index ? candidate : rel) }
-  const failed: PositionedErRelationship[] = []
-  placeRelationshipLabels(copy, style, styleFace, work, true, failed)
-  return !failed.includes(candidate)
+function positionedErCaptionScene(diagram: PositionedErDiagram, style: ResolvedRenderStyle): ErCaptionScene {
+  return {
+    width: diagram.width, height: diagram.height,
+    ink: () => erCaptionInk(diagram.entities, diagram.groups, style),
+    relationships: diagram.relationships,
+    points: index => diagram.relationships[index]!.points,
+    preferred: index => diagram.relationships[index]!.labelPosition,
+  }
+}
+
+/** Final caption centres by relationship index, when every labelled route
+ * has a finite one. */
+export function retainedErCaptions(relationships: readonly Pick<PositionedErRelationship, 'label'>[], pointCount: (index: number) => number, final: (index: number) => Point | undefined): Map<number, Point> | undefined {
+  const positions = new Map<number, Point>()
+  for (const [index, rel] of relationships.entries()) {
+    if (!rel.label || pointCount(index) < 2) continue
+    const center = final(index)
+    if (!center || !Number.isFinite(center.x) || !Number.isFinite(center.y)) return undefined
+    positions.set(index, center)
+  }
+  return positions
 }
 
 /** Projection and drawing consume the same final coordinates. Programmatic
  * diagrams without a completed built-in layout can still use the search helper
  * with their actual style; final coordinates are not reusable proof objects. */
-export function retainedErRelationshipLabels(diagram: PositionedErDiagram): Map<PositionedErRelationship, Point> | undefined {
-  const positions = new Map<PositionedErRelationship, Point>()
-  for (const rel of diagram.relationships) {
-    if (!rel.label || rel.points.length < 2) continue
-    const center = rel.finalLabelPosition
-    if (!center || !Number.isFinite(center.x) || !Number.isFinite(center.y)) return undefined
-    positions.set(rel, center)
-  }
-  return positions
+export function retainedErRelationshipLabels(diagram: PositionedErDiagram): Map<number, Point> | undefined {
+  return retainedErCaptions(diagram.relationships, index => diagram.relationships[index]!.points.length, index => diagram.relationships[index]!.finalLabelPosition)
 }
 
 /**
@@ -85,42 +106,33 @@ export function separateRelationshipLabels(
   style: ResolvedRenderStyle,
   styleFace?: Readonly<InternalStyleFace>,
   work: ErGeometryWork = { operations: 0 },
-): Map<PositionedErRelationship, { x: number; y: number }> {
-  return placeRelationshipLabels(diagram, style, styleFace, work, diagram.labelPlacement === 'shaft-aware')
+): Map<number, { x: number; y: number }> {
+  return placeRelationshipLabels(positionedErCaptionScene(diagram, style), style, styleFace, work, diagram.labelPlacement === 'shaft-aware')
 }
 
-function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, shaftAware: boolean, failed?: PositionedErRelationship[], planner?: 'indexed-prefix'): Map<PositionedErRelationship, { x: number; y: number }> {
-  const out = new Map<PositionedErRelationship, { x: number; y: number }>()
+/** Caption centres by relationship index; the indices of captions that found
+ * no clear seat join `failed`. */
+export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, shaftAware: boolean, failed?: number[], planner?: 'indexed-prefix'): Map<number, { x: number; y: number }> {
+  const out = new Map<number, { x: number; y: number }>()
   const charge = (count = 1) => { work.operations += count; if (work.operations > 400_000) throw new ErLabelWorkLimitError() }
-  charge(diagram.relationships.length)
-  const labelled = diagram.relationships.filter(rel => rel.label && rel.points.length > 1).length
+  const relationships = scene.relationships
+  charge(relationships.length)
+  const labelled = relationships.filter((rel, index) => rel.label && scene.points(index).length > 1).length
   if (!labelled) return out
   const intersects = (a: Rectangle, b: Rectangle): boolean =>
     Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0.5
-  const entityBoxes: Rectangle[] = [
-    ...diagram.entities.map(e => {
-      const authored = Number.parseFloat(e.inlineStyle?.['stroke-width'] ?? '')
-      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-      return rectangleFromEdges(e.x - half, e.y - half, e.x + e.width + half, e.y + e.height + half)
-    }),
-    ...diagram.groups.flatMap(g => [
-      rectangleFromEdges(g.x, g.y, g.x + g.width, g.y + g.headerHeight),
-      rectangleFromEdges(g.x - .75, g.y - .75, g.x + .75, g.y + g.height + .75),
-      rectangleFromEdges(g.x + g.width - .75, g.y - .75, g.x + g.width + .75, g.y + g.height + .75),
-      rectangleFromEdges(g.x - .75, g.y - .75, g.x + g.width + .75, g.y + .75),
-      rectangleFromEdges(g.x - .75, g.y + g.height - .75, g.x + g.width + .75, g.y + g.height + .75),
-    ]),
-  ]
+  const entityBoxes = scene.ink()
   // Crow's-foot/cardinality glyphs occupy a small zone around every route
   // endpoint. Treat those zones as reserved so a displaced relationship label
   // cannot become readable against boxes yet straddle a marker.
-  const endpointBoxes: Rectangle[] = diagram.relationships.flatMap(relationship => {
-    if (relationship.points.length === 0) return []
-    const endpoints = [relationship.points[0]!, relationship.points[relationship.points.length - 1]!]
+  const endpointBoxes: Rectangle[] = relationships.flatMap((relationship, index) => {
+    const points = scene.points(index)
+    if (points.length === 0) return []
+    const endpoints = [points[0]!, points[points.length - 1]!]
     const legacy = endpoints.map(point => (rectangleFromEdges(point.x - 18, point.y - 18, point.x + 18, point.y + 18)))
-    if (relationship.points.length < 2) return legacy
-    const pieces = [erCardinalityInk(endpoints[0]!, relationship.points[1]!, relationship.cardinality1, style.lineWidth),
-      erCardinalityInk(endpoints[1]!, relationship.points.at(-2)!, relationship.cardinality2, style.lineWidth)]
+    if (points.length < 2) return legacy
+    const pieces = [erCardinalityInk(endpoints[0]!, points[1]!, relationship.cardinality1, style.lineWidth),
+      erCardinalityInk(endpoints[1]!, points.at(-2)!, relationship.cardinality2, style.lineWidth)]
     charge(2)
     // Preserve the existing readability zones and additionally reserve every
     // emitted glyph piece, including circles beyond the old 18px square.
@@ -140,38 +152,40 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
   // Completed producer artifacts use final foreign-shaft separation. The
   // standalone helper preserves its legacy policy for unfinished diagrams.
   // Actual emitted path bounds keep occupied text clear of curve ink.
-  const shafts = shaftAware ? diagram.relationships.flatMap(owner => {
-    if (owner.points.length < 2) return []
+  const shafts = shaftAware ? relationships.flatMap((owner, ownerIndex) => {
+    const points = scene.points(ownerIndex)
+    if (points.length < 2) return []
     const roleStyle = erRelationshipStyle(owner, styleFace)
     const radius = roleStyle?.bendRadius ?? style.edgeBendRadius, width = roleStyle?.lineWidth ?? style.lineWidth
     if (width <= 0) return []
-    const rounded = radius > 0 && owner.points.length > 2
+    const rounded = radius > 0 && points.length > 2
     // Exact emitted curve bounds replace the old flattened approximation.
     const padding = Math.max(.5, width / 2) + (rounded ? .5 : 0)
     if (rounded) {
-      charge(owner.points.length)
-      const geometry = projectRoundedConnectorPath(owner.points, radius, { metric: 'manhattan' }).geometry
-      const pieces: Array<{ owner: PositionedErRelationship; box: Rectangle }> = []
+      charge(points.length)
+      const geometry = projectRoundedConnectorPath(points, radius, { metric: 'manhattan' }).geometry
+      const pieces: Array<{ owner: number; box: Rectangle }> = []
       if (!visitTypedPathSegments(geometry.d, part => {
         charge()
-        pieces.push({ owner, box: rectangleFromEdges(part.bounds.x - padding, part.bounds.y - padding, part.bounds.right + padding, part.bounds.bottom + padding) })
+        pieces.push({ owner: ownerIndex, box: rectangleFromEdges(part.bounds.x - padding, part.bounds.y - padding, part.bounds.right + padding, part.bounds.bottom + padding) })
         return true
       }, () => { charge(); return true })) throw new ErLabelWorkLimitError()
       return pieces
     }
-    return owner.points.slice(1).map((b, index) => {
+    return points.slice(1).map((b, index) => {
       charge()
-      const a = owner.points[index]!
-      return { owner, box: rectangleFromEdges(Math.min(a.x, b.x) - padding, Math.min(a.y, b.y) - padding, Math.max(a.x, b.x) + padding, Math.max(a.y, b.y) + padding) }
+      const a = points[index]!
+      return { owner: ownerIndex, box: rectangleFromEdges(Math.min(a.x, b.x) - padding, Math.min(a.y, b.y) - padding, Math.max(a.x, b.x) + padding, Math.max(a.y, b.y) + padding) }
     })
   }) : []
   const fixedQuery = erInkIndex([
-    ...entityBoxes.map(box => ({ box, owner: undefined as PositionedErRelationship | undefined })),
-    ...endpointBoxes.map(box => ({ box, owner: undefined as PositionedErRelationship | undefined })),
+    ...entityBoxes.map(box => ({ box, owner: undefined as number | undefined })),
+    ...endpointBoxes.map(box => ({ box, owner: undefined as number | undefined })),
     ...shafts,
   ], item => item.box, charge, labelled * 2)
-  for (const rel of diagram.relationships) {
-    if (!rel.label || rel.points.length < 2) continue
+  for (const [index, rel] of relationships.entries()) {
+    const pts = scene.points(index)
+    if (!rel.label || pts.length < 2) continue
     const m = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
     // Match the public readability audit's conservative glyph-clearance box
     // (8px per side), not merely the smaller painted pill dimensions.
@@ -179,11 +193,10 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
     const boxAt = (cx: number, cy: number): Rectangle => rectangleFromEdges(cx - bgW / 2, cy - bgH / 2, cx + bgW / 2, cy + bgH / 2)
     const collides = (b: Rectangle): boolean => {
       charge()
-      return b.x < 0 || b.y < 0 || b.right > diagram.width || b.bottom > diagram.height
+      return b.x < 0 || b.y < 0 || b.right > scene.width || b.bottom > scene.height
       || (planner === 'indexed-prefix' ? indexedPlacedCollides(b) : placed.some(o => { charge(); return intersects(b, o) }))
-      || fixedQuery(b).some(item => { charge(); return item.owner !== rel && intersects(b, item.box) })
+      || fixedQuery(b).some(item => { charge(); return item.owner !== index && intersects(b, item.box) })
     }
-    const pts = rel.points
     const segLens: number[] = []
     let total = 0
     for (let i = 1; i < pts.length; i++) { charge(); const l = Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y); segLens.push(l); total += l }
@@ -205,7 +218,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
     let chosenBox = boxAt(mid.x, mid.y)
     // A positioned diagram may have been edited after layout. Never use a
     // producer reservation unless it is still finite and on this exact route.
-    const reserved = shaftAware ? rel.labelPosition : undefined
+    const reserved = shaftAware ? scene.preferred(index) : undefined
     if (reserved && Number.isFinite(reserved.x) && Number.isFinite(reserved.y) && pts.slice(1).some((b, index) => {
       charge()
       const a = pts[index]!, dx = b.x - a.x, dy = b.y - a.y, lengthSquared = dx * dx + dy * dy
@@ -227,7 +240,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
       // intervals from each orthogonal segment, retaining the nearest free
       // point to the midpoint. Earlier clear placements remain unchanged.
       const foreignShafts: Rectangle[] = []
-      for (const shaft of shafts) { charge(); if (shaft.owner !== rel) foreignShafts.push(shaft.box) }
+      for (const shaft of shafts) { charge(); if (shaft.owner !== index) foreignShafts.push(shaft.box) }
       charge(entityBoxes.length + endpointBoxes.length + placed.length + foreignShafts.length)
       const obstacles = [...entityBoxes, ...endpointBoxes, ...placed, ...foreignShafts]
       let best: { point: Point; distance: number } | undefined, walked = 0
@@ -237,7 +250,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
         const vertical = a.x === b.x, horizontal = a.y === b.y
         if (length === 0 || !vertical && !horizontal) { walked += length; continue }
         const fixed = vertical ? a.x : a.y, halfCross = (vertical ? bgW : bgH) / 2, halfMain = (vertical ? bgH : bgW) / 2
-        const viewportCross = vertical ? diagram.width : diagram.height, viewportMain = vertical ? diagram.height : diagram.width
+        const viewportCross = vertical ? scene.width : scene.height, viewportMain = vertical ? scene.height : scene.width
         if (fixed - halfCross < 0 || fixed + halfCross > viewportCross) { walked += length; continue }
         const lo = Math.max(Math.min(vertical ? a.y : a.x, vertical ? b.y : b.x), halfMain)
         const hi = Math.min(Math.max(vertical ? a.y : a.x, vertical ? b.y : b.x), viewportMain - halfMain)
@@ -274,7 +287,7 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
       }
       if (best && !collides(boxAt(best.point.x, best.point.y))) { chosen = best.point; chosenBox = boxAt(chosen.x, chosen.y); needsSlot = false }
     }
-    if (needsSlot && failed) { charge(); failed.push(rel) }
+    if (needsSlot && failed) { charge(); failed.push(index) }
     placed.push(chosenBox)
     // Only the canonical producer opts into this search plan. Completed boxes
     // remain in the full roster for exact interval subtraction and final ink
@@ -286,12 +299,12 @@ function placeRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRe
       placedQuery = erInkIndex(prefix, box => box, charge, labelled - indexedCount)
       nextPrefix *= 2
     }
-    out.set(rel, chosen)
+    out.set(index, chosen)
   }
   return out
 }
 
-export function erRelationshipMidpoint(points: Array<{ x: number; y: number }>): { x: number; y: number } {
+export function erRelationshipMidpoint(points: readonly { x: number; y: number }[]): { x: number; y: number } {
   if (points.length === 0) return { x: 0, y: 0 }
   if (points.length === 1) return points[0]!
 

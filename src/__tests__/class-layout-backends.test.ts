@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
-import * as classLayoutModule from '../class/layout.ts'
 import * as classSurfaces from '../class/owned-surfaces.ts'
 import { lowerClassDrawing } from '../class/renderer.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -23,6 +22,19 @@ import { measureQuality } from '../agent/quality.ts'
 import { graphStressSamples } from '../../eval/layout-compare/generated.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
+import { positionFamilyArtifact } from '../agent/family-layouts.ts'
+// The original Class layout also serves the input Basalt's class kit declines
+// (self contacts the ELK contact constructor builds, header-route repair).
+// Tests that inject ELK geometry reach only it: Basalt places through the ELK
+// kernel, not elkLayoutSync.
+import { onOriginalPath as onOriginalClassLayout } from './helpers/original-path.ts'
+
+/** The Class layout hook's own output for a source, as every public surface consumes it. */
+function positionedClass(source: string, renderOptions: Parameters<typeof renderMermaidSVGWithReceipt>[1] = {}): PositionedClassDiagram {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error('Class source must parse')
+  return positionFamilyArtifact(parsed.value, { renderOptions, output: 'svg' })!.positioned as PositionedClassDiagram
+}
 
 const elkOptions = { graphLayout: {} }
 const fixture = readFileSync(new URL('../../eval/layout-compare/fixtures/class-backends.mmd', import.meta.url), 'utf8')
@@ -1531,7 +1543,8 @@ test.each(['elk'].flatMap(backend => [false, true].map(titled => ({ backend, tit
   const spy = spyOn(elk, 'elkLayoutSync').mockImplementation(produce)
   try {
     let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-    expect(() => { rendered=renderMermaidSVGWithReceipt(source,{graphLayout:{}}) }).not.toThrow()
+    expect(() => { rendered=onOriginalClassLayout(() => renderMermaidSVGWithReceipt(source,{graphLayout:{}})) }).not.toThrow()
+    expect(spy).toHaveBeenCalled()
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const carrier=rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/)![0],
       points=carrier.match(/\spoints="([^"]+)"/)![1]!.trim().split(/[ ,]+/).map(Number)
@@ -1554,12 +1567,6 @@ describe('ELK rectangular self-loop endpoint construction', () => {
   for (const transpose of [false, true]) for (const reflected of [false, true]) for (const drift of [false, true]) {
     test(`keeps literal normal contacts transpose=${transpose} reflected=${reflected} drift=${drift}`, () => {
       const source = `classDiagram\nnamespace G_${Number(transpose)}${Number(reflected)}${Number(drift)} {\nclass C2\n}\nC2 -- C2`
-      const original = classLayoutModule.layoutClassDiagram
-      let placed: PositionedClassDiagram | undefined
-      const observer = spyOn(classLayoutModule, 'layoutClassDiagram').mockImplementation((...args: Parameters<typeof original>) => {
-        placed = original(...args)
-        return placed
-      })
       const solver = spyOn(elk, 'elkLayoutSync').mockImplementation((input: any) => {
         const graph = structuredClone(input), group = graph.children[0], node = group.children[0]
         const point = (x: number, y: number) => transpose ? { x: reflected ? 500 - y : y, y: x } : { x, y: reflected ? 500 - y : y }
@@ -1574,7 +1581,9 @@ describe('ELK rectangular self-loop endpoint construction', () => {
         return graph
       })
       try {
-        const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {}, style: { formatVersion: 1, name: 'self-normal', stroke: 'crisp', strokeWidth: 1 } })
+        const options = { graphLayout: {}, style: { formatVersion: 1, name: 'self-normal', stroke: 'crisp', strokeWidth: 1 } } as const
+        const [rendered, placed] = onOriginalClassLayout(() => [renderMermaidSVGWithReceipt(source, options), positionedClass(source, options)] as const)
+        expect(solver).toHaveBeenCalled()
         expect(rendered.receipt.layoutCertification?.status).toBe('passed')
         const points = rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*\spoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
         const cross = transpose ? 1 : 0, main = transpose ? 0 : 1
@@ -1583,8 +1592,8 @@ describe('ELK rectangular self-loop endpoint construction', () => {
         expect(points[2]![cross]).toBe(points[3]![cross])
         expect(points[1]![main]).toBe(points[2]![main])
         expect(Math.sign(points[1]![main]! - points[0]![main]!)).toBe(reflected ? 1 : -1)
-        expect(placed!.relationships[0]!.points[0]).toEqual(transpose ? { x: reflected ? 604.7 : 248.7, y: 13348.342666666667 } : { x: 13348.342666666667, y: reflected ? 604.7 : 248.7 })
-      } finally { observer.mockRestore(); solver.mockRestore() }
+        expect(placed.relationships[0]!.points[0]).toEqual(transpose ? { x: reflected ? 604.7 : 248.7, y: 13348.342666666667 } : { x: 13348.342666666667, y: reflected ? 604.7 : 248.7 })
+      } finally { solver.mockRestore() }
     })
   }
   test.each(['rounded-carrier','rounded-card','corner','label','marker','cardinality','nonparallel-inner','reversed-inner','narrow-loop','nonself'] as const)('retains the original unsupported %s loop', kind => {
@@ -1696,13 +1705,11 @@ test('Class own-header bypass reservation measures distinct marked incidences wi
 
 
 test('ELK seats a crowded RTL owned note with real leading vertical room and fresh contacts', () => {
- const source=readFileSync(new URL('./fixtures/class-crowded-rtl-note.mmd',import.meta.url),'utf8'),capture:{positioned?:PositionedClassDiagram}={},original=classLayoutModule.layoutClassDiagram
- const observer=spyOn(classLayoutModule,'layoutClassDiagram').mockImplementation((...args:Parameters<typeof original>)=>{const p=original(...args);capture.positioned=p;return p})
- try{
-  const result=renderMermaidSVGWithReceipt(source,{class:{hierarchicalNamespaces:true},graphLayout:{}})
+ const source=readFileSync(new URL('./fixtures/class-crowded-rtl-note.mmd',import.meta.url),'utf8'),options={class:{hierarchicalNamespaces:true},graphLayout:{}}
+ {
+  const result=renderMermaidSVGWithReceipt(source,options)
   expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
-  if(!capture.positioned)throw new Error('The Class owning boundary was not observed')
-  const p=capture.positioned,note=p.notes[0]!,node=p.classes.find(c=>c.id===note.for)!
+  const p=positionedClass(source,options),note=p.notes[0]!,node=p.classes.find(c=>c.id===note.for)!
   expect(p.title?.text).toBe('Class compact 15')
   expect(p.title?.y).toBe(51.7)
   expect(note.y).toBeGreaterThanOrEqual(75.4)
@@ -1719,7 +1726,7 @@ test('ELK seats a crowded RTL owned note with real leading vertical room and fre
   const carriers=[...result.svg.matchAll(/<polyline\b[^>]*class="class-relationship"[^>]*\spoints="([^"]+)"/g)]
   expect(carriers).toHaveLength(p.relationships.length)
   for(const carrier of carriers){const points=carrier[1]!.trim().split(/[ ,]+/).map(Number);for(let i=2;i<points.length;i+=2)expect(points[i-2]===points[i]||points[i-1]===points[i+1]).toBe(true)}
- }finally{observer.mockRestore()}
+ }
 })
 
 test('Class annotation connectors do not co-own an unrelated horizontal carrier', () => {

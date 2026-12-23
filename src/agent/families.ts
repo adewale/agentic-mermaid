@@ -3,6 +3,8 @@
 import { installBuiltinFamily, knownBuiltinFamilies } from './family-registry.ts'
 import { BUILTIN_AGENT_HOOKS } from './families-builtin.ts'
 import { BUILTIN_RENDER_HOOKS } from '../render-family-hooks.ts'
+// Basalt's producers for the graph-kit switch (off by default).
+import '../basalt/graph-kit.ts'
 export * from './family-registry.ts'
 
 for (const id of knownBuiltinFamilies()) installBuiltinFamily(id, { ...BUILTIN_AGENT_HOOKS[id], ...BUILTIN_RENDER_HOOKS[id] })

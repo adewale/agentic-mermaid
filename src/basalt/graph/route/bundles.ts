@@ -1,6 +1,6 @@
 import { bundleGeometry, bundleShapeSupport, type BundleNeighborhood } from '../../../layout/passes/edge-bundling.ts'
 import { joinedTerminalGeometry } from '../../../layout/passes/arrival-slots.ts'
-import { geometryCandidateMarkerBlocker, geometryMarkerPeers } from '../../../layout/route-marker-clearance.ts'
+import { geometryCandidateMarkerBlocker, geometryMarkerPeers, type GeometryMarkerRetention } from '../../../layout/route-marker-clearance.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
 import { CLEARANCE } from '../../../layout/route-geometry.ts'
@@ -33,15 +33,21 @@ export function bundleRoutePaths(state: RouteStorage): ReadonlySet<number> {
       return edges.filter(other => hits.has(other))
     },
     trial(changes, check) {
-      const frame = access.begin()
+      // The check reads routes, never the port or crossing counters, so a
+      // bare slab frame serves: a port-lane frame would build both counters
+      // for its before-metrics and then forget them on rollback.
+      const frame = state.checkpoint()
       try { for (const [at, route] of changes) access.setPoints(at, route); return check() }
-      finally { frame.rollback() }
+      finally { state.rollback(frame) }
     },
   })
+  // Each trade stages a few candidates over the same roster: keep the marker
+  // views of every unchanged peer, as the layout pass's retained index does.
+  const markerViews: GeometryMarkerRetention<number> = { entries: [] }
   return bundleGeometry({ ...access,
     support: at => bundleShapeSupport(shape(at), state.setup.style),
     stageMarkers(candidates) {
-      const staged = geometryMarkerPeers(edges, at => ({ ...data(at), points: candidates.get(at) ?? points(at) }), state.setup.style, access.ownsInputs, terminals)
+      const staged = geometryMarkerPeers(edges, at => ({ ...data(at), points: candidates.get(at) ?? points(at) }), state.setup.style, access.ownsInputs, terminals, markerViews)
       return at => !geometryCandidateMarkerBlocker(at, { ...data(at), points: points(at) }, candidates.get(at)!, staged, state.setup.style)
     },
     neighborhood,

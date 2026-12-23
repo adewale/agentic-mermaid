@@ -3,9 +3,32 @@ import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from 
 import { projectC4Positioned } from '../positioned-views/c4.ts'
 import { layoutC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
-import { lowerC4Scene } from '../c4/renderer.ts'
+import { lowerC4Drawing } from '../c4/renderer.ts'
+import { type DrawingDocument, type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
+import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
+import type { RenderContext } from '../types.ts'
+import type { PositionedC4Diagram } from '../c4/layout.ts'
 import type { C4Body } from '../c4/types.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
+
+/** Basalt's C4 layout and drawing (basalt/families/c4), installed by the
+ * entry that loads it: statically by the synchronous entries
+ * (basalt/graph-kit.ts), on demand by the lazy C4 chunk. */
+interface BasaltC4Kit {
+  readonly layout: typeof layoutC4Diagram
+  readonly drawing: <T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedC4Diagram>) => DrawingDocument<T>
+}
+let basaltC4Kit: BasaltC4Kit | undefined
+const basaltLayouts = new WeakSet<object>()
+/** Install the C4 kit from Basalt's loaded layout and paint. */
+export function installBasaltC4Kit(layout: typeof layoutC4Diagram, drawing: BasaltC4Kit['drawing']): void {
+  basaltC4Kit = { layout, drawing }
+}
+
+/** A Basalt C4 layout draws through Basalt's paint; any other through the
+ * positioned renderer. */
+const lowerBasaltC4Scene = sceneLowering<PositionedC4Diagram>(<T,>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedC4Diagram>) =>
+  (basaltLayouts.has(ctx.positioned) && basaltC4Kit ? basaltC4Kit.drawing : lowerC4Drawing)(marks, ctx))
 
 /** Parse authored identities once at the request boundary, before any output
  * display admission. Pixel and cell adapters consume this same semantic plan. */
@@ -39,8 +62,12 @@ export const C4_SVG_HOOKS = {
       c4: Record<string, unknown>
       themeVariables: Record<string, unknown>
     }
-    return layoutResult(layoutC4Diagram(config.model, ctx.renderOptions, ctx.styleFace, config.c4, config.themeVariables))
+    // With the graph kit on, Basalt serves the C4 family.
+    const basalt = basaltGraphKitSelected() ? basaltC4Kit : undefined
+    const positioned = (basalt?.layout ?? layoutC4Diagram)(config.model, ctx.renderOptions, ctx.styleFace, config.c4, config.themeVariables)
+    if (basalt) basaltLayouts.add(positioned)
+    return layoutResult(positioned)
   },
   projectPositioned: positionedView(projectC4Positioned),
-  lowerScene: scene(lowerC4Scene),
+  lowerScene: scene(lowerBasaltC4Scene),
 } satisfies BrowserSvgFamilyHooks
