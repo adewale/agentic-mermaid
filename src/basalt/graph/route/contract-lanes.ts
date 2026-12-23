@@ -10,7 +10,7 @@ import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import { positionedEdgeWarningIds } from '../../../shared/edge-selectors.ts'
 import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
-import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
+import { LABEL_PILL_PADDING, labelRectangle } from '../../../shared/edge-label-geometry.ts'
 
 import type { RouteStorage } from './model.ts'
 import type { RouteLaneInputs, RouteProducerAccess } from './lane-inputs.ts'
@@ -54,6 +54,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const bundleExempt = (at: number): boolean => mode === 'producer' ? input.isBundled(at) && input.hasConstructed(at) : claim(at)?.invariant === 'bundle' && input.hasConstructed(at)
   const sideUse = classes ? routeGeometrySideUse({ nodes, edges, id, shape, edge: data, points }, input.direction, classes, bundleExempt, axis) : undefined
   const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
+  const boxesAscend = nodes.every(at => at === 0 || input.nodes[at]!.box > input.nodes[at - 1]!.box)
   const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
     if (![x, y, right, bottom].every(Number.isFinite)) return edges
     const hits = new Set<number>()
@@ -62,6 +63,20 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     return [...hits].sort((a, b) => a - b)
   }
   const labelled = edges.filter(at => Boolean(data(at).label))
+  // A caption can block a lane only through its pill grown by CLEARANCE (see
+  // collectLaneGeometryBlockers), so a lane proof need not visit one whose
+  // anchor lies beyond that reach plus a pixel. Unmeasured blocks, coordinates
+  // outside the exact-arithmetic domain and NaN stay candidates.
+  const labelMayBlock = (at: number, axis: Axis, cross: number, lo: number, hi: number): boolean => {
+    const anchor = label(at), block = data(at).labelBlock
+    if (!anchor) return false
+    if (!block) return true
+    const along = (axis.main === 'x' ? block.width : block.height) / 2 + LABEL_PILL_PADDING + CLEARANCE + 1
+    const across = (axis.main === 'x' ? block.height : block.width) / 2 + LABEL_PILL_PADDING + CLEARANCE + 1
+    const main = anchor[axis.main], side = anchor[axis.cross]
+    if (!(Math.max(Math.abs(main), Math.abs(side), Math.abs(cross), Math.abs(lo), Math.abs(hi), along, across) <= 2 ** 32)) return true
+    return Math.abs(side - cross) < across && main > Math.min(lo, hi) - along && main < Math.max(lo, hi) + along
+  }
   const read: LaneProofRead<number, Member, number> = {
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
@@ -72,15 +87,26 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
       if (!nodes.length) return nodes
       if (!Number.isFinite(cross) || !input.index.boxesRoundTrip('node')) return nodes
       const band = axis.main === 'x' ? rectangleFromEdges(-Infinity, cross - CLEARANCE - 1, Infinity, cross + CLEARANCE + 1) : rectangleFromEdges(cross - CLEARANCE - 1, -Infinity, cross + CLEARANCE + 1, Infinity)
+      const refs = input.index.query(band, 'touching', NODE_BOXES)
+      // Hits come in box-row order, which is roster order when node boxes ascend.
+      if (boxesAscend) { const hits: number[] = []; for (const ref of refs) { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.push(at) } return hits }
       const hits = new Set<number>()
-      for (const ref of input.index.query(band, 'touching', NODE_BOXES)) if (ref.kind === 'box') { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
+      for (const ref of refs) { const at = nodeByBox.get(ref.index); if (at !== undefined) hits.add(at) }
       return [...hits].sort((a, b) => a - b)
     },
     lanePeers(axis, cross, lo, hi) {
-      if (labelled.length * 2 >= edges.length) return edges
-      const hits = new Set(axis.main === 'x' ? nearEdges(lo - PAD, cross - PAD, hi + PAD, cross + PAD) : nearEdges(cross - PAD, lo - PAD, cross + PAD, hi + PAD))
-      for (const at of labelled) hits.add(at)
-      return [...hits].sort((a, b) => a - b)
+      const near = axis.main === 'x' ? nearEdges(lo - PAD, cross - PAD, hi + PAD, cross + PAD) : nearEdges(cross - PAD, lo - PAD, cross + PAD, hi + PAD)
+      // Both rosters ascend; merge them without duplicates.
+      const hits: number[] = []
+      let next = 0
+      for (const at of labelled) {
+        if (!labelMayBlock(at, axis, cross, lo, hi)) continue
+        while (next < near.length && near[next]! < at) hits.push(near[next++]!)
+        if (near[next] === at) next++
+        hits.push(at)
+      }
+      while (next < near.length) hits.push(near[next++]!)
+      return hits
     },
     routePeers(route) {
       if (!route.length) return edges
