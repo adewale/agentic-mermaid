@@ -192,6 +192,7 @@
     "build:browser": "tsup --config tsup.browser.config.ts",
     "build:browser:lazy": "bun run scripts/build/clean-browser-lazy.ts && bun run generate:browser-families && tsup --config tsup.browser-lazy.config.ts",
     "check:browser-lazy": "bun run scripts/build/browser-lazy-report.ts",
+    "check:browser-sync": "bun run scripts/build/browser-sync-report.ts",
     "generate:sdk": "bun run scripts/build/generate-sdk-declarations.ts",
     "generate:browser-families": "bun run scripts/build/generate-browser-family-catalog.ts",
     "check:browser-families": "bun run scripts/build/generate-browser-family-catalog.ts --check",
