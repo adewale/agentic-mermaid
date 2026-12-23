@@ -58,12 +58,18 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const sideUse = !classes ? undefined : mode === 'audit' && !producer ? deferredSideUse(input, measureSideUse) : measureSideUse()
   const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
   const boxesAscend = nodes.every(at => at === 0 || input.nodes[at]!.box > input.nodes[at - 1]!.box)
+  const pathsAscend = edges.every(at => at === 0 || input.edges[at]!.path > input.edges[at - 1]!.path)
   const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
     if (![x, y, right, bottom].every(Number.isFinite)) return edges
-    const hits = new Set<number>()
-    for (const ref of input.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', PATHS)) if (ref.kind === 'path') { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.add(at) }
-    for (const path of input.index.emptyPaths()) { const at = edgeByPath.get(path); if (at !== undefined) hits.add(at) }
-    return [...hits].sort((a, b) => a - b)
+    const refs = input.index.query(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)), 'touching', PATHS)
+    // Hits come in path-row order, which is roster order when edge paths ascend.
+    let hits: number[] = []
+    if (pathsAscend) for (const ref of refs) { const at = edgeByPath.get(ref.index); if (at !== undefined) hits.push(at) }
+    else { const found = new Set<number>(); for (const ref of refs) { const at = edgeByPath.get(ref.index); if (at !== undefined) found.add(at) }; hits = [...found].sort((a, b) => a - b) }
+    // Empty paths have no bounds, so they never repeat a query hit.
+    let empty = false
+    for (const path of input.index.emptyPaths()) { const at = edgeByPath.get(path); if (at !== undefined) { hits.push(at); empty = true } }
+    return empty ? hits.sort((a, b) => a - b) : hits
   }
   const labelled = edges.filter(at => Boolean(data(at).label))
   // A caption can block a lane only through its pill grown by CLEARANCE (see
