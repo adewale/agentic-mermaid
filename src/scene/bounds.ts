@@ -489,8 +489,9 @@ export function connectorMarkerReadRegions(node: {
     const matrix = transformMatrix(transform)
     // Equality is about the actual resource, orientation, unit scale and
     // composed linear transform, rather than an owner or resource count.
-    // The JSON array, with the descriptor's JSON written in from the facts.
-    const repaint = `[${facts.json},${JSON.stringify([angle ?? ['unknown', read.geometrySignature()], unitScale, matrix.slice(0, 4)]).slice(1)}`
+    // The JSON array, with the descriptor's JSON written in from the facts
+    // and each number spelled as JSON spells it.
+    const repaint = `[${facts.json},${angle === undefined ? JSON.stringify(['unknown', read.geometrySignature()]) : jsonNumber(angle)},${jsonNumber(unitScale)},[${jsonNumber(matrix[0])},${jsonNumber(matrix[1])},${jsonNumber(matrix[2])},${jsonNumber(matrix[3])}]]`
     let hull: ScenePoint[] | undefined, padding: number | undefined, placement: AffineMatrix | undefined
     const polygon = marker.geometry?.kind === 'polygon'
     const sizeScale = marker.viewBox && marker.size ? Math.min(marker.size.width / marker.viewBox.width, marker.size.height / marker.viewBox.height) : 1
@@ -526,6 +527,8 @@ export function connectorMarkerReadRegions(node: {
   else node.markers.mid.forEach((marker, index) => include('mid', marker, mids[index]))
   return result
 }
+
+function jsonNumber(value: number): string { return Number.isFinite(value) ? String(value) : 'null' }
 
 function numericStrokeWidth(width: string | number): number {
   const parsed = typeof width === 'number' ? width : parseFloat(width)
