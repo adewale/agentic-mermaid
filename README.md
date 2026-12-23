@@ -39,18 +39,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-23T00:34:02Z at `e854e616e`
+## Latest: 2026-12-23T02:57:26Z at `57f50007c`
 
-Paired Basalt ÷ public **1.269** (95% 1.204–1.345; A/A 1.004), 10/217 diagrams slower than the A/A band of 3.26 (worst official/flowchart:flowchart.md#66 6.16×).
+Paired Basalt ÷ public **1.069** (95% 1.020–1.118; A/A 1.010), 2/217 diagrams slower than the A/A band of 2.46 (worst official/flowchart:flowchart.md#50 2.87×).
 
-G8 lazy browser gate **fails 14 ceilings** (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 1723 B gzip; flowchart 39381 B, state 39422 B; initial 7660 B.
+G8 lazy browser gate **fails 21 ceilings** (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 3086 B gzip; flowchart 40362 B, state 40141 B; initial 7658 B.
 
-Basalt ÷ base 1.39 (noise band ±25%), head ÷ base 1.23, Mermaid 13 ÷ base 0.031, Pele ÷ base 0.006. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.82 (noise band ±68%), head ÷ base 1.02, Mermaid 13 ÷ base 0.041, Pele ÷ base 0.020. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 02:57 | `57f50007c` | 1.069 (2) | 0.82 | 1.68 | 1.02 | 0.041 | 0.020 | 216/216 | 0.69 | 573 | 338 / 373 / 361 | 61 / 66 |
 | 2026-12-23 00:34 | `e854e616e` | 1.269 (10) | 1.39 | 1.25 | 1.23 | 0.031 | 0.006 | 216/216 | 1.08 | 1425 | 347 / 356 / 364 | 61 / 62 |
 | 2026-12-22 22:18 | `78441ff2b` | 1.181 (117) | 0.98 | 0.92 | 1.04 | 0.076 | 0.029 | 216/216 | 1.00 | 304 | 359 / 375 / 369 | 63 / 69 |
 | 2026-12-22 20:18 | `ee747ec19` | 1.056 (33) | 1.18 | 1.13 | 1.21 | 0.078 | 0.030 | 216/216 | 0.96 | 318 | 355 / 388 / 382 | 63 / 69 |
