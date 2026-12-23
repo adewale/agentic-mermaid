@@ -34,6 +34,9 @@ export interface DirectDrawing {
   readonly paint: ScenePaintGeometryInspection
   readonly preparedText: boolean
   readonly header: Omit<SceneDoc, 'parts'>
+  /** Written by the enrolled family's original producer, which is trusted
+   * as written (owner decision 17); a borrowed producer's drawing is not. */
+  readonly written: boolean
 }
 
 /** Only the original built-in producers treat the factory result as opaque.
@@ -144,7 +147,35 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return recorder.finish()
 }
 
-/** Emit leaves immediately and retain group handles until inspection. */
+/** Emit leaves immediately and retain group handles until inspection.
+ *
+ * The output contract of the shared direct writer (owner decision 17). A
+ * drawing written here for an enrolled family's original producer is safe and
+ * well formed as written; Scene validation and the output-security walk are
+ * kept only for drawings this code did not write (extensions, borrowed or
+ * replaced producers, external backends and passed-through markup).
+ * - Well-formed markup: every element and attribute name is a literal of the
+ *   mark constructors (marks.ts) and SvgWriter (svg-writer.ts); a group's
+ *   opening is checked inert by assertInertGroup when the mark is built.
+ * - Escaping: SvgWriter escapes every attribute value (escapeAttr) and text is
+ *   written through escapeXml; class tokens and data-* keys are checked
+ *   against the writer's grammar when the mark is built.
+ * - XML-legal characters: finishBackendGraphicalDrawing makes trusted
+ *   producers' text carriable (xmlCarriableText) before anything reads it.
+ * - No script, event handler or fetched URL: the writer has no element or
+ *   attribute that can carry one; paint, fonts and options are admitted as
+ *   inert CSS before drawing. The one reference it may write is the font
+ *   @import in its own stylesheet, which the finish still reports.
+ * - Identity and Scene shape: ids come from the family's admitted model,
+ *   resources are de-duplicated by their serializers, and Scene facts come
+ *   from the typed constructors that consumers read them from.
+ * - Work limits and accessibility metadata stay checked: node, point, text
+ *   and serialization budgets, and the control-character refusal for
+ *   accTitle and accDescr, which real hostile input still reaches.
+ * Evidence that would disprove it: hostile authored text in any family on
+ * this writer that leaves the public output failing the full security walk,
+ * the document envelope or an XML parser (renderer-security.test.ts), or any
+ * output or refusal that differs from full validation on the real corpus. */
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
@@ -157,10 +188,12 @@ export function drawDirect(
   const external = family.startsWith('family:')
   if (external) emission.uncertain()
   let emittedHeader = emission.snapshot(header)
-  const validator = createDirectSceneValidator(header)
   // positioned.ts grants ownership only to the enrolled family's original
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
+  // That producer's drawing is trusted as written (owner decision 17): only
+  // its work limits are kept. A borrowed producer is still validated in full.
+  const validator = createDirectSceneValidator(header, { trusted: privateGroups })
   const ownedFragments = new WeakSet<object>()
   // A fragment goes back to the producer that drew it. Built-in producers are
   // trusted; an extension or borrowed producer gets a frozen fragment so it
@@ -279,5 +312,5 @@ export function drawDirect(
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
   const paint = inspectPaint(paintHeader, parts, emission.observe)
   emission.finish(paint, paintHeader)
-  return { svg, header: paintHeader, preparedText, paint }
+  return { svg, header: paintHeader, preparedText, paint, written: privateGroups }
 }
