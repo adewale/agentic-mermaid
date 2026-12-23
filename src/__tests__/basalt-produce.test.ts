@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { withRouteGraphProducer, withRouteGraphRequest, withResolvedRouteGraphRequest, type ProducedRoute } from '../basalt/graph/produce.ts'
+import '../scene/builtin-backends.ts'
+import { withResolvedRouteGraphLayoutRequest } from '../basalt/graph/resolved-produce.ts'
 import { layoutGraphSync, graphCandidatePolicy, graphCandidateProduction, graphPlacementRoutingSetup, prepareGraphPlacement, groupsNarrowerThanTitlesBy, type LayoutPassContext } from '../layout-engine.ts'
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
@@ -367,4 +369,17 @@ test('the original title-readability predicate consumes genuine live group width
     state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...rectangleFromSize(box.x, box.y, width - 0.625, box.height) })
     expect(groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, read)).toBe(true)
   })
+})
+
+test('layout-only route requests serve a sketch backend whose SVG Basalt declines, with the original layout', () => {
+  const source = 'flowchart TD\nsubgraph G[Sketched group]\nA[Rough source] -->|caption| B[Rough target]\nend\nB --> C'
+  const rough = resolveRenderRequestForExecution(source, { style: 'hand-drawn' }, 'svg')
+  expect(resolvedRenderExecutionPlanOf(rough).backend?.inputName).not.toBe('default')
+  expect(() => withResolvedRouteGraphRequest(rough, scope => scope.withProducer(producer => producer.produce()))).toThrow(TypeError)
+  const produced = withResolvedRouteGraphLayoutRequest(rough, scope => scope.withProducer(producer => {
+    const value = producer.produce()
+    expect(actual(value)).toEqual(expected(layoutGraphSync(producer.graph, { ...producer.options, diagramTitle: undefined })))
+    return value
+  }))
+  expect(produced.request).toBe(rough)
 })
