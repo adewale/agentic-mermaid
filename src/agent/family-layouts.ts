@@ -108,7 +108,7 @@ export class FamilyLayoutError extends Error {
 }
 
 /** Project one already-resolved request without re-reading raw public options. */
-export function positionResolvedFamilyArtifact(d: ParsedDiagram, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): ProjectedFamilyArtifact | null {
+export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): ProjectedFamilyArtifact | null {
   const executionPlan = resolvedRenderExecutionPlanOf(request)
   const descriptor = executionPlan.family
   if (descriptor.id !== d.kind) {
@@ -266,7 +266,7 @@ export function layoutFamilyToRendered(d: ParsedDiagram, options: PositionFamily
 }
 
 /** Facade for adapters that already own a canonical request receipt. */
-export function layoutResolvedFamilyToRendered(d: ParsedDiagram, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
+export function layoutResolvedFamilyToRendered(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): RenderedLayout | null {
   return positionResolvedFamilyArtifact(d, request, options)?.rendered ?? null
 }
 
