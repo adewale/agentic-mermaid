@@ -85,6 +85,22 @@ test('actual source references distinguish actual array/anchor publication, inde
   expect(state.sourceReferences(at).label).not.toBe(discarded.label)
 })
 
+test('caption route views follow a metadata-only write and its rollback, which move no geometry', () => {
+  const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), context = createRouteCaptionContext(state)
+  const live = () => { const row = state.edges[at]!; return { ...row.data, points: state.pathPoints(row.path), labelPosition: state.point(row.label!) } }
+  const before = context.route(at), revision = state.geometry.revision
+  expect(before).toStrictEqual(live())
+  expect(context.route(at)).toBe(before)
+  const frame = state.checkpoint()
+  state.clearRouteCertificate(at)
+  expect(state.geometry.revision).toBe(revision)
+  expect(context.route(at)).not.toStrictEqual(before)
+  expect(context.route(at)).toStrictEqual(live())
+  state.rollback(frame)
+  expect(state.geometry.revision).toBe(revision)
+  expect(context.route(at)).toStrictEqual(before)
+})
+
 test('route replacement preserves point aliases through reorder, drop and nested rollback', () => {
   const state = actual(labeled.source), at = state.edges.findIndex(row => row.presentation.label), row = state.edges[at]!
   const first = { x: -0, y: 1 / 3 }, second = { x: 2 / 3, y: -0 }, values = [first, second, first]

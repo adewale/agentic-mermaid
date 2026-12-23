@@ -140,6 +140,11 @@ export interface GeometrySlab<Unit extends GeometryUnit> extends GeometryView<Un
   snapshot(): GeometryView<Unit>
   /** Metadata changes share the geometry write log. No entry outside a pass. */
   recordUndo(undo: () => void): void
+  /** Advances on every recordUndo call, journalled or not, and on every
+   * rollback that replays an entry. With `revision`, which advances on every
+   * effective geometry write, it covers every write recorded through this
+   * slab: a value derived from both may be served again while neither moved. */
+  edits: number
   currentCheckpoint: GeometryCheckpoint | undefined
   /** Checkpoints are nested and closed in LIFO order. */
   checkpoint(): GeometryCheckpoint

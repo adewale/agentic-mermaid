@@ -18,24 +18,50 @@ export type CaptionPlacementResult = { status: 'completed' }
  * No caller-owned replacement setters or positioned geometry are authority. */
 export function createRouteCaptionContext(state: RouteStorage) {
   const input = (state).lanes, producer = (state), nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), groups = input.groupRoots
-  const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShapeAt(row, input.geometry.boxes, row.box) }
+  // Caption seating reads every node's shape and every edge's route view for
+  // each seat it tries, and writes only between trials. Every write to the
+  // rows, values and boxes these views are built from is recorded through
+  // the slab, which advances its revision or its edits count, so a view taken
+  // since neither moved is served without reading its parts again.
+  const geometry = state.geometry
+  const shapes: Array<ReturnType<typeof routeNodeShapeAt> | undefined> = [], shapeRevisions: number[] = [], shapeEdits: number[] = []
+  const shape = (at: number) => {
+    const last = shapes[at]
+    if (last && shapeRevisions[at] === geometry.revision && shapeEdits[at] === geometry.edits) return last
+    const row = input.nodes[at]!, value = routeNodeShapeAt(row, geometry.boxes, row.box)
+    shapes[at] = value; shapeRevisions[at] = geometry.revision; shapeEdits[at] = geometry.edits
+    return value
+  }
   const edge = (at: number) => input.edges[at]!.data
   const points = (at: number): readonly Point[] => input.pathPoints(input.edges[at]!.path)
   const label = (at: number) => { const atPoint = input.edges[at]!.label; return atPoint === undefined ? undefined : input.point(atPoint) }
-  const group = routeGroupFrames(input.geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle }))
+  const frame = routeGroupFrames(geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle }))
+  const frames: Array<ReturnType<typeof frame> | undefined> = [], frameRevisions: number[] = [], frameEdits: number[] = []
+  const group = (at: number) => {
+    const last = frames[at]
+    if (last && frameRevisions[at] === geometry.revision && frameEdits[at] === geometry.edits) return last
+    const value = frame(at)
+    frames[at] = value; frameRevisions[at] = geometry.revision; frameEdits[at] = geometry.edits
+    return value
+  }
   const access = { nodes, edges, groups, id: (at: number) => input.nodes[at]!.source.id, shape, edge, points, label, group, children: (at: number) => input.groups[at]!.children,
     ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
-  // Caption seating reads an edge's route view many times between writes.
-  // Its parts keep their identity until a write replaces them: the edge's
-  // data row, the slab's path values and its label point. An unchanged view
-  // is therefore served again rather than spread afresh.
+  // An edge's route view keeps its identity while its parts do: the edge's
+  // data row, the slab's path values and its label point. After a write it
+  // is served again if none of them changed, rather than spread afresh.
   const view = (data: RouteEdgeData, values: readonly Point[], labelPosition: Point | undefined) => ({ ...data, points: values, labelPosition })
-  const routes: Array<{ data: RouteEdgeData; points: readonly Point[]; label: Point | undefined; value: ReturnType<typeof view> } | undefined> = []
+  type RouteView = { data: RouteEdgeData; points: readonly Point[]; label: Point | undefined; value: ReturnType<typeof view>; revision: number; edits: number }
+  const routes: Array<RouteView | undefined> = []
   const route = (at: number) => {
-    const data = edge(at), values = points(at), labelPosition = label(at), last = routes[at]
-    if (last && last.data === data && last.points === values && last.label === labelPosition) return last.value
+    const last = routes[at]
+    if (last && last.revision === geometry.revision && last.edits === geometry.edits) return last.value
+    const data = edge(at), values = points(at), labelPosition = label(at)
+    if (last && last.data === data && last.points === values && last.label === labelPosition) {
+      last.revision = geometry.revision; last.edits = geometry.edits
+      return last.value
+    }
     const value = view(data, values, labelPosition)
-    routes[at] = { data, points: values, label: labelPosition, value }
+    routes[at] = { data, points: values, label: labelPosition, value, revision: geometry.revision, edits: geometry.edits }
     return value
   }
   const revisionRecord = (at: number) => {

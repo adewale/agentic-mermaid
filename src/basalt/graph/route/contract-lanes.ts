@@ -25,7 +25,8 @@ const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH)
 
 /** One fresh numeric lane authority, shared by the base and final-audit
  * recipes. Single-subject probes own scratch only, never a shadow graph. */
-function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
+function contractLaneRead(storage: RouteStorage, mode: 'base' | 'caption' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
+  const input = storage.lanes, geometry = storage.geometry
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
   const final = mode === 'caption' || mode === 'audit' || mode === 'producer' && preserveLabels
   const owner = (at: Member) => typeof at === 'number' ? at : at.owner
@@ -42,12 +43,29 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const points = (at: Member): readonly Point[] => typeof at === 'number' ? input.pathPoints(input.edges[at]!.path) : at.points
   const label = (at: Member): Point | undefined => { if (typeof at !== 'number') return at.label; const row = input.edges[at]!.label; return row === undefined ? undefined : input.point(row) }
   const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
+  // A lane proof reads a node's shape for every lane it tests. The view is
+  // taken again only after a write recorded through the slab (its revision
+  // or edits count moved): node rows and boxes change only by such writes.
+  const shapes: Array<ReturnType<typeof routeNodeShapeAt> | undefined> = [], shapeRevisions: number[] = [], shapeEdits: number[] = []
   const shape = (at: number): ShapeRoutingInput => {
     if (at >= nodes.length) return { ...box(input.groups[at - nodes.length]!.box), shape: 'rectangle' }
-    const node = input.nodes[at]!
-    return routeNodeShapeAt(node, input.geometry.boxes, node.box)
+    const last = shapes[at]
+    if (last && shapeRevisions[at] === geometry.revision && shapeEdits[at] === geometry.edits) return last
+    const node = input.nodes[at]!, value = routeNodeShapeAt(node, geometry.boxes, node.box)
+    shapes[at] = value; shapeRevisions[at] = geometry.revision; shapeEdits[at] = geometry.edits
+    return value
   }
   const id = (at: number) => at < nodes.length ? input.nodes[at]!.source.id : input.groups[at - nodes.length]!.id
+  // Group frames follow the same rule; a group row of these inputs never changes.
+  const frame = routeGroupFrames(geometry, () => input.groups, group => ({ id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion }))
+  const frames: Array<ReturnType<typeof frame> | undefined> = [], frameRevisions: number[] = [], frameEdits: number[] = []
+  const group = (at: number) => {
+    const last = frames[at]
+    if (last && frameRevisions[at] === geometry.revision && frameEdits[at] === geometry.edits) return last
+    const value = frame(at)
+    frames[at] = value; frameRevisions[at] = geometry.revision; frameEdits[at] = geometry.edits
+    return value
+  }
   const claimedClasses: RouteClass[] = []
   if (mode === 'audit') for (const at of edges) { const edge = data(at), value = claim(at); if (edge.edgeIndex !== undefined && value) claimedClasses[edge.edgeIndex] = value.routeClass }
   const classes = mode === 'audit' ? claimedClasses : mode === 'producer' ? input.producerClasses : undefined
@@ -90,7 +108,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
     fixedLabels: mode === 'caption' ? true : mode === 'producer' ? preserveLabels : undefined,
-    group: routeGroupFrames(input.geometry, () => input.groups, group => ({ id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion })),
+    group,
     children: at => input.groups[at]!.children, terminals: () => terminals,
     nodeCandidates(axis, cross) {
       if (!nodes.length) return nodes
@@ -226,26 +244,26 @@ function deferredSideUse(input: RouteLaneInputs, measure: () => Map<string, numb
 }
 
 /** Exact laneContextFor BASE policy for the source terminal repair. */
-export function createRouteBaseLanes(storage: RouteStorage) { return contractLaneRead((storage).lanes, 'base') }
+export function createRouteBaseLanes(storage: RouteStorage) { return contractLaneRead(storage, 'base') }
 /** Final claimed-class/clearance policy used by the original hitch audit. */
 export function createRouteAuditLanes(storage: RouteStorage) {
-  const lanes = contractLaneRead((storage).lanes, 'audit')
+  const lanes = contractLaneRead(storage, 'audit')
   return { ...lanes, sideUse: lanes.sideUse! }
 }
 /** Exact producer-class/occupancy policy of applyRouteContracts. Options are
  * the source's label-preservation request, never an audit proof flag. */
 export function createRouteProducerLanes(storage: RouteStorage, options?: { preserveLabels?: boolean }) {
-  const lanes = contractLaneRead((storage).lanes, 'producer', Boolean(options?.preserveLabels), (storage))
+  const lanes = contractLaneRead(storage, 'producer', Boolean(options?.preserveLabels), (storage))
   return { ...lanes, sideUse: lanes.sideUse!, straighten: lanes.straighten! }
 }
 
 /** The actual private-channel/excursion BASE recipe, with fixed/final labels
  * and no certified classes, side occupancy or crossing cache. */
-export function createRouteCaptionLanes(storage: RouteStorage) { return contractLaneRead((storage).lanes, 'caption') }
+export function createRouteCaptionLanes(storage: RouteStorage) { return contractLaneRead(storage, 'caption') }
 
 /** One genuine final-claim closing scan owns live writes and its final port
  * allocator. The read-only audit above retains its write-free probe. */
 export function createRouteClosingLanes(storage: RouteStorage) {
-  const lanes = contractLaneRead((storage).lanes, 'audit', false, (storage))
+  const lanes = contractLaneRead(storage, 'audit', false, (storage))
   return { ...lanes, sideUse: lanes.sideUse!, straighten: lanes.straighten!, allocatePorts: lanes.allocatePorts! }
 }

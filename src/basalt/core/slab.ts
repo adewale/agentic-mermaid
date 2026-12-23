@@ -66,12 +66,13 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
   const pointView: PointColumns = Object.assign(points.view, { role: pointRoles })
   const journal: Array<() => void> = []
   let current: GeometryCheckpoint | undefined
-  const recordUndo = (undo: () => void): void => { if (current) journal.push(undo) }
+  const recordUndo = (undo: () => void): void => { slab.edits++; if (current) journal.push(undo) }
   const point = (input: PointInput) => ({ owner: input.owner, x: input.x, y: input.y, active: 1 })
   const slab: GeometrySlab<Unit> = {
     identity, identities, unit, revision: 0,
     boxes: boxView, points: pointView, paths: paths.view, ellipses: ellipses.view,
     get currentCheckpoint() { return current },
+    edits: 0,
     recordUndo,
     appendBox(input) {
       const prior = boxes.append(input)
@@ -168,6 +169,7 @@ export function createGeometrySlab<Unit extends GeometryUnit>(unit: Unit, identi
     commit(token) { current = token.parent; if (!current) journal.length = 0 },
     rollback(token) {
       const didChange = slab.revision !== token.revision
+      if (journal.length > token.start) slab.edits++
       for (let i = journal.length - 1; i >= token.start; i--) journal[i]!()
       journal.length = token.start; current = token.parent
       if (didChange) slab.revision++
