@@ -1418,6 +1418,30 @@ if a family's Basalt path is not faster than its current one.
       of diagrams slower in both runs was 4 in one pair of runs and 1 in
       the next.
 
+32. Two more owner answers on the gates (23 December 2026).
+    - **G7(a)'s self-check uses the same two-run rule as Basalt.** This
+      settles decision 27's wording. A run is void only when the same
+      self-against-self comparison is beyond the band in both runs, as
+      `paired-both` reports in `selfFlagsInBoth`. A single run's self-flags
+      do not void it: the band is the 95th percentile of public's own
+      drift, so about 5% of self-comparisons fall outside it in every run
+      by construction. Today's runs had 8 to 16 self-flags each, and 0, 0,
+      1 and 0 that were beyond the band in both runs of a pair. A
+      self-comparison flagged in both runs is re-timed as in decision 31
+      before it voids the run.
+    - **Switching Basalt on may add 1–9 requests per graph-kit family.**
+      This amends decision 24's expectation of 1–2. Every family stays
+      within its ceilings with the switch on, as measured on the
+      `packaging` lane. The extra requests are the kit's lazily loaded
+      pieces:
+      - Usecase +9, Agentflow +6, State +5, Flowchart +4;
+      - Block and Swimlane +3, Architecture +2;
+      - Class, ER and C4 +1;
+      - the other 23 families 0.
+
+      Merging the pieces to reach 1–2 would make the families that use
+      part of the kit download more bytes.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
