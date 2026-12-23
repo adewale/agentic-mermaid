@@ -57,15 +57,14 @@ function overlap(state: RouteStorage): void {
 }
 
 test('nodes that overlap in every candidate are drawn with an uncertified layout and refused by strict safety', () => {
-  const source = 'flowchart LR\nActualVetoAlpha --> ActualVetoBeta', render = (options: RenderOptions) => withCandidateDefect(overlap, () => onBasalt(() => renderMermaidSVGWithReceipt(source, options)))
+  // No edge: the overlap is the only finding, so nothing else rejects it.
+  const source = 'flowchart LR\nA[Overlap alpha]\nB[Overlap beta]', render = (options: RenderOptions) => withCandidateDefect(overlap, () => onBasalt(() => renderMermaidSVGWithReceipt(source, options)))
   const paint = render({ embedFontImport: false }).receipt.layoutCertification
   if (paint?.unit !== 'px') throw new Error('Expected actual graphical paint receipt')
   // The candidate check's own finding, kept by the final family check.
-  expect(paint.geometry).toMatchObject({ status: 'uncertified', strategy: 'default' })
-  expect(paint.geometry!.attempts).toBeGreaterThan(1)
-  expect(paint.geometry?.violations.map(violation => violation.kind)).toContain('nodeOverlaps')
+  expect(paint.geometry).toMatchObject({ status: 'uncertified', strategy: 'default', attempts: 3, violations: [{ kind: 'nodeOverlaps', targets: ['A', 'B'] }] })
   expect(paint.status).not.toBe('passed')
-  expect(() => render({ embedFontImport: false, layoutSafety: 'strict' })).toThrow('No certified layout')
+  expect(() => render({ embedFontImport: false, layoutSafety: 'strict' })).toThrow('default: nodeOverlaps: A overlaps B')
 })
 
 test('the final family check reports an overlap that appears after selection', () => {
