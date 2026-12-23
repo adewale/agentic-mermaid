@@ -1403,6 +1403,21 @@ if a family's Basalt path is not faster than its current one.
       and other work continues. Nothing that depends on the answer merges
       until the owner answers. A different answer redoes only that branch.
 
+31. Two owner answers on the gates (23 December 2026).
+    - **G8 is not enforced on the switch-on path before the flip.** Until
+      the flip, `check:browser-lazy` judges only the default path, and the
+      switch-on figures stay informational. The flip makes the switch-on
+      path the default, so G8 judges it then. The `basalt/g8-on` lane, which
+      built the opposite answer, is not merged.
+    - **G7(a) confirms flagged diagrams with longer timing.** This amends
+      decision 27. A diagram slower than the band in both runs is timed
+      again, with 100 interleaved rounds per arm. It counts against the gate
+      only if it is still beyond the band. The reason is that the gate's 5–7
+      rounds per diagram are too few for small diagrams. On `mermaid-4813`,
+      single rounds ranged from 0.64 to 1.64, and on the same code the list
+      of diagrams slower in both runs was 4 in one pair of runs and 1 in
+      the next.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
