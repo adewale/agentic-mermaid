@@ -162,6 +162,18 @@ export function renderMermaidASCII(
   return renderMermaidASCIIWithReceipt(text, options).text
 }
 
+/** A terminal render and its receipt. Each part has one producer:
+ * - `text`: the cell document the family adapter drew, encoded and secured here.
+ * - `outputPolicy`: the resolved terminal output policy.
+ * - `receipt`: request facts (`receiptOf`); `diagnostics` adds config, terminal
+ *   appearance and drawing diagnostics; `layoutCertification` checks the
+ *   retained cell document against the exact encoded text, in cells only.
+ * - `terminalStyle`: the terminal appearance projection.
+ * Two parts are graphical, not terminal, facts: `terminalStyle.connectorProjection`
+ * and the TERMINAL_CONNECTOR_* diagnostics come from the request's pixel layout
+ * and Scene lowering, computed on first access to `receipt` or `terminalStyle`;
+ * Architecture's cells project its pixel placement. Cell certification stays
+ * distinct from pixel certification, and text-only output from a consumed receipt. */
 export interface RenderedAscii {
   text: string
   receipt: RenderRequestReceipt
