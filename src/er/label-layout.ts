@@ -21,20 +21,6 @@ export function erRelationshipBlock(rel: Pick<PositionedErRelationship, 'label' 
   return preparePixelText(resolveLabelContent(rel.label, rel.labelContent), { transform: role?.textTransform ?? style.edgeTextTransform, fontSize: role?.fontSize ?? style.edgeLabelFontSize, fontWeight: role?.fontWeight ?? style.edgeLabelFontWeight, letterSpacing: role?.letterSpacing ?? style.edgeLetterSpacing })
 }
 
-/** Completed ER labels belong to the exact artifact returned by family layout.
- * The producer reservation is only a preference; the final center is resolved
- * after every route/frame/title transform with the request's actual style. */
-export function finalizeErRelationshipLabels(diagram: PositionedErDiagram, style: ResolvedRenderStyle, styleFace?: Readonly<InternalStyleFace>, work?: ErGeometryWork, planner?: 'indexed-prefix'): PositionedErRelationship[] {
-  const failed: PositionedErRelationship[] = []
-  const positions = placeRelationshipLabels(diagram, style, styleFace, work ?? { operations: 0 }, true, failed, planner)
-  for (const rel of diagram.relationships) {
-    const center = positions.get(rel)
-    if (center) rel.finalLabelPosition = { ...center }
-    else delete rel.finalLabelPosition
-  }
-  return failed
-}
-
 /** Exact same caption policy, evaluated before a route candidate commits. */
 export function erCandidateCaptionClear(diagram: PositionedErDiagram, index: number, points: Point[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): boolean {
   const original = diagram.relationships[index]!

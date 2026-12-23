@@ -6,7 +6,7 @@ import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { layoutClassDiagram } from '../class/layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutErOnBasalt } from '../basalt/families/er/index.ts'
 import { parseXYChart } from '../xychart/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { parseQuadrantChart } from '../quadrant/parser.ts'
@@ -224,14 +224,14 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
     const canonical = serializeMermaid(agent.value)
     expect(parseMermaid(canonical).ok).toBe(true)
 
-    const routed = layoutErDiagram(parseErDiagram(lines(`erDiagram
+    const routed = layoutErOnBasalt(parseErDiagram(lines(`erDiagram
   subgraph local
     direction TB
     A ||--|| B : local
   end
   C ||--|| D : unrelated`)))
     const unrelated = routed.relationships.find(relation => relation.entity1 === 'C' && relation.entity2 === 'D')!
-    const withoutScopedDirection = layoutErDiagram(parseErDiagram(lines(`erDiagram
+    const withoutScopedDirection = layoutErOnBasalt(parseErDiagram(lines(`erDiagram
   subgraph local
     A ||--|| B : local
   end
@@ -257,7 +257,7 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
       const a = unrelated.points[index - 1]!, b = unrelated.points[index]!
       expect(Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01).toBe(true)
     }
-    const groupOnly = layoutErDiagram(parseErDiagram(lines(`erDiagram
+    const groupOnly = layoutErOnBasalt(parseErDiagram(lines(`erDiagram
   subgraph a [Alpha]
   end
   subgraph b [Beta]

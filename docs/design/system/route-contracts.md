@@ -458,8 +458,9 @@ debug layouts emit `family-layout` / `orthogonal-box` certificates for
 relationship endpoints anchored on class/entity boxes. Default layout JSON
 remains certificate-free.
 
-Class and ER still render through their own ELK engines (`src/class/layout.ts`,
-`src/er/layout.ts` call `elkLayoutSync` directly), so they do not participate
+Class and ER still render through their own ELK engines (Basalt's
+`src/basalt/families/class` and `src/basalt/families/er` place them through
+the direct ELK kernel), so they do not participate
 in the graph route straightener or port ranking. This is deliberate: class and
 ER boxes carry compartment/attribute-row geometry and cardinality endpoint
 semantics that the generic flowchart graph pass does not model. Projecting them

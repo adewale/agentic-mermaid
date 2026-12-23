@@ -337,15 +337,17 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
-- [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
-  (`todo`). `src/basalt/families/er/**` holds moved copies of the er
-  family's stages until the graph-kit cutover (decision 14) deletes
-  `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
-  `ER_STYLE` duplicate `ER` and `ER_STYLE_DEFAULTS`, and the text blocks,
-  caption seats and drawing repeat their positioned counterparts. From the
-  ELK solve on, every stage (`route.ts`, the caption search in `labels.ts`)
-  reads and writes the slab rows, and the positioned view is read from them
-  (`positioned.ts`); only these duplicated copies remain.
+- [ ] **TRANS-12 — Basalt ER paint beside the positioned ER renderer**
+  (`todo`). ER lays out only on Basalt (`src/basalt/families/er`); the
+  original layout is gone. Two copies remain. `src/er/renderer.ts` draws a
+  positioned view the position cache copied (Scene, PNG, verify and layout
+  consumers), because Basalt's drawing reads the layout retained for the
+  view the family hook returned; `basalt-er.test.ts` fails if the two
+  drawings differ. `ER_METRICS` and `ER_STYLE` duplicate `ER` and
+  `ER_STYLE_DEFAULTS` in `src/er/layout.ts`, and the caption separation in
+  `src/er/label-layout.ts` repeats Basalt's `labels.ts` for that renderer.
+  Draw copied views on Basalt, then delete the renderer, the label layout
+  and the duplicated constants.
 
 - [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
   (`todo`). `src/basalt/families/class/**` holds moved copies of the class
@@ -402,10 +404,10 @@ gone from code and current docs. Dated documents may keep old words.
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) is on: it selects Basalt for Flowchart and
   State SVG (the staged SVG producer),
-  every output of Class and ER (hook-level kits), and positioned Flowchart
+  every output of Class (a hook-level kit), and positioned Flowchart
   and State consumers (the Scene adapter, installed by `basalt/graph-kit.ts`
-  through `installGraphKitLayout`). Architecture, C4 and Block lay out only
-  on Basalt. The earlier private scopes remain: `withBasaltPublicSvg`,
+  through `installGraphKitLayout`). Architecture, C4, Block and ER lay out
+  only on Basalt. The earlier private scopes remain: `withBasaltPublicSvg`,
   `withBasaltAsyncPublicSvg`, `withBasaltSwimlaneSvg`,
   `withBasalt{Agentflow,Usecase,Block}Svg`, `withBasaltGraphLayout`, and the
   per-family staging predicates; tests of the original path turn the switch

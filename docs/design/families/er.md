@@ -3,8 +3,10 @@
 ## Overview
 
 The ER family follows the standard parse → layout → render pipeline:
-`src/er/parser.ts` → `src/er/layout.ts` (ELK layered) →
-`src/er/renderer.ts` (SceneGraph lowering + DefaultBackend). The agent
+`src/er/parser.ts` → Basalt's ER stages (`src/basalt/families/er`: ELK
+layered placement on the slab, routing, caption seats) → Basalt's ER paint,
+or `src/er/renderer.ts` for a positioned view the position cache copied
+(SceneGraph lowering + DefaultBackend). The agent
 surface owns a separate structured body (`src/agent/er-body.ts`) under the
 structured-or-opaque contract.
 
@@ -57,8 +59,9 @@ unchanged).
 ## Config (wire-or-warn, P4)
 
 The typed `er` frontmatter section (`ErRuntimeConfig` in
-`src/mermaid-source.ts`), applied by `applyErFrontmatterConfig` in
-`src/er/layout.ts` on both the render path and the verify layout path:
+`src/mermaid-source.ts`), applied by `applyErFrontmatterDirection` and
+`resolveErRenderOptions` in `src/er/layout.ts` on both the render path and
+the verify layout path:
 
 - **Wired**: `layoutDirection` (precedence: in-body `direction` statement >
   `er.layoutDirection` > LR default), `nodeSpacing`, `rankSpacing`

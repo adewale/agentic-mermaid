@@ -53,9 +53,7 @@ const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRender
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const basaltClass = await import('../../src/basalt/families/class/index.ts')
-const basaltEr = await import('../../src/basalt/families/er/index.ts')
 const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
-const { installBasaltErKit } = await import('../../src/svg-family-hooks/er.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -65,7 +63,7 @@ const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-de
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
   await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
   await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
-  await import('../../src/browser-lazy/families/block.ts'), await import('../../src/browser-lazy/families/er.ts')]
+  await import('../../src/browser-lazy/families/block.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -153,15 +151,14 @@ async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
   try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit(false) }
 }
 
-// Class and er: Basalt serves through the family's hooks (every output), not
-// a staged renderer. Count its layouts through recording kits. Architecture
-// and C4 have no other path.
-const BASALT_ONLY = new Set(['architecture', 'c4'])
+// Class: Basalt serves through the family's hooks (every output), not a
+// staged renderer. Count its layouts through a recording kit. Architecture,
+// C4 and ER have no other path.
+const BASALT_ONLY = new Set(['architecture', 'c4', 'er'])
 let hookLayouts = 0
 const counted = <A extends unknown[], R>(layout: (...args: A) => R) => (...args: A): R => { const value = layout(...args); hookLayouts++; return value }
 const installRecordingKits = () => {
   installBasaltClassKit({ ...basaltClass, basaltClassLayout: counted(basaltClass.basaltClassLayout) })
-  installBasaltErKit({ ...basaltEr, layoutBasaltEr: counted(basaltEr.layoutBasaltEr) })
 }
 installRecordingKits()
 
