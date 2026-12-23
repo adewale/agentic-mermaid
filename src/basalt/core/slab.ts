@@ -10,6 +10,11 @@ type ColumnKey = Exclude<keyof BoxColumns | keyof PointColumns | keyof PathColum
 
 type ColumnTable<Key extends ColumnKey> = { length: number } & Record<Key, Float64Array>
 
+// Columns start on one shared empty array and get storage at their first row:
+// a render writes several slabs, and most leave some primitive kinds empty.
+// Nothing writes past `length`, so the shared array is only ever read.
+const EMPTY = new Float64Array(0)
+
 class Columns<Key extends ColumnKey> {
   readonly view: ColumnTable<Key>
   readonly keys: readonly Key[]
@@ -17,7 +22,7 @@ class Columns<Key extends ColumnKey> {
     this.keys = keys
     this.view = { length: 0 } as ColumnTable<Key>
     const arrays: Record<Key, Float64Array> = this.view
-    for (const key of keys) arrays[key] = new Float64Array(8)
+    for (const key of keys) arrays[key] = EMPTY
   }
   get length(): number { return this.view.length }
   read(index: number): Record<Key, number> {
@@ -37,7 +42,7 @@ class Columns<Key extends ColumnKey> {
     if (index === this.view[this.keys[0]!].length) {
       const arrays: Record<Key, Float64Array> = this.view
       for (const key of this.keys) {
-        const grown = new Float64Array(index * 2)
+        const grown = new Float64Array(Math.max(8, index * 2))
         grown.set(arrays[key]); arrays[key] = grown
       }
     }
