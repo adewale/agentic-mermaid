@@ -14,6 +14,14 @@ export function graphicalOutputSecurityMode(request: ResolvedRenderRequest): Res
   return request.output === 'png' ? 'strict' : request.renderOptions.security
 }
 
+/** The palette a drawing for this output is written with. A PNG cannot
+ * consume a remote CSS @import, so a raster drawing has the font import off.
+ * Output-only: the request and its appearance receipt keep the authored value. */
+export function graphicalOutputColors(request: ResolvedRenderRequest): ResolvedRenderRequest['appearance']['colors'] {
+  const colors = request.appearance.colors
+  return request.output === 'png' && colors.embedFontImport !== false ? { ...colors, embedFontImport: false } : colors
+}
+
 /** Internal receipt digest for completed graphical bytes. */
 export function renderedSvgDigest(value: unknown): string {
   assertFinalSvgByteBudget(value, 'graphical projection digest input')

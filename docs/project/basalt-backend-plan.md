@@ -640,7 +640,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `src/basalt/core/text` | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
@@ -1283,6 +1283,40 @@ if a family's Basalt path is not faster than its current one.
       because nothing writes the slab between recording and writing.
     - **G1.** SVG stays byte-identical. A viewBox change on any real diagram
       is reported rather than committed.
+
+24. Request-count ceilings stay (owner decision, 23 December 2026). With the
+    switch on, eight families exceed their G8 request-count ceiling. Flowchart
+    makes 53 requests against 43, because the bundler splits code the Basalt
+    kits share into many small chunks. Their byte ceilings are met. The
+    ceilings are not raised. The cutover packages each Basalt kit as one
+    chunk, so that switching on adds one or two requests per family.
+25. Verification gates (owner decision, 23 December 2026). This amends
+    decision 6.
+    - **G1 is split in two.**
+      - **G1a (gate).** Over the real diagrams and one-step variants of each
+        (an added edge, an added isolated node): no crash, content conserved
+        (every source element drawn once), hard rubric metrics zero, and no
+        certificate worse than its baseline unless listed. A render error
+        fails the gate; it is not hashed as output.
+      - **G1b (gate on classification).** Every byte difference from the
+        baseline is classified:
+        - numeric within 1e-6, which passes;
+        - geometric with invariants and `quality:impact` unchanged, which
+          passes once the owner approves it by name;
+        - worse on a real diagram, which needs `layout-tradeoff-approved`.
+    - **Decision 6 is amended.** Phase A no longer requires exact
+      reproduction. A difference is reported with its class and approved,
+      not engineered away.
+    - **G4 is extended (gate).** Each pipeline gives identical bytes and
+      receipts with itself:
+      - repeated renders, cold and warm caches;
+      - different call orders, including layout, `verify` and PNG before
+        SVG;
+      - after a caller writes to returned values.
+    - **Diagnostics, not gates:** the one-ulp perturbation run, seeded-defect
+      kill rates, and geometry stability under edits. Generated or variant
+      inputs block only on invariant breaks: crash, lost content, or an
+      unreadable or uncertified drawing.
 
 ## 11. Sources
 

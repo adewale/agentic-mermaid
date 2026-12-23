@@ -6,7 +6,7 @@ import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { createInlineColorAttributeResolver, resolveInlineColorAttribute } from '../theme.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
 import { inspectScenePaintGeometry, paintPrimitiveReadSource, scenePaintSketched, scenePrimitiveMatrix, scenePrimitiveSketchInk, scenePrimitiveTurnedOutline, sceneGroupOpacity, type ScenePaintGeometryInspection, type ConnectorPaintRead, type PaintPathRead, type ScenePaintGeometry as ScenePaintPrimitive } from './inspection.ts'
-import type { MarkerDescriptor, SceneDoc, SceneOwner, ScenePoint, SceneTransform } from './ir.ts'
+import type { SceneDoc, SceneOwner, ScenePoint, SceneTransform } from './ir.ts'
 import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from './transforms.ts'
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
@@ -482,10 +482,6 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   const lastMarkers = new Map<string, MarkerTarget>()
   let markerColor: ReturnType<typeof createInlineColorAttributeResolver> | undefined
   const resolveMarkerColor = (value: string): string | undefined => (markerColor ??= createInlineColorAttributeResolver())(value, scene.colors)
-  // A resource's fill and paint identity depend on its definition alone, so
-  // they are read once per descriptor that several ends share.
-  const resources = new Map<MarkerDescriptor | undefined, { mayFill?: boolean; identity?: [string | undefined] }>()
-  const resource = (descriptor: MarkerDescriptor | undefined) => { let value = resources.get(descriptor); if (!value) resources.set(descriptor, value = {}); return value }
   const supported = options.outputSupported !== false && !scene.family.startsWith('family:')
   for (const primitive of connectors) {
     const node = paintPrimitiveReadSource(primitive)
@@ -510,8 +506,8 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
       const region = emitted?.region ?? marker
       const witnesses = measuredWorld && knownMapping ? markerInkWitnesses(descriptor, region, resolveMarkerColor, work) : undefined
       const actualInk = measuredWorld && knownMapping && descriptor?.paint?.vectorEffect !== 'non-scaling-stroke' && markerHasInk(descriptor, witnesses, resolveMarkerColor, work)
-      const mayFill = resource(descriptor).mayFill ??= markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
-      const paintIdentity = semantic && (primitive.groupOpacity ?? 1) === 1 && primitive.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? (resource(descriptor).identity ??= [markerPaintIdentity(descriptor, resolveMarkerColor, work)])[0] : undefined
+      const mayFill = markerMayHaveOpaqueFill(resolveMarkerColor, descriptor, work)
+      const paintIdentity = semantic && (primitive.groupOpacity ?? 1) === 1 && primitive.ancestors.length === 0 && (!node.stroke.mixBlendMode || node.stroke.mixBlendMode === 'normal') ? markerPaintIdentity(descriptor, resolveMarkerColor, work) : undefined
       // The polygon proof decides only contacts with text and other markers;
       // most ends meet neither, so it is prepared on first use.
       let proof: MarkerPolygonProof | undefined | null = semantic && exactWorld ? null : undefined

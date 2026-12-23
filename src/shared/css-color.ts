@@ -95,10 +95,6 @@ function safeCssToken(value: unknown, allowVariables: boolean): string | undefin
   return (allowVariables && outer === 'var') || CSS_COLOR_FUNCTIONS.has(outer) ? color : undefined
 }
 
-export function isSafeCssColor(value: string): boolean {
-  return safeCssColor(value) !== undefined
-}
-
 const CSS_PAINT_KEYWORDS = new Set(['currentcolor', 'none'])
 
 /**

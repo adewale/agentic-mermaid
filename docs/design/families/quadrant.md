@@ -76,7 +76,7 @@ legend still lists every point. Scene-IR marks carry the resolved paint.
 `src/quadrant/config.ts` wires the documented QuadrantChartConfig
 (config-defs-quadrant-chart-config.html); the lint list is registry-owned:
 
-**Wired** (`QUADRANT_WIRED_CONFIG_FIELDS`): `chartWidth`, `chartHeight`
+**Wired**: `chartWidth`, `chartHeight`
 (canvas size; the square plot side derives after fixed chrome),
 `titleFontSize`, `titlePadding`, `quadrantPadding`, `quadrantLabelFontSize`,
 `xAxisLabelFontSize`, `yAxisLabelFontSize`, `xAxisLabelPadding`,

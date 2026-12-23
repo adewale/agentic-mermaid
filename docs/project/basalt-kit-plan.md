@@ -67,12 +67,12 @@ holds it, so every family loads it. Per-module rows are in Appendix A.
 | --- | --- | ---: | ---: | --- | --- | --- |
 | K1 ELK layered kernel | K | 35 | 8,996 | 8 of 10 (not c4, block) | requirement | `graph/place/**` via `elk-solver.ts`, `kernel/json.ts` |
 | K2 parse, typed body, family config | K | 45 | 4,501 | all | most (mermaid-source, YAML, entities) | `admission.ts`, `svg-family-hooks/{flowchart,state}` prepare functions |
-| K3 text measurement | K | 16 | 1,146 | all | all (core) | `core/text.ts`, writer |
+| K3 text measurement | K | 16 | 1,146 | all | all (core) | `core/tables.ts` (`MeasuredTextTable`), writer |
 | K4 geometry, shape, path primitives | K | 31 | 2,829 | all | many | everywhere |
 | K5 orthogonal router (`layout/orthogonal-router.ts`) | K | 1 | 647 | fl sw c4 bl ar | gantt, gitgraph, eventmodeling | none directly (reached through `swimlane/layout.ts`) |
-| P1 direct drawing, Scene read/visitor programs | P | 28 | 4,151 | `renderer.ts`: fl st af sw c4 | Scene modules are core | `svg/graph-connectors.ts`, `route-graph-source.ts`, `direct-rectangle.ts`, `connector-writer.ts`, `paint-read.ts`, `viewport.ts`, `leaves.ts` (35 `renderer.ts` functions) |
+| P1 direct drawing, Scene read/visitor programs | P | 28 | 4,151 | `renderer.ts`: fl st af sw c4 | Scene modules are core | `svg/graph-connectors.ts`, `route-graph-source.ts`, `connector-writer.ts`, `paint-read.ts`, `viewport.ts`, `leaves.ts` (35 `renderer.ts` functions) |
 | P2 layout-engine graph glue | P | 24 | 3,284 | fl st af uc sw ar | 422 lines stay reachable from the public API via `layout/certification.ts` (optimization budget, port-coordinate placement) after ASCII architecture moves | `graph/production.ts`, `resolved-produce.ts`, `resolved-candidate.ts`, `route/prepare.ts`, `route/ports.ts`, `place/cache.ts`, `swimlane/*` (15 `layout-engine.ts` names) |
-| P3 route passes and route finishing | P | 41 | 12,159 | 6 to 9 of 10 | 131 lines after ASCII architecture moves (`ascii/grid.ts` → `forwardLinkFlags`, `ascii/converter.ts` → `classifyRoutes`, error classes) | 40 files under `graph/route/**`, `candidate-read.ts`, `certify/graph-layout.ts` |
+| P3 route passes and route finishing | P | 41 | 12,159 | 6 to 9 of 10 | 131 lines after ASCII architecture moves (`ascii/grid.ts` → `forwardLinkFlags`, `ascii/converter.ts` → `classifyRoutes`, error classes) | 40 files under `graph/route/**`, `candidate-read.ts` |
 | P4 positioned objects, custody, hooks | P | 16 | 760 | fl st af uc sw | — | `final-cache.ts`, `resolved-candidate.ts`, `route/model.ts`, hook-identity checks |
 | P5 layout and paint certification over old shapes | P | 14 | 4,107 | all (rubric, certification) | paint certification is core | `public-staging.ts`, `svg/graph-document.ts`, `svg/paint-read.ts`, `final-cache.ts`, `candidate-read.ts`, `route/**` (rubric metrics) |
 | P6 Scene validation, backend conformance, finishing | P | 15 | 3,478 | all | core | `public-staging.ts`, `svg/graph-document.ts`, `phase-bytes.ts`, `graph-connectors.ts`, `connector-writer.ts` |
@@ -85,8 +85,8 @@ Structural findings that shape the plan:
 
 1. **Basalt's static closure contains the whole old Flowchart/State pipeline
    because of three hook-identity checks.** `basalt/graph/resolved-produce.ts:60`,
-   `basalt/svg/direct-rectangle.ts:37` and `graphical-staging-eligibility.ts:6`
-   compare `plan.family.layout === FLOWCHART_SVG_HOOKS.layout`; referencing the
+   `basalt/svg/direct-rectangle.ts:37` (since deleted with the other unshipped
+   prototypes) and `graphical-staging-eligibility.ts:6` compare `plan.family.layout === FLOWCHART_SVG_HOOKS.layout`; referencing the
    hook object keeps `layoutGraphSync`, `projectGraphPositioned` and the hook
    tables (`basalt-exec.ts`: 337 lines leave the closure without them).
 2. **Basalt's swimlane is an adapter over the old pipeline.**
@@ -284,7 +284,7 @@ can run together.
 | W1.3 | Route stages on the slab: one `RouteAccess` per state, column readers, write log instead of `withPointCopy`/journal closures, grid index replacing `query` scans and `collectLaneGeometryBlockers` (D5, D6, D7, D9) | `src/basalt/graph/route/access.ts`, `model.ts`, `contract-lanes.ts`, `data.ts`, `src/basalt/core/**` | W0.1 (in flight: `route-speed`, 3 commits) | G1 after every pass | **estimate −8 to −12%** (largest) | 3 × 2–3 h, pass by pass |
 | W1.4 ⚑ | Single-pass emit and certify (D3, D4): record paint reads during emission; drop `recordGraph` → `writeFinalGraphSvg` double pass and the `inspectWrittenGraphPaint` re-read | `src/basalt/svg/graph-connectors.ts`, `graph-document.ts`, `paint-read.ts`, `viewport.ts`, `paint-recorder.ts` | W1.1 (same files) | G3 paint read streams equal on corpus before switching | **estimate −5 to −9%** (small diagrams) | 2 × 2–3 h |
 | W1.5 | Final family check over slab accessors (D8) | `src/basalt/graph/final-cache.ts` | W0.1 | receipt equal | estimate −1 to −2% | 2 h |
-| W1.6 ⚑ | Remove stability re-checks inside staging (R4-1: 15 `assertOriginalGraphicalStaging`) and the hook-identity checks (finding 1) | `src/basalt/graph/public-staging.ts`, `resolved-produce.ts`, `svg/direct-rectangle.ts`, `graphical-staging-eligibility.ts` | W0.1 (in flight: `staging-checks`) | Basalt closure no longer contains `layoutGraphSync` (`basalt-exec.ts`) | small (not measured) | 2 h |
+| W1.6 ⚑ | Remove stability re-checks inside staging (R4-1: 15 `assertOriginalGraphicalStaging`) and the hook-identity checks (finding 1) | `src/basalt/graph/public-staging.ts`, `resolved-produce.ts`, `graphical-staging-eligibility.ts` | W0.1 (in flight: `staging-checks`) | Basalt closure no longer contains `layoutGraphSync` (`basalt-exec.ts`) | small (not measured) | 2 h |
 
 Projected after wave 1 (estimate): 1.17 × 0.906 ≈ 1.06 from W1.1+W1.2
 (measured); × 0.79–0.87 from W1.3+W1.4 → about **0.84–0.92**. G7(a) needs

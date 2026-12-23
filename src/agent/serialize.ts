@@ -138,9 +138,9 @@ function postWrapperInitDirectives(meta: RenderWrapperMetadata, bodySource: stri
  * Unparseable directives fail canonical export; verbatim mode preserves
  * their authored source for repair.
  */
-export function renderMeta(meta: RenderWrapperMetadata, family?: string): string {
+export function renderMeta(meta: RenderWrapperMetadata, family?: string, ownedFrontmatter = false): string {
   const parts: string[] = []
-  const canonical = canonicalWrapperConfig(meta, family)
+  const canonical = canonicalWrapperConfig(meta, family, ownedFrontmatter)
   if (Object.keys(canonical.metadata).length || Object.keys(canonical.config).length) {
     const doc: Record<string, unknown> = { ...canonical.metadata }
     if (Object.keys(canonical.config).length) doc.config = canonical.config

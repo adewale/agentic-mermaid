@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { renderMermaidSVGAsync } from '../browser-lazy.ts'
-import { buildMermaid, parseRegisteredMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
+import { buildMermaid, parseRegisteredMermaid, SceneValidationError, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import { runBatchLine } from '../cli/index.ts'
 import { handleHostedRequest } from '../mcp/hosted-server.ts'
@@ -218,5 +218,35 @@ describe('authored style color admission (#303, source/typed slice)', () => {
 
     expect(projectRenderErrorDiagnostic({ code: 'INVALID_STYLE_COLOR', message: 'forged', property: 'fill', value: 'notacolor' }))
       .toEqual({ code: 'RENDER_FAILED', message: 'Rendering failed' })
+  })
+})
+
+// Review R8-1: node outlines, edge hit strokes and the viewport all read an
+// authored width, so one past the Scene extent is refused by directive where
+// the style is checked, on the default path and with the graph-kit switch on
+// (AM_TEST_BACKEND=basalt), instead of crashing (1.7e308px) or drawing (2e6px).
+describe('authored stroke width bound (R8-1)', () => {
+  const WIDTH_SOURCES = [
+    { directive: 'style A', make: (value: string) => `flowchart LR\n  A --> B\n  style A stroke-width:${value}` },
+    { directive: 'classDef big', make: (value: string) => `flowchart LR\n  A:::big --> B\n  classDef big stroke-width:${value}` },
+    { directive: 'classDef big', make: (value: string) => `stateDiagram-v2\n  [*] --> S\n  classDef big stroke-width:${value}\n  class S big` },
+    { directive: 'linkStyle 0', make: (value: string) => `flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:${value}` },
+    { directive: 'linkStyle default', make: (value: string) => `flowchart LR\n  A --> B\n  linkStyle default stroke-width:${value}` },
+    { directive: 'todayMarker', make: (value: string) => `gantt\n  dateFormat YYYY-MM-DD\n  todayMarker stroke-width:${value}\n  section S\n  t :a, 2024-01-01, 3d` },
+  ] as const
+
+  test('a width past the Scene extent is a typed source refusal on every surface', () => {
+    for (const { directive, make } of WIDTH_SOURCES) {
+      for (const value of ['1.7e308px', '2e6px', '1000001']) {
+        const source = make(value)
+        const named = `${directive}: stroke-width ${JSON.stringify(value)} must not exceed 1000000 user units`
+        expect(() => renderMermaidSVG(source), source).toThrow(SceneValidationError)
+        expect(() => renderMermaidSVG(source), source).toThrow(named)
+        expect(() => renderMermaidASCII(source), source).toThrow(named)
+        expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR'), source)
+          .toEqual([{ code: 'RENDER_FAILED', reason: expect.stringContaining(named), origin: 'source' }])
+      }
+      expect(() => renderMermaidSVG(make('1e6px')), directive).not.toThrow()
+    }
   })
 })

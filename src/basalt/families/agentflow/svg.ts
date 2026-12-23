@@ -1,12 +1,12 @@
 import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
-import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
+import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
 import { directDrawingOf, originalDirectDrawingOf } from '../../../scene/drawing.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
@@ -27,19 +27,12 @@ import { withCheckedColdRouteGraph } from '../../graph/resolved-candidate.ts'
 import { projectRouteRead, routeProjectionRead } from '../../graph/route/projection.ts'
 import { checkFamilyView } from '../direct-drawing.ts'
 
-/** Internal selection for the Agentflow family, not wired into any public
- * entry: a request it serves runs on Basalt's graph stages and writer; any
- * other request, or one it declines, keeps the original path. */
-export function withBasaltAgentflowSvg<T>(run: () => T): T {
-  return withStagedGraphicalRenderer(renderStagedAgentflow, run)
-}
-
 /** The original staging predicate, for the Agentflow family's own hooks.
  * Agentflow has no viewport search of its own, so a viewport request keeps
  * the original path. */
 export function agentflowStagingEligible(request: ResolvedRenderRequest): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   if (family.id !== 'agentflow' || family.layout !== AGENTFLOW_SVG_HOOKS.layout || family.lowerScene !== AGENTFLOW_SVG_HOOKS.lowerScene) return false
   if (request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport) return false

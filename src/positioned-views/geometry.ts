@@ -65,12 +65,6 @@ export function pointOnRawRectBoundary(x: number, y: number, n: { x: number; y: 
   return onVertical || onHorizontal
 }
 
-export function labelMidpoint(points: Array<{ x: number; y: number }>, text: string): { x: Finite; y: Finite; text: string } | undefined {
-  if (points.length === 0) return undefined
-  const mid = points[Math.floor(points.length / 2)]!
-  return { x: f(mid.x), y: f(mid.y), text }
-}
-
 export function elementCertificates(family: ElementCertificateFamily, layout: FamilyPositionedView, invariant: ElementCertificateInvariant, referenceGroup?: RenderedLayoutGroup, containment: 'bounds' | 'center' = 'bounds'): RegionContainmentCertificate[] {
   const groupsByMember = new Map<string, RenderedLayoutGroup>()
   for (const group of layout.groups) {
