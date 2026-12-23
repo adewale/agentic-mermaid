@@ -7,6 +7,7 @@ import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
 import { positionFamilyForDirectRender } from '../../../positioning.ts'
 import { retainedDirectDrawing } from '../../../scene/positioned.ts'
 import { borrowedPositioned, cachedDirectDrawing, retainDirectDrawing, retainOwnedDirectSvgPositioned } from '../../../experimental/position-cache.ts'
+import { withoutCertificationOperations } from '../../helpers/certification-operations.ts'
 import type { PaintLayoutCertification } from '../../../scene/paint-certification.ts'
 import type { PositionedDiagram } from '../../../types.ts'
 
@@ -44,7 +45,9 @@ assert.equal(customCalls, 0, 'the interval render must finish with its captured 
 assert.deepEqual(raced.result, warm.result)
 const changedProducer = render(() => renderMermaidSVGWithReceipt(source))
 assert.equal(customCalls, 1, 'the installed replacement must construct its own drawing')
-assert.deepEqual(changedProducer.result, warm.result)
+// A replaced producer's drawing is copied at capture and pays for that copy,
+// so its receipt differs from the built-in producer's in the operation count only.
+assert.deepEqual(withoutCertificationOperations(changedProducer.result), withoutCertificationOperations(warm.result))
 inheritDirectDrawing(originalSource, lower)
 const restoredMiss = render(() => renderMermaidSVGWithReceipt(source))
 assert.equal(restoredMiss.events.filter(event => event.owner === 'direct-drawing' && event.detail === 'positioned-owner').length, 0,
@@ -67,7 +70,8 @@ assert.ok(hitRace.events.some(event => event.owner === 'direct-drawing' && event
 inheritDirectDrawing(originalSource, lower)
 assert.ok(warm.events.some(event => event.owner === 'svg-inspection' && event.detail === 'final-security'))
 for (const [name, sample] of Object.entries({ raced, changedProducer, restoredMiss, restoredHit, hitRace })) {
-  assert.deepEqual(sample.result, warm.result)
+  if (name === 'changedProducer' || name === 'hitRace') assert.deepEqual(withoutCertificationOperations(sample.result), withoutCertificationOperations(warm.result))
+  else assert.deepEqual(sample.result, warm.result)
   assert.equal(sample.events.filter(event => event.owner === 'svg-inspection' && event.detail === 'final-security').length, name === 'restoredHit' ? 0 : 1, name)
 }
 delete host[symbol]

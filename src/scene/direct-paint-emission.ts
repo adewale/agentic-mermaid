@@ -1,4 +1,3 @@
-import { payOwnedDrawingData } from './owned-data.ts'
 import type { SceneNode, SceneDoc, ConnectorMark, MarkerDescriptor } from './ir.ts'
 import type { ScenePaintGeometryInspection, ScenePaintGeometry } from './inspection.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
@@ -255,6 +254,15 @@ export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInsp
   emissionWork.set(inspection, Object.freeze({ operations: work.operations, exhausted: work.exhausted, uncertain: work.uncertain, header: work.header, ...(work.workModel ? { workModel: work.workModel } : {}) }))
 }
 
+/** What a drawing charges against the render's work allowance before paint
+ * certification spends the rest (owner decision 17). Every drawing pays for
+ * the records capture keeps, from counts the emission already has: four per
+ * submitted part slot, one per fragment, three per group, two per leaf
+ * occurrence plus two per connector label, its marker references, and eight
+ * per character of the root tag and definitions it reads back. A drawing
+ * this code did not write (`owned` false) also pays for the defensive copy
+ * of each node, field by field. A built-in producer's node is kept as built,
+ * so there is no copy and nothing more to pay. */
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
   const budget = createPaintWork(maxOperations), pay = budget.pay
   let uncertain = false
@@ -339,8 +347,9 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     return Object.freeze(result)
   }
   const snapshot = <T>(value: T): T | undefined => {
-    // A built-in producer's own node is trusted as built: pay its walk, keep it as is.
-    try { if (!owned) return copy(value) as T; payOwnedDrawingData(value, pay); return value } catch { return undefined }
+    // A built-in producer's own node is trusted as built and kept as it is.
+    if (owned) return value
+    try { return copy(value) as T } catch { return undefined }
   }
   const same = (a: unknown, b: unknown): boolean => sameDirectPaintData(a, b, pay, owned)
   return {
