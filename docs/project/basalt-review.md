@@ -1504,3 +1504,159 @@ Response:
   not change a later hit.
 
 Response:
+
+## Round 11, 23 December 2026, 20:55–22:10 UTC
+
+Target: the two merged integration batches on `basalt-backend`, `3704dc8a0`
+against `bc3ef353e` (100 files under `src/`, `eval/` and `scripts/`, +2,984 /
+−1,606). The batches were merged after local CI and before this round; the
+agent cap delayed it, and the reviewers ran one after the other.
+
+**Correctness reviewer: two findings, no regression in rendered output.**
+- **Against the base, 0 differences:** 1,358 real-diagram renders over 11
+  option sets, 825 with the graph kit on, 2,397 generated cases, and about
+  1,100 terminal-text comparisons.
+- **Oversized constructed inputs:** some certificates move from `unverified`
+  to `passed` because a check now completes within its budget (decision 15).
+
+**Performance and simplicity reviewer: four findings.** Five are logged
+below. The sixth was confirmed only in part and is not logged: six route
+modules each build their own index-row-to-roster map, but they do not
+implement one rule (different scopes, ordering and fallbacks), and no gain
+was measured.
+
+Cross-examination confirmed the performance reviewer's findings. The
+integrator reproduced both of the correctness reviewer's findings with its
+scripts, in place of a cross-examination.
+
+### R11-1 (important): the marker cache retains whole recorded drawings
+
+- **Where:** `src/basalt/svg/connector-writer.ts:24-32` (`builtMarkers`),
+  `:67-85`, `:112-115` (the `marker()` closure put in `sourceTags`), `:158`
+  (`deepFreeze`).
+- **Claim:** 601d9e9b0 added a module-level cache of up to 256 built markers
+  per palette function. Each entry keeps `source.tags[].marker`, a closure
+  created inside `writeGraphConnectors`, which keeps that render's recorded
+  drawing alive. `idPrefix` is part of the key, so each new prefix adds
+  entries and pins another drawing. The cache breaks decision 21 (one
+  output cache, plain data only) and `deepFreeze` breaks §4.5 (no
+  `Object.freeze` in the pipeline).
+- **Evidence (run by both reviewers):** `pele-100` on Basalt with a new
+  `idPrefix` per render, heap after GC: 35 → 94 MB over 80 renders, against
+  33 → 44 MB on the current path. With the closure built by a module-level
+  helper, and the cache kept, 35 → 45 MB and the corpus digest is
+  unchanged. Without `idPrefix` the difference is under 1 MB. The growth
+  is bounded by the clear at 256 entries. Output is identical.
+- **Origin:** introduced by 601d9e9b0 (batch 2). Basalt path only, so not
+  the default output today.
+- **Suggested change:** delete the cache, or keep only plain data in it
+  (the SVG strings and numeric facts) and build the `tags` readers per
+  request. Delete `deepFreeze` either way.
+- **How to confirm:** 80 renders of one large diagram on Basalt with
+  distinct `idPrefix` values stay within a few MB of the current path
+  after GC; a `WeakRef` to the recorded drawing clears after the render
+  and a GC; corpus digest unchanged.
+
+Response:
+
+### R11-2 (important): G1b classed changed label text and colours as numeric
+
+- **Where:** `eval/basalt/g1b.ts`: `NUMBER`, `skeleton`, `numericDistance`,
+  and the early `numeric` return in `classifyOne`.
+- **Claim:** every number-like run in the document was compared by value,
+  including label text and hex colours, and `numeric` was returned before
+  the check of what the drawing says. A label respelled from `1.10` to
+  `1.1`, or a fill changed from `#0e1117` to `#0e9999`, had distance 0 and
+  passed the gate with no approval.
+- **Evidence (run):** both edits on real SVGs gave `class: numeric`,
+  failing 0. 63 of the 656 real diagrams draw text holding a number whose
+  spelling differs from its value's. No wrong classification was seen in
+  an actual G1b run.
+- **Origin:** introduced with the tool (batch 1).
+- **Suggested change:** return `numeric` only when the drawing's meaning is
+  equal; leave hex colours out of number matching.
+- **How to confirm:** both cases stop being `numeric`; a coordinate moved
+  by 1e-7 still is.
+
+Response: Fixed in 268bbbe35. A difference is `numeric` only when
+identities, relations, labels and text are equal, and hex colours stay
+text. The classifier's test table has both cases; each was classed
+`numeric` before the change (red shown) and is `worse` and `geometric`
+after it.
+
+### R11-3 (minor): the spatial index maintains point and ellipse rows that nothing queries
+
+- **Where:** `src/basalt/core/index.ts:36-39` (`pointPaths`, `touched`,
+  `affected`), `:80-106` (`updatePath`), the `ellipse` and `point` branches
+  of `update` and `synchronize`.
+- **Claim:** every production query is scoped to boxes or paths with
+  `'touching'`. The index still stores a row for every point and ellipse
+  and allocates a `Set` per route point. 6815da27e turned these rows into
+  columns when they could have been deleted.
+- **Evidence (run):** over the 656 real diagrams, 35,051 point rows placed
+  and 17,222 sets allocated against 0 point or ellipse queries and 0
+  points shared by two paths. Deleting the code (29 lines) leaves the
+  corpus digest unchanged; 0.981 [0.970, 0.990] in thread CPU on the 40
+  costliest Flowchart and State diagrams (the timing was not re-run in
+  cross-examination). `createSpatialIndex` has one production caller.
+- **Origin:** predates the range; 6815da27e rewrote and kept it.
+- **Suggested change:** index boxes and paths only; delete the point and
+  ellipse code and the unused `'interior'` mode, and the `basalt-slab`
+  cases that query points.
+- **How to confirm:** corpus digest unchanged; no point or ellipse rows in
+  the index; paired CPU on the largest diagrams below 1.00.
+
+Response:
+
+### R11-4 (minor): a caller can change the certificate issues later callers receive
+
+- **Where:** `src/scene/positioned.ts:143` (`withUnmeasuredText`), and the
+  final return of `certifyWrittenGraphPaint` in
+  `src/basalt/svg/paint-read.ts`.
+- **Claim:** the certificate is cached and shared between renders of one
+  request. The rest of it is frozen but `issues` is not, so one caller's
+  write (`issues.length = 0`) appears in the next caller's receipt. The SVG
+  is not affected. This is the R7-1 class on a field that fix did not
+  cover.
+- **Evidence (run):** `flowchart LR\n  A[Deploy 🚀] --> B[Done]`, rendered
+  three times with the second caller clearing `issues`: the third receipt
+  has 0 issues and still says `unverified`. It reproduces on the public,
+  staged and graph-kit paths, and at `bc3ef353e`. 22 of the 656 real
+  diagrams return such a list. The G4 test misses it because none of its
+  sampled sources has unmeasured text.
+- **Origin:** already present at `bc3ef353e`.
+- **Suggested change:** hand each caller its own issues, and add one
+  emoji-label flowchart to the G4 test's sources.
+- **How to confirm:** with that source, the G4 test's caller-writes order
+  fails before the fix and passes after.
+
+Response: Fixed on the `output-cache` lane by its R10-4 change (47386dec9,
+each caller gets its own copy of cached receipt evidence): the reviewer's
+script run on `4620cbb36` gives each caller its own list, with 1 issue
+after the write. The lane adds the emoji-label source to the G4 test
+before it merges.
+
+### R11-5 (minor): the reused final read carries a staleness check for a state that does not occur
+
+- **Where:** `src/basalt/graph/candidate-read.ts:102-117` (e70a83653), and
+  the same pattern in `deferredSideUse`,
+  `src/basalt/graph/route/contract-lanes.ts:209-223`.
+- **Claim:** the reused final read keeps a second map on the same key as
+  `retained` and on every access compares the final inputs' identity and
+  three roster lengths. `state.final` changes only inside `produce()`,
+  before the handle is returned, and each retry or candidate builds a new
+  storage. §4.5 removes internal re-checks that Basalt's own data has not
+  changed.
+- **Evidence (run by both reviewers):** with the stale branch replaced by
+  a throw, 0 hits over the real graph-kit diagrams and 300 generated
+  ones, and the candidate, certification and seeded-defect tests pass.
+- **Origin:** e70a83653 (batch 2) for `candidate-read.ts`; 0464c8b22 for
+  `deferredSideUse`.
+- **Suggested change:** store the read once in `retained`, created on the
+  first `facts(handle)`; delete the `reads` map and its comparisons. In
+  `deferredSideUse`, keep the lazy measurement and drop the revision and
+  row check.
+- **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
+  unchanged; the seeded-defect tests still fail on their defects.
+
+Response:
