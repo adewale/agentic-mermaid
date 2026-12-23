@@ -11,8 +11,9 @@
 //      (GANTT_TODAY_MARKER_STYLE_PROPS); anything else is REPORTED, not
 //      silently dropped: verify names it via INEFFECTIVE_CONFIG
 //      (`todayMarker.<prop>`).
-//   2. color admission — the effective stroke must be a drawable authored
-//      color, with the same named refusal as other source style directives.
+//   2. paint admission — the effective stroke must be a drawable authored
+//      color, and the effective stroke width within the Scene extent, with
+//      the same named refusals as other source style directives.
 //   3. value sanitation — non-color line properties retain their bounded
 //      character policy; rejected values are reported like unwired ones.
 // ============================================================================
@@ -40,7 +41,8 @@ export function parseTodayMarkerStyle(payload: string): GanttTodayMarkerStyle {
   // SVG and terminal projection both select the last case-insensitive
   // property. Validate that effective paint, not a shadowed declaration.
   const props = parseStyleProps(payload, { caseInsensitive: true })
-  checkedAuthoredStyle(props.stroke === undefined ? {} : { stroke: props.stroke }, 'todayMarker')
+  const { stroke, 'stroke-width': strokeWidth } = props
+  checkedAuthoredStyle({ ...(stroke === undefined ? {} : { stroke }), ...(strokeWidth === undefined ? {} : { 'stroke-width': strokeWidth }) }, 'todayMarker')
   for (const [prop, value] of Object.entries(props)) {
     if (!(GANTT_TODAY_MARKER_STYLE_PROPS as readonly string[]).includes(prop) || (prop !== 'stroke' && !SAFE_VALUE_RE.test(value))) {
       ignored.push(prop)

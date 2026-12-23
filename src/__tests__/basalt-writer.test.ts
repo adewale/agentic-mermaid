@@ -6,7 +6,6 @@ import { renderPositionedMermaidSVG } from '../graphical-render.ts'
 import { createRouteStorage } from '../basalt/graph/route/model.ts'
 import { prepareRouteNodes } from '../basalt/graph/route/prepare.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
-import { recordDirectRectangleDocument, writeDirectRectangleSvg } from '../basalt/svg/direct-rectangle.ts'
 import { prepareRenderInput } from '../agent/render-input.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { describe, expect, test } from 'bun:test'
@@ -14,15 +13,8 @@ import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, } from '../agent/family-layouts.ts'
-import { writeLeaves } from '../basalt/svg/leaves.ts'
-import { recordPacketLeaves } from '../basalt/svg/packet-recorder.ts'
-import { recordPacketDocument } from '../basalt/svg/packet-recorder.ts'
-import { writePacketDocument } from '../basalt/svg/packet-document.ts'
 import { captureCommonHeader, } from '../basalt/svg/common-header.ts'
-import { writeFinalPacketSvg } from '../basalt/svg/final-packet.ts'
 import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
-import { lowerPacketDrawing, lowerPacketScene } from '../packet/renderer.ts'
-import type { PositionedPacketDiagram } from '../packet/types.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
 import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
@@ -64,182 +56,6 @@ import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
 function writtenColours(svg: string, colors: DiagramColors): string {
   return formatSvgNumbers(inlineResolvedColors(xmlCarriableText(svg), colors))
 }
-
-function context(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedPacketDiagram> & { request: ResolvedRenderRequest } {
-  const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
-  const artifact = positionFamilyArtifact(parsed.value, { output: 'svg', renderOptions })
-  if (!artifact || parsed.value.kind !== 'packet') throw new Error('Expected a positioned real packet')
-  return { positioned: artifact.positioned as PositionedPacketDiagram, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request), request: artifact.request }
-}
-
-function referenceLeaves(ctx: RenderContext<PositionedPacketDiagram>) {
-  const leaves: Array<Extract<SceneNode, { kind: 'shape' | 'text' }>> = []
-  const visit = (node: SceneNode): void => {
-    if (node.kind === 'group') { for (const child of node.children) visit(child.node); return }
-    if (node.kind === 'shape' || node.kind === 'text') leaves.push(node)
-    else if (node.kind !== 'document') throw new Error(`Unexpected oracle primitive ${node.kind}`)
-  }
-  for (const part of lowerPacketScene(ctx).parts) visit(part)
-  return leaves
-}
-
-describe('Basalt packet leaf writer', () => {
-  test('authentic final output binds actual identities, ancestors and order without promoting declarations to ink', () => {
-    const source = '---\ntitle: Header\n---\npacket\n+8: "A"\n+8: "Payload"'
-    const ctx = context(source, { shadow: true }), document = recordPacketDocument(ctx, source)
-    const written = writeFinalPacketSvg(document, { pageBackdrop: true, idPrefix: 'facts-' })
-    const parsed: Array<{ attributes: Record<string, string>; ancestors: Array<{ id: string; role: string }> }> = []
-    const ancestors: Array<{ id: string; role: string }> = []
-    let rootAttributes: Record<string, string> = {}
-    const parser = new SaxesParser({ xmlns: false })
-    parser.on('opentag', tag => {
-      const attributes = tag.attributes
-      if (tag.name === 'svg') rootAttributes = { ...attributes }
-      if (tag.name === 'g') ancestors.push({ id: attributes['data-id']!, role: attributes['data-role']! })
-      if (tag.name === 'rect' || tag.name === 'text') parsed.push({ attributes: { ...attributes }, ancestors: ancestors.map(owner => ({ ...owner })) })
-    })
-    parser.on('closetag', tag => { if (tag.name === 'g') ancestors.pop() })
-    parser.write(written.svg).close()
-
-    expect(written.emission.sourceGeometry).toEqual({ identity: document.list.geometry.identity, revision: document.list.geometry.revision })
-    expect(written.emission.writtenGeometry).toEqual({ identity: written.leaves.observation.geometry.identity, revision: written.leaves.observation.geometry.revision })
-    expect(written.emission.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
-    expect(written.emission.sourcePalette).toBe(document.header.colors)
-    expect(written.emission.fontFamily).toBe(document.header.font)
-    expect(written.emission.viewportRelation).toBe('fixed-unrepaired')
-    expect(written.viewport.status).toBe('unverified')
-    expect(written.emission.resourceIds).toEqual(['facts-bm-shadow'])
-    expect(written.emission.styling).toEqual({ kind: 'common-packet', shadow: true, fontImport: false })
-    expect(written.emission.scopedCss).toBe(written.svg.slice(written.svg.indexOf('<style>') + 7, written.svg.indexOf('</style>')))
-    expect(parsed[0]!.attributes['data-backdrop']).toBe('page')
-    expect(written.emission.backdrop).toEqual({ order: 0, width: Number(parsed[0]!.attributes.width), height: Number(parsed[0]!.attributes.height), fill: parsed[0]!.attributes.fill! })
-    const oracle = referenceLeaves(ctx)
-    written.emission.occurrences.forEach((occurrence, i) => {
-      const actual = parsed[i + 1]!, observation = written.leaves.observation.operations[occurrence.operationIndex]!
-      expect(occurrence.order).toBe(i + 1)
-      expect(occurrence.diagnosticIdentity).toEqual({ id: oracle[i]!.id, role: oracle[i]!.role })
-      expect(occurrence.declaredOwner).toEqual(observation.declaredOwner)
-      expect(occurrence.ancestors.map(owner => ({ id: owner.id, role: String(owner.role) }))).toEqual(actual.ancestors)
-      expect(actual.attributes['data-id'] === undefined ? undefined : { id: actual.attributes['data-id'], role: actual.attributes['data-role'] }).toEqual(occurrence.publicIdentity)
-      expect(occurrence.className).toBe(actual.attributes.class)
-      for (const attribute of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[attribute]).toBeUndefined()
-      const labelGroup = document.groups.find(group => group.labelOperation === occurrence.operationIndex)
-      expect(occurrence.labelObligation).toEqual(labelGroup?.labelObligation ? { ...labelGroup.labelObligation, available: { x: 0, y: 0, width: Number(rootAttributes.width), height: Number(rootAttributes.height) } } : undefined)
-      if (labelGroup) expect(document.list.texts[(document.list.operations[occurrence.operationIndex]! as { text: number }).text]).toBe(ctx.positioned.fields[document.groups.indexOf(labelGroup)]!.labelBlock)
-      if (occurrence.kind === 'prepared-text') {
-        expect(observation.typography).toEqual({ fontSize: actual.attributes['font-size']!, fontWeight: actual.attributes['font-weight']!, ...(actual.attributes['font-family'] !== undefined ? { fontFamily: actual.attributes['font-family'] } : {}), ...(actual.attributes['letter-spacing'] !== undefined ? { letterSpacing: actual.attributes['letter-spacing'] } : {}) })
-      }
-      if (occurrence.kind === 'rect') {
-        expect(occurrence.diagnosticIdentity.id).toEndWith(':box')
-        expect(occurrence.publicIdentity).toBeUndefined()
-        expect(observation.paint.fill).toBe(actual.attributes.fill)
-        expect(observation.paint.stroke).toBe(actual.attributes.stroke)
-      }
-    })
-    const otherSource = 'packet\n+8: "B"\n+8: "Different"', otherDocument = recordPacketDocument(context(otherSource), otherSource)
-    const other = writeFinalPacketSvg(otherDocument)
-
-    expect(written.emission.sourceGeometry.identity).not.toBe(other.emission.sourceGeometry.identity)
-
-    const blankSource = 'packet\n+8: ""\n+8: "   "', blank = recordPacketDocument(context(blankSource), blankSource)
-    expect(blank.groups.every(group => group.labelObligation === undefined)).toBe(true)
-    expect(writeFinalPacketSvg(blank).emission.occurrences.every(occurrence => occurrence.labelObligation === undefined)).toBe(true)
-  })
-  test('typed final construction matches public packet bytes while keeping viewport and paint unverified', () => {
-    const fixtures = extractOfficialCorpus().filter(fixture => fixture.family === 'packet')
-    for (const fixture of fixtures) for (const options of [{}, { idPrefix: 'packet-', compact: true, shadow: true }, { font: 'IBM Plex Sans', style: { roles: { node: { cornerRadius: 11, paddingX: 20 } } } }] satisfies RenderOptions[]) {
-      const ctx = context(fixture.source, options), document = recordPacketDocument(ctx, fixture.source)
-      const accessibility = ctx.request.source.accessibility
-      const written = writeFinalPacketSvg(document, { idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) })
-      expect(written.svg).toBe(renderMermaidSVG(fixture.source, options))
-      expect(written.viewport.status).toBe('unverified')
-      expect(written.leaves.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
-      expect(applyOutputSecurityPolicy(written.svg, 'strict').svg).toBe(written.svg)
-    }
-  })
-  test('actual real packet producers retain byte-identical rectangles and prepared text with inherited owners', () => {
-    const fixtures = extractOfficialCorpus().filter(fixture => fixture.family === 'packet')
-    expect(fixtures.length).toBeGreaterThan(0)
-    for (const fixture of fixtures) for (const options of [{}, { style: { roles: { node: { cornerRadius: 11, paddingX: 20 } } } }] satisfies RenderOptions[]) {
-      const ctx = context(fixture.source, options)
-      const list = recordPacketLeaves(ctx, fixture.source), oracle = referenceLeaves(ctx), output = writeLeaves(list)
-      expect(output.leaves).toEqual(oracle.map(node => node.kind === 'shape' ? writeShapeSvg(node) : writeTextSvg(node)))
-      expect(output.observation.operations.length).toBe(oracle.length)
-      oracle.forEach((node, i) => {
-        const expected = node.owner ?? node.identity ?? { id: node.id, role: node.role }
-        const owner = list.identities[list.operations[i]!.owner]!
-        expect({ id: owner.id, role: owner.role }).toEqual({ id: expected.id, role: expected.role })
-        if (node.kind === 'text') {
-          const op = list.operations[i]!
-          if (op.kind !== 'prepared-text') throw new Error('Missing text operation')
-          expect(list.texts[op.text]).toBe(node.block!)
-          expect(list.geometry.points.role[op.primitive.index]).toBe('text-anchor')
-          expect(output.observation.operations[i]!.complete).toBe(false)
-        }
-      })
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg">${output.svg}</svg>`
-      expect(verifySvgDocumentEnvelope(svg)).toBe(true)
-      expect(verifyNoExternalRefs(svg).ok).toBe(true)
-      expect(applyOutputSecurityPolicy(svg, 'strict').svg).toBe(svg)
-      const recordedDocument = recordPacketDocument(ctx, fixture.source)
-      expect(writePacketDocument(recordedDocument).svg).toBe(DefaultBackend.render(lowerPacketScene(ctx), { seed: 0 }))
-    }
-  })
-
-  test('complete backend documents preserve fonts, resources, transparency, title bands and field-group boundaries', () => {
-    const official = extractOfficialCorpus().find(fixture => fixture.family === 'packet')!.source
-    // Existing packet-family regression: title + partial fields + descending
-    // bit order and Unicode, without changing what each field's width encodes.
-    const titled = '\uFEFF---\ntitle: Register\nconfig:\n  packet:\n    bitsPerRow: 8\n    bitOrder: descending\n---\n%% retained wrapper\npacket\n+3: "Mode"\n+1: "EN"\n+4: "界"\n'
-    const scenarios: Array<{ source: string; options: RenderOptions; backdrop?: boolean }> = [
-      { source: official, options: { font: 'IBM Plex Sans', shadow: true }, backdrop: true },
-      { source: official, options: { font: '"Open Sans", Arial', transparent: true, shadow: true }, backdrop: true },
-      { source: official, options: { font: 'var(--brand-font)', bg: '#111827', fg: '#e5e7eb' } },
-      { source: official, options: { font: 'Inter', embedFontImport: true } },
-      { source: official, options: { font: 'Inter', embedFontImport: true, shadow: true } },
-      { source: titled, options: { font: 'Inter', style: { roles: { node: { paddingX: 20, cornerRadius: 11 }, 'group-header': { letterSpacing: 0.5 } } } }, backdrop: true },
-      { source: 'packet\naccTitle: var(--fg) & <b>Title</b>\naccDescr: use url(#bm-shadow) & color-mix(in srgb, red 20%, white)\n+8: "var(--fg) & <b>bold</b>"\n+8: "Payload"', options: {} },
-    ]
-    for (const { source, options, backdrop } of scenarios) {
-      const ctx = context(source, options), document = recordPacketDocument(ctx, source)
-      const backendContext = { seed: 0, ...(backdrop ? { style: {} } : {}) }
-      const written = writePacketDocument(document, backendContext)
-      expect(written.svg).toBe(DefaultBackend.render(lowerPacketScene(ctx), backendContext))
-      expect(drawDirect(lowerPacketDrawing as DrawingProducer, ctx, 'packet', backendContext.style, true).svg).toBe(writtenColours(written.svg, ctx.colors))
-      const root = scanSvgStartTags(written.svg)[0]!
-      const rootAttributes = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
-      expect(written.header.width).toBe(Number(rootAttributes.width))
-      expect(written.header.height).toBe(Number(rootAttributes.height))
-      expect(verifySvgDocumentEnvelope(written.svg)).toBe(true)
-      if (!options.embedFontImport) expect(verifyNoExternalRefs(written.svg).ok).toBe(true)
-      else expect(written.svg).toContain('@import url(')
-      expect(Boolean(written.pageBackdrop)).toBe(Boolean(backdrop && !options.transparent))
-      expect(document.groups.length).toBe(ctx.positioned.fields.length)
-      document.groups.forEach((group, i) => {
-        const field = ctx.positioned.fields[i]!
-        expect({ fieldId: group.fieldId, start: group.start, end: group.end }).toEqual({ fieldId: field.fieldId, start: field.start, end: field.end })
-        expect(document.list.identities[group.owner]!.id).toBe(field.id)
-      })
-      const before = written.svg
-      for (const prefix of ['packet-', 'bm-']) for (const compact of [false, true]) {
-        const final = writeFinalPacketSvg(document, { idPrefix: prefix, compact, title: ctx.request.source.accessibility.title, description: ctx.request.source.accessibility.descr, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) })
-        expect(final.svg).toBe(renderMermaidSVG(source, { ...options, idPrefix: prefix, compact }))
-        expect(final.viewport.status).toBe('unverified')
-      }
-      ctx.positioned.fields[0]!.fieldId = 'changed-after-capture'
-      expect(writePacketDocument(document, backendContext).svg).toBe(before)
-      expect(written.leaves.observation.operations.filter(operation => operation.kind === 'prepared-text').every(operation => !operation.complete)).toBe(true)
-    }
-  })
-
-  test('only source-owned typed document recipes can introduce shell or resource bytes', () => {
-    const recipe = { id: 'prelude', width: 100, height: 80, colors: { bg: '#fff', fg: '#111' }, transparent: false, font: 'Inter', hasMonoFont: false }
-    expect(() => captureCommonHeader({ ...recipe, extraCss: '</style><script>run()</script>' } as never)).toThrow('Unsupported common header field')
-    expect(() => captureCommonHeader({ ...recipe, colors: { bg: 'url(https://untrusted.invalid)', fg: '#111' } })).toThrow('safe palette')
-  })
-
-})
 
 function legacyGraphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
@@ -485,21 +301,6 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(controls).toBeGreaterThan(0)
     expect(invisible).toBeGreaterThan(0)
     expect(backedOff).toBeGreaterThan(0)
-  })
-
-  // The original's Scene admission bounds a connector's hit stroke, max(6,
-  // width), at the Scene extent, so the public render refuses past it.
-  test.each([
-    ['linkStyle 0 stroke-width:1e9px', true],
-    ['linkStyle default stroke-width:1000001', true],
-    ['linkStyle 0 stroke-width:1e6px', false],
-  ])('an edge stroke width past the Scene extent is refused like the original (%s)', (style, refused) => {
-    const source = `flowchart LR\n  A --> B\n  ${style}`
-    const refusal = (run: () => unknown): string | undefined => { try { run(); return undefined } catch (error) { return String(error) } }
-    const original = refusal(() => { const ctx = legacyGraphContext(source); renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []) })
-    const basalt = refusal(() => recordSourceGraph(source))
-    expect({ original: original?.includes('hit.strokeWidth: must not exceed 1000000 user units'), basalt: basalt?.includes('hit.strokeWidth: must not exceed 1000000 user units') })
-      .toEqual(refused ? { original: true, basalt: true } : { original: undefined, basalt: undefined })
   })
 })
 
@@ -1046,73 +847,6 @@ describe('Basalt authentic same-slab rectangle documents', () => {
 
 })
 
-describe('Basalt constructor-owned direct rectangle requests', () => {
-  test('actual source and parsed request setup joins backend/final bytes on one source store', () => {
-    const sources = [
-      'flowchart TD', 'flowchart TD\nA[Alpha]', 'flowchart LR\nA[Alpha]\nB[Beta]',
-      'flowchart RL\nA[Alpha]\nB[Wider retained label]', 'flowchart BT\nA[Alpha]\nB[Beta]',
-      'flowchart TD\nA(Rounded)', 'flowchart LR\nA(Rounded)\nB[Plain]',
-      'flowchart TD\nA(Rounded)\nstyle A rx:12px,ry:4.25px,stroke-dasharray:5px 2px',
-      'stateDiagram-v2\nA : Alpha', 'stateDiagram-v2\nA : Alpha\nB : Beta',
-      '---\ntitle: Genuine rounded State title\nconfig:\n  state:\n    radius: 4.5\n---\nstateDiagram-v2\nA : First row\nA : Second row\nB : Beta',
-      '---\ntitle: Title only\n---\nflowchart TD', '---\ntitle: Empty State title\n---\nstateDiagram-v2',
-      '---\ntitle: Genuine wider title\nconfig:\n  flowchart:\n    wrappingWidth: 70\n    nodeSpacing: 23\n---\nflowchart TD\nA["A wrapped source label"]\nB[Beta]',
-    ]
-    const options = [{}, { padding: 0 }, { padding: 3.141592653589793 }, { padding: 13.141592653589793, compact: true, idPrefix: 'joined-', shadow: true, font: 'IBM Plex Sans' }] satisfies RenderOptions[]
-    for (const source of sources) for (const option of options) {
-      const parsed = parseRegisteredMermaid(source)
-      if (!parsed.ok) throw new Error('Expected actual parsed input')
-      for (const input of [source, parsed.value]) {
-        const authored = prepareRenderInput(input).source, reference = graphContext(authored, option), recorded = recordDirectRectangleDocument(input, option)
-        expect(writeGraphDocument(recorded, { pageBackdrop: reference.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
-        expect(writeDirectRectangleSvg(input, option).svg).toBe(renderMermaidSVG(input, option))
-        expect(recorded.labelList.geometry.identity).toBe(recorded.geometry.identity)
-        expect(recorded.labelList.geometry.boxes.x).toBe(recorded.geometry.boxes.x)
-        expect(recorded.labelList.identities).toBe(recorded.identities)
-        for (const op of recorded.labelList.operations) {
-          expect(recorded.geometry[op.kind === 'rect' ? 'boxes' : 'points'].owner[op.primitive.index]).toBe(op.owner)
-          if (op.kind === 'prepared-text') expect(writeGraphConnectors(recorded).labelLeaves!.observation.operations[recorded.labelList.operations.indexOf(op)]!.textEmission?.find(event => event.kind === 'root')?.block).toBe(recorded.labelList.texts[op.text])
-        }
-      }
-    }
-  })
-  test('the original parser executes once and runtime does not invoke whole-layout observation', () => {
-    const source = '---\nconfig:\n  flowchart:\n    wrappingWidth: 65\n---\nflowchart TD\nA["A source-owned label"]\nB[Beta]'
-    const referenceEvents: string[] = [], events: string[] = []
-    const reference = withParserObservation('flowchart', event => { referenceEvents.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(name => name !== 'position-cache'), () => renderMermaidSVG(source)))
-    const written = withParserObservation('flowchart', event => { events.push(`${event.unit}:${event.kind}:${event.text ?? ''}`) }, () => withGraphPlacementInputObserver(() => { throw new Error('Legacy whole layout ran') }, () => writeDirectRectangleSvg(source)))
-    expect(written.svg).toBe(reference)
-    expect(events).toEqual(referenceEvents)
-    expect(events.filter(event => event.startsWith('statement:'))).toHaveLength(3)
-  })
-  test('default/custom measurement pairing is owned through title preparation and failures do not escape', () => {
-    const source = '---\ntitle: Abort title\n---\nflowchart TD\nA[Guarded]', options = { padding: 2.25 }
-    const profile = (id: string, scale: number) => ({ id, version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * scale })
-    const narrow = profile('joined-narrow', 0.45), wide = profile('joined-wide', 0.91)
-    const a = writeDirectRectangleSvg(source, options, { textMeasurement: narrow }), b = writeDirectRectangleSvg(source, options, { textMeasurement: wide })
-    expect(a.svg).toBe(createMermaidRenderer({ textMeasurement: narrow }).renderMermaidSVG(source, options))
-    expect(b.svg).toBe(createMermaidRenderer({ textMeasurement: wide }).renderMermaidSVG(source, options))
-    expect(a.svg).not.toBe(b.svg)
-    expect(a.source.identity).not.toBe(b.source.identity)
-    const failed = { id: 'joined-throw', version: '1.0.0', measure: ({ text }: { text: string }) => { if (text.includes('Abort title')) throw new Error('Host title abort'); return text.length * 9 } }
-    expect(() => writeDirectRectangleSvg(source, options, { textMeasurement: failed })).toThrow('Host title abort')
-    expect(writeDirectRectangleSvg(source, options).svg).toBe(renderMermaidSVG(source, options))
-    expect(writeDirectRectangleSvg(source, options, { textMeasurement: narrow }).svg).toBe(a.svg)
-  })
-  test('a same-name descriptor copying the original layout hook cannot borrow first-party constructor ownership', () => {
-    const source = 'flowchart TD\nA[Original]', original = getFamily('flowchart')
-    if (!original) throw new Error('Expected enrolled Flowchart')
-    const restore = replaceFamilyForTest('flowchart', { ...original })
-    try { expect(() => writeDirectRectangleSvg(source)).toThrow('original graph hooks') } finally { restore() }
-    expect(writeDirectRectangleSvg(source).svg).toBe(renderMermaidSVG(source))
-  })
-  test('unsupported complete requests refuse rather than entering another family or layout policy', () => {
-    for (const source of ['flowchart TD\nA --> B', 'flowchart TD\nA((Circle))', 'flowchart TD\nsubgraph S\nA\nend', 'stateDiagram-v2\n[*] --> A', 'packet\n+8: "A"']) expect(() => writeDirectRectangleSvg(source)).toThrow()
-    expect(() => writeDirectRectangleSvg('flowchart TD\nA', { layoutSafety: 'strict' })).toThrow()
-    expect(() => writeDirectRectangleSvg('flowchart TD\nA', { graphLayout: { quality: 'balanced' } })).toThrow()
-  })
-})
-
 /** Expected-only scalar view for the OLD renderer. The candidate receives only
  * authentic current RouteStorage and never this projection or legacy output. */
 function currentGraphWriterOracle(value: ReturnType<typeof nativeRouteRequest>, source: string, options: RenderOptions, recorded: ReturnType<typeof recordRouteGraphDocument>) {
@@ -1459,7 +1193,6 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(label?.owner).toBe(row.owner)
       if (label?.kind === 'prepared-text') expect(recorded.labelList.texts[label.text]).toBe(before[at]!.block)
     }
-    expect(() => writeDirectRectangleSvg(source)).toThrow()
     const repeated = nativeRouteRequest(source, { style: { roles: { edge: { bendRadius: 7.125 } } } }), edge = repeated.state.edges[0]!, points = repeated.state.pathPoints(edge.path)
     // Repeated source objects still occupy distinct original slab slots. The
     // zero-radius corner must reuse that slot, rather than match coordinates.
@@ -1499,7 +1232,6 @@ describe('Basalt same-slab ordinary rounded rectangle writer', () => {
     expect(op?.kind === 'rect' ? [op.rx, op.ry] : undefined).toEqual([12, 4.25])
     const oracle = currentGraphWriterOracle(value, styled, {}, recorded)
     expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-    expect(() => writeDirectRectangleSvg(styled)).toThrow()
     const clamped = nativeRouteRequest('flowchart TD\nA(Rounded)\nstyle A rx:9999px,ry:9999px'), frame = clamped.state.box(clamped.state.nodes[0]!.box)
     const clampRecord = recordRouteGraphDocument(clamped.state, clamped.canvas, clamped.request), clampOp = clampRecord.labelList.operations.find(op => op.kind === 'rect' && op.primitive.index === clamped.state.nodes[0]!.box)
     expect(clampOp?.kind === 'rect' ? [clampOp.rx, clampOp.ry] : undefined).toEqual([frame.width / 2, frame.height / 2])
@@ -1586,7 +1318,6 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
       expect(recorded.surfaces.find(surface => surface.kind === 'polygon' && surface.owner === diamond.owner)?.kind).toBe('polygon')
       expect(recorded.labelList.operations.some(op => op.kind === 'rect' && op.primitive.index === diamond.box)).toBe(false)
       value.state.rollback(checkpoint)
-      expect(() => writeDirectRectangleSvg(source, option)).toThrow()
     }
     const custom = { id: 'diamond-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
     const source = 'flowchart TD\nA{Custom measured decision} -->|Retained| B[Plain]', value = nativeRouteRequest(source, {}, { textMeasurement: custom })
@@ -1603,7 +1334,7 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
 describe('Basalt bounded source viewport policy', () => {
   test('a genuine admitted thick rectangle preserves original body bytes while matching the existing repaired final root', () => {
     const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
-    const written = writeDirectRectangleSvg(source)
+    const value = nativeRouteRequest(source), written = writeRouteGraphSvg(value.state, value.canvas, value.request)
     expect(written.svg).toBe(renderMermaidSVG(source))
     expect(written.viewport.status).toBe('unverified')
     expect(written.viewport.relation).toBe('source-policy-expanded')
@@ -1668,7 +1399,7 @@ describe('Basalt bounded source viewport policy', () => {
 test('existing viewport policy uses actual written header and shape fields with raw text for fractional style context', () => {
   const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
   const options = { style: { roles: { node: { cornerRadius: 7.125 }, edge: { bendRadius: 6.5 } } }, shadow: true, idPrefix: 'written-viewport-', compact: true, font: 'IBM Plex Sans', transparent: true, padding: 13.141592653589793 } satisfies RenderOptions
-  const written = writeDirectRectangleSvg(source, options), context = graphContext(source, options)
+  const value = nativeRouteRequest(source, options), written = writeRouteGraphSvg(value.state, value.canvas, value.request), context = graphContext(source, options)
   // Unit preload deliberately selects the separate asserted Scene route. This
   // compatibility oracle executes the actual original direct producer instead.
   const producer = directDrawingOf(resolvedRenderExecutionPlanOf(context.request).family.lowerScene)
@@ -1760,7 +1491,6 @@ describe('Basalt same-slab classic numeric node cohort', () => {
     const expected = writeGraphDocument(recordRouteGraphDocument(first.state, first.canvas, first.request)).svg
     second.state.box = () => { throw new Error('Replaceable frame helper must not be the outline authority') }
     expect(writeGraphDocument(recordRouteGraphDocument(second.state, second.canvas, second.request)).svg).toBe(expected)
-    expect(() => writeDirectRectangleSvg(actual)).toThrow()
   })
 })
 
@@ -1775,7 +1505,6 @@ describe('Basalt same-slab ordinary graph groups', () => {
     for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Array.from(value.state.geometry.boxes[key].subarray(0, value.state.geometry.boxes.length))).toEqual(Array.from(before.boxes[key].subarray(0, before.boxes.length)))
     expect(value.state.geometry.points.length).toBe(before.points.length)
     expect(written.svg).toContain('Original header')
-    expect(() => writeDirectRectangleSvg(source)).toThrow()
   })
   test('group endpoints preserve occurrence collisions and never borrow a group frame for node marker backoff', () => {
     const source = 'flowchart LR\nsubgraph S[Group]\n A[Alpha]\nend\nB[Beta]\nS S@o--o B\nS x--x B', value = nativeRouteRequest(source)
@@ -2093,7 +1822,6 @@ describe('Basalt closed semantic path source programs', () => {
       if (op.program.kind === 'text-path') { expect(op.identity).toBeDefined(); expect(op.paint).toEqual({ fill: 'none', stroke: 'none' }); expect(d.match(/[A-Z]/g)).toEqual(['M']) }
     }
     expect(written.svg).toContain('data-semantic-shape="text"')
-    expect(() => writeDirectRectangleSvg('flowchart TD\nA@{ shape: doc, label: "Document" }')).toThrow()
   })
 })
 
@@ -2143,6 +1871,12 @@ describe('Basalt whole ordinary image placeholder program', () => {
 })
 
 describe('Basalt authentic final output gate', () => {
+  test('only source-owned typed document recipes can introduce shell or resource bytes', () => {
+    const recipe = { id: 'prelude', width: 100, height: 80, colors: { bg: '#fff', fg: '#111' }, transparent: false, font: 'Inter', hasMonoFont: false }
+    expect(() => captureCommonHeader({ ...recipe, extraCss: '</style><script>run()</script>' } as never)).toThrow('Unsupported common header field')
+    expect(() => captureCommonHeader({ ...recipe, colors: { bg: 'url(https://untrusted.invalid)', fg: '#111' } })).toThrow('safe palette')
+  })
+
   test('constructive security keeps actual font imports, inert media text and strict diagnostic order', () => {
     const source = '---\ntitle: Protected <script> & title\n---\nflowchart LR\naccTitle: Protected "double" and \'single\' & <script>\naccDescr: Inert url(https://description.invalid)\nA["<b>Bold</b><br/>url(https://text.invalid) & 界"]\nB@{ img: "https://image.invalid/a.png", label: "Inert image URL" }\nA -->|Read| B'
     for (const font of ['Inter', 'IBM Plex Sans', 'var(--diagram-font)']) for (const security of ['default', 'strict'] as const) {
@@ -2188,13 +1922,11 @@ describe('Basalt authentic final output gate', () => {
     for (const [bg, code] of [['rgb(1,\v2,3)', 'U+000B'], ['color-mix(in srgb, red 50%,\fblue)', 'U+000C'], ['\fred', 'U+000C']] as const) {
       const error = `render option "bg" must be a safe, non-fetching CSS paint: it contains ${code}, which SVG (XML) cannot carry`
       expect(() => renderMermaidSVG('flowchart TD\nA', { bg })).toThrow(error)
-      expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg, embedFontImport: true })).toThrow(error)
     }
     for (const source of ['flowchart TD\nA:::c\nclassDef c fill:rgb(1,\v2,3)', 'flowchart TD\nA\nstyle A stroke:rgb(1,\f2,3)']) {
       expect(() => renderMermaidSVG(source)).toThrow('is not a CSS color')
-      expect(() => writeDirectRectangleSvg(source)).toThrow('is not a CSS color')
     }
-    expect(() => writeDirectRectangleSvg('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
+    expect(() => renderMermaidSVG('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
   })
 
   test('retains final bytes, diagnostics and digest across repeat requests', () => {

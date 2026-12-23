@@ -63,13 +63,6 @@ export interface RadarVisualConfig {
   paletteOverrides?: Array<string | null>
 }
 
-export const RADAR_WIRED_CONFIG_FIELDS = [
-  'width', 'height',
-  'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
-  'axisScaleFactor', 'axisLabelFactor', 'curveTension',
-  'useMaxWidth', 'tickLabels',
-] as const
-
 export const RADAR_THEME_FIELDS = [
   'axisColor', 'axisStrokeWidth', 'axisLabelFontSize',
   'curveOpacity', 'curveStrokeWidth',

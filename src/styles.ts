@@ -10,7 +10,7 @@ import { prepareDisplayText, type DisplayTextInput, type PreparedDisplayText } f
 // ============================================================================
 
 import type * as marks from './scene/marks.ts'
-import { MONO_FONT, measureMonospaceTextWidth, measureMultilineText, measureTextWidth } from './text-metrics.ts'
+import { MONO_FONT, measureMultilineText, measureTextWidth } from './text-metrics.ts'
 import type { InternalStyleFace, StyleInput } from './scene/style-registry.ts'
 import type { TextTransform } from './types.ts'
 import { FORMAT_TAG_SOURCE } from './shared/inline-format.ts'
@@ -21,11 +21,6 @@ export function estimateTextWidth(text: string, fontSize: number, fontWeight: nu
   // Delegate to variable-width character measurement for better accuracy
   // with mixed character sets (Latin narrow/wide, CJK, emoji, etc.)
   return measureTextWidth(text, fontSize, fontWeight)
-}
-
-/** Average character width in px for monospace fonts (uniform glyph width) */
-export function estimateMonoTextWidth(text: string, fontSize: number): number {
-  return measureMonospaceTextWidth(text, fontSize)
 }
 
 /** Monospace font family used for code-like text (class members, types) */
@@ -54,11 +49,6 @@ export const FONT_WEIGHTS = {
 // ============================================================================
 // Spacing & sizing constants
 // ============================================================================
-
-/** Vertical gap between a subgraph header band and the content area below it (px).
- * Without this, nested subgraph headers sit flush against their parent's header band.
- * Increased from 8 to 12 to provide more clearance for edges routing near headers. */
-export const GROUP_HEADER_CONTENT_PAD = 12
 
 /** Padding inside node shapes */
 export const NODE_PADDING = {

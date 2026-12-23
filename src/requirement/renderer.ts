@@ -3,7 +3,6 @@ import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '..
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'
 import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { requirementArrow as defaultArrow, requirementContains as defaultContains, requirementMarkerTerminal } from './markers.ts'
@@ -87,9 +86,6 @@ export function lowerRequirementDrawing<T>(marks: DrawingFactory<T>, ctx: Render
   if (p.title) parts.push(marks.text(diagramTitleFields(p.title, p.style)))
   parts.push(marks.documentClose())
   return { family: 'requirement', width: p.width, height: p.height, colors, transparent, parts }
-}
-export function renderRequirementSvg(ctx: RenderContext<PositionedRequirementDiagram>): string {
-  return DefaultBackend.render(lowerRequirementScene(ctx), { seed: 0 })
 }
 export function projectRequirementPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedRequirementDiagram>): FamilyPositionedView {
   const labels = p.nodes.flatMap(n => n.rows.map((row, i) => ({ id: `field:${n.id}:${i}`, text: row.block.text, bounds: retainedLabelBounds(row.block, n.x + n.paddingX, n.y + row.y, 'start'), container: labelContainerBounds(n) })))

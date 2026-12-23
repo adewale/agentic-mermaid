@@ -26,7 +26,7 @@ import {
   type ResolvedRenderRequest,
 } from './render-contract.ts'
 import { applyOutputSecurityFindings, applyWrittenOutputSecurityPolicy, writtenStylesheetFindings } from './output-security.ts'
-import { graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
+import { graphicalOutputColors, graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
@@ -46,6 +46,7 @@ import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
 import { stagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -69,15 +70,9 @@ function renderContextForPositionedFamily(
   request: ResolvedRenderRequest,
   layout: FamilyLayoutResult,
 ): RenderContext<PositionedDiagram> {
-  const appearanceColors = request.appearance.colors as DiagramColors
-  // PNG cannot consume a remote CSS @import. This output-only projection does
-  // not alter the shared request or appearance receipt.
-  const colors = request.output === 'png' && appearanceColors.embedFontImport !== false
-    ? { ...appearanceColors, embedFontImport: false }
-    : appearanceColors
   return {
     positioned: layout.positioned,
-    colors,
+    colors: graphicalOutputColors(request) as DiagramColors,
     resolved: resolvedFamilyRenderContextOf(request),
   }
 }
@@ -309,8 +304,10 @@ export function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
+  // A staged writer serves PNG too: the raster is drawn from the SVG it
+  // writes (Basalt plan decision 19). Layout JSON keeps the positioned path.
   let staged: ReturnType<typeof stagedGraphicalRenderer> | null
-  if (request.output === 'svg' && !consumeLayout) {
+  if (graphicalStagingOutput(request) && !consumeLayout) {
     const captured = resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer
     staged = captured === undefined ? stagedGraphicalRenderer() : captured
   }

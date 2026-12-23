@@ -13,10 +13,16 @@ export interface GraphicalStagingHooks {
   readonly swimlane?: StagingFamilyHooks
 }
 
+/** The outputs a staged writer serves: SVG, and PNG, which rasterises the
+ * SVG the writer draws (Basalt plan decision 19). */
+export function graphicalStagingOutput(request: ResolvedRenderRequest): boolean {
+  return request.output === 'svg' || request.output === 'png'
+}
+
 /** The original predicate, using the genuine hooks already loaded by a family. */
 export function originalGraphicalStagingEligibleFor(request: ResolvedRenderRequest, expected: GraphicalStagingHooks): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (request.output !== 'svg' || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
+  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
     || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
   const hooks = family.id === 'flowchart' ? expected.flowchart : family.id === 'state' ? expected.state : family.id === 'swimlane' ? expected.swimlane : undefined
   if (!hooks || family.layout !== hooks.layout || family.lowerScene !== hooks.lowerScene) return false

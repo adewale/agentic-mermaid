@@ -92,8 +92,7 @@ export function classModel(diagram: ClassDiagram, options: RenderOptions, source
 /** The request's measured-text table. Class text is measured under the
  * measurement profile the request installed around layout and drawing (a
  * custom textMeasurement included), so this table measures in that context
- * rather than installing its own (createMeasuredTextTable would). Equal
- * input and options share one entry. */
+ * rather than installing its own. Equal input and options share one entry. */
 function ambientTextTable(): MeasuredTextTable<'px'> {
   const entries: PixelTextBlock[] = [], index = new Map<string, number>()
   const field = (value: unknown): unknown => value === undefined ? ['undefined'] : typeof value === 'number' && !Number.isFinite(value) ? ['number', String(value)] : Object.is(value, -0) ? ['number', '-0'] : value

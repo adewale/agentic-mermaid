@@ -1,5 +1,5 @@
 import '../../scene/default-backend.ts'
-import { admitRouteRenderInput } from '../admission.ts'
+import { prepareRenderInput } from '../../agent/render-input.ts'
 import type { ParsedDiagram } from '../../agent/types.ts'
 import { resolveRenderRequestForExecution, type RenderExecutionResolutionOptions } from '../../render-contract.ts'
 import type { RenderOptions } from '../../types.ts'
@@ -26,6 +26,6 @@ export function withRouteGraphCandidateSearch<T>(input: ParsedDiagram | string, 
 }
 
 function resolveRouteGraphRequest(input: ParsedDiagram | string, options: RenderOptions, resolution: RenderExecutionResolutionOptions): RouteGraphRequest {
-  const prepared = admitRouteRenderInput(input), request = resolveRenderRequestForExecution(prepared.source, options, 'svg', undefined, { ...resolution, ...prepared.resolutionOptions })
+  const prepared = prepareRenderInput(input), request = resolveRenderRequestForExecution(prepared.source, options, 'svg', undefined, { ...resolution, ...prepared.resolutionOptions })
   return routeGraphRequest(request)
 }

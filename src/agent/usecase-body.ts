@@ -191,9 +191,6 @@ export const USECASE_SOURCE_HOOKS: FamilyOperations = {
     return usecaseSourceMap(parseUsecase(source.slice(source.indexOf('usecase-beta'))), source)!
   },
 }
-export function usecaseUnsupportedSyntaxWarnings(_source: string): LayoutWarning[] {
-  return []
-}
 
 export const USECASE_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
   mutate: (body, op) => (body.kind === 'usecase' ? mutateUsecase(body, op as UsecaseMutationOp) : err({ code: 'INVALID_OP', message: 'Expected UseCase body' })),

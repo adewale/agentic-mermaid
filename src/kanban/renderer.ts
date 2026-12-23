@@ -1,7 +1,6 @@
 import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../scene/drawing.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr } from '../multiline-utils.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import type { SceneOwner } from '../scene/ir.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
@@ -60,9 +59,6 @@ export function lowerKanbanDrawing<T>(marks: DrawingFactory<T>, { positioned: di
     parts.push(marks.group({ id: column.id, role: 'group', open: `<g data-id="${escapeAttr(column.id)}"${classes ? ` class="${escapeAttr(classes)}"` : ''}>`, close: '</g>', children: children.map(node => ({ node, indent: 2 })) }))
   }
   return drawingDocument(marks, 'kanban', diagram, colors, transparent, parts)
-}
-export function renderKanbanSvg(context: RenderContext<PositionedKanbanDiagram>): string {
-  return DefaultBackend.render(lowerKanbanScene(context), { seed: 0 })
 }
 
 export const lowerKanbanScene = sceneLowering<PositionedKanbanDiagram>(lowerKanbanDrawing)

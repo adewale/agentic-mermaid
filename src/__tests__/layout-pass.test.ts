@@ -586,7 +586,18 @@ S1["same word ok"] --> D`],
     expect(countParallelRouteOverlaps(positioned.edges)).toBe(0)
   })
 
-  test('port-lane centering preserves contacts and route simplicity across placement proposals', () => {
+  // A slide re-anchors a straight edge onto its target's entry port; an
+  // arrival there that may not share its terminal (a twin, another stroke or
+  // marker, marked or not) would be seated apart again, bending the edge the
+  // slide was for. beautiful-mermaid#133 with `Top --> Bot` added threw
+  // LayoutMetricBudgetError from this pass, on both pipelines.
+  test.each([
+    ['fan-in across ranks', 'flowchart LR\nN2-->N3\nN1-->N2\nN0-->N3\nN0-->N2'],
+    ['beautiful-mermaid#133 with Top --> Bot added', 'graph TD\n  Top <--> Bot\n  Top <-.- Bot\n  Top --> Bot'],
+    ['an unmarked twin arriving beside a marked straight edge', 'graph TD\n  Top --> Bot\n  Top -.- Bot\n  Top -.- Bot'],
+    ['unmarked twins only', 'graph RL\n  Top -.- Bot\n  Top -.- Bot\n  Top -.- Bot'],
+    ['another marker kind', 'graph RL\n  Bot --> Top\n  Bot -.- Top\n  Bot --o Top'],
+  ])('port-lane centering preserves contacts and route simplicity across placement proposals: %s', (_name, source) => {
     const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'alignPortLanes')!, run = pass.run
     const samples: Array<{ before: ReturnType<typeof measureRubricMetrics>; after: ReturnType<typeof measureRubricMetrics> }> = []
     pass.run = context => {
@@ -596,7 +607,11 @@ S1["same word ok"] --> D`],
       return rollback
     }
     try {
-      const positioned = layoutGraphSync(parseMermaid('flowchart LR\nN2-->N3\nN1-->N2\nN0-->N3\nN0-->N2'))
+      // Under the Basalt run, the public render lays the graph out through
+      // Basalt's port of the pass.
+      expect(renderMermaidSVG(source)).toContain('<svg')
+      expect(verifyMermaid(source).ok).toBe(true)
+      const positioned = layoutGraphSync(parseMermaid(source))
       expect(positioned.certification?.status).toBe('passed')
       expect(samples.length).toBeGreaterThan(0)
       for (const { before, after } of samples) {
