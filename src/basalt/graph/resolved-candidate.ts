@@ -31,9 +31,8 @@ export interface CertifiedRouteRead {
 /** Selected layout data. A receipt is layout evidence, never paint. */
 export interface CertifiedRouteSelection { read(): CertifiedRouteRead }
 
+/** Genuine post-title layout, BEFORE drawing rows are appended. */
 export interface CertifiedRouteLayoutEvidence {
-  /** Genuine post-title layout, BEFORE drawing rows are appended. */
-  readonly source: Readonly<{ identity: symbol; revision: number }>
   readonly certification?: LayoutCertificationReceipt
   readonly uncertifiedLayout?: UncertifiedLayoutReceipt
   readonly layoutCost?: LayoutCostReceipt
@@ -85,10 +84,9 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, consume
         delete selected.retained.certification
       }
     }
-    const value = facts(handle), revision = value.geometry.revision
+    const value = facts(handle)
     titleChecked = true
-    return ({ source: ({ identity: value.geometry.identity, revision }), certification: value.retained.certification,
-      uncertifiedLayout: value.retained.uncertifiedLayout, layoutCost: value.produced.options.layoutCost })
+    return ({ certification: value.retained.certification, uncertifiedLayout: value.retained.uncertifiedLayout, layoutCost: value.produced.options.layoutCost })
   }
   return consume(selected.produced, checkTitle, () => {
     if (!titleChecked) throw new TypeError('Selected layout title has not completed its actual check')
@@ -210,7 +208,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
       const layout = { uncertifiedLayout: swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout }
       return use({ layout, write: () => {
         const written = writeFinalRouteGraphSvg(drawing, request)
-        return { output: written.output, layout: { source: written.source, ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
+        return { output: written.output, layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
       } })
     }))
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,

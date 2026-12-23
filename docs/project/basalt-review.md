@@ -1804,7 +1804,8 @@ Response:
 - **How to confirm:** typecheck; digest unchanged; no `revision` outside
   the slab, the geometry store and the marker refresh.
 
-Response:
+Response: The `graph/resolved-candidate.ts` part is done by "Drop the slab
+stamp from selected layout evidence".
 
 ### R12-3 (minor): candidate comparison caches single lookups
 
