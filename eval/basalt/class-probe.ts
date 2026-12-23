@@ -1,0 +1,122 @@
+// Class probe: Basalt's class stages against the public class pipeline, per
+// real class diagram (eval/quality/real-diagrams.ts).
+//
+//   bun eval/basalt/class-probe.ts [--ids a,b] [--rounds N] [--json]
+//
+// Each diagram renders once through the public API. The class layout hook's
+// request context is captured there and handed to Basalt's internal entry
+// (src/basalt/families/class), outside the public render. The probe reports,
+// per diagram, whether Basalt's placement equals the positioned class diagram
+// the public pipeline drew (every card, frame, route, text anchor, note, the
+// canvas and the title), and the first difference for the rest.
+//
+// Timing interleaves Basalt placement (B), the public class layout (A) and A
+// again (the A/A control) per diagram, rotating the order each round. It
+// prints the geometric-mean B/A ratio with a seeded 95% bootstrap interval,
+// and the same for A/A. Caches are off. Compare ratios, not absolute times.
+process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
+
+const argv = process.argv.slice(2)
+const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
+const ids = value('--ids')?.split(',')
+const rounds = Number(value('--rounds') ?? 5)
+
+const { spyOn } = await import('bun:test')
+// Installed families copy the hook table when src/agent/families.ts loads,
+// so the capture is installed before anything imports the public API.
+const hooks = await import('../../src/render-family-hooks.ts')
+let captured: { ctx: Ctx; positioned: Positioned } | undefined
+const original = hooks.CLASS_RENDER_HOOKS.layout
+spyOn(hooks.CLASS_RENDER_HOOKS, 'layout').mockImplementation(ctx => {
+  const result = original(ctx)
+  captured = { ctx: ctx as Ctx, positioned: result.positioned as Positioned }
+  return result
+})
+const { renderMermaidSVG } = await import('../../src/index.ts')
+const { layoutClassDiagram } = await import('../../src/class/layout.ts')
+const { placeBasaltClass } = await import('../../src/basalt/families/class/index.ts')
+const { boxOf, pointOf, routePoints } = await import('../../src/basalt/families/class/place.ts')
+const { realDiagrams } = await import('../quality/real-diagrams.ts')
+type Ctx = Parameters<typeof placeBasaltClass>[0]
+type Positioned = ReturnType<typeof layoutClassDiagram>
+
+const diagrams = (await realDiagrams()).filter(d => d.id.startsWith('official/class:') || d.family === 'class').filter(d => !ids || ids.includes(d.id))
+
+const pt = (p: { x: number; y: number } | undefined) => p ? [p.x, p.y] : null
+/** The placement as the positioned fields it corresponds to. */
+function basaltView(run: ReturnType<typeof placeBasaltClass>) {
+  const { model, placement: p } = run, slab = p.slab
+  return {
+    width: p.width, height: p.height,
+    title: p.title ? [p.title.text, p.title.x, p.title.y] : null,
+    classes: p.cards.map(card => { const b = boxOf(slab, card.box); return [model.diagram.classes[card.node]!.id, b.x, b.y, b.width, b.height, card.headerHeight, card.attrHeight, card.methodHeight] }),
+    namespaces: p.frames.map(frame => { const b = boxOf(slab, frame.box); return [frame.path, b.x, b.y, b.width, b.height, frame.headerHeight, frame.title ?? null] }),
+    relationships: p.routes.map(route => [routePoints(slab, route.path).map(pt), pt(pointOf(slab, route.label)), pt(pointOf(slab, route.fromCardinality)), pt(pointOf(slab, route.toCardinality))]),
+    notes: p.notes.map(note => { const b = boxOf(slab, note.box); return [b.x, b.y, b.width, b.height, pt(pointOf(slab, note.target)), pt(pointOf(slab, note.anchor))] }),
+  }
+}
+function publicView(d: Positioned) {
+  return {
+    width: d.width, height: d.height,
+    title: d.title ? [d.title.text, d.title.x, d.title.y] : null,
+    classes: d.classes.map(c => [c.id, c.x, c.y, c.width, c.height, c.headerHeight, c.attrHeight, c.methodHeight]),
+    namespaces: d.namespaces.map(n => [n.id, n.x, n.y, n.width, n.height, n.headerHeight, n.title ?? null]),
+    relationships: d.relationships.map(r => [r.points.map(pt), pt(r.labelPosition), pt(r.fromCardinalityPosition), pt(r.toCardinalityPosition)]),
+    notes: d.notes.map(n => [n.x, n.y, n.width, n.height, n.targetX === undefined ? null : [n.targetX, n.targetY], n.noteX === undefined ? null : [n.noteX, n.noteY]]),
+  }
+}
+function firstDifference(a: unknown, b: unknown, path = ''): string | undefined {
+  if (Object.is(a, b)) return undefined
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = firstDifference(a[i], b[i], `${path}[${i}]`); if (d) return d }
+    return undefined
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = firstDifference((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], `${path}.${key}`); if (d) return d }
+    return undefined
+  }
+  return `${path}: basalt ${JSON.stringify(a)} public ${JSON.stringify(b)}`
+}
+
+const rows: Array<{ id: string; same: boolean; difference?: string; ctx?: Ctx }> = []
+for (const diagram of diagrams) {
+  captured = undefined
+  let publicError: string | undefined
+  try { renderMermaidSVG(diagram.source) } catch (error) { publicError = String(error) }
+  if (!captured) { rows.push({ id: diagram.id, same: false, difference: `no class layout (${publicError ?? 'not a class render'})` }); continue }
+  const { ctx, positioned } = captured
+  let difference: string | undefined
+  try { difference = firstDifference(basaltView(placeBasaltClass(ctx)), publicView(positioned)) } catch (error) { difference = `basalt error: ${String(error)}` }
+  rows.push({ id: diagram.id, same: !difference, ...(difference ? { difference } : {}), ctx })
+}
+const same = rows.filter(row => row.same).length
+console.log(`placement identical ${same}/${rows.length}`)
+for (const row of rows) if (!row.same) console.log(`  ${row.id}: ${row.difference}`)
+
+// ---------------------------------------------------------------- timing
+const timed = rows.filter(row => row.ctx)
+const time = (run: () => unknown): number => { const start = Bun.nanoseconds(); run(); return Bun.nanoseconds() - start }
+const ratios = { ba: [] as number[], aa: [] as number[] }
+for (const row of timed) {
+  const ctx = row.ctx!
+  const arms = { A: () => original(ctx), B: () => placeBasaltClass(ctx), A2: () => original(ctx) }
+  arms.A(); arms.B()
+  const sums = { A: 0, B: 0, A2: 0 }
+  const orders: Array<Array<keyof typeof arms>> = [['A', 'B', 'A2'], ['B', 'A2', 'A'], ['A2', 'A', 'B']]
+  for (let round = 0; round < rounds; round++) for (const arm of orders[round % 3]!) sums[arm] += time(arms[arm])
+  ratios.ba.push(sums.B / sums.A); ratios.aa.push(sums.A2 / sums.A)
+}
+const geomean = (values: number[]) => Math.exp(values.reduce((s, v) => s + Math.log(v), 0) / values.length)
+function interval(values: number[]): [number, number] {
+  let seed = 12345
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const means: number[] = []
+  for (let i = 0; i < 2000; i++) means.push(geomean(values.map(() => values[Math.floor(random() * values.length)]!)))
+  means.sort((a, b) => a - b)
+  return [means[49]!, means[1949]!]
+}
+if (timed.length) {
+  const f = (v: number) => v.toFixed(3)
+  const [bl, bh] = interval(ratios.ba), [al, ah] = interval(ratios.aa)
+  console.log(`placement time B/A ${f(geomean(ratios.ba))} [${f(bl)}, ${f(bh)}]  A/A ${f(geomean(ratios.aa))} [${f(al)}, ${f(ah)}]  (${timed.length} diagrams x ${rounds} rounds; A = public class layout incl. finishing)`)
+}
