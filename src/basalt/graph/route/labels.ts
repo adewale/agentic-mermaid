@@ -28,9 +28,8 @@ export function createRouteCaptionContext(state: RouteStorage) {
   // Caption seating reads an edge's route view many times between writes.
   // Its parts keep their identity until a write replaces them: the edge's
   // data row, the slab's path values and its label point. An unchanged view
-  // is therefore served again rather than spread afresh; it is frozen, as
-  // readers only read it.
-  const view = (data: RouteEdgeData, values: readonly Point[], labelPosition: Point | undefined) => Object.freeze({ ...data, points: values, labelPosition })
+  // is therefore served again rather than spread afresh.
+  const view = (data: RouteEdgeData, values: readonly Point[], labelPosition: Point | undefined) => ({ ...data, points: values, labelPosition })
   const routes: Array<{ data: RouteEdgeData; points: readonly Point[]; label: Point | undefined; value: ReturnType<typeof view> } | undefined> = []
   const route = (at: number) => {
     const data = edge(at), values = points(at), labelPosition = label(at), last = routes[at]

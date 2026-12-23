@@ -849,3 +849,190 @@ Cross-examination refuted its premise that the answer is fixed for the whole
 request: once a fresh roster is published, `route/model.ts:197` switches to
 `ownsLayoutRouteInputs`, and an unregistered roster then takes uncached reads.
 A plain boolean would turn on cached reads that are not shown to be equal.
+
+## Round 7, 23 December 2026, 07:35–07:50 UTC
+
+Target: integrated `basalt-backend`, `17b817242` to `65d000254` (57 files
+under `src/`, `eval/` and `scripts/`, +2,338 / −1,049). That covers:
+- the graph-kit switch for all ten families (off by default);
+- Basalt's own paint certifier (off);
+- er and architecture placement on the slab;
+- the attribute-escape character repair;
+- dead code removed from `renderer.ts`;
+- speed changes in the route store, labels, marker clearance and
+  `scene/bounds.ts`.
+
+The unmerged switch-on candidate (`basalt/flip`) is not in scope.
+
+**Correctness reviewer: one finding.** Checks that found no difference:
+- **Byte identity:** 0 of 3,936 renders differ (656 real diagrams under six
+  option sets, cold and warm) between the two revisions. The same holds on
+  the staged path, and with the switch on against the head's public path.
+- **XML character repair:** public, staged and switch-on output are
+  byte-identical across every family.
+- **Mutation:** mutating returned layouts, verify results and SVG has no
+  effect on later output.
+- **Rollback and caches:** the lazy crossing counters, the bundle trial
+  rollback, and the route-view and group-frame caches are all sound.
+
+**Performance and simplicity reviewer: three findings.** Cross-examination
+confirmed all three. One is a direction change, which goes to the owner and
+is recorded below.
+
+### R7-1 (important): one caller's write to its receipt changes later callers' SVG on the Basalt path
+
+- **Where:**
+  - `src/scene/paint-certification.ts:145`: the `emittedViewport` branch
+    builds `viewport` as a plain object. Only Basalt's writers use this
+    branch.
+  - `src/basalt/graph/public-staging.ts:53,61,63,86`: the cached certificate
+    is handed to every caller.
+  - `src/graphical-render.ts:153,256`: the finished-output key and
+    `expandSvgViewport` read `certification.viewport`.
+  - The new certifier builds its viewport the same way, at
+    `src/basalt/certify/graph-paint-certifier.ts:96`.
+- **Claim:**
+  - The staged flowchart and state producers keep their paint certificate in
+    the position cache and give that same certificate to every caller whose
+    render hits the cache.
+  - Every part of it is frozen except `viewport`.
+  - A caller who writes `receipt.layoutCertification.viewport` changes every
+    later receipt for that request. Where the certificate carries
+    `repairs: ['expand-viewport']`, it also changes later callers' SVG
+    `viewBox`.
+  - Swimlane and agentflow reach the same branch through `paint-read.ts:313`.
+  - §4.5 says values handed to callers are built fresh and belong to the
+    caller. On the public path the whole certificate is frozen, so the write
+    is refused there.
+  - The failure was already present at `17b817242` on the staged path. This
+    range makes it the path the graph-kit switch selects, so turning the
+    switch on would make it public.
+- **Evidence:** the source `flowchart LR\n  A --> B\n  linkStyle 0
+  stroke-width:120px`.
+  - Render it, render it again, write `{x:-5000,y:-5000,width:99999,
+    height:99999}` into the second receipt's viewport, then render a third
+    time.
+  - Public path: the write is refused and the third viewBox is `0 -2
+    256.684309008 121`.
+  - Under `withBasaltPublicSvg` or `selectBasaltGraphKit(true)`: the third
+    viewBox is `-5000 -5000 99999 99999`.
+  - Both reviewers and the owner's session reproduced this at `65d000254`.
+- **Suggested change:**
+  - Smallest: build that viewport frozen at line 145, as the rest of the
+    certificate already is. That one line covers all three Basalt writers.
+  - Decision 8's end state is a copy instead: the cache stores its own copy
+    and each caller gets a fresh one.
+  - The new certifier needs the same change.
+- **How to confirm:** a staging-boundary test. After a warm-up render, write
+  to `receipt.layoutCertification.viewport`; the next render's SVG and
+  receipt must be unchanged. Run it for a flowchart, a swimlane and an
+  agentflow source, both staged and with the switch on.
+- Response: Fixed on `basalt-backend` with the smallest change. The viewport
+  at `paint-certification.ts:145` is now frozen like the rest of that
+  certificate, which covers all three Basalt writers.
+  - The new staging test `receipt-viewport-custody` runs the public, staged
+    and switch-on paths. Without the fix, the staged and switch-on paths give
+    a different SVG and receipt viewport; with it, all three are unchanged.
+  - Still open: Basalt's own certifier returns an unfrozen certificate
+    (`graph-paint-certifier.ts:536`). Whoever switches it on (W2.3c) must
+    copy at the cache boundary; the new test checks it.
+
+### R7-2 (important): every shipped entry loads all of Basalt's graph kit while the switch is off
+
+- **Where:** `src/agent/families.ts:6-7`, which `src/index.ts` and
+  `src/ascii.ts` reach, and `src/svg.ts:4-5`. Both import
+  `src/basalt/graph-kit.ts` statically.
+- **Claim:**
+  - The static import pulls every Basalt producer into the Node, ASCII,
+    lean SVG and browser IIFE bundles. `./browser` (`browser.global.js`,
+    the CDN default) is built from `src/index.ts`.
+  - None of this code runs while the switch is off.
+  - G8 measures only the lazy build, so no gate sees the growth.
+- **Evidence:** minified bundles, with the import present, with it stubbed
+  out, and at base.
+  - index (Node): +616.7 KB raw, +208.6 KB gzip.
+  - svg: +626 KB raw, +211.7 KB gzip.
+  - browser IIFE: +212 KB gzip.
+  - ascii: +246 KB gzip (one reviewer).
+  - With the import stubbed, each bundle is within 1–5 KB of base.
+  - Heap after import: about +0.3 MB heap and +5 MB RSS, from
+    cross-examination. The first report's +1.5 MB was overstated.
+- **Suggested change:**
+  - Remove the two imports. The callers that turn the switch on
+    (`basalt-backend.preload.ts` and `eval/basalt/kit-oracle.ts`) then
+    import `graph-kit.ts` themselves. Neither does today: without the
+    import, `selectBasaltGraphKit(true)` silently does nothing, and the
+    kit-oracle and `test:basalt` comparisons would pass vacuously.
+  - The cutover makes the import static again, in the same change that
+    deletes the old path.
+- **How to confirm:**
+  - The four bundles equal base within about 1 KB.
+  - The kit oracle still reports Basalt serving all ten families.
+- Response:
+
+### R7-3 (minor): two speed commits put `Object.freeze` back into src/basalt
+
+- **Where:** `src/basalt/graph/route/data.ts:48` (`routeGroupFrames`) and
+  `src/basalt/graph/route/labels.ts:33` (the cached caption route view).
+- **Claim:**
+  - Decision 8 removed these freezes; src/basalt had none at `17b817242`.
+  - No reader relies on them. Cross-examination checked every
+    `Object.isFrozen` reader and every reader of `.group(at)`.
+  - The same commits each add their own read-time memo with its own
+    staleness test. Per-row write versions held by the route store would
+    serve them all.
+- **Evidence:** with both freezes removed, the staged digest over the 217
+  flowchart and state diagrams is identical: `c6c2448f311a2ec3` both ways,
+  0 errors.
+- **Suggested change:** delete both calls. Key later memos on per-row write
+  versions.
+- **How to confirm:** no `Object.freeze` remains in non-test src/basalt, and
+  the corpus digest is unchanged.
+- Response: Fixed. Both freezes are deleted, and non-test src/basalt has
+  no `Object.freeze` again. The corpus digest (5c26de4c5e29c74a, 1,312
+  renders) is unchanged. The per-row write versions are left for the next
+  memo that needs them.
+
+### R7-4 (minor): Basalt receipts report the viewport at different precision from public receipts
+
+- **Where:** the `emittedViewport` branch at
+  `src/scene/paint-certification.ts:145`, through
+  `src/basalt/svg/paint-read.ts:313`.
+- **Claim:** for the source in R7-1, the public receipt reports
+  `layoutCertification.viewport.width` as `256.68430900828656`, while the
+  staged and switch-on receipts report `256.684309008`, the number the writer
+  emitted.
+  - The SVG bytes are identical, but the receipts are not.
+  - The parity tests and the kit oracle reported identical certificates, so
+    their corpus presumably has no certificate where the two differ.
+  - Under G3, one of the two must change, or the difference must be recorded.
+- **Evidence:** the R7-1 script's first render in each mode. A reviewer
+  noticed it during cross-examination, and the owner's session reproduced it.
+- **Suggested change:**
+  - Decide which number the receipt promises. §4.2(7) says the writer
+    records what it emitted, which supports the staged value.
+  - Make both paths agree.
+  - Add this source to the receipt parity cases.
+- **How to confirm:** the staged and public receipts are equal for the R7-1
+  source and the corpus.
+- Response:
+
+### For the owner (direction), not logged as a finding
+
+The performance reviewer found that the new Basalt paint certifier
+(`certify/graph-paint-certifier.ts`, 646 lines, off) is a pruned fork of
+`certifyPaintReads`:
+- it takes the same inspection rows, uses the same kernels and has the same
+  stage structure;
+- `certify/graph-paint.ts` (295 lines) is used only by tests.
+
+The reviewer proposed:
+- moving the fork's two kernel gains, and decision 15's own-work budget as an
+  option, into the shared certifier;
+- deleting the fork.
+
+Cross-examination confirmed the fork, and found nothing the fork proves that
+the shared certifier does not. `certifyPaintReads` cannot be deleted, because
+the direct-drawing families use it. But the proposal reverses kit-plan W2.3
+("promote `certify/graph-paint.ts`; stop calling `certifyPaintReads`"), so the
+owner decides.
