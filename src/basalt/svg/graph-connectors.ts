@@ -11,8 +11,8 @@ import { directPaintGroupContext, sceneGroupOpacity, type DirectPaintGroupRead }
 import { transformMatrix, } from '../../scene/transforms.ts'
 import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
-import { shouldDeferConnectorTerminalProjection, withDeferredTerminalProjections, payDeferredTerminalProjection } from '../../scene/deferred-terminal-projection.ts'
-import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, visitConnectorPolylineGeometryFields } from '../../scene/connector-geometry.ts'
+import { withDeferredTerminalProjections } from '../../scene/deferred-terminal-projection.ts'
+import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints } from '../../scene/connector-geometry.ts'
 import { semanticChildId } from '../../scene/identity.ts'
 import { resolveMindmapIconArtwork } from '../../mindmap/icons.ts'
 import { type SemanticNodePathProgram } from '../../shape-outline.ts'
@@ -25,9 +25,10 @@ import { nodeChildIds as plainRectangleChildIds, nodeHasLabel as graphNodeHasLab
 import { drawingHeaderFields } from '../../scene/drawing.ts'
 import { createPaintWork, readDirectPaintHeader, reserveDirectPaintGroup, MAX_OCCLUSION_OPERATIONS, } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
-import { normalizeConnectorSource, writtenPoint, visitPathGeometryFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
-import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphConnectorGeometryProgram, CommonDocumentRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
-import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics, } from '../../scene/ir.ts'
+import { writtenPoint, visitPathGeometryFields, visitDocumentOpenFields, visitDefinitionsFields, visitDocumentCloseFields, type MarkFieldWrite, } from '../../scene/marks.ts'
+import type { DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, CommonDocumentRecipe, GraphHeaderBandRecipe, GraphMarkerDefinitionsRecipe, GraphDocumentNodePathRecipe, GraphNodeGroupRecipe, GraphSubgraphGroupRecipe, GraphDiamondNodeFactory, GraphRectangleGeometryProgram, GraphDiamondGeometryProgram, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupFieldProgram, GraphStateNoteDrawingFactory, GraphStateNoteGroupRecipe, } from '../../scene/drawing.ts'
+import type { Geometry, MarkerDescriptor, MarkPaint, SceneOwner, SceneDoc, ConnectorContourSemantics, ConnectorStroke, } from '../../scene/ir.ts'
+import { FLOWCHART_DOTTED_DASH } from '../../styles.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { createLeafPaintList, type LeafOperation, } from './leaves.ts'
@@ -630,10 +631,9 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     },
   }
   const accountSourceConnector = <G extends object>(
-    operation: G, kind: 'polyline' | 'path',
+    operation: G,
     samples: (visit: (point: Readonly<{ x: number; y: number }>) => boolean, reverse?: boolean) => boolean,
-    provided: () => readonly ConnectorContourSemantics[] | undefined, hasCurves: () => boolean,
-    sourceProgram: GraphConnectorSourceProgram, geometryProgram: GraphConnectorGeometryProgram,
+    provided: () => readonly ConnectorContourSemantics[] | undefined, sourceProgram: GraphConnectorSourceProgram,
   ): void => {
     let count = 0, first: Readonly<{ x: number; y: number }> | undefined, last: Readonly<{ x: number; y: number }> | undefined
     samples(point => { first ??= point; last = point; count++; return true })
@@ -648,35 +648,34 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       })
       return contour ? [contour] : []
     }
-    const input = sourceProgram(operation, provided())
-    const normalized = normalizeConnectorSource(input, {
-      topology(fields) {
-        if (fields.route?.closed === true) throw new TypeError(`Connector "${fields.id}" ${kind === 'path' ? 'SVG close commands disagree with typed closed-contour semantics' : 'closed route topology requires path geometry'}`)
-        return false
-      },
-      midMarkerId() { if (input.markers?.mid?.length) refuse(); return undefined },
-      endpoints() { return { ...(first ? { start: { point: { ...first } } } : {}), ...(last ? { end: { point: { ...last } } } : {}) } },
-      contours,
-      hasCurves,
+    // Basalt's own connector programmes (paint/connectors.ts, paint/notes.ts)
+    // write these fields; read them as written, with the shared constructor's
+    // defaults, rather than re-validating them through the Scene constructor.
+    const input = sourceProgram(operation, provided()), paint = input.paint
+    const midMarkers = input.markers?.mid ?? []
+    if (midMarkers.length) refuse()
+    const markerStart = input.markers?.start, markerEnd = input.markers?.end
+    const dash = input.stroke?.dash ?? (paint.strokeDasharray ? { array: paint.strokeDasharray, ...(paint.strokeDashoffset !== undefined ? { offset: paint.strokeDashoffset } : {}) }
+      : input.lineStyle === 'dashed' ? { array: '6 4' } : input.lineStyle === 'dotted' ? { array: `${FLOWCHART_DOTTED_DASH.dash} ${FLOWCHART_DOTTED_DASH.gap}` } : undefined)
+    if (input.stroke) refuse()
+    const stroke: ConnectorStroke = ({ color: paint.stroke ?? 'var(--_line)', width: paint.strokeWidth ?? '1', ...(paint.opacity !== undefined ? { opacity: paint.opacity } : {}), ...(dash ? { dash } : {}),
+      lineCap: paint.strokeLinecap ?? 'butt', lineJoin: paint.strokeLinejoin ?? 'miter', miterLimit: Number(paint.strokeMiterlimit ?? 4), ...(paint.paintOrder !== undefined ? { paintOrder: paint.paintOrder } : {}), nonScaling: paint.vectorEffect === 'non-scaling-stroke' })
+    // A supplied tangent (a curve's exact derivative) wins; otherwise the
+    // route's own first and last non-degenerate chords give it.
+    const supplied = input.route?.contours, derived = supplied?.every(contour => contour.startTangent && contour.endTangent) ? undefined : contours()
+    const contourFields = (supplied ?? derived!).map((contour, at) => {
+      const startTangent = contour.startTangent ?? derived?.[at]?.startTangent, endTangent = contour.endTangent ?? derived?.[at]?.endTangent
+      return ({ closed: false, ...(startTangent ? { startTangent } : {}), ...(endTangent ? { endTangent } : {}) })
     })
-    const { fields, endpoints, relationship, route, stroke, markerStart, midMarkers, markerEnd, labels, hit } = normalized
-    const terminalInput = {
-      geometry: fields.geometry, lineStyle: fields.lineStyle, endpoints, relationship, route, stroke,
-      markers: { ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) },
-      labels, hit, ...(fields.transform ? { transform: fields.transform } : {}), additionalDiagnostics: fields.terminalProjection?.diagnostics,
-    }
-    const deferred = shouldDeferConnectorTerminalProjection(terminalInput, () => kind)
     const captured = sourceFields(1 + ROUTE_POINT_UNITS * count)
-    if (captured && deferred && !payDeferredTerminalProjection(creationPay)) sourceUncertain = true
     if (!creationPay()) sourceUncertain = true
-    // Retain only the original declaration/paint fields consumed by the full
-    // checker. Routed endpoint coordinates remain solely in the operation;
-    // companion anchors likewise remain in the source anchor column.
-    const endpoint = (anchor: typeof endpoints.start) => { if (!anchor) return undefined; const { point: _point, ...declaration } = anchor; return (declaration) }
-    const endpointFields = ({ from: endpoints.from, to: endpoints.to, ...(endpoints.start ? { start: endpoint(endpoints.start) } : {}), ...(endpoints.end ? { end: endpoint(endpoints.end) } : {}) })
-    const labelFields = (labels.map(label => { const { anchor: _anchor, ...fields } = label; return (fields) }))
-    const contourFields = (route.contours.map(contour => ({ closed: contour.closed, ...(contour.startTangent ? { startTangent: contour.startTangent } : {}), ...(contour.endTangent ? { endTangent: contour.endTangent } : {}) })))
-    sourceConnectorReferences.set(operation, ({ read: ({ lineStyle: fields.lineStyle, endpoints: endpointFields, stroke, markers: ({ ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) }), labels: labelFields, route: ({ closed: route.closed, contours: contourFields }) }), labelCount: labels.length, markers: ({ ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) }), captured }))
+    // Retain only the declaration fields the checker reads. Routed endpoint
+    // coordinates remain solely in the operation.
+    const declared = input.endpoints
+    const endpointFields = ({ from: declared?.from, to: declared?.to, start: declared?.start?.owner ? { owner: { ...declared.start.owner } } : {}, end: declared?.end?.owner ? { owner: { ...declared.end.owner } } : {} })
+    const labels = input.labels ?? [], labelFields = labels.map(label => { const { anchor: _anchor, ...fields } = label; return fields })
+    const markers = ({ ...(markerStart ? { start: markerStart } : {}), mid: midMarkers, ...(markerEnd ? { end: markerEnd } : {}) })
+    sourceConnectorReferences.set(operation, ({ read: ({ lineStyle: input.lineStyle, endpoints: endpointFields, stroke, markers, labels: labelFields, route: ({ closed: false, contours: contourFields }) }), labelCount: labels.length, markers, captured }))
   }
   const noteRow = (reference: number) => native?.notes.find(note => note.reference === reference) ?? refuse()
   const noteFactory: GraphStateNoteDrawingFactory<GraphToken | null, number> & { connection(reference: number): { points: Array<{ x: number; y: number }>; role: 'node' | 'group' } | undefined } = {
@@ -709,11 +708,11 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
       if (row.leader === undefined) refuse()
       const identity = identities.find(recipe.id, 'edge')!
       const operation: NoteLeader = ({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, targetOwner: note.targetOwner, targetKind: note.targetKind, id: recipe.id, from: recipe.from, to: recipe.to, paint: ({ ...recipe.paint }) })
-      accountSourceConnector(operation, 'polyline', (visit, reverse = false) => {
+      accountSourceConnector(operation, (visit, reverse = false) => {
         if (reverse) { for (let at = recipe.points.length - 1; at >= 0; at--) if (!visit(writtenPoint(recipe.points[at]!))) return false }
         else for (const point of recipe.points) if (!visit(writtenPoint(point))) return false
         return true
-      }, () => undefined, () => false, geometry => noteLeaderFields(recipe, geometry), (_d, points, write) => visitConnectorPolylineGeometryFields(points, write))
+      }, () => undefined, geometry => noteLeaderFields(recipe, geometry))
       return storePending({ kind: 'note-leader', reference, operation })
     },
   }
@@ -735,7 +734,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
     },
     anchor: reference => { const row = native.source.edges[reference]!; return row.label === undefined ? undefined : native.source.point(row.label) },
     block: reference => native?.source.edges[reference]?.labelBlock,
-    connector(marks, reference, recipe, sourceProgram, geometryProgram) {
+    connector(marks, reference, recipe, sourceProgram) {
       const row = native.source.edges[reference]!
       const token = connector(recipe, { owner: row.owner, path: row.path }, recipe.geometry.kind === 'path' ? { start: commandStart, ends: commandEnds } : undefined), handle = storePending({ kind: 'bound-connector', token, reference })
       const operation = operations[token.index]!
@@ -749,7 +748,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
         const commands = recipe.geometry.commands
         return visitProjectedConnectorPoints(commands.start, commands.segments, point => visit(writtenPoint(point)), .5, reverse)
       }
-      accountSourceConnector(operation, recipe.geometry.kind, samples, () => recipe.geometry.kind === 'path' ? connectorPathContours(recipe.geometry.commands.start, recipe.geometry.commands.segments).map(contour => ({ ...contour, start: writtenPoint(contour.start), end: writtenPoint(contour.end) })) : undefined, () => recipe.geometry.kind === 'path' && recipe.geometry.commands.segments.some(segment => segment.kind !== 'line'), sourceProgram, geometryProgram)
+      accountSourceConnector(operation, samples, () => recipe.geometry.kind === 'path' ? connectorPathContours(recipe.geometry.commands.start, recipe.geometry.commands.segments).map(contour => ({ ...contour, start: writtenPoint(contour.start), end: writtenPoint(contour.end) })) : undefined, sourceProgram)
       handle.connector = token
       return handle
     },
