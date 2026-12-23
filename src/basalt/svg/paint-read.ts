@@ -5,8 +5,7 @@ import { readConnectorContour, connectorPathContours, readConnectorEndpointAncho
 import { shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, hasBundledTextInkFont, type PaintBoundsScalar } from '../../scene/bounds.ts'
-import { certifyPaintReads, MAX_ISSUES, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
-import { basaltGraphPaintCertifierSelected, certifyGraphPaintRows, type GraphPaintBudget } from '../certify/graph-paint-certifier.ts'
+import { certifyPaintReads, MAX_ISSUES, type PaintCertificationOptions, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkerDescriptor, MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
@@ -303,14 +302,14 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   return ({ inspection, complete: finalContext && !unboundAdvance && !unboundTextInk && gaps.length === 0, gaps: (gaps), limitations })
 }
 
-/** The original full controller over actual emitted operands. Incomplete
- * binding domains retain their scope; failures and unknowns are never promoted. */
-export function certifyWrittenGraphPaint(output: WrittenGraphDocument, budget?: GraphPaintBudget): PaintLayoutCertification {
+/** The shared controller over actual emitted operands, checking the viewport
+ * the writer emitted and counting its own work (decision 15); `allowance`
+ * narrows that work for budget tests. Incomplete binding domains retain their
+ * scope; failures and unknowns are never promoted. */
+export function certifyWrittenGraphPaint(output: WrittenGraphDocument, allowance: PaintCertificationOptions['ownWork'] = {}): PaintLayoutCertification {
   const read = inspectWrittenGraphPaint(output), input = output.inputs, source = input.sourceEmission
   const outputSupported = !input.recorded.header.colors.shadow, viewport = { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport }
-  const result = basaltGraphPaintCertifierSelected()
-    ? certifyGraphPaintRows(source.header, read.inspection, { outputSupported, gaps: read.gaps, viewport, uncertain: source.uncertain, ...(input.program.visitLabels ? { labels: input.program.visitLabels } : {}) }, budget)
-    : certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport })
+  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport, ownWork: allowance })
   if (read.complete && result.status === 'passed') return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
