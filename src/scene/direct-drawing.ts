@@ -13,7 +13,7 @@ import { withDeferredTerminalProjections } from './deferred-terminal-projection.
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { writeMarkSvg, type PaintColours } from './svg-writer.ts'
 import { createCommonColorPhaseResolver, type DiagramColors } from '../theme.ts'
-import { projectSvgCss, transformSvgCssValues } from '../svg-structure.ts'
+import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../svg-structure.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 
@@ -113,6 +113,8 @@ function appendSvg(output: string[], svg: string | GroupSvg, pad: string): void 
 }
 
 const CUSTOM_PROPERTY = /--[\w-]+\s*:/
+/** Colour resolution rewrites only these calls. */
+const PAINT_CALL = /var\(|color-mix\(/
 
 /** The colour phase of a drawing this code writes (W5.14). Finishing would
  * resolve every var() and color-mix() against the document's own stylesheets
@@ -128,8 +130,8 @@ const CUSTOM_PROPERTY = /--[\w-]+\s*:/
 function drawingColours(colors: DiagramColors) {
   const sheets: string[] = [], pending: (() => void)[] = []
   let phase: PaintColours | undefined
-  const write = (svg: string): string => {
-    const coloured = svg.includes('(') ? transformSvgCssValues(svg, phase!) : svg
+  const write = (svg: string, projection: SvgCssProjection | undefined): string => {
+    const coloured = projection && PAINT_CALL.test(svg) ? transformSvgCssValues(svg, phase!, projection) : svg
     return SVG_LONG_DECIMAL.test(coloured) ? formatSvgNumbers(coloured) : coloured
   }
   return {
@@ -143,14 +145,16 @@ function drawingColours(colors: DiagramColors) {
     /** Passed-through markup; `publish` receives its output bytes once the
      * stylesheets are known, which is now after the first mark. */
     markup(svg: string, publish: (written: string) => void): void {
-      const contexts = svg.includes('style') ? projectSvgCss(svg).styleContexts.map(range => svg.slice(range.start, range.end)) : []
+      // Only a stylesheet or a paint call matters: scan the fragment at most once.
+      const projection = PAINT_CALL.test(svg) || svg.includes('style') ? projectSvgCss(svg) : undefined
+      const contexts = projection ? projection.styleContexts.map(range => svg.slice(range.start, range.end)) : []
       if (!phase) {
         sheets.push(...contexts)
-        pending.push(() => publish(write(svg)))
+        pending.push(() => publish(write(svg, projection)))
         return
       }
       if (contexts.some(css => CUSTOM_PROPERTY.test(css))) throw new TypeError('A direct drawing declares a custom property after its first mark')
-      publish(write(svg))
+      publish(write(svg, projection))
     },
   }
 }
