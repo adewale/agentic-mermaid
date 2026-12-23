@@ -1,6 +1,7 @@
 import { copyFileSync } from 'node:fs'
 import { defineConfig } from 'tsup'
 import { build } from 'esbuild'
+import { dropUnreachableChunksPlugin, writeMetafilePlugin } from './scripts/build/emitted-graph.ts'
 
 export default defineConfig({
   entry: {
@@ -70,5 +71,7 @@ export default defineConfig({
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#elk-solver', external: true })
     },
-  }],
+  },
+  // Write only chunks an entry loads, and record them for the publish check.
+  dropUnreachableChunksPlugin(), writeMetafilePlugin('dist/metafile-node.json')],
 })

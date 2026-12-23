@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { expectedFilesWithLazyBuild, normalizePackagePath, publishPackageProblems } from '../../scripts/ci/verify-publish-package.ts'
+import { normalizePackagePath, packageFilesWithBuildGraphs, publishPackageProblems } from '../../scripts/ci/verify-publish-package.ts'
 
 const packageJson = {
   exports: {
@@ -75,9 +75,25 @@ describe('publish package manifest', () => {
   })
 })
 
-test('checks lazy package files against the emitted graph when chunk topology changes', () => {
-  const expected = expectedFilesWithLazyBuild(['dist/browser-lazy/chunks/chunk-[hash].js', ...base], ['dist/browser-lazy/chunks/chunk-ABCDEFG1.js', 'dist/browser-lazy/chunks/chunk-ABCDEFG2.js'])
-  expect(publishPackageProblems({}, [...base, 'dist/browser-lazy/chunks/chunk-ABCDEFG1.js'], expected)).toContain('npm package is missing expected file: dist/browser-lazy/chunks/chunk-[hash].js (expected 2, found 1)')
-  expect(publishPackageProblems({}, [...base, 'dist/browser-lazy/chunks/chunk-ABCDEFG1.js', 'dist/browser-lazy/chunks/chunk-ABCDEFG2.js'], expected)).toEqual([])
-  expect(publishPackageProblems({}, [...base, 'dist/browser-lazy/chunks/chunk-ABCDEFG1.js', 'dist/browser-lazy/chunks/chunk-ABCDEFGX.js'], expected, ['dist/browser-lazy/chunks/chunk-ABCDEFG2.js'])).toContain('npm package is missing required file: dist/browser-lazy/chunks/chunk-ABCDEFG2.js')
+test('expects the hashed chunks a listed file reaches in its build graph, and only those', () => {
+  const graph = { outputs: {
+    'dist/index.js': { imports: [{ path: 'dist/chunk-SHAREDA1.js' }, { path: '#elk-solver', external: true }] },
+    'dist/chunk-SHAREDA1.js': { imports: [{ path: 'dist/kit-DYNAMIC1.js' }] },
+    'dist/kit-DYNAMIC1.js': { imports: [{ path: 'dist/chunk-SHAREDA1.js' }] },
+    // esbuild emits a chunk for a dynamic import that tree shaking removed.
+    'dist/kit-UNUSED01.js': { imports: [{ path: 'dist/chunk-SHAREDA1.js' }] },
+  } }
+  const { expected, reached } = packageFilesWithBuildGraphs(base, [graph])
+  expect(reached).toEqual(['dist/chunk-SHAREDA1.js', 'dist/kit-DYNAMIC1.js'])
+  const shipped = [...base, ...reached]
+  expect(publishPackageProblems(packageJson, shipped, expected, reached)).toEqual([])
+  expect(publishPackageProblems(packageJson, [...shipped, 'dist/kit-UNUSED01.js'], expected, reached))
+    .toEqual(['npm package has unexpected file: dist/kit-[hash].js (expected 1, found 2)'])
+  expect(publishPackageProblems(packageJson, shipped.filter(path => path !== 'dist/kit-DYNAMIC1.js'), expected, reached)).toEqual([
+    'npm package is missing expected file: dist/kit-[hash].js',
+    'npm package is missing required file: dist/kit-DYNAMIC1.js',
+  ])
+  // A same-shaped stray cannot stand in for the chunk the graph names.
+  expect(publishPackageProblems(packageJson, [...shipped.filter(path => path !== 'dist/kit-DYNAMIC1.js'), 'dist/kit-STRAY001.js'], expected, reached))
+    .toEqual(['npm package is missing required file: dist/kit-DYNAMIC1.js'])
 })
