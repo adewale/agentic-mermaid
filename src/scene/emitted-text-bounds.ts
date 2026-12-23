@@ -1,4 +1,4 @@
-import { preparedTextInkAllowance, unionSceneBounds } from './bounds.ts'
+import { preparedTextInkAllowance, unionSceneBounds, unmeasuredUnfittedText } from './bounds.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { hasDefaultPixelTextMeasurement, type PixelTextBlock, type PixelTextFragment } from '../shared/prepared-text.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
@@ -61,8 +61,10 @@ export interface WrittenPreparedTextPlacement {
 }
 /** Read the actual text cursor, fitted advances and fragment positions. No
  * text is measured again or projected into a replacement prepared block.
- * Viewer shaping keeps only the existing allocation-envelope policy, named
- * separately from a written advance that SVG did not constrain. */
+ * Viewer shaping keeps only the existing allocation-envelope policy.
+ * `unboundAdvance` names text written without a fitted advance whose ink that
+ * policy was not measured on (unmeasuredUnfittedText): its band is only an
+ * estimate. */
 export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): Readonly<{ occupied: Rectangle; unboundAdvance: boolean }> | undefined {
   const { block, fontSize, fontWeight, fontFamily } = input
   let cursor = input.y, occupied: Rectangle | undefined, unboundAdvance = false
@@ -79,7 +81,7 @@ export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): 
     const next = emittedTextBand(reserve * scale, block.lineHeight * (fontSize / block.fontSize), event.kind === 'root' ? input.x : Number(event.x), baseline, fontSize, event.anchor, ink)
     if (!next) return false
     occupied = unionSceneBounds(occupied, next.occupied)
-    if (!fitted && event.text.trim()) unboundAdvance = true
+    if (!fitted && event.text.trim() && unmeasuredUnfittedText(event.text, fontFamily)) unboundAdvance = true
     return true
   }
   const flush = (): boolean => {

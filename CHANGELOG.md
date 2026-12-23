@@ -504,6 +504,19 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- Certificates for labels with unmeasured characters are now `unverified`.
+  Text the writer draws without a fitted advance (a label holding non-ASCII
+  text, which the viewer shapes) counts as measured only when every character
+  is printable ASCII, Latin-1 or Latin Extended-A and its face is bundled: the
+  glyph ink was measured only there. Other text, such as arrows (`↔`), symbols
+  (`‰`, `❤`), emoji or CJK, has only an estimated band, so its certificate
+  was `passed` even when the label overflowed its node or the canvas (60 `↔`
+  in one node did both). Such a certificate now carries an `OUTPUT_SCOPE`
+  issue naming the first such label and its first unmeasured character; a
+  `failed` certificate stays `failed`. Layout and SVG bytes are unchanged.
+  `layoutSafety: 'strict'` now refuses these diagrams, as it refuses every
+  certificate that did not pass. Basalt reaches the same verdicts: it no
+  longer reports measured Latin-1 and Latin Extended-A text as unverified.
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the

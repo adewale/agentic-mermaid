@@ -1,6 +1,6 @@
 import { tryParseCssColor } from '../shared/color-math.ts'
 import type { ConnectorMark, Geometry, MarkPaint, SceneDoc, SceneNode, SceneOwner, SceneRole, SceneTransform, ShapeMark, TextMark } from './ir.ts'
-import { connectorInlineLabelVisualBounds, geometryBounds, nodePaintBounds, shapePaintBounds, transformedBounds, connectorStrokeHasJoins, connectorMarkerPaintRegions, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
+import { connectorInlineLabelVisualBounds, geometryBounds, nodePaintBounds, shapePaintBounds, transformedBounds, connectorStrokeHasJoins, connectorMarkerPaintRegions, unmeasuredTextLine, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
 import { composeMatrices, IDENTITY_MATRIX, transformMatrix, transformPoint, type AffineMatrix } from './transforms.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import { assertInertGroup } from './group-emission.ts'
@@ -355,9 +355,28 @@ export function createPaintOccurrenceRecorder(header: PaintInspectionHeader) {
   return { primitives, retain, finish: (): ScenePaintGeometryInspection => ({ version: 1, family: header.family, bounds: { width: header.width, height: header.height }, primitives, coverage }) }
 }
 
+export interface UnmeasuredPaintText {
+  readonly id: string
+  readonly text: string
+  readonly reason: string
+}
+const unmeasuredTexts = new WeakMap<ScenePaintGeometryInspection, readonly UnmeasuredPaintText[]>()
+/** Painted text the writer draws without a fitted advance outside the
+ * measured domain (unmeasuredTextLine), in paint order: its bounds are only
+ * the class estimate, so a proof that reads them cannot pass. */
+export function unmeasuredPaintText(inspection: ScenePaintGeometryInspection): readonly UnmeasuredPaintText[] {
+  return unmeasuredTexts.get(inspection) ?? []
+}
+
 function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
   const documentFont = header.colors?.font
-  const { primitives, retain, finish } = createPaintOccurrenceRecorder(header)
+  const { primitives, retain, finish: finishOccurrences } = createPaintOccurrenceRecorder(header)
+  const unmeasured: UnmeasuredPaintText[] = []
+  const finish = (): ScenePaintGeometryInspection => {
+    const inspection = finishOccurrences()
+    if (unmeasured.length) unmeasuredTexts.set(inspection, unmeasured)
+    return inspection
+  }
   const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): ScenePaintGeometry => {
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
     const source = direct ? directPaintSource(node) : undefined
@@ -387,6 +406,8 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       retainTurnedPaintOutline(primitive, matrix, own)
     }
     retain(primitive, { direct: source, node: source ? undefined : node, matrix, untransformed: untransformed && !node.transform }, () => node.kind === 'text' && !hidden ? node.measurement === 'prepared' ? 'prepared' : 'fallback' : undefined)
+    const line = node.kind === 'text' && !hidden ? unmeasuredTextLine(node, documentFont) : undefined
+    if (line) unmeasured.push({ id: node.id, ...line })
     if (node.kind === 'connector') node.labels.forEach((label, labelIndex) => {
       if (label.visual?.kind !== 'inline') return
       const paint = { ...label.paint, ...(label.halo ? { stroke: label.halo.color ?? 'var(--bg)', strokeWidth: String(label.halo.width) } : {}) }
