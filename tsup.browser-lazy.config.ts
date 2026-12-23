@@ -1,6 +1,7 @@
 import { defineConfig } from 'tsup'
 import { runtimeRenderContractPlugin } from './scripts/build/runtime-render-contract.ts'
 import { compactBrowserModulesPlugin } from './scripts/build/compact-browser-modules.ts'
+import { dropUnreachableChunksPlugin } from './scripts/build/emitted-graph.ts'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -67,7 +68,7 @@ export default defineConfig({
       build.onResolve({ filter: /\/builtin-font-metrics\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
     },
-  }, compactBrowserModulesPlugin()],
+  }, compactBrowserModulesPlugin(), dropUnreachableChunksPlugin()],
   esbuildOptions(options) {
     options.chunkNames = 'browser-lazy/chunks/[name]-[hash]'
     options.assetNames = 'browser-lazy/assets/[name]-[hash]'
