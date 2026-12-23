@@ -31,7 +31,7 @@ import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { canonicalTextDigest } from '../render-contract.ts'
 import { inspectScenePaintGeometry } from '../scene/inspection.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
-import { inspectWrittenGraphPaint, certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
+import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -953,7 +953,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         const node = state.nodes.find(node => node.source.id === 'A')!
         state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(84.1234567890123, 43.6234567890123, fixture.width, fixture.height) })
       })
-      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), read = inspectWrittenGraphPaint(output)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), read = output.paintRead!
       const fact = output.components.labelLeaves!.observation.operations.find(op => op.kind === 'prepared-text' && op.declaredOwner.id === 'A')!
       const primitive = read.inspection.primitives.find(op => op.kind === 'text' && op.owner?.id === 'A')!, actual = paintPrimitiveReadSource(primitive)
       expect(fact.textEmission!.find(part => part.kind === 'root')!.block).toBe(value.state.nodes.find(node => node.source.id === 'A')!.labelBlock)
@@ -989,6 +989,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       'flowchart LR\nA@{shape:docs,label:"Sheets"}\nB@{shape:delay,label:"Delay"}\nC@{shape:brace,label:"Brace"}',
       'flowchart LR\nsubgraph outer [Actual header]\nsubgraph inner [Inner header]\nA[Alpha]\nB(Beta)\nend\nend',
       'flowchart LR\nA -->|Read| B\nA o--o B\nB x--x A',
+      // A one-child compound: the unpainted rectangle under a painted source stroke.
+      'flowchart LR\nA[|borders:none|Borderless] --> B[|borders:l|Left]\nstyle A stroke-width:32px,fill:none',
       'flowchart LR\nA e1@-->|Actual curve| B\ne1@{curve: basis}',
       'flowchart LR\nA@{ icon: "book", label: "Known book" }\nB@{ icon: "fa:user", label: "Fallback" }\nI@{ img: "https://example.test/a.png", label: "Image" }\nA --> B\nB --> I',
       { source: '---\ntitle: Genuine note title\n---\nstateDiagram-v2\nstate Composite {\n A --> B\n}\nComposite --> C\nnote right of A : Actual prepared note', notes: true },
@@ -1011,7 +1013,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(output.surfaces.some(surface => surface.kind === 'image-landscape')).toBe(true)
         expect(output.emission.tape.some(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')).toBe(true)
       }
-      const read = inspectWrittenGraphPaint(output), oracle = currentGraphWriterOracle(value, source, options, recorded)
+      const read = output.paintRead!, oracle = currentGraphWriterOracle(value, source, options, recorded)
       const scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       expect(read.gaps).toEqual([])
@@ -1074,7 +1076,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('bounded SVG path data')
         expect(binding.sourceEmission.exhausted).toBe(!sceneAssertionsEnabled(value.request))
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
-        expect(() => inspectWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
+        expect(output.paintRead).toBeUndefined()
+        expect(() => certifyWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
         continue
       }
@@ -1949,7 +1952,7 @@ describe('Basalt authentic final output gate', () => {
       const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-      const read = inspectWrittenGraphPaint(output), actual = certifyWrittenGraphPaint(output)
+      const read = output.paintRead!, actual = certifyWrittenGraphPaint(output)
       expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
       expect(expected.issues.length).toBe(64)
       expectBasaltChecksParity(actual.checks, expected.checks)
@@ -1973,7 +1976,7 @@ describe('Basalt authentic final output gate', () => {
       const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-      const read = inspectWrittenGraphPaint(output), actual = certifyWrittenGraphPaint(output)
+      const read = output.paintRead!, actual = certifyWrittenGraphPaint(output)
       expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
       expect(expected.issues.length).toBe(63)
       expect(actual.issues).toEqual(expected.issues)
@@ -2041,7 +2044,7 @@ describe('Basalt authentic final output gate', () => {
     const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
     expect(result.paint.status).toBe('failed')
     expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
-    expect(inspectWrittenGraphPaint(output).complete).toBe(true)
+    expect(output.paintRead!.complete).toBe(true)
     expect(result.paint.limitations).toContain('Written operation binding and final output-security/digest qualification are incomplete')
     expect(result.svg).toBe(output.svg)
     expect(finishWrittenGraphSvg(output)).toEqual(result)
