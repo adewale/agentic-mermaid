@@ -82,10 +82,42 @@ export interface CapturedGraphicalSelection {
 }
 let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefined }
 
-export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined { return selection.render ?? undefined }
+// The graph-kit switch (Basalt plan decision 14, package W2.9): on, Basalt
+// serves every graph-kit family it can serve (Flowchart, State, Swimlane and
+// Class); a request it declines, and every other family, keeps the original
+// path. The cutover flips this one value. It is not a render option.
+let basaltGraphKit = false
+// The synchronous entries install Basalt's staged SVG renderers here
+// (basalt/graph-kit.ts). The lazy browser entry installs none: it fetches
+// Basalt through the loaded family's own resolver, so the initial download
+// never holds it.
+let graphKitRenderers: readonly StagedGraphicalRenderer[] = []
+const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
+  for (const render of graphKitRenderers) {
+    const served = render(request, diagnostics)
+    if (served) return served
+  }
+  return undefined
+}
+const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(null)
 
-/** Capture owned operation fields once, retaining the existing getter boundary. */
+export function basaltGraphKitSelected(): boolean { return basaltGraphKit }
+
+/** Internal: the Basalt run of the unit suites and the kit oracle's B arm. */
+export function selectBasaltGraphKit(on: boolean): void { basaltGraphKit = on }
+
+/** Each renderer declines (undefined) what it does not serve. */
+export function installBasaltGraphKit(renderers: readonly StagedGraphicalRenderer[]): void { graphKitRenderers = renderers }
+
+export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
+  return selection.render ?? (basaltGraphKit && graphKitRenderers.length ? graphKitRenderer : undefined)
+}
+
+/** Capture owned operation fields once, retaining the existing getter boundary.
+ * With the graph kit on and no private scope, an async entry asks the loaded
+ * family for its Basalt renderer. */
 export function captureGraphicalSelection(): CapturedGraphicalSelection {
+  if (basaltGraphKit && selection.render === null && selection.resolveAsync === undefined) return { render: null, resolveAsync: familyResolved }
   return { render: stagedGraphicalRenderer() ?? null, resolveAsync: selection.resolveAsync }
 }
 
@@ -96,7 +128,7 @@ export function withStagedGraphicalRenderer<T>(next: StagedGraphicalRenderer, ru
 /** Private async-only selection: acquire the actual operation from the loaded
  * family after canonical request resolution, before its first execution. */
 export function withBasaltAsyncPublicSvg<T>(run: () => T): T {
-  return withSelection({ render: null, resolveAsync: (request, family) => family ? family(request) : Promise.resolve(null) }, run)
+  return withSelection({ render: null, resolveAsync: familyResolved }, run)
 }
 
 function withSelection<T>(next: CapturedGraphicalSelection, run: () => T): T {

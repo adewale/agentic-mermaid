@@ -1,8 +1,9 @@
 // Kit oracle: the identity proof for moving the graph kit to Basalt.
 //
 // Every real diagram (eval/quality/real-diagrams.ts) of the graph-kit families
-// goes through two arms: A, the current public path, and B, Basalt wherever
-// Basalt serves the request. For each output kind it compares the bytes the
+// goes through two arms: A, the current public path, and B, the same public
+// call with the graph-kit switch on (selectBasaltGraphKit in
+// src/render-options-snapshot.ts), so Basalt serves every request it can. For each output kind it compares the bytes the
 // two arms produce and reports, per kind, facet and family, how many are
 // identical, different, or declined by Basalt (B fell back to the public path).
 //
@@ -48,18 +49,21 @@ if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGEN
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
 const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
-const { withBasaltPublicSvg } = await import('../../src/basalt/graph/public-staging.ts')
-const { stagedGraphicalRenderer, withStagedGraphicalRenderer, withBasaltAsyncPublicSvg } = await import('../../src/render-options-snapshot.ts')
+const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
+const basaltClass = await import('../../src/basalt/families/class/index.ts')
+const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
 const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../src/shared/family-router.ts')
 const { classifyMermaidFamilyFromFirstLine } = await import('../../src/family-detection.ts')
-const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts')]
+const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
+  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
+type StagedGraphicalRenderer = NonNullable<ReturnType<typeof stagedGraphicalRenderer>>
 type Facets = Record<string, string | Uint8Array>
 type Service = { served: boolean; reason?: string }
 interface Kind {
@@ -67,9 +71,9 @@ interface Kind {
   facets: readonly string[]
   /** Arm A: the current public path. */
   public: (source: string) => Facets | Promise<Facets>
-  /** Arm B, when Basalt has its own producer; otherwise the public call under Basalt's staging scope. */
+  /** Arm B, when Basalt has its own producer; otherwise the public call with the graph-kit switch on. */
   basalt?: (source: string) => Facets | Promise<Facets>
-  /** How arm B selects Basalt for the public call: the synchronous or the lazy async staging scope. */
+  /** Whether the public call renders synchronously or through the lazy async entry. */
   scope: 'sync' | 'lazy'
 }
 
@@ -123,15 +127,36 @@ const KINDS: Kind[] = [
 ]
 
 /** Why the staging predicate declined a request it was asked about (graphical-staging-policy.ts order). */
+const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane'])
 function declineReason(request: ResolvedRenderRequest): string {
   const plan = resolvedRenderExecutionPlanOf(request), failing: string[] = []
   if (request.output !== 'svg') failing.push(`output ${request.output}`)
   if (plan.mode !== 'scene') failing.push(`execution mode ${plan.mode}`)
   if (sceneAssertionsEnabled(request)) failing.push(request.renderOptions.layoutSafety === 'strict' ? 'layoutSafety strict (scene assertions)' : 'scene assertions')
   if (plan.backend?.inputName !== 'default') failing.push(`backend ${plan.backend?.inputName ?? 'none'}`)
-  if (plan.family.id !== 'flowchart' && plan.family.id !== 'state') failing.push(`family ${plan.family.id}`)
+  if (!STAGED_FAMILIES.has(plan.family.id)) failing.push(`family ${plan.family.id}`)
   return failing.join(' + ') || 'staging predicate (family hooks or backend identity)'
 }
+
+/** Arm B: the public call with the graph-kit switch on. The switch is
+ * global, so it stays on across the lazy entry's awaits. */
+async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
+  selectBasaltGraphKit(true)
+  try { return await run() } finally { selectBasaltGraphKit(false) }
+}
+
+// Class: Basalt serves through the family's hooks (every output), not a
+// staged renderer. Count its layouts through a recording class kit.
+let classLayouts = { served: 0, declined: 0 }
+const recordingClassKit = {
+  ...basaltClass,
+  basaltClassLayout: (ctx: Parameters<typeof basaltClass.basaltClassLayout>[0]) => {
+    const positioned = basaltClass.basaltClassLayout(ctx)
+    if (positioned) classLayouts.served++; else classLayouts.declined++
+    return positioned
+  },
+}
+installBasaltClassKit(recordingClassKit)
 
 /** Arm B with selection recorded, for the untimed render whose output is compared. */
 async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Facets; service: Service }> {
@@ -142,10 +167,16 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
     if (output !== undefined) served = true
     else reason ??= declineReason(request)
   }
+  classLayouts = { served: 0, declined: 0 }
+  const service = (): Service => {
+    if (classLayouts.served) return { served: true }
+    if (classLayouts.declined) return { served: false, reason: 'Basalt class layout declined the input' }
+    return served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` }
+  }
   if (kind.scope === 'sync') {
-    const facets = await withBasaltPublicSvg(() => {
+    const facets = await basaltOn(() => {
       const selected = stagedGraphicalRenderer()
-      if (!selected) throw new Error('Basalt staging scope installed no renderer')
+      if (!selected) throw new Error('The graph-kit switch installed no staged renderer')
       return withStagedGraphicalRenderer((request, diagnostics) => {
         let output: ReturnType<typeof selected> | undefined
         try { output = selected(request, diagnostics) } catch (error) { served = true; consulted = true; throw error }
@@ -153,28 +184,30 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
         return output
       }, () => kind.public(source))
     })
-    return { facets, service: served ? { served } : { served, reason: consulted ? reason : `${kind.id} never asks Basalt (staged renderer not consulted)` } }
+    return { facets, service: service() }
   }
   // Lazy: the loaded family's native resolver decides; wrap it for this one call.
   let resolved = false
   const spies = lazyFamilies.map(module => {
-    const original = module.resolveNativeGraphicalRenderer
-    return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async request => {
+    const original = module.resolveNativeGraphicalRenderer as (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null>
+    return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
       resolved = true
       const renderer = await original(request)
+      // The Class resolver installs the fetched class kit; keep the recording one.
+      installBasaltClassKit(recordingClassKit)
       if (!renderer) { reason ??= declineReason(request); return null }
-      return (inner, diagnostics) => {
+      return (inner: ResolvedRenderRequest, diagnostics: Parameters<StagedGraphicalRenderer>[1]) => {
         try { const output = renderer(inner, diagnostics); record(output, inner); return output } catch (error) { served = true; consulted = true; throw error }
       }
     })
   })
   try {
-    const facets = await withBasaltAsyncPublicSvg(() => kind.public(source))
-    return { facets, service: served ? { served } : { served, reason: reason ?? (resolved ? 'native renderer not used' : 'lazy family has no native resolver') } }
+    const facets = await basaltOn(() => kind.public(source))
+    const result = service()
+    return { facets, service: result.served || reason || !resolved ? result : { served: false, reason: 'native renderer not used' } }
   } finally { for (const spy of spies) spy.mockRestore() }
 }
-const plainBasalt = (kind: Kind, source: string) => kind.basalt ? kind.basalt(source)
-  : kind.scope === 'sync' ? withBasaltPublicSvg(() => kind.public(source)) : withBasaltAsyncPublicSvg(() => kind.public(source))
+const plainBasalt = (kind: Kind, source: string) => kind.basalt ? kind.basalt(source) : basaltOn(() => kind.public(source))
 
 // ---------------------------------------------------------------- selection
 const familyOf = (diagram: { family?: string; source: string }): string => {
