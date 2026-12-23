@@ -1483,6 +1483,27 @@ if a family's Basalt path is not faster than its current one.
       after A1, for the choice between staffing A2 and opening Phase B on
       routing.
 
+34. G7(a)'s second clause has a fixed limit (owner decision, 23 December
+    2026). This amends decisions 13, 27 and 31.
+    - **The rule.** No real diagram is confirmed slower than 1.15. A
+      diagram counts when it is slower than the band in both runs and its
+      re-timed ratio (100 interleaved rounds per arm) is above 1.15. Every
+      diagram confirmed beyond the band but within 1.15 is listed in the
+      progress log with its ratio.
+    - **Why.** The corpus average is 0.97–0.98, and single diagrams spread
+      around it. Three pairs of runs on near-identical code confirmed three
+      different lists at 1.06–1.10, right at the band:
+      - `mermaid-4813` and `mermaid-6131`;
+      - `beautiful-mermaid-133`, `4813`, `5876`, `6131` and `6337`;
+      - `stateDiagram.md#0`, `beautiful-mermaid-133`, `2775` and `6337`.
+
+      Two lanes found the difference spread over Basalt's own glue, with no
+      single cause above 1%. "Beyond the band" therefore asked that no
+      diagram be more than about 6% slower, which is stricter than the
+      first clause.
+    - **`mermaid-6337` is fixed before the flip.** It is confirmed at
+      1.18–1.20 in both pairs of runs that flagged it.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
