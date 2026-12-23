@@ -1205,6 +1205,22 @@ if a family's Basalt path is not faster than its current one.
     - **What keeps its checks.** Output this code did not write: external
       or optional backends, and passed-through markup.
 
+18. Terminal receipts carry no pixel connector evidence (owner decision, 23
+    December 2026). Decision 16 takes pixel layout and Scene admission out
+    of the terminal receipt path.
+    - **What changes.** For built-in families, `terminalStyle.connectorProjection`
+      reports `not-evaluated`, and terminal receipts no longer carry the
+      `TERMINAL_CONNECTOR_*` diagnostics. That evidence described a pixel
+      drawing the terminal never makes.
+    - **What is unchanged.** Terminal text is byte-identical. Extension
+      families keep the admitted connector projection, which their
+      `renderAscii` may read.
+    - **Measured.** Over the real corpus, a terminal render with its receipt
+      takes 0.40× the time cold and 0.49× warm. Heap after GC falls from
+      105–113 MB to 82 MB.
+    - **Later.** A terminal-native connector check built from the cell
+      document can be added as its own package.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
