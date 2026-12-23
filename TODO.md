@@ -431,17 +431,19 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`, off) selects Basalt for Flowchart, State,
-  Swimlane, Agentflow, Use Case and Block (staged SVG producers) and Class,
-  ER, Architecture and C4 (hook-level kits) through every entry. The earlier
-  private scopes remain: `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`,
-  `withBasaltGraphLayout`, the per-family staging predicates and their
-  hook-identity checks. The positioning seam's selection
-  (`src/basalt/scene/selection.ts`) has no installed default yet, so only the
-  Basalt test preload gives positioned Flowchart and State consumers the Scene
-  adapter behind the switch. When the cutover turns the switch on, delete the
-  scopes and the switch with them, and point the tests that open a scope at
-  the default path.
+  `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
+  Flowchart and State cutover: every entry installs Basalt's Flowchart and
+  State writer and Scene adapter (`src/basalt/flowchart-state.ts`). `'kit'`
+  adds Swimlane, Agentflow, Use Case and Block (staged SVG producers) and
+  Class, ER, Architecture and C4 (hook-level kits), installed only by
+  `src/basalt/graph-kit.ts` for the Basalt unit run and the kit oracle;
+  `'current'` selects the current pipeline for comparisons
+  (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
+  `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
+  the per-family staging predicates and their hook-identity checks. When the
+  rest of the kit cuts over and the current graph-kit path is deleted (W4.6),
+  delete the scopes and the switch with them, and point the tests that open a
+  scope at the default path.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
