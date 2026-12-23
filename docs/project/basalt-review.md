@@ -1698,3 +1698,135 @@ counted throw there were 0 hits in 305 measurements over the 370 real
 graph-kit diagrams, default and `look:tufte`, and 0 in 1,479 over the
 `basalt-*`, candidate, certification and route-contract tests in default and
 Basalt modes. Basalt's SVG and receipts are unchanged on those 740 renders.
+
+## Round 12, 23 December 2026, 22:45–23:07 UTC
+
+Target: integration batch 3, `basalt/batch3` at `86444df3b` against
+`basalt-backend` at `ff200e300`: the output cache with its round 10 fixes,
+routing shapes as live views with the leaner spatial index, and the marker
+cache holding plain data. This was the first round with each reviewer on its
+own machine, at the same time (decision 36).
+
+**Correctness reviewer: one finding, a documentation one. No runtime
+correctness or safety failure.**
+- **All 656 real diagrams** on the current pipeline, staged Basalt and the
+  graph kit under 7 option sets, plus layout JSON, verify and ASCII: 25,584
+  comparisons with the base, 0 differences and 0 errors.
+- **Cold to warm:** 0 differences at the head; the base had 1,167.
+- **Cache key:** 7,860 cached renders with random options and pipelines
+  against uncached ones, 0 mismatches.
+- **Live shape views:** every reused view compared with a rebuilt one,
+  23.8 million checks over about 1,000 renders, 0 stale.
+- **Earlier answers** R10-1 to R10-4, R11-1, R11-4 and R11-5 hold.
+
+**Performance and simplicity reviewer: three findings.**
+- **Memory:** the marker-cache retention is gone. With a fresh `idPrefix`
+  per render the default path holds about 9 MB in the output cache once its
+  256 entries are full, and at shipped defaults batch 3 holds no more than
+  `basalt-backend` (52.7 against 55.7 MB after 400 renders, measured on the
+  timing machine).
+
+Cross-examination confirmed all four findings.
+
+### R12-1 (important): a routing shape's validity is checked by two rules
+
+- **Where:** `src/basalt/graph/route/data.ts:28-38` (`liveBoxViews`);
+  `src/shape-outline.ts:346-363` (`shapeRoutingProfile`, with
+  `ROUTING_PROFILE_CACHE` and `sameRevision`);
+  `src/basalt/graph/candidate-read.ts:31` (the shape `finalRead` builds).
+- **Claim:** a live view is the same object until its box changes, and
+  readers never write it. `shapeRoutingProfile`, the main reader, does not
+  use that: on each read it walks every field of the view again. `finalRead`
+  builds its own shape per read although its inputs carry `nodeShape`, so
+  those objects always miss the per-object profile cache. The view cache's
+  third check, `built[at] === row`, never fails.
+- **Evidence (run by both reviewers):** per render over the 217 real
+  Flowchart and State diagrams: 59.5 box revisions, 10.3 view builds, 863
+  profile reads, 820 `sameRevision` walks, 213 shapes built by `finalRead`.
+  With one rule the walks fall from 820 to 10. Thread CPU: 0.983 [0.979,
+  0.988] against a control of 0.997 [0.993, 1.001]. Output unchanged. In
+  cross-examination, 4.3 million held reads would have failed
+  `sameRevision` 0 times, and 937,000 `finalRead` shapes equalled
+  `nodeShape` field for field (the only extra field is `id`).
+- **Origin:** 67cb5d87b (this batch) added the views without retiring the
+  older check behind them. `finalRead`'s own shape predates the batch.
+- **Suggested change:** `finalRead` uses `input.nodeShape`; a view holds
+  its profile and `shapeRoutingProfile` returns it; drop `built`. Keep
+  `sameRevision` for callers that are not views (the current pipeline's
+  mutable nodes, `swimlane/lanes.ts`).
+- **How to confirm:** digest unchanged; `sameRevision` calls per render
+  fall by about 80 times; paired CPU below 1.00.
+
+Response:
+
+### R12-2 (minor): the writer stamps slab identity and revision that only tests read
+
+- **Where:** `src/basalt/svg/graph-document.ts:35, 196-200, 360-362` and
+  `source`/`observed` on tape events; `connector-writer.ts:168, 230, 248,
+  268` (`publicIdentity`, `declaredOwner`, `sourceKind`, `numericWidth`,
+  `coordinateSpace`, the `limitations` prose); `leaves.ts:193`;
+  `viewport.ts:28`; `graph-connectors.ts:1202`;
+  `graph/resolved-candidate.ts:40, 128-130`; `core/paint-evidence.ts`
+  (`EvidenceTable`, `PrimitiveEvidence`, `CertificationEvidence`); and
+  `clearGraphicalOutputCache` in `src/output-cache.ts`, which has no
+  caller.
+- **Claim:** this is identity and generation custody that decision 8
+  removes, left as data after its checks went. It makes `slab.revision`
+  look like an invalidation rule.
+- **Evidence (run by both reviewers):** with those fields replaced by
+  throwing or counting getters, all 656 real diagrams give the same
+  digests on staged Basalt and the graph kit, across SVG, receipts, layout
+  JSON, verify, ASCII, resolved Scene, a PNG sample and the source-level
+  lazy entry. The only touches are two object spreads. **One exclusion:**
+  `declaredOwner` on written surfaces (`graph-document.ts:355`) is read in
+  production at `paint-path.ts:64`; only the connector field of that name
+  is unread.
+- **Origin:** predates the batch, except `clearGraphicalOutputCache`.
+- **Suggested change:** delete the stamps, the unread connector and marker
+  fields, the unused evidence types (and the glossary's "Evidence table"
+  row), and the assertions that only read them.
+- **How to confirm:** typecheck; digest unchanged; no `revision` outside
+  the slab, the geometry store and the marker refresh.
+
+Response:
+
+### R12-3 (minor): candidate comparison caches single lookups
+
+- **Where:** `src/basalt/graph/resolved-candidate.ts:90-96` (`reads` in
+  `selectUntitled`) and `:170-188` (`reads` and `paths` in
+  `viewportCandidateBindings`).
+- **Claim:** since the R11-5 fix, `facts(handle)` is one Map lookup, and
+  `pathPoints` is an array read, so the per-call caches in front of them
+  cache nothing worth caching. The comment "Share scalar reads" no longer
+  describes anything.
+- **Evidence (run by both reviewers):** with both deleted (30 lines become
+  12), digests are unchanged, including with `graphLayout` quality and a
+  viewport, and the candidate tests pass.
+- **Origin:** the caches predate the batch; this batch's R11-5 fix made
+  the first redundant.
+- **Suggested change:** call `facts(handle)` directly in both readers.
+- **How to confirm:** digest unchanged; the candidate, final-field and
+  viewport tests pass.
+
+Response:
+
+### R12-4 (minor): the glossary defines the two cache terms by removed behaviour
+
+- **Where:** `docs/contributing/glossary.md:18` (Output cache) and `:19`
+  (Request-local cache).
+- **Claim:** the rows describe the first version of the lane. At the head
+  the request-local maps are emptied when the outermost request returns,
+  layout JSON, verify and terminal output open a request too, nothing is
+  stored outside a request, and the output cache hands each caller its
+  own copy of the evidence. `CLAUDE.md` makes the glossary binding and
+  requires its row to change with the behaviour.
+- **Evidence:** `src/shared/request-local.ts:18-23`,
+  `src/output-cache.ts:87-98`, and the request scopes at
+  `agent/core.ts:470`, `agent/verify.ts:181` and `ascii/index.ts:202`. A
+  set outside a request followed by a get gives `undefined`.
+- **Origin:** introduced by this batch.
+- **Suggested change:** correct both rows; fix the stale "position cache"
+  wording in `src/layout/positioned-metadata.ts:6` and two test headers.
+- **How to confirm:** read the rows against the code.
+
+Response:
