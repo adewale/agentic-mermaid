@@ -4,7 +4,7 @@ import type { DiagramColors } from './theme.ts'
 import { DEFAULTS, resolvedColorValue } from './theme.ts'
 import type { MermaidRuntimeConfig, MermaidThemeVariables } from './mermaid-source.ts'
 import { safeCssPaint } from './shared/css-color.ts'
-import { checkedAuthoredStyle } from './shared/style-props.ts'
+import { checkedAuthoredStyle } from './shared/authored-style-paint.ts'
 import { graphClassNames } from './shared/graph-classes.ts'
 import { nearestName } from './shared/nearest-name.ts'
 
