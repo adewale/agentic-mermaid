@@ -428,7 +428,6 @@ export type {
 export { resolveTerminalOutputPolicy, TERMINAL_BOUNDED_PADDING_X, TERMINAL_DEFAULT_BOX_BORDER_PADDING, TERMINAL_DEFAULT_PADDING_X, TERMINAL_DEFAULT_PADDING_Y, TERMINAL_OUTPUT_POLICY_VERSION, TerminalOutputPolicyError } from '../terminal-contract.ts'
 
 import { renderMermaidASCII as _ascii, renderMermaidASCIIWithReceipt as _asciiWithReceipt } from '../ascii/index.ts'
-import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
@@ -473,16 +472,19 @@ export function layoutMermaidWithReceipt(input: ParsedDiagram | string, opts: La
   const source = preparedInput.source
   const request = _resolveRenderRequest(source, renderOptions, 'layout', layoutOptions, preparedInput.resolutionOptions)
   emitResolvedConfigDiagnostics(request)
-  let diagram: ParsedDiagram
-  if (typeof input === 'string') {
+  // Flowchart and State draw their admitted canonical source, so regions and
+  // actions come from that source's own parse, never the caller's object.
+  const kind = preparedInput.resolutionOptions.expectedFamilyId
+  const fromSource = typeof input === 'string' || ((kind === 'flowchart' || kind === 'state') && (debug || regions || actions))
+  let diagram = input as ParsedDiagram
+  if (fromSource) {
     const parsed = _parse(source)
     if (!parsed.ok) throw new Error(parsed.error.map(error => error.message).join('; '))
     diagram = parsed.value
-  } else {
-    diagram = input
   }
-  const familyLayout = layoutResolvedFamilyToRendered(diagram, request, { debug })
-  if (!familyLayout) throw new Error(`No public layout projection registered for Mermaid family "${diagram.kind}"`)
+  const family = kind ?? diagram.kind
+  const familyLayout = layoutResolvedFamilyToRendered({ kind: family }, request, { debug })
+  if (!familyLayout) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
     receipt: { ..._receiptOf(request), ...(renderedPaintCertification(familyLayout) ? { layoutCertification: renderedPaintCertification(familyLayout) } : {}) },
@@ -490,9 +492,6 @@ export function layoutMermaidWithReceipt(input: ParsedDiagram | string, opts: La
 }
 
 export function layoutMermaid(d: ParsedDiagram, opts: LayoutMermaidOptions = {}): RenderedLayout {
-  if (d.body.kind === 'preserved') {
-    throw new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(d.body))
-  }
   // The receipt-aware adapter owns request admission and config diagnostics;
   // direct layout delegates so a second execution path cannot drift.
   return layoutMermaidWithReceipt(d, opts).layout
