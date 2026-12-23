@@ -1094,18 +1094,27 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(binding.sourceEmission.header).toEqual(original.header)
       expect(binding.sourceEmission.missingCaptureFacts).toBe(0)
       expect(binding.sourceEmission.outsideOriginalLimits).toEqual([])
-      if (sceneAssertionsEnabled(value.request) && expected.exhausted) {
+      const asserted = sceneAssertionsEnabled(value.request), long = fixture.points !== undefined
+      // Basalt keeps its own creation account, which charges every routed
+      // point; the original's built-in drawing pays only for the records
+      // capture keeps (decisions 14 and 17). So the two exhaust at different
+      // sizes, and Basalt is never the more favourable of the two.
+      if (expected.exhausted && !asserted) expect(binding.sourceEmission.exhausted).toBe(true)
+      if (asserted) {
         // The actual source chose retained Scene inspection, so direct-only
         // capture exhaustion must not make later emitted paint conditional.
         expect(binding.program.workModel).toBe('retained-scene')
-        expect(binding.sourceEmission.operations).toBeGreaterThan(MAX_OCCLUSION_OPERATIONS)
+        if (long) expect(binding.sourceEmission.operations).toBeGreaterThan(MAX_OCCLUSION_OPERATIONS)
         expect(binding.sourceEmission.exhausted).toBe(false)
       } else {
-        expect(binding.sourceEmission.exhausted).toBe(expected.exhausted)
+        expect(binding.program.workModel).toBe('direct-emission')
+        expect(binding.sourceEmission.exhausted).toBe(long)
       }
-      expect(binding.sourceEmission.uncertain).toBe(expected.exhausted && sceneAssertionsEnabled(value.request) ? false : expected.uncertain)
+      const spent = binding.sourceEmission.exhausted
+      expect(binding.sourceEmission.uncertain).toBe(spent || expected.uncertain)
       expect(binding.sourceEmission.complete).toBe(false)
-      expect(binding.sourceEmission.observations.map(value => ({ key: value.key, observed: value.observed }))).toEqual(original.paint.primitives.map(primitive => ({ key: primitive.key, observed: sceneAssertionsEnabled(value.request) && expected.exhausted || hasDirectEmissionOccurrence(primitive) })))
+      expect(binding.sourceEmission.observations.map(value => value.key)).toEqual(original.paint.primitives.map(primitive => primitive.key))
+      if (!spent) expect(binding.sourceEmission.observations.map(value => value.observed)).toEqual(original.paint.primitives.map(hasDirectEmissionOccurrence))
     }
 
   })
