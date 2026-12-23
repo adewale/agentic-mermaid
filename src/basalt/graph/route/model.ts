@@ -30,6 +30,7 @@ import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint, Poin
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
+import { nodeRole } from '../node-role.ts'
 
 export type RoutingSetup = GraphPlacementInputObservation['routing']
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -507,7 +508,7 @@ export function restoreCachedRouteDrawing(operation: CachedFinalGraphProgram, re
   for (const at of nodeFields) {
     const id = fields.string(at, 'id'), parentId = nodeParents.get(id), parent = typeof parentId === 'string' ? groupIds.get(parentId) : undefined
     const classNames = fields.value(at, 'classNames') as string[] | undefined
-    const semanticOwner = identities.intern({ id, role: 'node', ...(parent !== undefined ? { parent } : {}), ...(classNames ? { classNames } : {}) })
+    const semanticOwner = identities.intern({ id, role: nodeRole({ shape: fields.value(at, 'shape') }), ...(parent !== undefined ? { parent } : {}), ...(classNames ? { classNames } : {}) })
     nodeIds.set(id, semanticOwner)
     nodes.push({ owner: semanticOwner, box: frame(at, semanticOwner, 'node'), source: selected(at, ['id', 'label', 'labelContent', 'shape', 'semanticShape', 'borders', 'floatingNoteId', 'href', 'icon', 'image', 'imageFrame', 'iconForm']) as RouteDrawingInputs['nodes'][number]['source'],
       labelBlock: block(at, 'labelBlock')!, iconFallbackBlock: block(at, 'iconFallbackBlock', true), inlineStyle: fields.value(at, 'inlineStyle') as RouteNode['inlineStyle'], classNames })
