@@ -337,6 +337,21 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-8 — Basalt class kit beside the positioned class pipeline**
+  (`todo`). `src/basalt/families/class/**` holds moved copies of the class
+  layout's stages until the graph-kit cutover (decision 14) deletes
+  `src/class/layout.ts`, `owned-surfaces.ts`, `header-lanes.ts`,
+  `elk-contacts.ts` and `annotation-seats.ts`: `CLASS_METRICS` duplicates
+  `CLS`, `HeaderRouteCapacityError` duplicates `ClassHeaderRouteCapacityError`,
+  and `header-lanes.ts` and the self-loop contact construction in `route.ts`
+  repeat their positioned counterparts on the slab. The class model's
+  `ambientTextTable` measures under the request's installed measurement
+  profile instead of `createMeasuredTextTable`, which installs its own; it
+  goes when Basalt owns the request's measurement profile. The marker-ink
+  verdict (`ClassPlacement.markerInk`) is not yet read by any receipt; at
+  cutover an `'unverified'` verdict must make the layout certification
+  unverified, never passed (decision 15).
+
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
   path templates, the rounded connector projection, or the per-family work
