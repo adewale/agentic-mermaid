@@ -2,14 +2,20 @@
 // sets, a baseline and a candidate (two pipelines, or two revisions).
 //
 //   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt]
-//                                  [--families a,b] [--ids a,b] [--sources <file.json>]
+//                                  [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]
 //   bun eval/basalt/g1b.ts classify <baseline-dir> <candidate-dir> [--approvals <file>] [--json]
 //
 // `capture` renders the real diagrams (this checkout's list, or the
 // {id, source} records of --sources) with the renderer of the checkout at
-// --root (default this one), caches off. It writes one `<n>.svg` per diagram
-// and `index.json` with each diagram's id, source, certificate status, public
-// layout and painting, which the quality scorer reads. `--pipeline basalt`
+// --root (default this one), caches off, with default options, then the option
+// matrix's sample of them once per other option cell (option-matrix.ts,
+// decision 35; --cells narrows the cells, and --sources renders with default
+// options only). An entry's id is the diagram's, with the cell in brackets
+// (`<diagram id> [font-arial]`), so a difference and its approval name the
+// cell. It writes one `<n>.svg` per entry and `index.json` with each entry's
+// id, source, certificate (without its work count, which decision 28 never
+// compares between pipelines), public layout and painting, which the quality
+// scorer reads. `--pipeline basalt`
 // turns the graph-kit switch on. Run it twice to get the two sets.
 //
 // `classify` pairs the sets by diagram id (a directory of bare `.svg` files
@@ -28,7 +34,8 @@
 //                 (decision 25: `layout-tradeoff-approved` on a real diagram).
 //   unclassified  anything else: metrics that moved without getting worse, a
 //                 set without captured layouts for a non-numeric difference,
-//                 a diagram present on one side only.
+//                 a certificate that says something else with the same
+//                 status, a diagram present on one side only.
 // It exits 1 when a difference is geometric, worse or unclassified without an
 // approval entry for that diagram and class; numeric differences never fail.
 // Approval entries: [{ "id": "<diagram id>", "class": "geometric", "reason": "..." }].
@@ -36,6 +43,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
+import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 import type { Painting } from '../shared/painted-text.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -44,9 +52,10 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 const { drawnContent, familyOf } = await import('./g1a.ts')
+const { matrixInputs, optionCells } = await import('./option-matrix.ts')
 export const NUMERIC_TOLERANCE = 1e-6
 
-interface Entry { id: string; family?: string; source?: string; svg?: string; error?: string; status?: string; layout?: RenderedLayout; painting?: Painting }
+interface Entry { id: string; cell?: string; family?: string; source?: string; svg?: string; error?: string; status?: string; certificate?: string; layout?: RenderedLayout; painting?: Painting }
 interface SvgSet { label: string; entries: Map<string, Entry> }
 
 // ---------------------------------------------------------------- reading sets
@@ -108,6 +117,15 @@ function svgDefects(svg: string): number {
   return duplicates + (/\bNaN\b|\bInfinity\b/.test(geometry) ? 1 : 0)
 }
 
+/** What a certificate says, for comparing two pipelines on one drawing: all of
+ * it but the work it took (`checks.operations`, decision 28) and the wording
+ * of an OUTPUT_SCOPE issue and of the limitations. Each pipeline names the
+ * part of its own proof that stopped there, so only the code is shared. */
+function certificateContent(certificate: PaintLayoutCertification): string {
+  const { limitations: _limitations, issues, checks: { operations: _operations, ...checks }, ...rest } = certificate
+  return JSON.stringify({ ...rest, checks, issues: issues.map(issue => issue.code === 'OUTPUT_SCOPE' ? { code: issue.code } : issue) })
+}
+
 type Quality = { score: (layout: RenderedLayout, input: { svg?: string; painting?: Painting; source?: string }) => Record<string, number>; keys: string[]; order: (score: Record<string, number>) => number[]; hard: (layout: RenderedLayout) => number }
 async function qualityApi(): Promise<Quality> {
   const score = await import('../quality/score.ts')
@@ -122,15 +140,16 @@ async function qualityApi(): Promise<Quality> {
 }
 
 export type Class = 'numeric' | 'geometric' | 'worse' | 'unclassified'
-export interface Difference { id: string; class: Class; why: string; approved?: string }
+export interface Difference { id: string; cell: string; class: Class; why: string; approved?: string }
 
-function classifyOne(id: string, base: Entry | undefined, cand: Entry | undefined, quality: Quality): Difference | undefined {
+function classifyOne(id: string, base: Entry | undefined, cand: Entry | undefined, quality: Quality): Omit<Difference, 'cell'> | undefined {
   if (!base || !cand) return { id, class: 'unclassified', why: `present only in the ${base ? 'baseline' : 'candidate'}` }
   if (cand.error || base.error) {
     if (cand.error === base.error) return undefined
     return cand.error ? { id, class: 'worse', why: `candidate render error: ${cand.error}` } : { id, class: 'unclassified', why: `baseline render error only: ${base.error}` }
   }
-  if (base.svg === cand.svg && base.status === cand.status) return undefined
+  if (base.svg === cand.svg && base.status === cand.status && base.certificate === cand.certificate) return undefined
+  if (base.svg === cand.svg && base.status === cand.status) return { id, class: 'unclassified', why: `the ${base.status ?? 'missing'} certificate says something else: ${base.certificate} → ${cand.certificate}` }
   if (base.svg === cand.svg) return rank(cand.status) > rank(base.status) ? { id, class: 'worse', why: `certificate ${base.status} → ${cand.status}` } : { id, class: 'unclassified', why: `certificate ${base.status} → ${cand.status}` }
   const distance = numericDistance(base.svg!, cand.svg!)
   // Numbers are compared by value, so a label respelled from 1.10 to 1.1 has
@@ -158,14 +177,20 @@ export async function classify(baselineDir: string, candidateDir: string, approv
   const [base, cand] = [readSet(baselineDir), readSet(candidateDir)], quality = await qualityApi()
   const ids = [...new Set([...base.entries.keys(), ...cand.entries.keys()])]
   const differences: Difference[] = []
+  // Per cell, what was compared too: a cell that never ran must not read as clean.
+  const cells: Record<string, { compared: number; differ: number; failing: number }> = {}
   for (const id of ids) {
+    const cell = (base.entries.get(id) ?? cand.entries.get(id))!.cell ?? 'default', tally = cells[cell] ??= { compared: 0, differ: 0, failing: 0 }
+    tally.compared++
     const found = classifyOne(id, base.entries.get(id), cand.entries.get(id), quality)
     if (!found) continue
     const approval = approvals.find(a => a.id === id && a.class === found.class)
-    differences.push(approval ? { ...found, approved: approval.reason } : found)
+    tally.differ++
+    if (found.class !== 'numeric' && !approval) tally.failing++
+    differences.push({ ...found, cell, ...approval ? { approved: approval.reason } : {} })
   }
   const failing = differences.filter(d => d.class !== 'numeric' && !d.approved)
-  return { baseline: base.label, candidate: cand.label, compared: ids.length, differences, failing }
+  return { baseline: base.label, candidate: cand.label, compared: ids.length, cells, differences, failing }
 }
 
 // ---------------------------------------------------------------- capture
@@ -174,7 +199,7 @@ async function capture(argv: string[]) {
   const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
   const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
   const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = value('--pipeline') ?? 'current'
-  if (!out || (pipeline !== 'current' && pipeline !== 'basalt')) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt] [--families a,b] [--ids a,b] [--sources <file.json>]'); process.exit(2) }
+  if (!out || (pipeline !== 'current' && pipeline !== 'basalt')) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]'); process.exit(2) }
   let within = <T>(run: () => T): T => run()
   if (pipeline === 'basalt') {
     await import(`${root}/src/basalt/graph-kit.ts`)
@@ -194,24 +219,27 @@ async function capture(argv: string[]) {
     diagrams = (await realDiagrams()).map(d => ({ ...d, family: familyOf(d) }))
       .filter(d => (!families || families.includes(d.family)) && (!ids || ids.includes(d.id)))
   }
+  const inputs = await matrixInputs(diagrams, optionCells(sourcesFile ? ['default'] : list('--cells')))
   const revision = Bun.spawnSync(['git', 'rev-parse', '--short=12', 'HEAD'], { cwd: root }).stdout.toString().trim()
   mkdirSync(out, { recursive: true })
   const message = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)
-  const entries = diagrams.map((d, at) => within(() => {
-    const entry: Entry & { file?: string } = { id: d.id, family: d.family, source: d.source }
+  const entries = inputs.map(({ id, cell, diagram: d, options }, at) => within(() => {
+    const entry: Entry & { file?: string } = { id, cell, family: d.family, source: d.source }
     try {
-      const { svg, receipt } = index.renderMermaidSVGWithReceipt(d.source)
-      const file = safeName(d.id, at)
+      const { svg, receipt } = index.renderMermaidSVGWithReceipt(d.source, options)
+      const file = safeName(id, at)
       writeFileSync(join(out, file), svg)
       entry.file = file
-      entry.status = (receipt as { layoutCertification?: { status?: string } }).layoutCertification?.status
+      const certificate = (receipt as { layoutCertification?: PaintLayoutCertification }).layoutCertification
+      entry.status = certificate?.status
+      if (certificate) entry.certificate = certificateContent(certificate)
     } catch (e) { entry.error = message(e) }
-    try { entry.layout = agent.layoutMermaidWithReceipt(d.source).layout } catch { /* the SVG's error is the finding */ }
-    try { entry.painting = paint(d.source).painting } catch { /* as above */ }
+    try { entry.layout = agent.layoutMermaidWithReceipt(d.source, options).layout } catch { /* the SVG's error is the finding */ }
+    try { entry.painting = paint(d.source, { render: options }).painting } catch { /* as above */ }
     return entry
   }))
   writeFileSync(join(out, 'index.json'), JSON.stringify({ label: `${pipeline} at ${revision || root}`, entries }))
-  console.log(`g1b capture: ${entries.length} diagrams, ${entries.filter(e => e.error).length} render errors, ${pipeline} pipeline at ${revision || root} → ${out}`)
+  console.log(`g1b capture: ${diagrams.length} diagrams, ${entries.length} renders over ${new Set(entries.map(e => e.cell)).size} option cells, ${entries.filter(e => e.error).length} render errors, ${pipeline} pipeline at ${revision || root} → ${out}`)
 }
 
 // ---------------------------------------------------------------- CLI
@@ -228,8 +256,9 @@ if (import.meta.main) {
     if (rest.includes('--json')) console.log(JSON.stringify(report, null, 1))
     else {
       const tally = (c: Class) => report.differences.filter(d => d.class === c).length
-      console.log(`G1b: ${report.compared} diagrams, ${report.differences.length} differ (${report.baseline} → ${report.candidate})`)
+      console.log(`G1b: ${report.compared} renders, ${report.differences.length} differ (${report.baseline} → ${report.candidate})`)
       console.log(`  numeric ${tally('numeric')}, geometric ${tally('geometric')}, worse ${tally('worse')}, unclassified ${tally('unclassified')}; approved ${report.differences.filter(d => d.approved).length}; failing ${report.failing.length}`)
+      for (const [cell, n] of Object.entries(report.cells)) console.log(`  cell ${cell.padEnd(17)} ${String(n.compared).padStart(4)} renders ${String(n.differ).padStart(4)} differ ${String(n.failing).padStart(4)} failing`)
       for (const d of report.differences) console.log(`  ${d.class.padEnd(12)} ${d.approved ? 'approved' : d.class === 'numeric' ? 'passes  ' : 'FAILS   '} ${d.id}: ${d.why}${d.approved ? ` (${d.approved})` : ''}`)
     }
     process.exit(report.failing.length ? 1 : 0)

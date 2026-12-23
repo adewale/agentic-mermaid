@@ -314,16 +314,29 @@ error, draw every node, container and relation of the parsed model exactly
 once (`g1a.ts` reads `data-id`, `data-from` and `data-to`), have no hard
 rubric violation, and give a certificate no worse than the current
 pipeline's unless `g1a-allow.json` lists the source with a reason. It exits
-1 on any failure and reports time per pipeline. All 370 diagrams take about
+1 on any failure and reports time per pipeline and option cell. All 370 diagrams take about
 3.5 minutes; Flowchart and State, which `quality:check` gates, about 2.3.
 
 `g1b.ts` is G1b: `capture` writes one SVG set (per diagram the SVG, and in
-`index.json` the certificate status, public layout and painting), for a
+`index.json` the certificate, public layout and painting), for a
 pipeline (`--pipeline`) and a checkout (`--root`); `classify` puts each byte
 difference between two sets in numeric (within 1e-6, passes), geometric
 (invariants and `quality:impact` metrics unchanged), worse, or unclassified,
 and fails on any of the last three without an entry in
-`g1b-approvals.json` naming the diagram and class.
+`g1b-approvals.json` naming the diagram and class. Two certificates agree when
+their status and content do: the work count (`checks.operations`, decision 28)
+is left out, and so is the wording of an `OUTPUT_SCOPE` issue and of the
+limitations, where each pipeline names its own unfinished proof.
+
+Both gates also run a fixed option matrix (`option-matrix.ts`, decision 35):
+a sample of real diagrams again under each of `font: 'Arial'`, a fresh
+`idPrefix`, `compact`, `security: 'strict'`, `graphLayout: { quality:
+'balanced' }`, `look:tufte` and `look:hand-drawn`. A finding's id carries its
+cell, `fixture/pele-100.mmd [font-arial]`, and so does the approval that would
+pass it. `--cells a,b` narrows the cells; `--families` and `--ids` narrow the
+sample too, so the sample's other families run only without `--families`.
+G4 (`src/__tests__/pipeline-self-identity.test.ts`) and the memory check
+(`probe/cold.mjs heap`) read the same module.
 
 ```sh
 bun eval/basalt/kit-oracle.ts --g1a --families flowchart,state

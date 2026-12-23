@@ -18,6 +18,9 @@
 //     (passed, then unverified, then failed, then none), unless the source and
 //     pipeline are listed with a reason in g1a-allow.json.
 //
+// The option matrix's sample runs again under each other option cell
+// (option-matrix.ts, decision 35); a finding's id names its cell in brackets.
+//
 // Variants are written by the typed editing surface (mutatePreservingSource),
 // so each is the authored source plus one local edit, read back as the same
 // diagram plus the one added element. The expected content comes from the
@@ -26,6 +29,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { classifyMermaidFamilyFromFirstLine } from '../../src/family-detection.ts'
+import type { RenderOptions } from '../../src/types.ts'
 import { mermaidFirstLine } from '../../src/mermaid-source-wrapper.ts'
 import { detectCompatibilityGraphFamilyFromFirstLine } from '../../src/shared/family-router.ts'
 
@@ -280,8 +284,8 @@ export interface Observation { status: Status; findings: string[]; ms: number }
 export interface Pipeline {
   name: string
   within: <T>(run: () => T) => Promise<T>
-  render: (source: string) => { svg: string; receipt: object }
-  layout: (source: string) => { layout: unknown; positioned?: unknown }
+  render: (source: string, options: RenderOptions) => { svg: string; receipt: object }
+  layout: (source: string, options: RenderOptions) => { layout: unknown; positioned?: unknown }
 }
 
 export interface Rubrics {
@@ -291,16 +295,16 @@ export interface Rubrics {
 
 const message = (error: unknown) => { const e = error as { name?: string; message?: string }; return `${e?.name ?? 'Error'}: ${String(e?.message ?? error).split('\n')[0]!.slice(0, 200)}` }
 
-export async function observe(pipeline: Pipeline, rubrics: Rubrics, source: G1aSource): Promise<Observation> {
+export async function observe(pipeline: Pipeline, rubrics: Rubrics, source: G1aSource, options: RenderOptions = {}): Promise<Observation> {
   const started = performance.now(), findings: string[] = []
   let status: Status = 'error'
   try {
-    const { svg, receipt } = await pipeline.within(() => pipeline.render(source.source))
+    const { svg, receipt } = await pipeline.within(() => pipeline.render(source.source, options))
     status = ((receipt as { layoutCertification?: { status?: Status } }).layoutCertification?.status) ?? 'none'
     if (source.expected) for (const f of contentFindings(source.expected, svg)) findings.push(`content: ${f}`)
   } catch (error) { findings.push(`render error: ${message(error)}`) }
   try {
-    const { layout, positioned } = await pipeline.within(() => pipeline.layout(source.source))
+    const { layout, positioned } = await pipeline.within(() => pipeline.layout(source.source, options))
     for (const v of rubrics.familyHard(layout)) findings.push(`family rubric: ${v}`)
     if (rubrics.routeHard && positioned !== undefined) for (const v of rubrics.routeHard(source.source, positioned)) findings.push(`route rubric: ${v}`)
   } catch (error) { findings.push(`layout error: ${message(error)}`) }
