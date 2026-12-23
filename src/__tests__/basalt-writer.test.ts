@@ -477,6 +477,21 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(invisible).toBeGreaterThan(0)
     expect(backedOff).toBeGreaterThan(0)
   })
+
+  // The original's Scene admission bounds a connector's hit stroke, max(6,
+  // width), at the Scene extent, so the public render refuses past it.
+  test.each([
+    ['linkStyle 0 stroke-width:1e9px', true],
+    ['linkStyle default stroke-width:1000001', true],
+    ['linkStyle 0 stroke-width:1e6px', false],
+  ])('an edge stroke width past the Scene extent is refused like the original (%s)', (style, refused) => {
+    const source = `flowchart LR\n  A --> B\n  ${style}`
+    const refusal = (run: () => unknown): string | undefined => { try { run(); return undefined } catch (error) { return String(error) } }
+    const original = refusal(() => { const ctx = legacyGraphContext(source); renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []) })
+    const basalt = refusal(() => recordSourceGraph(source))
+    expect({ original: original?.includes('hit.strokeWidth: must not exceed 1000000 user units'), basalt: basalt?.includes('hit.strokeWidth: must not exceed 1000000 user units') })
+      .toEqual(refused ? { original: true, basalt: true } : { original: undefined, basalt: undefined })
+  })
 })
 
 describe('Basalt actual companion edge labels', () => {
