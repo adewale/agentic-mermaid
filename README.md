@@ -39,18 +39,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-23T10:26:27Z at `f70207ee0`
+## Latest: 2026-12-23T12:27:28Z at `5dd6c9b25`
 
-Paired Basalt ÷ public **0.969** (95% 0.928–1.009; A/A 1.015), 5/217 diagrams slower than the A/A band of 1.92 (worst official/flowchart:flowchart.md#43 3.72×).
+Paired Basalt ÷ public **0.981** (95% 0.938–1.029; A/A 1.002), 6/217 diagrams slower than the A/A band of 2.03 (worst official/flowchart:flowchart.md#57 5.5×).
 
-G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 974 B gzip; flowchart 40670 B, state 40523 B; initial 7669 B.
+G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew 886 B gzip; flowchart 40820 B, state 40669 B; initial 7664 B.
 
-Basalt ÷ base 0.55 (noise band ±7%), head ÷ base 0.93, Mermaid 13 ÷ base 0.023, Pele ÷ base 0.009. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.72 (noise band ±17%), head ÷ base 1.19, Mermaid 13 ÷ base 0.030, Pele ÷ base 0.010. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 12:27 | `5dd6c9b25` | 0.981 (6) | 0.72 | 1.17 | 1.19 | 0.030 | 0.010 | 216/216 | 0.83 | 780 | 349 / 375 / 354 | 61 / 66 |
 | 2026-12-23 10:26 | `f70207ee0` | 0.969 (5) | 0.55 | 0.93 | 0.93 | 0.023 | 0.009 | 216/216 | 0.91 | 782 | 350 / 384 / 362 | 60 / 66 |
 | 2026-12-23 08:20 | `b5521e57a` | 1.059 (18) | 0.89 | 1.11 | 1.14 | 0.069 | 0.029 | 216/216 | 1.06 | 228 | 363 / 386 / 363 | 62 / 66 |
 | 2026-12-23 06:18 | `65d000254` | 1.071 (20) | 0.98 | 1.05 | 1.20 | 0.073 | 0.034 | 216/216 | 0.99 | 179 | 359 / 380 / 373 | 62 / 68 |
