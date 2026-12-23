@@ -1,4 +1,4 @@
-import { routeNodeShapeAt, type RouteEdgeData } from './data.ts'
+import { routeGroupFrames, routeNodeShapeAt, type RouteEdgeData } from './data.ts'
 import { repairSharedTrunkCaptions, settleCaptionGeometry, repairCaptionChannelGeometry, recertifyReroutedGeometry, scanGeometryRouteHitches, type RouteHitch } from '../../../route-finishing.ts'
 import { labelGeometryPaintClearance } from '../../../layout/label-seat.ts'
 import { labelGeometryShafts, measureLabelGeometryPaint, orthogonalShaftInk } from '../../../layout/graph-paint-support.ts'
@@ -18,12 +18,11 @@ export type CaptionPlacementResult = { status: 'completed' }
  * No caller-owned replacement setters or positioned geometry are authority. */
 export function createRouteCaptionContext(state: RouteStorage) {
   const input = (state).lanes, producer = (state), nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), groups = input.groupRoots
-  const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
   const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShapeAt(row, input.geometry.boxes, row.box) }
   const edge = (at: number) => input.edges[at]!.data
   const points = (at: number): readonly Point[] => input.pathPoints(input.edges[at]!.path)
   const label = (at: number) => { const atPoint = input.edges[at]!.label; return atPoint === undefined ? undefined : input.point(atPoint) }
-  const group = (at: number) => { const row = input.groups[at]!; return { ...box(row.box), id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle } }
+  const group = routeGroupFrames(input.geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion, inlineStyle: row.inlineStyle }))
   const access = { nodes, edges, groups, id: (at: number) => input.nodes[at]!.source.id, shape, edge, points, label, group, children: (at: number) => input.groups[at]!.children,
     ownsInputs: input.ownsInputs, setLabel: producer.setLabel }
   // Caption seating reads an edge's route view many times between writes.

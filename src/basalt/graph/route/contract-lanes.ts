@@ -1,4 +1,4 @@
-import { routeNodeShapeAt } from './data.ts'
+import { routeGroupFrames, routeNodeShapeAt } from './data.ts'
 import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
 import type { ShapeRoutingInput } from '../../../shape-outline.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, allocateGeometryRoutePorts, type Axis } from '../../../layout/route-geometry.ts'
@@ -90,7 +90,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     nodes, edges, groups: input.groupRoots, id, shape, edge: data, points, label, style: input.style, classes, sideUse,
     finalLabelClearance: mode === 'base' ? undefined : final,
     fixedLabels: mode === 'caption' ? true : mode === 'producer' ? preserveLabels : undefined,
-    group: at => { const group = input.groups[at]!; return { ...box(group.box), id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion } },
+    group: routeGroupFrames(input.geometry, () => input.groups, group => ({ id: group.id, headerHeight: group.headerHeight, labelBlock: group.labelBlock, concurrencyRegion: group.concurrencyRegion })),
     children: at => input.groups[at]!.children, terminals: () => terminals,
     nodeCandidates(axis, cross) {
       if (!nodes.length) return nodes

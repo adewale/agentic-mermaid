@@ -1,4 +1,4 @@
-import { routeNodeShapeAt } from './data.ts'
+import { routeGroupFrames, routeNodeShapeAt } from './data.ts'
 import { rerouteObstacleGeometry, repairInwardApproachGeometry, endpointRepairMoves } from '../../../layout/passes/obstacle-routing.ts'
 import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry, recertifyReroutedGeometry } from '../../../route-finishing.ts'
 import { seatCaptionGeometry, labelGeometryPaintClearance, labelHaloPadding } from '../../../layout/label-seat.ts'
@@ -47,15 +47,10 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
     const subject: Subject = { owner: owner(member), metadata: { ...value, ...('label' in changes ? { label: changes.label } : {}) }, points: changes.points, label: 'labelPosition' in changes ? changes.labelPosition : label(member) }
     return subject
   }
-  const box = (at: number) => ({ x: input.geometry.boxes.x[at]!, y: input.geometry.boxes.y[at]!, width: input.geometry.boxes.width[at]!, height: input.geometry.boxes.height[at]! })
   const shape = (at: number) => { const row = input.nodes[at]!; return routeNodeShapeAt(row, input.geometry.boxes, row.box) }
   const id = (at: number) => input.nodes[at]!.source.id
-  const group = (at: number) => {
-    const row = input.groups[at]!
-    const result = { ...box(row.box), id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion,
-      ...('nodeIds' in row ? { nodeIds: row.nodeIds } : {}), ...('sideHeader' in row ? { sideHeader: row.sideHeader } : {}) }
-    return result
-  }
+  const group = routeGroupFrames(input.geometry, () => input.groups, row => ({ id: row.id, headerHeight: row.headerHeight, labelBlock: row.labelBlock, concurrencyRegion: row.concurrencyRegion,
+    ...('nodeIds' in row ? { nodeIds: row.nodeIds } : {}), ...('sideHeader' in row ? { sideHeader: row.sideHeader } : {}) }))
   const children = (at: number) => input.groups[at]!.children
   const terminals = assignTerminalRoster<Member>(edges, metadata)
   const caption = { nodes, edges, groups, id, shape, edge: captionMetadata, points, label, group, children, ownsInputs: input.ownsInputs, setLabel: (edge: Member, point: Point | undefined) => producer.setLabel(owner(edge), point) }
