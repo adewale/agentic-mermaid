@@ -1,4 +1,3 @@
-import { phaseAMarkerCharge } from './phase-a-work.ts'
 import { decodeXML } from 'entities'
 import { MARKER_ELEMENT_ABSENCE, MARKER_CONTAINER_ABSENCE, CONNECTOR_OWN_ABSENCE } from './graph-records.ts'
 import type { Command, Route, RecordedGraphConnectors, WrittenMarkerElement, WrittenMarkerDefinition, WrittenMarkerBinding, WrittenGraphConnectors, SourceMarkerLiteral, SourceDefinitionsLiteral, SourceOriginalLimit } from './graph-records.ts'
@@ -9,7 +8,7 @@ import { scanSvgStartTags } from '../../svg-structure.ts'
 import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
-import { MAX_OCCLUSION_OPERATIONS, type DirectPaintDefinitionTag } from '../../scene/direct-paint-emission.ts'
+import type { DirectPaintDefinitionTag } from '../../scene/direct-paint-emission.ts'
 import { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.ts'
 import type { MarkerDescriptor } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
@@ -20,9 +19,8 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { buildShadowDefs, createCommonPaletteCssResolver } from '../../theme.ts'
 import { createGeometrySlab } from '../core/slab.ts'
 import { refuse } from './graph-presentation.ts'
-import type { GraphPhaseBytes } from './phase-bytes.ts'
 
-export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, phases?: GraphPhaseBytes, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
+export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'boundary'].includes(key))) refuse()
   let xmlValid = true
   const xml = (value: string): void => { if (!hasOnlyXmlCharacters(value)) xmlValid = false }
@@ -42,14 +40,14 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     const color = final && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(String(value))) : undefined
     const text = color === undefined ? attributeValue(name, value) : decodeXML(color)
     if (color !== undefined && safeCssPaint(text) === undefined) refuse()
-    const raw = captureBackend || phases ? escapeAttr(typeof backendValue === 'number' ? formatSvgNumber(backendValue) : formatSvgNumericAttribute(name, backendValue)) : undefined
-    if (captureBackend) {
-      backendAttributes += ` ${name}="${raw}"`
-    }
     const encoded = color ?? escapeAttr(text, xml)
     if (color !== undefined) xml(text)
+    // Unless a final paint or a distinct backend operand, the source is the output.
+    if (captureBackend) {
+      const own = value === backendValue && !(final && (name === 'fill' || name === 'stroke'))
+      backendAttributes += ` ${name}="${own ? encoded : escapeAttr(typeof backendValue === 'number' ? formatSvgNumber(backendValue) : formatSvgNumericAttribute(name, backendValue))}"`
+    }
     if (name === 'stroke') strokeColor = text
-    if (phases) phases.attribute(name, raw!, encoded, value === backendValue ? raw : escapeAttr(String(value)), color)
     return ` ${name}="${encoded}"`
   }
   const markerValue = (name: string, value: string | number): string => final ? attributeValue(name, value) : String(value)
@@ -81,15 +79,9 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
         svg += indentation && compact ? '' : part
         if (backendLines) backendLine += part
       }, attr => {
-        let raw = ''
-        attr.source(part => { sourceCharacters += part.length; trimmedCharacters += part.length; if (backendLines) backendLine += part; if (phases) raw += part })
+        attr.source(part => { sourceCharacters += part.length; trimmedCharacters += part.length; if (backendLines) backendLine += part })
         const encoded = attr.encoded ?? escapeAttr(attr.emitted, xml)
         if (attr.encoded !== undefined) xml(attr.emitted)
-        if (phases) {
-          // The actual source callback encloses the entire encoded operand.
-          const value = raw.slice(attr.name.length + 2, -1)
-          phases.attribute(attr.name, value, encoded, attr.name === 'id' ? escapeAttr(id) : value, attr.encoded)
-        }
         svg += `${attr.name}="${encoded}"`
       })
       backendLines?.push(backendLine)
@@ -137,7 +129,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     // Source and required output share these original join events. Source
     // counts retain original whitespace even when final compaction removes it.
     let svg = '', backendSvg = '', backendAt = 0; visitMarkerResourceRosterParts(lines, part => { sourceCharacters += part.length; trimmedCharacters += part.length; svg += compact ? '' : part; if (backendLines) backendSvg += part }, value => { svg += value; if (backendLines) backendSvg += backendLines[backendAt++]! })
-    sourceMarker = ({ phaseA: phaseAMarkerCharge(original, MAX_OCCLUSION_OPERATIONS), id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: (sourceTags) })
+    sourceMarker = ({ id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: (sourceTags) })
     markerLiterals.set(original, sourceMarker)
     const definition = markerDefinitions.length
     markerDefinitions.push(({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', coordinateSpace: 'marker-local', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: (facts) }))
@@ -146,7 +138,6 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   })
   const sourceShadow = buildShadowDefs(recorded.colors), shadow = sourceShadow.replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
   const actualShadow = compact ? shadow.trimStart().replace(/\n\s*/g, '') : shadow
-  phases?.change(sourceShadow, sourceShadow, shadow, actualShadow)
   let definitions = '', backendDefinitions = '', definitionCharacters = 0
   const definitionTags: DirectPaintDefinitionTag<SourceMarkerLiteral>[] = []
   visitGraphMarkerDefinitionsParts(resources, sourceShadow ? { source: sourceShadow, actual: actualShadow } : undefined, (part, tag) => {
@@ -225,7 +216,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     const width = formatSvgNumericAttribute('stroke-width', op.paint.strokeWidth), color = strokeColor
     observations.push(({ diagnosticId: op.id, sourceKind: 'state-note-leader', declaredOwner: op.owner, targetOwner: op.targetOwner, targetKind: op.targetKind, sourcePath: op.path, written: true, className: 'state-note-connector', fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, publicIdentity: ({ id: op.id, role: 'edge', from: op.from, to: op.to }), route: ({ kind: 'polyline', points: (refs) }), stroke: ({ color, width, numericWidth: cssPixelLength(width)!, dash: '4 3' }) }))
   }
-  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, captureBackend, phases, commonColors) : undefined
+  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, captureBackend, commonColors) : undefined
   const backendLabels: string[] | undefined = captureBackend ? [] : undefined
   const labels = recorded.labelGroups.map(group => {
     let pending = `<g class="edge-label" data-from="${escapeAttr(group.from, xml)}" data-to="${escapeAttr(group.to, xml)}" data-label="${escapeDisplayAttr(group.label, xml)}">`

@@ -337,13 +337,6 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
-- [ ] **PERF-3 — Basalt Phase A paint-capture charges.** The graph recorder
-  retains the former normalized-field, roster, header and marker traversal
-  payments as named compatibility charges (`basalt/svg/phase-a-work.ts`). They
-  carry no data authority or validation and preserve original atomic reservation
-  order and exhaustion. Remove them only with the owner-reviewed paint work
-  model rebase at cutover (Basalt plan, decision 11); retain real admission and
-  emission safety independently.
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
   path templates, the rounded connector projection, or the per-family work

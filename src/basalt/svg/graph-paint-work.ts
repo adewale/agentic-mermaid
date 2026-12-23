@@ -1,7 +1,7 @@
 import type { GraphEvent, RecordedGraphDocument, WrittenGraphConnectors, GraphSourceConnectorRead, SourceMarkerLiteral, GraphSourceEmissionWork } from './graph-records.ts'
 import { drawingHeaderFields } from '../../scene/drawing.ts'
-import { createPaintWork, MAX_OCCLUSION_OPERATIONS, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, captureDirectPaintDefinitions, verifyDirectPaintMarkerResources } from '../../scene/direct-paint-emission.ts'
-import { phaseACompatibilityCharge, payPhaseACompatibilityCharge, phaseAData, phaseAValue, phaseAComparison } from './phase-a-work.ts'
+import { createPaintWork, MAX_OCCLUSION_OPERATIONS, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, captureDirectPaintDefinitions, verifyDirectPaintMarkerResources, directPaintMarkupScalarCost, directPaintMarkupObjectCost, directPaintMarkupChildCost } from '../../scene/direct-paint-emission.ts'
+import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { MarkerDescriptor } from '../../scene/ir.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 
@@ -31,15 +31,14 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
   const unknown = () => { uncertain = true }
   const finalHeader = source.finalHeader
   let capturedFinal = false
-  if (finalHeader) { capturedFinal = payPhaseACompatibilityCharge(phaseACompatibilityCharge(pay => phaseAData(finalHeader, pay)), work.pay); if (!capturedFinal) unknown() }
+  if (finalHeader) { capturedFinal = work.pay(); if (!capturedFinal) unknown() }
   else { unknown(); missingCaptureFacts++ }
   const captured = input.program.capturedHeader ?? (input.work.initialHeaderCaptured ? source.initialHeader : undefined)
     ?? ({ ...(source.initialHeader ?? drawingHeaderFields('flowchart', recorded.header.width, recorded.header.height, recorded.header.colors, recorded.header.transparent)), colors: ({ bg: 'none', fg: 'none' }) })
   const header = ({ ...captured, family: capturedFinal && finalHeader ? finalHeader.family : source.initialHeader?.family ?? 'flowchart' })
   if (!capturedFinal || !finalHeader) unknown()
   else {
-    const comparison = phaseAValue(pay => phaseAComparison({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, header, pay))
-    if (!payPhaseACompatibilityCharge(comparison.charge, work.pay) || !comparison.value) unknown()
+    if (!work.pay() || !sameFieldData({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, header)) unknown()
   }
   const references: MarkerDescriptor[] = [], resources = new Map<string, SourceMarkerLiteral | undefined>()
   const observations: Array<GraphSourceEmissionWork['observations'][number]> = []
@@ -64,13 +63,35 @@ export function readRecordedGraphEmissionWork(recorded: RecordedGraphDocument, c
     characters: expected => expected.trimmedCharacters,
     same: (actual, expected) => actual === expected,
     sameData(prior, marker, pay) {
-      const comparison = prior === marker ? emitted.markerLiterals.get(marker)?.phaseA.same : phaseAValue(read => phaseAComparison(prior, marker, read))
-      return comparison !== undefined && payPhaseACompatibilityCharge(comparison.charge, pay) && comparison.value === true
+      return (prior !== marker || emitted.markerLiterals.has(marker)) && pay() && sameFieldData(prior, marker)
     },
     markupCost(marker, pay) {
-      const cost = emitted.markerLiterals.get(marker)?.phaseA.markup
-      return cost && payPhaseACompatibilityCharge(cost.charge, pay) ? cost.value : undefined
+      return emitted.markerLiterals.has(marker) && pay() ? markupCost(marker, MAX_OCCLUSION_OPERATIONS) : undefined
     },
   })
   return retain(({ scope: 'partial-source-emission', operations: work.operations, exhausted: work.exhausted, uncertain, complete: false, missingCaptureFacts, outsideOriginalLimits: emitted.outsideOriginalLimits, observations: (observations), header }))
+}
+
+/** Constructor-owned field data: the same own fields with equal values.
+ * Strings compare by value and retained text parts by identity. */
+function sameFieldData(a: unknown, b: unknown): boolean {
+  if (typeof a === 'string' && typeof b === 'string') return a === b
+  if (a === b && (a === null || typeof a !== 'object' || isImmutablePixelTextPart(a))) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  const ak = Object.getOwnPropertyNames(a), bk = Object.getOwnPropertyNames(b), present = new Set(bk)
+  for (const key of ak) if (!present.has(key) || !sameFieldData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false
+  return ak.length === bk.length
+}
+/** The marker's markup cost, or undefined beyond `maximum`. */
+function markupCost(value: unknown, maximum: number): number | undefined {
+  if (typeof value === 'string' || typeof value === 'number' || !value || typeof value !== 'object') return directPaintMarkupScalarCost(value)
+  let cost = directPaintMarkupObjectCost()
+  for (const key of Object.getOwnPropertyNames(value)) {
+    const child = markupCost((value as Record<string, unknown>)[key], maximum)
+    if (child === undefined) return undefined
+    const next = directPaintMarkupChildCost(cost, key, child, maximum)
+    if (next === undefined) return undefined
+    cost = next
+  }
+  return cost
 }
