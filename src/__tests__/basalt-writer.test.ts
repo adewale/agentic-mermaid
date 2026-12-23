@@ -36,7 +36,9 @@ import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
-import type { DiagramColors } from '../theme.ts'
+import { inlineResolvedColors, type DiagramColors } from '../theme.ts'
+import { formatSvgNumbers } from '../svg-postprocess.ts'
+import { xmlCarriableText } from '../shared/text-controls.ts'
 import { writeGraphDocument, writeFinalGraphSvg, finishWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
 import { lowerGraphScene, lowerGraphDrawing, graphDrawingAppearance } from '../renderer.ts'
 import { recordRouteGraphDocument, writeRouteGraphSvg, writeGraphConnectors } from '../basalt/svg/graph-connectors.ts'
@@ -48,6 +50,12 @@ import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
+
+/** A built-in producer's own direct drawing carries the colours and numbers
+ * finishing writes for backend bytes (W5.14). */
+function writtenColours(svg: string, colors: DiagramColors): string {
+  return formatSvgNumbers(inlineResolvedColors(xmlCarriableText(svg), colors))
+}
 
 function legacyGraphContext(source: string, renderOptions: RenderOptions = {}): RenderContext<PositionedGraph> & { request: ResolvedRenderRequest } {
   const parsed = parseRegisteredMermaid(source)
@@ -206,7 +214,9 @@ describe('Basalt actual graph connector and marker writer', () => {
     }
     let defaults = 0, fixed = 0, roundedRefs = 0
     const kinds = new Set<string>()
-    for (const source of sources) for (const options of [{}, { idPrefix: 'facts-', compact: true, shadow: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }] satisfies RenderOptions[]) {
+    // The palette row follows the plain one: equal markers in another palette
+    // must not reuse the first palette's paint.
+    for (const source of sources) for (const options of [{}, { fg: '#00ff00' }, { idPrefix: 'facts-', compact: true, shadow: true, style: { roles: { edge: { bendRadius: 12, lineWidth: 0.9 } } } }] satisfies RenderOptions[]) {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), result = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: Boolean(sceneBackendContext(ctx.request).style) }), written = result.components
       expect(result.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const markers: Array<{ attributes: Record<string, string>; elements: Array<{ name: string; attributes: Record<string, string> }> }> = [], connectors: Array<Record<string, string>> = []
@@ -363,7 +373,7 @@ describe('Basalt complete closed graph document', () => {
       if (!eligible) continue
       const recorded = recordSourceGraph(fixture.source, (ctx).request.renderOptions), context = sceneBackendContext(ctx.request), backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(context.style) })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), context))
-      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', context.style, true).svg); admitted++
+      expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', context.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors)); admitted++
       const publicSvg = renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg, root = scanSvgStartTags(publicSvg)[0]!
       const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
       const available = `0 0 ${recorded.header.width} ${recorded.header.height}`
@@ -389,7 +399,7 @@ describe('Basalt complete closed graph document', () => {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request)
       const backend = writeGraphDocument(recorded, { pageBackdrop: Boolean(backendContext.style) })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
-      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       const accessibility = ctx.request.source.accessibility
       const final = writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr })
       expect(final.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
@@ -527,7 +537,7 @@ describe('Basalt complete closed graph document', () => {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
-      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const children = written.emission.tape.filter(event => event.compound)
       expect(children.map(event => event.kind)).toEqual(['leaf', 'surface', 'surface'])
@@ -573,7 +583,7 @@ describe('Basalt complete closed graph document', () => {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
-      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const children = written.emission.tape.filter(event => event.compound)
       expect(children.map(event => event.kind)).toEqual(['surface', 'leaf', 'surface', 'surface', 'surface'])
@@ -611,7 +621,7 @@ describe('Basalt complete closed graph document', () => {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
-      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const index = written.surfaces.findIndex(surface => surface.kind === 'semantic-path' && surface.geometry.kind === 'semantic-path' && surface.geometry.program.kind === 'document-path'), fact = written.surfaces[index]!
       if (fact.geometry.kind !== 'semantic-path' || fact.geometry.program.kind !== 'document-path') throw new Error('Missing actual Document path')
@@ -663,7 +673,7 @@ describe('Basalt complete closed graph document', () => {
       const ctx = graphContext(source, options), recorded = recordSourceGraph(source, (ctx).request.renderOptions), backendContext = sceneBackendContext(ctx.request), pageBackdrop = Boolean(backendContext.style)
       const backend = writeGraphDocument(recorded, { pageBackdrop }), written = writeFinalGraphSvg(recorded, { pageBackdrop, compact: options.compact, idPrefix: options.idPrefix })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
-      expect(backend.svg).toBe(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg)
+      expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       const children = written.emission.tape.filter(event => event.compound)
       expect(children.map(event => event.kind)).toEqual(['leaf', ...Array(fixture.rules).fill('surface')])
@@ -2012,7 +2022,7 @@ describe('Basalt authentic final output gate', () => {
         expect(() => finishWrittenGraphSvg(output)).toThrow('scene.width')
         expect(() => finishWrittenGraphSvg(captured)).toThrow('scene.width')
       } else {
-        expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writeGraphDocument(recorded).svg)
+        expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writtenColours(writeGraphDocument(recorded).svg, oracle.colors))
         expect(finishWrittenGraphSvg(output).svg).toBe(output.svg)
         expect(finishWrittenGraphSvg(captured).paint).toEqual(finishWrittenGraphSvg(output).paint)
       }

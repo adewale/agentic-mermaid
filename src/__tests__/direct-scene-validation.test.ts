@@ -419,7 +419,8 @@ test.each([false, true])('direct groups preserve nested whitespace, repeated chi
     return { ...header, parts: [factory.documentContent({ id: 'root', role: 'chrome' }, '<svg>'), outer, factory.documentClose()] }
   }
   const drawing = drawDirect(producer, context, 'flowchart', {}, owned)
-  expect(drawing.svg).toBe('<svg>\n<rect width="200" height="100" fill="var(--bg)" data-backdrop="page" />\n'
+  // The enrolled producer's own drawing is written with its colours resolved.
+  expect(drawing.svg).toBe(`<svg>\n<rect width="200" height="100" fill="${owned ? '#fff' : 'var(--bg)'}" data-backdrop="page" />\n`
     + '<g> <g>\n   α\n   \n   β\n   \n \n </g>' + expected + '</g>\n</svg>')
 })
 

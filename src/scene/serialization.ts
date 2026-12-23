@@ -1,6 +1,6 @@
 import type { SceneDoc, SceneNode } from './ir.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
-import { writeConnectorSvg, writeShapeSvg, writeTextSvg } from './svg-writer.ts'
+import { writeMarkSvg } from './svg-writer.ts'
 
 // SVG serialization is backend-private state, not part of the public Scene IR.
 // Shape, text and connector marks are written from their typed fields when
@@ -142,9 +142,7 @@ export function sceneNodeSerialization(node: SceneNode): string {
 
 function writeSceneNode(node: SceneNode): string {
   switch (node.kind) {
-    case 'shape': return writeShapeSvg(node)
-    case 'text': return writeTextSvg(node)
-    case 'connector': return writeConnectorSvg(node)
+    case 'shape': case 'text': case 'connector': return writeMarkSvg(node)
     case 'group': return [
       node.open,
       ...node.children.map(child => indentLines(sceneNodeSerialization(child.node), child.indent)),

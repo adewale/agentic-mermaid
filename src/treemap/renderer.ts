@@ -7,7 +7,7 @@ import { categoricalPalette, CategoricalPaletteConstraintError } from '../shared
 import { contrastRatio, isSixDigitHex, mixHex, toHex, tryParseCssColor, WCAG_AA_TEXT_CONTRAST } from '../shared/color-math.ts'
 import { apcaContrast, deltaEOK } from '../shared/perceptual-color.ts'
 import { hierarchyChildren } from '../shared/hierarchy-model.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import { resolvedColorValue } from '../theme.ts'
@@ -28,7 +28,7 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
   const categoryCount = Math.max(0, ...chart.cells.map(cell => cell.category)) + 1,
     paletteInputs = { accent: colors.accent, bg: colors.bg },
     palette = categoricalPalette(categoryCount, paletteInputs)
-  const parts: T[] = []
+  const parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
   const contents = new Map<string, T[]>()
   const inkForFill = createFillInkResolver(colors)
   // At most the two Style role inks add a palette. Source-class inks never

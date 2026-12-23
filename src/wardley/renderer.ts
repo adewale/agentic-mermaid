@@ -1,5 +1,5 @@
 import { sceneLowering, type DrawingDocument, type DrawingFactory } from '../scene/drawing.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../styles.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import type { RenderContext } from '../types.ts'
@@ -7,7 +7,7 @@ import type { PositionedWardley, WardleyPlacedText } from './types.ts'
 import { wardleyNodeGeometry } from './layout.ts'
 
 export function lowerWardleyDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedWardley>): DrawingDocument<T> {
-  const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace), parts: T[] = []
+  const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace), parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
   const nodeStroke = style.nodeBorderColor ?? 'var(--_node-stroke)'
   const stroke = style.edgeStrokeColor ?? 'var(--_line)', ink = style.nodeTextColor ?? 'var(--_text)', fill = style.nodeFillColor ?? 'var(--_node-fill)'
   const arrow = tipAnchoredArrow('wardley-arrow', { width: 7, height: 7 }, 'end', { fill: stroke }, 'userSpaceOnUse')

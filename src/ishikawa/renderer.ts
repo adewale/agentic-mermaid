@@ -3,7 +3,7 @@ import type { PositionedIshikawa } from './types.ts'
 import type { RenderContext } from '../types.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle, diagramTitleFields } from '../styles.ts'
-import { drawingDocument } from '../shared/scene-document.ts'
+import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { createFillInkResolver } from '../color-resolver.ts'
 
@@ -13,7 +13,7 @@ export function lowerIshikawaDrawing<T>(marks: DrawingFactory<T>, { positioned: 
   const style = resolveRenderStyle(resolved.renderOptions, FLOWCHART_STYLE_DEFAULTS, resolved.styleFace)
   const inkOnFill = createFillInkResolver(colors)
   const marker = style.edgeStrokeColor ? { ...arrow, paint: { ...arrow.paint, fill: style.edgeStrokeColor } } : arrow
-  const parts: T[] = []
+  const parts: T[] = [drawingDocumentOpen(marks, diagram, colors, resolved.renderOptions.transparent ?? false)]
   parts.push(marks.definitions({ id: 'defs', markerResources: [marker] }, `<defs>${serializeMarkerResources([marker])}</defs>`))
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
   const effect = diagram.nodes.find(item => item.depth === 0)

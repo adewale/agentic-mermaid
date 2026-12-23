@@ -130,11 +130,13 @@ export interface RouteJunctionInput {
   readonly owners: readonly number[]
 }
 /** Authored features the route stages act on (plan §4.2(4)), read once from
- * the edges of the graph the stages route. `fans`: some node is the source of
+ * the edges of the graph the stages route. `edges`: the graph has an edge, so
+ * a graph without one has no route for the edge stages to align, clip, seat,
+ * contract, reroute, caption or close. `fans`: some node is the source of
  * two edges or the target of two, counting every edge, so a graph without one
  * has no peer group, barycentre hub or fan-out for those stages to move.
  * `rankDistance`: some edge asks for more than one rank. */
-export interface RouteFeatures { readonly fans: boolean; readonly rankDistance: boolean }
+export interface RouteFeatures { readonly edges: boolean; readonly fans: boolean; readonly rankDistance: boolean }
 export function routeFeatures(graph: Pick<MermaidGraph, 'edges'>): RouteFeatures {
   const sources = new Set<string>(), targets = new Set<string>()
   let fans = false, rankDistance = false
@@ -143,7 +145,7 @@ export function routeFeatures(graph: Pick<MermaidGraph, 'edges'>): RouteFeatures
     sources.add(edge.source); targets.add(edge.target)
     if ((edge.length ?? 1) > 1) rankDistance = true
   }
-  return { fans, rankDistance }
+  return { edges: graph.edges.length > 0, fans, rankDistance }
 }
 
 export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
