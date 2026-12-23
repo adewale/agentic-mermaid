@@ -9,16 +9,18 @@ import type { ArchitectureLayoutMetrics } from '../../../architecture/config.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { architectureToMermaidGraph } from '../../../architecture/parser.ts'
 import { preparePixelText } from '../../../shared/prepared-text.ts'
-import type { ArchitectureDiagram, ArchitectureEndpoint, PositionedArchitectureDiagram, PositionedArchitectureEdge, PositionedArchitectureGroup, PositionedArchitectureJunction, PositionedArchitectureService } from '../../../architecture/types.ts'
-import { applyArchitectureAlignments, applyArchitectureSideConstraints, clearGroupTitlesOverTopContacts, expandGroupBounds, mapGroup, memberExtentX, trimGroupSides } from './arrange.ts'
-import { placeArchitectureGraph, type ArchitecturePlacement } from './place.ts'
+import type { ArchitectureDiagram, ArchitectureEndpoint, PositionedArchitectureDiagram } from '../../../architecture/types.ts'
+import { applyArchitectureAlignments, applyArchitectureSideConstraints, clearGroupTitlesOverTopContacts, expandGroupBounds, memberExtentX, trimGroupSides } from './arrange.ts'
+import { placeArchitectureGraph, type ArchitecturePlacedGroup, type ArchitecturePlacement } from './place.ts'
+import { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionFace, ArchitectureServiceFace, createArchitectureLayout, edgeOwner, positionedArchitectureView, setCanvas, translateArchitecture, type ArchitectureLayout, type ArchitectureRoute } from './positioned.ts'
 import { ROUTE_EPSILON, SPREAD_CONTACT_MARGIN, SPREAD_CONTACT_PITCH, ancestorFrameLines, architectureHeaderObstacles, architectureRouteObstacles, edgeMidpoint, groupsEdgeEntersOrLeaves, routeArchitectureEdge, routeClearsObstacles, runsAlongFrame, separateEdgeLabels } from './route.ts'
 import { GROUP_EDGE_PAD, JUNCTION_PLACEMENT_PADDING, EMPTY_GROUP_BODY, ARCHITECTURE_TITLE_FONT_SIZE, ARCHITECTURE_TITLE_FONT_WEIGHT, TITLE_Y, EDGE_LABEL_PADDING, LABEL_CANVAS_MARGIN, TITLE_SIDE_PADDING } from './shared.ts'
 /**
  * Lay out an architecture diagram on Basalt: ELK placement on the slab
  * (place.ts), then the family stages moved from the original layout
  * (alignments, side constraints, group frames, titles, side-port routing
- * through the orthogonal router). Internal entry; not wired publicly.
+ * through the orthogonal router), which read and write the layout's slab
+ * rows through the faces (positioned.ts). Internal entry; not wired publicly.
  */
 export function layoutArchitectureOnBasalt(
   diagram: ArchitectureDiagram,
@@ -117,28 +119,25 @@ export function layoutArchitectureOnBasalt(
 
   // Selection owns the completed family artifact. A raw placement cannot
   // publish success before its alignments, contacts and headers have passed.
-  const finish = (positioned: ArchitecturePlacement): PositionedArchitectureDiagram => {
-    const services: PositionedArchitectureService[] = []
-    const junctions: PositionedArchitectureJunction[] = []
-    const serviceBounds = new Map<string, PositionedArchitectureService>()
-    const junctionBounds = new Map<string, PositionedArchitectureJunction>()
+  const finish = (layout: ArchitectureLayout, positioned: ArchitecturePlacement): PositionedArchitectureDiagram => {
+    const { slab, services, junctions } = layout
+    const serviceBounds = new Map<string, ArchitectureServiceFace>()
+    const junctionBounds = new Map<string, ArchitectureJunctionFace>()
 
     for (const node of positioned.nodes) {
       if (servicesById.has(node.id)) {
         const service = servicesById.get(node.id)!
-        const placed: PositionedArchitectureService = { x: node.x, y: node.y, width: node.width, height: node.height, id: service.id, label: service.label, labelBlock: serviceText.get(service.id), ...(service.iconText !== undefined ? { iconText: service.iconText, iconTextBlock: iconTextBlocks.get(service.id) } : {}), iconFallbackBlock: architectureIconFallbackBlock(service.icon, typography.serviceIconSize ?? DEFAULT_ARCHITECTURE_VISUAL.serviceIconSize), icon: service.icon, parentId: service.parentId }
+        const placed = new ArchitectureServiceFace(slab, node.box, service.id, service.label, service.icon, service.parentId)
+        placed.labelBlock = serviceText.get(service.id)
+        if (service.iconText !== undefined) { placed.iconText = service.iconText; placed.iconTextBlock = iconTextBlocks.get(service.id) }
+        placed.iconFallbackBlock = architectureIconFallbackBlock(service.icon, typography.serviceIconSize ?? DEFAULT_ARCHITECTURE_VISUAL.serviceIconSize)
         services.push(placed)
         serviceBounds.set(node.id, placed)
       } else if (junctionsById.has(node.id)) {
         const junction = junctionsById.get(node.id)!
-        const placed: PositionedArchitectureJunction = {
-          x: node.x + (node.width - junctionDiameter) / 2,
-          y: node.y + (node.height - junctionDiameter) / 2,
-          width: junctionDiameter,
-          height: junctionDiameter,
-          id: junction.id,
-          parentId: junction.parentId,
-        }
+        const placed = new ArchitectureJunctionFace(slab, node.box, junction.id, junction.parentId)
+        // The ring sits centred in its placement clearance.
+        placed.setBox(placed.x + (placed.width - junctionDiameter) / 2, placed.y + (placed.height - junctionDiameter) / 2, junctionDiameter, junctionDiameter)
         junctions.push(placed)
         junctionBounds.set(node.id, placed)
       }
@@ -167,8 +166,14 @@ export function layoutArchitectureOnBasalt(
     // Arrays and route lookups share the actual positioned items, so every
     // alignment/side-constraint move updates their authored contacts together.
 
-    const flatGroups = new Map<string, PositionedArchitectureGroup>()
-    const groups = positioned.groups.map((group) => mapGroup(group, groupsById, flatGroups))
+    const flatGroups = layout.flatGroups, groups = layout.groups
+    const frame = (placed: ArchitecturePlacedGroup): ArchitectureGroupFace => {
+      const meta = groupsById.get(placed.id)
+      const face = new ArchitectureGroupFace(slab, placed.box, placed.id, meta?.label ?? placed.id, meta?.icon, meta?.parentId, placed.headerHeight, placed.children.map(frame))
+      flatGroups.set(face.id, face)
+      return face
+    }
+    groups.push(...positioned.groups.map(frame))
     for (const group of flatGroups.values()) {
       group.labelBlock = groupText.get(group.id)
       group.iconFallbackBlock = architectureIconFallbackBlock(group.icon, typography.iconSize ?? DEFAULT_ARCHITECTURE_VISUAL.iconSize)
@@ -261,7 +266,7 @@ export function layoutArchitectureOnBasalt(
       ordered.forEach((member, rank) => { spread[member.index]![member.end] = at[rank] })
     }
     const spreadSide = (end: ArchitectureEndpoint): boolean => diagram.edges.some((edge, index) => edge.target === end && spread[index]!.target !== undefined)
-    const routeOnce = (drawnFor: (index: number) => readonly Point[][], apartFor: (index: number, routed: readonly PositionedArchitectureEdge[]) => readonly Point[][] = () => []) => diagram.edges.reduce<PositionedArchitectureEdge[]>((routed, edge, index) => (routed.push(
+    const routeOnce = (drawnFor: (index: number) => readonly Point[][], apartFor: (index: number, routed: readonly ArchitectureRoute[]) => readonly Point[][] = () => []) => diagram.edges.reduce<ArchitectureRoute[]>((routed, edge, index) => (routed.push(
       routeArchitectureEdge(
         edge,
         servicesById,
@@ -299,7 +304,9 @@ export function layoutArchitectureOnBasalt(
       const second = pass(others)
       return pass(second.map(edge => edge.points))
     }
-    let edges = routeEdges()
+    // Routing passes produce candidates; the final pass's routes become the
+    // relations' rows.
+    let candidates = routeEdges()
     // A side whose spread contacts leave an arrival more than its one turn
     // (no lane for it beside its neighbours, so it detours: mermaid#6194's
     // iscsiHead --> veeam in status-dashboard), or two arrivals on one line
@@ -315,11 +322,13 @@ export function layoutArchitectureOnBasalt(
     let respread = false
     for (const members of sharedSides.values()) {
       const moved = members.filter(member => spread[member.index]!.target !== undefined)
-      if (!moved.some((member, i) => edges[member.index]!.points.length > 4 || moved.slice(i + 1).some(other => runsTogether(edges[member.index]!.points, edges[other.index]!.points)))) continue
+      if (!moved.some((member, i) => candidates[member.index]!.points.length > 4 || moved.slice(i + 1).some(other => runsTogether(candidates[member.index]!.points, candidates[other.index]!.points)))) continue
       for (const member of members) delete spread[member.index]!.target
       respread = true
     }
-    if (respread) edges = routeEdges()
+    if (respread) candidates = routeEdges()
+    const edges = layout.edges
+    candidates.forEach((route, index) => edges.push(new ArchitectureEdgeFace(slab, edgeOwner(layout, index), route)))
     // Two arrivals at spread contacts of one side that each turn once onto
     // their contact cross when the router laid their lanes out of nesting
     // order (mermaid#6194 in accessible-high-contrast). Swapping the two
@@ -367,18 +376,7 @@ export function layoutArchitectureOnBasalt(
       // the unit that started the drawing away from its corner.
       const items = [...services, ...junctions, ...groups]
       const outX = Math.max(0, Math.min(...items.map(item => item.x)) - 40), outY = Math.max(0, Math.min(...items.map(item => item.y)) - 40)
-      if (outX > 0 || outY > 0) {
-        const shiftGroup = (group: PositionedArchitectureGroup): void => {
-          group.x -= outX; group.y -= outY
-          group.children.forEach(shiftGroup)
-        }
-        groups.forEach(shiftGroup)
-        for (const item of [...services, ...junctions]) { item.x -= outX; item.y -= outY }
-        for (const edge of edges) {
-          for (const point of edge.points) { point.x -= outX; point.y -= outY }
-          if (edge.labelPosition) { edge.labelPosition.x -= outX; edge.labelPosition.y -= outY }
-        }
-      }
+      if (outX > 0 || outY > 0) translateArchitecture(layout, -outX, -outY)
       width = Math.max(
         80,
         ...services.map(service => service.x + service.width + 40),
@@ -399,17 +397,7 @@ export function layoutArchitectureOnBasalt(
       const titleTop = TITLE_Y - ARCHITECTURE_TITLE_FONT_SIZE / 2
       const contentTop = Math.min(...services.map(s => s.y), ...junctions.map(j => j.y), ...[...flatGroups.values()].map(g => g.y))
       const shiftY = Math.max(0, titleTop + titleHeight + 11 - contentTop)
-      const shiftGroup = (group: PositionedArchitectureGroup): void => {
-        group.y += shiftY
-        group.children.forEach(shiftGroup)
-      }
-      groups.forEach(shiftGroup)
-      for (const service of services) service.y += shiftY
-      for (const junction of junctions) junction.y += shiftY
-      for (const edge of edges) {
-        for (const point of edge.points) point.y += shiftY
-        if (edge.labelPosition) edge.labelPosition.y += shiftY
-      }
+      translateArchitecture(layout, undefined, shiftY)
       height = Math.max(height + shiftY, titleTop + titleHeight + 20)
     }
     // Every edge label's painted box, card, junction, group frame and route
@@ -417,24 +405,15 @@ export function layoutArchitectureOnBasalt(
     // label seated on it then reaches past the left or top edge, and lining
     // relations up can move a unit past it: move the whole drawing in by
     // what it needs.
-    const labelBoxes = edges.flatMap(edge => edge.labelPosition && edge.labelBlock ? [{
-      x0: edge.labelPosition.x - edge.labelBlock.width / 2 - EDGE_LABEL_PADDING, y0: edge.labelPosition.y - edge.labelBlock.height / 2 - EDGE_LABEL_PADDING,
-      x1: edge.labelPosition.x + edge.labelBlock.width / 2 + EDGE_LABEL_PADDING, y1: edge.labelPosition.y + edge.labelBlock.height / 2 + EDGE_LABEL_PADDING,
-    }] : [])
+    const labelBoxes = edges.flatMap(edge => { const at = edge.labelPosition; return at && edge.labelBlock ? [{
+      x0: at.x - edge.labelBlock.width / 2 - EDGE_LABEL_PADDING, y0: at.y - edge.labelBlock.height / 2 - EDGE_LABEL_PADDING,
+      x1: at.x + edge.labelBlock.width / 2 + EDGE_LABEL_PADDING, y1: at.y + edge.labelBlock.height / 2 + EDGE_LABEL_PADDING,
+    }] : [] })
     const drawn = [...services, ...junctions, ...flatGroups.values(), ...edges.flatMap(edge => edge.points.map(point => ({ ...point, width: 0, height: 0 })))]
     const inX = Math.max(0, LABEL_CANVAS_MARGIN - Math.min(Infinity, ...labelBoxes.map(box => box.x0), ...drawn.map(box => box.x)))
     const inY = Math.max(0, LABEL_CANVAS_MARGIN - Math.min(Infinity, ...labelBoxes.map(box => box.y0), ...drawn.map(box => box.y)))
     if (inX > 0 || inY > 0) {
-      const shiftGroup = (group: PositionedArchitectureGroup): void => {
-        group.x += inX; group.y += inY
-        group.children.forEach(shiftGroup)
-      }
-      groups.forEach(shiftGroup)
-      for (const item of [...services, ...junctions]) { item.x += inX; item.y += inY }
-      for (const edge of edges) {
-        for (const point of edge.points) { point.x += inX; point.y += inY }
-        if (edge.labelPosition) { edge.labelPosition.x += inX; edge.labelPosition.y += inY }
-      }
+      translateArchitecture(layout, inX, inY)
       for (const box of labelBoxes) { box.x0 += inX; box.x1 += inX; box.y0 += inY; box.y1 += inY }
       width += inX
       height += inY
@@ -448,9 +427,10 @@ export function layoutArchitectureOnBasalt(
         width = Math.max(width, point.x + 40)
         height = Math.max(height, point.y + 40)
       }
-      if (edge.labelPosition) {
-        width = Math.max(width, edge.labelPosition.x + 72)
-        height = Math.max(height, edge.labelPosition.y + 28)
+      const at = edge.labelPosition
+      if (at) {
+        width = Math.max(width, at.x + 72)
+        height = Math.max(height, at.y + 28)
       }
     }
 
@@ -482,17 +462,12 @@ export function layoutArchitectureOnBasalt(
       for (const child of children) if (child.y < group.y + group.headerHeight! + (reservedHeaderPadding ?? 0) - ROUTE_EPSILON) headerFailures.push(`group ${group.id}: child ${child.id} lacks reserved header clearance`)
     }
     if (headerFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-headers', violations: headerFailures }])
-    return {
-      width,
-      height,
-      ...(titleText ? { title: { text: titleText, x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2, block: titleBlock } } : {}),
-      groups,
-      services,
-      junctions,
-      edges,
-      accessibilityTitle: diagram.accessibilityTitle,
-      accessibilityDescription: diagram.accessibilityDescription,
-    }
+    setCanvas(layout, width, height)
+    if (titleText) layout.title = { text: titleText, block: titleBlock, anchor: slab.appendPoint({ owner: slab.boxes.owner[layout.canvas]!, role: 'text-anchor', x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2 }) }
+    return positionedArchitectureView(layout)
   }
-  return runElkGraphBackend(options, () => finish(placeArchitectureGraph(graph, { ...placementOptions, preserveSubgraphChildOrder: true })))
+  return runElkGraphBackend(options, () => {
+    const layout = createArchitectureLayout(diagram)
+    return finish(layout, placeArchitectureGraph(graph, { ...placementOptions, preserveSubgraphChildOrder: true }, layout))
+  })
 }

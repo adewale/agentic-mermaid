@@ -337,6 +337,15 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
+- [ ] **TRANS-15 — `withSwimlanePlacement`, the old name of the family
+  placement routine** (`todo`). The graph engine's placement lifecycle for
+  families that finish with their own stages moved from
+  `src/basalt/swimlane/place.ts` to `withFamilyPlacement` in
+  `src/basalt/graph/place-families.ts`; Architecture calls the new name.
+  `swimlane/place.ts` re-exports it as `withSwimlanePlacement` for
+  `swimlane/storage.ts` and `basalt-swimlane-placement.test.ts`. Point
+  those at `withFamilyPlacement`, then delete `swimlane/place.ts`.
+
 - [ ] **TRANS-14 — Basalt Block placement beside the positioned Block layout**
   (`todo`). `src/basalt/families/block/{place,route}.ts` hold moved copies
   of `layoutBlockDiagram`'s sizing, routing and fitting steps
@@ -365,11 +374,10 @@ gone from code and current docs. Dated documents may keep old words.
   family's stages until the graph-kit cutover (decision 14) deletes
   `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
   `ER_STYLE` duplicate `ER` and `ER_STYLE_DEFAULTS`, and the text blocks,
-  caption seats and drawing repeat their positioned counterparts. The ELK
-  solve and the finished geometry live on the slab, and the positioned view
-  is read from it (`positioned.ts`); routing and finishing (`route.ts`)
-  still compute on the positioned er shape between the two, and move onto
-  slab rows before cutover, as the class kit's did.
+  caption seats and drawing repeat their positioned counterparts. From the
+  ELK solve on, every stage (`route.ts`, the caption search in `labels.ts`)
+  reads and writes the slab rows, and the positioned view is read from them
+  (`positioned.ts`); only these duplicated copies remain.
 
 - [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
   (`todo`). `src/basalt/families/class/**` holds moved copies of the class
@@ -406,7 +414,7 @@ gone from code and current docs. Dated documents may keep old words.
   `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
   `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
   `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
-  `basalt/swimlane/place.ts`, `basalt/graph/route/ports.ts` and
+  `basalt/graph/place-families.ts`, `basalt/graph/route/ports.ts` and
   `usecase/layout.ts`. Point those at the
   new modules, then drop the re-exports. Basalt's placement cache still keys
   and stores through `elk-instance.ts`, shared with the old path so a public

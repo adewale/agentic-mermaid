@@ -696,3 +696,147 @@ in cross-examination and by the owner's session.**
   12.8% `look:tufte`; strict unchanged). Public digests are identical on all
   656 real diagrams. A new test strips the captured header and gets an
   unknown verdict; it fails before the change.
+
+## Round 6, 23 December 2026, 04:35–05:25 UTC
+
+Target: integrated `basalt-backend`, `214004271` to `17b817242` (173 files
+under `src/`, `eval/` and `scripts/`, +21,305 / −6,467). Priority went to
+what reaches public output or certificates: the new refusals and character
+repair, the unmeasured-text rule, the Scene adapter, floating notes, the
+Basalt paint programs, the route speed changes, the payload build and the
+relaxed parity tests. The unwired family kits, which have drift tests, were
+lower priority.
+
+**Correctness reviewer: one finding.** Its checks found no difference:
+- **Byte identity and determinism.** 0 of 3,936 renders differ from the base:
+  656 real diagrams under six option sets, cold then warm, on both the public
+  path and `withBasaltPublicSvg`.
+- **Mixed caches.** Public and staged requests mixed in either order match on
+  216 flowchart and state diagrams, certificates included.
+- **Scene adapter.** 0 of 864 renders differ across layout JSON, certificate,
+  hand-drawn, strict and ASCII output. Mutating the returned layouts changes
+  no later output.
+- **Admission.** Vertical tab and form feed are refused on every colour path.
+- **Character repair.** Lone surrogates in ids, labels, tooltips and
+  accessibility titles match the public bytes.
+- **Stroke widths.** The refusals match the public path.
+- **Certification.** The unmeasured-text rule only ever lowers a
+  certificate. The parity helper relaxes only `checks.operations`, and only to
+  "no higher".
+
+**Performance and simplicity reviewer: four findings.** Cross-examination
+dropped one; three survived, one important and two minor.
+
+### R6-1 (important): a cached floating State note crashes the staged render
+
+- **Where:** `src/basalt/graph/route/model.ts:510` (intern),
+  `src/basalt/graph/production.ts:58`, `src/basalt/svg/graph-connectors.ts:1052`
+  and `src/basalt/svg/graph-document.ts:162-165`.
+- **Claim:** `restoreCachedRouteDrawing` interned every node from a cached
+  final program with role `node`, while production interns a floating note as
+  `note`. After a layout, verify or PNG request with the same options had
+  warmed the position cache, the staged SVG render of any `note "x" as N`
+  looked its owner up as a note, found nothing and threw. The public render
+  of the same source works.
+  - The failure class was already present at `214004271`, with a different
+    error from the image painter.
+  - `aef963b6b` fixed the cold path only. Its gates were cold or ran in
+    separate processes.
+  - No real diagram has a floating note; a crash counts on any input.
+- **Evidence:** `stateDiagram-v2\n  A --> B\n  note "fl" as N`, run as a public
+  layout and then a staged SVG render in one process. The staged render throws
+  `undefined is not an object (evaluating 'owner.role')`, and five variants
+  crash the same way. Cross-examination reproduced it, and so did the owner's
+  session at `268e36c8e`.
+- **Suggested change:** one shared role rule for every identity table that
+  interns graph nodes.
+- **How to confirm:** after a layout or verify warm-up, the staged SVG equals
+  the public SVG for floating notes alone, beside an attached note, and inside
+  a composite state.
+- Response: Fixed in `c64cfb43d`. The rule lives once in
+  `graph/node-role.ts`, used by both identity tables and the paint programs.
+  The new staging test warms the cache with a layout and a verify request:
+  without the fix 6 of 6 cases throw, with it 6 of 6 match.
+
+### R6-2 (important): the writer repairs XML-illegal characters by re-scanning the finished body
+
+- **Where:**
+  - `src/basalt/svg/document.ts:40-51,56,90` (`xmlCarriableChunks`,
+    `repaired`).
+  - `src/basalt/svg/graph-document.ts:185-187,392-393,414-427`.
+  - The `xml` validity observers in `leaves.ts:106-107` and
+    `connector-writer.ts:25-26`.
+- **Claim:** commit `129d93fba` added a pass that regex-scans every finished
+  chunk. When one fails, it joins the body, repairs it and cuts it back at the
+  old chunk boundaries. Section 4.5 says nothing re-scans or sanitises the
+  finished string. XML validity is also tracked by observers on every escaped
+  value, and the final verdict combines both.
+  - Display text is already made safe at admission, and colours and fonts are
+    now refused. Only identities and data attributes need repair, and they
+    pass through Basalt's attribute escape.
+  - `writeGraphDocument` and `writeFinalGraphSvg` handle the same id
+    differently, but `writeGraphDocument` is called only from tests.
+- **Evidence:** the correctness reviewer applied the proposal to a scratch
+  copy: the attribute escape becomes `escapeAttr(xmlCarriableText(v))` and the
+  chunk repair is removed.
+  - Both discriminating tests in `basalt-writer.test.ts` still pass: "illegal
+    XML attribute scalars" and "characters XML cannot carry in authored ids".
+    They compare the whole SVG with the public render, so the style-scope
+    class hash and the text nodes are covered as well.
+  - A control copy without any repair fails both.
+- **Suggested change:** repair at the attribute escape, then delete
+  `xmlCarriableChunks`, `repaired`, the observers and the `xmlValid` fields.
+  Display text needs no change.
+- **How to confirm:**
+  - The two tests above, and the G1 digest over 656 diagrams, are unchanged.
+  - No `hasOnlyXmlCharacters` or `xmlValid` remains in `src/basalt/svg`.
+- Response:
+
+### R6-3 (minor): W2.1 and W2.2 left 12 dead functions and a duplicate shape table in `renderer.ts`
+
+- **Where:**
+  - The dead functions: `src/renderer.ts:174-177`, `272-278` and the
+    `839-1032` ranges.
+  - The duplicate tables: `src/renderer.ts:814-830` and
+    `src/basalt/paint/nodes.ts:53-57`.
+- **Claim:**
+  - No production code calls the 12 functions. Two are kept alive only by
+    `curated-icon-programs.test.ts`, and `graph-connectors.ts` defines its own
+    local copies of two of them.
+  - The node-body classification table exists twice, so the two pipelines
+    could pick different body programs.
+- **Evidence:** an importer grep over `src`, `eval`, `bin`, `scripts` and
+  `website/src` finds no caller outside `renderer.ts`. Cross-examination
+  confirmed it.
+- **Suggested change:**
+  - Delete the 12 functions and point the test at the Basalt programs.
+  - Keep one node-body table that both pipelines import.
+- **How to confirm:**
+  - Typecheck and lint are clean.
+  - The grep finds no unreferenced export.
+  - G1 is unchanged.
+- Response:
+
+### R6-4 (minor): marker-view retention compares every edge on every geometry revision
+
+- **Where:** `src/layout/route-marker-clearance.ts:433-450` and
+  `src/basalt/graph/route/contract-lanes.ts:130-131`.
+- **Claim:** `refreshRetainedMarkerPeers` builds a spread object for every
+  edge on every refresh, then compares every coordinate. The route store's
+  writes already identify which paths changed.
+- **Evidence:** in one flowchart-50 profile, `refreshRetainedMarkerPeers` is
+  2.63% inclusive: the spread about 0.89% and the comparison 0.33%.
+  Cross-examination confirmed the code path but not the size of the saving.
+- **Suggested change:** refresh only the paths written since the last
+  refresh, through a reused view.
+- **How to confirm:** the spread cost falls in the same profile, with G1 and
+  the receipts unchanged.
+- Response:
+
+### Dropped after cross-examination
+
+B6-4 proposed deciding route input ownership once per request, as a boolean.
+Cross-examination refuted its premise that the answer is fixed for the whole
+request: once a fresh roster is published, `route/model.ts:197` switches to
+`ownsLayoutRouteInputs`, and an unregistered roster then takes uncached reads.
+A plain boolean would turn on cached reads that are not shown to be equal.

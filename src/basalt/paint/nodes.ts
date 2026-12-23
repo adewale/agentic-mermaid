@@ -24,6 +24,7 @@ import type { DiagramColors } from '../../theme.ts'
 import type { PositionedNode } from '../../types.ts'
 import { refuse } from '../svg/graph-presentation.ts'
 import type { BasaltMarks } from './marks.ts'
+import { nodeRole } from '../graph/node-role.ts'
 
 /** A node's source declarations, without coordinates: the frame is the writer's. */
 export type NodePaintSource = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'iconFallbackBlock' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
@@ -109,9 +110,7 @@ export function nodeHasLabel(node: Pick<NodePaintSource, 'shape' | 'label'>): bo
   return !!node.label || !['state-start', 'state-end', 'state-fork', 'state-join', 'state-choice'].includes(node.shape)
 }
 /** A floating State note is a node in the graph but a note to its readers. */
-export function nodeRole(node: Pick<NodePaintSource, 'shape'>): 'node' | 'note' {
-  return node.shape === 'state-note' ? 'note' : 'node'
-}
+export { nodeRole }
 export function nodeChildIds(id: string): { shape: string; label: string } {
   return { shape: `node-shape:${id}`, label: `node-label:${id}` }
 }

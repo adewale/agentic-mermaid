@@ -16,6 +16,7 @@ import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions, RouteGraphProducer } from './produce.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
+import { nodeRole } from './node-role.ts'
 
 export interface ProducedRouteGeometry {
   readonly state: RouteStorage
@@ -55,7 +56,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
       groups(working.subgraphs)
       // A floating State note is a graph node owned, drawn and read as a note.
-      for (const [id, node] of working.nodes) identities.intern({ id, role: node.shape === 'state-note' ? 'note' : 'node', parent: parents.get(id) })
+      for (const [id, node] of working.nodes) identities.intern({ id, role: nodeRole(node), parent: parents.get(id) })
       // Internal authored occurrence identity; public draw IDs are allocated
       // later in actual extraction order and still retain authored edge.id.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
