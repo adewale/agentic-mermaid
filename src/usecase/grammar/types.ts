@@ -48,13 +48,6 @@ export interface SystemBoundary {
 }
 
 export const Arrow = {
-  0: 'SOLID_ARROW',
-  1: 'BACK_ARROW',
-  2: 'LINE_SOLID',
-  3: 'CIRCLE_ARROW',
-  4: 'CROSS_ARROW',
-  5: 'CIRCLE_ARROW_REVERSED',
-  6: 'CROSS_ARROW_REVERSED',
   SOLID_ARROW: 0,
   BACK_ARROW: 1,
   LINE_SOLID: 2,
@@ -63,7 +56,7 @@ export const Arrow = {
   CIRCLE_ARROW_REVERSED: 5,
   CROSS_ARROW_REVERSED: 6,
 } as const
-export type Arrow = (typeof Arrow)[Exclude<keyof typeof Arrow, number>]
+export type Arrow = (typeof Arrow)[keyof typeof Arrow]
 
 export interface Relationship {
   id: string
