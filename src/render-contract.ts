@@ -4,7 +4,7 @@ export { RenderConfigError } from './render-options-snapshot.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { DEFAULTS } from './layout/defaults.ts'
 import { parserObservationActive } from './shared/parser-observation.ts'
-import { isOwnedFamily } from './experimental/owned-family.ts'
+import { isOwnedFamily, requestNormalizationReadsDiagram } from './experimental/owned-family.ts'
 import { familyRoutingRevision } from './shared/family-router.ts'
 // ============================================================================
 // Canonical render-request waist.
@@ -1623,15 +1623,27 @@ function requestSourceSnapshot(shared: NormalizedMermaidSource): NormalizedMerma
 // resolveAppearance is a pure function of the family, the normalized source,
 // the admitted options and the style and face prepared from them; named style
 // references also read the style registry. Its deeply frozen result is reused
-// for a remembered source under the same registry revision, options and
-// prepared style identities. Entries live as long as the remembered source.
+// under the same registry revision, options and prepared style identities,
+// remembered against what it reads of the source:
+// - a source with no configuration of its own (no frontmatter, no init
+//   directive, no Mermaid config option) gives a first-party family nothing to
+//   read but the admitted options, unless the family's request normalizer
+//   reads the diagram itself, so the result is remembered against the family
+//   descriptor and shared by every such source of that family;
+// - any other remembered source keeps its own entries, which live as long as
+//   the source does.
 interface RememberedAppearance {
   readonly style: Readonly<StyleSpec> | undefined
   readonly face: Readonly<InternalStyleFace> | undefined
   readonly context: ResolvedAppearanceContext
 }
-const REMEMBERED_APPEARANCES = new WeakMap<NormalizedMermaidSource, Map<string, RememberedAppearance>>()
+const REMEMBERED_APPEARANCES = new WeakMap<NormalizedMermaidSource | FamilyDescriptor, Map<string, RememberedAppearance>>()
 const REMEMBERED_APPEARANCES_PER_SOURCE = 8
+
+function appearanceOwner(shared: NormalizedMermaidSource | undefined, { family, source }: ResolveAppearanceInput): NormalizedMermaidSource | FamilyDescriptor | undefined {
+  const configured = Object.keys(source.config).length > 0 || Object.keys(source.frontmatter).length > 0
+  return configured || !isOwnedFamily(family) || requestNormalizationReadsDiagram(family) ? shared : family
+}
 
 function appearanceMemoKey(admitted: AdmittedRenderOptions): string | undefined {
   // Captured options carry the style and references of their capture instant.
@@ -1646,12 +1658,14 @@ function rememberedAppearance(
   input: ResolveAppearanceInput,
 ): ResolvedAppearanceContext {
   // An active parser observer asks to see the family normalizer's actual parse.
-  if (!shared || key === undefined || parserObservationActive(input.family.id)) return resolveAppearance(input)
-  let entries = REMEMBERED_APPEARANCES.get(shared)
+  if (key === undefined || parserObservationActive(input.family.id)) return resolveAppearance(input)
+  const owner = appearanceOwner(shared, input)
+  if (!owner) return resolveAppearance(input)
+  let entries = REMEMBERED_APPEARANCES.get(owner)
   const remembered = entries?.get(key)
   if (remembered && remembered.style === input.style && remembered.face === input.styleFace) return remembered.context
   const context = resolveAppearance(input)
-  if (!entries) REMEMBERED_APPEARANCES.set(shared, entries = new Map())
+  if (!entries) REMEMBERED_APPEARANCES.set(owner, entries = new Map())
   entries.delete(key)
   entries.set(key, { style: input.style, face: input.styleFace, context })
   if (entries.size > REMEMBERED_APPEARANCES_PER_SOURCE) entries.delete(entries.keys().next().value as string)
