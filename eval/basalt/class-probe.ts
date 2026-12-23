@@ -11,8 +11,15 @@
 // route, text anchor, note, the canvas and the title), and the first
 // difference or Basalt's decline reason for the rest.
 //
-// Timing interleaves Basalt layout (B), the public class layout hook (A) and A
-// again (the A/A control) per diagram, rotating the order each round. It
+// The same render is then repeated with Basalt's class drawing installed as
+// the family's drawing producer: the public request, paint certification
+// and SVG finishing run as usual (the public class layout still runs and
+// feeds them), but every mark is drawn from Basalt's layout. The probe
+// reports whether those final SVG bytes equal the public render's.
+//
+// Timing interleaves Basalt (B), the public class stages (A) and A again (the
+// A/A control) per diagram, rotating the order each round: layout alone, and
+// layout plus drawing and backend serialization. It
 // prints the geometric-mean B/A ratio with a seeded 95% bootstrap interval,
 // and the same for A/A. Caches are off. Compare ratios, not absolute times.
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
@@ -33,10 +40,23 @@ spyOn(hooks.CLASS_RENDER_HOOKS, 'layout').mockImplementation(ctx => {
   captured = { ctx: ctx as Ctx, positioned: result.positioned as Positioned }
   return result
 })
+// The drawing producer is swapped per render: the public one, or Basalt's.
+const drawing = await import('../../src/scene/drawing.ts')
+const originalLower = hooks.CLASS_RENDER_HOOKS.lowerScene
+let basaltLower: ((ctx: Parameters<typeof originalLower>[0]) => ReturnType<typeof originalLower>) | undefined
+spyOn(hooks.CLASS_RENDER_HOOKS, 'lowerScene').mockImplementation(ctx => (basaltLower ?? originalLower)(ctx))
+const installed = hooks.CLASS_RENDER_HOOKS.lowerScene
+drawing.adaptOwnedSceneLowering(originalLower, installed)
+drawing.inheritDirectDrawing(originalLower, installed)
 const { renderMermaidSVG } = await import('../../src/index.ts')
 const { layoutClassDiagram } = await import('../../src/class/layout.ts')
 const { layoutBasaltClass, ClassDecline } = await import('../../src/basalt/families/class/index.ts')
 const { boxOf, pointOf, routePoints } = await import('../../src/basalt/families/class/place.ts')
+const { basaltClassDrawing } = await import('../../src/basalt/families/class/index.ts')
+const { renderClassSvg } = await import('../../src/class/renderer.ts')
+const { DefaultBackend } = await import('../../src/scene/backend.ts')
+type PaintCtx = Parameters<ReturnType<typeof basaltClassDrawing>>[1]
+type DrawingFactory<T> = import('../../src/scene/drawing.ts').DrawingFactory<T>
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 type Ctx = Parameters<typeof layoutBasaltClass>[0]
 type Positioned = ReturnType<typeof layoutClassDiagram>
@@ -79,34 +99,62 @@ function firstDifference(a: unknown, b: unknown, path = ''): string | undefined 
   return `${path}: basalt ${JSON.stringify(a)} public ${JSON.stringify(b)}`
 }
 
-const rows: Array<{ id: string; same: boolean; difference?: string; ctx?: Ctx }> = []
+/** Render once more with Basalt's layout drawing every mark. */
+function basaltSvg(source: string, ctx: Ctx): { svg: string; paint?: PaintCtx } {
+  const { placement } = layoutBasaltClass(ctx)
+  let paint: PaintCtx | undefined
+  const draw = basaltClassDrawing(placement)
+  const lower = drawing.sceneLowering<Positioned>(<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return draw(marks, context) })
+  basaltLower = lower as never
+  drawing.inheritDirectDrawing(lower, installed)
+  try { return { svg: renderMermaidSVG(source), paint } } finally {
+    basaltLower = undefined
+    drawing.inheritDirectDrawing(originalLower, installed)
+  }
+}
+const firstByte = (a: string, b: string): string => { let i = 0; while (a[i] === b[i]) i++; return `byte ${i}: basalt ${JSON.stringify(a.slice(Math.max(0, i - 30), i + 50))} public ${JSON.stringify(b.slice(Math.max(0, i - 30), i + 50))}` }
+
+const rows: Array<{ id: string; same: boolean; difference?: string; ctx?: Ctx; svgSame?: boolean; svgDifference?: string; paint?: PaintCtx }> = []
 for (const diagram of diagrams) {
   captured = undefined
-  let publicError: string | undefined
-  try { renderMermaidSVG(diagram.source) } catch (error) { publicError = String(error) }
+  let publicError: string | undefined, publicSvg: string | undefined
+  try { publicSvg = renderMermaidSVG(diagram.source) } catch (error) { publicError = String(error) }
   if (!captured) { rows.push({ id: diagram.id, same: false, difference: `no class layout (${publicError ?? 'not a class render'})` }); continue }
   const { ctx, positioned } = captured
   let difference: string | undefined
   let declined = false
   try { difference = firstDifference(basaltView(layoutBasaltClass(ctx)), publicView(positioned)) } catch (error) { declined = error instanceof ClassDecline; difference = `${declined ? 'declined' : 'basalt error'}: ${String(error)}` }
-  rows.push({ id: diagram.id, same: !difference, ...(difference ? { difference } : {}), ...(declined ? {} : { ctx }) })
+  const row: (typeof rows)[number] = { id: diagram.id, same: !difference, ...(difference ? { difference } : {}), ...(declined ? {} : { ctx }) }
+  if (!declined && publicSvg !== undefined) {
+    try {
+      const { svg, paint } = basaltSvg(diagram.source, ctx)
+      row.svgSame = svg === publicSvg
+      if (!row.svgSame) row.svgDifference = firstByte(svg, publicSvg)
+      if (paint) row.paint = paint
+    } catch (error) { row.svgSame = false; row.svgDifference = `basalt error: ${String(error)}` }
+  }
+  rows.push(row)
 }
 const same = rows.filter(row => row.same).length
 console.log(`layout geometry identical ${same}/${rows.length}`)
 for (const row of rows) if (!row.same) console.log(`  ${row.id}: ${row.difference}`)
+console.log(`svg identical ${rows.filter(row => row.svgSame).length}/${rows.length}`)
+for (const row of rows) if (!row.svgSame) console.log(`  ${row.id}: ${row.svgDifference ?? row.difference}`)
 
 // ---------------------------------------------------------------- timing
 const timed = rows.filter(row => row.ctx)
 const time = (run: () => unknown): number => { const start = Bun.nanoseconds(); run(); return Bun.nanoseconds() - start }
-const ratios = { ba: [] as number[], aa: [] as number[] }
-for (const row of timed) {
-  const ctx = row.ctx!
-  const arms = { A: () => original(ctx), B: () => layoutBasaltClass(ctx), A2: () => original(ctx) }
-  arms.A(); arms.B()
-  const sums = { A: 0, B: 0, A2: 0 }
-  const orders: Array<Array<keyof typeof arms>> = [['A', 'B', 'A2'], ['B', 'A2', 'A'], ['A2', 'A', 'B']]
-  for (let round = 0; round < rounds; round++) for (const arm of orders[round % 3]!) sums[arm] += time(arms[arm])
-  ratios.ba.push(sums.B / sums.A); ratios.aa.push(sums.A2 / sums.A)
+function compare(pairs: Array<{ A: () => unknown; B: () => unknown }>) {
+  const ratios = { ba: [] as number[], aa: [] as number[] }
+  for (const { A, B } of pairs) {
+    const arms = { A, B, A2: A }
+    arms.A(); arms.B()
+    const sums = { A: 0, B: 0, A2: 0 }
+    const orders: Array<Array<keyof typeof arms>> = [['A', 'B', 'A2'], ['B', 'A2', 'A'], ['A2', 'A', 'B']]
+    for (let round = 0; round < rounds; round++) for (const arm of orders[round % 3]!) sums[arm] += time(arms[arm])
+    ratios.ba.push(sums.B / sums.A); ratios.aa.push(sums.A2 / sums.A)
+  }
+  return ratios
 }
 const geomean = (values: number[]) => Math.exp(values.reduce((s, v) => s + Math.log(v), 0) / values.length)
 function interval(values: number[]): [number, number] {
@@ -117,8 +165,18 @@ function interval(values: number[]): [number, number] {
   means.sort((a, b) => a - b)
   return [means[49]!, means[1949]!]
 }
-if (timed.length) {
+function report(name: string, count: number, ratios: { ba: number[]; aa: number[] }, arms: string): void {
+  if (!count) return
   const f = (v: number) => v.toFixed(3)
   const [bl, bh] = interval(ratios.ba), [al, ah] = interval(ratios.aa)
-  console.log(`layout time B/A ${f(geomean(ratios.ba))} [${f(bl)}, ${f(bh)}]  A/A ${f(geomean(ratios.aa))} [${f(al)}, ${f(ah)}]  (${timed.length} diagrams x ${rounds} rounds; A = public class layout hook, B = Basalt layout)`)
+  console.log(`${name} time B/A ${f(geomean(ratios.ba))} [${f(bl)}, ${f(bh)}]  A/A ${f(geomean(ratios.aa))} [${f(al)}, ${f(ah)}]  (${count} diagrams x ${rounds} rounds; ${arms})`)
 }
+report('layout', timed.length, compare(timed.map(row => ({ A: () => original(row.ctx!), B: () => layoutBasaltClass(row.ctx!) }))), 'A = public class layout hook, B = Basalt layout')
+const painted = timed.filter(row => row.paint)
+report('layout+paint', painted.length, compare(painted.map(row => {
+  const ctx = row.ctx!, paint = row.paint!
+  return {
+    A: () => renderClassSvg({ ...paint, positioned: original(ctx).positioned as Positioned }),
+    B: () => DefaultBackend.render(drawing.sceneLowering<Positioned>(basaltClassDrawing(layoutBasaltClass(ctx).placement))({ ...paint, positioned: undefined as never }), { seed: 0 }),
+  }
+})), 'A = layout hook + class renderer, B = Basalt layout + paint, both serialized by the default backend')
