@@ -44,3 +44,11 @@ test('a floating State note renders through Basalt after a layout or verify requ
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   for (const row of JSON.parse(child.stdout)) expect(row).toMatchObject({ staged: 'svg', same: true })
 })
+
+test('a caller writing its receipt certificate viewport changes no later caller of the same request', async () => {
+  const child = await run(process.execPath, [join(import.meta.dir, 'children', 'basalt', 'receipt-viewport-custody.ts')], options)
+  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+  const rows = JSON.parse(child.stdout)
+  expect(rows.map((row: { path: string }) => row.path)).toEqual(['public', 'staged', 'kit'])
+  for (const row of rows) expect(row).toEqual({ path: row.path, repaired: true, sameSvg: true, sameViewport: true })
+})

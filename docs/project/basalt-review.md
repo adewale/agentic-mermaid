@@ -850,7 +850,7 @@ request: once a fresh roster is published, `route/model.ts:197` switches to
 `ownsLayoutRouteInputs`, and an unregistered roster then takes uncached reads.
 A plain boolean would turn on cached reads that are not shown to be equal.
 
-## Round 7, 23 December 2026, 07:35–08:20 UTC
+## Round 7, 23 December 2026, 07:35–07:50 UTC
 
 Target: integrated `basalt-backend`, `17b817242` to `65d000254` (57 files
 under `src/`, `eval/` and `scripts/`, +2,338 / −1,049). That covers:
@@ -927,7 +927,15 @@ is recorded below.
   to `receipt.layoutCertification.viewport`; the next render's SVG and
   receipt must be unchanged. Run it for a flowchart, a swimlane and an
   agentflow source, both staged and with the switch on.
-- Response:
+- Response: Fixed on `basalt-backend` with the smallest change. The viewport
+  at `paint-certification.ts:145` is now frozen like the rest of that
+  certificate, which covers all three Basalt writers.
+  - The new staging test `receipt-viewport-custody` runs the public, staged
+    and switch-on paths. Without the fix, the staged and switch-on paths give
+    a different SVG and receipt viewport; with it, all three are unchanged.
+  - Still open: Basalt's own certifier returns an unfrozen certificate
+    (`graph-paint-certifier.ts:536`). Whoever switches it on (W2.3c) must
+    copy at the cache boundary; the new test checks it.
 
 ### R7-2 (important): every shipped entry loads all of Basalt's graph kit while the switch is off
 
@@ -980,7 +988,10 @@ is recorded below.
   versions.
 - **How to confirm:** no `Object.freeze` remains in non-test src/basalt, and
   the corpus digest is unchanged.
-- Response:
+- Response: Fixed. Both freezes are deleted, and non-test src/basalt has
+  no `Object.freeze` again. The corpus digest (5c26de4c5e29c74a, 1,312
+  renders) is unchanged. The per-row write versions are left for the next
+  memo that needs them.
 
 ### R7-4 (minor): Basalt receipts report the viewport at different precision from public receipts
 

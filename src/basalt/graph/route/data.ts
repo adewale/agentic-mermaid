@@ -45,7 +45,7 @@ export function routeGroupFrames<Row extends { readonly box: number }, Fields ex
   return at => {
     const row = rows()[at]!, boxes = geometry.boxes, x = boxes.x[row.box]!, y = boxes.y[row.box]!, width = boxes.width[row.box]!, height = boxes.height[row.box]!, last = frames[at]
     if (last && last.row === row && Object.is(last.x, x) && Object.is(last.y, y) && Object.is(last.width, width) && Object.is(last.height, height)) return last.value
-    const value = Object.freeze({ x, y, width, height, ...fields(row) })
+    const value = { x, y, width, height, ...fields(row) }
     frames[at] = { row, x, y, width, height, value }
     return value
   }
