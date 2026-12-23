@@ -23,6 +23,7 @@ import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
 import type { PositionedNode } from '../../types.ts'
 import { refuse } from '../svg/graph-presentation.ts'
+import type { BasaltMarks } from './marks.ts'
 
 /** A node's source declarations, without coordinates: the frame is the writer's. */
 export type NodePaintSource = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'iconFallbackBlock' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
@@ -137,15 +138,14 @@ function nodeTextInk(node: Pick<NodePaintSource, 'shape' | 'semanticShape' | 'in
     : toneOnFill('var(--_text)', style.nodeFillColor ?? 'var(--_node-fill)', colors))
   return resolveInlineNodeTextColor(node.inlineStyle, onNode)
 }
-function groupFieldProgram(id: string, role: SceneRole, identity: SvgSemanticIdentity, channels?: SemanticChannels, owner?: SceneOwner, join = '\n', transform?: Parameters<typeof visitGroupMarkFields>[0]['transform']): GraphGroupFieldProgram {
+export function groupFieldProgram(id: string, role: SceneRole, identity: SvgSemanticIdentity, channels?: SemanticChannels, owner?: SceneOwner, join = '\n', transform?: Parameters<typeof visitGroupMarkFields>[0]['transform']): GraphGroupFieldProgram {
   const fields = { id, role, channels, ...(transform ? { transform } : {}) }, subject = owner ?? { id: identity.id, role: identity.role }
   const program: GraphGroupFieldProgram = (open, close, children, write) => visitGroupMarkFields(fields, open, close, children, join, identity, subject, undefined, write)
   return Object.assign(program, { paintContext: { ...(transform ? { transform } : {}) } })
 }
 
 /** Body, optional media and label inside the node's semantic group. */
-function nodeGroup<T>(marks: DrawingFactory<T>, node: NodePaintSource, frame: Frame, shape: T, label: T | null, media: T | undefined, includeInteraction: boolean): T {
-  if (!marks.graphNodeGroup) return refuse()
+function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame, shape: T, label: T | null, media: T | undefined, includeInteraction: boolean): T {
   // Authored class names (#81) follow the structural `node` class, reduced to
   // CSS identifier characters.
   const userClasses = (node.classNames ?? []).map(c => c.replace(/[^A-Za-z0-9_-]/g, '')).filter(Boolean)
@@ -165,7 +165,7 @@ function nodeGroup<T>(marks: DrawingFactory<T>, node: NodePaintSource, frame: Fr
   return marks.graphNodeGroup(recipe, groupFieldProgram(recipe.id, role, { id: node.id, role, classNames: className.split(' ') }, channels))
 }
 /** The main label at `centre` (else the shape's label centre), then the group. */
-function labelledNode<T>(marks: DrawingFactory<T>, node: NodePaintSource, frame: Frame, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean, centre?: Readonly<{ x: number; y: number }>, media?: (ink: string) => T): T {
+function labelledNode<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean, centre?: Readonly<{ x: number; y: number }>, media?: (ink: string) => T): T {
   const ink = nodeTextInk(node, style, colors)
   let label: T | null = null
   if (nodeHasLabel(node)) {
@@ -234,7 +234,7 @@ function iconFallbackFields(node: NodePaintSource, cx: number, y: number, size: 
 
 /** Paint one node with the program `nodePaintProgram` selects; a node no
  * program paints is refused. */
-export function paintNode<T>(marks: DrawingFactory<T>, factories: NodePaintFactories<T>, at: number, node: NodePaintSource, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
+export function paintNode<T>(marks: BasaltMarks<T>, factories: NodePaintFactories<T>, at: number, node: NodePaintSource, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean): T {
   switch (nodePaintProgram(node)) {
     case undefined: return refuse()
     case 'rectangle': {
