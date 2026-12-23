@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const [xmlPath, logPath, prefix] = process.argv.slice(2)
 const unescape = (s: string) => s.replace(/&#10;/g, '\n').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-const attr = (tag: string, name: string) => { const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`)); return m ? unescape(m[1]) : '' }
+const attr = (tag: string, name: string) => { const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`)); return m ? unescape(m[1]!) : '' }
 
 const failures = new Map<string, { type: string; head: string }>()
 if (xmlPath && existsSync(xmlPath)) {
@@ -38,9 +38,9 @@ if (logPath && existsSync(logPath)) {
   const lines = log.split('\n')
   let file = '?'
   for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]
+    const l = lines[i]!
     const h = l.match(/^(\S.*\.(?:test|spec)\.[cm]?[jt]sx?):$/)
-    if (h) { file = h[1]; continue }
+    if (h) { file = h[1]!; continue }
     if (/^# Unhandled error/.test(l)) {
       const err = lines.slice(i + 1, i + 15).find(x => /^\w*error:|Error:/.test(x.trim())) ?? ''
       failures.set(`${file} > (unhandled error between tests)`, { type: 'UnhandledError', head: err.trim().slice(0, 400) })
