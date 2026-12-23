@@ -106,7 +106,9 @@ test('combined reuse cannot retain custom metrics from a reentrant profile or an
     const normal = preparePixelText(source, options)
     const measured = (width: number) => withTextMeasurementExecution(createTextMeasurementExecution({
       id: `adversarial:${width}`, version: '1.0.0', measure: () => {
-        expect(preparePixelText(source, options)).toBe(normal)
+        // A nested render empties request-local text caches, so later reads
+        // prepare equal blocks afresh: compare values, not identity.
+        expect(preparePixelText(source, options)).toEqual(normal)
         expect(renderMermaidSVG('flowchart LR\nNestedA --> NestedB')).toContain('<svg')
         return width
       },
@@ -114,7 +116,7 @@ test('combined reuse cannot retain custom metrics from a reentrant profile or an
     const wide = measured(400)
     const narrow = measured(80)
     expect(wide.width).toBeGreaterThan(narrow.width)
-    expect(preparePixelText(source, options)).toBe(normal)
+    expect(preparePixelText(source, options)).toEqual(normal)
   })
 })
 

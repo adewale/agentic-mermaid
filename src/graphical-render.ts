@@ -45,6 +45,7 @@ import { sceneHasOnlyPreparedText } from './scene/serialization.ts'
 import { withTextMeasurementExecution } from './text-measurement-profile.ts'
 import { measureRenderStage } from './render-stages.ts'
 import { observeGraphicalExecution } from './performance-observations.ts'
+import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
@@ -290,22 +291,26 @@ export function executeGraphicalRequest(
   resolutionOptions: RenderExecutionResolutionOptions = {},
   consumeLayout?: GraphicalLayoutConsumer,
 ): GraphicalSvgArtifact {
-  observeGraphicalExecution()
-  const request = measureRenderStage('request', () => resolveRenderRequestForExecution(
-    text,
-    options,
-    output,
-    outputOptions,
-    resolutionOptions,
-  ))
-  return consumeResolvedGraphicalRequest(request, consumeLayout)
+  return withRequestLocalCaches(() => {
+    observeGraphicalExecution()
+    const request = measureRenderStage('request', () => resolveRenderRequestForExecution(
+      text,
+      options,
+      output,
+      outputOptions,
+      resolutionOptions,
+    ))
+    return consumeResolvedGraphicalRequest(request, consumeLayout)
+  })
 }
 
 /** Async entries retain one immutable request across dependency loading.
  * Diagnostics and lazy receipts consume that same admitted identity. */
 export function executeResolvedGraphicalRequest(request: ResolvedRenderRequest): GraphicalSvgArtifact {
-  observeGraphicalExecution()
-  return consumeResolvedGraphicalRequest(request)
+  return withRequestLocalCaches(() => {
+    observeGraphicalExecution()
+    return consumeResolvedGraphicalRequest(request)
+  })
 }
 
 function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consumeLayout?: GraphicalLayoutConsumer): GraphicalSvgArtifact {

@@ -5,6 +5,7 @@
 import { discretionaryBreakKind } from './discretionary-breaks.ts'
 import { performanceExperimentEnabled } from '../experimental-performance.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
+import { requestLocal } from './request-local.ts'
 import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { openInlineFormat, parseInlineFormatting, FORMAT_TAG_SOURCE, HAS_FORMAT_TAGS, type StyledSegment } from './inline-format.ts'
@@ -26,7 +27,7 @@ export interface PreparedDisplayText {
   readonly lineStarts: readonly number[]
 }
 
-const displayPlans = new WeightedLru<string, PreparedDisplayText>(512, 4 * 1024 * 1024)
+const displayPlans = requestLocal(new WeightedLru<string, PreparedDisplayText>(512, 4 * 1024 * 1024))
 const retainedPlans = new WeakSet<object>()
 export const immutableDisplayParts = createImmutableParts()
 export function isImmutableDisplayTextPart(value: object): boolean { return immutableDisplayParts.has(value) }
