@@ -24,6 +24,11 @@ import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
 import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
+
+// Pass-effect enforcement runs only under the test preload's assertions
+// (AGENTIC_MERMAID_SCENE_ASSERTIONS=1), which the Basalt run turns off.
+const assertionsTest = test.skipIf(process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS !== '1')
 
 describe('source-aware ELK child order', () => {
   test.each([
@@ -73,7 +78,8 @@ N2 --->|a longer label goes here| N4`)
   })
 
   test.each(['LR', 'RL', 'TD', 'BT'] as const)('%s: final closure repairs a late false bundle certificate before public output', direction => {
-    withPerformanceExperiments(['text-spans'], () => {
+    // LAYOUT_PIPELINE is the original pipeline's pass list.
+    onOriginalPath(() => withPerformanceExperiments(['text-spans'], () => {
       const source = `flowchart ${direction}\nA[Start] --> B[Done]`
       const baseline = renderMermaidSVG(source, { embedFontImport: false })
       // The injected route fault must originate at a route-writing owner.
@@ -100,7 +106,7 @@ N2 --->|a longer label goes here| N4`)
         expect(verified.layout.edges[0]!.path).toHaveLength(2)
         expect(injected).toBeGreaterThanOrEqual(2)
       } finally { pass.run = run }
-    })
+    }))
   })
 
   test.each([
@@ -753,7 +759,7 @@ describe('runPipeline invariant enforcement', () => {
     expect(() => runPipeline(ctx, [mkPass({ id: 'freeze', freezesNodes: true }), mkPass({ id: 'move', mutates: ['positions'], run: moveFirstNode })])).toThrow(/freeze/)
   })
 
-  test('before the freeze, under assertions, boxes change only as a pass declares', () => {
+  assertionsTest('before the freeze, under assertions, boxes change only as a pass declares', () => {
     const run = (mutates: PassEffect[], change: (ctx: TestCtx) => void) => () =>
       runPipeline({ frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }, [mkPass({ id: 'p', mutates, run: change })])
     const move = (ctx: TestCtx) => { ctx.nodes[0]!.x = 3 }
@@ -874,7 +880,7 @@ describe('runPipeline invariant enforcement', () => {
     } })])).not.toThrow()
   })
 
-  test('routes are values between passes and after them: an in-place edit throws', () => {
+  assertionsTest('routes are values between passes and after them: an in-place edit throws', () => {
     const edges = [{ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], labelPosition: { x: 5, y: 0 } }]
     expect(() => runPipeline({ frozen: false, nodes: [], log: [], edges: structuredClone(edges) }, [mkPass({ id: 'edits-point', run: c => { c.edges![0]!.points[1]!.x = 20 } })])).toThrow(TypeError)
     expect(() => runPipeline({ frozen: false, nodes: [], log: [], edges: structuredClone(edges) }, [mkPass({ id: 'edits-label', run: c => { c.edges![0]!.labelPosition!.x = 6 } })])).toThrow(TypeError)
@@ -1092,7 +1098,7 @@ describe('requested production budget metrics', () => {
 // A finished layout is a value: a consumer that needs other geometry builds
 // new objects, so object identity stands for content (positioned-values.ts).
 describe('the finished positioned graph', () => {
-  test('is immutable: an edit of a node, group, route or caption throws (assertions)', () => {
+  assertionsTest('is immutable: an edit of a node, group, route or caption throws (assertions)', () => {
     const positioned = layoutGraphSync(parseMermaid('flowchart LR\nsubgraph S\nA -- go --> B\nend'))
     const node = positioned.nodes[0]!, group = positioned.groups[0]!, edge = positioned.edges[0]!
     const edits: Array<() => void> = [

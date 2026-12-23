@@ -238,7 +238,9 @@ for (const { direction, padding, shadow } of cases) {
     expect(output.emission.document?.root.viewBox).toBe([directExpected.viewport.x, directExpected.viewport.y, directExpected.viewport.width, directExpected.viewport.height].map(formatSvgNumber).join(' '))
     if (direction === 'TD' && padding !== 13.125) {
       expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')
-      expect(expectedSvg).toContain('viewBox="-243 -243 1868.06371638 638"')
+      // The Scene cross-check path rounds the original's viewBox one unit lower;
+      // without it (the Basalt run) the original writes the same scalars.
+      expect(expectedSvg).toContain(sceneAssertionsEnabled(request) ? 'viewBox="-243 -243 1868.06371638 638"' : 'viewBox="-243 -243 1868.06371639 638"')
     }
     expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
     expect(actual.status).toBe(expected.status)
