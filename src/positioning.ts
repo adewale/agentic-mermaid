@@ -28,6 +28,7 @@ import { type ResolvedRenderRequest, resolvedFamilyRenderContextOf, resolvedRend
 import { withTextMeasurementExecution, textMeasurementCacheIdentity } from './text-measurement-profile.ts'
 import type { PositionedDiagram } from './types.ts'
 import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
+import { stagedGraphLayout } from './basalt/scene/selection.ts'
 
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
@@ -185,9 +186,13 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     // the public-copy fallback without counting its second probe again.
     const hit = boundedKey === undefined ? undefined : cachedPositioned(descriptor, boundedKey, borrow, privateDrawing)
     const produced: GraphLayoutDecision[] = []
+    // A staged producer (the Basalt Scene adapter) returns a fresh final result
+    // and the projection its own final family check certified, with its
+    // decisions already retained. Its projection carries no debug sidecars.
+    const staged = hit || projectionOptions.debug ? undefined : stagedGraphLayout()?.(request, source)
     // A fresh result is the seam's own wrapper: its uncertified receipt must
     // never be written onto a descriptor-owned object.
-    const result = hit ?? { ...normalizeFamilyLayoutResult(
+    const result = hit ?? staged?.result ?? { ...normalizeFamilyLayoutResult(
       withGraphLayoutDecisionObserver(decision => {
         produced.push(decision)
         retainRequestGraphLayoutDecision(request, decision, role)
@@ -198,7 +203,8 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     ) }
     if (hit) for (const decision of graphLayoutDecisionsOf(hit)) retainRequestGraphLayoutDecision(request, decision, role)
     else for (const decision of produced) retainGraphLayoutDecision(result, decision)
-    if (certifyFinal) {
+    if (staged) retainedProjections.set(result, staged.projection)
+    else if (certifyFinal) {
       // Specialized direct-drawing layouters have one deterministic candidate; do not
       // rerun identical work as a pretend fallback. Graph families already ran
       // their bounded stronger route certification before reaching this seam.

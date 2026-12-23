@@ -37,7 +37,7 @@ function finalMetadata(read: CertifiedRouteRead): ReadonlyArray<readonly [FinalM
  * already stores for Basalt renders, and that programme is materialized once.
  * Nothing is cached here; the caller owns the returned objects.
  */
-export function basaltGraphFinalSource(request: ResolvedRenderRequest): FinalSourceValue {
+export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required<FinalSourceValue> {
   const family = resolvedRenderExecutionPlanOf(request).family.id
   if (family !== 'flowchart' && family !== 'state') throw new TypeError('The Basalt Scene adapter serves Flowchart and State only')
   const strategy = `${family}:final`, role = request.output === 'ascii' || request.output === 'unicode' || request.output === 'html' ? 'companion' : 'primary'
@@ -53,9 +53,10 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): FinalSou
     })
     return scope.withViewportCandidateSearch(search.place, search.read, search.use)
   })))
-  const source = materializeFinalGraphProgram(program, [])
-  for (const decision of decisions) retainGraphLayoutDecision(source.result, decision)
-  return source
+  const { result, projection } = materializeFinalGraphProgram(program, [])
+  if (!projection) throw new TypeError('The final family check retained no projection')
+  for (const decision of decisions) retainGraphLayoutDecision(result, decision)
+  return { result, projection }
 }
 
 /** Requests the adapter serves: the original Flowchart and State hooks over
@@ -63,6 +64,9 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): FinalSou
  * default backend, so sketch looks keep the old layout until it admits them. */
 export function basaltServesGraphLayout(request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>): boolean {
   const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
+  // A request resolved with the explicit off selection (null) keeps the old
+  // path even inside an enclosing staging scope.
+  if (plan.stagedGraphicalRenderer === null) return false
   if (source !== request.source || !isOwnedFamily(family) || !isOriginalEnrolledDefaultBackend(plan.backend?.backend)) return false
   return family.id === 'flowchart' ? family.layout === FLOWCHART_SVG_HOOKS.layout : family.id === 'state' && family.layout === STATE_SVG_HOOKS.layout
 }
