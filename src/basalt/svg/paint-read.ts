@@ -37,7 +37,7 @@ export function inspectWrittenGraphPaint(output: WrittenGraphDocument): WrittenG
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
   // One descriptor per emitted marker definition, shared by every end that
-  // references it: the checker caches its per-resource facts by descriptor.
+  // references it. The checker's work count must not depend on this sharing.
   const descriptors = new Map<number, MarkerDescriptor | undefined>()
   const descriptor = (at: number): MarkerDescriptor | undefined => {
     if (!descriptors.has(at)) descriptors.set(at, writtenMarkerDescriptor(output.components.observation.markerDefinitions[at]!))
