@@ -1187,6 +1187,24 @@ if a family's Basalt path is not faster than its current one.
     - **Paint geometry.** Paint geometry is derived once and shared between
       drawing-time inspection and the checker.
 
+17. Shared direct-drawing path (owner decisions, 23 December 2026). These
+    apply now, to the 23 families still on the current pipeline, without
+    waiting for A2.
+    - **Owned-data charge.** `payOwnedDrawingData` (`src/scene/owned-data.ts`)
+      walks every property of data the renderer has just built, only to
+      charge work units: 10.7% of a sequence render and 5.7% of pie. It is
+      replaced by a counted charge of the same kind, made once, as decision
+      11 does for Basalt. Receipts may change in `checks.operations` only.
+    - **Decision 8 extends to the shared direct-drawing writer.** Our own
+      direct drawing is no longer re-validated as a Scene or re-scanned
+      after it is written: Scene validation is up to 11.6% of sequence, and
+      `finishBackendGraphicalDrawing` (`scanStartTags` and the
+      output-security walk) is 11.9–12.5%.
+    - **What carries the guarantees instead.** Admission and the writer's
+      one escape do, as §4.5 describes, proven at the writer by tests.
+    - **What keeps its checks.** Output this code did not write: external
+      or optional backends, and passed-through markup.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
