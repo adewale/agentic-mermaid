@@ -1,12 +1,13 @@
 import type { ResolvedRenderRequest } from './render-contract.ts'
-import { FLOWCHART_SVG_HOOKS } from './svg-family-hooks/flowchart.ts'
-import { STATE_SVG_HOOKS } from './svg-family-hooks/state.ts'
-import { originalGraphicalStagingEligibleFor, type GraphicalStagingHooks } from './graphical-staging-policy.ts'
+import { resolvedRenderExecutionPlanOf } from './render-contract.ts'
+import { originalGraphicalStagingEligibleFor } from './graphical-staging-policy.ts'
 
-const expected: GraphicalStagingHooks = { flowchart: FLOWCHART_SVG_HOOKS, state: STATE_SVG_HOOKS }
-
-/** Original public selection retains the same actual eligibility predicate. */
+/** Original public selection retains the same actual eligibility predicate.
+ * Both installers build the owned flowchart and state descriptors from their
+ * hook tables, so an owned descriptor's own hooks are the original ones; the
+ * policy checks ownership. Naming the hook tables here would put the whole old
+ * Flowchart/State pipeline in Basalt's static closure. */
 export function originalGraphicalStagingEligible(request: ResolvedRenderRequest): boolean {
-  return originalGraphicalStagingEligibleFor(request, expected)
+  const family = resolvedRenderExecutionPlanOf(request).family
+  return originalGraphicalStagingEligibleFor(request, { flowchart: family, state: family })
 }
-

@@ -74,7 +74,7 @@ test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane
   const { renderMermaidSVG } = await import('../index.ts')
   const { withRouteGraphRequest } = await import('../basalt/graph/produce.ts')
   const { effectiveFamilyLayoutContext } = await import('../layout/family-layout-context.ts')
-  const { prepareFlowchartLayoutGraph } = await import('../svg-family-hooks/flowchart.ts')
+  const { prepareFlowchartLayoutGraph } = await import('../flowchart/layout-input.ts')
   const { resolvedRenderExecutionPlanOf } = await import('../render-contract.ts')
   const { withTextMeasurementExecution } = await import('../text-measurement-profile.ts')
   const { frontmatterTitle } = await import('../mermaid-source.ts')

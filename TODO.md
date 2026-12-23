@@ -348,6 +348,17 @@ gone from code and current docs. Dated documents may keep old words.
   because `basalt/graph/resolved-produce.ts` and `basalt/svg/direct-rectangle.ts`
   import it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
+- [ ] **TRANS-8 — Flowchart/State layout input re-exported by the hook
+  modules** (`todo`). `prepareFlowchartLayoutGraph`,
+  `flowchartGraphLayoutOptions`, `prepareStateLayoutGraph` and
+  `stateGraphLayoutOptions` now live in `flowchart/layout-input.ts` and
+  `state/layout-input.ts`, so Basalt's staging no longer imports the hook
+  tables (and with them `layoutGraphSync` and the positioned projection).
+  `svg-family-hooks/{flowchart,state}.ts` still re-export them because
+  `basalt/svg/direct-rectangle.ts` imports them there and compares
+  `plan.family.layout` with the hook table. Point it at the new modules with
+  the id check `basalt/graph/resolved-produce.ts` uses, then drop the
+  re-exports.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word
