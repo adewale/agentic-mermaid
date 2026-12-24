@@ -287,6 +287,14 @@ function visitScene(nodes: readonly SceneNode[], visit: (node: SceneNode) => voi
 }
 
 describe('family descriptor capability authority', () => {
+  // Completing a built-in on first read checks it alone. Reinstalling it runs
+  // the whole validator, so an overlap with another family's header, identity
+  // or detector fails here.
+  for (const id of knownBuiltinFamilies()) test(`${id} overlaps no other installed family`, () => {
+    const restore = replaceFamilyForTest(id, getFamily(id)!)
+    restore()
+  })
+
   test('every native built-in capability is exercised through its real implementation path', () => {
     for (const id of knownBuiltinFamilies()) {
       const descriptor = getFamily(id)!

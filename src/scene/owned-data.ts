@@ -15,7 +15,8 @@ function finalizeOwnedDrawingData<T>(value: T, depth: number): T {
   if (depth > SCENE_VALIDATION_LIMITS.maxDepth * 4) throw new RangeError('Owned drawing data is too deeply nested')
   if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'string' || typeof value === 'number') return value
   if (typeof value !== 'object') throw new TypeError('Unsupported owned drawing data')
-  if (isImmutablePixelTextPart(value)) return value
+  // Text is shared unfrozen between our stages; this document may reach a host.
+  if (Object.isFrozen(value) && isImmutablePixelTextPart(value)) return value
   const deferred = deferredTerminalProjectionInput(value), array = Array.isArray(value)
   for (const key of Object.getOwnPropertyNames(value)) {
     if (array && key === 'length') continue

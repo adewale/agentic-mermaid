@@ -22,6 +22,12 @@ export default defineConfig({
     'builtin-font-metrics.node': 'src/builtin-font-metrics.node.ts',
     'layout-optimization': 'src/layout/optimization-context.ts',
     'layout-optimization.node': 'src/layout/optimization-context.node.ts',
+    'mermaid-yaml': 'src/shared/mermaid-yaml.ts',
+    'mermaid-yaml.node': 'src/shared/mermaid-yaml.node.ts',
+    'd3-sankey': 'src/sankey/d3-sankey.ts',
+    'd3-sankey.node': 'src/sankey/d3-sankey.node.ts',
+    entities: 'src/entities.ts',
+    'entities.node': 'src/entities.node.ts',
   },
   format: ['esm'],
   // Type declarations only for importable library entries, not CLI bins.
@@ -45,15 +51,16 @@ export default defineConfig({
   // Bundle roughjs/perfect-freehand into every installed entry: Node ESM
   // cannot resolve roughjs' extensionless bin/generator subpath. They remain
   // development inputs, not runtime dependencies of the published artifact.
-  noExternal: ['roughjs', 'perfect-freehand'],
-  external: ['./inter-metrics-kernel.cjs', './layout-optimization.cjs', '@resvg/resvg-js', './elk-solver.cjs', 'entities', 'node:vm', 'node:fs', 'node:path', 'node:url', 'node:http', 'node:crypto', 'node:os'],
+  // `entities` is listed so the plugin below sees its imports; it stays external.
+  noExternal: ['roughjs', 'perfect-freehand', /^entities(?:\/|$)/],
+  external: ['./inter-metrics-kernel.cjs', './layout-optimization.cjs', '@resvg/resvg-js', './elk-solver.cjs', 'node:vm', 'node:fs', 'node:path', 'node:url', 'node:http', 'node:crypto', 'node:os'],
   // Keep the solver provider external so installed Node entries load the CJS
   // kernel on first ELK use. Other bundlers resolve the ESM provider.
   onSuccess: async () => {
     copyFileSync('src/elk-solver.node.cjs', 'dist/elk-solver.node.cjs')
     copyFileSync('src/optional-kernels.node.js', 'dist/optional-kernels.node.js')
-    for (const [entry, output] of [['src/elk-solver.ts', 'elk-solver'], ['src/inter-metrics-kernel.ts', 'inter-metrics-kernel'], ['src/layout/optimization-runtime.ts', 'layout-optimization']]) {
-      await build({ entryPoints: [entry!], outfile: `dist/${output}.cjs`, bundle: true, platform: 'node', format: 'cjs', target: 'es2022', minify: true })
+    for (const [entry, output] of [['src/elk-solver.ts', 'elk-solver'], ['src/inter-metrics-kernel.ts', 'inter-metrics-kernel'], ['src/layout/optimization-runtime.ts', 'layout-optimization'], ['src/shared/mermaid-yaml-runtime.ts', 'mermaid-yaml-runtime']]) {
+      await build({ entryPoints: [entry!], outfile: `dist/${output}.cjs`, bundle: true, platform: 'node', format: 'cjs', target: 'es2022', minify: true, external: ['yaml', 'yaml/util'] })
     }
   },
   esbuildPlugins: [{
@@ -68,6 +75,12 @@ export default defineConfig({
         args.kind === 'entry-point' ? undefined : { path: '#builtin-font-metrics', external: true })
       build.onResolve({ filter: /\/optimization-context\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#layout-optimization', external: true })
+      build.onResolve({ filter: /\/mermaid-yaml\.ts$/ }, args =>
+        args.kind === 'entry-point' ? undefined : { path: '#mermaid-yaml', external: true })
+      build.onResolve({ filter: /\/d3-sankey\.ts$/ }, args =>
+        args.kind === 'entry-point' ? undefined : { path: '#d3-sankey', external: true })
+      build.onResolve({ filter: /^entities(?:\/decode)?$/ }, args =>
+        ({ path: /[\\/]src[\\/]entities\.ts$/.test(args.importer) ? args.path : '#entities', external: true }))
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#elk-solver', external: true })
     },

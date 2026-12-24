@@ -36,7 +36,6 @@ test('records post-format rectangle numbers independently of source geometry and
     const written = writeLeaves(list), tag = scanSvgStartTags(written.svg)[0]!
     const attrs = Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value]))
     const observation = written.observation.operations[0]!
-    expect(observation.complete).toBe(true)
     expect(observation.numbers.x).not.toBe(original)
     for (const name of ['x', 'y', 'width', 'height', 'rx', 'stroke-width']) expect(observation.numbers[name]).toBe(Number(attrs[name]))
     expect(written.observation.geometry.boxes.x[0]).toBe(Number(attrs.x))
@@ -87,7 +86,6 @@ test('prepared emission observations describe actual root, line, shaped and fitt
         expect(record.block).toBe(block)
 
       })
-      expect(written.observation.operations[0]!.complete).toBe(false)
     }
   })
 

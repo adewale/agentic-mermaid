@@ -2,7 +2,7 @@ import type { ClassMember } from './types.ts'
 import { normalizeBrTags, writeLineBreaks } from '../multiline-utils.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities } from '../shared/mermaid-entities.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent } from '../shared/display-text.ts'
 
 const CLASS_TEXT_TOKENS = /&#(?:\d+|[xX][0-9a-fA-F]+);|#\w+;/g
 const CLASS_DIRECTION_TOKEN = /direction(?=\s+(?:TB|BT|RL|LR))/
@@ -24,7 +24,7 @@ export function classTextLabel(authored: string, normalize = true, normalizeDisp
   const label = decodeClassText(normalized)
   if (!/#\w+;/.test(authored)) return { label }
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalizeDisplay ? normalizeBrTags(authored) : authored), CLASS_TEXT_TOKENS, decodeClassToken)
-  return { label, labelContent: { value: label, prepared, authored } }
+  return { label, labelContent: { value: label, prepared: freezeDisplayPlan(prepared), authored } }
 }
 
 /** Encode only the grammar layer, retaining the family's existing authored

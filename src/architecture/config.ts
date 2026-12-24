@@ -361,5 +361,5 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function isMap(value: MermaidConfigValue | undefined): value is MermaidFrontmatterMap {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

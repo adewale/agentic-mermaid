@@ -14,8 +14,8 @@ import type { ArrivalProposal } from '../../../layout/passes/arrival-slots.ts'
 
 export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }
 
-/** Source12/13 settle a fresh unregistered points-only copy with the actual
- * raw producer. The enclosing required stage14 allowance is not part of this
+/** Source12/13 settle a fresh points-only copy with the actual raw producer,
+ * under the eligibility the stage itself will run with. The enclosing required stage14 allowance is not part of this
  * private trial. Only its requested scalar/decision outcome escapes. */
 export function settleRouteContractTrial<Result>(state: RouteStorage, proposal: ArrivalProposal<number> | undefined, readOutcome: () => Result): Result {
   const producer = (state)
