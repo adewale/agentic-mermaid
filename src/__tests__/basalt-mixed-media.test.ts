@@ -1,10 +1,15 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { withCertifiedColdRouteGraph, writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
-import { writeFinalGraphSvg, writeGraphDocument } from '../basalt/svg/graph-document.ts'
-import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { parseMermaid } from '../parser.ts'
+import { writeGraphDocument } from '../basalt/svg/graph-document.ts'
+import { onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
+
+/** The public drawing, which has the original's bytes. */
+function original(source: string) {
+  const { svg, output } = renderOnBasalt(source)
+  expect(svg).toBe(onOriginal(() => renderMermaidSVG(source)))
+  expect(output.svg).toBe(svg)
+  return output
+}
 
 const IMAGE = 'https://example.com/a.png'
 const CASES = [
@@ -18,56 +23,27 @@ const CASES = [
 
 test('actual mixed icon/image inputs retain captured declaration-order frames and original icon priority', () => {
   for (const [_name, source] of CASES) {
-    const expected = parseMermaid(source).nodes.get('A')!, output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
-    expect(output.svg).toBe(renderMermaidSVG(source))
+    const output = original(source)
     expect(output.svg).not.toContain('flowchart-image-placeholder')
     expect(output.svg).not.toContain('data-image-src=')
     expect(output.inputs.creation.uncertain).toBe(false)
-    withCertifiedColdRouteGraph(source, {}, {}, selected => {
-      const state = selected.read().state, actual = state.nodes.find(row => row.source.id === 'A')!.source
-      expect(actual.icon).toBe(expected.icon)
-      expect(actual.image).toBe(IMAGE)
-      expect(actual.semanticShape).toBe(expected.semanticShape)
-      expect(actual.shape).toBe(expected.shape)
-      expect(actual.imageFrame).toEqual(expected.imageFrame)
-    })
     if (!source.includes('Then image')) {
-      const iconOnly = source.replace(`img: "${IMAGE}", `, ''), control = writeCertifiedColdRouteGraphSvg(iconOnly, {}, {}).output
+      const iconOnly = source.replace(`img: "${IMAGE}", `, ''), control = renderOnBasalt(iconOnly).output
       expect(output.svg).toBe(control.svg)
       expect(output.inputs.creation.operations).toBe(control.inputs.creation.operations)
     }
   }
   const imageOnly = `flowchart TD\nA@{ img: "${IMAGE}", label: "Image only", w: 80, h: 40, constraint: "off" }`
-  const output = writeCertifiedColdRouteGraphSvg(imageOnly, {}, {}).output
-  expect(output.svg).toBe(renderMermaidSVG(imageOnly))
+  const output = original(imageOnly)
   expect(output.svg).toContain('flowchart-image-placeholder')
   expect(output.svg).not.toContain('class="flowchart-icon"')
-})
-
-test('ignored image metadata remains constructor-owned and actual mixed drawing appends remain journalled', () => {
-  for (const index of [0, 1, 4, 5]) {
-    const source = CASES[index]![1]
-    withRouteGraphProducer(source, {}, {}, producer => {
-      const value = (producer.produce()), state = value.state, node = state.nodes.find(row => row.source.id === 'A')!
-      const before = { points: state.geometry.points.length, boxes: state.geometry.boxes.length }, outer = state.checkpoint()
-      const recorded = recordRouteGraphDocument(state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-      expect(output.svg).toContain('flowchart-icon')
-      expect(state.geometry.points.length).toBeGreaterThan(before.points)
-
-      state.rollback(outer)
-      expect(state.geometry.points.length).toBe(before.points)
-      expect(state.geometry.boxes.length).toBe(before.boxes)
-
-    })
-  }
 })
 
 // This branch predates mixed admission: its repeating final scale must still
 // pass the same original numeric-attribute finisher.
 test('plain known icons preserve raw source pose and formatted final transform observations', () => {
   const source = 'flowchart LR\nA@{ icon: "book", form: "rounded", label: "Known repeating scale", h: 50 }'
-  const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
-  expect(output.svg).toBe(renderMermaidSVG(source))
+  const output = original(source)
   const wrapper = output.emission.tape.find(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
   if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual known icon wrapper')
   expect(wrapper.wrapper.presentation.icon?.scale).toBe(2.08333333333)
@@ -82,26 +58,16 @@ test('plain known icons preserve raw source pose and formatted final transform o
   expect(output.viewport.sourcePolicy).toBeDefined()
 })
 
-test('an actually ignored image retains its raw string while selected icon output stays unchanged', () => {
+test('an ignored image leaves the icon output and its work unchanged, and its raw string out of the SVG', () => {
   const image = 'ignored\u0001image'
   for (const icon of ['book', 'fa:user']) {
     const source = `flowchart LR\nA@{ icon: "${icon}", img: "${image}", label: "Actual ignored data" }`
-    const mixed = writeCertifiedColdRouteGraphSvg(source, {}, {}).output
-    expect(mixed.svg).toBe(renderMermaidSVG(source))
-    const iconOnly = writeCertifiedColdRouteGraphSvg(source.replace(`img: "${image}", `, ''), {}, {}).output
+    const mixed = original(source)
+    const iconOnly = renderOnBasalt(source.replace(`img: "${image}", `, '')).output
     expect(mixed.svg).toBe(iconOnly.svg)
     expect(mixed.inputs.creation.operations).toBe(iconOnly.inputs.creation.operations)
-    withRouteGraphProducer(source, {}, {}, producer => {
-      const value = (producer.produce()), node = value.state.nodes[0]!
-      expect(node.source.image).toBe(image)
-      const outer = value.state.checkpoint(), before = value.state.geometry.points.length
-      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-      expect(output.svg).not.toContain('data-image-src=')
-      expect(output.svg).not.toContain(image)
-      expect(output.inputs.creation.uncertain).toBe(false)
-      value.state.rollback(outer)
-      expect(value.state.geometry.points.length).toBe(before)
-
-    })
+    expect(mixed.svg).not.toContain('data-image-src=')
+    expect(mixed.svg).not.toContain(image)
+    expect(mixed.inputs.creation.uncertain).toBe(false)
   }
 })

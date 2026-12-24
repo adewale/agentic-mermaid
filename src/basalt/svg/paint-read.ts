@@ -24,7 +24,7 @@ import { readWrittenGraphPath, readWrittenGraphConnectorPath } from './paint-pat
 export interface WrittenGraphPaintRead {
   readonly inspection: ScenePaintGeometryInspection
   /** Emitted paint bindings, independent of the checker verdict. The written
-   * document narrows it to its own final context (no shadow, no font import). */
+   * document narrows it to its own final context. */
   readonly complete: boolean
   readonly gaps: readonly Readonly<{ id: string; message: string }>[]
 }

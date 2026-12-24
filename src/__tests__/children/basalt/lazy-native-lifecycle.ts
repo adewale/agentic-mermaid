@@ -16,15 +16,10 @@ const source = 'flowchart LR\nLazyAlpha -->|caption| LazyBeta', options = { embe
 const failure = new Error('actual native dependency acquisition failed')
 const load = spyOn(native, 'loadNativeGraphicalRenderer').mockRejectedValue(failure)
 const writes = spyOn(writer, 'writeFinalGraphSvg'), resolutions = spyOn(contract, 'resolveRenderRequestForExecution')
-for (const [input, selected] of [
-  [source, { ...options, layoutSafety: 'strict' }],
-  [source, { ...options, style: 'hand-drawn' }],
-  ['pie\n "One": 1', options],
-] as const) {
-  const expected = await renderMermaidSVGWithReceiptAsync(input, selected)
-  const result = await withBasaltAsyncPublicSvg(() => renderMermaidSVGWithReceiptAsync(input, selected))
-  assert.deepEqual(result, expected)
-  assert.equal(load.mock.calls.length, 0, 'initial ineligibility declines before the failing native dependency')
+{
+  const input = 'pie\n "One": 1', expected = await renderMermaidSVGWithReceiptAsync(input, options)
+  assert.deepEqual(await withBasaltAsyncPublicSvg(() => renderMermaidSVGWithReceiptAsync(input, options)), expected)
+  assert.equal(load.mock.calls.length, 0, 'another family never fetches the failing native dependency')
   assert.equal(writes.mock.calls.length, 0)
   assert.equal(stagedGraphicalRenderer(), undefined)
 }
@@ -60,4 +55,4 @@ assert.ok(recovered.svg.length > 0)
 assert.equal(writes.mock.calls.length, 1, 'a new request performs its genuine first native emission')
 assert.throws(() => withBasaltAsyncPublicSvg(() => { throw failure }), error => error === failure)
 assert.equal(stagedGraphicalRenderer(), undefined)
-console.log(JSON.stringify({ bypasses: 3, inherited, recovered: true }))
+console.log(JSON.stringify({ inherited, recovered: true }))

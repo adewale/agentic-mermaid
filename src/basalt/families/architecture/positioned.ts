@@ -45,12 +45,18 @@ export class ArchitectureServiceFace extends ArchitectureBoxFace {
   readonly #slab: Slab
   readonly #owner: number
   #anchor = -1
+  readonly id: string
+  readonly label: string
+  readonly icon: string | undefined
+  readonly parentId: string | undefined
   iconText?: string
   iconTextBlock?: PixelTextBlock
   iconFallbackBlock?: PixelTextBlock
   labelBlock?: PixelTextBlock
-  constructor(slab: Slab, row: number, readonly id: string, readonly label: string, readonly icon: string | undefined, readonly parentId: string | undefined) {
-    super(slab, row); this.#slab = slab; this.#owner = slab.boxes.owner[row]!
+  constructor(slab: Slab, row: number, id: string, label: string, icon: string | undefined, parentId: string | undefined) {
+    super(slab, row)
+    this.id = id; this.label = label; this.icon = icon; this.parentId = parentId
+    this.#slab = slab; this.#owner = slab.boxes.owner[row]!
   }
   get labelPosition(): Point | undefined { return this.#anchor < 0 ? undefined : { x: this.#slab.points.x[this.#anchor]!, y: this.#slab.points.y[this.#anchor]! } }
   set labelPosition(value: Point | undefined) { this.#anchor = writeAnchor(this.#slab, this.#owner, this.#anchor, value) }
@@ -58,15 +64,30 @@ export class ArchitectureServiceFace extends ArchitectureBoxFace {
 
 /** A junction's authored fields; its box is a slab row. */
 export class ArchitectureJunctionFace extends ArchitectureBoxFace {
-  constructor(slab: Slab, row: number, readonly id: string, readonly parentId: string | undefined) { super(slab, row) }
+  readonly id: string
+  readonly parentId: string | undefined
+  constructor(slab: Slab, row: number, id: string, parentId: string | undefined) {
+    super(slab, row)
+    this.id = id; this.parentId = parentId
+  }
 }
 
 /** A group's authored fields, header and nested frames; its frame is a slab row. */
 export class ArchitectureGroupFace extends ArchitectureBoxFace {
+  readonly id: string
+  readonly label: string
+  readonly icon: string | undefined
+  readonly parentId: string | undefined
+  readonly headerHeight: number | undefined
+  readonly children: ArchitectureGroupFace[]
   labelBlock?: PixelTextBlock
   iconFallbackBlock?: PixelTextBlock
-  constructor(slab: Slab, row: number, readonly id: string, readonly label: string, readonly icon: string | undefined, readonly parentId: string | undefined,
-    readonly headerHeight: number | undefined, readonly children: ArchitectureGroupFace[]) { super(slab, row) }
+  constructor(slab: Slab, row: number, id: string, label: string, icon: string | undefined, parentId: string | undefined,
+    headerHeight: number | undefined, children: ArchitectureGroupFace[]) {
+    super(slab, row)
+    this.id = id; this.label = label; this.icon = icon; this.parentId = parentId
+    this.headerHeight = headerHeight; this.children = children
+  }
 }
 
 /** A relation's authored fields and routing facts; its route and caption

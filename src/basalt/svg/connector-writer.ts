@@ -13,7 +13,6 @@ import type { MarkerDescriptor } from '../../scene/ir.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import { escapeWrittenAttr, writeLeaves } from './leaves.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
-import { cssPixelLength } from '../../shared/css-pixel-length.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver } from '../../theme.ts'
@@ -165,7 +164,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     // Source and required output share these original join events. Source
     // counts retain original whitespace even when final compaction removes it.
     let svg = '', backendSvg = '', backendAt = 0; visitMarkerResourceRosterParts(lines, part => { sourceCharacters += part.length; trimmedCharacters += part.length; svg += compact ? '' : part; if (backendLines) backendSvg += part }, value => { svg += value; if (backendLines) backendSvg += backendLines[backendAt++]! })
-    const definition: WrittenMarkerDefinition = ({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', coordinateSpace: 'marker-local', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: (facts) })
+    const definition: WrittenMarkerDefinition = ({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), ownAttributes: MARKER_CONTAINER_ABSENCE, elements: (facts) })
     return { svg, source: { id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: sourceTags }, definition, ...(captureBackend ? { backendSvg } : {}) }
   }
   const sourceShadow = buildShadowDefs(recorded.colors), shadow = sourceShadow.replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
@@ -186,7 +185,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   for (const op of recorded.operations) {
     const meta = op.metadata
     backendAttributes = ''
-    if (meta.style === 'invisible') { output.push(''); backendOutput?.push(''); observations.push(({ diagnosticId: meta.id, declaredOwner: op.identity, ...(op.sourcePath !== undefined ? { sourcePath: op.sourcePath } : {}), written: false })); continue }
+    if (meta.style === 'invisible') { output.push(''); backendOutput?.push(''); observations.push(({ diagnosticId: meta.id, ...(op.sourcePath !== undefined ? { sourcePath: op.sourcePath } : {}), written: false })); continue }
     const pointRefs = new Map<number, number>()
     const point = (index: number, delimiter: ',' | ' '): string => {
       const x = formatSvgNumber(recorded.geometry.points.x[index]!), y = formatSvgNumber(recorded.geometry.points.y[index]!)
@@ -227,7 +226,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     output.push(svg)
     backendOutput?.push(`<${op.route.kind}${backendAttributes} />`)
     const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = strokeColor
-    observations.push(({ diagnosticId: meta.id, declaredOwner: op.identity, ...(op.sourcePath !== undefined ? { sourcePath: op.sourcePath } : {}), written: true, ...(op.route.kind === 'path' ? { pathData: formatSvgNumericAttribute('d', value) } : {}), className, fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, publicIdentity: ({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }), route, stroke: ({ color, width, numericWidth: cssPixelLength(width)!, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(markerStartBinding ? { markerStart: markerStartBinding.id, markerStartBinding } : {}), ...(markerEndBinding ? { markerEnd: markerEndBinding.id, markerEndBinding } : {}) }))
+    observations.push(({ diagnosticId: meta.id, ...(op.sourcePath !== undefined ? { sourcePath: op.sourcePath } : {}), written: true, ...(op.route.kind === 'path' ? { pathData: formatSvgNumericAttribute('d', value) } : {}), className, fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, route, stroke: ({ color, width, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(markerStartBinding ? { markerStart: markerStartBinding.id, markerStartBinding } : {}), ...(markerEndBinding ? { markerEnd: markerEndBinding.id, markerEndBinding } : {}) }))
   }
   for (const op of recorded.noteLeaders) {
     backendAttributes = ''
@@ -245,7 +244,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     output.push(svg)
     backendOutput?.push(`<polyline${backendAttributes} />`)
     const width = formatSvgNumericAttribute('stroke-width', op.paint.strokeWidth), color = strokeColor
-    observations.push(({ diagnosticId: op.id, sourceKind: 'state-note-leader', declaredOwner: op.owner, targetOwner: op.targetOwner, targetKind: op.targetKind, sourcePath: op.path, written: true, className: 'state-note-connector', fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, publicIdentity: ({ id: op.id, role: 'edge', from: op.from, to: op.to }), route: ({ kind: 'polyline', points: (refs) }), stroke: ({ color, width, numericWidth: cssPixelLength(width)!, dash: '4 3' }) }))
+    observations.push(({ diagnosticId: op.id, sourcePath: op.path, written: true, className: 'state-note-connector', fill: 'none', ownAttributes: CONNECTOR_OWN_ABSENCE, route: ({ kind: 'polyline', points: (refs) }), stroke: ({ color, width, dash: '4 3' }) }))
   }
   const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, captureBackend, commonColors) : undefined
   const backendLabels: string[] | undefined = captureBackend ? [] : undefined
@@ -265,6 +264,6 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     backendLabels?.push(backendLabel + '\n</g>')
     return chunks.join('')
   })
-  const result: WrittenGraphConnectors = ({ ...(backendOutput ? { backend: { definitions: backendDefinitions, connectors: backendOutput, labels: backendLabels! } } : {}), emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, source: ({ identity: recorded.geometry.identity, revision: recorded.geometry.revision }), observation: ({ boundary: final ? 'final' : 'backend', markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }), limitations: (['Connector leaves, typed marker definitions and optionally selected visual companion-label groups; no graph document shell, node/group surfaces or public output selection.', 'Written route commands retain actual formatted endpoints and separate off-curve controls. No curve/marker ink, CSS visibility, glyph, viewport or whole-output security certification is claimed.']) })
+  const result: WrittenGraphConnectors = ({ ...(backendOutput ? { backend: { definitions: backendDefinitions, connectors: backendOutput, labels: backendLabels! } } : {}), emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, observation: ({ boundary: final ? 'final' : 'backend', markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }) })
   return result
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { renderMermaidASCII, renderMermaidSVGWithReceipt } from '../index.ts'
-import { basaltGraphKitSelection } from '../render-options-snapshot.ts'
+import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, renderResolvedScene } from '../index.ts'
+import { layoutMermaid, parseRegisteredMermaid, verifyMermaid } from '../agent/index.ts'
+import { renderAndVerifyMermaid } from '../agent/verify.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 
 // Bounded cost at the render boundary: small sources that once drove ELK or
@@ -28,10 +29,10 @@ function chainWithLongLinks(n: number): string {
 
 const c4Systems = (n: number): string => ['C4Context', ...names('s', n).map(id => `  System(${id}, "System ${id}")`),
   ...completeDag(n).split('\n').slice(1).map(line => `  Rel(${line.replace(' --> ', ', ').replaceAll('k', 's')}, "Uses")`)].join('\n')
-const fan = (n: number): string => `flowchart TD\n${names('a', n).join(' & ')} --> ${names('b', n).join(' & ')}`
+const fan = (n: number, label = '', id = ''): string => `flowchart TD\n${names(`a${id}`, n).join(' & ')} -->${label} ${names(`b${id}`, n).join(' & ')}`
 const completeDag = (n: number): string => ['flowchart TD', ...Array.from({ length: n }, (_, i) => Array.from({ length: n - 1 - i }, (_, k) => `k${i} --> k${i + k + 1}`)).flat()].join('\n')
 
-const CASES: Array<{ name: string; source: string; limit?: string; terminal?: true; basaltUnverified?: string }> = [
+const CASES: Array<{ name: string; source: string; limit?: string; terminal?: true }> = [
   { name: 'all-to-all fan 30 x 30 (`&` chains)', source: fan(30) },
   { name: 'complete DAG 30', source: completeDag(30) },
   { name: 'chain 150 with long links', source: chainWithLongLinks(150) },
@@ -48,12 +49,6 @@ const CASES: Array<{ name: string; source: string; limit?: string; terminal?: tr
   // refuses more than 150 relationships before any layout work.
   { name: 'C4 relationships between all pairs of 29 systems (406)', source: c4Systems(29), limit: 'C4_ROUTE_WORK_LIMIT' },
   { name: 'edges past the host limit', source: ['flowchart TD', ...Array.from({ length: 5001 }, () => 'A --> B')].join('\n'), limit: 'DIAGRAM_WORK_LIMIT' },
-  // Inside the edge budget, but the current pipeline's drawing needs more
-  // than the Scene's 50,000 points: a size refusal, not a Scene validation
-  // failure. Basalt writes the SVG without a Scene, so it draws the fan; its
-  // paint check stops at its own work budget, so the certificate is
-  // unverified with CHECK_BUDGET, never passed (plan decision 15).
-  { name: 'all-to-all fan 60 x 60 (`&` chains)', source: fan(60), limit: 'DIAGRAM_WORK_LIMIT', basaltUnverified: 'CHECK_BUDGET' },
   // Overlapping routes share cells, and every shared cell's owner set grows
   // with each route through it; dense fans refuse once composing them passes
   // its ceiling. The complete DAG stays below it and renders.
@@ -76,25 +71,74 @@ const CASES: Array<{ name: string; source: string; limit?: string; terminal?: tr
 ]
 
 describe('worst-case layout inputs finish within a bounded time', () => {
-  for (const { name, source, limit, terminal, basaltUnverified } of CASES) {
+  for (const { name, source, limit, terminal } of CASES) {
     test(name, () => {
-      const basalt = basaltUnverified !== undefined && basaltGraphKitSelection() !== 'current'
       const started = performance.now()
       let outcome: string
       try {
         if (terminal) outcome = renderMermaidASCII(source, { useAscii: true }).includes('+') ? 'rendered' : 'no frames'
         else {
-          const { svg, receipt } = renderMermaidSVGWithReceipt(source, { security: 'strict' })
+          const { svg } = renderMermaidSVGWithReceipt(source, { security: 'strict' })
           outcome = svg.startsWith('<svg') ? 'rendered' : 'not svg'
-          if (basalt) outcome += ` ${receipt.layoutCertification?.status}: ${receipt.layoutCertification?.issues.map(issue => issue.code).filter(code => code === basaltUnverified).join()}`
         }
       } catch (error) {
         outcome = (error as { code?: string }).code ?? String(error)
         expect(projectRenderErrorDiagnostic(error, { source }).code).not.toBe('INTERNAL_ERROR')
       }
       const elapsed = performance.now() - started
-      expect({ name, outcome }).toEqual({ name, outcome: basalt ? `rendered unverified: ${basaltUnverified}` : limit ?? 'rendered' })
+      expect({ name, outcome }).toEqual({ name, outcome: limit ?? 'rendered' })
       expect(elapsed).toBeLessThan(BOUND_MS)
     }, BOUND_MS * 2)
   }
+})
+
+// The largest fan inside the Scene's 50,000 points is 57 x 57. Each surface
+// draws or positions it, and each refuses the next size with the same error.
+describe('every surface gives one answer on a fan at the Scene point limit', () => {
+  const refusal = 'DIAGRAM_WORK_LIMIT: the drawn diagram needs more than 50000 scene points, the host limit; split the diagram or reduce its nodes and relationships'
+  const parsed = (source: string) => { const result = parseRegisteredMermaid(source); if (!result.ok) throw new Error('fan did not parse'); return result.value }
+  const drawn = (svg: string): string => svg.startsWith('<svg') ? 'accepted' : 'not svg'
+  const SURFACES: Record<string, (source: string) => string> = {
+    'default SVG': source => drawn(renderMermaidSVG(source)),
+    'strict security': source => drawn(renderMermaidSVG(source, { security: 'strict' })),
+    // Strict safety draws the whole fan before it declines the crowded paint.
+    'strict layout safety': source => {
+      try { return drawn(renderMermaidSVG(source, { layoutSafety: 'strict' })) } catch (error) {
+        if ((error as { code?: string }).code === 'PAINT_LAYOUT_CERTIFICATION_FAILED') return 'accepted'
+        throw error
+      }
+    },
+    'hand-drawn': source => drawn(renderMermaidSVG(source, { style: 'hand-drawn' })),
+    'layout JSON': source => layoutMermaid(parsed(source)).nodes.length > 0 ? 'accepted' : 'empty',
+    'resolved Scene': source => renderResolvedScene(source) ? 'accepted' : 'empty',
+    verify: source => {
+      const { ok, warnings } = verifyMermaid(source), failure = warnings.find(warning => warning.code === 'RENDER_FAILED')
+      return failure ? `${ok ? 'ok, yet ' : ''}${failure.reason}` : 'accepted'
+    },
+    'render and verify': source => drawn(renderAndVerifyMermaid(source).svg),
+  }
+  for (const [surface, run] of Object.entries(SURFACES)) test(surface, () => {
+    const outcome = (n: number): string => { try { return run(fan(n)) } catch (error) { return (error as Error).message } }
+    expect([57, 58, 60].map(outcome)).toEqual(['accepted', refusal, refusal])
+  }, BOUND_MS * 4)
+
+  // The SVG's other two aggregate limits, on both pipelines. The unit run's
+  // Scene cross-checks replace the current pipeline's direct drawing, which is
+  // what applies them, so a child process renders without the cross-checks.
+  test.each([
+    ['2000000 scene text bytes', fan(12, `|${'word '.repeat(1600)}|`).replace('TD', 'LR')],
+    ['16000000 scene serialized bytes', fan(24, '', 'x'.repeat(5000))],
+  ])('the default SVG refuses more than %s', (limit, source) => {
+    const child = Bun.spawnSync([process.execPath, '-e', `
+      const { renderMermaidSVG } = await import('./src/index.ts')
+      const { selectBasaltGraphKit } = await import('./src/render-options-snapshot.ts')
+      const source = await Bun.stdin.text()
+      console.log(JSON.stringify(['current', 'flowchart-state'].map(selection => {
+        selectBasaltGraphKit(selection)
+        try { return renderMermaidSVG(source).slice(0, 4) } catch (error) { return error.message }
+      })))
+    `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdin: Buffer.from(source) })
+    const refused = expect.stringContaining(`DIAGRAM_WORK_LIMIT: the drawn diagram needs more than ${limit}, the host limit`)
+    expect(JSON.parse(child.stdout.toString() || JSON.stringify(child.stderr.toString()))).toEqual([refused, refused])
+  }, BOUND_MS * 4)
 })

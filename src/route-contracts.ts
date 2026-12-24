@@ -40,6 +40,14 @@ function hasDiagonalSegment(points: readonly Point[]): boolean {
   return points.some((point, index) => index > 0 && Math.abs(point.x - points[index - 1]!.x) > EPS && Math.abs(point.y - points[index - 1]!.y) > EPS)
 }
 
+function samePoint(a: Point | undefined, b: Point | undefined): boolean {
+  return a === b || a !== undefined && b !== undefined && Object.is(a.x, b.x) && Object.is(a.y, b.y)
+}
+
+function sameRoute(a: readonly Point[], b: readonly Point[]): boolean {
+  return a === b || a.length === b.length && a.every((point, index) => samePoint(point, b[index]))
+}
+
 function markStraightDraft(cert: DraftRouteCertificate, mutated = false): void {
   cert.invariant = 'straight'
   cert.bendCount = 0
@@ -909,19 +917,23 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   }
 
   // Fixed point: each round re-proves edges that failed OR landed on a
-  // non-preferred lane (upgradeable), and only keeps iterating while some
-  // geometry actually moved — re-proving an unchanged lane is idempotent, so
-  // the loop terminates as soon as a round is a no-op; 4 rounds cover practice.
+  // non-preferred lane (upgradeable), for at most 4 rounds. An attempt writes
+  // only its own edge and decides from the routes and captions, which nothing
+  // else writes here. So a round that leaves them all as they were met the
+  // same drawing at every attempt, and the next would repeat it. `mutated`
+  // alone does not show that: a repair reports it on re-proving the same Z.
   for (let round = 0; round < 4 && retry.length > 0; round++) {
     const still: typeof retry = []
-    let changed = false
+    let changed = false, moved = false
     for (const item of retry) {
       if (item.cert.invariant === 'unverified-shape') continue
+      const points = read.points(item.edge), label = read.label(item.edge)
       const r = attemptStraighten(item.edge, item.cert)
       if (r.mutated) changed = true
+      moved ||= !sameRoute(points, read.points(item.edge)) || !samePoint(label, read.label(item.edge))
       if (!r.applied || r.upgradeable) still.push(item)
     }
-    if (!changed) break
+    if (!changed || !moved) break
     retry.length = 0
     retry.push(...still)
   }

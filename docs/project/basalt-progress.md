@@ -6,34 +6,47 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 23 December 2026, 19:40 UTC, by the integrator (owner's session).
-Decisions 24–30 (plan §10) set the current rules: local CI by an agent,
-batch integration, critical path first, the CPU-time G7(a) gate.
+Updated 24 December 2026, 00:20 UTC, by the integrator (owner's session).
+Decisions 24–38 (plan §10) set the current rules. Lane and review rules are
+in `basalt-lanes.md`; local CI, the lane check and the corpus digest are in
+`eval/basalt/ci/`. CI, timing, reviewers and independent lanes run as
+separate cloud sessions (decisions 35 and 36).
 
 - **State.**
-  - All ten graph-kit families render on Basalt behind the graph-kit switch,
-    which is off by default.
-  - Batches 1 and 2 are merged (see the integration record below).
-  - The flip (W4.1 for Flowchart and State) is being built on `basalt/flip2`.
+  - Batches 1, 2 and 3 are merged (see the integration record below).
+  - The Flowchart and State cutover is the candidate `basalt/cutover-a2`
+    (`basalt/cutover-a1` plus the fixes for review round 13). It makes the
+    graph-kit switch three-valued: `'current'`, `'flowchart-state'` (the
+    new default) and `'kit'`.
+  - Batch 4 is ready on lane branches: `basalt/r9-4b`, `basalt/small-fixes`,
+    `basalt/route-savings` and `basalt/matrix`.
 - **Gates.**
   - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds on
-    `basalt-backend` and on `basalt/batch2`. G1a and G1b ran on the `gates`
-    lane with 0 failures and 0 differences.
-  - G7(a), CPU time, with batch 2: 0.971 [0.961–0.981] and 0.973
-    [0.963–0.984]. After re-timing (decision 31), `mermaid-4813` and
-    `mermaid-6131` stay beyond the band; the `alloc` lane is on them.
-  - G7(b): 1.002 on the `output-cache` lane, which is not merged yet.
-  - G8: passes on the default path. With the switch on, every family is
-    within its ceilings (decision 32); G8 judges that path from the flip
-    (decision 31).
-  - Memory: Basalt 359 MB peak RSS and 66.0 MB heap after GC, head public
-    390 and 67.0, pre-Basalt 358 and 61.4 (18:15 check).
-  - G5/G6: not run.
-- **Running lanes.** `cache-followup` (review round 10 findings and R9-4 on
-  `basalt/output-cache`), `alloc` (the two G7(a) diagrams), `flip-gaps`
-  (the flip's four receipt gaps on `basalt/flip2`).
-- **Next.** Merge `output-cache` after its follow-up; G7 on the combined
-  head; the flip once its gaps close and G7 clears; G5/G6.
+    `basalt-backend` and on the cutover candidate in its three modes. G1a:
+    0 failing. G1b: 0 differences. G4: passes in three modes.
+  - G5: passes (decision 37). G6: passes; 0 geometry changes over 656 real
+    diagrams.
+  - G7(a), on `basalt/cutover-a1`, on the timing machine: 0.942
+    [0.933–0.950] and 0.946 [0.937–0.955]; no diagram slower in both runs.
+    Batch 4's `route-savings` lane measures 0.927 and 0.926.
+  - G7(b): 1.004 [0.997–1.011].
+  - G8: passes on `basalt-backend` after the report fix in batch 3.
+  - Memory at shipped defaults: peak RSS level (349 against 350 MB on one
+    large diagram, 317 against 314 MB over the corpus); heap after GC 2–3
+    MB higher on Basalt.
+  - Cold start, packaged build under Node: 310 against 307 ms.
+- **Running.** The cutover fixes (`cutover-fixes`), the option matrix on
+  the cutover candidate (`matrix`), CI on the cutover candidate, the
+  inward-approach bounds (`route-savings`), and a study of a crash on two
+  generated Flowcharts.
+- **Next.** Merge the cutover after its fixes, CI and a re-review; then
+  batch 4; then decision 38's order: the eight families already on Basalt,
+  then symbols and emoji for `layoutSafety: 'strict'`.
+- **Known, not from real input.** Two side findings in shared routing code
+  occur in no real diagram and have no fix: the arrival trial and the real
+  stage choose a captioned self-loop's side differently, and the closing
+  scan and the hitch audit can test different candidate lanes for a
+  diamond's spread lane.
 - **Where things are.**
   - Review findings: `docs/project/basalt-review.md`.
   - Packages: `docs/project/basalt-kit-plan.md`, waves 0–5.
@@ -74,6 +87,34 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-24 — Batch 3 merged after CI and review round 12
+
+Batch 3 joins `output-cache` (one bounded output cache; the position, ELK
+and inspection caches deleted; review round 10's four fixes), `slow-6337`
+(routing shapes as live views; the spatial index holds boxes and paths
+only) and `r11` (the marker cache holds plain data).
+- **CI, on its own machine, against `ff200e300`:** 17 steps match the
+  base. The layout gate passes over 1,099 inputs with 0 broken and 0
+  regressed. The default unit suite has no failure left once the deleted
+  position-cache tests are gone. Three switch-on tests still fail as on
+  the base (`custom-font-geometry`, `layout-optimization`,
+  `paint-certification` ER sibling); the cutover candidate and the
+  `small-fixes` lane fix them.
+- **One real failure, fixed here:** `check:browser-lazy` charged the ELK
+  kernel to Timeline, Gantt, C4, Treemap and Block, because the chunk
+  holding the solver seam now also holds helpers they load. Real Chromium
+  loads fetch no kernel for them, and their downloads shrank by about 12
+  KB. The report now charges a dynamic chunk to a family only when a
+  module the family imports names it. No budget changed.
+- **Review round 12:** no runtime failure in 25,584 comparisons; four
+  findings, all with fixes on batch 4's lanes.
+- **Timing machine:** G7(a) 0.946 and 0.947 with no diagram slower in both
+  runs; G7(b) 1.000; with a fresh `idPrefix` per render, heap after 400
+  renders is 52.7 MB against 55.7 MB on the previous head at shipped
+  defaults.
+- **Size:** non-test `src` is +812 / −2,798 lines; with tests, `src` is
+  +1,446 / −6,380.
 
 ### 2026-12-23 — Batch 2 merged after local CI
 

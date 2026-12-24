@@ -5,13 +5,12 @@ import { layoutGraphSync } from '../layout-engine.ts'
 import { graphWithLayoutLinkCurves, improveGraphCandidateOrder, groupsNarrowerThanTitlesBy } from '../basalt/graph/place/candidates.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { layoutOptimizationEvidenceOf, withLayoutOptimizationBudget, optionalLayout, canExploreLayout } from '../layout/optimization-budget.ts'
+import { layoutOptimizationEvidenceOf, withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
 import { nonRegressingAlternative, nonRegressingAlternativeRead, retainComparisonMetrics } from '../layout/non-regressing-alternative.ts'
-import { withCertifiedColdRouteGraph } from '../basalt/graph/candidate.ts'
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { certifyCandidate, retainSelection } from '../layout/certification.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import type { PositionedGraph, RenderOptions } from '../types.ts'
+import { expectOriginalRender } from './helpers/basalt-public.ts'
 
 const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
 
@@ -76,67 +75,20 @@ test('raw comparison keeps repeated dimension/path reads and ordered prepared-me
   })
 })
 
-
-function priorActualWork(): void {
-  optionalLayout(() => {
-    layoutGraphSync(parseMermaid('flowchart LR\nPriorA --> PriorB'))
-    layoutGraphSync(parseMermaid('flowchart LR\nPriorC --> PriorD'))
-  })
-}
-
-function direct(source: string, options: RenderOptions, prior = false): ReturnType<typeof sourceExpected> {
-  const owner = {}
-  const value = withLayoutOptimizationBudget(owner, options.graphLayout, () => {
-    if (prior) priorActualWork()
-    return withCertifiedColdRouteGraph(source, options, {}, selected => {
-      const value = selected.read(), { state, canvas } = value, frame = state.box(canvas)
-      return { width: frame.width, height: frame.height, certification: value.certification, uncertifiedLayout: value.uncertifiedLayout,
-        nodes: state.nodes.map(node => { const box = state.box(node.box); return { id: node.source.id, x: box.x, y: box.y, width: box.width, height: box.height } }),
-        edges: state.edges.map(edge => ({ source: edge.presentation.source, target: edge.presentation.target, points: state.pathPoints(edge.path).map(point => ({ ...point })), labelPosition: edge.label === undefined ? undefined : state.point(edge.label), routeCertificate: edge.presentation.routeCertificate })),
-        title: value.title && { text: value.title.text, ...state.point(value.title.anchor), block: value.title.block },
-      }
-    })
-  })
-  return { value, budget: layoutOptimizationEvidenceOf(owner) }
-}
-
-function sourceExpected(source: string, options: RenderOptions, prior = false) {
-  const owner = {}
-  const value = withLayoutOptimizationBudget(owner, options.graphLayout, () => {
-    if (prior) priorActualWork()
-    return withRouteGraphProducer(source, options, {}, producer => {
-      // Evaluation-only actual source execution; none of its output initializes
-      // a direct candidate or supplies a bundle/provenance claim to it.
-      const value = layoutGraphSync(producer.graph, producer.options)
-      return { width: value.width, height: value.height, certification: value.certification, uncertifiedLayout: value.uncertifiedLayout,
-        nodes: value.nodes.map(node => ({ id: node.id, x: node.x, y: node.y, width: node.width, height: node.height })),
-        edges: value.edges.map(edge => ({ source: edge.source, target: edge.target, points: edge.points, labelPosition: edge.labelPosition, routeCertificate: edge.routeCertificate })), title: value.title,
-      }
-    })
-  })
-  return { value, budget: layoutOptimizationEvidenceOf(owner) }
-}
-
-test('direct balanced preserves real accepted, unselected and skipped source outputs and the actual shared ledger', () => {
+test('a balanced public render keeps the original selection and search receipt', () => {
   const real = readFileSync(new URL('../../eval/layout-compare/fixtures/frankenmermaid-14.mmd', import.meta.url), 'utf8')
-  for (const source of [CROSSING, real, 'flowchart LR\nClearA --> ClearB', `---\ntitle: After actual balanced selection\n---\n${CROSSING}`]) {
-    const options = { graphLayout: { quality: 'balanced' as const } }, expected = sourceExpected(source, options), actual = direct(source, options)
-    expect(actual).toEqual(expected)
-    if (source === CROSSING) { expect(actual.value.certification?.strategy).toBe('prefer-model-order'); expect(actual.budget?.additionalProducerCalls).toBe(1) }
-    if (source === real) { expect(actual.value.certification?.attempts).toBe(2); expect(actual.budget?.alternativesAttempted).toBe(1); expect(actual.budget?.selected).toEqual([]) }
+  const balanced = { graphLayout: { quality: 'balanced' as const } }, fixed = { ...balanced, layoutHints: { adjacent: [['A', 'B', 'C', 'D']] } }
+  const cases: Array<[string, RenderOptions, number, string[]]> = [
+    [CROSSING, balanced, 1, ['prefer-model-order']], [real, balanced, 1, []], ['flowchart LR\nClearA --> ClearB', balanced, 0, []],
+    [`---\ntitle: After actual balanced selection\n---\n${CROSSING}`, balanced, 1, ['prefer-model-order']],
+    // A pinned order leaves nothing to search.
+    [CROSSING, fixed, 0, []],
+  ]
+  for (const [source, options, additional, selected] of cases) {
+    const search = expectOriginalRender(source, options).receipt.layoutOptimization
+    expect(search?.additionalProducerCalls).toBe(additional)
+    expect(search?.selected).toEqual(selected)
   }
-  const fixed = { graphLayout: { quality: 'balanced' as const }, layoutHints: { adjacent: [['A', 'B', 'C', 'D']] } }
-  expect(direct(CROSSING, fixed)).toEqual(sourceExpected(CROSSING, fixed))
-  expect(direct(CROSSING, fixed).budget?.additionalProducerCalls).toBe(0)
-})
-
-test('actual prior optional productions exhaust the shared allowance without resetting it for direct order search', () => {
-  const options = { graphLayout: { quality: 'balanced' as const } }, actual = direct(CROSSING, options, true)
-  expect(actual).toEqual(sourceExpected(CROSSING, options, true))
-  expect(actual.budget?.additionalProducerCalls).toBe(2)
-  expect(actual.budget?.alternativesAttempted).toBe(1)
-  expect(actual.value.certification?.strategy).toBe('default')
-  expect(actual.value.certification?.preference.selectedScore.edgeCrossings).toBe(1)
 })
 
 test('an optional producer callback failure retains the genuine first source geometry and original receipt', () => {
@@ -159,22 +111,6 @@ test('an optional producer callback failure retains the genuine first source geo
   expect(layoutOptimizationEvidenceOf(owner)?.alternativesAttempted).toBe(1)
   expect(layoutOptimizationEvidenceOf(owner)?.additionalProducerCalls).toBe(0)
   expect(layoutOptimizationEvidenceOf(owner)?.selected).toEqual([])
-})
-
-test('a nested isolated direct search restores an exhausted outer optional ledger', () => {
-  const outer = {}, inner = {}
-  withLayoutOptimizationBudget(outer, { quality: 'balanced' }, () => {
-    priorActualWork()
-    expect(canExploreLayout()).toBe(false)
-    withLayoutOptimizationBudget(inner, { quality: 'balanced' }, () => {
-      const value = direct(CROSSING, { graphLayout: { quality: 'balanced' } })
-      expect(value.value.certification?.strategy).toBe('prefer-model-order')
-    }, true)
-    expect(canExploreLayout()).toBe(false)
-  })
-  expect(layoutOptimizationEvidenceOf(inner)?.additionalProducerCalls).toBe(1)
-  expect(layoutOptimizationEvidenceOf(outer)?.additionalProducerCalls).toBe(2)
-  expect(layoutOptimizationEvidenceOf(outer)?.selected).toEqual([])
 })
 
 test('raw nonregression also rejects longer visible wire and genuinely prepared extra hyphen breaks', () => {

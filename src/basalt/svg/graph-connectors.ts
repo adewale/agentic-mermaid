@@ -706,7 +706,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
 
       if (row.leader === undefined) refuse()
       const identity = identities.find(recipe.id, 'edge')!
-      const operation: NoteLeader = ({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, targetOwner: note.targetOwner, targetKind: note.targetKind, id: recipe.id, from: recipe.from, to: recipe.to, paint: ({ ...recipe.paint }) })
+      const operation: NoteLeader = ({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, id: recipe.id, from: recipe.from, to: recipe.to, paint: ({ ...recipe.paint }) })
       accountSourceConnector(operation, (visit, reverse = false) => {
         if (reverse) { for (let at = recipe.points.length - 1; at >= 0; at--) if (!visit(writtenPoint(recipe.points[at]!))) return false }
         else for (const point of recipe.points) if (!visit(writtenPoint(point))) return false
@@ -1116,17 +1116,6 @@ function assertDrawingBackendConformance(request: ResolvedRenderRequest): void {
     if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
   })
 }
-/** Authentic same-slab source boundary. Caller-owned stores or structural
- * PositionedGraph projections cannot select geometry or identity context. */
-function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument
-function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'final', afterTitle?: (title: RouteTitle | undefined) => void): WrittenGraphDocument
-function constructRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, boundary: 'record' | 'final', afterTitle?: (title: RouteTitle | undefined) => void): RecordedGraphDocument | WrittenGraphDocument {
-  return withRouteGraphSvgTitleCheck(state, canvas, request, (title, write) => {
-    afterTitle?.(title)
-    return write(boundary)
-  })
-}
-
 /** The original preparation/title transaction, with final emission deferred
  * until the selected consumer actually needs bytes. */
 export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: number, request: ResolvedRenderRequest,
@@ -1176,20 +1165,9 @@ export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, req
   } catch (error) { producer.rollback(checkpoint); throw error }
 }
 
+/** The recorded drawing of a finished slab, before its final emission. */
 export function recordRouteGraphDocument(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RecordedGraphDocument {
-  return constructRouteGraphDocument(state, canvas, request, 'record')
-}
-/** Actual request finishing runs before the title/paint journal is published.
- * Output retains its independent unverified paint and viewport limitations. */
-export function writeRouteGraphSvg(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): WrittenGraphDocument {
-  return constructRouteGraphDocument(state, canvas, request, 'final')
-}
-/** Internal selected-request join. This observes the title actually projected
- * by this coordinator; it accepts no caller title, skip flag or receipt. A
- * callback alone does not certify layout: only the closed candidate entry
- * attaches its genuine pre-append decision to the separate written output. */
-export function writeRouteGraphSvgWithTitleCheck(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, afterTitle: (title: RouteTitle | undefined) => void): WrittenGraphDocument {
-  return constructRouteGraphDocument(state, canvas, request, 'final', afterTitle)
+  return withRouteGraphSvgTitleCheck(state, canvas, request, (_title, write) => write('record'))
 }
 /** The real final-only producer has already completed its title phase. */
 export function writeFinalRouteGraphSvg(input: FinalRouteDrawingData, request: ResolvedRenderRequest, captureBackend = false) {

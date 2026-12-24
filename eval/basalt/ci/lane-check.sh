@@ -4,7 +4,7 @@
 #   --output-change: the lane's change is meant to alter SVG output; the corpus digest is
 #   then reported but not required to equal the frozen value.
 # Checks: typecheck (tsconfig.json, tsconfig.repo.json); biome lint of the
-# changed lintable files; SVG corpus digest (must be 5c26de4c5e29c74a with 0 errors); the test
+# changed lintable files; SVG corpus digest (must be 4bb43c9418b7690f with 0 errors); the test
 # files under src/__tests__ and eval/ related to the change, in the default and Basalt
 # (AM_TEST_BACKEND=basalt) modes. "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
@@ -16,7 +16,7 @@ set -u
 CI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${CI_OUT:-/tmp/am-ci-local}; PAR=${CI_TEST_PARALLEL:-2}; BASE=${LANE_BASE:-origin/basalt-backend}
 tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
-FROZEN=5c26de4c5e29c74a
+FROZEN=4bb43c9418b7690f
 wt=$(realpath "$1"); outputChange=0; [ "${2:-}" = --output-change ] && outputChange=1
 cd "$wt" || exit 2
 sha=$(git rev-parse --short=9 HEAD); dirty=$(git status --porcelain --untracked-files=no | grep -q . && echo +dirty)

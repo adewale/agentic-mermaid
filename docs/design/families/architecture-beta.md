@@ -102,11 +102,11 @@ lint list is registry-owned (below):
 | `idealEdgeLengthMultiplier` | wired | layer gap scaled around upstream's `1.5` default: `round(56 × m / 1.5)` — upstream defines it as ideal same-group edge length, and the layer gap is the deterministic edge length between connected ranks |
 | <!-- BEGIN GENERATED: noop-keys:architecture -->`edgeElasticity`, `numIter`, `randomize`, `seed`<!-- END GENERATED: noop-keys:architecture --> | lint | fcose force-simulation knobs with no meaning in a deterministic layout; each present key is named by verify's Tier-3 `INEFFECTIVE_CONFIG` (the architecture descriptor's `config.noopKeys` in `src/agent/families.ts`) |
 
-`resolveArchitectureRenderOptions()` folds the wired keys into RenderOptions
-and is consumed by BOTH the SVG render hook and verify's layout adapter
-(`src/agent/family-layouts.ts`), so `verify.layout` stays truthful under
-config. The typed section shape is `ArchitectureRuntimeConfig` in
-`src/mermaid-source.ts`.
+`resolveArchitectureVisualConfig()` reads the wired keys, and the family's SVG
+hooks (`src/svg-family-hooks/architecture.ts`) fold the spacing keys into
+RenderOptions. Render, layout and verify share those hooks, so
+`verify.layout` stays truthful under config. The typed section shape is
+`ArchitectureRuntimeConfig` in `src/mermaid-source.ts`.
 
 Consumed Architecture theme colors use the shared color-admission boundary:
 `clusterBkg` (group fill and derived header color), `clusterBorder` (group

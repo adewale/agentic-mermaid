@@ -11,7 +11,7 @@ import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.
 import { createRouteCandidateRead } from './candidate-read.ts'
 import { withPlacementRouteProductions, type ProducedRouteGeometry } from './production.ts'
 import type { RouteDrawingInputs } from './route/model.ts'
-import type { RouteProductionOptions } from './produce.ts'
+import type { RouteProductionOptions } from './resolved-produce.ts'
 
 type PlacementFacts = ReturnType<ReturnType<typeof createRouteCandidateRead>['facts']>
 type NodeText = Pick<PositionedNode, 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>

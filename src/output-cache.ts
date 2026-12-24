@@ -89,6 +89,3 @@ function evidenceCopy(value: unknown): unknown {
   const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
   return Object.isFrozen(value) ? Object.freeze(copy) : copy
 }
-
-/** Test and benchmark seam: forget every cached output. */
-export function clearGraphicalOutputCache(): void { outputs.clear() }

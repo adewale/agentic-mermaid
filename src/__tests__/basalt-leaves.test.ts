@@ -40,8 +40,6 @@ test('records post-format rectangle numbers independently of source geometry and
     expect(observation.numbers.x).not.toBe(original)
     for (const name of ['x', 'y', 'width', 'height', 'rx', 'stroke-width']) expect(observation.numbers[name]).toBe(Number(attrs[name]))
     expect(written.observation.geometry.boxes.x[0]).toBe(Number(attrs.x))
-    expect(written.source.revision).toBe(list.geometry.revision)
-    expect(written.source.revision).toBe(slab.revision)
     expect(written.svg).toContain('data-id="A&lt;&amp;&quot;&#10;B"')
     expect(written.svg).toContain('fill="var(--_node-fill)"')
     for (const width of ['1.', '+1e0', ' .5px ']) {
@@ -63,7 +61,6 @@ test('reads grid coordinates exactly while retaining actual prepared wrapping in
     const written = writeLeaves(list)
     expect(written.observation.operations[0]!.numbers.x).toBe(12345 / 128)
     expect(written.svg).toContain('data-prepared-text="true"')
-    expect(written.limitations.join(' ')).toContain('descendant glyph')
 
   })
 

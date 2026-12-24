@@ -273,8 +273,7 @@ export interface ClassRuntimeConfig extends MermaidConfigMap {
 
 /**
  * Mermaid's documented er config shape (wire-or-warn, P4): layoutDirection +
- * nodeSpacing/rankSpacing are wired (src/er/layout.ts
- * applyErFrontmatterConfig); the rest emit INEFFECTIVE_CONFIG
+ * nodeSpacing/rankSpacing are wired (src/er/layout.ts); the rest emit INEFFECTIVE_CONFIG
  * (the family's config.noopKeys in src/agent/families.ts).
  */
 export interface ErRuntimeConfig extends MermaidConfigMap {
