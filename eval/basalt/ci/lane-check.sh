@@ -10,7 +10,8 @@
 # the heap kept per render (probe/cold.mjs heap, about a minute). "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
 # changed module's basename, test files importing a changed module (direct imports, by grep),
-# plus every src/__tests__/basalt-*.test.ts when anything under src/basalt or src/scene changed.
+# plus every src/__tests__/basalt-*.test.ts and the REQUIRED files when anything under src/basalt or
+# src/scene changed; a missing REQUIRED file fails the check. A deleted module counts as changed.
 # eval/mermaid-modern-compat is excluded (needs the Mermaid reference clone). Test timeout
 # 120000 ms. Logs go to ${CI_OUT:-/tmp/am-ci-local}/lanes/. CI_TSC and CI_TEST_PARALLEL as in ci-local.sh.
 set -u
@@ -18,6 +19,9 @@ CI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${CI_OUT:-/tmp/am-ci-local}; PAR=${CI_TEST_PARALLEL:-2}; BASE=${LANE_BASE:-origin/basalt-backend}
 tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; elif [ "$1" = tsconfig.json ] && [ -f scripts/ci/typecheck-core.ts ]; then bun scripts/ci/typecheck-core.ts; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
 FROZEN=4bb43c9418b7690f
+# What src/basalt and src/scene must keep, in tests that no name or import ties
+# to those modules: the work limits are rendered in a child process.
+REQUIRED='src/__tests__/scene-work-limits.test.ts src/__tests__/paint-certification.test.ts'
 wt=$(realpath "$1"); outputChange=0; [ "${2:-}" = --output-change ] && outputChange=1
 cd "$wt" || exit 2
 sha=$(git rev-parse --short=9 HEAD); dirty=$(git status --porcelain --untracked-files=no | grep -q . && echo +dirty)
@@ -27,6 +31,9 @@ note() { echo "$1" >> "$summary"; }
 
 changed=$( { git diff --name-only --diff-filter=d "$BASE"; git ls-files --others --exclude-standard; } | sort -u)
 printf '%s\n' "$changed" > "$out/changed.txt"
+# A deleted module still selects the tests named after it or importing it.
+deleted=$(git diff --name-only --no-renames --diff-filter=D "$BASE")
+goneTests=$(printf '%s\n' "$deleted" | grep -E '\.test\.ts$' || true)
 
 rc=0; tsc tsconfig.json > "$out/typecheck-core.log" 2>&1 || rc=$?
 note "$([ $rc -eq 0 ] && echo PASS || echo FAIL) typecheck tsconfig.json"
@@ -52,16 +59,21 @@ else note "SKIP heap (no change under src outside src/__tests__)"; fi
 
 alltests=$( { git ls-files 'src/__tests__/*.test.ts' 'eval/*.test.ts'; git ls-files --others --exclude-standard 'src/__tests__/*.test.ts' 'eval/*.test.ts'; } | grep -v '^eval/mermaid-modern-compat/' | sort -u)
 related=$(printf '%s\n' "$changed" | grep -E '\.test\.ts$' | grep -E '^(src/__tests__|eval)/' | grep -v '^eval/mermaid-modern-compat/' || true)
-for f in $(printf '%s\n' "$changed" | grep -E '\.(ts|tsx|mjs|js)$' | grep -vE '\.test\.ts$' | grep -E '^(src|eval|scripts)/' || true); do
+for f in $(printf '%s\n' "$changed" "$deleted" | grep -E '\.(ts|tsx|mjs|js)$' | grep -vE '\.test\.ts$' | grep -E '^(src|eval|scripts)/' || true); do
   stem=${f%.*}; base=$(basename "$stem")
   [ "$base" = index ] && base=$(basename "$(dirname "$stem")")
   rel=${stem#src/}; rel=${rel#eval/}
   related+=$'\n'$(printf '%s\n' "$alltests" | grep -F "$base" || true)
   related+=$'\n'$(printf '%s\n' "$alltests" | xargs grep -lE "from ['\"][./]*(src/|eval/)?${rel//./\\.}(\.ts|\.js|\.mjs)?['\"]|import\(['\"][^'\"]*${rel//./\\.}(\.ts|\.js|\.mjs)?['\"]" 2>/dev/null || true)
 done
-if printf '%s\n' "$changed" | grep -qE '^src/(basalt|scene)/'; then
+if printf '%s\n' "$changed" "$deleted" | grep -qE '^src/(basalt|scene)/'; then
   related+=$'\n'$(printf '%s\n' "$alltests" | grep -E '^src/__tests__/basalt-[^/]*\.test\.ts$' || true)
+  for f in $REQUIRED; do
+    related+=$'\n'$f
+    [ -f "$f" ] || note "FAIL required test file is missing: $f (renamed or deleted? update REQUIRED in lane-check.sh)"
+  done
 fi
+[ -z "$goneTests" ] || note "INFO test files deleted since $BASE: $(echo $goneTests)"
 related=$(printf '%s\n' "$related" | grep . | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 printf '%s\n' "$related" > "$out/tests.txt"
 
