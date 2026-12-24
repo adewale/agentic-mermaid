@@ -1,4 +1,4 @@
-import { classRelationshipTerminalClearance, classEndpointTextCandidates, RELATION_LABEL_HALO_WIDTH } from './relationship-paint.ts'
+import { CLASS_PLAIN_TERMINAL_LEAD, classRelationshipTerminalClearance, classEndpointTextCandidates, RELATION_LABEL_HALO_WIDTH } from './relationship-paint.ts'
 import { measuredRouteContactPairBudget, scoreMeasuredRouteCrossings, createOwnedMeasuredRouteContactValidator, type OwnedMeasuredRouteNumericSeed } from '../layout/measured-route-safety.ts'
 import type { MeasuredRouteGraph } from '../layout/measured-graph.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
@@ -202,12 +202,12 @@ function measureClassCards(diagram: ClassDiagram, style: ResolvedRenderStyle): C
 }
 
 function classTerminalLead(diagram: ClassDiagram, style: ResolvedRenderStyle): number {
-  let lead = 0
+  let lead = CLASS_PLAIN_TERMINAL_LEAD
   for (const rel of diagram.relationships) {
     const terminal = classRelationshipTerminalClearance(rel, style)
     lead = Math.max(lead, terminal.start, terminal.end)
   }
-  return lead ? lead + style.edgeBendRadius : 0
+  return lead + style.edgeBendRadius
 }
 
 function hasClassHierarchyFan(diagram: ClassDiagram): boolean {

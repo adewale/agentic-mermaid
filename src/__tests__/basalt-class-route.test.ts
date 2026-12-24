@@ -146,3 +146,35 @@ describe('self-loop contact construction equals the positioned constructor', () 
     expect(() => assertClassElkSelfContactsClear(positioned, style, expected, createClassMarkerAdmissionWork())).toThrow('unproved final support')
   })
 })
+
+// Refs #641. A plain (`--`) or dotted (`..`) end paints no marker, and with
+// no marker anywhere in the diagram the lead between a card and a route's
+// first bend was 0: the second link at a class ran along the card's outline
+// and the layout was refused. Every end keeps a stem out of its card.
+const links = (kind: string, count: number, inward: boolean, decorate = (statement: string): string => statement): string =>
+  ['B', 'C', 'D'].slice(0, count).map(other => decorate(inward ? `${other} ${kind} A` : `A ${kind} ${other}`)).join('\n')
+const PLAIN_LINKS: Array<{ name: string; body: string; look?: string }> = [
+  ...['--', '..'].flatMap(kind => [2, 3].flatMap(count => [false, true].map(inward => ({ name: `${count} of ${kind} ${inward ? 'into' : 'out of'} one class`, body: links(kind, count, inward) })))),
+  { name: 'captions', body: links('--', 2, false, statement => `${statement} : uses`) },
+  { name: 'multiplicities and captions', body: 'A "1" -- "*" B : uses\nA "1" -- "*" C : owns' },
+  { name: 'a plain and a dotted link', body: 'A -- B\nA .. C' },
+  { name: 'left to right', body: `direction LR\n${links('--', 2, false)}` },
+  { name: 'rounded bends', body: links('--', 3, false), look: 'status-dashboard' },
+]
+for (const { name, body, look } of PLAIN_LINKS) test(`markerless links leave and enter their cards by a stem: ${name}`, () => {
+  const source = `classDiagram\n${body}`, diagram = parse(source), face = look ? resolveStyleStackWithFace(look).face : undefined
+  const basalt = view(layoutClassModel(classModel(diagram, {}, source, face))), current = expected(layoutClassDiagram(structuredClone(diagram), {}, face))
+  expect(basalt).toEqual(current)
+  const cards = basalt.cards.map(([x, y, width, height]) => ({ x: x as number, y: y as number, right: (x as number) + (width as number), bottom: (y as number) + (height as number) }))
+  const onOutline = ([x, y]: number[]): boolean => cards.some(card => x! >= card.x && x! <= card.right && y! >= card.y && y! <= card.bottom && (x === card.x || x === card.right || y === card.y || y === card.bottom))
+  const outside = ([x, y]: number[]): boolean => cards.every(card => x! < card.x || x! > card.right || y! < card.y || y! > card.bottom)
+  expect(basalt.routes.length).toBe(diagram.relationships.length)
+  for (const [route] of basalt.routes) {
+    const points = route as number[][]
+    for (const [contact, next] of [[points[0]!, points[1]!], [points.at(-1)!, points.at(-2)!]]) {
+      expect(onOutline(contact!)).toBe(true)
+      expect(outside(next!) || points.length === 2).toBe(true)
+      expect(Math.abs(next![0]! - contact![0]!) + Math.abs(next![1]! - contact![1]!)).toBeGreaterThanOrEqual(10)
+    }
+  }
+})
