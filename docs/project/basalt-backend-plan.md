@@ -2007,6 +2007,27 @@ if a family's Basalt path is not faster than its current one.
     and certification apply to it as to every drawing. The rest of Phase B
     stays unauthorised.
 
+51. Owner decisions of 24 December 2026, about 20:30 UTC, answering two
+    questions on the owner's ideas 3 and 6: "1- yes 2- yes".
+    (1) Incremental routing within a render (a dependency-aware worklist
+    over the routing passes) is measured and declined. On the 217 real
+    Flowchart and State diagrams, repeated routing queries that would find
+    nothing changed, or only far-away changes, are 8.5% of routing time and
+    about 3.4% of a render, before the cost of tracking, lookup and undoing
+    on rollback; 1.7% of routing on `flowchart-50`. With identical geometry,
+    two queries still answered differently 108 times, so geometry alone is
+    not a safe key. Instead `basalt/measured-text` builds one stateless
+    change: the port-lanes check counts only the caption and route pairs
+    that changed in a slide (about 6% of a `flowchart-50` render, at most
+    1.6% of any real one), checked against the full count on every real and
+    generated input. (2) TRANS-19 is finished for one drawing path per
+    family and less code to maintain, not for download size: removing
+    `renderer.ts` saves about 1.5% of the Swimlane and Agentflow lazy
+    downloads (8.3 kB of 561 and 581 kB gzip); their growth is Basalt's own
+    layout, writer and paint code. `basalt/kit-cutover` does it after layer
+    3, by deriving Scene, sketch and strict rendering from Basalt's drawing
+    records.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
