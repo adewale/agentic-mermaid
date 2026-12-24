@@ -1697,6 +1697,55 @@ if a family's Basalt path is not faster than its current one.
       The integrator decides what goes in, checks the merges and makes the
       merge to `basalt-backend`.
 
+42. Work that moves the needle on speed is assigned, and three process
+    faults are fixed (owner instruction, 24 December 2026: "Fix B15-1 and
+    B15-2. Assign the work that will move the needle. Fix what went
+    wrong."). The items below are the integrator's application of that
+    instruction; none changes a gate's pass rule or what is drawn.
+    - **What the evidence showed.** Shaving the current work has given 2–5%
+      a change, and Flowchart and State stand at about 0.93–0.95 of the
+      current pipeline. Two costs had not been measured. Cost grows faster
+      than size: a 7-node flowchart takes 14 ms and a 50-node one 165–173
+      ms, where Mermaid 13 takes 1.5 and 3.9 ms; the 22 most expensive real
+      diagrams hold about half of all CPU. And a one-shot render is mostly
+      import: 298 ms packaged under Node, of which import is 199 ms and the
+      first render 77 ms.
+    - **Assigned.**
+      - `basalt/route-savings`: growth of each pass with size, then pruning
+        of pairs that provably cannot change the answer, with identical
+        output, and a `scale` measure.
+      - `basalt/small-fixes`: what import and the first render are made
+        of, then the changes that alter no behaviour, and a `oneshot`
+        measure. A change to a public surface is reported, not built.
+      - `basalt/kit-speed`: Class and ER at least as fast as the current
+        pipeline. `basalt/kit-cutover` keeps Block, Usecase and Swimlane.
+      - `basalt/r15-fixes`: review findings B15-1 (fields the writer
+        records and nothing reads) and B15-2 (a heap check that passes
+        planted leaks).
+    - **Fault 1: the speed gate measured one distance.** G7 compares
+      Basalt with the pipeline it replaces. Growth with size and one-shot
+      cost are now measured and reported with every timing run and every
+      two-hourly check. They are reported measures with no threshold; a
+      threshold is the owner's to set once there is a baseline.
+    - **Fault 2: each family port rebuilt views, arrays and keys on every
+      read, and speed was measured after the port.** A lane now reports a
+      count table per family before its first timing (objects built by
+      accessors, text lookups, boxes and points written, against the
+      current pipeline), and every commit that touches a render path
+      carries its in-process comparison before it is pushed
+      (`docs/project/basalt-lanes.md`).
+    - **Fault 3: instances were patched before the class was closed.** An
+      entry that drew without Basalt was found three times, and a limit
+      that other surfaces enforce three times. The second finding of a
+      class is fixed at its one owner, with a test driven by the owner's
+      own table (the entries; the validator's limits) so that a new member
+      cannot be missed.
+    - **Not assigned.** Work that is itself the decision stays as it is:
+      the second placement (11% of mean CPU on 8 diagrams; defaulting to
+      the usual winner redraws 33 real diagrams, 16 of them worse) and
+      certification (decision 10). Changing either changes drawings or
+      what is guaranteed, which is Phase B and not open (decision 38).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

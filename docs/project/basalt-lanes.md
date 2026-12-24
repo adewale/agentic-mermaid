@@ -37,6 +37,24 @@ decisions in §10 bind), current state is in
   change is a gain only when its interval does not overlap the control's.
   Count work (calls, reads, writes, cache misses) on both pipelines before
   trusting a profile (decision 35). Never invent a number.
+- **Count before you time (decision 42).** An accessor on a hot path
+  returns a view or a stored value; it never builds an object, array or
+  key per read. Before a family's first timing, report a count table per
+  render on its real diagrams, Basalt against the current pipeline:
+  objects and arrays built by accessors, text preparations and lookups,
+  boxes and points written, slab appends, number formats. A count where
+  Basalt is higher is removed or explained in one line.
+- **Time before you push (decision 42).** A commit that touches a render
+  path, a correctness fix included, carries its in-process comparison in
+  the message: the change behind a temporary flag in one checkout, arms
+  shuffled, per-thread CPU, a self-against-self control, the family's
+  real diagrams. Two checkouts in one process differ by about 4% on their
+  own, and two processes cannot resolve 3%.
+- **Close the class (decision 42).** When a finding is the second of its
+  kind (an entry that draws without Basalt, a limit one surface enforces
+  and another does not), fix it at the one owner and drive the test from
+  the owner's own table, so a new member fails until it is handled. Do
+  not copy the table into the test.
 - **Before reporting.** Merge the current `origin/basalt-backend`, then
   run `eval/basalt/ci/lane-check.sh <checkout>` and quote its output. A
   failure that also fails on the base is pre-existing: say so. Any other
