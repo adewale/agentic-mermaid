@@ -2234,3 +2234,139 @@ Response:
 - **How to confirm:** one call per write, counted on a render.
 
 Response:
+
+## Round 16, 24 December 2026, 04:34–07:01 UTC
+
+Target: the third layer of the stack, `basalt/kit-cutover` at `87fb31cef`
+against `basalt/stack-b4` at `9ebcdf2bb`: Use Case, Agentflow, Architecture,
+C4 and Class on Basalt by default with their old layouts deleted; Block, ER
+and Swimlane left on the current pipeline.
+
+**Correctness reviewer: three findings, then two follow-up audits.** No
+output difference in the five families or the three left out: head default
+against base current, 0 differences over 3,924 real, 13,860 variant and
+90,000 generated renders under 36 option sets and two host measurers, and
+over 46,816 more comparisons of Scene, layout, verify, PNG and terminal
+output. Every entry imported alone draws all ten families. The follow-up
+audits found R16-1 and R16-2, and that two CI steps end in `| tee` without
+`pipefail` and so cannot report failure.
+
+**Performance and simplicity reviewer: four findings.** Non-test `src` is
++788 / −9,765 lines; four of the five families delete more than they add.
+The sync bundles are under their ceilings (svg 962,926 B gzip). The five
+families are level with the current pipeline within about 3% on this
+reviewer's method; the timing machine's table is the finer reading.
+
+Other findings not logged here: the unit job for all ten families ran no
+test on this head (fixed in `f62dfdc49`); TRANS-13 was closed with
+duplication left in `c4/paint.ts` (restored in `634853a87`); Class computes
+a marker-ink verdict nothing reads (cost recorded under TRANS-11); Class
+draws from a retained placement and ignores a layout edited in place.
+
+### R16-1 (blocker): authored style values reach the SVG unchecked, and a Venn fill makes a browser fetch an external URL
+
+- **Where:** `f6ccb7098` (trusted drawings skip the Scene validator's paint
+  checks; `src/scene/scene-validation-core.ts`) and `6607b475c` (the final
+  scan reduced to `<style>` blocks; `src/graphical-render.ts:250`); Venn
+  admits no style value (`src/families/venn/renderer.ts:29, 46, 57`).
+- **Claim:** for some authored style values the skipped paint check was
+  the first and only check. `style A fill:"url(http://…)"` on a Venn set
+  is written into the SVG, and Chromium requests the URL, by default and
+  under `security: 'strict'`; `am render --security strict` exits 0.
+- **Evidence:** request intercepted in Chromium, inline and as a document.
+  Replaying 1,310 source-driven cases: `main` refuses 849, which
+  `basalt-backend` writes verbatim (Venn paint, `stroke-dasharray` in Class,
+  ER, Block and Requirement, widths in several families). A `300%` stroke
+  width paints over neighbouring shapes. No script execution found in
+  about 512,000 hostile cases. `main` refuses all of them.
+- **Origin:** introduced by `f6ccb7098` and `6607b475c` on this branch.
+- **Suggested change:** admit every authored style property every family
+  writes, run the paint checks for trusted drawings, and restore the full
+  final scan, including on Basalt's own finish.
+- **How to confirm:** the Venn source is refused in default and strict
+  through the library, the CLI and MCP; the 849 cases are refused exactly
+  as on `main`; Chromium requests nothing.
+
+Response:
+
+### R16-2 (important): unit tests never draw the way the package does
+
+- **Where:** `src/__tests__/fc-seed.preload.ts` sets
+  `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`; `retainedDirectDrawing`
+  (`src/scene/positioned.ts:68`) then bypasses direct drawing.
+- **Claim:** the trusted drawing path of `f6ccb7098` is not exercised by an
+  ordinary in-process test, so a regression test for R16-1 written the
+  usual way passes with the hole open. The same switch makes the Agentflow
+  and Swimlane SVG writers decline in most of their test files.
+- **Evidence:** inside `bun test`, the Venn source and a Class
+  `stroke-dasharray:zqx` are refused in all three test modes; the same tree
+  without the preload draws both. Of nine related test files, three reach
+  the trusted path.
+- **Origin:** the preload predates this layer; it hid a defect introduced
+  on this branch.
+- **Suggested change:** run the security, authored-style and per-family
+  render tests with assertions off as well.
+- **How to confirm:** the R16-1 regression test fails on a head without the
+  fix when run in the package's mode.
+
+Response:
+
+### R16-3 (important): the two-arm gates compare Basalt with itself for families whose old layout is deleted
+
+- **Where:** `.github/workflows/ci.yml` (about lines 390–411),
+  `eval/basalt/kit-oracle.ts`, `eval/basalt/g1b.ts:216-229`.
+- **Claim:** with the old layouts gone, both arms call the same layout for
+  Class, C4, Architecture, Use Case, Agentflow, Swimlane and Block. G1b's
+  "0 differ" and G1a's "certificate no worse than current" are true by
+  construction there. `g1b --pipeline flowchart-state` silently captured
+  `'current'`.
+- **Evidence:** a C4 card moved 25 px off its routes and the canvas doubled:
+  G1b current against Basalt reports "23 renders, 0 differ"; the same
+  classifier against the real head reports 23 of 23 differ. Counters in
+  each pipeline's layout show both arms on Basalt for the seven families.
+- **Origin:** introduced by the deletions.
+- **Suggested change:** name the pipelines, refuse unknown values, prove
+  the two arms differ before comparing, and compare deleted families
+  against the base checkout or stored captures.
+- **How to confirm:** the C4 mutant fails the gate.
+
+Response:
+
+### R16-4 (important): the Class header-lane code lost all test protection
+
+- **Where:** deleted `src/__tests__/basalt-class-route.test.ts`; code in
+  `src/basalt/families/class/header-lanes.ts:122, 183, 212, 340, 375` and
+  `surfaces.ts:253` (`cf9520694`).
+- **Claim:** the deletion table says the corpus digest and the Class tests
+  hold the drawing, but no real diagram reaches these stages, as the
+  deleted file itself said.
+- **Evidence:** six one-line breaks each fail the deleted file on the base;
+  on the head each passes 17 Class and route test files, and together they
+  pass the 106 files that mention Class. On the two deleted sources each
+  break changes the SVG, receipt, layout and verify, or turns the render
+  into "No certified layout".
+- **Origin:** introduced by `cf9520694`.
+- **Suggested change:** restore the six cases with literal expected
+  geometry, which head and base agree on today.
+- **How to confirm:** each of the six breaks fails a test.
+
+Response:
+
+### R16-5 (important): the Use Case lazy download carries 72 KB it never uses
+
+- **Where:** `src/basalt/graph/family-graph.ts:5-6`.
+- **Claim:** Use Case's layout imports two helpers from files that also
+  hold the Flowchart and State SVG continuation, so it downloads the graph
+  SVG writer, the Flowchart and State parsers and Swimlane storage while
+  drawing with its own paint. The ceiling's slack hid it.
+- **Evidence:** budgeted gzip 464,799 → 568,678 B (+22%). Moving the helpers
+  to their own files gives 496,749 B with identical output on 656 real
+  diagrams.
+- **Origin:** introduced by this layer as a default download.
+- **Suggested change:** move the helpers to their own files, and have the
+  lazy report fail if a family loads the parser or graph writer it does not
+  use.
+- **How to confirm:** `src/parser.ts` and `svg/graph-connectors.ts` are
+  absent from Use Case's static import graph.
+
+Response:
