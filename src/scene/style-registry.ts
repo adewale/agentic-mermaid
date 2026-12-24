@@ -297,6 +297,8 @@ export function registerStyle(spec: StyleSpec, options: StyleRegistrationOptions
   })
 }
 
+/** Our own styles are constants, so the suite proves each one valid once
+ * (style-spec-authority.test.ts) and a process start does not prove it again. */
 function registerBuiltInStyle(
   spec: InternalStyleSpec,
   kind: StyleRegistryKind = 'look',
@@ -305,8 +307,6 @@ function registerBuiltInStyle(
   if (!spec.name) throw new Error('registerBuiltInStyle requires a name')
   const localName = spec.name
   const canonicalId = canonicalExtensionId(kind, localName)
-  const publicProblems = validateStyleSpec(stripInternalStyle({ ...spec, name: canonicalId }))
-  if (publicProblems.length) throw new Error(`Invalid built-in style "${canonicalId}": ${publicProblems.join('; ')}`)
   registerCanonicalStyle(
     { ...spec, name: canonicalId },
     kind,

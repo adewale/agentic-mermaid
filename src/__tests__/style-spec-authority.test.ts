@@ -169,6 +169,12 @@ describe('StyleSpec has one projected field authority', () => {
     expect(resolveStyleStack({ formatVersion: undefined, colors: { bg: '#fff' } })?.formatVersion).toBe(1)
   })
 
+  // Registering a built-in checks only its name, so this is where one is proved valid.
+  test('every built-in style is a valid public StyleSpec', () => {
+    const invalid = knownStyleDescriptors().flatMap(({ identity, spec }) => validateStyleSpec(spec).map(problem => `${identity.id}: ${problem}`))
+    expect(invalid).toEqual([])
+  })
+
   test('crisp and every picker choice come from registered descriptors', () => {
     const descriptors = knownStyleDescriptors()
     const crisp = descriptors.find(descriptor => descriptor.identity.id === 'look:crisp')
