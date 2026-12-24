@@ -1994,6 +1994,55 @@ if a family's Basalt path is not faster than its current one.
     as before. Layer 3 still merges only after its review round checks that
     the behaviour of the 184 tests it removed or renamed is still covered.
 
+50. Owner decision of 24 December 2026, about 20:25 UTC: "I authorise the
+    Phase B prototype." It answers the integrator's question on the owner's
+    idea 5: a direct layout engine for simple paths and small acyclic graphs
+    that assigns ranks, ports, routes and caption lanes together instead of
+    general placement followed by corrective passes, and falls back to the
+    existing engine when its constraints cannot be satisfied. The
+    authorisation covers a prototype only, behind an internal selector that
+    is off by default; it changes no drawing that ships and does not become
+    the default without a further owner decision. Its drawings are judged on
+    real diagrams by `docs/contributing/diagram-quality.md`, and validation
+    and certification apply to it as to every drawing. The rest of Phase B
+    stays unauthorised.
+
+51. Owner decisions of 24 December 2026, about 20:30 UTC, answering two
+    questions on the owner's ideas 3 and 6: "1- yes 2- yes".
+    (1) Incremental routing within a render (a dependency-aware worklist
+    over the routing passes) is measured and declined. On the 217 real
+    Flowchart and State diagrams, repeated routing queries that would find
+    nothing changed, or only far-away changes, are 8.5% of routing time and
+    about 3.4% of a render, before the cost of tracking, lookup and undoing
+    on rollback; 1.7% of routing on `flowchart-50`. With identical geometry,
+    two queries still answered differently 108 times, so geometry alone is
+    not a safe key. Instead `basalt/measured-text` builds one stateless
+    change: the port-lanes check counts only the caption and route pairs
+    that changed in a slide (about 6% of a `flowchart-50` render, at most
+    1.6% of any real one), checked against the full count on every real and
+    generated input. (2) TRANS-19 is finished for one drawing path per
+    family and less code to maintain, not for download size: removing
+    `renderer.ts` saves about 1.5% of the Swimlane and Agentflow lazy
+    downloads (8.3 kB of 561 and 581 kB gzip); their growth is Basalt's own
+    layout, writer and paint code. `basalt/kit-cutover` does it after layer
+    3, by deriving Scene, sketch and strict rendering from Basalt's drawing
+    records.
+
+52. Owner decisions of 24 December 2026, about 20:55 UTC: "1- yes 2- yes".
+    (1) Library callers may ask for certification up front through a new
+    public render option, `certify: true`, resolved into the request and
+    left out of the request digest, so SVG, PNG and layout calls follow it.
+    The lazy `layoutCertification` field stays for callers that do not ask;
+    our own consumers ask up front, and a 'certificate-rerender' work count
+    holds their second renders at 0 (`basalt/construct`). (2) Splitting the
+    CLI into one module per command is measured and declined. On the built
+    package, a stub that loads only what each command needs saves at most
+    about 8% of a one-shot run on Node (only `verify` clearly, about 28 ms)
+    and 8-10% on Bun, for five more entry points and 17 more package files.
+    One module per family was also built and dropped: it made importing the
+    library about 18% slower. The family loading already built on
+    `basalt/r9-4b` stays: a plain SVG render loads 4.0 MB in place of 5.0.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
