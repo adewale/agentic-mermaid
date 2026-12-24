@@ -1,4 +1,4 @@
-import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../../../scene/drawing.ts'
+import type { DrawingFactory, DrawingDocument } from '../../../scene/drawing.ts'
 import type { RenderContext, PositionedNode, PositionedGroup, PositionedEdge } from '../../../types.ts'
 import type { PositionedC4Diagram } from './layout.ts'
 import type { C4Boundary, C4Element } from '../../../c4/types.ts'
@@ -287,5 +287,3 @@ function relationshipFields(edge: PositionedEdge, style: ResolvedRenderStyle, sc
   }
   return fields(connectorPolylineGeometry(points))
 }
-
-export const lowerC4OnBasalt = sceneLowering<PositionedC4Diagram>(drawC4OnBasalt)

@@ -4,19 +4,14 @@ import { resolveDiagramColors } from '../../../color-resolver.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { observeWork } from '../../../performance-observations.ts'
-import { admitClassModel, classModel, type ClassModel } from './model.ts'
+import { admitClassModel, type ClassModel } from './model.ts'
 import { assertClassMarkerInk } from './marker-ink.ts'
-import { type ClassPaintContext, drawBasaltClass } from './paint.ts'
 import { type ClassPlacement, classMarkersAdmitted, emptyClassPlacement, placeClass, placePass } from './place.ts'
 import { positionedClassView } from './positioned.ts'
 import { HeaderRouteCapacityError } from './checks.ts'
 import { finishClass } from './route.ts'
 import { type ClassWork, classMarkerHeaderInsets, createClassWork } from './surfaces.ts'
-import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
-import type { ClassDiagram, PositionedClassDiagram } from '../../../class/types.ts'
-import type { InternalStyleFace } from '../../../scene/style-registry.ts'
-import type { RenderOptions } from '../../../types.ts'
-import { assertClassDiagramWork } from '../../../shared/family-work-limits.ts'
+import type { PositionedClassDiagram } from '../../../class/types.ts'
 
 /** The class family on Basalt's own data through finishing and marker admission (cards, frames,
  * routes, text anchors, notes and the title band on the slab). */
@@ -67,25 +62,15 @@ function finishWithinLoop(model: ClassModel, work: ClassWork): ClassPlacement {
   }
 }
 
-/** The class drawing of a Basalt placement, for any drawing factory: the
- * direct writer or the Scene. */
-export function basaltClassDrawing(placement: ClassPlacement) {
-  return <T>(marks: DrawingFactory<T>, ctx: ClassPaintContext): DrawingDocument<T> => drawBasaltClass(marks, placement, ctx)
-}
-
 const placements = new WeakMap<object, { placement: ClassPlacement; positioned: PositionedClassDiagram }>()
 /** The class layout of every entry: the positioned view of its placement,
  * which stays retained for the drawing. */
 export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiagram {
-  return retainedView(layoutClassModel(admitClassModel(ctx)))
+  return retainedClassLayout(admitClassModel(ctx))
 }
-/** The class layout of a parsed diagram, for callers that hold one. */
-export function layoutClassOnBasalt(diagram: ClassDiagram, options: RenderOptions = {}, styleFace?: Readonly<InternalStyleFace>, paintBackendId?: string): PositionedClassDiagram {
-  assertClassDiagramWork(diagram)
-  return retainedView(layoutClassModel(classModel(diagram, options, '', styleFace, paintBackendId)))
-}
-function retainedView(placement: ClassPlacement): PositionedClassDiagram {
-  const positioned = positionedClassView(placement)
+/** The positioned view of a model's placement, retained for the drawing. */
+export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
+  const placement = layoutClassModel(model), positioned = positionedClassView(placement)
   placements.set(positioned.classes, { placement, positioned })
   return positioned
 }

@@ -1,4 +1,5 @@
-import { basaltClassDrawing, layoutClassModel } from '../../basalt/families/class/index.ts'
+import { layoutClassModel } from '../../basalt/families/class/index.ts'
+import { drawBasaltClass } from '../../basalt/families/class/paint.ts'
 import { classModel } from '../../basalt/families/class/model.ts'
 import type { ClassRelationship } from '../../class/types.ts'
 import { sceneLowering } from '../../scene/drawing.ts'
@@ -15,5 +16,5 @@ export function routedClassScene(relationships: ReadonlyArray<ClassRelationship 
   }
   const placement = layoutClassModel(classModel(diagram, {}, '', styleFace))
   relationships.forEach(({ points }, index) => placement.slab.replacePathPoints(placement.routes[index]!.path, placement.model.relationOwners[index]!, points))
-  return sceneLowering(basaltClassDrawing(placement))({ positioned: undefined, colors: { bg: '#ffffff', fg: '#111111' }, resolved: { renderOptions: {}, ...(styleFace ? { styleFace } : {}) } } as never)
+  return sceneLowering((marks, ctx) => drawBasaltClass(marks, placement, ctx as never))({ positioned: undefined, colors: { bg: '#ffffff', fg: '#111111' }, resolved: { renderOptions: {}, ...(styleFace ? { styleFace } : {}) } } as never)
 }

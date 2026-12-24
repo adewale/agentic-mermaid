@@ -4,8 +4,6 @@ import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { erRelationshipBlock, type ErWork } from './labels.ts'
 import { admitErModel, type ErModel } from './model.ts'
 import { measureErEntities, placeEr } from './place.ts'
-import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
-import { drawBasaltEr, type ErPaintContext } from './paint.ts'
 import { createErLayout, type ErLayout, positionedErView } from './positioned.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { extractErLayout, finishErGeometry, layoutErGroupsOnly, prepareErText, withErTitle } from './route.ts'
@@ -47,11 +45,4 @@ export function layoutErModel(model: ErModel): ErLayout {
     finishErGeometry(layout, work)
     return layout
   })
-}
-
-/** The er drawing of a Basalt layout, for any drawing factory: the direct
- * writer or the Scene. */
-export function basaltErDrawing(layout: ErLayout) {
-  const positioned = positionedErView(layout)
-  return <T>(marks: DrawingFactory<T>, ctx: ErPaintContext): DrawingDocument<T> => drawBasaltEr(marks, positioned, ctx)
 }

@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
-import { lowerArchitectureOnBasalt } from '../basalt/families/architecture/paint.ts'
+import { ARCHITECTURE_SVG_HOOKS } from '../svg-family-hooks/architecture.ts'
+import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
@@ -291,7 +292,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('architecture rounded edges share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerArchitectureOnBasalt({
+    assertRoundedProjection(onlyConnector(ARCHITECTURE_SVG_HOOKS.lowerScene({
       positioned: {
         width: 120,
         height: 120,
@@ -309,7 +310,7 @@ describe('curved connector lowering projections', () => {
           targetFacesSource: true,
           obstacleFree: true,
         }],
-      },
+      } as PositionedArchitectureDiagram,
       colors: COLORS,
       resolved: {
         renderOptions: {},

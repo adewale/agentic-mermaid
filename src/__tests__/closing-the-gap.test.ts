@@ -4,7 +4,7 @@ import { layoutMindmap } from '../mindmap/layout.ts'
 import { parseMindmap } from '../mindmap/parser.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { parseXYChart } from '../xychart/parser.ts'
@@ -178,7 +178,7 @@ describe('Closing The Gap — official Mermaid 11.16 contracts', () => {
     expect(canonical).toContain('Whole *--o Part')
     expect(canonical).toContain('Caller <..> Callee')
 
-    const collisionLayout = layoutClassOnBasalt(parseClassDiagram(lines('classDiagram\n  A --> B\n  note for A "a deliberately wide note that used to cover B"')))
+    const collisionLayout = layoutClass(parseClassDiagram(lines('classDiagram\n  A --> B\n  note for A "a deliberately wide note that used to cover B"')))
     const note = collisionLayout.notes[0]!
     for (const cls of collisionLayout.classes) {
       const overlaps = note.x < cls.x + cls.width && note.x + note.width > cls.x && note.y < cls.y + cls.height && note.y + note.height > cls.y

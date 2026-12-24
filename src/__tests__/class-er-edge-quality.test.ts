@@ -15,7 +15,7 @@
 // silently regressing.
 import { describe, expect, it } from 'bun:test'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { verifyMermaid } from '../agent/index.ts'
@@ -84,7 +84,7 @@ const ER_DIAGRAMS: Array<[string, string]> = [
 
 describe('class diagram relationship edges are orthogonal and clean (ELK direct, no straightener)', () => {
   it.each(CLASS_DIAGRAMS)('%s: zero diagonals, zero duplicate points', (_name, src) => {
-    const d = layoutClassOnBasalt(parseClassDiagram(prep(src)))
+    const d = layoutClass(parseClassDiagram(prep(src)))
     expect(d.relationships.length).toBeGreaterThan(0)
     const defects = edgeDefects(d.relationships.map(r => r.points as Pt[]))
     expect(defects.diagonals).toBe(0)

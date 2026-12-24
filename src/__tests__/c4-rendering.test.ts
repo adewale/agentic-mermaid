@@ -5,7 +5,7 @@ import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4OnBasalt } from '../basalt/families/c4/layout.ts'
 import { placeC4PixelLabels } from '../basalt/families/c4/labels.ts'
-import { lowerC4OnBasalt } from '../basalt/families/c4/paint.ts'
+import { C4_SVG_HOOKS } from '../svg-family-hooks/c4.ts'
 import type { Point, PositionedGroup } from '../types.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
 
@@ -132,7 +132,7 @@ Rel(a,b,"Again", $tags="async")
 Rel_Back(a,b,"Reply")
 Rel(b,b,"Retry")`
     const positioned = layoutC4OnBasalt(parseC4Diagram(source), { diagramTitle: 'Composition title' })
-    const scene = lowerC4OnBasalt({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
+    const scene = C4_SVG_HOOKS.lowerScene({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
     expect(scene.parts.slice(0, 8).map(part => part.id)).toEqual([
       'prelude', 'defs', 'diagram-title', 'c4:scope:frame',
       'c4:c4-rel-1:relationship#1', 'c4:c4-rel-2:relationship', 'c4:c4-rel-3:relationship', 'c4:c4-rel-4:relationship',

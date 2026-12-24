@@ -6,7 +6,7 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { asClass, type ClassMutationOp, type ClassValidDiagram } from '../agent/types.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { CLASS_STYLE } from '../basalt/families/class/model.ts'
-import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { resolveRenderStyle } from '../styles.ts'
 
 const CLASS_GROUP_LABEL_PADDING_X = resolveRenderStyle({}, CLASS_STYLE).groupLabelPaddingX
@@ -233,7 +233,7 @@ ${body}`
 
   test('c5-stress allocates every cardinality box without card/card or card/node overlap', () => {
     const spokes = Array.from({ length: 12 }, (_, index) => `Hub "1" --> "0..${index + 1}" Leaf${index} : rel${index}`).join('\n')
-    const positioned = layoutClassOnBasalt(parseClassDiagram(lines(`classDiagram\n${spokes}`)))
+    const positioned = layoutClass(parseClassDiagram(lines(`classDiagram\n${spokes}`)))
     const boxes: Array<{ id: string; x0: number; y0: number; x1: number; y1: number }> = []
     for (const [index, relation] of positioned.relationships.entries()) {
       for (const [side, text, point] of [
@@ -259,7 +259,7 @@ ${body}`
   test('external relationships keep flattened namespace headers clear while retaining orthogonal class endpoints', () => {
     for (const [company, vendor] of [['Company.Platform', 'Vendor.Platform'], ['Company.Engineering.Backend', 'Vendor.Engineering.Backend']]) for (const direction of ['TB', 'BT', 'LR', 'RL']) for (const relationship of ['API --> Worker', 'Worker --> API']) {
       const source = `classDiagram\n direction ${direction}\n namespace ${company} { class API }\n namespace ${vendor} { class Worker }\n ${relationship} : invokes`
-      const positioned = layoutClassOnBasalt(parseClassDiagram(lines(source)), { class: { hierarchicalNamespaces: false } })
+      const positioned = layoutClass(parseClassDiagram(lines(source)), { class: { hierarchicalNamespaces: false } })
       expect(positioned.namespaces.map(ns => ns.label).sort()).toEqual([company!, vendor!])
       for (const relation of positioned.relationships) {
         const source = positioned.classes.find(node => node.id === relation.from)!
@@ -295,7 +295,7 @@ ${body}`
   test('zero configured namespace padding still reserves shaft and arrow clearance', () => {
     const source = 'classDiagram\n namespace Company.Platform { class API }\n namespace Vendor.Platform { class Worker }\n API --> Worker : invokes'
     const options = { class: { hierarchicalNamespaces: false }, style: { roles: { group: { paddingY: 0 } } } }
-    const positioned = layoutClassOnBasalt(parseClassDiagram(lines(source)), options)
+    const positioned = layoutClass(parseClassDiagram(lines(source)), options)
     expect(positioned.namespaces.map(namespace => namespace.id)).toEqual(['Company.Platform', 'Vendor.Platform'])
     expect(positioned.relationships).toHaveLength(1)
     const relation = positioned.relationships[0]!
@@ -363,8 +363,8 @@ CEO --> Designer : oversees`
       const options = { graphLayout: {}, class: { hierarchicalNamespaces } }
       // Class layout reads the resolved edge face; public rendering resolves
       // the same radius from the authored style roles.
-      let layout: ReturnType<typeof layoutClassOnBasalt> | undefined
-      expect(() => { layout = layoutClassOnBasalt(parseClassDiagram(lines(source)), options, { edge: { bendRadius } }) }).not.toThrow()
+      let layout: ReturnType<typeof layoutClass> | undefined
+      expect(() => { layout = layoutClass(parseClassDiagram(lines(source)), options, { edge: { bendRadius } }) }).not.toThrow()
       const positioned = layout!
       const svg = renderMermaidSVG(source, { ...options, style: { roles: { edge: { bendRadius } } } })
       expect(positioned.namespaces.map(namespace => [namespace.id, namespace.label]).sort(), variant).toEqual(hierarchicalNamespaces

@@ -6,7 +6,8 @@ import { renderMermaidASCII } from '../ascii/index.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
-import { basaltClassDrawing, layoutClassOnBasalt, retainedClassPlacement } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
+import { basaltDrawing } from '../basalt/families/installed.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
@@ -36,7 +37,7 @@ describe('Class layout backends', () => {
     const source = `classDiagram\ndirection ${direction}\nAnimal <|-- Dog\nAnimal <|-- Cat\nAnimal <|-- Bird`
       .replace(/Animal <\|-- (\w+)/g, (_, child: string) => reversed ? `${child} --|> Animal` : `Animal <|-- ${child}`)
     const diagram = parseClassDiagram(toMermaidLines(source)), before = structuredClone(diagram)
-    const positioned = layoutClassOnBasalt(diagram, elkOptions)
+    const positioned = layoutClass(diagram, elkOptions)
     expect(diagram).toEqual(before)
     const parent = positioned.classes.find(cls => cls.id === 'Animal')!
     const children = positioned.classes.filter(cls => cls.id !== 'Animal')
@@ -52,7 +53,7 @@ describe('Class layout backends', () => {
 
   test('balances a namespace-local realization fan without losing its containment', () => {
     const source = 'classDiagram\nnamespace Domain {\nclass Animal\nclass Dog\nclass Cat\nclass Bird\n}\nDog ..|> Animal\nCat ..|> Animal\nBird ..|> Animal'
-    const positioned = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(source)), elkOptions)
+    const positioned = layoutClass(parseClassDiagram(toMermaidLines(source)), elkOptions)
     const parent = positioned.classes.find(cls => cls.id === 'Animal')!, frame = positioned.namespaces[0]!
     const children = positioned.classes.filter(cls => cls.id !== 'Animal').map(cls => cls.x + cls.width / 2)
     expect(parent.x + parent.width / 2).toBeCloseTo((Math.min(...children) + Math.max(...children)) / 2, 8)
@@ -102,9 +103,9 @@ describe('Class layout backends', () => {
     expect(rendered.svg).toContain('data-id="N127"')
     // Unit-test scene assertions use the Scene adapter. Also consume the real
     // direct emission ledger used by plain Node and browser entry points.
-    const positioned = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(source)), options)
+    const positioned = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
     const context = { positioned, colors: resolveDiagramColors(options, {}), resolved: { renderOptions: options } }
-    const drawing = drawDirect(factory => basaltClassDrawing(retainedClassPlacement(positioned))(factory, context), context, 'class')
+    const drawing = drawDirect(factory => basaltDrawing<PositionedClassDiagram>('class')(factory, context), context, 'class')
     expect(certifyDirectPaint(drawing.header, drawing.paint)).toMatchObject({ status: 'passed', issues: [] })
   })
 
@@ -172,9 +173,9 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const source = fixture.replace('direction LR', `direction ${direction}`)
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
-    const placed = layoutClassOnBasalt(model, elkOptions)
+    const placed = layoutClass(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutClassOnBasalt(model, elkOptions)).toEqual(placed)
+    expect(layoutClass(model, elkOptions)).toEqual(placed)
     expect(placed.classes.map(cls => [cls.id, cls.label, cls.annotation, cls.attributes, cls.methods])).toEqual(model.classes.map(cls => [cls.id, cls.label, cls.annotation, cls.attributes, cls.methods]))
     expect(placed.relationships.map(({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label }) => ({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label }))).toEqual(
       model.relationships.map(({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label }) => ({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label })),
@@ -221,7 +222,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
   )('retains $name with $backend', ({ source, backend }) => {
     const options = { graphLayout: {} }
     const parsed = parseClassDiagram(toMermaidLines(source)),
-      placed = layoutClassOnBasalt(parsed, options)
+      placed = layoutClass(parsed, options)
     expect(placed.classes.map(cls => [cls.id, cls.label, cls.isInterface])).toEqual(parsed.classes.map(cls => [cls.id, cls.label, cls.isInterface || undefined]))
     expect(placed.namespaces.map(ns => ns.id)).toEqual(source.includes('namespace Outer') ? ['Outer', 'Outer.Domain'] : source.includes('namespace Domain') ? ['Domain'] : [])
     expect(placed.notes.map(note => [note.for, note.text])).toEqual(parsed.notes.map(note => [note.for, note.text]))
@@ -250,9 +251,9 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const source = compoundFixture.replace('direction TB', `direction ${direction}`)
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
-    const placed = layoutClassOnBasalt(model, elkOptions)
+    const placed = layoutClass(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutClassOnBasalt(model, elkOptions)).toEqual(placed)
+    expect(layoutClass(model, elkOptions)).toEqual(placed)
     expect(new Map(placed.classes.map(cls => [cls.id, [cls.label, cls.attributes, cls.methods, cls.annotation, Boolean(cls.isInterface)]]))).toEqual(new Map(model.classes.map(cls => [cls.id, [cls.label, cls.attributes, cls.methods, cls.annotation, Boolean(cls.isInterface)]])))
     expect(placed.classes).toHaveLength(model.classes.length)
     expect(placed.classes.map(cls => cls.id)).toContain('class-namespace:Platform')
@@ -295,7 +296,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     expect(renderMermaidSVGWithReceipt(parsed.value, elkOptions).svg).toBe(result.svg)
     expect(layoutMermaidWithReceipt(compoundFixture, elkOptions).receipt.layoutDecisions).toEqual(result.receipt.layoutDecisions)
     expect(renderMermaidPNGWithReceipt(compoundFixture, elkOptions).receipt.layoutDecisions).toEqual(result.receipt.layoutDecisions)
-    const flat = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(compoundFixture)), { ...elkOptions, class: { hierarchicalNamespaces: false } })
+    const flat = layoutClass(parseClassDiagram(toMermaidLines(compoundFixture)), { ...elkOptions, class: { hierarchicalNamespaces: false } })
     expect(flat.namespaces).toHaveLength(3)
     expect(flat.namespaces.every(ns => ns.parentId === undefined)).toBe(true)
     for (const source of ['classDiagram\nnamespace Empty {\n}', '---\ntitle: Empty namespaces\n---\nclassDiagram\nnamespace Outer {\nnamespace Inner {\n}\n}']) {
@@ -356,7 +357,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
   )('routes $name without inventing ancestors with $backend', ({ declarations, groups, backend }) => {
     const source = `classDiagram\n${declarations}\n\`ns:Domain.Left\` "1" --> "many" \`class-namespace:Domain.Right\` : first relation\n\`ns:Domain.Left\` -- \`class-namespace:Domain.Right\` : parallel relation`
     const options = { graphLayout: {} }
-    const placed = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(source)), options)
+    const placed = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
     expect(placed.namespaces.map(ns => [ns.id, ns.parentId, ns.classIds])).toEqual(groups)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual([
       ['ns:Domain.Left', 'class-namespace:Domain.Right', 'first relation'],
@@ -420,7 +421,7 @@ B ..|> D : translates request payload
 B ..|> E
 C ..|> F : sends a notification payload`
     const model = parseClassDiagram(toMermaidLines(source))
-    const placed = layoutClassOnBasalt(model, elkOptions)
+    const placed = layoutClass(model, elkOptions)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
     const result = renderMermaidSVGWithReceipt(source, elkOptions)
     const tags = scanSvgStartTags(result.svg).map(tag => Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])))
@@ -572,9 +573,9 @@ note "free note 37"
     const options = { graphLayout: {} }
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
-    const placed = layoutClassOnBasalt(model, options)
+    const placed = layoutClass(model, options)
     expect(model).toEqual(original)
-    expect(layoutClassOnBasalt(model, options)).toEqual(placed)
+    expect(layoutClass(model, options)).toEqual(placed)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
     const rendered = renderMermaidSVGWithReceipt(source, options)
     expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
@@ -614,7 +615,7 @@ note "free note 37"
     const source = 'classDiagram\nnamespace Outer["Outer empty label"] {\nnamespace Inner["Inner empty label"] {\nnamespace Leaf["Leaf empty label"] {\n}\n}\n}\nnamespace Empty["Standalone empty label"] {\n}\nnote "Empty frame note"'
     for (const hierarchicalNamespaces of [true, false]) {
       const options = { ...(backend === 'default' ? {} : { graphLayout: {} }), class: { hierarchicalNamespaces } }
-      const placed = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(source)), options)
+      const placed = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
       expect(placed.classes).toEqual([])
       expect(placed.namespaces.map(ns => [ns.id, ns.parentId, ns.label, ns.classIds])).toEqual([
         ['Outer', undefined, 'Outer empty label', []],
@@ -661,7 +662,7 @@ note "free note 37"
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('notes-only Class must parse')
     const options = { graphLayout: {} }
-    const placed = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(source)), options)
+    const placed = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
     expect(placed.classes).toEqual([])
     expect(placed.namespaces).toEqual([])
     expect(placed.notes.map(note => note.text)).toEqual(['First standalone note', 'Second standalone note'])
@@ -698,9 +699,9 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
   if (titled) model.title = 'Owned note title'
   const before = structuredClone(model),
     options = { graphLayout: {}, embedFontImport: false }
-  const placed = layoutClassOnBasalt(model, options),
+  const placed = layoutClass(model, options),
     retained = structuredClone(placed)
-  expect(layoutClassOnBasalt(model, options)).toEqual(retained)
+  expect(layoutClass(model, options)).toEqual(retained)
   expect(placed).toEqual(retained)
   expect(model).toEqual(before)
   expect(placed.classes.map(node => [node.id, node.label, node.href, node.isInterface])).toEqual(model.classes.map(node => [node.id, node.label, node.href, node.isInterface || undefined]))
@@ -795,7 +796,7 @@ describe('class notes sit beside their own class on a free side', () => {
   }
   test.each(cases)('$direction $name', ({ direction, name: caseName, body }) => {
     const source = `classDiagram\ndirection ${direction}\n${body}`
-    const placed = layoutClassOnBasalt(parseClassDiagram(toMermaidLines(source)))
+    const placed = layoutClass(parseClassDiagram(toMermaidLines(source)))
     const findings: string[] = []
     expect(placed.notes.map(note => note.for ?? null)).toEqual([...body.matchAll(/note(?: for (\w+))? "/g)].map(m => m[1] ?? null))
     for (const note of placed.notes) {
@@ -823,7 +824,7 @@ test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: t
  const source = "---\ntitle: Class compact 33\n---\nclassDiagram\ndirection TB\nnamespace Root {\n  class `ns:Domain`[\"Card 33-0 WWW 👩‍💻\"] {\n    +String value0\n    +step0()\n  }\n  class `class-namespace:Domain`[\"Card 33-1 WWWWWWWWW\"] {\n    +String value1\n    +step1()\n  }\n  class `__interface_0`[\"Card 33-2 W\"] {\n    +String value2\n    +step2()\n  }\n  class `C3`[\"Card 33-3  👩‍💻\"] {\n    +String value3\n  }\n  class `C4`[\"Card 33-4 WWWW\"] {\n    +String value4\n    +step4()\n  }\n  class `C5`[\"Card 33-5 WWWWWWWWWWWW\"] {\n    +String value5\n  }\n  class `C6`[\"Card 33-6 WWWWWWWWWW 👩‍💻\"] {\n    +String value6\n    +step6()\n  }\n  class `C7`[\"Card 33-7 WWWWWWWWWWWW\"] {\n    +String value7\n  }\n  class `C8`[\"Card 33-8 \"] {\n    +String value8\n  }\n  class `C9`[\"Card 33-9 WWWWWWWWWW 👩‍💻\"] {\n    +String value9\n  }\n  class `C10`[\"Card 33-10 WWWWWWWWW\"] {\n    +String value10\n    +step10()\n  }\n  namespace Domain {\n    class `C11`[\"Card 33-11 WWW\"] {\n      +String value11\n    }\n    class `C12`[\"Card 33-12 WWWWWWWW 👩‍💻\"] {\n      +String value12\n    }\n    class `C13`[\"Card 33-13 \"] {\n      +String value13\n    }\n    class `C14`[\"Card 33-14 WWWWWWWWWWWW\"] {\n      +String value14\n      +step14()\n    }\n    class `C15`[\"Card 33-15 WWWWWWW 👩‍💻\"] {\n      +String value15\n      +step15()\n    }\n    class `C16`[\"Card 33-16 WWWWWWW\"] {\n      +String value16\n    }\n    class `C17`[\"Card 33-17 WWWWWWW\"] {\n      +String value17\n      +step17()\n    }\n    class `C18`[\"Card 33-18 WWWWWWW 👩‍💻\"] {\n      +String value18\n    }\n    class `C19`[\"Card 33-19 WWWWWWWWWWWW\"] {\n      +String value19\n    }\n    class `C20`[\"Card 33-20 WW\"] {\n      +String value20\n      +step20()\n    }\n    class `C21`[\"Card 33-21 WWWW 👩‍💻\"] {\n      +String value21\n    }\n    class `C22`[\"Card 33-22 WWWW\"] {\n      +String value22\n    }\n  }\n}\n`ns:Domain` \"1..*\" *-- `class-namespace:Domain` : edge 0 xxxxxxxx\n`ns:Domain` \"0..1\" ..> `__interface_0`\n`ns:Domain` \"1..*\" o-- `C3` : edge 2 xxxxxxxxxxxx\n`ns:Domain` \"1\" *-- `C4`\n`ns:Domain` \"1..*\" -- `C5` : edge 4 xxxxx\n`ns:Domain` \"1..*\" --> `C6`\n`ns:Domain` \"1\" <|-- `C7`\n`ns:Domain` \"0..1\" ..> `C8`\n`ns:Domain` \"*\" -- `C9` : edge 8 xxxxxxxxxxxx\n`ns:Domain` \"0..1\" *-- `C10`\n`ns:Domain` \"1\" --> `C11`\n`ns:Domain` \"0..1\" ..|> `C12`\n`ns:Domain` \"0..1\" --> `C13` : edge 12 xxxxxxxxxxxxxxx\n`ns:Domain` \"1\" ..|> `C14` : edge 13 x\n`ns:Domain` \"*\" ..|> `C15`\n`ns:Domain` \"1\" ..> `C16` : edge 15 xxxxxxxxxxxxxxxx\n`ns:Domain` \"0..1\" o-- `C17`\n`ns:Domain` \"*\" <|-- `C18`\n`ns:Domain` \"1\" *-- `C19` : edge 18 xxxxxxx\n`ns:Domain` \"0..1\" -- `C20`\n`ns:Domain` \"1\" ..|> `C21`\n`ns:Domain` \"*\" -- `C22`\n`class-namespace:Domain` \"0..1\" ..> `C22`\n`__interface_0` \"*\" ..|> `C22` : edge 23 xxxxxxxxxxxxxxxxxxxxxx\n`C3` \"*\" ..> `C22` : edge 24 \n`C4` \"1..*\" ..|> `C22` : edge 25 xxxxxxxxxxxxxxxxxxxx\n`C5` \"1..*\" -- `C22` : edge 26 xxxxxxxx\n`C6` \"1\" -- `C22` : edge 27 xxxxx\n`C7` \"0..1\" *-- `C22` : edge 28 xxxxxxxxxxxxxxxxxxxx\n`C8` \"*\" -- `C22`\n`C9` \"0..1\" ..> `C22` : edge 30 xxxx\n`C10` \"1\" ..> `C22` : edge 31 xxxxxxxxxxxxxxxxxxx\n`C11` \"1..*\" *-- `C22` : edge 32 xxxxxxxx\n`C12` \"0..1\" ..> `C22`\n`C13` \"1..*\" o-- `C22` : edge 34 xxxxxxxxxxxx\n`C14` \"1\" *-- `C22`\n`C15` \"1..*\" -- `C22` : edge 36 xxxxx\n`C16` \"1..*\" --> `C22`\n`C17` \"1\" <|-- `C22`\n`C18` \"0..1\" ..> `C22`\n`C19` \"*\" -- `C22` : edge 40 xxxxxxxxxxxx\n`C20` \"0..1\" *-- `C22`\n`C21` \"1\" --> `C22`\n`C22` \"0..1\" ..|> `C22`\nnote for `ns:Domain` \"owned note 33<br/>second line\"\nnote \"free note 33\"\n"
  const options = { ...(hierarchicalNamespaces ? { class: { hierarchicalNamespaces: true } } : {}), graphLayout: {} }
  const model = parseClassDiagram(toMermaidLines(source.slice(source.indexOf('classDiagram')))), before = structuredClone(model)
- const positioned = layoutClassOnBasalt(model, options)
+ const positioned = layoutClass(model, options)
  expect(model).toEqual(before)
  const actualClasses = positioned.classes.map(c => [c.id,c.label,c.attributes,c.methods] as const), authoredClasses = model.classes.map(c => [c.id,c.label,c.attributes,c.methods] as const)
  if (backend === 'elk') {

@@ -16,7 +16,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
@@ -25,7 +25,7 @@ const AB = (direction?: string) => toMermaidLines(
   ['classDiagram', ...(direction ? [`direction ${direction}`] : []), 'class A', 'class B', 'A --> B'].join('\n'))
 
 const positioned = (direction?: string) => {
-  const pos = layoutClassOnBasalt(parseClassDiagram(AB(direction)))
+  const pos = layoutClass(parseClassDiagram(AB(direction)))
   const a = pos.classes.find(c => c.id === 'A')!
   const b = pos.classes.find(c => c.id === 'B')!
   return { a, b }
@@ -66,8 +66,8 @@ describe('class direction statement', () => {
 describe('class spacing render options', () => {
   it('layerSpacing widens the gap between layers', () => {
     const lines = AB()
-    const near = layoutClassOnBasalt(parseClassDiagram(lines), { layerSpacing: 60 })
-    const far = layoutClassOnBasalt(parseClassDiagram(lines), { layerSpacing: 200 })
+    const near = layoutClass(parseClassDiagram(lines), { layerSpacing: 60 })
+    const far = layoutClass(parseClassDiagram(lines), { layerSpacing: 200 })
     const gap = (pos: typeof near) => {
       const a = pos.classes.find(c => c.id === 'A')!
       const b = pos.classes.find(c => c.id === 'B')!
@@ -78,8 +78,8 @@ describe('class spacing render options', () => {
 
   it('nodeSpacing widens the gap between siblings', () => {
     const lines = toMermaidLines('classDiagram\nclass A\nclass B\nclass C\nA --> B\nA --> C')
-    const near = layoutClassOnBasalt(parseClassDiagram(lines), { nodeSpacing: 40 })
-    const far = layoutClassOnBasalt(parseClassDiagram(lines), { nodeSpacing: 160 })
+    const near = layoutClass(parseClassDiagram(lines), { nodeSpacing: 40 })
+    const far = layoutClass(parseClassDiagram(lines), { nodeSpacing: 160 })
     const gap = (pos: typeof near) => {
       const [l, r] = [pos.classes.find(c => c.id === 'B')!, pos.classes.find(c => c.id === 'C')!]
         .sort((p, q) => p.x - q.x)

@@ -14,7 +14,7 @@ import { describe, expect, test } from 'bun:test'
 import { decodeXML } from 'entities'
 import { asClass, describeMermaidFacts, layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, renderMermaidASCII, renderMermaidSVG, serializeMermaid, synthesizeFromGraph, verifyMermaid } from '../agent/index.ts'
 import type { ClassMutationOp, ClassValidDiagram } from '../agent/types.ts'
-import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import type { ClassNamespace } from '../class/types.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
@@ -286,7 +286,7 @@ test.each([
   expect(reloaded.body.namespaces?.[0]?.label).toBe(`${authored.startsWith('**') ? '**Top**' : 'Top'}<br/>${bottom}`)
   expect(serializeMermaid(reloaded)).toBe(written)
   for (const current of [source, written]) {
-    const positioned = layoutClassOnBasalt(renderParse(current))
+    const positioned = layoutClass(renderParse(current))
     const namespace = positioned.namespaces[0]!
     const block = namespace.labelBlock!
     expect(block.prepared.lines.map(line => line.map(run => run.text).join(''))).toEqual(['Top', bottom])
@@ -656,7 +656,7 @@ describe('class namespaces — structured agent body (#118)', () => {
     expect(parsed.value.body.kind).toBe('opaque')
     expect(asClass(parsed.value)).toBeNull()
     expect(serializeMermaid(parsed.value).trimEnd()).toBe(source)
-    const positioned = layoutClassOnBasalt(renderParse(source))
+    const positioned = layoutClass(renderParse(source))
     expect(positioned.namespaces).toHaveLength(1)
     const frame = positioned.namespaces[0]!
     expect(frame.width).toBeGreaterThan(0)

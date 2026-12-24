@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
+import { layoutClass } from './helpers/class-layout.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { layoutMermaid, mutate, parseRegisteredMermaid as parseMermaid, renderMermaidSVG as renderParsedSVG, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
@@ -118,7 +118,7 @@ describe('class namespaces — compound layout invariants', () => {
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     expect(parsed.value.body.kind).toBe('class')
     for (const text of [source, serializeMermaid(parsed.value)]) {
-      const positioned = layoutClassOnBasalt(parse(text))
+      const positioned = layoutClass(parse(text))
       expect(positioned.classes.map(node => node.id)).toEqual([id])
       expect(positioned.namespaces).toEqual([])
       expect(positioned.notes[0]).toMatchObject({ for: id, text: 'Owned note' })
@@ -134,7 +134,7 @@ describe('class namespaces — compound layout invariants', () => {
 
   it('reserves authored IDs and generated-looking suffixes before allocating a namespace compound', () => {
     const source = 'classDiagram\nnamespace Domain {\nclass `ns:Domain`["First card"]\nclass Peer\n}\nclass `ns:Domain#1`["Suffix card"]\n`ns:Domain` --> Peer : inside relation'
-    const positioned = layoutClassOnBasalt(parse(source))
+    const positioned = layoutClass(parse(source))
     expect(positioned.classes.map(node => node.id).sort()).toEqual(['Peer', 'ns:Domain', 'ns:Domain#1'])
     expect(positioned.namespaces.map(group => group.id)).toEqual(['Domain'])
     const group = positioned.namespaces[0]!
@@ -151,7 +151,7 @@ describe('class namespaces — compound layout invariants', () => {
 
   it.each([true, false])('hosts parallel relationships on actual namespace ancestry (hierarchical=%s)', hierarchicalNamespaces => {
     const source = 'classDiagram\nnamespace `Root.Left` {\nclass Left\n}\nnamespace `Root.Right` {\nclass Right\n}\nLeft --> Right : crossing\nLeft --> Right : parallel'
-    const positioned = layoutClassOnBasalt(parse(source), { class: { hierarchicalNamespaces } })
+    const positioned = layoutClass(parse(source), { class: { hierarchicalNamespaces } })
     expect(positioned.classes.map(node => node.id).sort()).toEqual(['Left', 'Right'])
     const left = positioned.namespaces.find(group => group.id === 'Root.Left')!
     const right = positioned.namespaces.find(group => group.id === 'Root.Right')!
@@ -167,7 +167,7 @@ describe('class namespaces — compound layout invariants', () => {
   it.each([false, true])('places freestanding notes when there are no classes or namespaces (graphLayout=%s)', explicit => {
     const source = 'classDiagram\nnote "First freestanding note"\nnote "Second freestanding note"'
     const options = explicit ? { graphLayout: {} } : {}
-    const positioned = layoutClassOnBasalt(parse(source), options)
+    const positioned = layoutClass(parse(source), options)
     expect(positioned.classes).toEqual([])
     expect(positioned.namespaces).toEqual([])
     expect(positioned.notes.map(note => note.text)).toEqual(['First freestanding note', 'Second freestanding note'])
@@ -190,7 +190,7 @@ describe('class namespaces — compound layout invariants', () => {
   })
 
   it('every member class box lies inside its namespace box', () => {
-    const pos = layoutClassOnBasalt(parse(NS_BASIC))
+    const pos = layoutClass(parse(NS_BASIC))
     const shapes = pos.namespaces.find(n => n.name === 'Shapes')
     expect(shapes).toBeDefined()
     for (const id of ['Triangle', 'Square']) {
@@ -205,7 +205,7 @@ describe('class namespaces — compound layout invariants', () => {
   })
 
   it('nested namespace boxes lie inside their parent box', () => {
-    const pos = layoutClassOnBasalt(parse(NS_NESTED))
+    const pos = layoutClass(parse(NS_NESTED))
     const platform = pos.namespaces.find(n => n.name === 'Platform')!
     const auth = pos.namespaces.find(n => n.name === 'Auth')!
     const data = pos.namespaces.find(n => n.name === 'Data')!
@@ -216,7 +216,7 @@ describe('class namespaces — compound layout invariants', () => {
   })
 
   it('dot notation lays out the shared parent chain once', () => {
-    const pos = layoutClassOnBasalt(parse(NS_DOTTED))
+    const pos = layoutClass(parse(NS_DOTTED))
     const companies = pos.namespaces.filter(n => n.name === 'Company')
     const engineerings = pos.namespaces.filter(n => n.name === 'Engineering')
     expect(companies.length).toBe(1)
@@ -225,7 +225,7 @@ describe('class namespaces — compound layout invariants', () => {
   })
 
   it('members clear the namespace header band', () => {
-    const pos = layoutClassOnBasalt(parse(NS_BASIC))
+    const pos = layoutClass(parse(NS_BASIC))
     const shapes = pos.namespaces.find(n => n.name === 'Shapes')!
     for (const id of ['Triangle', 'Square']) {
       const cls = pos.classes.find(c => c.id === id)!

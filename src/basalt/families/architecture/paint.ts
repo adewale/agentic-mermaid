@@ -522,5 +522,3 @@ function renderIcon<T>(marks: DrawingFactory<T>, x: number, y: number, size: num
     children: children.map((node, index) => ({ node, indent: index === 0 ? 2 : 0 })),
   })
 }
-
-export const lowerArchitectureOnBasalt = sceneLowering<PositionedArchitectureDiagram>(drawArchitectureOnBasalt)
