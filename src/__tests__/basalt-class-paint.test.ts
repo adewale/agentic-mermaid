@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
+import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { layoutClassDiagram } from '../class/layout.ts'
 import { assertClassMarkerMeaning } from '../class/marker-admission.ts'
 import { parseClassDiagram } from '../class/parser.ts'
+import { renderResolvedScene } from '../index.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import { lowerClassScene } from '../class/renderer.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { basaltClassDrawing, layoutClassModel, positionedClassView } from '../basalt/families/class/index.ts'
@@ -82,4 +85,17 @@ test.each([
     work.operations = MAX_OCCLUSION_OPERATIONS - remaining
     expect(assertClassMarkerInk(placement, palette, work)).toBe('unverified')
   }
+})
+
+// The resolved Scene is a public surface of its own: equal SVG bytes do not
+// show a record whose fields the two pipelines write in a different order.
+test('the resolved Scene of every real Class diagram is the same JSON on Basalt and on the current pipeline', async () => {
+  const diagrams = (await realDiagrams()).filter(row => row.family === 'class'), selected = basaltGraphKitSelection()
+  expect(diagrams.length).toBeGreaterThan(0)
+  const scene = (pipeline: 'kit' | 'current', source: string): string => {
+    selectBasaltGraphKit(pipeline)
+    try { return JSON.stringify(renderResolvedScene(source)) } finally { selectBasaltGraphKit(selected) }
+  }
+  const differing = diagrams.filter(row => scene('kit', row.source) !== scene('current', row.source)).map(row => row.id)
+  expect(differing).toEqual([])
 })
