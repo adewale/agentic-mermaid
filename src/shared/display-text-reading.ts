@@ -9,7 +9,6 @@ import type { LabelDisplay } from '../multiline-utils.ts'
 import type { TextTransform } from '../types.ts'
 import { openInlineFormat, parseInlineFormatting, FORMAT_TAG_SOURCE, HAS_FORMAT_TAGS, type StyledSegment } from './inline-format.ts'
 import { graphemes, isPrintableAsciiText } from './graphemes.ts'
-import { createImmutableParts } from './immutable-parts.ts'
 import { sanitizeTextControls } from './text-controls.ts'
 
 export interface DisplayRun extends Readonly<StyledSegment> {
@@ -27,25 +26,52 @@ export interface PreparedDisplayText {
 }
 
 const displayPlans = new RequestLocalMap<string, PreparedDisplayText>()
+type DisplayCluster = NonNullable<DisplayRun['clusters']>[number]
+
+// The finished plans this module and display-text.ts built. Their constructors
+// write each part from strings and numbers and freeze it before the part that
+// holds it, so a plan in this set is immutable all the way down.
 const retainedPlans = new WeakSet<object>()
-export const immutableDisplayParts = createImmutableParts()
-export function isImmutableDisplayTextPart(value: object): boolean { return immutableDisplayParts.has(value) }
-/** Only a real source array/default species result receives immutable custody. */
-export function filterDiscretionaryDisplayClusters(clusters: NonNullable<DisplayRun['clusters']>): readonly NonNullable<DisplayRun['clusters']>[number][] {
-  return immutableDisplayParts.filter(clusters, cluster => !discretionaryBreakKind(cluster.text))
+export function isRetainedDisplayPlan(value: object): boolean { return retainedPlans.has(value) }
+export function filterDiscretionaryDisplayClusters(clusters: readonly DisplayCluster[]): readonly DisplayCluster[] {
+  return Object.freeze(clusters.filter(cluster => !discretionaryBreakKind(cluster.text)))
 }
-export function retainDisplayPlan(plan: PreparedDisplayText): PreparedDisplayText { retainedPlans.add(plan); return plan }
+/** Finish a plan whose parts are all frozen already. */
+export function retainDisplayPlan(plan: PreparedDisplayText): PreparedDisplayText { retainedPlans.add(Object.freeze(plan)); return plan }
+
+export function sourceSpan(text: string, sourceStart: number, sourceEnd: number): DisplayCluster {
+  return Object.freeze({ text, sourceStart, sourceEnd })
+}
+
+function codeUnitSpans(text: string, start: number): readonly DisplayCluster[] {
+  const spans: DisplayCluster[] = []
+  for (let i = 0; i < text.length; i++) spans.push(sourceSpan(text[i]!, start + i, start + i + 1))
+  return Object.freeze(spans)
+}
+
+/** A supplied span or run is somebody else's object: take the named fields,
+ * once each, and nothing it could still change. */
+function capturedSpan({ text, sourceStart, sourceEnd }: DisplayCluster): DisplayCluster {
+  if (typeof text !== 'string' || typeof sourceStart !== 'number' || typeof sourceEnd !== 'number') throw new TypeError('Prepared display text requires scalar text and offsets')
+  return sourceSpan(text, sourceStart, sourceEnd)
+}
+function capturedRun({ clusters, bold, italic, underline, strikethrough, ...run }: DisplayRun): DisplayRun {
+  const { text, sourceStart, sourceEnd } = capturedSpan(run)
+  return Object.freeze({
+    text, bold: !!bold, italic: !!italic, underline: !!underline, strikethrough: !!strikethrough, sourceStart, sourceEnd,
+    ...(clusters ? { clusters: Object.freeze(Array.from(clusters, capturedSpan)) } : {}),
+  })
+}
 
 /** Capture a supplied interpretation without reading its source a second time. */
 export function immutableDisplayPlan(plan: PreparedDisplayText): PreparedDisplayText {
   if (retainedPlans.has(plan)) return plan
-  return retainDisplayPlan(immutableDisplayParts.freeze({
-    source: plan.source, display: plan.display, ...(plan.transform ? { transform: plan.transform } : {}),
-    lineStarts: immutableDisplayParts.freeze([...plan.lineStarts]),
-    lines: immutableDisplayParts.freeze(plan.lines.map(line => immutableDisplayParts.freeze(line.map(run => immutableDisplayParts.freeze({
-      ...run, ...(run.clusters ? { clusters: immutableDisplayParts.freeze(immutableDisplayParts.map(run.clusters, cluster => immutableDisplayParts.freeze({ ...cluster }))) } : {}),
-    }))))),
-  }))
+  const { source, display, transform } = plan, lineStarts = Object.freeze(Array.from(plan.lineStarts))
+  if ([source, display, transform ?? ''].some(value => typeof value !== 'string') || lineStarts.some(start => typeof start !== 'number')) throw new TypeError('Prepared display text requires scalar text and offsets')
+  return retainDisplayPlan({
+    source, display, ...(transform ? { transform } : {}), lineStarts,
+    lines: Object.freeze(Array.from(plan.lines, line => Object.freeze(Array.from(line, capturedRun)))),
+  })
 }
 
 /** A family's public string and the display reading that produced it. The
@@ -87,7 +113,7 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
   if (cacheKey !== undefined) { const cached = displayPlans.get(cacheKey); if (cached) return cached }
   let offset = 0
   const lineStarts: number[] = []
-  const empty = immutableDisplayParts.freeze([]) as readonly DisplayRun[]
+  const empty = Object.freeze<DisplayRun[]>([])
   // Styles opened on one line stay open on the next until their closing tag.
   const open = openInlineFormat()
   const lines = source.split('\n').map(line => {
@@ -112,21 +138,21 @@ export function prepareDisplayText(source: DisplayTextInput, display: LabelDispl
       // Printable ASCII has one grapheme per code unit and no display
       // controls. Formatting already established each run's source offset.
       if (isPrintableAsciiText(run.text)) {
-        const clusters = immutableDisplayParts.codeUnitSpans(run.text, run.sourceStart)
-        return immutableDisplayParts.freeze({ ...run, clusters })
+        const clusters = codeUnitSpans(run.text, run.sourceStart)
+        return Object.freeze({ ...run, clusters })
       }
       let sourceAt = run.sourceStart
-      const clusters = immutableDisplayParts.map(graphemes(run.text, immutableDisplayParts.from), cluster => {
-        const result = immutableDisplayParts.sourceSpan(sanitizeTextControls(cluster), sourceAt, sourceAt + cluster.length)
+      const clusters = graphemes(run.text).map(cluster => {
+        const result = sourceSpan(sanitizeTextControls(cluster), sourceAt, sourceAt + cluster.length)
         sourceAt += cluster.length
         return result
       })
-      return immutableDisplayParts.freeze({ ...run, text: clusters.map(cluster => cluster.text).join(''), clusters: immutableDisplayParts.freeze(clusters) })
+      return Object.freeze({ ...run, text: clusters.map(cluster => cluster.text).join(''), clusters: Object.freeze(clusters) })
     })
     offset += line.length + 1
-    return immutableDisplayParts.freeze(runs)
+    return Object.freeze(runs)
   })
-  const prepared = retainDisplayPlan(immutableDisplayParts.freeze({ source, display, lines: immutableDisplayParts.freeze(lines), lineStarts: immutableDisplayParts.freeze(lineStarts) }))
+  const prepared = retainDisplayPlan({ source, display, lines: Object.freeze(lines), lineStarts: Object.freeze(lineStarts) })
   const result = transform ? transformPreparedDisplayText(prepared, transform) : prepared
   if (cacheKey !== undefined) displayPlans.set(cacheKey, result)
   return result
@@ -138,16 +164,16 @@ function transformPreparedDisplayText(prepared: PreparedDisplayText, transform: 
     const transformed = transformDisplayText(visible, transform)
     const capitalized = transform === 'capitalize' ? new Set([...visible.matchAll(/(?<![\p{L}\p{M}\p{N}\p{Pc}])\p{L}/gu)].map(match => match.index!)) : undefined
     let at = 0, transformedAt = 0
-    return immutableDisplayParts.freeze(line.map(run => {
+    return Object.freeze(line.map(run => {
       const start = transformedAt
-      const clusters = immutableDisplayParts.map(run.clusters ?? immutableDisplayParts.array({ text: run.text, sourceStart: run.sourceStart, sourceEnd: run.sourceEnd }), cluster => {
+      const clusters = (run.clusters ?? [{ text: run.text, sourceStart: run.sourceStart, sourceEnd: run.sourceEnd }]).map(cluster => {
         const length = transform === 'uppercase' || capitalized?.has(at) ? cluster.text.toUpperCase().length : transform === 'lowercase' ? cluster.text.toLowerCase().length : cluster.text.length
         const text = transformed.slice(transformedAt, transformedAt + length)
         at += cluster.text.length; transformedAt += length
-        return immutableDisplayParts.freeze({ ...cluster, text })
+        return Object.freeze({ ...cluster, text })
       })
-      return immutableDisplayParts.freeze({ ...run, text: transformed.slice(start, transformedAt), clusters: immutableDisplayParts.freeze(clusters) })
+      return Object.freeze({ ...run, text: transformed.slice(start, transformedAt), clusters: Object.freeze(clusters) })
     }))
   })
-  return retainDisplayPlan(immutableDisplayParts.freeze({ ...prepared, transform, lines: immutableDisplayParts.freeze(lines) }))
+  return retainDisplayPlan({ ...prepared, transform, lines: Object.freeze(lines) })
 }

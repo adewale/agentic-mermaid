@@ -1,15 +1,14 @@
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { applyTextTransform } from '../styles.ts'
-import { createImmutableParts } from '../shared/immutable-parts.ts'
 import { graphemes } from '../shared/graphemes.ts'
 import { beforeAll, describe, expect, it } from 'bun:test'
-import { concatDisplayText, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText } from '../shared/display-text.ts'
+import { concatDisplayText, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type PreparedDisplayText } from '../shared/display-text.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { prepareCellText } from '../ascii/prepared-text.ts'
 import { labelDisplayLength } from '../agent/label-metrics.ts'
-import { preparePixelText, fitPixelText } from '../shared/prepared-text.ts'
+import { preparePixelText, fitPixelText, isImmutablePixelTextPart, pixelTextLine, transferRetainedPixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { renderMultilineText } from '../multiline-utils.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { nodeWorldBounds } from '../scene/bounds.ts'
@@ -171,19 +170,6 @@ describe('prepared display text', () => {
     expect(block.prepared.lines[0]![0]!.text).toBe('<b>')
     expect(Object.isFrozen(block.prepared)).toBe(true)
     expect(Object.isFrozen(block.prepared.lines[0]![0]!.clusters)).toBe(true)
-  })
-
-  it('preserves measurement observations for supplied fragment accessors', () => {
-    const style = { bold: false, italic: false, underline: false, strikethrough: false }
-    const fragments = [
-      { ...style, get text() { fragments.length = 1; return 'A' }, sourceStart: 0, sourceEnd: 1 },
-      { ...style, text: 'B', sourceStart: 1, sourceEnd: 2 },
-    ]
-    const input = { source: 'AB', display: 'literal' as const, lineStarts: [0], lines: [[{ ...style, text: 'AB', sourceStart: 0, sourceEnd: 2, fragments }]] }
-    const measured: string[] = []
-    const execution = createTextMeasurementExecution({ id: 'test:fragment-accessors', version: '1.0.0', measure: ({ text }) => { measured.push(text); return text.length * 10 } }, 'Inter')
-    withTextMeasurementExecution(execution, () => preparePixelText(input, { fontSize: 14, fontWeight: 400, maxWidth: 1000 }))
-    expect(measured).toEqual(['AB', 'A'])
   })
 
   it('keeps monospace metrics distinct from proportional text', () => {
@@ -623,101 +609,51 @@ describe('formatting across line breaks', () => {
 })
 
 
-it('keeps actual source-array birth separate from sealed data, including the frozen Proxy species case', () => {
-  const parts = createImmutableParts(), span = parts.sourceSpan('x', 0, 1), source = parts.array(span)
-  expect(parts.ownsArray(source)).toBe(true)
-  expect(parts.has(source)).toBe(false)
-  expect(Object.isFrozen(source)).toBe(false)
-  parts.freeze(source)
-  expect(parts.has(source)).toBe(true)
-  const mapped = parts.map(source, value => value)
-  expect(parts.ownsArray(mapped)).toBe(true)
-  expect(parts.has(mapped)).toBe(false)
-  const filtered = parts.filter(mapped, () => true)
-  expect(parts.has(filtered)).toBe(true)
-  expect(Object.isFrozen(filtered)).toBe(true)
-  const child = { mutable: true }, unknown = parts.array(child)
-  parts.freeze(unknown)
-  expect(parts.ownsArray(unknown)).toBe(true)
-  expect(parts.has(unknown)).toBe(false)
-  expect(Object.isFrozen(child)).toBe(false)
-  const borrowed = [span], ctor = { [Symbol.species]: function ForeignArray() { return borrowed } }
-  let constructorReads = 0, descriptorReads = 0
-  const proxy = new Proxy([span], {
-    get(value, key, receiver) { if (key === 'constructor') { constructorReads++; return ctor } return Reflect.get(value, key, receiver) },
-    getOwnPropertyDescriptor(value, key) { descriptorReads++; return Reflect.getOwnPropertyDescriptor(value, key) },
-  })
-  parts.freeze(proxy)
-  expect(parts.has(proxy)).toBe(true)
-  expect(parts.ownsArray(proxy)).toBe(false)
-  descriptorReads = 0
-  expect(parts.filter(proxy, () => true)).toBe(borrowed)
-  expect(constructorReads).toBe(1)
-  expect(descriptorReads).toBe(0)
-  expect(Object.isFrozen(borrowed)).toBe(false)
-  expect(parts.has(borrowed)).toBe(false)
+// A finished block is shared between stages without a copy, so nothing it
+// reaches may be writable. Each row takes a different constructor path.
+it.each<[string, () => PixelTextBlock]>([
+  ['plain and formatted lines', () => preparePixelText('One <b>two</b>\n\nthree', typography)],
+  ['wrapped lines with a soft hyphen', () => preparePixelText('Extra\u00adordinary <i>long</i> words', { ...typography, maxWidth: 60 })],
+  ['graphemes wider than a code unit', () => preparePixelText('\u{1f469}\u200d\u{1f467} e\u0301 \u0007', typography)],
+  ['tracked glyphs', () => preparePixelText('A<b>B</b>', { ...typography, letterSpacing: 2 })],
+  ['a text transform', () => preparePixelText('stra\u00dfe', { ...typography, transform: 'uppercase' })],
+  ['decoded tokens joined to literals', () => preparePixelText(concatDisplayText(['1. ', replaceDisplayTextTokens(prepareDisplayText('#lt;b'), /#\w+;/g, decodeMermaidEntities)]), typography)],
+  ['a projected line', () => pixelTextLine(preparePixelText('one\ntwo', typography), 1)!],
+  ['a caller\'s own prepared text', () => preparePixelText(structuredClone(prepareDisplayText('Own <b>text</b>')), typography)],
+])('a finished block is frozen throughout: %s', (_name, build) => {
+  const block = build(), writable: string[] = []
+  const visit = (value: unknown, path: string): void => {
+    if (typeof value === 'function') writable.push(path)
+    if (value === null || typeof value !== 'object') return
+    if (!Object.isFrozen(value)) writable.push(path)
+    for (const key of Reflect.ownKeys(value)) visit(Reflect.get(value, key), `${path}.${String(key)}`)
+  }
+  visit(block, 'block')
+  expect(writable).toEqual([])
+  expect(isImmutablePixelTextPart(block)).toBe(true)
 })
 
-it('leaves foreign methods and species results untouched instead of granting source allocation', () => {
-  const parts = createImmutableParts(), span = parts.sourceSpan('x', 0, 1), borrowed = [span], source = parts.array(span)
-  let receivedThis: unknown, calls = 0
-  Object.defineProperty(source, 'map', { value: function (this: unknown) { receivedThis = this; calls++; return borrowed } })
-  expect(parts.map(source, value => value)).toBe(borrowed)
-  expect(receivedThis).toBe(source)
-  expect(calls).toBe(1)
-  expect(parts.ownsArray(borrowed)).toBe(false)
-  expect(Object.isFrozen(borrowed)).toBe(false)
-  const speciesSource = parts.array(span), constructor = { [Symbol.species]: function ForeignArray() { return borrowed } }
+it('keeps none of the live objects a caller put in its own prepared text', () => {
+  const supplied = structuredClone(prepareDisplayText('Own text')) as unknown as { lines: Array<Array<Record<string, unknown>>> }
+  const live = { text: 'later' }, run = supplied.lines[0]![0]!
+  run.extra = live
   let reads = 0
-  Object.defineProperty(speciesSource, 'constructor', { get() { reads++; return constructor } })
-  expect(parts.filter(speciesSource, () => true)).toBe(borrowed)
-  expect(reads).toBe(1)
-  expect(parts.ownsArray(borrowed)).toBe(false)
-  expect(Object.isFrozen(borrowed)).toBe(false)
+  const text = run.text
+  Object.defineProperty(run, 'text', { enumerable: true, get: () => reads++ === 0 ? text : 'Changed' })
+  const borrowed = [run]
+  Object.defineProperty(supplied.lines, 'map', { value: () => borrowed })
+  const block = preparePixelText(supplied as unknown as PreparedDisplayText, typography)
+  live.text = 'changed'; borrowed.length = 0
+  expect(block.text).toBe('Own text')
+  expect(block.prepared.lines[0]!.map(part => part.text)).toEqual(['Own text'])
+  expect(JSON.stringify(block)).not.toContain('changed')
+  expect(() => preparePixelText({ ...supplied, lines: [[{ ...run, text: live }]] } as unknown as PreparedDisplayText, typography)).toThrow('scalar text')
 })
 
-it('retains original factory lookup, this and iterator order while unknown from and split results stay unowned', () => {
-  const parts = createImmutableParts(), borrowed = ['borrowed'], events: string[] = [], original = Object.getOwnPropertyDescriptor(Array, 'from')
-  if (!original) throw new Error('Missing intrinsic Array.from')
-  let output: readonly string[] | undefined, receiver: unknown
-  try {
-    Object.defineProperty(Array, 'from', { configurable: true, get() { events.push('from'); return function (this: unknown) { receiver = this; events.push('call'); return borrowed } } })
-    output = parts.from(() => { events.push('source'); return ['x'] }, value => value)
-  } finally { Object.defineProperty(Array, 'from', original) }
-  expect(output).toBe(borrowed)
-  expect(receiver).toBe(Array)
-  expect(events).toEqual(['from', 'source', 'call'])
-  expect(parts.ownsArray(borrowed)).toBe(false)
-  expect(Object.isFrozen(borrowed)).toBe(false)
-  const arrayBinding = Object.getOwnPropertyDescriptor(globalThis, 'Array')
-  if (!arrayBinding) throw new Error('Missing actual Array binding')
-  function ForeignArray() { return borrowed }
-  Object.defineProperty(ForeignArray, 'from', { value: original.value })
-  try {
-    Object.defineProperty(globalThis, 'Array', { ...arrayBinding, value: ForeignArray })
-    output = parts.from(() => ['x'], value => value)
-  } finally { Object.defineProperty(globalThis, 'Array', arrayBinding) }
-  expect(output).toBe(borrowed)
-  expect(parts.ownsArray(borrowed)).toBe(false)
-  expect(Object.isFrozen(borrowed)).toBe(false)
-  const split = Object.getOwnPropertyDescriptor(String.prototype, Symbol.split)
-  let nativeSplit: string[] | undefined, splitCalls = 0, originalSplitCalls = 0
-  try {
-    Object.defineProperty(String.prototype, Symbol.split, { configurable: true, value() { splitCalls++; return borrowed } })
-    nativeSplit = 'x'.split('')
-    originalSplitCalls = splitCalls
-    output = graphemes('x', parts.from)
-  } finally { if (split) Object.defineProperty(String.prototype, Symbol.split, split); else Reflect.deleteProperty(String.prototype, Symbol.split) }
-  expect(output).toEqual(nativeSplit)
-  expect(splitCalls).toBe(originalSplitCalls * 2)
-  if (!output) throw new Error('Missing actual split result')
-  expect(parts.ownsArray(output)).toBe(false)
-  expect(Object.isFrozen(output)).toBe(false)
-  expect(graphemes.length).toBe(1)
-  let coercions = 0
-  const unknown = { toString() { coercions++; return 'Ω' } }
-  const result = Reflect.apply(graphemes, undefined, [unknown, parts.from])
-  expect(result).toEqual(['Ω'])
-  expect(coercions).toBe(2)
-  expect(parts.ownsArray(result)).toBe(false)
+it('vouches for a projected line only when it built the whole block', () => {
+  const block = preparePixelText('one\ntwo', typography), copy = structuredClone(block)
+  transferRetainedPixelText(block, copy)
+  expect(isImmutablePixelTextPart(pixelTextLine(block, 0)!)).toBe(true)
+  expect(isImmutablePixelTextPart(copy)).toBe(false)
+  expect(isImmutablePixelTextPart(pixelTextLine(copy, 0)!)).toBe(false)
 })

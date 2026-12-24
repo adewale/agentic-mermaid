@@ -6,10 +6,10 @@ import type { LabelDisplay } from '../multiline-utils.ts'
 import { serializeStyledSegment } from './inline-format.ts'
 import { graphemes } from './graphemes.ts'
 import { sanitizeTextControls } from './text-controls.ts'
-import { immutableDisplayParts, immutableDisplayPlan, prepareDisplayText, retainDisplayPlan, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text-reading.ts'
+import { immutableDisplayPlan, prepareDisplayText, retainDisplayPlan, sourceSpan, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text-reading.ts'
 
 export {
-  filterDiscretionaryDisplayClusters, isImmutableDisplayTextPart, prepareDisplayText, resolveLabelContent, transformDisplayText,
+  filterDiscretionaryDisplayClusters, prepareDisplayText, resolveLabelContent, transformDisplayText,
   type DisplayRun, type DisplayTextInput, type LabelContent, type PreparedDisplayText,
 } from './display-text-reading.ts'
 
@@ -24,18 +24,18 @@ export function replaceDisplayTextTokens(prepared: PreparedDisplayText, pattern:
   prepared = immutableDisplayPlan(prepared)
   if (prepared.transform) throw new TypeError('Display tokens must be decoded before text transforms')
   const tokens = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g')
-  const lines = prepared.lines.map(line => immutableDisplayParts.freeze(line.map(run => {
+  const lines = prepared.lines.map(line => Object.freeze(line.map(run => {
     const sourceStarts: number[] = [], sourceEnds: number[] = []
     for (const cluster of run.clusters ?? [{ text: run.text, sourceStart: run.sourceStart, sourceEnd: run.sourceEnd }]) {
       for (let index = 0; index < cluster.text.length; index++) {
         sourceStarts.push(cluster.sourceStart); sourceEnds.push(cluster.sourceEnd)
       }
     }
-    const clusters = immutableDisplayParts.array<NonNullable<DisplayRun['clusters']>[number]>()
+    const clusters: Array<NonNullable<DisplayRun['clusters']>[number]> = []
     const append = (text: string, start: number, end: number, decoded: boolean): void => {
       let offset = start
       for (const cluster of graphemes(text)) {
-        clusters.push(immutableDisplayParts.sourceSpan(sanitizeTextControls(cluster),
+        clusters.push(sourceSpan(sanitizeTextControls(cluster),
           sourceStarts[decoded ? start : offset] ?? run.sourceStart,
           sourceEnds[decoded ? end - 1 : offset + cluster.length - 1] ?? run.sourceEnd))
         offset += cluster.length
@@ -49,9 +49,9 @@ export function replaceDisplayTextTokens(prepared: PreparedDisplayText, pattern:
       cursor = match.index + match[0].length
     }
     append(run.text.slice(cursor), cursor, run.text.length, false)
-    return immutableDisplayParts.freeze({ ...run, text: clusters.map(cluster => cluster.text).join(''), clusters: immutableDisplayParts.freeze(clusters) })
+    return Object.freeze({ ...run, text: clusters.map(cluster => cluster.text).join(''), clusters: Object.freeze(clusters) })
   })))
-  return retainDisplayPlan(immutableDisplayParts.freeze({ ...prepared, lines: immutableDisplayParts.freeze(lines) }))
+  return retainDisplayPlan({ ...prepared, lines: Object.freeze(lines) })
 }
 
 /** The inverse display layer: encode literal run text before adding its real
@@ -74,12 +74,12 @@ export function concatDisplayText(parts: readonly DisplayTextInput[]): PreparedD
     const offset = source.length
     for (const [index, runs] of prepared.lines.entries()) {
       if (index > 0) { lines.push([]); lineStarts.push(offset + prepared.lineStarts[index]!) }
-      for (const run of runs) lines.at(-1)!.push(immutableDisplayParts.freeze({
+      for (const run of runs) lines.at(-1)!.push(Object.freeze({
         ...run, sourceStart: offset + run.sourceStart, sourceEnd: offset + run.sourceEnd,
-        ...(run.clusters ? { clusters: immutableDisplayParts.freeze(immutableDisplayParts.map(run.clusters, cluster => immutableDisplayParts.freeze({ ...cluster, sourceStart: offset + cluster.sourceStart, sourceEnd: offset + cluster.sourceEnd }))) } : {}),
+        ...(run.clusters ? { clusters: Object.freeze(run.clusters.map(cluster => Object.freeze({ ...cluster, sourceStart: offset + cluster.sourceStart, sourceEnd: offset + cluster.sourceEnd }))) } : {}),
       }))
     }
     source += prepared.source
   }
-  return retainDisplayPlan(immutableDisplayParts.freeze({ source, display, lines: immutableDisplayParts.freeze(lines.map(line => immutableDisplayParts.freeze(line))), lineStarts: immutableDisplayParts.freeze(lineStarts) }))
+  return retainDisplayPlan({ source, display, lines: Object.freeze(lines.map(line => Object.freeze(line))), lineStarts: Object.freeze(lineStarts) })
 }
