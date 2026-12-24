@@ -15,7 +15,8 @@ import {
 import { readFileSync } from 'node:fs'
 import { visualWidth } from '../ascii/width.ts'
 import { renderMultilineText } from '../multiline-utils.ts'
-import { preparePixelText } from '../shared/prepared-text.ts'
+import { NON_ASCII_RESERVE_EM, preparePixelText } from '../shared/prepared-text.ts'
+import { INTER_SYMBOLS, INTER_SYMBOLS_RESERVE_EM } from '../inter-symbols.ts'
 import { prepareResvgEmojiSequences } from '../resvg-emoji-sequences.ts'
 import { isEmojiSequenceCluster } from '../shared/graphemes.ts'
 
@@ -173,6 +174,23 @@ describe('printable ASCII takes the bundled Inter advances', () => {
     // SVG draws the glyphs at their natural advance, not over the padding.
     const svg = renderMultilineText(preparePixelText(text, { fontSize, fontWeight }), 0, 0, fontSize, 'text-anchor="middle"')
     expect(Number(svg.match(/textLength="([^"]+)"/)?.[1])).toBeCloseTo(natural, 6)
+  })
+
+  // A certificate counts these symbols as measured because layout reserves at
+  // least their width. Read back from the fonts, so a smaller reserve, or a
+  // list generated against another one, fails here.
+  it('draws every symbol it certifies inside the width layout reserves for it', () => {
+    expect(INTER_SYMBOLS_RESERVE_EM).toBe(NON_ASCII_RESERVE_EM)
+    const listed = new RegExp(`^[${INTER_SYMBOLS}]$`, 'u'), wider: string[] = []
+    for (let code = 0; code <= 0xffff; code++) {
+      const char = String.fromCodePoint(code)
+      if (!listed.test(char)) continue
+      for (const fontWeight of [400, 500, 600, 700]) {
+        const reserved = preparePixelText(char.repeat(10), { fontSize: 100, fontWeight }).width
+        if (faces[fontWeight]!(char.repeat(10), 100) > reserved) wider.push(`${char} at ${fontWeight}`)
+      }
+    }
+    expect(wider).toEqual([])
   })
 })
 

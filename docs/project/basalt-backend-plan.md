@@ -1966,6 +1966,19 @@ if a family's Basalt path is not faster than its current one.
     one-pass writer gives every written value one typed entry point; the
     scan may then go if that entry point is shown complete.
 
+48. Owner decision of 24 December 2026, about 14:05 UTC: "Yes to the open
+    question as long as there isn't a type-theoretic solution that's
+    better/cleaner". The question: add a check that forbids reading a value
+    for truth where it may be a numeric handle or a handle-or-nothing result,
+    as its own step in the pre-push gates and CI, over all non-test `src`.
+    It follows a Basalt defect in which a conflict with edge handle 0 was
+    read as false and dropped (2 of 110,000 generated charts drawn
+    differently by the two pipelines; 0 real). Before building it, the lane
+    compares, in order of preference: a construction that removes the class
+    without a gate; a standard lint rule; the custom rule (about 30 lines,
+    0 exemptions after rewriting 24 sites). The comparison is recorded with
+    the commit.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

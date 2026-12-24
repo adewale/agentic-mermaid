@@ -1,8 +1,8 @@
-// The position cache may only skip work, never change a drawing. Its key is
-// assembled from the request's identity; any input that changes layout or
-// paint but is missing from that key lets an earlier render answer a later,
-// different request. Compare every cached render in a request sequence with
-// the same request rendered with the position cache disabled, across every
+// The output cache may only skip work, never change a drawing. Its key is
+// assembled from the pipeline and the resolved request; any input that changes
+// layout or paint but is missing from that key lets an earlier render answer a
+// later, different request. Compare every cached render in a request sequence
+// with the same request rendered with the output cache disabled, across every
 // registered family's canonical example and the axes a key could forget: the
 // requested output (SVG, terminal text or the agent layout JSON, which resolve
 // paint differently from equal options), paint style, spacing, wrapping, font

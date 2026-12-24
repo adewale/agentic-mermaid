@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { JSDOM } from 'jsdom'
-import '../index.ts'
-import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
 import { paintPrimitiveReadSource } from '../scene/inspection.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { renderOnBasalt } from './helpers/basalt-public.ts'
 import { colorPixelBoxInRaster, colorPixelCountInRaster, renderSvgPixels, type PixelPredicate } from './helpers/raster.ts'
 
 // The graph writer records each occurrence's painted envelope once, from the
@@ -29,7 +28,7 @@ const diagrams = officialDiagrams().filter(diagram => diagram.family === 'flowch
 test('every recorded paint envelope contains the ink of what it records', () => {
   const dom = new JSDOM(''), counts: Record<string, number> = {}, overflow: string[] = []
   for (const diagram of diagrams) {
-    const output = writeCertifiedColdRouteGraphSvg(diagram.source, { embedFontImport: false }, {}).output, read = output.paintRead!
+    const output = renderOnBasalt(diagram.source, { embedFontImport: false }).output, read = output.paintRead!
     const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml'), root = xml.documentElement
     for (const backdrop of [...xml.querySelectorAll('[data-backdrop]')]) backdrop.remove()
     const drawn = [...xml.querySelectorAll('*')].filter(element => DRAWN.has(element.localName) && !element.closest('defs, marker') && element.parentElement?.localName !== 'text')

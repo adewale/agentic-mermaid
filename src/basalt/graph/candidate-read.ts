@@ -28,7 +28,7 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), notes = input.notes.notes.map((_, at) => at)
   const box = (at: number) => ({ x: geometry.boxes.x[at]!, y: geometry.boxes.y[at]!, width: geometry.boxes.width[at]!, height: geometry.boxes.height[at]! })
   const nodeBox = (at: number) => box(input.nodes[at]!.box), groupBox = (at: number) => box(input.groups[at]!.box)
-  const shape = (at: number) => { const row = input.nodes[at]!; return { ...nodeBox(at), shape: row.source.shape, semanticShape: row.source.semanticShape, borders: row.source.borders, inlineStyle: row.inlineStyle } }
+  const shape = input.nodeShape
   const edge = (at: number) => input.edges[at]!.presentation
   const points = (at: number) => input.pathPoints(input.edges[at]!.path)
   const label = (at: number) => { const anchor = input.edges[at]!.label; return anchor === undefined ? undefined : input.point(anchor) }

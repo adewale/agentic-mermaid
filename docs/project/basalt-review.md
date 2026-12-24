@@ -1374,7 +1374,26 @@ cases whose cached receipts must repeat that verdict.
   `graph/produce.ts`; the repointed tests pass in both modes; corpus digest
   unchanged; G3 seeded defects still fail.
 
-Response:
+Response: Fixed by "Delete Basalt's test-only second entry". `candidate.ts`,
+the entry functions of `produce.ts`, the three `...ForScope` entries of
+`resolved-candidate.ts` and the finishing helpers only they called are gone;
+no production path reached any of them. `ownWork` no longer carries limits:
+the checker always uses the shared 400,000-operation and 100,000-pair limits.
+The tests assert on the public render (SVG, receipt, certificate) through
+`helpers/basalt-public.ts`, with the output cache off, against the original
+pipeline. Geometry defects are planted in the producer's rows, before layout
+certification or after selection and before recording (decision 23); the
+CHECK_BUDGET cases draw 800 stacked cards or a 340-turn route, which exceed
+the shared limits. The profiler's `basalt-direct` arm is deleted.
+Two things differ from the suggestion. `basalt-writer.test.ts` and
+`basalt-graph-certify.test.ts` test the writer and certifier stages on planted
+rows, so they enter through the shipped `withResolvedRouteGraphRequest`, not
+the public render. `certifyWrittenGraphPaint` keeps its now empty
+`allowance` parameter, because `paint-read.ts` belongs to another lane.
+`produce.ts` itself is gone too. Red checks: with the budget finding, the final
+family check, the pre-compaction byte check or the label-field condition
+removed, the tests for each fail. Corpus digest `5c26de4c5e29c74a`, 1,312
+renders, 0 errors; 217 of 217 real Flow/State outputs identical.
 
 ## Round 10, 23 December 2026, 17:00–17:40 UTC
 
@@ -1690,15 +1709,19 @@ before it merges.
 - **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
   unchanged; the seeded-defect tests still fail on their defects.
 
-Response: Fixed in `candidate-read.ts` by "Keep one record per production in
-the candidate read" on `basalt/r11`; `deferredSideUse` is still open. One
-map holds each production's retained record and final read, made on the first
-`facts(handle)`, with no identity or length comparison. With the stale
-branch replaced by a throw there were 0 hits over the 656 real diagrams
-under three option sets, and the candidate and seeded-defect tests passed.
-`deferredSideUse` in `contract-lanes.ts` was left alone because another lane
-owns `src/basalt/graph/route/`; its revision and row check still has to be
-removed.
+Response: Fixed. In `candidate-read.ts`, by "Keep one record per production
+in the candidate read" on `basalt/r11`: one map holds each production's
+retained record and final read, made on the first `facts(handle)`, with no
+identity or length comparison. With the stale branch replaced by a throw
+there were 0 hits over the 656 real diagrams under three option sets, and
+the candidate and seeded-defect tests passed. In `contract-lanes.ts`, by
+"Drop the staleness check from the audit's deferred side use" on
+`basalt/small-fixes`: `deferredSideUse` still measures on first read and no
+longer compares the revision and edge rows. With that check replaced by a
+counted throw there were 0 hits in 305 measurements over the 370 real
+graph-kit diagrams, default and `look:tufte`, and 0 in 1,479 over the
+`basalt-*`, candidate, certification and route-contract tests in default and
+Basalt modes. Basalt's SVG and receipts are unchanged on those 740 renders.
 
 ## Round 12, 23 December 2026, 22:45–23:07 UTC
 
@@ -1758,7 +1781,17 @@ Cross-examination confirmed all four findings.
 - **How to confirm:** digest unchanged; `sameRevision` calls per render
   fall by about 80 times; paired CPU below 1.00.
 
-Response:
+Response: Fixed on `basalt/route-savings` by "Give a routing shape one
+validity rule". `finalRead` uses `nodeShape`; a live view is declared a fixed
+shape when it is built, so `shapeRoutingProfile` returns the profile it holds;
+`built` is gone. Other callers keep `sameRevision`. Per render over the 217
+real Flowchart and State diagrams, on one render of each: `sameRevision`
+walks 660.6 to 3.2, shapes built by `finalRead` 213.1 to 0. Over the 656 real
+diagrams and 1,311 generated graphs, 5.1 million held profiles were compared
+with rebuilt ones and 643,000 `finalRead` shapes with `nodeShape`: 0 differ.
+Thread CPU over the 147 diagrams with edges: 0.973 [0.968, 0.978] against
+controls of 1.003 [0.999, 1.008] and 0.999 [0.996, 1.003]. SVG and receipts
+are unchanged on both pipelines.
 
 ### R12-2 (minor): the writer stamps slab identity and revision that only tests read
 
@@ -1789,7 +1822,28 @@ Response:
 - **How to confirm:** typecheck; digest unchanged; no `revision` outside
   the slab, the geometry store and the marker refresh.
 
-Response:
+Response: Fixed on `basalt/small-fixes` by "Delete the writer stamps and
+evidence types only tests read", except in
+`graph/resolved-candidate.ts`, which another lane is editing. Deleted:
+`source` and `limitations` on the written document, connectors and leaves;
+the emission's `identity`, `source`, `leafGeometry` and `connectorGeometry`;
+`source` and `observed` on tape events; `source` on the viewport policy;
+the connector observation's `declaredOwner`, `publicIdentity`, `sourceKind`,
+`targetOwner`, `targetKind` and `numericWidth`; the marker's
+`coordinateSpace`; `targetOwner` and `targetKind` on the recorded note
+leader, which only fed those; the unused evidence types with their glossary
+row; and `clearGraphicalOutputCache`. The `declaredOwner` of surfaces, leaves
+and wrappers stays. With the deleted observation fields replaced by counted
+throwing getters there were 0 reads and 0 output differences over the 370
+real graph-kit diagrams with the kit on, across SVG (three option sets, and
+`look:tufte` in the Basalt layout scope), layout JSON, verify, resolved
+Scene, ASCII, the source-level lazy entry and 40 PNGs. After the deletion the
+same 3,370 outputs are unchanged, and the corpus digest is
+`5c26de4c5e29c74a`. The `graph/resolved-candidate.ts` part is
+done by "Drop the slab stamp from selected layout evidence" on
+`basalt/r9-4b`. **Remaining:** the `source` that `writeFinalRouteDrawing`
+(`graph-connectors.ts`) returns, which `families/swimlane/svg.ts` copies into
+its layout evidence and `basalt-swimlane-cold.test.ts` asserts.
 
 ### R12-3 (minor): candidate comparison caches single lookups
 
@@ -1809,7 +1863,11 @@ Response:
 - **How to confirm:** digest unchanged; the candidate, final-field and
   viewport tests pass.
 
-Response:
+Response: Fixed by "Read candidate comparisons straight from their records".
+Both readers call `facts(handle)` directly, and the viewport reader shares
+its `width` and `height` with the comparison. Corpus digest
+`5c26de4c5e29c74a`; SVG and receipt digests over the 656 real diagrams are
+unchanged with a balanced quality search and with an 800×600 viewport.
 
 ### R12-4 (minor): the glossary defines the two cache terms by removed behaviour
 
@@ -1830,7 +1888,12 @@ Response:
   wording in `src/layout/positioned-metadata.ts:6` and two test headers.
 - **How to confirm:** read the rows against the code.
 
-Response:
+Response: Fixed by "Describe the request-local and output caches as the code
+has them" on `basalt/small-fixes`. Both rows now follow
+`shared/request-local.ts`, `output-cache.ts` and every
+`withRequestLocalCaches` call site. The stale "position cache" wording is
+gone from `positioned-metadata.ts`, `property-output-cache-soundness.test.ts`
+and `basalt-scene-adapter.test.ts`.
 
 ## Round 13, 23–24 December 2026, 23:33–00:02 UTC
 
@@ -1855,7 +1918,7 @@ SVG. Memory: no leak.
 Cross-examination confirmed all seven, with one holder refuted in the
 dead-code list. Five are logged. The two minor ones are fixed in the same
 lane and not logged: the family-ownership assertions moved to a test mode
-that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-15 does
+that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-18 does
 not list what the cutover leaves dead (the adapter does not need
 `positioned-views/graph.ts`, contrary to the first list).
 
@@ -1938,7 +2001,7 @@ makes the old hooks throw.
   deletion of comparison tests.
 - **Origin:** the default changing; the calls are older.
 - **Suggested change:** the tracker and the visual rubric take the layout
-  from the public path; the remaining callers are listed in TRANS-15.
+  from the public path; the remaining callers are listed in TRANS-18.
 - **How to confirm:** scores unchanged on the head; the mutation changes
   the tracker's output.
 
@@ -1946,7 +2009,7 @@ Response: Fixed on `basalt/cutover-a2` in 9a0566a8b. The tracker and the visual
 rubric take the layout from the public path; the scores of 112 tracked
 examples and 122 rubric fixtures are unchanged. Removing any of 11 pairs of
 route stages now changes the scores; before, none did. For the pair named here
-the tracker's output changes but its test still passes. TRANS-15 lists the remaining callers and names
+the tracker's output changes but its test still passes. TRANS-18 lists the remaining callers and names
 `layout-equivalence.test.ts` as the catcher that survives.
 
 ### R13-4 (important, 0 real diagrams): large fans draw on the default while every other surface refuses them

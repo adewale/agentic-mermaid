@@ -655,7 +655,9 @@ export const endpointRepairMoves = { broken: 0, tooSteep: 0, wrapped: 0 }
  * two tails per route point; an end inside a curved face's band has no fault
  * and tries none. A trial's exact measures run only on the routes, captions,
  * groups and nodes its box meets (localTrialScope), after one box test of
- * each. `chargeWork` counts trials and measured items.
+ * each, and stop once the trial crosses or touches more than it may; a seat
+ * that cannot rank before a best route without crossings is not tried.
+ * `chargeWork` counts trials and measured items.
  */
 export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true, chargeWork?: (operations: number) => void): number {
   return repairInwardApproachGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, style, chargeWork, mergeEdges,
@@ -856,6 +858,10 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
       const routeLength = (route: Point[]) => route.reduce((sum, point, index) => index ? sum + Math.abs(point.x - route[index - 1]!.x) + Math.abs(point.y - route[index - 1]!.y) : 0, 0)
       for (const [index, { port, side }] of candidates.entries()) {
         if (best && (index === 1 || !steepOnly)) break
+        // No route has fewer than 0 crossings, and none from this seat ranks
+        // before `least`: its index, or the distance its ends are apart.
+        const least = index < cardinal ? index : 1e6 + Math.abs(port.x - oriented.at(-1)!.x) + Math.abs(port.y - oriented.at(-1)!.y)
+        if (best?.crossings === 0 && least >= best.length) continue
         if (steepOnly && !landsApart(port)) continue
         const normal = normals[side], along: 'x' | 'y' = normal.x === 0 ? 'y' : 'x', cross: 'x' | 'y' = along === 'x' ? 'y' : 'x'
         const sign = normal[along]
@@ -896,8 +902,8 @@ export function repairInwardApproachGeometry<Node, Edge, Group>(read: InwardAppr
               && read.farFaults(edge, farNext, farEnd, far) > 0) continue
             // Among cardinal ports, their order (own side first); among spread
             // seats, the shortest route.
-            const found = before ? local.findings(before, route) : undefined
-            if (before && found && (found.routes > before.routes || found.titles > before.titles || found.captions > before.captions || found.crossings > before.crossings - (wrapOnly ? 1 : 0))) continue
+            const found = before ? local.findings(before, route, before.crossings - (wrapOnly ? 1 : 0)) : undefined
+            if (before && (!found || found.titles > before.titles || found.captions > before.captions)) continue
             // A broken end takes the first route that works: nothing to rank.
             const crossings = found ? found.crossings : 0, length = index < cardinal ? index : 1e6 + routeLength(route)
             if (!best || crossings < best.crossings || crossings === best.crossings && length < best.length - 1e-6) best = { route, crossings, length }
@@ -1075,16 +1081,25 @@ function localTrialScope<Node, Edge, Group>(read: InwardApproachRead<Node, Edge,
       chargeWork?.(1 + pairs.size)
       return { edge, points, runs: new Set(runKeys(points)), pairs, crossings, routes, ...titlesAndCaptions(edge, points) }
     },
-    findings(base: TrialBaseline<Edge>, route: readonly Point[]): TrialFindings {
+    /** `undefined` for a route with more than `allowed` crossings or more
+     * contacts than the baseline. The totals start without the pairs measured
+     * here and no pair adds less than nothing, so a total past its limit stays
+     * past it and the rest need no measuring. */
+    findings(base: TrialBaseline<Edge>, route: readonly Point[], allowed: number): TrialFindings | undefined {
       const changed = [...runsNotIn(route, base.runs), ...runsNotIn(base.points, new Set(runKeys(route)))]
-      let crossings = base.crossings, routes = base.routes
+      let crossings = base.crossings, routes = base.routes, measured = 0
       const beside = routesBeside(base.edge, changed)
       for (const other of beside) {
-        const was = base.pairs.get(other), now = pair(base.edge, route, other)
-        crossings += now.crossings - (was?.crossings ?? 0); routes += now.routes - (was?.routes ?? 0)
+        const was = base.pairs.get(other)
+        crossings -= was?.crossings ?? 0; routes -= was?.routes ?? 0
       }
-      chargeWork?.(1 + beside.length)
-      return { crossings, routes, ...titlesAndCaptions(base.edge, route) }
+      const refused = () => crossings > allowed || routes > base.routes
+      while (measured < beside.length && !refused()) {
+        const now = pair(base.edge, route, beside[measured++]!)
+        crossings += now.crossings; routes += now.routes
+      }
+      chargeWork?.(1 + measured)
+      return refused() ? undefined : { crossings, routes, ...titlesAndCaptions(base.edge, route) }
     },
   }
 }

@@ -1,19 +1,12 @@
-import { rectangleFromSize } from '../shared/rectangle.ts'
-import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { withGraphLayoutDecisionObserver } from '../layout/backend.ts'
-import { routeFinalCheck } from '../basalt/graph/final-fields.ts'
-import { withCertifiedColdRouteGraph, withCertifiedRouteCandidates } from '../basalt/graph/candidate.ts'
 import { expect, test } from 'bun:test'
 import '../index.ts'
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../family-rubric.ts'
 import { toFinite } from '../agent/types.ts'
 import { positionFamilyForDirectRender, retainedFamilyProjection, withFinalFamilyCheck, finalFamilyReceipt } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
-import { hasConstructedGeometryRoute } from '../layout/bundle-routes.ts'
 import type { RenderOptions } from '../types.ts'
+import { expectOriginalRender } from './helpers/basalt-public.ts'
 
 test('the complete final-family fold keeps an actual normalized overlap report distinct from strict and fatal findings', () => {
   const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
@@ -51,78 +44,10 @@ test('the complete final-family fold keeps an actual normalized overlap report d
   expect(() => withFinalFamilyCheck('flowchart:final', () => { throw new RangeError('source normalization failure') })).toThrow('flowchart:final: source normalization failure')
 })
 
-test('edge construction transfers only current genuine construction and restores after the actual journal rollback', () => {
-  const fan = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#83')
-  if (!fan) throw new Error('Expected real constructed source fan')
-  withCertifiedColdRouteGraph(fan.source, {}, {}, selected => {
-    const { state } = selected.read(), source = (state).drawing, points = (at: number) => {
-      const row = source.edges[at]!, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
-      return Array.from({ length: count }, (_, index) => source.point(start + index))
-    }
-    const copied = source.edges.map((row, at) => { const token = {}; source.transferConstruction(at, token); return hasConstructedGeometryRoute(token, row.presentation, points(at)) })
-    expect(copied.filter(Boolean)).toHaveLength(4)
-    const at = copied.indexOf(true), original = points(at), frame = state.checkpoint()
-    state.setRoute(at, original.map((point, index) => index === 1 ? { x: point.x + 2, y: point.y + 1 } : point))
-    const rejected = {}; source.transferConstruction(at, rejected)
-    expect(hasConstructedGeometryRoute(rejected, source.edges[at]!.presentation, points(at))).toBe(false)
-    state.rollback(frame)
-    const restored = {}; source.transferConstruction(at, restored)
-    expect(hasConstructedGeometryRoute(restored, source.edges[at]!.presentation, points(at))).toBe(true)
-  })
-  withCertifiedColdRouteGraph('flowchart LR\nNoBundleAlpha --> NoBundleBeta', {}, {}, selected => {
-    const source = (selected.read().state).drawing, row = source.edges[0]!, token = {}, start = source.geometry.paths.pointStart[row.path]!, count = source.geometry.paths.pointCount[row.path]!
-    source.transferConstruction(0, token)
-    expect(hasConstructedGeometryRoute(token, row.presentation, Array.from({ length: count }, (_, at) => source.point(start + at)))).toBe(false)
-  })
-})
-
-test('direct final facts retain the actual source backend decision only for explicit policy', () => {
-  const body = 'flowchart TD\nActualPolicyAlpha --> ActualPolicyBeta'
+test('the public receipt carries the layout backend decision only for an explicit policy', () => {
   const cases: RenderOptions[] = [{}, { graphLayout: {} }, { graphLayout: { quality: 'balanced' } }]
   for (const options of cases) {
-    const expectedEvents: unknown[] = [], actualEvents: unknown[] = []
-    const expected = withGraphLayoutDecisionObserver(value => expectedEvents.push(value), () => layoutGraphSync(parseMermaid(body), options))
-    withGraphLayoutDecisionObserver(value => actualEvents.push(value), () => withCertifiedColdRouteGraph(body, options, {}, selected => {
-      expect(selected.read().layoutDecision).toEqual(expected.layoutDecision)
-      actualEvents.push('selected-after-title')
-    }))
-    expect(actualEvents).toEqual([...expectedEvents, 'selected-after-title'])
-    expect(expectedEvents).toHaveLength(options.graphLayout ? 1 : 0)
+    const { receipt } = expectOriginalRender('flowchart TD\nActualPolicyAlpha --> ActualPolicyBeta', options)
+    expect(receipt.layoutDecisions?.length ?? 0).toBe(options.graphLayout ? 1 : 0)
   }
-})
-
-test('final edge field presence follows genuine ordinary writes and joined source deletion, including metadata rollback', () => {
-  const fan = (prefix: string) => Array.from({ length: 20 }, (_, at) => `${prefix}${at}`).join(' & ')
-  const source = `flowchart LR\n${fan('a')} --> ${fan('b')}\nam-junction-0 kept@-->|external caption| a0`
-  withRouteGraphProducer(source, {}, {}, producer => {
-    const options = { ...producer.options, separateHierarchy: true, disableCorankFanIn: true, linkRankFallback: 'unmoved' as const }
-    const produced = (producer.produce(options)), expected = layoutGraphSync(producer.graph, options), read = (produced.state).drawing
-    expect(produced.options.layoutCost?.relaxed).toEqual(['junction-contraction'])
-    expect(read.edges.map(row => row.labelPositionPresent)).toEqual(expected.edges.map(row => Object.hasOwn(row, 'labelPosition')))
-    expect(read.edges.filter(row => !row.labelPositionPresent)).toHaveLength(400)
-    expect(read.edges.filter(row => row.labelPositionPresent)).toHaveLength(1)
-    const at = read.edges.findIndex(row => !row.labelPositionPresent), checkpoint = produced.state.checkpoint()
-    produced.state.setLabel(at, undefined)
-    expect(read.edges[at]!.labelPositionPresent).toBe(true)
-    produced.state.clearRouteCertificate(at)
-    expect(read.edges[at]!.labelPositionPresent).toBe(true)
-    produced.state.rollback(checkpoint)
-    expect(read.edges[at]!.labelPositionPresent).toBe(false)
-  })
-})
-
-test('the actual final-family report and strict veto consume genuinely failed selected slab geometry', () => {
-  const source = 'flowchart LR\nActualVetoAlpha --> ActualVetoBeta'
-  withCertifiedRouteCandidates(source, {}, {}, producer => ({ candidates: [{ strategy: 'actual-overlap-report', produce() {
-    const handle = producer.produce(), { state } = (handle), input = (state).final, a = input.nodes[0]!, b = input.nodes[1]!
-    state.geometry.setBox(b.box, { owner: b.owner, role: 'node', ...rectangleFromSize(input.geometry.boxes.x[a.box]!, input.geometry.boxes.y[a.box]!, input.geometry.boxes.width[a.box]!, input.geometry.boxes.height[a.box]!) })
-    return handle
-  } }] }), selected => {
-    const read = selected.read()
-    expect(read.certification).toBeUndefined()
-    expect(read.uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
-    const report = resolveRenderRequestForExecution(source, {}, 'svg'), strict = resolveRenderRequestForExecution(source, { layoutSafety: 'strict' }, 'svg')
-    expect(routeFinalCheck(read, report, 'flowchart:final').uncertifiedLayout?.violations.some(row => row.kind === 'nodeOverlaps')).toBe(true)
-    expect(() => routeFinalCheck(read, strict, 'flowchart:final')).toThrow('nodeOverlaps:')
-  })
 })
