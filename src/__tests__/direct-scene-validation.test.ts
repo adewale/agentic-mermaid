@@ -381,6 +381,40 @@ test.each([
   expect(refusal(true)).toEqual(full)
 })
 
+// A family that writes an authored paint it did not admit must be stopped here
+// (Venn once wrote `fill="url(http://…)"`), wherever a mark holds a paint.
+const FETCHING = 'url(http://zq.example/f#a)'
+const boxMark = (paint: object, extra: object = {}) => ({ ...marks.shape({ id: 'box', role: 'chrome', geometry: { kind: 'rect', x: 0, y: 0, width: 9, height: 9 }, paint: { fill: '#111' } }), paint, ...extra })
+const linkMark = (change: (mark: any) => object) => {
+  const mark = marks.connector({ id: 'link', role: 'relationship', geometry: { kind: 'line', x1: 0, y1: 0, x2: 9, y2: 9 }, lineStyle: 'solid', paint: { stroke: '#111', strokeWidth: '1' } })
+  return { ...mark, ...change(mark) }
+}
+const textMark = (extra: object) => ({ ...label('x'), ...extra })
+test.each<[string, () => object]>([
+  ['a shape fill', () => boxMark({ fill: FETCHING })],
+  ['a shape stroke inside var()', () => boxMark({ stroke: `var(--a,${FETCHING})` })],
+  ['a dash list', () => boxMark({ fill: '#111', strokeDasharray: 'zqx' })],
+  ['a stroke width', () => boxMark({ fill: '#111', strokeWidth: 'zqx' })],
+  ['an opacity', () => boxMark({ fill: '#111', fillOpacity: 'zqx' })],
+  ['a conditional paint', () => boxMark({ fill: '#111' }, { visibility: 'conditional', conditionalPaint: { fill: FETCHING } })],
+  ['a compound child paint', () => ({ ...marks.shape({ id: 'two', role: 'chrome', geometry: { kind: 'compound', children: [{ kind: 'rect', x: 0, y: 0, width: 9, height: 9 }] }, paint: { fill: '#111' } }), childPaints: [{ fill: FETCHING }] })],
+  ['a text paint', () => textMark({ paint: { fill: FETCHING } })],
+  ['a text run', () => textMark({ spans: [{ text: 'x', fill: FETCHING }] })],
+  ['a group paint', () => ({ ...marks.group({ id: 'group', role: 'chrome', open: '<g>', close: '</g>', children: [] }), paint: { fill: FETCHING } })],
+  ['a connector stroke', () => linkMark(mark => ({ stroke: { ...mark.stroke, color: FETCHING } }))],
+  ['a connector dash', () => linkMark(mark => ({ stroke: { ...mark.stroke, dash: { array: 'zqx' } } }))],
+  ['a connector label', () => linkMark(() => ({ labels: [{ text: 'x', paint: { fill: FETCHING } }] }))],
+  ['a connector label halo', () => linkMark(() => ({ labels: [{ text: 'x', halo: { color: FETCHING, width: 1 } }] }))],
+])('trusted admission refuses %s that is not safe, as full validation does', (_name, draw) => {
+  const refusal = (trusted: boolean): string => {
+    try { createDirectSceneValidator(header, { trusted }).node(draw() as Parameters<ReturnType<typeof createDirectSceneValidator>['node']>[0], 0, '<g></g>'); return 'drawn' } catch (error) { return (error as Error).message }
+  }
+  expect(refusal(false)).toContain('Scene validation failed')
+  // Full validation may add what trusted mode does not check.
+  expect(refusal(true)).toContain('must be ')
+  expect(refusal(false)).toStartWith(refusal(true))
+})
+
 test.each([false, true])('direct admission enforces per-fragment and aggregate serialization limits (trusted=%s)', trusted => {
   expect(() => createDirectSceneValidator(header, { trusted }).serialization('x'.repeat(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode + 1))).toThrow(/oversized SVG serialization/)
   const validator = createDirectSceneValidator(header, { trusted })

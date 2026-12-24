@@ -60,6 +60,14 @@ describe('built artifact bundler and deferred dependency contracts', () => {
     expect(JSON.parse(run.stdout)).toEqual([[false, false, false], [false, false, false], [true, false, false], [true, false, false], [true, true, false], [true, true, true]])
   }, RUN_TIMEOUT_MS)
 
+  // The package carries the optional search as a separate module, so a second
+  // copy of its comparison would read scores that only the first one kept.
+  test('Node draws the alternative an opted-in quality search selects, as source does', () => {
+    const run = spawnSync(NODE, [join(CHILDREN, 'balanced-selects-alternative.mjs'), DIST_CORE], { cwd: REPO, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
+    expect(JSON.parse(run.stdout)).toEqual({ selected: ['prefer-model-order'], changed: true })
+  }, RUN_TIMEOUT_MS)
+
   test('a Node bundle of the agent entry carries ELK and needs no node_modules', () => {
     const work = temp.dir('am-agent-core-node-bundle-')
     const entry = join(work, 'entry.mjs')
