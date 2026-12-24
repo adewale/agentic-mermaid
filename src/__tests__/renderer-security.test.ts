@@ -1,6 +1,8 @@
 // Loop 11 M3 (#7645/#7695): strict security mode — no external fetch in
 // agent-generated diagram output.
 
+import { finishBackendGraphicalDrawing } from '../graphical-render.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -357,8 +359,7 @@ xychart
 })
 
 // Owner decision 17: a built-in family's own direct drawing is no longer
-// validated as a Scene or walked by the output-security gate after it is
-// written. The writer's escaping, admission and the XML-carriable repair carry
+// validated in full as a Scene. The writer's escaping, admission and the XML-carriable repair carry
 // those guarantees, so they are proved here at the public output of every
 // family on the shared direct writer, with the full final-byte walk and an
 // independent XML parser as oracles. If a writer stopped escaping authored
@@ -412,6 +413,29 @@ describe('built-in direct writers keep hostile authored text inert', () => {
         { code: 'EXTERNAL_REFERENCE', reference: expect.stringMatching(/^url\(https:\/\/fonts\.googleapis\.com\//) },
       ])
     }
+  })
+
+  test('an authored paint never reaches the drawing unread', () => {
+    const line = child.stdout?.split('\n').find(text => text.startsWith('HOSTILE_PAINTS '))
+    const paints: { family: string; property: string; value: string; security: string; svg?: string; code?: string }[] = line ? JSON.parse(line.slice('HOSTILE_PAINTS '.length)) : []
+    expect(paints).toHaveLength(11 * 9 * 3 * 2)
+    for (const { family, property, value, security, svg, code } of paints) {
+      const at = `${family} ${property}:${value} ${security}`
+      // Usecase's grammar refuses the `url(` before its style is read.
+      if (['fill', 'stroke', 'color'].includes(property)) expect(['INVALID_STYLE_COLOR', ...(family === 'usecase' ? ['syntax'] : [])], at).toContain(code!)
+      if (svg !== undefined) expect(svg.includes('zqx'), at).toBe(false)
+    }
+  })
+
+  // Whatever let a reference into the written bytes, the last walk finds it.
+  test('the final walk reads the whole of a trusted drawing', () => {
+    const finish = (security: 'default' | 'strict') => {
+      const request = resolveRenderRequestForExecution('pie\n  "a" : 1', { security }, 'svg')
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" width="9" height="9"><rect width="9" height="9" fill="url(http://zq.example/f#a)" /></svg>'
+      return finishBackendGraphicalDrawing(request, svg, true, undefined, undefined, { bg: '#fff', fg: '#111' }, false, [], undefined, true).diagnostics
+    }
+    expect(() => finish('strict')).toThrow('OutputSecurityPolicy strict verification failed')
+    expect(finish('default')).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: 'fill=url(http://zq.example/f#a)' }])
   })
 
   // A trusted drawing keeps this check: an entity can put a control character

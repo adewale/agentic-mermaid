@@ -2,6 +2,7 @@ import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.
 import type { UndigestedWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
 import type { PaintLayoutCertification } from '../scene/paint-certification.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { assertDrawnGraphLimits } from '../basalt/graph/drawn-limits.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
@@ -20,7 +21,7 @@ import { captureCommonHeader, } from '../basalt/svg/common-header.ts'
 import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
-import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
+import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -1094,6 +1095,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(binding.sourceEmission.exhausted).toBe(!sceneAssertionsEnabled(value.request))
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
         expect(output.paintRead).toBeUndefined()
+        // The work limits are checked before paint, so a public render gets the validator's own refusal.
+        expect(() => assertDrawnGraphLimits(output)).toThrow('must use bounded SVG path data')
         expect(() => certifyWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
         continue
@@ -1916,10 +1919,44 @@ describe('Basalt authentic final output gate', () => {
         expect(typeof expected).toBe('object')
         if (typeof expected === 'object') expect(expected.diagnostics).toEqual(refs.map(reference => ({ code: 'EXTERNAL_REFERENCE', reference })))
         const message = `Error: OutputSecurityPolicy strict verification failed: ${refs.join(', ')}`
-        expect(evaluate(() => applyOutputSecurityFindings(output.svg, 'strict', output.security))).toBe(message)
         expect(evaluate(() => applyOutputSecurityPolicy(output.svg, 'strict'))).toBe(message)
       } else expect(typeof expected).toBe('object')
     }
+  })
+
+  // Admission refuses these values. Planted past it, a paint is refused by the
+  // writer as it draws the mark; whatever still reached the bytes is found by
+  // the finish, which reads them and not the writer's account of them.
+  describe.each([
+    ['flowchart', 'flowchart LR\nA[one] -->|lab| B[two]\nstyle A fill:#ab0001,stroke:#ab0002,color:#ab0003'],
+    ['state', 'stateDiagram-v2\nA --> B : lab\nclassDef c fill:#ab0001,stroke:#ab0002,color:#ab0003\nclass A c'],
+  ])('a hostile value planted past %s admission', (_family, source) => {
+    const fetching = 'url(http://zq.example/f#a)', active = 'url(javascript:alert(1))'
+
+    test.each(['fill', 'stroke', 'color'])('is refused by the writer as a node %s', property => {
+      const value = nativeRouteRequest(source), style = value.state.layout.nodes[0]!.inlineStyle!
+      expect(style[property]).toStartWith('#ab000')
+      Object.assign(style, { [property]: fetching })
+      expect(() => writeRequest(value)).toThrow('Writer paint must be non-fetching safe CSS')
+    })
+
+    const places: [string, (svg: string, value: string) => string][] = [
+      ['a node fill', (svg, value) => svg.replace('fill="#ab0001"', `fill="${value}"`)],
+      ['a label fill', (svg, value) => svg.replace('fill="#ab0003"', `fill="${value}"`)],
+      ['a connector stroke', (svg, value) => svg.replace(/(<(?:path|polyline|line)[^>]*class="edge[^>]*? stroke=")[^"]*/, `$1${value}`)],
+      ['a style block', (svg, value) => svg.replace('</style>', `.node{fill:${value}}</style>`)],
+    ]
+    test.each(places)('is found by the finish in %s', (_place, plant) => {
+      const finish = (security: 'default' | 'strict', hostile: string) => {
+        const value = nativeRouteRequest(source, { security }), output = writeRequest(value)
+        const svg = plant(output.svg, hostile)
+        expect(svg).toContain(hostile)
+        return finishRequest({ ...output, svg }).diagnostics
+      }
+      expect(finish('default', fetching)).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: expect.stringContaining(fetching) }])
+      expect(() => finish('strict', fetching)).toThrow('OutputSecurityPolicy strict verification failed')
+      for (const security of ['default', 'strict'] as const) expect(() => finish(security, active)).toThrow('OutputSecurityPolicy rejected active content')
+    })
   })
 
   test('illegal XML attribute scalars are written as the inert characters the public render writes; illegal palette scalars are refused at admission', () => {

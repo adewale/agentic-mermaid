@@ -1,5 +1,6 @@
 import { type DrawingFactory, type DrawingDocument, sceneLowering } from '../scene/drawing.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
+import { checkedAuthoredStyle } from '../shared/style-props.ts'
 import { diagramTitleFields, resolveRenderStyle, FLOWCHART_STYLE_DEFAULTS } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedVenn } from './types.ts'
@@ -7,6 +8,7 @@ import type { PositionedVenn } from './types.ts'
 export function lowerVennDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedVenn>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, FLOWCHART_STYLE_DEFAULTS, resolved.styleFace),
     parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
+  for (const { targets, styles } of chart.body.styles) checkedAuthoredStyle(styles, `style ${targets.join(',')}`)
   const authored = (targets: string[]): Record<string, string> => Object.assign({}, ...chart.body.styles.filter(style => style.targets.length === targets.length && style.targets.every(id => targets.includes(id))).map(style => style.styles))
   const subjects = new Map<string, T[]>()
   const append = (id: string, part: T) => {
