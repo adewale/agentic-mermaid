@@ -64,11 +64,12 @@ function diagnosticFrom(callable: () => unknown): ReturnType<typeof projectRende
 }
 
 async function svgArtifacts(source: string, options: RenderOptions = OPTIONS): Promise<Record<string, { svg: string; receipt: unknown }>> {
-  const hosted = payloadOf(await handleHostedRequest(call('render_svg', { source, options, receipt: 'full' }), hostedContext()))
+  const hosted = payloadOf(await handleHostedRequest(call('render_svg', { source, options, receipt: 'full', certify: true }), hostedContext()))
   return {
     library: renderMermaidSVGWithReceipt(source, options),
     cli: (() => {
-      const rendered = renderSourceToFormatWithReceipt(source, 'svg', options)
+      // The CLI receipt carries the certificate when asked (plan decision 45).
+      const rendered = renderSourceToFormatWithReceipt(source, 'svg', { ...options, certificates: true })
       return { svg: rendered.output as string, receipt: rendered.receipt }
     })(),
     browserEditor: BROWSER_EDITOR_ADAPTER.renderMermaidSVGWithReceipt(source, options),

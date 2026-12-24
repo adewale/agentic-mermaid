@@ -1,5 +1,5 @@
 import type { ScenePaintGeometryInspection } from '../../scene/inspection.ts'
-import { paintEnvelopeExtrema, paintViewportFromExtrema, type PaintViewport } from '../../scene/paint-viewport.ts'
+import { drawnPaint, paintEnvelopeExtrema, paintViewportFromExtrema, type PaintViewport } from '../../scene/paint-viewport.ts'
 import { readRecordedGraphEmissionWork, type WrittenGraphConnectors, type RecordedGraphDocument } from './graph-connectors.ts'
 
 /** The viewport the writer emits: the canvas joined with the paint envelopes
@@ -21,8 +21,11 @@ export function graphPaintViewport(recorded: RecordedGraphDocument, components: 
   const view = recorded.geometry
   if (recorded.drawing === undefined || view.unit !== 'raw-pixel' || recorded.labelList.geometry !== view) return undefined
   const emission = readRecordedGraphEmissionWork(recorded, components)
-  if (emission.missingCaptureFacts || inspection.primitives.some(primitive => primitive.visibility !== 'conditional' && primitive.coverage === 'unmeasured')) return undefined
-  const width = emission.header.width, height = emission.header.height, extrema = paintEnvelopeExtrema(width, height, inspection.primitives)
+  // A primitive the work allowance did not observe still paints: the
+  // allowance belongs to the certificate, never to the viewport.
+  const paints = drawnPaint(inspection)
+  if (emission.missingCaptureFacts || inspection.primitives.some(primitive => paints(primitive) && primitive.coverage === 'unmeasured')) return undefined
+  const width = emission.header.width, height = emission.header.height, extrema = paintEnvelopeExtrema(width, height, inspection.primitives, paints)
   const decision = paintViewportFromExtrema(width, height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
   return ({ basis: 'existing-paint-envelope', expanded: decision.repaired, extrema, viewport: decision.viewport })
 }

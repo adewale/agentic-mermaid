@@ -151,7 +151,12 @@ export function collectSamples(options: { includeStress?: boolean } = {}): Sampl
 
 export function snapshotSample(input: SampleInput, idPrefix: string, options: RenderOptions = {}, projection: { includeAscii?: boolean } = {}): SampleResult {
   const layout = attemptApi(() => layoutMermaidWithReceipt(input.source, { ...options, debug: true }))
-  const rendered = attemptApi(() => renderMermaidSVGWithReceipt(input.source, { ...options, idPrefix }))
+  // The capture asks for the receipt's certificate, so a failure computing it
+  // is this API's failure (plan decision 45).
+  const rendered = attemptApi(() => {
+    const value = renderMermaidSVGWithReceipt(input.source, { ...options, idPrefix })
+    return { svg: value.svg, receipt: JSON.parse(JSON.stringify(value.receipt)) as RecordedRenderReceipt }
+  })
   const ascii = projection.includeAscii === false ? undefined : attemptApi(() => renderMermaidASCII(input.source, options))
   const metrics = layout.ok ? attemptApi(() => measureQuality(layout.value.layout)) : undefined
   const failures = { ...(!layout.ok ? { layout: layout.error } : {}), ...(!rendered.ok ? { svg: rendered.error } : {}),
@@ -162,7 +167,7 @@ export function snapshotSample(input: SampleInput, idPrefix: string, options: Re
     ...(Object.keys(failures).length ? { failures } : {}),
     ...(layout.ok ? { layout: layout.value.layout, layoutReceipt: JSON.parse(JSON.stringify(layout.value.receipt)) } : {}),
     ...(metrics?.ok ? { metrics: metrics.value } : {}),
-    ...(rendered.ok ? { svg: rendered.value.svg, svgReceipt: JSON.parse(JSON.stringify(rendered.value.receipt)) } : {}),
+    ...(rendered.ok ? { svg: rendered.value.svg, svgReceipt: rendered.value.receipt } : {}),
     ...(ascii?.ok ? { ascii: ascii.value } : {}) }
 }
 

@@ -1,6 +1,9 @@
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
+import { captureStagingScope } from '../render-options-snapshot.ts'
+import { captureStagedGraphLayoutScope } from '../basalt/scene/selection.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
-import { positionedPaintCertification } from '../scene/positioned.ts'
+import { positionedPaintCertification, validatePositionedDrawing } from '../scene/positioned.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
 import { PaintLayoutCertificationError, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
 // ============================================================================
@@ -131,10 +134,19 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
   }
   const rendered = stampFamilyKind(d.kind, view)
   if (descriptor.lowerScene && !d.kind.startsWith('family:')) {
-    const certification = positionedPaintCertification(request, result)
-    if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
-    retainRenderedPaintCertification(rendered, certification)
-    if (options.debug) rendered.paintCertification = certification
+    // Computed for a caller who asks (verify, strict, debug); otherwise on the
+    // first read of the layout's certificate (plan decision 45). The drawing
+    // is validated on every call either way.
+    if (certificationAsked(request) || options.debug) {
+      const certification = positionedPaintCertification(request, result)
+      if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
+      retainRenderedPaintCertification(rendered, certification)
+      if (options.debug) rendered.paintCertification = certification
+    } else {
+      validatePositionedDrawing(request, result)
+      const scope = captureStagingScope(), layoutScope = captureStagedGraphLayoutScope()
+      retainRenderedPaintCertification(rendered, () => scope(() => layoutScope(() => withCertificationAsked('report', () => positionedPaintCertification(request, result)))))
+    }
   }
   return { request, layoutResult: result, positioned: result.positioned, rendered }
 }

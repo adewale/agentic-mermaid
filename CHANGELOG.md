@@ -9,6 +9,23 @@ read **Breaking changes** before upgrading.
 
 ### Breaking changes
 
+- **Default CLI and MCP render output no longer carries a layout certificate.**
+  A render computes its paint or terminal certificate only when a caller
+  asks, so `am render --json` (every format, ASCII and Unicode included,
+  multi-input, PNG and batch render lines)
+  and the MCP `render_svg`, `render_ascii` and `render_png` receipts, summary
+  or full, have no `layoutCertification` unless asked. To ask, pass
+  `am render --certificates` (batch: `"certificates": true`; it is now valid
+  with every format) or MCP `certify: true`; `verifyMermaid`/`am verify` and
+  `layoutSafety: "strict"` still certify every render. In the library,
+  `receipt.layoutCertification` is computed on its first read (a graphical
+  receipt draws the same request again; a terminal receipt checks the cells it
+  kept) and is unchanged. A default render no longer refuses a
+  paint failure that saturates its checks; verify and an explicit ask still
+  do. The MCP render tools now warn `LAYOUT_UNCERTIFIED` for a layout no
+  candidate certified, without a certificate. Validation (the Scene
+  validator, the final security scan, host limits and the final family check)
+  still runs on every render. Default renders take about 6-12% less CPU.
 - **Compact agent views are the defaults.** MCP `render_svg`, `render_ascii`
   and `render_png` return the summary receipt; pass `receipt: "full"` for the
   complete receipt. MCP `render_png` (local and hosted) returns an MCP image

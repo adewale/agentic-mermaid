@@ -154,3 +154,29 @@ test('requests whose hooks or inputs a key cannot vouch for render uncached', ()
     })
   } finally { unregister() }
 })
+
+// Certification is computed for a caller who asks (plan decision 45). A
+// render that does not ask computes none and stores none; reading the
+// receipt's certificate later asks, on a cache hit too, and gives the
+// certificate a fresh ask gives, read inside or outside the render's
+// pipeline. The answer is written into the entry, so a later hit pays nothing.
+test('a cache entry holds a certificate only once a caller asks, and an ask on a hit equals a fresh ask', () => {
+  const certificates = (run: () => unknown): [unknown, number] => {
+    let checked = 0
+    const value = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units }, run)
+    return [value, checked]
+  }
+  for (const id of ['flowchart', 'state', 'er', 'block', 'swimlane']) for (const name of Object.keys(pipelines)) {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% ask ${name}`, label = `${id} on ${name}`
+    const fresh = withCache(false, () => JSON.stringify(pipeline(() => renderMermaidSVGWithReceipt(unique)).receipt.layoutCertification))
+    withCache(true, () => {
+      const [unread, none] = certificates(() => pipeline(() => renderMermaidSVGWithReceipt(unique)))
+      expect({ label, checked: none }).toEqual({ label, checked: 0 })
+      // Asked on a hit, outside the pipeline's scope: one check, then stored.
+      const [asked, once] = certificates(() => JSON.stringify((unread as ReturnType<typeof renderMermaidSVGWithReceipt>).receipt.layoutCertification))
+      expect({ label, checked: once, asked }).toEqual({ label, checked: 1, asked: fresh })
+      const [stored, again] = certificates(() => JSON.stringify(pipeline(() => renderMermaidSVGWithReceipt(unique)).receipt.layoutCertification))
+      expect({ label, checked: again, stored }).toEqual({ label, checked: 0, stored: fresh })
+    })
+  }
+}, 60_000)

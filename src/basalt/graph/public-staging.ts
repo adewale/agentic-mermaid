@@ -42,6 +42,6 @@ function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuatio
     closePaint()
     const finished = secure()
     diagnostics.push(...finished.diagnostics)
-    return { svg: finished.svg, executionDecision: plan.executionDecision!, layoutCertification: paint }
+    return { svg: finished.svg, executionDecision: plan.executionDecision!, layoutCertification: paint, uncertifiedLayout: written.layout?.uncertifiedLayout }
   }))
 }

@@ -1,4 +1,5 @@
 import { buildInkTree, type InkTree } from '../shared/ink-index.ts'
+import { observeWork } from '../performance-observations.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { expandSceneBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, type TypedPathSegment } from './bounds.ts'
 import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bounds.ts'
@@ -11,7 +12,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { leastStretch, MIN_DEVICE_SCALE, skippableSegment } from './stroke-joins.ts'
-import { paintEnvelopeExtrema, paintViewportFromExtrema, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
+import { paintViewport, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
 import { CLIPPED_MARKER_PAINT, CLIPPED_RETAINED_PAINT, FIXED_VIEWPORT_PAINT, MAX_ISSUES, MAX_OCCLUSION_PAIRS, TOLERANCE, box, boxCorners, compareMarkerPaintSeparation, compareMarkerStrokeInk, contains, emittedEndpointMarker, lineCrossesInterior, markerHasInk, markerInkWitnesses, markerMayHaveOpaqueFill, markerPaintIdentity, openPolylineReach, orderedPaintQuery, outsideFilledBody, outsideMarkerPolygon, overlaps, paintPathSegments, pointBounds, possibleShapeFill, prepareReadMarkerPolygonInk, roundedCover, separatedCubicStroke, separatedStraightStroke, solidInteriors, tree, viewportBox, type DirectPaintHeader, type MarkerPolygonProof, type Surface, type Tree } from './paint-kernels.ts'
 export { MAX_OCCLUSION_PAIRS, MAX_ISSUES, TOLERANCE, contains, readPaintPathRing, paintPathRings, markerInkWitnesses, markerHasInk, prepareMarkerPolygonInk, compareMarkerStrokeInk } from './paint-kernels.ts'
 export type { DirectPaintHeader, PaintPathRingSegments, MarkerPolygonProof } from './paint-kernels.ts'
@@ -67,9 +68,19 @@ export function paintCertificationAtDeviceScale(certification: PaintLayoutCertif
   })
 }
 
-const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertification>()
-export function retainRenderedPaintCertification(layout: RenderedLayout, certification: PaintLayoutCertification): void { renderedCertificates.set(layout, certification) }
-export function renderedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined { return layout.paintCertification ?? renderedCertificates.get(layout) }
+const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertification | (() => PaintLayoutCertification)>()
+/** Retain a layout's certificate, or how to compute it on its first read
+ * (plan decision 45). */
+export function retainRenderedPaintCertification(layout: RenderedLayout, certification: PaintLayoutCertification | (() => PaintLayoutCertification)): void { renderedCertificates.set(layout, certification) }
+export function hasRenderedPaintCertification(layout: RenderedLayout): boolean { return !!layout.paintCertification || renderedCertificates.has(layout) }
+export function renderedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined {
+  if (layout.paintCertification) return layout.paintCertification
+  const retained = renderedCertificates.get(layout)
+  if (typeof retained !== 'function') return retained
+  const certification = retained()
+  renderedCertificates.set(layout, certification)
+  return certification
+}
 
 
 const CARD_ROLES = new Set(['node', 'service', 'class-box', 'entity'])
@@ -119,6 +130,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
 /** The full existing predicate/receipt controller. Its input remains subject
  * to the same emission binding; a scalar label visitor is not paint evidence. */
 export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, visitLabels?: PaintLabelVisitor, options: PaintCertificationOptions = {}): PaintLayoutCertification {
+  observeWork('paint-certification', 1)
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
   const issue = (value: PaintCertificationIssue, failure = false): void => {
@@ -144,10 +156,10 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
   for (const gap of options.outputGaps ?? []) issue({ code: 'OUTPUT_SCOPE', id: gap.id, message: gap.message })
-  const emitted = options.emittedViewport, extrema = emitted ? undefined : paintEnvelopeExtrema(scene.width, scene.height, inspection.primitives)
+  const emitted = options.emittedViewport
   const { repaired, viewport } = emitted
     ? { repaired: emitted.expanded, viewport: Object.freeze({ x: emitted.viewport.x, y: emitted.viewport.y, width: emitted.viewport.width, height: emitted.viewport.height }) }
-    : paintViewportFromExtrema(scene.width, scene.height, extrema!.x0, extrema!.y0, extrema!.x1, extrema!.y1, options.fixedViewport)
+    : paintViewport(scene.width, scene.height, inspection, options.fixedViewport)
   const finalBounds = viewportBox(viewport)
   if (repaired && inspection.primitives.some(primitive => {
     const node = paintPrimitiveReadSource(primitive)

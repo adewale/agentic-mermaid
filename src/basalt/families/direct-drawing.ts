@@ -1,6 +1,6 @@
 import type { FamilyPositionedView } from '../../agent/families.ts'
 import { assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
-import { finishBackendGraphicalDrawing, type ResolvedGraphicalExecution } from '../../graphical-render.ts'
+import { finishBackendGraphicalDrawing, withDrawnLayout, type ResolvedGraphicalExecution } from '../../graphical-render.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { finalFamilyReceipt, withFinalFamilyCheck } from '../../layout/final-family-policy.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
@@ -20,6 +20,8 @@ import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { DiagramKind } from '../../agent/types.ts'
 import type { PositionedDiagram } from '../../types.ts'
 import { withUnmeasuredText } from '../../scene/positioned.ts'
+import { paintViewport } from '../../scene/paint-viewport.ts'
+import { certificationAsked } from '../../shared/certification-ask.ts'
 
 /** The original final family check (`<kind>:final`) over a family's
  * inspection view: the positioning controller's report/strict policy, merged
@@ -48,12 +50,17 @@ export function writeFamilyDrawing<P extends PositionedDiagram>(request: Resolve
       observeCache('direct-drawing', 'miss')
       return drawDirect(draw as DrawingProducer, { positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, true)
     })
-    const certification = measureRenderStage('paint-certification', () => {
+    // The final family check above runs on every render and refuses lost
+    // geometry; the paint is certified for a caller who asks, and the
+    // viewport comes from the drawn envelopes on every render (plan decision 45).
+    const certification = !certificationAsked(request) ? undefined : measureRenderStage('paint-certification', () => {
       observeCache('paint-certification', 'miss', undefined, 'direct')
       return composeGeometryCertification(withUnmeasuredText(certifyDirectPaint(drawing.header, drawing.paint, checked.view, { outputSupported: !colors.shadow }), drawing.paint), checked.uncertifiedLayout, layoutCost)
     })
-    if (paintCertificationRefuses(request, certification)) throw new PaintLayoutCertificationError(certification)
+    if (certification && paintCertificationRefuses(request, certification)) throw new PaintLayoutCertificationError(certification)
+    const drawn = certification ? undefined : paintViewport(drawing.header.width, drawing.header.height, drawing.paint)
+    const viewport = certification ? certification.repairs.length ? certification.viewport : undefined : drawn!.repaired ? drawn!.viewport : undefined
     assertFinalSvgByteBudget(drawing.svg, 'backend/family SVG output')
-    return finishBackendGraphicalDrawing(request, drawing.svg, drawing.preparedText, certification, colors, true, diagnostics).rendered
+    return withDrawnLayout(finishBackendGraphicalDrawing(request, drawing.svg, drawing.preparedText, certification, viewport, colors, true, diagnostics).rendered, checked.uncertifiedLayout)
   })
 }

@@ -4,6 +4,7 @@ import { terminalPathAdmission } from './terminal-route.ts'
 export { TERMINAL_CERTIFICATION_LIMITS } from './terminal-limits.ts'
 
 import { renderContractDigest } from '../render-contract.ts'
+import { observeWork } from '../performance-observations.ts'
 import { secureTerminalHtmlOutput, terminalOutputPlainText } from '../terminal-security.ts'
 import { type TerminalCell, type TerminalDocument, type TerminalOwner, type TerminalPort, terminalCellConnections, terminalGlyphForPaint, terminalOwnedStrokeMask, terminalStrokeProvenanceMatches, terminalUniformStrokeMask } from './terminal-document.ts'
 import type { ColorMode } from './types.ts'
@@ -130,6 +131,7 @@ function liveOwnedMask(document: TerminalDocument, owner: TerminalOwner, x: numb
 /** Certify the final cell document without rerendering, inferring boxes or lowering a pixel Scene. */
 export function certifyTerminalLayout(document: TerminalDocument | undefined, output: string, colorMode: ColorMode, limits: TerminalCertificationLimits = TERMINAL_CERTIFICATION_LIMITS): TerminalLayoutCertification {
   for (const name of ['maxOperations', 'maxOutputCodeUnits', 'maxIssues'] as const) if (!Number.isSafeInteger(limits[name]) || limits[name] < 0 || limits[name] > TERMINAL_CERTIFICATION_LIMITS[name]) throw new RangeError(`Terminal certification ${name} must be within its bounded default.`)
+  observeWork('terminal-certification', 1)
   const coverage = { cells: 0, graphemes: 0, ownedCells: 0, unownedCells: 0, textAllocations: 0, textClusters: 0, identities: 0, ports: 0, markerContracts: 0 }
   const issues: TerminalLayoutCertificationIssue[] = []
   const projections: Array<Readonly<{ feature: string; message: string }>> = []

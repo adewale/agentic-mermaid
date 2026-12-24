@@ -80,7 +80,7 @@ export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: 
               closePaint()
               const finished = secure()
               diagnostics.push(...finished.diagnostics)
-              return { svg: finished.svg, executionDecision: plan.executionDecision!, layoutCertification: paint }
+              return { svg: finished.svg, executionDecision: plan.executionDecision!, layoutCertification: paint, uncertifiedLayout: layout?.uncertifiedLayout }
             })
           })
         }))

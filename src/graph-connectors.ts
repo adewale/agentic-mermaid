@@ -9,6 +9,7 @@ import { projectConnectorPath } from './scene/connector-path-projection.ts'
 import { roundedConnectorCommands, serializeConnectorPathCommands } from './scene/rounded-connector-path.ts'
 import { connectorMarkerPaintRegions, type ConnectorMarkerPaintRegion } from './scene/bounds.ts'
 import { canonicalTextDigest } from './render-contract.ts'
+import { RequestLocalMap } from './shared/request-local.ts'
 
 /**
  * Reusable arrow head markers — both forward (end) and pre-rotated start variants.
@@ -149,20 +150,31 @@ export function graphEdgePathProjection(edge: GraphRouteInput, style: { edgeBend
   return commands ? projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments) : undefined
 }
 
+const markerPairs = { arrow: arrowMarkerResources, circle: circleMarkerResources, cross: crossMarkerResources }
+const plainPairs: { [Kind in EdgeMarker]?: readonly MarkerDescriptor[] } = {}
+const tintedPairs = new RequestLocalMap<string, readonly MarkerDescriptor[]>()
+/** A marker query's end and start resources: only its own pair, not every
+ * variant the definitions writer publishes. A pair is made once, the
+ * untinted ones for the module and a tinted or fixed-width one per request,
+ * so every query hands the paint read the same descriptors. They are never
+ * published: the definitions writer makes its own. */
+function queryMarkerPair(kind: EdgeMarker = 'arrow', color: string | undefined, fixed: boolean): readonly MarkerDescriptor[] {
+  if (color === undefined && !fixed) return plainPairs[kind] ??= markerPairs[kind]()
+  const key = `${kind}${fixed ? '|fixed' : '|'}${color === undefined ? '' : `|${color}`}`
+  let pair = tintedPairs.get(key)
+  if (!pair) tintedPairs.set(key, pair = markerPairs[kind](color, fixed))
+  return pair
+}
+
 /** Reserve painted endpoint resources before opaque labels are moved. These
  * are the renderer's marker factories, including fixed custom-width heads. */
 export function graphEdgeMarkerPaintRegions(edge: GraphRouteInput, style: { lineWidth?: number; edgeStrokeColor?: string; edgeBendRadius?: number }, includeHull = true, endpointOnly = false): ConnectorMarkerPaintRegion[] {
   if (edge.style === 'invisible' || edge.points.length < 2 || !edge.hasArrowStart && !edge.hasArrowEnd) return []
   const color = edge.inlineStyle?.stroke ?? style.edgeStrokeColor
   const fixed = !!edge.inlineStyle?.['stroke-width']
-  // A query needs only its two endpoint resources, not every default, tinted
-  // and fixed-width variant that the definitions writer must publish.
-  const pair = (kind: EdgeMarker | undefined) => kind === 'circle' ? circleMarkerResources(fixed ? color : color || undefined, fixed)
-    : kind === 'cross' ? crossMarkerResources(fixed ? color : color || undefined, fixed)
-      : arrowMarkerResources(fixed ? color : color || undefined, fixed)
-  const startPair = edge.hasArrowStart ? pair(edge.startMarker) : undefined
+  const startPair = edge.hasArrowStart ? queryMarkerPair(edge.startMarker, fixed ? color : color || undefined, fixed) : undefined
   const start = startPair?.[1]
-  const end = edge.hasArrowEnd ? (startPair && (edge.startMarker ?? 'arrow') === (edge.endMarker ?? 'arrow') ? startPair : pair(edge.endMarker))[0] : undefined
+  const end = edge.hasArrowEnd ? queryMarkerPair(edge.endMarker, fixed ? color : color || undefined, fixed)[0] : undefined
   const commands = endpointOnly ? graphEdgePathCommands(edge, style) : undefined
   const projection = endpointOnly ? undefined : graphEdgePathProjection(edge, style)
   // This two-point proxy serves endpoint marker anchors ONLY. Exact derivative

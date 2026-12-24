@@ -33,3 +33,18 @@ export function withStagedGraphLayout<T>(next: StagedGraphLayout, run: () => T):
     selected = previous
   }
 }
+
+/** The private layout selection now in force, to restore around a later
+ * render of the same request. */
+export function captureStagedGraphLayoutScope(): <T>(run: () => T) => T {
+  const captured = selected
+  return run => {
+    const previous = selected
+    selected = captured
+    try {
+      return run()
+    } finally {
+      selected = previous
+    }
+  }
+}

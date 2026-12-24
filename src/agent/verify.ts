@@ -1,4 +1,5 @@
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { eventModelingUnsupportedSyntaxWarnings } from './eventmodeling-body.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
 import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
@@ -178,7 +179,8 @@ function roundtripFaithfulnessWarnings(d: ParsedDiagram): LayoutWarning[] {
 /** The legacy ok flag is an error gate, never a task-correctness certificate. */
 export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
   admitVerifyOptions(opts)
-  return withRequestLocalCaches(() => verifyMermaidInternal(input, opts))
+  // Verify asks for certification and is refused as the render would be.
+  return withCertificationAsked('refuse', () => withRequestLocalCaches(() => verifyMermaidInternal(input, opts)))
 }
 
 interface SharedVerificationRender {
@@ -190,7 +192,7 @@ interface SharedVerificationRender {
 
 /** Internal editor operation. No caller-owned positioned evidence is accepted. */
 export function renderAndVerifyMermaid(source: string, options: RenderOptions = {}): GraphicalSvgArtifact & { verification: VerifyResult } {
-  return withRequestLocalCaches(() => renderAndVerify(source, options))
+  return withCertificationAsked('refuse', () => withRequestLocalCaches(() => renderAndVerify(source, options)))
 }
 
 function renderAndVerify(source: string, options: RenderOptions): GraphicalSvgArtifact & { verification: VerifyResult } {

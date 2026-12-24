@@ -18,6 +18,7 @@ import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { directDrawingOf, type DrawingFactory, type DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
@@ -169,6 +170,7 @@ test('a cold public render draws every built-in family once, with its own produc
     import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
+    import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')};
     import {installBasaltFlowchartState, selectBasaltGraphKit} from ${entry('../render-options-snapshot.ts')};
     import {renderStagedGraph} from ${entry('../basalt/flowchart-state.ts')};
     let drawn = [];
@@ -183,8 +185,8 @@ test('a cold public render draws every built-in family once, with its own produc
     console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
       drawn = [];
       const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
-      const svg = withPerformanceObserver(observe, () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
-      return {name, drawn, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
+      const svg = withCertificationAsked('refuse', () => withPerformanceObserver(observe, () => renderMermaidSVGWithReceipt(source, options))).receipt.layoutCertification;
+      return {name, drawn, svg: proof(svg), layout: proof(withCertificationAsked('refuse', () => layoutMermaidWithReceipt(source, options)).receipt.layoutCertification)};
     })));
   `)
   const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
@@ -228,6 +230,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     import {positionResolvedFamily} from ${entry('../positioning.ts')}
     import {renderPositionedMermaidSVG} from ${entry('../graphical-render.ts')}
     import {assertScenesOf} from ${entry('../scene/assertions.ts')}
+    import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')}
     const rows=[];
     for(const count of [256,257]) {
       const source='erDiagram\\nN0 ||--|| N1 : owns\\n'+Array.from({length:count},(_,i)=>'N'+i).join('\\n');
@@ -235,7 +238,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
       let previous;
       for(const phase of ['cold','warm']) {
         const events=[];
-        const rendered=withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options));
+        const rendered=withCertificationAsked('refuse',()=>withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options)));
         rows.push({count,phase,sameSvg:previous===undefined||previous===rendered.svg,proof:rendered.receipt.layoutCertification,
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
           preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
@@ -245,7 +248,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');
       assertScenesOf(request);
-      const scene=renderPositionedMermaidSVG(request,positionResolvedFamily('er',request),[]);
+      const scene=withCertificationAsked('refuse',()=>renderPositionedMermaidSVG(request,positionResolvedFamily('er',request),[]));
       rows.push({count,phase:'scene',sameSvg:previous===scene.svg,proof:scene.layoutCertification});
     }
     console.log(JSON.stringify(rows));
@@ -823,7 +826,7 @@ test('the production render boundary reports newly occluded text and verify fail
   } })
   try {
     const source = 'flowchart LR\nA[Visible] --> B[Read]'
-    const rendered = renderMermaidSVGWithReceipt(source)
+    const rendered = withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source))
     expect(rendered.svg).toContain('Visible')
     expect(rendered.receipt.layoutCertification?.status).toBe('failed')
     const verification = verifyMermaid(source)

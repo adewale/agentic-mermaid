@@ -18,9 +18,10 @@ import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.t
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
 import { composeGeometryCertification } from './geometry-certification.ts'
+import { paintViewport, type PaintViewport } from './paint-viewport.ts'
 import { graphicalOutputColors } from '../shared/graphical-output.ts'
 
-interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender }
+interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender; inspection?: ScenePaintGeometryInspection }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
 interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
@@ -115,6 +116,13 @@ export function withUnmeasuredText(certification: PaintLayoutCertification, insp
   return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: first.id, message }] }
 }
 
+/** Draw the layout once, as its certificate would, so the drawing's
+ * validation (the Scene validator and its host limits) answers for a surface
+ * that returns a layout without asking for its certificate (plan decision 45). */
+export function validatePositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void {
+  if (!(direct.get(layout)?.get(request)?.drawing ?? retainedDirectDrawing(request, layout))) retainedPositionedScene(request, layout)
+}
+
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
   const existing = direct.get(layout)?.get(request)
   const drawing = existing?.drawing ?? retainedDirectDrawing(request, layout)
@@ -137,8 +145,27 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputGaps: sketch.evidence.unproved, fixedViewport: true }), paint), layout)
   }
   const supported = !request.appearance.colors.shadow && (plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default')
-  const paint = inspectScenePaintGeometry(scene)
+  const paint = entry.inspection ??= inspectScenePaintGeometry(scene)
   return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(scene, paint, retainedFamilyProjection(layout), { outputSupported: supported }), paint), layout)
+}
+
+/** The viewport the drawing is written with when its paint reaches past the
+ * canvas, from the envelopes recorded as it was drawn; undefined when the
+ * canvas holds it. Every render computes it; the certificate a caller asks
+ * for reports the same viewport (`paintViewport`). A sketch keeps its canvas. */
+export function positionedPaintRepair(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintViewport | undefined {
+  const drawing = direct.get(layout)?.get(request)?.drawing ?? retainedDirectDrawing(request, layout)
+  let decision: ReturnType<typeof paintViewport>
+  if (drawing) {
+    const evidence = direct.get(layout)!.get(request)!.drawing
+    decision = paintViewport(evidence.header.width, evidence.header.height, evidence.paint)
+  } else {
+    const scene = retainedPositionedScene(request, layout)
+    if (retainedSketchRender(request, layout)) return undefined
+    const entry = retained.get(layout)!.get(request)!
+    decision = paintViewport(scene.width, scene.height, entry.inspection ??= inspectScenePaintGeometry(scene))
+  }
+  return decision.repaired ? decision.viewport : undefined
 }
 
 /** The context a Scene render hands its backend. */

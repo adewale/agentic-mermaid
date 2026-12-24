@@ -312,17 +312,18 @@ function assessFamilyLayout(layout: RenderedLayout): FamilyLayoutAssessment {
 export function assessFamilyLayoutRead<Node, Edge, Group, Label>(read: FamilyHardRead<Node, Edge, Group, Label>): { readonly violations: FamilyRubricViolation[]; readonly groupById: Map<string, Group> } {
   const violations: FamilyRubricViolation[] = []
   if (!finiteRect(0, 0, read.width(), read.height())) violations.push({ metric: 'nonFiniteGeometry', detail: `bounds ${read.width()}×${read.height()}` })
-  const checkRect = (kind: 'node' | 'label' | 'group', id: string, bounds: { x: number; y: number; w: number; h: number } | undefined): void => {
+  // An id is read only for a finding: a reader may have to derive it.
+  const checkRect = <Item>(kind: 'node' | 'label' | 'group', item: Item, idOf: (item: Item) => string, bounds: { x: number; y: number; w: number; h: number } | undefined): void => {
     if (!bounds) return
-    if (!finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)) violations.push({ metric: 'nonFiniteGeometry', detail: `${kind} ${id}` })
+    if (!finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)) violations.push({ metric: 'nonFiniteGeometry', detail: `${kind} ${idOf(item)}` })
     else if (bounds.x < -TOL || bounds.y < -TOL || bounds.x + bounds.w > read.width() + TOL || bounds.y + bounds.h > read.height() + TOL) {
-      violations.push({ metric: 'offCanvas', detail: kind === 'node' ? `node ${id} at (${bounds.x},${bounds.y}) ${bounds.w}×${bounds.h}` : `${kind} ${id}` })
+      violations.push({ metric: 'offCanvas', detail: kind === 'node' ? `node ${idOf(item)} at (${bounds.x},${bounds.y}) ${bounds.w}×${bounds.h}` : `${kind} ${idOf(item)}` })
     }
   }
-  for (const node of read.nodes()) checkRect('node', read.nodeId(node), read.nodeRect(node))
-  for (const node of read.nodes()) if (read.nodeLabelVisibility(node) !== 'hidden' && read.nodeLabelVisibility(node) !== 'semantic') checkRect('label', read.nodeId(node), read.nodeLabelBounds(node))
-  for (const edge of read.edges()) checkRect('label', read.edgeId(edge), read.edgeLabelBounds(edge))
-  for (const label of read.labels()) if (read.labelVisibility(label) !== 'hidden' && read.labelVisibility(label) !== 'semantic') checkRect('label', read.labelId(label), read.labelBounds(label))
+  for (const node of read.nodes()) checkRect('node', node, read.nodeId, read.nodeRect(node))
+  for (const node of read.nodes()) if (read.nodeLabelVisibility(node) !== 'hidden' && read.nodeLabelVisibility(node) !== 'semantic') checkRect('label', node, read.nodeId, read.nodeLabelBounds(node))
+  for (const edge of read.edges()) checkRect('label', edge, read.edgeId, read.edgeLabelBounds(edge))
+  for (const label of read.labels()) if (read.labelVisibility(label) !== 'hidden' && read.labelVisibility(label) !== 'semantic') checkRect('label', label, read.labelId, read.labelBounds(label))
   for (const edge of read.edges()) {
     let flagged = false
     for (const [x, y] of read.points(edge)) {
@@ -330,7 +331,7 @@ export function assessFamilyLayoutRead<Node, Edge, Group, Label>(read: FamilyHar
       if (!flagged && (x! < -TOL || y! < -TOL || x! > read.width() + TOL || y! > read.height() + TOL)) { violations.push({ metric: 'offCanvas', detail: `edge ${read.edgeId(edge)} point (${x},${y})` }); flagged = true }
     }
   }
-  for (const group of read.groups()) checkRect('group', read.groupId(group), read.groupRect(group))
+  for (const group of read.groups()) checkRect('group', group, read.groupId, read.groupRect(group))
   const pairNodes = read.nodes().filter(read.nodeIsBox)
   const finite = (bounds: { x: number; y: number; w: number; h: number }): boolean => finiteRect(bounds.x, bounds.y, bounds.w, bounds.h)
   for (let i = 0; i < pairNodes.length; i++) for (let j = i + 1; j < pairNodes.length; j++) {

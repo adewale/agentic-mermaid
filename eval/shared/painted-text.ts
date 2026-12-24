@@ -17,6 +17,7 @@
 // base revision with that revision's renderer and this checkout's rules.
 // ============================================================================
 
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Geometry, SceneDoc, SceneNode, SceneRole } from '../../src/scene/ir.ts'
 import type { ScenePaintPrimitive } from '../../src/scene/inspection.ts'
@@ -81,7 +82,11 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string, opti
     ...await import(`${root}/src/scene/inspection.ts`),
     ...await import(`${root}/src/scene/bounds.ts`),
   }
-  return (source, options = {}) => {
+  // Certification is opt-in from plan decision 45: ask for it, at a root that
+  // has the ask; an older root certifies every render.
+  const ask: <T>(run: () => T) => T = existsSync(`${root}/src/shared/certification-ask.ts`)
+    ? (await import(`${root}/src/shared/certification-ask.ts`)).withCertificationAsked.bind(undefined, 'refuse') : run => run()
+  return (source, options = {}) => ask(() => {
     const input = api.prepareRenderInput(source)
     const request = api.resolveRenderRequestForExecution(input.source, { embedFontImport: false, ...options.render, ...options.look ? { style: [options.look] } : {} }, 'svg', undefined, input.resolutionOptions)
     const layout = (api.positionFamilyForDirectRender ?? api.positionFamilyForNativeRender!)(request)
@@ -89,7 +94,7 @@ export async function paintedTextApi(root = ROOT): Promise<(source: string, opti
     const { svg, layoutCertification } = api.renderPositionedMermaidSVG(request, layout, [], capture)
     if (!capture.scene) throw new Error('the renderer did not lower a Scene')
     return { svg, painting: painting(capture.scene, api), ...layoutCertification ? { certification: layoutCertification } : {} }
-  }
+  })
 }
 
 /** Overlap (px) below which paint only grazes a glyph box. */

@@ -16,6 +16,7 @@ import { createCommonColorPhaseResolver, type DiagramColors } from '../theme.ts'
 import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../svg-structure.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
+import { retainUnobservedPaint } from './paint-viewport.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -181,7 +182,7 @@ function composeSvg(parts: readonly Fragment[], backdrop: string): string {
  * every time a group wraps them. Reused fragments keep distinct occurrence keys. */
 function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean, drawn: WeakMap<Fragment, string>): ScenePaintGeometryInspection {
   const recorder = createOwnedDirectPaintRecorder(header)
-  const groups: GroupFragment[] = []
+  const groups: GroupFragment[] = [], unobserved = new Set<string>()
   type Occurrence = Omit<DirectPaintEntry, 'node' | 'key'>
   function visit(children: readonly Fragment[], prefix: string, occurrence?: Occurrence): void {
     for (let index = 0; index < children.length; index++) {
@@ -198,15 +199,21 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
         groups.pop()
       } else if (occurrence) {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg)
+        if (!bound && !occurrence.conditional) unobserved.add(key)
         recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional || !bound, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner)
       } else {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg)
+        if (!bound) unobserved.add(key)
         recorder.leaf(fragment.node, key, undefined, undefined, !bound)
       }
     }
   }
   visit(parts, 'scene')
-  return recorder.finish()
+  const inspection = recorder.finish()
+  // A leaf the allowance did not capture or observe still paints: the drawn
+  // viewport holds it; only the certificate reads the allowance.
+  retainUnobservedPaint(inspection, unobserved)
+  return inspection
 }
 
 /** Emit leaves immediately and retain group handles until inspection.

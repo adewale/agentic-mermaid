@@ -231,6 +231,10 @@ async function capture(argv: string[]) {
     if (snapshot.basaltGraphKitSelection) snapshot.selectBasaltGraphKit('current')
   }
   const index = await import(`${root}/src/index.ts`), agent = await import(`${root}/src/agent/index.ts`)
+  // Certification is opt-in from plan decision 45: ask for it, at a root that
+  // has the ask; an older root certifies every render.
+  const ask: <T>(run: () => T) => T = existsSync(`${root}/src/shared/certification-ask.ts`)
+    ? (await import(`${root}/src/shared/certification-ask.ts`)).withCertificationAsked.bind(undefined, 'refuse') : run => run()
   const paint = await (await import('../shared/painted-text.ts')).paintedTextApi(root)
   const sourcesFile = value('--sources')
   let diagrams: Array<{ id: string; family?: string; source: string }>
@@ -248,7 +252,7 @@ async function capture(argv: string[]) {
   const entries = inputs.map(({ id, cell, diagram: d, options }, at) => within(() => {
     const entry: Entry & { file?: string } = { id, cell, family: d.family, source: d.source }
     try {
-      const { svg, receipt } = index.renderMermaidSVGWithReceipt(d.source, options)
+      const { svg, receipt } = ask(() => index.renderMermaidSVGWithReceipt(d.source, options))
       const file = safeName(id, at)
       writeFileSync(join(out, file), svg)
       entry.file = file

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { knownBuiltinFamilies, getFamily } from '../agent/families.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt as complete } from '../index.ts'
 import { renderMermaidSVGWithReceipt as focused } from '../svg.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { withRenderStageObserver, type RenderStageSample } from '../render-stages.ts'
 import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
@@ -127,7 +128,11 @@ describe('focused SVG entry', () => {
       const samples: RenderStageSample[] = []
       withRenderStageObserver(sample => samples.push(sample), () => focused(source))
       expect(samples.filter(sample => sample.stage === 'elk').length).toBeGreaterThan(0)
-      expect(samples.some(sample => sample.stage === 'paint-certification')).toBe(true)
+      // Certification is opt-in (plan decision 45): a render that asks runs it.
+      expect(samples.some(sample => sample.stage === 'paint-certification')).toBe(false)
+      const asked: RenderStageSample[] = []
+      withRenderStageObserver(sample => asked.push(sample), () => withCertificationAsked('refuse', () => focused(source)))
+      expect(asked.some(sample => sample.stage === 'paint-certification')).toBe(true)
     }
   })
 })

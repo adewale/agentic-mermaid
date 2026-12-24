@@ -233,8 +233,9 @@ label and endpoint on the canvas. It draws the candidate with the fewest
 misleading violations (containment, overlaps, edges through or detached from
 nodes, labels away from their edge), then the fewest violations, then the first
 in candidate order. The positioned graph carries `uncertifiedLayout` instead of
-`certification`, `receipt.layoutCertification.geometry` names the candidate and
-its failed checks, and `verifyMermaid` fails with `LAYOUT_UNCERTIFIED` (or
+`certification`, `receipt.layoutCertification.geometry` (computed when the
+field is read, or when the render asked for certification) names the candidate
+and its failed checks, and `verifyMermaid` fails with `LAYOUT_UNCERTIFIED` (or
 `GROUP_BREACH`) per check. A failed final paint proof (covered text or markers,
 a connector across an unrelated card) follows the same rule; paint outside the
 final viewport still refuses. `layoutSafety: 'strict'`, a candidate
