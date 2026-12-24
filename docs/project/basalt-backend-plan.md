@@ -1900,6 +1900,51 @@ if a family's Basalt path is not faster than its current one.
       on request, at build and test time, by construction, by a proven
       bound, or kept.
 
+46. Owner decisions of 24 December 2026, about 10:50 UTC, answering eight
+    questions put by the integrator ("1- yes 2- refuse then like main
+    3- apply your recommendation 4- yes 5- yes 6- yes 7- yes 8- yes").
+    - **Security fix (amends decision 17).** Review finding R16-1 showed
+      that skipping the paint check for our own drawings, and reducing
+      the final scan to `<style>` blocks, let an authored Venn fill make a
+      browser fetch an external URL, by default and under strict, where
+      `main` refuses it. The fix as built on `basalt/cutover-a2`
+      (`0b113b57b`, `cb80e407a`, `52c8ae245`) is approved: admission of
+      every authored style value in every family; the paint checks run for
+      our own drawings; the whole-document final scan runs on every finish,
+      Basalt's included. Measured cost of the scan: about 4% on Flowchart
+      and State and 7–11% on the Scene-path families; the paint checks
+      about 1%. A cheaper arrangement (the scan only under strict and for
+      host drawings, with the style block checked where it is built) is
+      being measured and will be brought to the owner as its own question.
+    - **Authored style values that cannot be drawn are refused, as on
+      `main`.** This replaces the "ignore with a warning" rule built on
+      `basalt/cutover-a2`; the divergence recorded for it is withdrawn.
+    - **Lanes stopped by the Fable spend limit** (05:30 UTC). The
+      certification opt-in lane is recreated on another model now; the
+      one-pass writer lane resumes after the limit resets (25 December,
+      04:00 UTC).
+    - **The one-pass writer replaces Basalt's SVG writer** once it covers
+      every mark and matches today's writer byte for byte, receipts and
+      certificates included; the old writer and its tests are deleted in
+      that change.
+    - **ER cuts over in the same batch as certification opt-in**, judged
+      against what users have today: ER after the batch is no slower than
+      ER before it on its real diagrams, in place of level with the current
+      pipeline at the same commit. This amends decision 43 for ER.
+    - **Lazy download growth above the 2% pull-request gate** for Swimlane
+      (+14.5%), Agentflow (+14.7%), Use Case (+7.2%), Architecture (+6.8%)
+      and Requirement (+2.4%) is accepted for the seven-family cutover, all
+      under their ceilings. It is an open transition: these families load
+      Basalt's writer beside the old renderer, which Scene, sketch and
+      strict still need. The target is one drawing path per family.
+    - **The built-in backend's conformance run moves to build and test
+      time.** Host-registered backends keep it at registration. This
+      settles review finding R15-5.
+    - **A routing pass that worsens its own metric keeps its earlier routes**
+      in place of throwing on a user's render. The budgets stay as the
+      measure; after the fixes, 8 of 110,000 generated decision charts and
+      0 real diagrams still reach the throw (issue #651).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
