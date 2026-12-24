@@ -25,9 +25,9 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { graphicalOutputColors, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
+import { graphicalOutputColors, paintCertificationRefuses, renderedSvgDigest, secureFinalGraphicalSvg } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
-import { applyOutputSecurityPolicy, type OutputSecurityDiagnostic } from './output-security.ts'
+import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
@@ -207,7 +207,6 @@ export function finishBackendGraphicalDrawing(
   const idPrefix = effectiveOptions.idPrefix ?? ''
   const accessibility = request.source.accessibility
   const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
-  const outputSecurity = graphicalOutputSecurityMode(request)
   const carried = trustedProducer ? xmlCarriableText(rawSvg) : rawSvg
   let svg = written ? carried : inlineResolvedColors(carried, colors)
   const repaired = !!layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default'
@@ -236,17 +235,9 @@ export function finishBackendGraphicalDrawing(
     svg = compactSvg(svg)
     assertFinalSvgByteBudget(svg, 'compacted SVG output')
   }
-  // Raster outputs are offline artifacts in every caller mode. This is an
-  // output-only projection: the shared request receipt retains authored
-  // security intent, while no native/WASM/browser rasterizer can receive a
-  // fetching reference from a conditional host backend.
-  // Our own direct drawing is walked too: strict must refuse, and default
-  // report, an external reference whatever let it into the bytes.
-  const secured = measureRenderStage('svg-security', () => applyOutputSecurityPolicy(svg, outputSecurity))
+  const secured = secureFinalGraphicalSvg(request, svg)
   securityDiagnostics.push(...secured.diagnostics)
-  svg = secured.svg
-  assertFinalSvgByteBudget(svg, 'final SVG output')
-  return { rendered: Object.freeze({ svg, executionDecision: executionPlan.executionDecision!,
+  return { rendered: Object.freeze({ svg: secured.svg, executionDecision: executionPlan.executionDecision!,
     ...(layoutCertification ? { layoutCertification } : {}),
   }), diagnostics: secured.diagnostics }
 }
