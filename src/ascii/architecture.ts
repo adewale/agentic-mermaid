@@ -9,17 +9,9 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // ============================================================================
 
 import { containerTitleCells, paintContainerTitle } from './container-title.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
 import { placeArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
-import type {
-  ArchitectureDiagram,
-  ArchitectureEdge,
-  ArchitectureEndpoint,
-  PositionedArchitectureDiagram,
-  PositionedArchitectureGroup,
-} from '../architecture/types.ts'
+import type { ArchitectureDiagram, ArchitectureEdge, ArchitectureEndpoint, PositionedArchitectureGroup } from '../architecture/types.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode, Direction, GridCoord } from './types.ts'
 import { Up, Down, Left, Right, gridKey } from './types.ts'
 import { mkCanvas } from './canvas.ts'
@@ -85,7 +77,7 @@ export function renderArchitectureTerminal(
   const diagram = parseArchitectureDiagram(lines)
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
-  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => (basaltGraphKitSelected() ? placeArchitectureOnBasalt : layoutArchitectureDiagram)(diagram, options))
+  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => placeArchitectureOnBasalt(diagram, options))
   const terminalBudget = options.targetWidth ?? options.maxWidth ?? config.targetWidth ?? config.maxWidth
   const endpointId = (endpoint: ArchitectureEndpoint): string => endpoint.boundary === 'group' ? diagram.services.find(service => service.id === endpoint.id)?.parentId ?? endpoint.id : endpoint.id
   const faceDemand = countFaceDemand(diagram.edges.flatMap(edge => [edge.source, edge.target].map(endpoint => ({ id: endpointId(endpoint), side: endpoint.side }))))

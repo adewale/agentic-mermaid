@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { simplifyOrthogonalPoints } from '../architecture/layout.ts'
+import { simplifyOrthogonalPoints } from '../basalt/families/architecture/route.ts'
 import type { Point } from '../types.ts'
 
 // Frozen restart-and-splice reference: the stack implementation must preserve

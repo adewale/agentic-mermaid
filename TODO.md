@@ -474,9 +474,7 @@ gone from code and current docs. Dated documents may keep old words.
     `familyLayoutPolicy` and the public projection checks require one.
   - `layoutGraphSync`: held by the same selection and by the tests listed
     below.
-  - `layoutElkGraphPlacementSync`: held by Architecture
-    (`src/architecture/layout.ts`) and Swimlane
-    (`src/swimlane/positioned-access.ts`).
+  - `layoutElkGraphPlacementSync`: held by `src/swimlane/positioned-access.ts`.
   - `src/layout-engine.ts`, `LAYOUT_PIPELINE` and `runPipeline`
     (`src/layout/pass.ts`): held by those two functions. Basalt still imports
     helpers from `layout-engine.ts` (`orderPlacementConcurrencyRegions`,
