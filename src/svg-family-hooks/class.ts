@@ -27,7 +27,7 @@ export const CLASS_SVG_HOOKS = {
     renderOptions: resolveClassRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedClassDiagram>('class', ctx))
+    if (basaltGraphKitSelected('class')) return layoutResult(basaltLayout<PositionedClassDiagram>('class', ctx))
     const diagram = withFrontmatterTitle(withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines.flatMap(expandInlineNamespaceStatement), () => parseClassDiagram(
       ctx.source.familyLines,
       ctx.source.authoredFamilyLines ?? ctx.source.familyLines,

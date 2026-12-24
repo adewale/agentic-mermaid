@@ -448,18 +448,15 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
-  Flowchart and State cutover: every entry that draws or positions them
-  installs Basalt's Flowchart and State writer and Scene adapter
-  (`src/basalt/flowchart-state.ts`); `/ascii` does neither. `'kit'`
-  adds Swimlane, Agentflow, Use Case and Block (staged SVG producers) and
-  Class, ER, Architecture and C4 (hook-level kits), installed only by
-  `src/basalt/graph-kit.ts` for the Basalt unit run and the kit oracle;
-  `'current'` selects the current pipeline for comparisons
-  (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
+  `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
+  cutover: every entry that draws or positions the ten families installs
+  Basalt for them (`src/basalt/graph-kit.ts`, or a family's `install.ts` in
+  the lazy entry); `/ascii` does not. `leftBehind` beside it names families
+  that stay on the current pipeline (none); `'current'` selects it for all of
+  them, for comparisons (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
-  the per-family staging predicates and their hook-identity checks. When the
-  rest of the kit cuts over and the current graph-kit path is deleted (W4.6),
+  the per-family staging predicates and their hook-identity checks. When
+  the current graph-kit path is deleted (W4.6),
   delete the scopes and the switch with them, and point the tests that open a
   scope at the default path.
 

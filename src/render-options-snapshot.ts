@@ -104,6 +104,9 @@ let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefi
 // option.
 export type BasaltGraphKitSelection = 'current' | 'kit'
 let basaltGraphKit: BasaltGraphKitSelection = 'kit'
+// The graph-kit families that stay on the current pipeline while the switch is
+// at 'kit': name one here to leave it behind.
+let leftBehind: readonly string[] = []
 // The staged SVG writers, installed by the modules that own them
 // (basalt/flowchart-state.ts and the Agentflow and Swimlane families'
 // install.ts); each declines what it does not serve. A family without one
@@ -119,10 +122,13 @@ const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(null)
 
 export function basaltGraphKitSelection(): BasaltGraphKitSelection { return basaltGraphKit }
-export function basaltGraphKitSelected(): boolean { return basaltGraphKit === 'kit' }
+/** Whether the switch selects Basalt, and for one family if it is given. */
+export function basaltGraphKitSelected(family?: string): boolean { return basaltGraphKit === 'kit' && !(family && leftBehind.includes(family)) }
 
 /** Internal: the comparisons with the current pipeline. */
 export function selectBasaltGraphKit(next: BasaltGraphKitSelection): void { basaltGraphKit = next }
+/** Internal: leave these families on the current pipeline. */
+export function leaveBasaltGraphKitFamilies(families: readonly string[]): void { leftBehind = families }
 
 /** Add a family's staged SVG writer; it declines (undefined) every other family. */
 export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer): void {

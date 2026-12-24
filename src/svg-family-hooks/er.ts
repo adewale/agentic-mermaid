@@ -29,7 +29,7 @@ export const ER_SVG_HOOKS = {
   // rankSpacing fold into the parsed diagram/options (statement + explicit
   // options win over frontmatter).
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedErDiagram>('er', ctx))
+    if (basaltGraphKitSelected('er')) return layoutResult(basaltLayout<PositionedErDiagram>('er', ctx))
     const diagram = withFrontmatterTitle(applyErFrontmatterDirection(
       withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines, () => parseErDiagram(ctx.source.familyLines)), ctx.source.accessibility),
       ctx.source.frontmatter,

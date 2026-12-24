@@ -9,5 +9,5 @@ export default createBrowserFamilyDescriptor(descriptorData, SWIMLANE_SVG_HOOKS)
 /** Internal provider, used only by the captured async staging selection:
  * Basalt's Swimlane writer, which declines a request it does not serve. */
 export async function resolveNativeGraphicalRenderer(): Promise<StagedGraphicalRenderer | null> {
-  return basaltGraphKitSelected() ? renderStagedSwimlane : null
+  return basaltGraphKitSelected('swimlane') ? renderStagedSwimlane : null
 }

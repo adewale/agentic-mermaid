@@ -19,7 +19,7 @@ export const SWIMLANE_SVG_HOOKS = {
     return { renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions), ...(colors ? { appearance: { colors } } : {}) }
   },
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout('swimlane', ctx))
+    if (basaltGraphKitSelected('swimlane')) return layoutResult(basaltLayout('swimlane', ctx))
     const graph = parseSwimlaneRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody)
     checkAllGraphAuthoredStyles(graph)
     applyFlowchartLabelWrapping(graph, ctx.renderOptions, ctx.styleFace)

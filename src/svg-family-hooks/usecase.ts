@@ -9,7 +9,7 @@ import type { PositionedUsecase } from '../usecase/types.ts'
 
 export const USECASE_SVG_HOOKS = {
   statementEnds: usecaseStatementEnds,
-  layout: ctx => layoutResult(basaltGraphKitSelected() ? basaltLayout<PositionedUsecase>('usecase', ctx) : layoutUsecaseDiagram(parseUsecaseDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody), ctx.renderOptions, ctx.styleFace, typeof ctx.source.frontmatter.title === 'string' ? ctx.source.frontmatter.title : undefined)),
+  layout: ctx => layoutResult(basaltGraphKitSelected('usecase') ? basaltLayout<PositionedUsecase>('usecase', ctx) : layoutUsecaseDiagram(parseUsecaseDiagram(ctx.source.authoredFamilyBody ?? ctx.source.familyBody), ctx.renderOptions, ctx.styleFace, typeof ctx.source.frontmatter.title === 'string' ? ctx.source.frontmatter.title : undefined)),
   projectPositioned: positionedView(projectUsecasePositioned),
   lowerScene: scene(lowerUsecaseScene),
 } satisfies BrowserSvgFamilyHooks

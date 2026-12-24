@@ -10,7 +10,7 @@ import { basaltLayout } from '../basalt/families/installed.ts'
 export const BLOCK_SVG_HOOKS = {
   configDiagnostics: diagnoseBlockConfig,
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout('block', ctx))
+    if (basaltGraphKitSelected('block')) return layoutResult(basaltLayout('block', ctx))
     const body = parseBlockDiagram(ctx.source.familyLines)
     body.title ??= frontmatterTitle(ctx.source.frontmatter)
     body.accessibilityTitle = ctx.source.accessibility.title

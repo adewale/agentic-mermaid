@@ -44,7 +44,7 @@ export const C4_SVG_HOOKS = {
     }
   }),
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedC4Diagram>('c4', ctx))
+    if (basaltGraphKitSelected('c4')) return layoutResult(basaltLayout<PositionedC4Diagram>('c4', ctx))
     const config = ctx.familyConfig as {
       model: C4Body
       c4: Record<string, unknown>

@@ -37,7 +37,7 @@ export const ARCHITECTURE_SVG_HOOKS = {
     }
   },
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedArchitectureDiagram>('architecture', ctx), { injectAccessibility: false })
+    if (basaltGraphKitSelected('architecture')) return layoutResult(basaltLayout<PositionedArchitectureDiagram>('architecture', ctx), { injectAccessibility: false })
     const familyConfig = ctx.familyConfig as {
       layout: ReturnType<typeof resolveArchitectureVisualConfig>['layout']
     } | undefined

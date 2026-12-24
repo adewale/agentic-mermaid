@@ -16,7 +16,7 @@ export const AGENTFLOW_SVG_HOOKS = {
   statementEnds: flowchartStatementEnds,
   normalizeRequest: ctx => ({ renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions) }),
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout('agentflow', ctx))
+    if (basaltGraphKitSelected('agentflow')) return layoutResult(basaltLayout('agentflow', ctx))
     const graph = ownedAgentflowRenderGraph(ctx.source) ?? projectAgentflowGraph(parseAgentflow(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, false))
     checkAllGraphAuthoredStyles(graph)
     applyFlowchartLabelWrapping(graph, ctx.renderOptions, ctx.styleFace)
