@@ -8,7 +8,7 @@ import { semanticChildId, type SvgSemanticIdentity } from './scene/identity.ts'
 import type { SceneOwner, SceneRole, Geometry, MarkPaint } from './scene/ir.ts'
 import type { PixelTextBlock } from './shared/prepared-text.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
-import { sceneLowering, visitGraphMarkerDefinitionsParts, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument, type GraphNodeGroupRecipe, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphConnectorRecipe, type GraphConnectorSourceProgram, type GraphConnectorGeometryProgram, type GraphRectangleNodeFactory, type GraphDiamondNodeFactory, type GraphRectangleGeometryProgram, type GraphDiamondGeometryProgram, type GraphNumericNodeFactory, type GraphSemanticPathNodeFactory, type GraphKnownIconArtworkRecipe, type GraphKnownIconArtworkProgram, type GraphImagePlaceholderRecipe, type GraphImagePlaceholderSourceProgram, type GraphImageChildFields, type GraphNumericNodeRecipe, type GraphGroupDrawingFactory, type GraphStateNoteDrawingFactory, type GraphStateNoteLeaderRecipe, type GraphEdgeDrawingFactory } from './scene/drawing.ts'
 import { prepareDisplayText, resolveLabelContent } from './shared/display-text.ts'
 import { graphTextBlock } from './graph-text.ts'
 import { flowchartImagePlacement } from './flowchart-image.ts'
@@ -16,7 +16,8 @@ import { graphGroupHeader } from './graph-group-header.ts'
 import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, PositionedStateNote, Point, RenderContext, RenderOptions } from './types.ts'
 import type { DiagramColors } from './theme.ts'
 import { compositeCssColor, toHex } from './shared/color-math.ts'
-import { svgOpenTag, buildStyleBlock, buildShadowDefs, resolvedColorValue } from './theme.ts'
+import { graphEdgeOccurrences, graphMarkerDefinitions } from './graph-edge-drawing.ts'
+import { svgOpenTag, buildStyleBlock, resolvedColorValue } from './theme.ts'
 import { STROKE_WIDTHS, FLOWCHART_DOTTED_DASH, resolveRenderStyle, diagramTitleFields } from './styles.ts'
 import type { ResolvedRenderStyle } from './styles.ts'
 import { displayText, escapeAttr, escapeDisplayAttr } from './multiline-utils.ts'
@@ -29,7 +30,6 @@ import { iconFallbackToken } from './shared/icon-fallback.ts'
 import { DefaultBackend } from './scene/backend.ts'
 import type { ResolvedStateVisualConfig } from './state/config.ts'
 import { resolveMindmapIcon, type MindmapIconGlyph } from './mindmap/icons.ts'
-import { serializeMarkerResources } from './scene/marker-resources.ts'
 import { backedOffMarker, flowchartMarkerResources, graphEdgeSymbolBackoffFromRoute, markerIdPrefix, markerSuffix, graphEdgePathCommands, graphEdgePathProjection } from './graph-connectors.ts'
 export { compactSvg, namespaceSvgIds } from './svg-postprocess.ts'
 import { labelOutsideShape, shapeLabelCenter, rectangleLabelCenter } from './shape-label-room.ts'
@@ -217,24 +217,7 @@ function graphConnectorResources(graph: PositionedGraph, style: ResolvedRenderSt
 }
 export function drawGraphMarkerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: DiagramColors): T {
   if (marks.graphMarkerDefinitions) return marks.graphMarkerDefinitions({ id: 'defs', markerResources, colors })
-  const shadow = buildShadowDefs(colors)
-  let svg = ''
-  visitGraphMarkerDefinitionsParts(serializeMarkerResources(markerResources), shadow || undefined, part => { svg += part }, part => { svg += part }, part => { svg += part })
-  return marks.definitions({ id: 'defs', markerResources }, svg)
-}
-/** Existing final draw-order identity allocation, shared before paint writes. */
-export function graphEdgeOccurrences<Ref>(references: readonly Ref[], metadata: (reference: Ref) => ReturnType<GraphEdgeDrawingFactory<never, Ref>['metadata']>, pointCount: (reference: Ref) => number, nodeAndGroupIds: ReadonlySet<string>) {
-  const edgeOccurrence = new Map<string, number>()
-  const result: Array<{ reference: Ref; sceneId: string; publicId: string }> = []
-  for (const reference of references) {
-    const edge = metadata(reference)
-    if (pointCount(reference) < 2) continue
-    const pairKey = `${edge.source}->${edge.target}`, k = edgeOccurrence.get(pairKey) ?? 0
-    edgeOccurrence.set(pairKey, k + 1)
-    const sceneId = `edge:${pairKey}#${k}`
-    result.push({ reference, sceneId, publicId: edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId })
-  }
-  return result
+  return graphMarkerDefinitions(marks, markerResources, colors)
 }
 export function drawGraphConnectorsFromSource<T, Ref>(marks: DrawingFactory<T>, references: readonly Ref[], source: GraphEdgeDrawingFactory<T, Ref>, nodeAndGroupIds: ReadonlySet<string>, style: ResolvedRenderStyle, resources: ReturnType<typeof graphConnectorResourcesFromSource<T, Ref>>, parts: T[] = [], occurrences: readonly ReturnType<typeof graphEdgeOccurrences<Ref>>[number][] = graphEdgeOccurrences(references, reference => source.metadata(reference), reference => source.points(reference).length, nodeAndGroupIds)) {
   const edgeSceneIds = new Map<Ref, string>()

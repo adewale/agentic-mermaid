@@ -354,6 +354,13 @@ gone from code and current docs. Dated documents may keep old words.
   now times identical arms for the current source: drop that dimension and
   the cache-on/off wording in `docs/testing-strategy.md`.
 
+- [ ] **TRANS-13 — C4's own connector drawing** (`todo`). `relationshipFields`
+  in `src/basalt/families/c4/paint.ts` repeats the part of `renderGraphEdge`
+  (`src/renderer.ts`) that a C4 relationship reaches: route projection, stroke,
+  markers and labels. `src/renderer.ts` is not in C4's lazy payload, so one
+  builder for both needs a module that carries no other graph drawing. C4's
+  stages also still compute on the positioned graph shape, not slab rows.
+
 - [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
   (`todo`). `src/basalt/families/er/**` holds moved copies of the er
   family's stages until the graph-kit cutover (decision 14) deletes
@@ -393,6 +400,10 @@ gone from code and current docs. Dated documents may keep old words.
   before every pair (its work ledger, a rounded bend), and no receipt says so;
   the layout it replaced did not either. An `'unverified'` verdict must make
   the layout certification unverified, never passed (decision 15).
+  Until something reads it, it is paid for and unused. On the 39 real Class
+  diagrams a render takes 0.978 [0.968, 0.988] of its time without the
+  marker-ink check and 0.986 [0.981, 0.991] without `assertOwnedSurfaces`
+  (controls 0.997 to 1.000; reviewer's figures on 87fb31cef).
 
 - [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
   (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry

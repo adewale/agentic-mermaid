@@ -1,4 +1,4 @@
-import { sceneLowering, visitGraphMarkerDefinitionsParts, type DrawingFactory, type DrawingDocument } from '../../../scene/drawing.ts'
+import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../../../scene/drawing.ts'
 import type { RenderContext, PositionedNode, PositionedGroup, PositionedEdge } from '../../../types.ts'
 import type { PositionedC4Diagram } from './layout.ts'
 import type { C4Boundary, C4Element } from '../../../c4/types.ts'
@@ -17,9 +17,9 @@ import { prepareDisplayText, resolveLabelContent } from '../../../shared/display
 import { arrowheadDirection } from '../../../shared/relation-direction.ts'
 import { calculatePathMidpoint } from '../../../layout/geometry.ts'
 import { connectorPolylineGeometry } from '../../../scene/connector-path-projection.ts'
-import { serializeMarkerResources } from '../../../scene/marker-resources.ts'
-import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../../../theme.ts'
+import { buildStyleBlock, svgOpenTag } from '../../../theme.ts'
 import { flowchartMarkerResources, graphEdgePathProjection, markerIdPrefix, markerSuffix } from '../../../graph-connectors.ts'
+import { graphEdgeOccurrences, graphMarkerDefinitions } from '../../../graph-edge-drawing.ts'
 import { c4LabelBox } from './labels.ts'
 import { c4SourceLine } from '../../../c4/projection.ts'
 import { c4BoundaryTitleAnchor } from './title.ts'
@@ -124,11 +124,11 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   const parts: T[] = [
     marks.documentOpen({ id: 'prelude', width: positioned.width, height: positioned.height, colors: ctx.colors, transparent, font, hasMonoFont: false },
       svgOpenTag(positioned.width, positioned.height, ctx.colors, transparent) + '\n' + buildStyleBlock(font, false, ctx.colors.shadow, ctx.colors.embedFontImport)),
-    markerDefinitions(marks, markerResources, ctx.colors),
+    graphMarkerDefinitions(marks, markerResources, ctx.colors),
   ]
   if (positioned.title) parts.push(marks.text(diagramTitleFields(positioned.title, style)))
   parts.push(...positioned.groups.map(frame))
-  for (const { edge, sceneId, publicId } of c4EdgeOccurrences(positioned)) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
+  for (const { reference: edge, sceneId, publicId } of graphEdgeOccurrences(positioned.edges, edge => edge, edge => edge.points.length, c4BoxIds(positioned))) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
   const labels = positioned.edges.flatMap(edge => {
     if (!edge.label || !edge.labelBlock || !edge.labelPosition) return []
     const item = relationshipById.get(edge.id!)!, block = edge.labelBlock, { x, y } = edge.labelPosition, color = item.style.textColor ?? item.style.fontColor ?? style.edgeTextColor ?? 'var(--_text-sec)'
@@ -223,7 +223,6 @@ function c4Cylinder(x: number, y: number, width: number, height: number, ry: num
   }
 }
 
-
 /** The arrowhead resources C4 relationships draw: one per stroke colour (the
  * style's edge colour, then each relationship's authored line colour), with a
  * start arrow for bidirectional relationships. C4 relationships carry no
@@ -235,29 +234,12 @@ function c4MarkerResources(edges: readonly PositionedEdge[], style: ResolvedRend
   return flowchartMarkerResources(colors, new Set(), false, false)
 }
 
-function markerDefinitions<T>(marks: DrawingFactory<T>, markerResources: readonly MarkerDescriptor[], colors: RenderContext<PositionedC4Diagram>['colors']): T {
-  const shadow = buildShadowDefs(colors)
-  let svg = ''
-  visitGraphMarkerDefinitionsParts(serializeMarkerResources(markerResources), shadow || undefined, part => { svg += part }, part => { svg += part }, part => { svg += part })
-  return marks.definitions({ id: 'defs', markerResources }, svg)
-}
-
-/** Each drawn relationship's Scene id, by its endpoint pair and occurrence in
- * draw order, and its public id: the authored identity, unless a card or
- * boundary has that id too. */
-function c4EdgeOccurrences(positioned: PositionedC4Diagram): Array<{ edge: PositionedEdge; sceneId: string; publicId: string }> {
+/** The ids a relationship's public id must not repeat. */
+function c4BoxIds(positioned: PositionedC4Diagram): ReadonlySet<string> {
   const taken = new Set(positioned.nodes.map(node => node.id))
   const addGroupIds = (groups: readonly PositionedGroup[]): void => groups.forEach(group => { taken.add(group.id); addGroupIds(group.children) })
   addGroupIds(positioned.groups)
-  const occurrence = new Map<string, number>(), result: Array<{ edge: PositionedEdge; sceneId: string; publicId: string }> = []
-  for (const edge of positioned.edges) {
-    if (edge.points.length < 2) continue
-    const pairKey = `${edge.source}->${edge.target}`, k = occurrence.get(pairKey) ?? 0
-    occurrence.set(pairKey, k + 1)
-    const sceneId = `edge:${pairKey}#${k}`
-    result.push({ edge, sceneId, publicId: edge.id !== undefined && !taken.has(edge.id) ? edge.id : sceneId })
-  }
-  return result
+  return taken
 }
 
 /** A routed relationship's connector fields as the shared graph lowering
