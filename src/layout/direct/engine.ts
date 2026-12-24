@@ -382,6 +382,36 @@ export function placeDirectly(topology: DensePlacementTopology, rules: DirectEng
   // join as one arrowhead rather than one riding another's exit.
   for (let layer = 1; layer < layerCount; layer++) settle(layer, item => items[item]!.kind === 'node' && up.get(item)!.length > 1 ? wanted(item, true, false) : wanted(item, true, true))
   for (const item of items) item.x = snapToLayoutGrid(item.x)
+  // Two consecutive dummies or captions of one edge share a line where their
+  // layers leave room: the settling above can leave them a few pixels apart,
+  // a jog on a clear lane. The upstream item moves first, so the run keeps
+  // the line it enters its target on.
+  const fits = (item: number, x: number): boolean => {
+    const roster = layers[items[item]!.layer]!, index = roster.indexOf(item)
+    const before = roster[index - 1], after = roster[index + 1]
+    return (before === undefined || x - items[before]!.x >= separation(items[before]!, items[item]!) - 1e-6)
+      && (after === undefined || items[after]!.x - x >= separation(items[item]!, items[after]!) - 1e-6)
+  }
+  // A long edge's last dummy or caption takes its target port's line where
+  // its layer leaves room, so the edge arrives without a jog; a fan-in's
+  // arrivals keep their joint junction.
+  for (const segment of segments) {
+    const upper = items[segment.upper]!, lower = items[segment.lower]!
+    if (upper.kind === 'node' || lower.kind !== 'node' || fanOf.get(segment)!.lower !== undefined) continue
+    const port = lower.x + segment.lowerOffset
+    if (upper.x !== port && fits(segment.upper, port)) upper.x = port
+  }
+  for (let pass = 0, moved = true; moved && pass < 4; pass++) {
+    moved = false
+    for (let index = segments.length - 1; index >= 0; index--) {
+      const segment = segments[index]!, upper = items[segment.upper]!, lower = items[segment.lower]!
+      if (upper.kind === 'node' || lower.kind === 'node' || upper.x === lower.x) continue
+      if (fits(segment.upper, lower.x)) upper.x = lower.x
+      else if (fits(segment.lower, upper.x)) lower.x = upper.x
+      else continue
+      moved = true
+    }
+  }
 
   // ---- Straight lanes -------------------------------------------------------------------------
   // The route contracts straighten a segment between two nodes onto the
@@ -416,6 +446,21 @@ export function placeDirectly(topology: DensePlacementTopology, rules: DirectEng
     segment.lowerOffset = snapToLayoutGrid(lane - lower.x)
     fanOf.set(segment, {})
     claim(segment.upper, 'out', lane); claim(segment.lower, 'in', lane)
+  }
+  // A segment between a node and a long edge's dummy or caption runs on that
+  // item's line: when the line meets the node's face where the port is free,
+  // the port moves onto it, else the route keeps a jog (a hitch when short).
+  for (const segment of segments) {
+    const upper = items[segment.upper]!, lower = items[segment.lower]!
+    if ((upper.kind === 'node') === (lower.kind === 'node')) continue
+    const fan = fanOf.get(segment)!
+    if (fan.upper !== undefined || fan.lower !== undefined) continue
+    const [at, line, face] = upper.kind === 'node' ? [segment.upper, lower.x, 'out' as const] : [segment.lower, upper.x, 'in' as const]
+    const span = faceSpan(items[at]!, face, rules.marked(segment.edge, face === 'out' ? 'start' : 'end'))
+    if (!span || line < span[0] - 1e-6 || line > span[1] + 1e-6 || !free(at, face, line, segment)) continue
+    if (face === 'out') segment.upperOffset = snapToLayoutGrid(line - upper.x)
+    else segment.lowerOffset = snapToLayoutGrid(line - lower.x)
+    claim(at, face, line)
   }
 
   // ---- Channel tracks and rank coordinates --------------------------------------------------
