@@ -1883,7 +1883,13 @@ not list what the cutover leaves dead (the adapter does not need
 - **How to confirm:** the receipt equals the current pipeline's under each
   option, work counts aside, in the three modes.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` by "Give font-import and shadow
+drawings the current pipeline's receipt" (37209b920). The paint read no longer depends on the styling options;
+a shadow stays unverified through `outputSupported`. Over the 217 real
+diagrams the receipts equal the current pipeline's under font import, shadow,
+both, both with another font, and shadow with merged edges, work counts aside,
+on both Basalt selections. `basalt-lane-paint.test.ts` compares the receipts
+and fails without the change.
 
 ### R13-2 (important): two default routes still run the old Flowchart and State layout
 
@@ -1906,7 +1912,13 @@ Response:
 - **How to confirm:** with both old hooks throwing, every default entry
   still works.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 1af383440. Debug layout JSON projects
+the adapter's result, and the lazy browser entry loads the module that
+installs Basalt for strict and sketch renders. The old hooks run 0 times on
+the default over the 217 diagrams, down from 217 per route. Cost: a lazy
+strict or sketch render of Flowchart or State fetches four or five more
+requests and about 75 KB more gzip. `flowchart-state-default-routes.test.ts`
+makes the old hooks throw.
 
 ### R13-3 (important): the quality tracker judges a pipeline no default render uses
 
@@ -1930,7 +1942,12 @@ Response:
 - **How to confirm:** scores unchanged on the head; the mutation changes
   the tracker's output.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 9a0566a8b. The tracker and the visual
+rubric take the layout from the public path; the scores of 112 tracked
+examples and 122 rubric fixtures are unchanged. Removing any of 11 pairs of
+route stages now changes the scores; before, none did. For the pair named here
+the tracker's output changes but its test still passes. TRANS-15 lists the remaining callers and names
+`layout-equivalence.test.ts` as the catcher that survives.
 
 ### R13-4 (important, 0 real diagrams): large fans draw on the default while every other surface refuses them
 
@@ -1954,7 +1971,18 @@ Response:
 - **How to confirm:** every surface gives the same refusal at n = 58 and
   n = 60 and the same success at n = 57, in the three modes.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` by "Refuse an oversized Flowchart or
+State SVG as the current pipeline does" (c6e096b1f). Basalt describes each recorded node to
+the direct writer's validator, which charges all four limits after the SVG text
+is assembled and before certification or output. The totals equal the current
+pipeline's on the 217 real diagrams and 177 generated ones. Every surface
+succeeds at n = 57 and refuses at 58 and 60 with one message, in the three
+modes. The largest real diagrams need 616 of 50,000 points, 457 of 100,000
+nodes, 2,818 of 2,000,000 text bytes and 88,985 of 16,000,000 serialized bytes.
+Remaining, and the same on the current pipeline before the cutover: strict
+layout safety, sketch, `verify` and `renderAndVerifyMermaid` do not apply the
+text and serialized-byte limits that the default SVG, layout JSON and resolved
+Scene do.
 
 ### R13-5 (important): the `/ascii` entry gained 90 KB gzip it never runs
 
@@ -1975,4 +2003,7 @@ Response:
 - **How to confirm:** ascii returns to its earlier size; each other entry
   still selects Basalt for Flowchart and State.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in c508e4c24. The entries that draw or
+position install Basalt; `families.ts` does not. `/ascii` went from 1,305,350 B
+to 1,215,206 B gzip, and 1,312 terminal renders are identical. Index, agent,
+agent/core and the MCP server still select Basalt for Flowchart and State.
