@@ -44,7 +44,8 @@ describe('async browser SVG entry', () => {
     const source = 'pie\n "One" : 1', style = 'palette:test/public-lazy-snapshot'
     let dispose = registerStyle({ formatVersion: 1, name: style, colors: { fg: '#0000ff' } })
     try {
-      const options = { style: ['crisp', 'dracula', { colors: { accent: '#123456' } }, style, 'dracula', style] }
+      // Whole receipts are compared, so the renders ask for their certificates (plan decision 52).
+      const options = { style: ['crisp', 'dracula', { colors: { accent: '#123456' } }, style, 'dracula', style], certify: true }
       const canonical = resolveRenderRequestForExecution(source, options, 'svg')
       expect(canonical.appearance.styleReferences).toEqual([
         { input: 'dracula', canonicalId: 'palette:dracula' },
@@ -149,7 +150,8 @@ describe('async browser SVG entry', () => {
   test.each(['Agentic layout', 'Forest layout'])('replays YAML, %s, ELK, entities, State comments, indexed crossings and the Swimlane layout without changing the admitted request', async producer => {
     const { default: descriptor } = await import('../browser-lazy/families/pie.ts')
     const source = 'pie\n "One" : 1'
-    const expected = await renderLoadedFamilySvgWithReceipt(source, {}, descriptor)
+    // The receipts are compared, so the renders ask for their certificates (plan decision 52).
+    const expected = await renderLoadedFamilySvgWithReceipt(source, { certify: true }, descriptor)
     const loaded: string[] = []
     const names = ['YAML', producer, 'ELK', 'HTML entities', 'Layout optimization', 'Authored parser positions', 'State comments', 'Indexed crossings', 'Swimlane layout']
     const dependencies = names.map(name => {
@@ -164,14 +166,15 @@ describe('async browser SVG entry', () => {
       }
       return descriptor.layout!(context)
     } }
-    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, {}, suspended))).toEqual(withoutCertificationOperations(expected))
+    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, { certify: true }, suspended))).toEqual(withoutCertificationOperations(expected))
     expect(loaded).toEqual(names)
   })
 
   test('propagates acquisition failure and permits a new explicit request to retry', async () => {
     const { default: descriptor } = await import('../browser-lazy/families/pie.ts')
     const source = 'pie\n "One" : 1'
-    const expected = await renderLoadedFamilySvgWithReceipt(source, {}, descriptor)
+    // The receipts are compared, so the renders ask for their certificates (plan decision 52).
+    const expected = await renderLoadedFamilySvgWithReceipt(source, { certify: true }, descriptor)
     const failure = new Error('provider download failed')
     let loads = 0, ready = false
     const load = async () => {
@@ -184,7 +187,7 @@ describe('async browser SVG entry', () => {
     } }
     await expect(renderLoadedFamilySvgWithReceipt(source, {}, suspended)).rejects.toBe(failure)
     expect(loads).toBe(1)
-    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, {}, suspended))).toEqual(withoutCertificationOperations(expected))
+    expect(withoutCertificationOperations(await renderLoadedFamilySvgWithReceipt(source, { certify: true }, suspended))).toEqual(withoutCertificationOperations(expected))
     expect(loads).toBe(2)
   })
 
@@ -231,8 +234,9 @@ describe('async browser SVG entry', () => {
     const dispose = registerStyle({ formatVersion: 1, name: style, stroke: 'jittered' })
     let replacement: (() => void) | undefined
     try {
-      const expected = await renderLoadedFamilySvgWithReceipt(source, { style }, descriptor)
-      const pending = renderLoadedFamilySvgWithReceipt(source, { style }, descriptor)
+      // The receipts are compared, so the renders ask for their certificates (plan decision 52).
+      const expected = await renderLoadedFamilySvgWithReceipt(source, { style, certify: true }, descriptor)
+      const pending = renderLoadedFamilySvgWithReceipt(source, { style, certify: true }, descriptor)
       dispose()
       replacement = registerStyle({ formatVersion: 1, name: style, stroke: 'freehand', colors: { fg: '#ff0000' } })
       expect(await pending).toEqual(expected)
@@ -255,7 +259,8 @@ describe('async browser SVG entry', () => {
     } }
     const diagnostics: ConfigDiagnostic[] = []
     let reads = 0
-    const options = { get style() { reads++; return style }, mermaidConfig: { pie: { textPosition: 2 } },
+    // certify is captured with the rest, so the replayed render asks too (plan decision 52).
+    const options = { get style() { reads++; return style }, mermaidConfig: { pie: { textPosition: 2 } }, certify: true,
       onConfigDiagnostic: (value: ConfigDiagnostic) => diagnostics.push(value) }
     try {
       const expected = await renderLoadedFamilySvgWithReceipt(source, { ...options, onConfigDiagnostic: () => {} }, descriptor)

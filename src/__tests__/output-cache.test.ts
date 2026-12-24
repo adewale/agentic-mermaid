@@ -187,5 +187,23 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
       const [stored, again] = certificates(() => JSON.stringify(pipeline(() => renderMermaidSVGWithReceipt(unique)).receipt.layoutCertification))
       expect({ label, checked: again, stored }).toEqual({ label, checked: 0, stored: fresh })
     })
+    // The public ask (plan decision 52): certified in the render itself, so
+    // the read draws nothing again, and the request is the unasked one.
+    const optioned = `${unique}\n%% certify`
+    withCache(true, () => {
+      const [unasked] = certificates(() => pipeline(() => renderMermaidSVGWithReceipt(optioned)))
+      const work = { checked: 0, drawnAgain: 0 }
+      const asked = withPerformanceObserver(event => {
+        if (event.kind === 'work' && event.owner === 'paint-certification') work.checked += event.units
+        if (event.kind === 'work' && event.owner === 'certificate-rerender') work.drawnAgain += event.units
+      }, () => {
+        const rendered = pipeline(() => renderMermaidSVGWithReceipt(optioned, { certify: true }))
+        return { rendered, certificate: JSON.stringify(rendered.receipt.layoutCertification) }
+      })
+      const plain = unasked as ReturnType<typeof renderMermaidSVGWithReceipt>
+      expect({ label, ...work, certificate: asked.certificate }).toEqual({ label, checked: 1, drawnAgain: 0, certificate: fresh })
+      expect({ label, svg: asked.rendered.svg, receipt: receiptWithoutCertification(asked.rendered.receipt) }).toEqual({ label, svg: plain.svg, receipt: receiptWithoutCertification(plain.receipt) })
+    })
   }
+  expect(() => renderMermaidSVGWithReceipt('flowchart LR\n  A --> B', { certify: 'yes' as unknown as boolean })).toThrow('certify must be a boolean')
 }, 60_000)

@@ -17,12 +17,12 @@ read **Breaking changes** before upgrading.
   or full, have no `layoutCertification` unless asked. To ask, pass
   `am render --certificates` (batch: `"certificates": true`; it is now valid
   with every format) or MCP `certify: true`; `verifyMermaid`/`am verify` and
-  `layoutSafety: "strict"` still certify every render. In the library,
-  `receipt.layoutCertification` is computed on its first read (a graphical
-  receipt draws the same request again; a terminal receipt checks the cells it
-  kept) and is unchanged. A default render no longer refuses a
-  paint failure that saturates its checks; verify and an explicit ask still
-  do. The MCP render tools now warn `LAYOUT_UNCERTIFIED` for a layout no
+  `layoutSafety: "strict"` still certify every render. In the library, pass
+  the new `certify: true` render option, or `receipt.layoutCertification` is
+  computed on its first read (a graphical receipt draws the same request
+  again; a terminal receipt checks the cells it kept) and is unchanged. A
+  default render no longer refuses a paint failure that saturates its checks;
+  verify and an explicit ask still do. The MCP render tools now warn `LAYOUT_UNCERTIFIED` for a layout no
   candidate certified, without a certificate. Validation (the Scene
   validator, the final security scan, host limits and the final family check)
   still runs on every render. Default renders take about 6-12% less CPU.
@@ -95,6 +95,11 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- The `certify: true` render option computes the paint certificate during the
+  render, so reading `receipt.layoutCertification` draws nothing again. It is
+  accepted by SVG, PNG, layout and terminal renders, the async browser entries
+  included, and is not part of the request: output, receipts and request
+  digests are the same with or without it. See [API](docs/api.md).
 - Host-bound `renderResolvedScene` and `renderResolvedSceneWithReceipt` on
   `createMermaidRenderer` use the host's text-measurement profile and backend
   policy. The standalone `renderResolvedSceneWithReceipt` also returns the

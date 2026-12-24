@@ -19,6 +19,12 @@ const checkouts = [baseDirectory, headDirectory].map(inspectBuiltCheckout)
 const directories = checkouts.map(checkout => checkout.root)
 const apis = await Promise.all(directories.map(async directory => await import(pathToFileURL(`${directory}/dist/agent.js`).href) as typeof import('../../src/agent/index.ts')))
 const revisions = checkouts.map(checkout => checkout.revision)
+// The certificates are read, so each render asks for them up front with
+// `certify: true` (plan decision 52). A checkout from before the option
+// refuses it as unknown, and computes its certificates without it.
+const asks = apis.map(api => {
+  try { api.renderMermaidSVG('flowchart LR\n  A', { certify: true }); return { certify: true } as const } catch { return {} }
+})
 const out = resolve(destination)
 mkdirSync(out, { recursive: true })
 
@@ -48,7 +54,7 @@ const measurements = architecture.map(input => {
   const values = apis.map((api, index) => {
     try {
       const options = { ...input.options, embedFontImport: false, seed: 7 }
-      const rendered = api.renderMermaidSVGWithReceipt(input.source, options)
+      const rendered = api.renderMermaidSVGWithReceipt(input.source, { ...options, ...asks[index] })
       const layout = api.layoutMermaidWithReceipt(input.source, { ...options, debug: true }).layout
       const certification = rendered.receipt.layoutCertification
       if (!certification || certification.scope !== 'builtin-scene') throw new Error('Missing final SVG paint certificate')
@@ -78,9 +84,9 @@ const failedContacts = measurements.filter(row => row.after && (row.after.metric
 // every deterministic geometry metric without applying Architecture semantics
 // to another family. Render refusals stay explicit, not hidden by filtering.
 const preservation = corpus.map(input => {
-  const values = apis.map(api => {
+  const values = apis.map((api, index) => {
     try {
-      const rendered = api.renderMermaidSVGWithReceipt(input.source, { embedFontImport: false, seed: 7 })
+      const rendered = api.renderMermaidSVGWithReceipt(input.source, { embedFontImport: false, seed: 7, ...asks[index] })
       const layout = api.layoutMermaidWithReceipt(input.source, { debug: true }).layout
       return { svg: rendered.svg, geometry: JSON.stringify(layout), certificate: JSON.stringify(rendered.receipt.layoutCertification) }
     } catch (error) { return { error: String(error) } }
