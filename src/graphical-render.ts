@@ -25,7 +25,7 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { graphicalOutputColors, graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
+import { graphicalOutputColors, paintCertificationRefuses, renderedSvgDigest, secureFinalGraphicalSvg } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
@@ -54,7 +54,6 @@ import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
 import { basaltGraphKitSelection, captureStagingScope, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
-import { UnwrittenStrokeWidth } from './shared/css-pixel-length.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -232,8 +231,6 @@ export function finishBackendGraphicalDrawing(
   const idPrefix = effectiveOptions.idPrefix ?? ''
   const accessibility = request.source.accessibility
   const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
-  const outputSecurity = graphicalOutputSecurityMode(request)
-  const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
   const carried = trustedProducer ? xmlCarriableText(rawSvg) : rawSvg
   let svg = written ? carried : inlineResolvedColors(carried, colors)
   // The repaired viewport, decided from the paint envelopes as the drawing
@@ -264,17 +261,9 @@ export function finishBackendGraphicalDrawing(
     svg = compactSvg(svg)
     assertFinalSvgByteBudget(svg, 'compacted SVG output')
   }
-  // Raster outputs are offline artifacts in every caller mode. This is an
-  // output-only projection: the shared request receipt retains authored
-  // security intent, while no native/WASM/browser rasterizer can receive a
-  // fetching reference from a conditional host backend.
-  // Our own direct drawing is walked too: strict must refuse, and default
-  // report, an external reference whatever let it into the bytes.
-  const secured = measureRenderStage('svg-security', () => securityPolicy(svg, outputSecurity))
+  const secured = secureFinalGraphicalSvg(request, svg)
   securityDiagnostics.push(...secured.diagnostics)
-  svg = secured.svg
-  assertFinalSvgByteBudget(svg, 'final SVG output')
-  return { rendered: Object.freeze({ svg, executionDecision: executionPlan.executionDecision!,
+  return { rendered: Object.freeze({ svg: secured.svg, executionDecision: executionPlan.executionDecision!,
     ...(layoutCertification ? { layoutCertification } : {}), ...(repaired ? { repairedViewport: viewport } : {}),
   }), diagnostics: secured.diagnostics }
 }
@@ -297,12 +286,8 @@ function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
-  try {
-    const result = staged?.(request, securityDiagnostics)
-    if (result) return result
-  } catch (error) {
-    if (!(error instanceof UnwrittenStrokeWidth)) throw error
-  }
+  const result = staged?.(request, securityDiagnostics)
+  if (result) return result
   const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))
   consumeLayout?.consume(request, layout)
   return renderPositionedMermaidSVG(request, layout, securityDiagnostics)

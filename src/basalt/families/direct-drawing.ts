@@ -8,7 +8,6 @@ import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import { observeCache } from '../../performance-observations.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { measureRenderStage } from '../../render-stages.ts'
-import { assertBackendConformance } from '../../scene/backend.ts'
 import { drawDirect } from '../../scene/direct-drawing.ts'
 import type { DrawingProducer } from '../../scene/drawing.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
@@ -46,7 +45,6 @@ export function writeFamilyDrawing<P extends PositionedDiagram>(request: Resolve
   const plan = resolvedRenderExecutionPlanOf(request), colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => {
     const drawing = measureRenderStage('drawing', () => {
-      if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
       observeCache('direct-drawing', 'miss')
       return drawDirect(draw as DrawingProducer, { positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, true)
     })

@@ -1,18 +1,23 @@
-import { isOriginalEnrolledDefaultBackend } from '../scene/backend.ts'
-import { isOwnedFamily } from '../experimental/owned-family.ts'
-import { applyOutputSecurityPolicy, applyWrittenOutputSecurityPolicy } from '../output-security.ts'
+import { applyOutputSecurityPolicy, type OutputSecurityResult } from '../output-security.ts'
+import { measureRenderStage } from '../render-stages.ts'
 import { certificationMayRefuse } from './certification-ask.ts'
 import { canonicalTextDigest, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../render-contract.ts'
 import { paintFailureIsDrawable, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from '../scene/scene-validation-core.ts'
 
-/** Original output-only security selection. Preserve the policy function identity. */
-export function graphicalOutputSecurityPolicy(family: object, backend: unknown): typeof applyOutputSecurityPolicy {
-  return isOwnedFamily(family) && isOriginalEnrolledDefaultBackend(backend) ? applyWrittenOutputSecurityPolicy : applyOutputSecurityPolicy
-}
-
-export function graphicalOutputSecurityMode(request: ResolvedRenderRequest): ResolvedRenderRequest['renderOptions']['security'] {
-  return request.output === 'png' ? 'strict' : request.renderOptions.security
+/** The last step of both graphical finishes: walk the bytes about to be
+ * returned, then hold them to the final byte limit. Our own drawings are
+ * walked too, not trusted by their writer's account: strict must refuse, and
+ * default report, an external reference whatever let it into the bytes. */
+export function secureFinalGraphicalSvg(request: ResolvedRenderRequest, svg: string): OutputSecurityResult {
+  // Raster outputs are offline artifacts in every caller mode. This is an
+  // output-only projection: the shared request receipt retains authored
+  // security intent, while no native/WASM/browser rasterizer can receive a
+  // fetching reference from a conditional host backend.
+  const mode = request.output === 'png' ? 'strict' : request.renderOptions.security
+  const secured = measureRenderStage('svg-security', () => applyOutputSecurityPolicy(svg, mode))
+  assertFinalSvgByteBudget(secured.svg, 'final SVG output')
+  return secured
 }
 
 /** The palette a drawing for this output is written with. A PNG cannot

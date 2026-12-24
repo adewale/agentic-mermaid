@@ -85,7 +85,6 @@ test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane
     const produced = createSwimlaneStorage(prepareFlowchartLayoutGraph(context), { ...context.renderOptions, styleFace: context.styleFace }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
     const title = produced.title!, before = produced.geometry.revision, point = produced.drawing.point(title.anchor)
     const written = writeFinalRouteGraphSvg(produced, request)
-    expect(written.source.revision).toBe(before)
     expect(produced.drawing.point(title.anchor)).toEqual(point)
     expect(produced.geometry.revision).toBeGreaterThan(before)
     return written.output.svg

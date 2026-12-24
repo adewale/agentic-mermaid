@@ -4,7 +4,7 @@ import { createRouteAccess } from './access.ts'
 import type { RouteStorage } from './model.ts'
 
 /** Required stage8 preserves the original write order and metric policy.
- * A budget failure escapes with its actual edits; this is not a proposal. */
+ * A budget failure throws after its edits, and the pipeline undoes them. */
 export function clipRouteShapes(state: RouteStorage) {
   const access = createRouteAccess(state), nodes = new Map(access.nodes.map(at => [access.id(at), at]))
   const metrics = () => ({ portRate: access.metrics!().portRate, endpointApproaches: access.endpointApproaches() })

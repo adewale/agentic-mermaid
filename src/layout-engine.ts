@@ -16,7 +16,8 @@ import { resolveClassInlineStyle, resolveNodeInlineStyle } from './color-resolve
 import type { LayerReuse } from './elk-layered/kernel/graph.ts'
 import { observeElkPlacement, elkLayoutSync, fitElkSizesToLayoutGrid, snapElkLayoutToGrid } from './elk-instance.ts'
 import { DeferredDependencyError, directionToElk, runElkGraphBackend } from './layout/backend.ts'
-import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
+import { bundleRouteBeforeRewrite, checkpointConstructedGeometry, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
+import { flattenPositionedGroups } from './layout/passes/shared.ts'
 import { certifyCandidate, certifyLayoutPlacementCandidates, certifyLayoutCandidates, type LayoutCertificationCandidate, LayoutCertificationError, positionedGeometryFindings, retainSelection } from './layout/certification.ts'
 import type { MarginInfo } from './layout/geometry.ts'
 import { DEFAULTS, findSubgraph, flattenGroupBounds } from './layout/geometry.ts'
@@ -110,6 +111,27 @@ export interface LayoutPassContext extends PassContextBase {
    * places a terminal reads. */
   readonly terminals: TerminalAssignment
   readonly linkRankFallback?: LinkRankFallback
+}
+
+/** Everything a budgeted pass may write, for `runPipeline` to put back. Routes
+ * and captions are replaced whole, never edited in place, so a shallow copy of
+ * an edge holds them. */
+export function checkpointPass(context: LayoutPassContext): () => void {
+  const boxes = [...context.nodes, ...flattenPositionedGroups(context.groups)].map(box => ({ box, x: box.x, y: box.y, width: box.width, height: box.height }))
+  const edges = context.edges.map(edge => ({ edge, before: { ...edge }, restoreConstruction: checkpointConstructedGeometry(edge) }))
+  const { bundled, tracksSeated } = context, members = [...bundled]
+  return () => {
+    for (const { box, ...frame } of boxes) Object.assign(box, frame)
+    for (const { edge, before, restoreConstruction } of edges) {
+      for (const key of Object.keys(edge)) if (!Object.hasOwn(before, key)) Reflect.deleteProperty(edge, key)
+      Object.assign(edge, before)
+      restoreConstruction()
+    }
+    bundled.clear()
+    for (const edge of members) bundled.add(edge)
+    context.bundled = bundled
+    context.tracksSeated = tracksSeated
+  }
 }
 
 /** A cosmetic centering proposal owns only coordinates, routes and label anchors.
@@ -479,7 +501,7 @@ function finishGraphGeometry(
   }
   retainGraphText(ctx, style)
   const crossings = ownsLayoutRouteInputs(edges, style) ? crossingBudget() : undefined
-  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings) })
+  runPipeline(ctx, LAYOUT_PIPELINE, { measureMetrics: (c, metrics) => measureLayoutPass(c, metrics, crossings), checkpoint: checkpointPass })
 
   // Calculate final bounds through the same numeric authority as direct
   // slab finalization; keep the original placement seed and producer order.

@@ -73,6 +73,12 @@ read **Breaking changes** before upgrading.
     `'native'`;
   - the upstream family index marks a header Agentic Mermaid draws with
     `agenticStatus: 'builtin'`, was `'native'`.
+- **`getFamily` returns a published copy of a built-in family's descriptor,**
+  not the installed object. It is frozen and stays the same object from call to
+  call. Its `layout` and `lowerScene` are new functions that run the built-in
+  hooks and freeze the prepared text in what they return, as that text always
+  was for a caller. Every other field is the installed one, and a family you
+  registered is returned as registered.
 - **Terminal receipts carry no pixel connector evidence for built-in
   families.** `renderMermaidASCIIWithReceipt` no longer computes a pixel
   layout and Scene to describe connectors the terminal does not draw:
@@ -334,6 +340,11 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **Rendering no longer runs the built-in backends' SVG conformance.** The
+  first draw of every process used to check the built-in backend; the test
+  suite and the built-package check now do it. `registerBackend` still checks
+  a host backend at registration, and reading a built-in descriptor's
+  `conformance` still returns its report.
 - Flowchart and State render through Basalt, the new rendering pipeline, in
   every entry that draws or positions them: SVG and its receipt, the
   default-look PNG, the synchronous and lazy browser bundles, the CLI and the
@@ -557,6 +568,32 @@ read **Breaking changes** before upgrading.
   that stays in the group was straight, and the pass bent it to start at the
   diamond's point, which its own metric budget refuses. It now keeps the
   straight arrow. No real diagram in the quality corpus was affected.
+
+- **Two more Flowchart shapes render instead of failing with
+  `INTERNAL_ERROR`.** A pair of links between the same two nodes, one of them
+  straight, could be slid onto one port and bent apart again (`'alignPortLanes'
+  worsened bends`); the slide is no longer tried. And a line passing over the
+  empty corner of a decision's box was moved off its port as if it ran through
+  the decision. No real diagram in the quality corpus changed.
+
+- **A Flowchart or State diagram no longer fails to render because a layout
+  pass worsened its own metric.** The render used to end in `INTERNAL_ERROR`
+  (`LAYOUT_METRIC_BUDGET_EXCEEDED`). The pass is now undone and the drawing goes
+  on from the routes it started from, on both graph pipelines and in tests as in
+  the product. A few generated Flowcharts with a self-loop on a decision reached
+  this; their loop can sit across another line, and `verify` still reports that.
+  No real diagram in the quality corpus reaches it. `LayoutMetricBudgetError`
+  stays exported.
+
+- **A line beside a caption that sits on the first link's line draws the same on
+  both graph pipelines.** The newer pipeline ignored that conflict when the
+  other link was the diagram's first, and kept a longer turn on a line going
+  back up the chart. Only generated Flowcharts reached it; no real diagram in
+  the quality corpus changed.
+
+- **`ROUTE_STALE_AFTER_NODE_MOVE` no longer reports a line that only passes over
+  the empty corner of a node's box.** It now asks whether the line runs through
+  the node as drawn, which is what layout certification already counts.
 
 - A Sankey flow above 1,000,000 now renders on every path. The Scene
   checked a mark's data value (`channels.value`) against the 1,000,000-unit

@@ -14,7 +14,7 @@ import { FAMILY_CONFORMANCE_PROFILES } from './helpers/family-conformance-profil
 describe('focused SVG entry', () => {
   test('plain SVG does not hash unused output evidence, and consumed receipts hash it once', () => {
     const source = 'sequenceDiagram\n  Alice->>Bob: request'
-    // Complete first-use backend conformance before observing this request.
+    // Finish first-use work before observing this request.
     renderMermaidSVG(source)
     const stringify = JSON.stringify
     const serializedSvg: string[] = []

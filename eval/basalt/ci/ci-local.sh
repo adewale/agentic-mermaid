@@ -45,7 +45,7 @@ OUT=${CI_OUT:-/tmp/am-ci-local}
 PAR=${CI_TEST_PARALLEL:-2}
 wt=$(realpath "$1"); base=${2:-origin/basalt-backend}
 cd "$wt" || exit 2
-tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
+tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; elif [ "$1" = tsconfig.json ] && [ -f scripts/ci/typecheck-core.ts ]; then bun scripts/ci/typecheck-core.ts; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
 export -f tsc
 sha=$(git rev-parse --short=9 HEAD)
 out=$OUT/runs/$sha; mkdir -p "$out"; : > "$out/summary.txt"

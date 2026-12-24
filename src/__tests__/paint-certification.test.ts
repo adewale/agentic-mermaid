@@ -6,12 +6,12 @@ import { certifyDirectPaint, certifyScenePaint, prepareMarkerPolygonInk, compare
 import type { Geometry, MarkPaint, SceneDoc, SceneNode, SceneTransform, MarkerDescriptor } from '../scene/ir.ts'
 import { preparePixelText, transferRetainedPixelText } from '../shared/prepared-text.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
-import { createDirectPaintEmission } from '../scene/direct-paint-emission.ts'
+import { createDirectPaintEmission, directEmissionWorkOf } from '../scene/direct-paint-emission.ts'
 import { getFamily, knownBuiltinFamilies } from '../agent/families.ts'
 import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/core.ts'
 import { renderMermaidSVGWithReceipt, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { lowerPositionedFamilyScene, renderedSvgDigest } from '../graphical-render.ts'
-import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
+import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { inspectScenePrimitives, scenePrimitiveSource, inspectDirectPaintGeometry, inspectSketchedScenePaintGeometry } from '../scene/inspection.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
@@ -19,7 +19,7 @@ import { formatSvgNumber } from '../shared/svg-number.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
-import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
+import { directDrawingOf, type DrawingFactory, type DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
@@ -29,6 +29,7 @@ import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options
 import { installBasaltErKit } from '../svg-family-hooks/er.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
+import type { RenderOptions } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
 import { classMarkerResources } from '../class/relationship-paint.ts'
@@ -197,6 +198,28 @@ test('a cold public render draws every built-in family once, with its own produc
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
+
+// A built-in drawing's certificate trusts its marker definitions: they are
+// written from the descriptors its connectors name. Drawn as a borrowed
+// producer's, the same drawing has them read back and compared.
+const MARKER_SOURCES: ReadonlyArray<readonly [string, string]> = [
+  ...knownBuiltinFamilies().map(family => [family, getFamily(family)!.example] as const),
+  ['flowchart kinds and colors', 'flowchart LR\nA x--x B\nB o--o C\nC <--> A\nA ==> C\nlinkStyle 0 stroke:#ff0000,stroke-width:3px\nlinkStyle 1 stroke:rgb(10 20 30)'],
+  ['state notes', 'stateDiagram-v2\n[*] --> A\nA --> B\nB --> [*]\nnote right of A : Note'],
+  ['class relations', 'classDiagram\nA <|-- B\nA *-- C\nA o-- D\nA --> E\nA ..|> F\nA ..> G\nA --() H'],
+  ['sequence arrows', 'sequenceDiagram\nautonumber\nA->>B: one\nB-->>A: two\nA-xB: three\nA-)B: four\nA<<->>B: five'],
+  ['block arrows', 'block\ncolumns 3\na space b\na --> b\nb x--x a'],
+]
+test.each(MARKER_SOURCES)('the %s drawing defines each marker its connectors name, as named', (_name, source) => {
+  for (const options of [{}, { idPrefix: 'own-', style: { roles: { edge: { lineWidth: 3, bendRadius: 12 } } }, line: '#ff0000' }] satisfies RenderOptions[]) {
+    const request = resolveRenderRequestForExecution(source, { ...options, embedFontImport: false }, 'svg')
+    const { family } = resolvedRenderExecutionPlanOf(request)
+    const drawing = drawDirect(directDrawingOf(family.lowerScene)!, {
+      positioned: positionResolvedFamily(family.id, request).positioned, colors: request.appearance.colors, resolved: resolvedFamilyRenderContextOf(request),
+    }, family.id, request.appearance.style)
+    expect(directEmissionWorkOf(drawing.paint)).toMatchObject({ exhausted: false, uncertain: false })
+  }
+})
 
 test('the public ER custody boundary selects immutable Scene proof before direct-drawing capture', () => {
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -2515,7 +2538,8 @@ test.each(['hand-drawn', 'freehand', 'watercolor', 'chalkboard'])('a %s render i
 })
 
 // A built-in direct drawing is kept as built, so it pays for the records
-// capture keeps and not for a field-by-field copy (owner decision 17). The
+// capture keeps and not for a field-by-field copy (owner decision 17), nor for
+// reading its marker definitions back, which made 2,000 messages too many. The
 // rest of the 400,000-operation allowance belongs to the paint checks: a
 // large document still completes them, and a huge one is still refused. The
 // unit-test preload selects the Scene path, so the public render runs in a child.
@@ -2527,7 +2551,7 @@ test('a large direct drawing completes its paint checks and a huge one exhausts 
       sequence: count => 'sequenceDiagram\\n  participant A\\n  participant B\\n' + Array.from({length: count}, (_, index) => '  A->>B: message ' + index + '\\n').join(''),
       mindmap: count => 'mindmap\\n  root((r))\\n' + Array.from({length: count}, (_, index) => '    n' + index + '\\n').join(''),
     }
-    console.log(JSON.stringify([['sequence', 600], ['sequence', 2000], ['mindmap', 500], ['mindmap', 1000]].map(([family, count]) => {
+    console.log(JSON.stringify([['sequence', 600], ['sequence', 2000], ['sequence', 5500], ['mindmap', 500], ['mindmap', 1000]].map(([family, count]) => {
       const proof = renderMermaidSVGWithReceipt(sources[family](count)).receipt.layoutCertification
       return {family, count, status: proof.status, issues: [...new Set(proof.issues.map(issue => issue.code))], withinAllowance: proof.checks.operations <= proof.checks.maxOperations}
     })))
@@ -2537,7 +2561,8 @@ test('a large direct drawing completes its paint checks and a huge one exhausts 
   const rows = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows).toEqual([
     { family: 'sequence', count: 600, status: 'passed', issues: [], withinAllowance: true },
-    { family: 'sequence', count: 2000, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
+    { family: 'sequence', count: 2000, status: 'passed', issues: [], withinAllowance: true },
+    { family: 'sequence', count: 5500, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
     { family: 'mindmap', count: 500, status: 'passed', issues: [], withinAllowance: true },
     { family: 'mindmap', count: 1000, status: 'unverified', issues: expect.arrayContaining(['CHECK_BUDGET']), withinAllowance: true },
   ])

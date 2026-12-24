@@ -61,7 +61,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
   // prints as it would in a plain array ("[object Object]") instead of
   // throwing on a hardened proxy that hides toString; the result is a string.
   const arrayStringMethods = new Set(['join', 'toLocaleString', 'toString'])
-  const rawOf = <T>(value: T): T => (value && (typeof value === 'object' || typeof value === 'function') && raw.has(value as object) ? raw.get(value as object) : value) as T
+  const rawOf = <T>(value: T): T => (((typeof value === 'object' && value !== null) || typeof value === 'function') && raw.has(value as object) ? raw.get(value as object) : value) as T
   const isMap = (value: unknown): value is Map<unknown, unknown> => value instanceof Map || Object.prototype.toString.call(value) === '[object Map]'
   const isSet = (value: unknown): value is Set<unknown> => value instanceof Set || Object.prototype.toString.call(value) === '[object Set]'
   const structuredErrorMetadata = new WeakMap<object, Record<string, unknown>>()
@@ -139,7 +139,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
   }
   const jsonClone = <T>(value: T): T =>
     hostCall(() => {
-      if (!value || (typeof value !== 'object' && typeof value !== 'function')) return value
+      if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value
       const encoded = JSON.stringify(value)
       return (encoded === undefined ? undefined : JSON.parse(encoded)) as T
     })
@@ -218,7 +218,7 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
     return proxy
   }
   const harden = <T>(value: T): T => {
-    if (!value || (typeof value !== 'object' && typeof value !== 'function')) return value
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value
     const unwrapped = rawOf(value)
     if (unwrapped !== value) return harden(unwrapped) as T
     const obj = value as object

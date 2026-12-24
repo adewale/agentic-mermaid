@@ -1,6 +1,6 @@
 import { observeRouteStage } from './observation.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
-import { LayoutMetricBudgetError, LayoutPassContractError } from '../../../layout/pass.ts'
+import { LayoutMetricBudgetError, LayoutPassContractError, observePassRollback } from '../../../layout/pass.ts'
 import type { ParallelTracks } from '../../../layout/rank-reservations.ts'
 import { alignRouteLayers } from './align.ts'
 import { equalizeRoutePeers } from './peers.ts'
@@ -22,8 +22,24 @@ import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
 
-/** Source17 is required, not a trial proposal. A failed allowance retains
- * actual writes until the enclosing candidate journal decides its lifetime. */
+/** Run a stage that has a metric budget. One that worsens its own metric throws
+ * after its writes; the journal undoes them and the drawing goes on from the
+ * routes the stage started from, as `runPipeline` does. */
+export function keepingRoutes<Result>(state: RouteStorage, stage: () => Result, kept: Result): Result {
+  const frame = state.checkpoint()
+  let result: Result
+  try { result = stage() }
+  catch (error) {
+    if (!(error instanceof LayoutMetricBudgetError)) throw error
+    state.rollback(frame)
+    observePassRollback(error)
+    return kept
+  }
+  state.commit(frame)
+  return result
+}
+
+/** Source17, which has its own metric budget. */
 export function runRouteFinishingStage(state: RouteStorage) {
   const measure = () => {
     try {
@@ -62,11 +78,12 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   // storage is built, not by running a stage. Layer alignment moves nodes and
   // origin translation the whole drawing, so both run on any graph.
   const { edges, fans, rankDistance } = state.features
-  alignRouteLayers(state)
+  const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
+  stage(() => alignRouteLayers(state))
   observeRouteStage('alignLayerNodes', state)
   if (fans) equalizeRoutePeers(state)
   observeRouteStage('equalizePeerNodeDimensions', state, fans)
-  if (edges) alignRoutePorts(state)
+  if (edges) stage(() => alignRoutePorts(state))
   observeRouteStage('alignPortLanes', state, edges)
   if (fans) centerRoutePeers(state)
   observeRouteStage('centerPeerBarycenters', state, fans)
@@ -74,25 +91,25 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
   if (edges) bundleRoutePaths(state)
   observeRouteStage('bundleEdgePaths', state, edges)
-  if (edges) clipRouteShapes(state)
+  if (edges) stage(() => clipRouteShapes(state))
   observeRouteStage('clipEdgeToShape', state, edges)
-  if (fans) emitRouteFanouts(state)
+  if (fans) stage(() => emitRouteFanouts(state))
   observeRouteStage('applySymmetricFanoutEmissions', state, fans)
-  const parallel = routeParallelLanes(state, tracks)
+  const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })
   observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
-  const duplicate = routeDuplicateLanes(state, parallel)
+  const duplicate = keepingRoutes<ReturnType<typeof routeDuplicateLanes>>(state, () => routeDuplicateLanes(state, parallel), { ran: true })
   observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
-  if (edges) seatRouteSourceLanes(state)
+  if (edges) stage(() => seatRouteSourceLanes(state))
   observeRouteStage('seatArrivalsOnSourceLanes', state, edges)
-  if (edges) exchangeRouteArrivals(state)
+  if (edges) stage(() => exchangeRouteArrivals(state))
   observeRouteStage('exchangeCrossedArrivals', state, edges)
-  if (edges) runRouteContractStage(state, parallel)
+  if (edges) stage(() => runRouteContractStage(state, parallel))
   observeRouteStage('applyRouteContracts', state, edges)
   const titleBandRepairs = edges ? repairRoutePostFreeze(state).titleBandRepairs : 0
   observeRouteStage('rerouteEdgesThroughNodes', state, edges)
   if (edges) placeRouteCaptions(state)
   observeRouteStage('settleEdgeLabels', state, edges)
-  if (edges) runRouteFinishingStage(state)
+  if (edges) stage(() => runRouteFinishingStage(state))
   observeRouteStage('closeRouteContracts', state, edges)
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)

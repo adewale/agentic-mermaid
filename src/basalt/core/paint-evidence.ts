@@ -21,7 +21,7 @@ export interface PaintList<Unit extends PixelGeometryUnit, Operation extends Pai
  * Geometry here is detached from mutable placement storage; declarations or
  * producer certificates cannot stand in for this observation of owned ink.
  */
-export interface WrittenPaint<Unit extends PixelGeometryUnit, Operation extends PaintOperation> {
+export interface WrittenPaint<Unit extends PixelGeometryUnit, Operation> {
   readonly geometry: GeometryView<Unit>
   readonly operations: readonly Operation[]
 }

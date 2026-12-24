@@ -210,8 +210,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const bundleJustifiesBends = (at: number): boolean => bundleMembers.has(at) && hasConstructedGeometryRoute(bundleTokens[at]!, edges[at]!.presentation, pathPoints(edges[at]!.path))
   const bendContribution = (at: number): number => edges[at]!.presentation.style === 'invisible' || bundleJustifiesBends(at) ? 0 : routePointBends(geometry.paths.pointCount[edges[at]!.path]!)
   const eligibility = bindLayoutRouteEligibility(geometry, setup.style)
-  // Private copies and the authored expansion each publish a fresh actual
-  // unregistered source roster. Eligibility remains a live context query.
+  // The authored expansion publishes a fresh, unregistered source roster.
+  // Eligibility remains a live context query. A private point copy keeps its
+  // caller's: its rows are this request's own data, and what a producer reuses
+  // belongs to that one producer run, so nothing outlives the copy.
   let sourceRoster: readonly number[] | undefined
   const ownsInputs = (style: typeof setup.style): boolean => sourceRoster === undefined ? eligibility(style) : ownsLayoutRouteInputs(sourceRoster, style)
   const sourceReferences = (at: number) => {
@@ -513,10 +515,9 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
   const retainBundles = storage.retainBundles
   function withPointCopy<T>(run: () => T, stage?: () => void): T {
       const witnesses = edges.map((_, at) => storage.bundleBeforeRewrite(at))
-      const frame = storage.checkpoint(), previous = sourceRoster
+      const frame = storage.checkpoint()
       try {
         if (stage) stage()
-        sourceRoster = edges.map((_, at) => at)
         // This is the source's metadata spread, not another geometry model.
         // Points are copied below through their genuine reference decisions;
         // label values/absence and prepared blocks keep their original refs.
@@ -527,12 +528,10 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         for (const [at, witness] of witnesses.entries()) storage.retainBundleAfterRewrite(at, witness)
         return run()
       } finally {
-        try {
-          // A failed producer may leave its private recovery frame open. Only
-          // unwind children of this scope; the caller's earlier writes stay.
-          while (geometry.currentCheckpoint && geometry.currentCheckpoint !== frame) storage.rollback(geometry.currentCheckpoint)
-          if (geometry.currentCheckpoint === frame) storage.rollback(frame)
-        } finally { sourceRoster = previous }
+        // A failed producer may leave its private recovery frame open. Only
+        // unwind children of this scope; the caller's earlier writes stay.
+        while (geometry.currentCheckpoint && geometry.currentCheckpoint !== frame) storage.rollback(geometry.currentCheckpoint)
+        if (geometry.currentCheckpoint === frame) storage.rollback(frame)
       }
   }
   return storage

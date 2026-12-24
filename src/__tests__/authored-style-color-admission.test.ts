@@ -11,6 +11,7 @@ import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
 import '../basalt/graph-kit.ts'
 import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { withRenderStageObserver } from '../render-stages.ts'
 
 const INVALID = [
   'notacolor', 'constructor', '__proto__', 'rgb(x)', 'rgb(1oops,2,3)',
@@ -325,5 +326,32 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
       }).join('')
       expect(drawn, `${family} ${property}`).toBe(main.replaceAll('T', 'R'))
     }
+  })
+
+  // A width Basalt cannot write sends the source to the positioned path. That
+  // is decided on the parsed source, so the diagram is still placed and drawn
+  // once. Lane layouts place without ELK, so their second pass shows as a
+  // second drawing.
+  test.each<[string, (width: string) => string]>([
+    ['flowchart node', width => `flowchart LR\nA --> B\nstyle B stroke-width:${width}`],
+    ['flowchart link', width => `flowchart LR\nA --> B\nlinkStyle 0 stroke-width:${width}`],
+    ['flowchart group', width => `flowchart LR\nsubgraph G\nA\nend\nstyle G stroke-width:${width}`],
+    ['state class', width => `stateDiagram-v2\n[*] --> S\nclassDef c stroke-width:${width}\nclass S c`],
+    ['flowchart in lanes', width => `---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph L\nA\nend\nA --> B\nlinkStyle 0 stroke-width:${width}`],
+    ['swimlane', width => `swimlane-beta\nsubgraph L\nA\nend\nA --> B\nstyle B stroke-width:${width}`],
+    ['agentflow', width => `agentflow-beta\nA[a] --> B[b]\nstyle B stroke-width:${width}`],
+  ])('a width only the positioned path can draw costs one layout: %s', (_name, make) => {
+    const selected = basaltGraphKitSelection()
+    const passes = (width: string) => {
+      const counts = { elk: 0, drawing: 0 }
+      withRenderStageObserver(({ stage }) => { if (stage === 'elk' || stage === 'drawing') counts[stage]++ }, () => renderMermaidSVG(`${make(width)}\n%% ${basaltGraphKitSelection()}`))
+      return counts
+    }
+    try {
+      for (const selection of ['flowchart-state', 'kit'] as const) {
+        selectBasaltGraphKit(selection)
+        expect({ selection, ...passes('var(--w)') }).toEqual({ selection, ...passes('3px') })
+      }
+    } finally { selectBasaltGraphKit(selected) }
   })
 })

@@ -17,6 +17,7 @@ import { withLazyReceiptCertification } from '../shared/receipt-certification.ts
 // Basalt renders Flowchart and State (Basalt plan decision 26, W4.1). The CLI
 // and the MCP servers draw through this module too.
 import '../basalt/flowchart-state.ts'
+import '../scene/backend-conformance-kit.ts'
 export type { LabelContent, PreparedDisplayText, DisplayRun } from '../shared/display-text.ts'
 export type { AsciiRenderOptions, AsciiWidthErrorReason, RenderedAscii } from '../ascii/index.ts'
 export { AsciiWidthError } from '../ascii/index.ts'
@@ -73,7 +74,6 @@ export {
   FAMILY_CONFORMANCE_MAX_EXAMPLE_BYTES,
   FAMILY_CONFORMANCE_VERSION,
   FAMILY_DESCRIPTOR_CONTRACT_VERSION,
-  getFamily,
   getFamilyConformanceReport,
   isBuiltinFamilyId,
   isExternalFamilyId,
@@ -81,6 +81,7 @@ export {
   knownFamilies,
   UNREGISTERED_FAMILY_CAPABILITY_STATES,
 } from './families.ts'
+export { getFamily } from './public-family.ts'
 export { projectPositionedView } from './family-layouts.ts'
 export { FamilyConformanceError, registerFamily } from './family-registration.ts'
 export { edgeIdOf, mutate, mutateChecked, mutatePreservingSource } from './mutate.ts'

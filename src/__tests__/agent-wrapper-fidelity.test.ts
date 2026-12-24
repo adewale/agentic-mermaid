@@ -754,6 +754,22 @@ describe('wrapper fidelity (1C): canonical synthesis on demand', () => {
     } finally { pin.close() }
   })
 
+  // Falsy scalars are values an author can write, not a missing key.
+  const SCALARS = ['null', '0', '""', 'false', 'compact']
+
+  test.each(SCALARS)('a scalar config or gitGraph of %s leaves the diagram on its defaults', scalar => {
+    expect(canonicalWrapperConfig({ frontmatter: undefined, initDirectives: [], wrapperSource: `---\ntitle: T\nconfig: ${scalar}\n---\n` } as unknown as ValidDiagramMeta, 'flowchart')).toEqual({ metadata: { title: 'T' }, config: {}, directives: [] })
+    const parsed = parseMermaid(`---\nconfig:\n  gitGraph: ${scalar}\n---\ngitGraph\n  commit id: "a"`)
+    if (!parsed.ok || parsed.value.body.kind !== 'gitgraph') throw new Error('Expected editable GitGraph')
+    expect(parsed.value.body.commits.map(commit => commit.branch)).toEqual(['main'])
+  })
+
+  test.each(SCALARS)('a displayMode of %s keeps a directive separate only when it is set', scalar => {
+    const parsed = parseMermaid(`---\ndisplayMode: ${scalar}\n---\n%%{init: {"theme": "dark"}}%%\nflowchart TD\n  A --> B`)
+    if (!parsed.ok) throw new Error('Expected wrapper')
+    expect(canonicalWrapperConfig(parsed.value.meta, 'flowchart').directives).toHaveLength(scalar === 'compact' ? 1 : 0)
+  })
+
   test('GitGraph consumes the merged config once rather than replaying ignored null overrides', async () => {
     const source = '%%{init:{"gitGraph":{"mainBranchName":"trunk"}}}%%\n%%{init:{"gitGraph":{"mainBranchName":null}}}%%\ngitGraph\ncommit id:"start"'
     const parsed = parseMermaid(source)

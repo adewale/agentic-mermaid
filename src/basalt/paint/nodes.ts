@@ -25,7 +25,6 @@ import type { PositionedNode } from '../../types.ts'
 import { refuse } from '../svg/graph-presentation.ts'
 import type { BasaltMarks } from './marks.ts'
 import { nodeRole } from '../graph/node-role.ts'
-import { writerStrokeWidth } from '../../shared/css-pixel-length.ts'
 
 /** A node's source declarations, without coordinates: the frame is the writer's. */
 export type NodePaintSource = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'iconFallbackBlock' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
@@ -129,7 +128,7 @@ export function nodeChildIds(id: string): { shape: string; label: string } {
 function nodeShapePaint(inlineStyle: NodePaintSource['inlineStyle'], style: ResolvedRenderStyle) {
   const fill = inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const stroke = inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
-  const strokeWidth = writerStrokeWidth(inlineStyle?.['stroke-width']) ?? String(style.nodeLineWidth)
+  const strokeWidth = inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth)
   return { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
 }
 function selectedSurfacePaint(inlineStyle: NodePaintSource['inlineStyle'], style: ResolvedRenderStyle): MarkPaint {
@@ -165,15 +164,15 @@ function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame
   const className = ['node', ...(node.shape === 'state-note' ? ['state-note'] : []), ...userClasses].join(' ')
   const channels: SemanticChannels | undefined = node.shape === 'state-start' ? { status: 'start' } : node.shape === 'state-end' ? { status: 'end' } : undefined
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
-  if (media) children.push({ indent: 2, node: media })
-  if (label) children.push({ indent: 2, node: label })
+  if (media != null) children.push({ indent: 2, node: media })
+  if (label != null) children.push({ indent: 2, node: label })
   const semantic = node.semanticShape || undefined, href = includeInteraction && node.href ? node.href : undefined, floatingNoteId = node.floatingNoteId
   const role = nodeRole(node)
   const recipe: GraphNodeGroupRecipe<T> = {
     id: `node:${node.id}`, publicId: node.id, role, className, label: node.label, shape: node.shape,
     ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
     ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
-    ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
+    ...(label != null && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
   }
   return marks.graphNodeGroup(recipe, groupFieldProgram(recipe.id, role, { id: node.id, role, classNames: className.split(' ') }, channels))
 }
