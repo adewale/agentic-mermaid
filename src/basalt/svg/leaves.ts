@@ -59,7 +59,6 @@ export interface WrittenLeafOperation {
 export interface WrittenLeaves {
   readonly svg: string
   readonly leaves: readonly string[]
-  readonly backendLeaves?: readonly string[]
   readonly observation: WrittenPaint<'raw-pixel', WrittenLeafOperation>
 }
 
@@ -89,9 +88,9 @@ export function createLeafPaintList<Unit extends PixelGeometryUnit>(slab: Geomet
 /** Writes only admitted typed leaves, without Scene reconstruction or SVG
  * finishing scans. Shared prepared typography is reused, not remeasured.
  */
-export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenLeaves {
+export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<Unit>, palette?: DiagramColors, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenLeaves {
   const emitted = createGeometrySlab('raw-pixel', list.geometry.identities)
-  const observed: WrittenLeafOperation[] = [], leaves: string[] = [], backendLeaves: string[] | undefined = captureBackend ? [] : undefined
+  const observed: WrittenLeafOperation[] = [], leaves: string[] = []
   const scale = list.geometry.unit === 'layout-grid' ? 1 / 128 : 1
   const resolveColor = commonColors ?? (palette ? createCommonPaletteCssResolver(palette) : undefined)
   for (const op of list.operations) {
@@ -100,11 +99,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     const numbers: Record<string, number> = {}
     const typography: Record<string, string> = {}
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
-    let backendAttributes = ''
     const attribute = (name: string, value: string | number): string => {
-      // Only a resolved paint differs from its source operand.
-      const repainted = typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor !== undefined
-      const source = repainted && captureBackend ? escapeAttr(formatSvgNumericAttribute(name, value as string)) : undefined
       const color = typeof value === 'string' && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(value)) : undefined
       if (typeof value === 'string' && (name === 'fill' || name === 'stroke') && resolveColor) {
         value = color === undefined ? resolveColor.attribute(value) ?? value : decodeXML(color)
@@ -121,7 +116,6 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (name === 'font-weight') typography.fontWeight = text
       if (name === 'letter-spacing') typography.letterSpacing = text
       const encoded = color ?? escapeWrittenAttr(text)
-      if (captureBackend) backendAttributes += ` ${name}="${source ?? encoded}"`
       return ` ${name}="${encoded}"`
     }
     const hooks = (): string => op.className !== undefined ? attribute('class', op.className) : ''
@@ -141,7 +135,6 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (op.rx !== undefined) attrs += attribute('rx', op.rx)
       if (op.ry !== undefined) attrs += attribute('ry', op.ry)
       svg = `<rect${attrs}${paint()}${identity()} />`
-      backendLeaves?.push(`<rect${backendAttributes} />`)
       primitive = ({ kind: 'box', index: emitted.appendBox({ owner: op.owner, role: box.role[at]!, ...rectangleFromSize(numbers.x!, numbers.y!, numbers.width!, numbers.height!) }) })
     } else {
       const at = op.primitive.index, block = list.texts[op.text]!
@@ -158,8 +151,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
         attrs += attribute('transform', serialized)
       }
       attrs += identity()
-      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission), undefined,
-        backendLeaves ? (before, automatic, after) => backendLeaves.push(before + backendAttributes.slice(1) + automatic + after) : undefined)
+      svg = renderMultilineText(block, x, y, block.fontSize, attrs.slice(1), op.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => textEmission.push(emission))
       // Read the actual emitter's root spelling. Descendant records remain
       // attached below; their presence does not constitute a glyph/ink proof.
       const root = textEmission.find(emission => emission.kind === 'root')!
@@ -170,5 +162,5 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     observed.push({ ...(transform ? { transform } : {}), kind: op.kind, primitive, numbers, paint: writtenPaint, ...(op.kind === 'prepared-text' ? { textEmission, typography: ({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) })
   }
 
-  return ({ svg: leaves.join('\n'), leaves: (leaves), ...(backendLeaves ? { backendLeaves } : {}), observation: ({ geometry: emitted, operations: (observed) }) })
+  return ({ svg: leaves.join('\n'), leaves: (leaves), observation: ({ geometry: emitted, operations: (observed) }) })
 }

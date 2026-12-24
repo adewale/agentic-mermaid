@@ -52,8 +52,6 @@ export interface WrittenGraphSurface {
   readonly pathData?: string
 }
 export interface WrittenGraphDocument {
-  /** Optional exact original backend bytes from the same final emission. */
-  readonly backendSvg?: string
   inputs: ConstructedGraphPaintInputs
   finishing?: GraphFinalOptions
   /** Admission of the actual style-scoped bytes, before optional compaction. */
@@ -112,7 +110,7 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
   } }
 }
 
-function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, final: boolean, escape: (value: string) => string, captureBackend = false): { svg: string; backendSvg?: string; observation: WrittenGraphWrapper } {
+function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, final: boolean, escape: (value: string) => string): { svg: string; observation: WrittenGraphWrapper } {
   if (wrapper.href && !isSafeActionHref(wrapper.href)) throw new TypeError('Graph node interaction must be a safe inert href')
   const kind = wrapper.kind
   const className = kind === 'edge-label' || kind === 'subgraph' || kind === 'concurrency-region' ? kind : wrapper.className!
@@ -121,20 +119,18 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, fi
   // The old backend group writes its raw source operands; the original
   // final finisher formats numeric attributes before hashing scoped CSS.
   const written = (value: number): number => final ? Number(formatSvgNumber(value)) : value
-  let rawX = 0, rawY = 0, rawScale = 0
-  const icon = wrapper.icon && pose !== undefined ? ({ source: wrapper.icon.source, x: written(rawX = boxes.x[pose]!), y: written(rawY = boxes.y[pose]!), scale: written(rawScale = boxes.width[pose]! / 24) }) : undefined
+  const icon = wrapper.icon && pose !== undefined ? ({ source: wrapper.icon.source, x: written(boxes.x[pose]!), y: written(boxes.y[pose]!), scale: written(boxes.width[pose]! / 24) }) : undefined
   const presentation = ({ kind, className, ...(icon ? { icon } : {}), ...(wrapper.image ? { image: ({ ...wrapper.image, width: String(wrapper.image.width), height: String(wrapper.image.height) }) } : {}),
     ...(wrapper.label !== undefined ? { label: sanitizeDisplayLines(wrapper.label) } : {}), ...(wrapper.shape !== undefined ? { shape: wrapper.shape } : {}), ...(wrapper.semanticShape ? { semanticShape: wrapper.semanticShape } : {}), ...(wrapper.href ? { href: wrapper.href } : {}), ...(wrapper.floatingNoteId !== undefined ? { floatingNoteId: wrapper.floatingNoteId } : {}), ...(wrapper.parentId ? { parentId: wrapper.parentId } : {}), ...(wrapper.from !== undefined ? { from: wrapper.from } : {}), ...(wrapper.to !== undefined ? { to: wrapper.to } : {}), ...(wrapper.target !== undefined ? { target: wrapper.target } : {}), ...(wrapper.side !== undefined ? { side: wrapper.side } : {}) })
   const owner = recorded.identities[wrapper.owner]!
   // A node wrapper takes its owner's role: a floating State note is a node
   // drawn and read as a note.
   const publicIdentity = kind === 'edge-label' || kind === 'image' || kind === 'icon' ? undefined : ({ id: wrapper.publicId!, role: kind === 'subgraph' || kind === 'concurrency-region' ? 'group' : kind === 'node' ? owner.role : kind })
-  let svg: string, backendSvg: string | undefined
+  let svg: string
   if (kind === 'icon') {
     if (!icon) throw new TypeError('Missing source icon pose')
     const source = escape(icon.source)
     svg = `<g class="flowchart-icon" data-icon="${source}" transform="translate(${icon.x} ${icon.y}) scale(${icon.scale})">`
-    if (captureBackend) backendSvg = `<g class="flowchart-icon" data-icon="${source}" transform="translate(${rawX} ${rawY}) scale(${rawScale})">`
   } else if (kind === 'image') {
     if (!presentation.image) throw new TypeError('Missing actual image source metadata')
     const image = presentation.image
@@ -143,40 +139,37 @@ function writeWrapper(wrapper: GraphWrapper, recorded: RecordedGraphDocument, fi
   else if (kind === 'subgraph' || kind === 'concurrency-region') svg = `<g class="${escape(presentation.className)}" data-id="${escape(publicIdentity!.id)}"${kind === 'subgraph' ? ` data-region="subgraph" data-label="${escape(presentation.label!)}"` : ''}${presentation.parentId ? ` data-parent-id="${escape(presentation.parentId)}"` : ''} data-role="group">`
   else if (kind === 'note') svg = `<g class="${escape(presentation.className)}" data-id="${escape(publicIdentity!.id)}" data-target="${escape(presentation.target!)}" data-side="${presentation.side}" data-role="note">`
   else svg = `<g class="${escape(presentation.className)}" data-id="${escape(publicIdentity!.id)}" data-label="${escape(presentation.label!)}" data-shape="${escape(presentation.shape!)}"${presentation.semanticShape ? ` data-semantic-shape="${escape(presentation.semanticShape)}"` : ''}${presentation.href ? ` data-href="${escape(presentation.href)}" role="link" tabindex="0"` : ''}${presentation.floatingNoteId !== undefined ? ` data-floating-note-id="${escape(presentation.floatingNoteId)}"` : ''} data-role="${publicIdentity!.role}">`
-  return { svg, ...(captureBackend ? { backendSvg: backendSvg ?? svg } : {}), observation: { presentation } }
+  return { svg, observation: { presentation } }
 }
-function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>) {
+function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, backdrop: boolean, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>) {
 
-  const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, captureBackend, commonColors)
+  const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, commonColors)
   const escape = escapeWrittenAttr
   const palette = commonColors ?? createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
   const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
   const surfaceSlab = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   let ancestors: GraphEmittedAncestor | undefined
-  let backendBody = '', backendAttribute = ''
-  const plain = (value: string, raw = value): void => { chunks.push({ kind: 'plain', value }); if (captureBackend) backendBody += raw }
+  const plain = (value: string): void => { chunks.push({ kind: 'plain', value }) }
   const attribute = (name: string, value: string | number, observed?: (value: string) => void): string => {
     // Only a final paint is rewritten; every other operand is its own source.
     const repainted = final && (name === 'fill' || name === 'stroke')
-    const source = repainted && captureBackend ? escapeAttr(typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)) : undefined
     const color = repainted && commonColors ? commonColors.css(escapeAttr(String(value))) : undefined
     if (repainted) { value = color === undefined ? palette.attribute(String(value)) ?? value : decodeXML(color); if (safeCssPaint(String(value)) === undefined) throw new TypeError('Unsafe resolved graph paint') }
     const written = typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
     observed?.(written)
     const encoded = color ?? escape(written)
-    if (captureBackend) backendAttribute = ` ${name}="${source ?? encoded}"`
     return ` ${name}="${encoded}"`
   }
   if (backdrop && !recorded.header.transparent) {
     const width = Number(formatSvgNumber(recorded.header.width)), height = Number(formatSvgNumber(recorded.header.height)), fill = final ? palette.attribute('var(--bg)') ?? 'var(--bg)' : 'var(--bg)'
     const encodedFill = escape(fill)
-    plain(`\n<rect width="${width}" height="${height}" fill="${encodedFill}" data-backdrop="page" />`, captureBackend ? `\n<rect width="${width}" height="${height}" fill="var(--bg)" data-backdrop="page" />` : undefined)
+    plain(`\n<rect width="${width}" height="${height}" fill="${encodedFill}" data-backdrop="page" />`)
     tape.push({ kind: 'backdrop' })
   }
   for (const event of recorded.events) {
     if (!event.inline) plain('\n' + ' '.repeat(event.indent))
     if (event.kind === 'open') {
-      const written = writeWrapper(event.wrapper, recorded, final, escape, captureBackend); plain(written.svg, written.backendSvg)
+      const written = writeWrapper(event.wrapper, recorded, final, escape); plain(written.svg)
       tape.push({ kind: 'open' })
       ancestors = ({ wrapper: written.observation, ...(ancestors ? { parent: ancestors } : {}) })
       continue
@@ -187,16 +180,15 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
       plain('</g>'); tape.push({ kind: 'close' }); continue
     }
     if (event.kind === 'defs') {
-      plain(indentLines(components.definitions, event.indent).slice(event.indent), captureBackend ? indentLines(components.backend!.definitions, event.indent).slice(event.indent) : undefined); tape.push({ kind: 'defs' }); continue
+      plain(indentLines(components.definitions, event.indent).slice(event.indent)); tape.push({ kind: 'defs' }); continue
     }
     if (event.kind === 'connector') {
       const index = event.noteLeader ? recorded.operations.length + event.index : event.index
-      plain(indentLines(components.connectors[index]!, event.indent).slice(event.indent), captureBackend ? indentLines(components.backend!.connectors[index]!, event.indent).slice(event.indent) : undefined)
+      plain(indentLines(components.connectors[index]!, event.indent).slice(event.indent))
       tape.push({ kind: 'connector', ...(ancestors ? { ancestors } : {}) }); continue
     }
     if (event.kind === 'leaf') {
       chunks.push({ kind: recorded.labelList.operations[event.index]!.kind === 'prepared-text' ? 'text' : 'plain', value: indentLines(components.labelLeaves!.leaves[event.index]!, event.indent).slice(event.indent) })
-      if (captureBackend) backendBody += indentLines(components.labelLeaves!.backendLeaves![event.index]!, event.indent).slice(event.indent)
       tape.push({ kind: 'leaf', ...(ancestors ? { ancestors } : {}) }); continue
     }
     const op = recorded.surfaces[event.index]!, view = recorded.geometry
@@ -285,25 +277,24 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     } else throw new TypeError('Unsupported graph surface')
     let attrs = op.className ? attribute('class', op.className) : ''
     attrs += geometry
-    let backendAttrs = captureBackend ? attrs : ''
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
     for (const [key, name] of [['fill', 'fill'], ['stroke', 'stroke'], ['strokeWidth', 'stroke-width'], ['strokeDasharray', 'stroke-dasharray']] as const) {
       const value = op.paint[key]
-      if (value !== undefined) { attrs += attribute(name, value, written => { writtenPaint[key] = written }); if (captureBackend) backendAttrs += backendAttribute }
+      if (value !== undefined) { attrs += attribute(name, value, written => { writtenPaint[key] = written }) }
     }
     const identity = op.identity !== undefined ? recorded.identities[op.identity]! : undefined
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? ({ id: identity.id, role: identity.role }) : undefined
-    if (publicIdentity) { const fields = attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role); attrs += fields; if (captureBackend) backendAttrs += fields }
-    plain(`<${tag}${attrs} />`, captureBackend ? `<${tag}${backendAttrs} />` : undefined)
+    if (publicIdentity) { const fields = attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role); attrs += fields }
+    plain(`<${tag}${attrs} />`)
     surfaces.push({ declaredOwner: op.owner, sourceIndex: event.index, geometry: facts, ...(pathData !== undefined ? { pathData } : {}), paint: writtenPaint })
     tape.push({ kind: 'surface', ...(ancestors ? { ancestors } : {}) })
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
   plain('\n</svg>')
-  return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), final,
+  return { components, chunks, surfaces: (surfaces), final,
     emission: ({ surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void, characters?: number): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, admitPrecompact?: () => void, characters?: number): WrittenGraphDocument {
   // Bindings are complete only in Basalt's own final document. A font import
   // binds no paint, and a shadow is outside the checked output on every
   // pipeline (outputSupported in certifyWrittenGraphPaint).
@@ -317,7 +308,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
     }),
     ...(paintRead ? { paintRead } : {}) })
   const inputs = ({ recorded, header, creation: recorded.paint.work, sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: recorded.paint.program })
-  return { ...written, inputs, ...(finishing ? { finishing } : {}), ...(backendSvg === undefined ? {} : { backendSvg }), ...(admitPrecompact ? { admitPrecompact } : {}) }
+  return { ...written, inputs, ...(finishing ? { finishing } : {}), ...(admitPrecompact ? { admitPrecompact } : {}) }
 }
 /** The bytes of each surface and wrapper opening as written, by its event. */
 export function writtenGraphEventSvg({ inputs, chunks, emission }: WrittenGraphDocument): ReadonlyMap<GraphEvent, string> {
@@ -342,18 +333,17 @@ export function writeGraphDocument(recorded: RecordedGraphDocument, options: Gra
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
  * policy without importing an old certificate or inferring final ink. */
-export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: GraphFinalOptions = {}, captureBackend = false): WrittenGraphDocument {
+export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: GraphFinalOptions = {}): WrittenGraphDocument {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'pageBackdrop', 'title', 'description'].includes(key))) throw new TypeError('Unsupported graph finishing option')
   const prefix = options.idPrefix ?? '', compact = options.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean' || options.pageBackdrop !== undefined && typeof options.pageBackdrop !== 'boolean' || options.title !== undefined && typeof options.title !== 'string' || options.description !== undefined && typeof options.description !== 'string') throw new TypeError('Invalid graph finishing option')
   const compiled = recorded.paint.program.header
   const sourceRootStyle = compiled.source.attributes.find(attribute => attribute.name === 'style')!.value, sourceCss = compiled.style.slice(7, -8)
   const colors = createCommonPaletteCssResolver(recorded.colors, [sourceRootStyle, sourceCss])
-  const output = body(recorded, true, prefix, options.pageBackdrop ?? false, captureBackend, colors)
+  const output = body(recorded, true, prefix, options.pageBackdrop ?? false, colors)
   // The paint envelopes are recorded once, before the header that their union sizes.
   const read = readWrittenGraphPaint(recorded, output)
-  const policy = read && graphPaintViewport(recorded, output.components, read.inspection), common = commonHeader(recorded, captureBackend)
-  const backendSvg = captureBackend ? canonicalizeSceneNodeSerialization(common.root!) + '\n' + common.style + output.backendBody! : undefined
+  const policy = read && graphPaintViewport(recorded, output.components, read.inspection), common = commonHeader(recorded, false)
   const width = common.attribute('width'), height = common.attribute('height')
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   // Basalt's own output budget: the document it writes, before compaction.
@@ -362,7 +352,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: colors.css(sourceRootStyle), css: colors.css(sourceCss), viewport: policy,
   }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, length => { characters = length; return budget.start(length) })
-  return result(recorded, written.svg, output, read, common.header, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert, characters)
+  return result(recorded, written.svg, output, read, common.header, policy, options, { active: [], refs: common.references }, budget.assert, characters)
 }
 
 /** The actual checked paint is available at the original backend-cache

@@ -37,7 +37,7 @@ export function namespaceCommonShadowCss(css: string, prefix: string): string {
 /** Fixed final shell over the actual typed body chunks. Resource CSS spelling,
  * accessibility, style hashing and protected compaction share one programme. */
 export function writeSvgDocument(header: SvgDocumentHeader, source: readonly SvgDocumentChunk[], options: SvgDocumentOptions, precompact?: (characters: number, root: string, accessibility: string, style: string, accessibilityAttributes: string) => ((part: string) => void) | undefined) {
-  const prefix = options.idPrefix, shadowId = svgShadowId(prefix), body = source
+  const prefix = options.idPrefix, body = source
   let css = header.css
   // A rewritten resource URL causes the original namespace writer to escape
   // the entire CSS character range before style hashing and scoping.

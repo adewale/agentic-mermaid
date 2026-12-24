@@ -23,7 +23,6 @@ import { refuse } from './graph-presentation.ts'
  * data only: a closure here would keep the building request's drawing alive. */
 interface BuiltMarker {
   readonly svg: string
-  readonly backendSvg?: string
   readonly source: Pick<SourceMarkerLiteral, 'id' | 'characters' | 'trimmedCharacters'> & Readonly<{ tags: readonly Pick<SourceMarkerLiteral['tags'][number], 'name' | 'attributeCount'>[] }>
   readonly definition: WrittenMarkerDefinition
 }
@@ -43,30 +42,25 @@ function markerLiteral(source: BuiltMarker['source']): SourceMarkerLiteral {
   return literal
 }
 
-export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, captureBackend = false, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
+export function writeGraphConnectors(recorded: RecordedGraphConnectors, options: Readonly<{ idPrefix?: string; compact?: boolean; boundary?: 'backend' | 'final' }> = {}, commonColors?: ReturnType<typeof createCommonPaletteCssResolver>): WrittenGraphConnectors {
   if (Object.keys(options).some(key => !['idPrefix', 'compact', 'boundary'].includes(key))) refuse()
   const prefix = options.idPrefix ?? '', compact = options.compact ?? false, final = options.boundary !== 'backend'
   if (options.boundary !== undefined && options.boundary !== 'backend' && options.boundary !== 'final') refuse()
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') refuse()
   const resourceId = (id: string): string => id.startsWith(prefix) ? id : prefix + id
-  const colors = commonColors ?? createCommonPaletteCssResolver(recorded.colors), output: string[] = [], backendOutput: string[] | undefined = captureBackend ? [] : undefined
-  let backendAttributes = '', strokeColor = ''
+  const colors = commonColors ?? createCommonPaletteCssResolver(recorded.colors), output: string[] = []
+  let strokeColor = ''
   const written = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   const observations: Array<WrittenGraphConnectors['observation']['operations'][number]> = []
   const attributeValue = (name: string, value: string | number): string => {
     if (final && (name === 'fill' || name === 'stroke')) { value = colors.attribute(String(value)) ?? value; if (safeCssPaint(String(value)) === undefined) refuse() }
     return typeof value === 'number' ? formatSvgNumber(value) : formatSvgNumericAttribute(name, value)
   }
-  const attribute = (name: string, value: string | number, backendValue = value): string => {
+  const attribute = (name: string, value: string | number): string => {
     const color = final && commonColors && (name === 'fill' || name === 'stroke') ? commonColors.css(escapeAttr(String(value))) : undefined
     const text = color === undefined ? attributeValue(name, value) : decodeXML(color)
     if (color !== undefined && safeCssPaint(text) === undefined) refuse()
     const encoded = color ?? escapeWrittenAttr(text)
-    // Unless a final paint or a distinct backend operand, the source is the output.
-    if (captureBackend) {
-      const own = value === backendValue && !(final && (name === 'fill' || name === 'stroke'))
-      backendAttributes += ` ${name}="${own ? encoded : escapeAttr(typeof backendValue === 'number' ? formatSvgNumber(backendValue) : formatSvgNumericAttribute(name, backendValue))}"`
-    }
     if (name === 'stroke') strokeColor = text
     return ` ${name}="${encoded}"`
   }
@@ -84,7 +78,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   const resources = recorded.markers.map(marker => {
     const original = sourceRecord.resources.get(marker.id)
     if (!original) refuse()
-    const key = JSON.stringify([original, marker === original ? 0 : marker, prefix, final, compact, captureBackend])
+    const key = JSON.stringify([original, marker === original ? 0 : marker, prefix, final, compact])
     let built = builds?.get(key)
     if (!built) {
       built = buildMarker(marker, original)
@@ -94,7 +88,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     markerLiterals.set(original, source)
     markerBindings.set(marker.id, ({ definition: markerDefinitions.length, id: built.definition.id }))
     markerDefinitions.push(built.definition)
-    return { svg: built.svg, backendSvg: built.backendSvg, source }
+    return { svg: built.svg, source }
   })
   function buildMarker(marker: RecordedGraphConnectors['markers'][number], original: MarkerDescriptor): BuiltMarker {
     const id = resourceId(marker.id), numbers: Record<string, number> = {}
@@ -109,19 +103,17 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
       const source = `${name}="${escapeAttr(String(value))}"`
       return { name, emitted, ...(encoded === undefined ? {} : { encoded }), source: write => write(source) }
     }
-    const facts: WrittenMarkerElement[] = [], backendLines: string[] | undefined = captureBackend ? [] : undefined
+    const facts: WrittenMarkerElement[] = []
     const line = (tag: 'marker' | 'polygon' | 'circle' | 'line', attrs: readonly Attribute[], indent: string, closed: boolean): string => {
-      let svg = '', backendLine = ''
+      let svg = ''
       visitMarkerTagParts(tag, attrs, indent, closed, (part, indentation) => {
         sourceCharacters += part.length; if (!indentation) trimmedCharacters += part.length
         svg += indentation && compact ? '' : part
-        if (backendLines) backendLine += part
       }, attr => {
-        attr.source(part => { sourceCharacters += part.length; trimmedCharacters += part.length; if (backendLines) backendLine += part })
+        attr.source(part => { sourceCharacters += part.length; trimmedCharacters += part.length })
         const encoded = attr.encoded ?? escapeWrittenAttr(attr.emitted)
         svg += `${attr.name}="${encoded}"`
       })
-      backendLines?.push(backendLine)
       sourceTags.push({ name: tag, attributeCount: attrs.length })
       return svg
     }
@@ -157,22 +149,22 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
         facts.push({ geometry: observed, paint: writtenPaint })
         return svg
       },
-      close(indent) { let svg = '', backendLine = ''; visitMarkerCloseParts(indent, (part, indentation) => { sourceCharacters += part.length; if (!indentation) trimmedCharacters += part.length; svg += indentation && compact ? '' : part; if (backendLines) backendLine += part }); backendLines?.push(backendLine); return svg },
+      close(indent) { let svg = ''; visitMarkerCloseParts(indent, (part, indentation) => { sourceCharacters += part.length; if (!indentation) trimmedCharacters += part.length; svg += indentation && compact ? '' : part }); return svg },
     })
     // Source and required output share these original join events. Source
     // counts retain original whitespace even when final compaction removes it.
-    let svg = '', backendSvg = '', backendAt = 0; visitMarkerResourceRosterParts(lines, part => { sourceCharacters += part.length; trimmedCharacters += part.length; svg += compact ? '' : part; if (backendLines) backendSvg += part }, value => { svg += value; if (backendLines) backendSvg += backendLines[backendAt++]! })
+    let svg = ''; visitMarkerResourceRosterParts(lines, part => { sourceCharacters += part.length; trimmedCharacters += part.length; svg += compact ? '' : part }, value => { svg += value })
     const definition: WrittenMarkerDefinition = ({ id, declaredShape: marker.shape, width: numbers.markerWidth!, height: numbers.markerHeight!, refX: numbers.refX!, refY: numbers.refY!, orient: 'auto', units: ({ ...(marker.units ? { attribute: marker.units } : {}), effective: marker.units ?? 'strokeWidth' }), elements: facts })
-    return { svg, source: { id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: sourceTags }, definition, ...(captureBackend ? { backendSvg } : {}) }
+    return { svg, source: { id: marker.id, characters: sourceCharacters, trimmedCharacters, tags: sourceTags }, definition }
   }
   const sourceShadow = buildShadowDefs(recorded.colors), shadow = sourceShadow.replace('id="bm-shadow"', `id="${resourceId('bm-shadow')}"`)
   const actualShadow = compact ? shadow.trimStart().replace(/\n\s*/g, '') : shadow
-  let definitions = '', backendDefinitions = '', definitionCharacters = 0
+  let definitions = '', definitionCharacters = 0
   const definitionTags: DirectPaintDefinitionTag<SourceMarkerLiteral>[] = []
   visitGraphMarkerDefinitionsParts(resources, sourceShadow ? { source: sourceShadow, actual: actualShadow } : undefined, (part, tag) => {
-    definitionCharacters += part.length; definitions += compact && part === '\n' ? '' : part; if (captureBackend) backendDefinitions += part
+    definitionCharacters += part.length; definitions += compact && part === '\n' ? '' : part
     if (tag) definitionTags.push(({ name: tag.name, attributeCount: tag.attributes.length, marker: refuse }))
-  }, group => visitMarkerResourceRosterParts(group, part => { definitionCharacters += part.length; definitions += compact ? '' : part; if (captureBackend) backendDefinitions += part }, resource => { definitionCharacters += resource.source.characters; definitionTags.push(...resource.source.tags); definitions += resource.svg; if (captureBackend) backendDefinitions += resource.backendSvg! }), value => { definitionCharacters += value.source.length; definitions += value.actual; if (captureBackend) backendDefinitions += value.source })
+  }, group => visitMarkerResourceRosterParts(group, part => { definitionCharacters += part.length; definitions += compact ? '' : part }, resource => { definitionCharacters += resource.source.characters; definitionTags.push(...resource.source.tags); definitions += resource.svg }), value => { definitionCharacters += value.source.length; definitions += value.actual })
   const sourceDefinitions: SourceDefinitionsLiteral = ({ characters: definitionCharacters, *tags() {
     yield* definitionTags
     // Only the actual trusted filter fragment is read lexically; no geometry
@@ -182,8 +174,7 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
   } })
   for (const op of recorded.operations) {
     const meta = op.metadata
-    backendAttributes = ''
-    if (meta.style === 'invisible') { output.push(''); backendOutput?.push(''); observations.push({ written: false }); continue }
+    if (meta.style === 'invisible') { output.push(''); observations.push({ written: false }); continue }
     const pointRefs = new Map<number, number>()
     const point = (index: number, delimiter: ',' | ' '): string => {
       const x = formatSvgNumber(recorded.geometry.points.x[index]!), y = formatSvgNumber(recorded.geometry.points.y[index]!)
@@ -216,18 +207,16 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
       return value
     }
     const markerStartBinding = op.markerStart ? binding(op.markerStart) : undefined, markerEndBinding = op.markerEnd ? binding(op.markerEnd) : undefined
-    if (markerStartBinding) svg += attribute('marker-start', `url(#${markerStartBinding.id})`, `url(#${op.markerStart})`)
-    if (markerEndBinding) svg += attribute('marker-end', `url(#${markerEndBinding.id})`, `url(#${op.markerEnd})`)
+    if (markerStartBinding) svg += attribute('marker-start', `url(#${markerStartBinding.id})`)
+    if (markerEndBinding) svg += attribute('marker-end', `url(#${markerEndBinding.id})`)
     svg += attribute('data-relationship', 'flowchart-edge') + attribute('data-direction', meta.direction) + attribute('data-id', meta.publicId) + attribute('data-role', 'edge') + attribute('data-from', meta.from) + attribute('data-to', meta.to)
     const accessibility = relationAccessibility({ id: meta.publicId, role: 'edge', from: meta.from, to: meta.to }, meta.accessibleLabel, meta.direction)!
     svg += attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label) + ' />'
     output.push(svg)
-    backendOutput?.push(`<${op.route.kind}${backendAttributes} />`)
     const width = formatSvgNumericAttribute('stroke-width', op.stroke!.width), color = strokeColor
     observations.push(({ written: true, ...(op.route.kind === 'path' ? { pathData: formatSvgNumericAttribute('d', value) } : {}), route, stroke: ({ color, width, ...(op.stroke!.dash ? { dash: formatSvgNumericAttribute('stroke-dasharray', op.stroke!.dash) } : {}) }), ...(markerStartBinding ? { markerStart: markerStartBinding.id, markerStartBinding } : {}), ...(markerEndBinding ? { markerEnd: markerEndBinding.id, markerEndBinding } : {}) }))
   }
   for (const op of recorded.noteLeaders) {
-    backendAttributes = ''
     const view = recorded.geometry, start = view.paths.pointStart[op.path], count = view.paths.pointCount[op.path]
     if (start === undefined || count === undefined || count < 2 || view.paths.owner[op.path] !== op.owner || recorded.identities[op.owner]?.role !== 'note' || recorded.identities[op.identity]?.id !== op.id) throw new TypeError('Invalid actual note-owned leader')
     const points: string[] = [], refs: number[] = []
@@ -240,28 +229,23 @@ export function writeGraphConnectors(recorded: RecordedGraphConnectors, options:
     const accessibility = relationAccessibility({ id: op.id, role: 'edge', from: op.from, to: op.to })!
     svg += attribute('role', accessibility.role) + attribute('aria-roledescription', accessibility.roleDescription) + attribute('aria-label', accessibility.label) + ' />'
     output.push(svg)
-    backendOutput?.push(`<polyline${backendAttributes} />`)
     const width = formatSvgNumericAttribute('stroke-width', op.paint.strokeWidth), color = strokeColor
     observations.push(({ written: true, route: ({ kind: 'polyline', points: (refs) }), stroke: ({ color, width, dash: '4 3' }) }))
   }
-  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, captureBackend, commonColors) : undefined
-  const backendLabels: string[] | undefined = captureBackend ? [] : undefined
+  const labelLeaves = recorded.labelList ? writeLeaves(recorded.labelList, final ? recorded.colors : undefined, commonColors) : undefined
   const labels = recorded.labelGroups.map(group => {
     let pending = `<g class="edge-label" data-from="${escapeWrittenAttr(group.from)}" data-to="${escapeWrittenAttr(group.to)}" data-label="${escapeWrittenAttr(sanitizeDisplayLines(group.label))}">`
-    let backendLabel = captureBackend ? pending : ''
     const chunks: string[] = [], structural = (value: string): string => compact ? value.replace(/>\s*\r?\n\s*</g, '><') : value
     for (let index = group.first; index < group.first + group.count; index++) {
       const value = indentLines(labelLeaves!.leaves[index]!, 2).slice(2)
       pending += '\n  '
-      if (captureBackend) backendLabel += '\n  ' + indentLines(labelLeaves!.backendLeaves![index]!, 2).slice(2)
       if (recorded.labelList!.operations[index]!.kind === 'prepared-text') { chunks.push(structural(pending), value); pending = '' }
       else pending += value
     }
     pending += '\n</g>'
     chunks.push(structural(pending))
-    backendLabels?.push(backendLabel + '\n</g>')
     return chunks.join('')
   })
-  const result: WrittenGraphConnectors = ({ ...(backendOutput ? { backend: { definitions: backendDefinitions, connectors: backendOutput, labels: backendLabels! } } : {}), emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, observation: ({ markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }) })
+  const result: WrittenGraphConnectors = ({ emission: { kind: 'components' as const, recorded, definitions: sourceDefinitions, markerLiterals, emission: {}, outsideOriginalLimits }, definitions, connectors: (output), labels: (labels), ...(labelLeaves ? { labelLeaves } : {}), labelGroups: recorded.labelGroups, observation: ({ markerDefinitions: (markerDefinitions), geometry: written, operations: (observations), resourceIds: ([...recorded.markers.map(marker => resourceId(marker.id)), ...(shadow ? [resourceId('bm-shadow')] : [])]) }) })
   return result
 }

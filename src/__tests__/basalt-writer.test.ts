@@ -743,20 +743,13 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       expect(backend).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
       const finishing = { idPrefix: selected.idPrefix, compact: selected.compact, pageBackdrop: value.request.appearance.styled,
         title: value.request.source.accessibility.title, description: value.request.source.accessibility.descr }
-      const revision = recorded.geometry.revision, ordinary = writeFinalGraphSvg(recorded, finishing), captured = writeFinalGraphSvg(recorded, finishing, true)
-      expect(ordinary.backendSvg).toBeUndefined()
-      expect(captured.backendSvg).toBe(backend)
+      const revision = recorded.geometry.revision, ordinary = writeFinalGraphSvg(recorded, finishing)
       if (source.includes('I@{ icon:')) {
-        expect(captured.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(true)
-        expect(captured.surfaces.some(surface => surface.geometry.kind === 'image-landscape')).toBe(true)
-        for (const kind of ['flowchart-icon"', 'flowchart-icon-fallback', 'flowchart-image-placeholder']) expect(captured.backendSvg).toContain(kind)
+        expect(ordinary.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(true)
+        expect(ordinary.surfaces.some(surface => surface.geometry.kind === 'image-landscape')).toBe(true)
+        for (const kind of ['flowchart-icon"', 'flowchart-icon-fallback', 'flowchart-image-placeholder']) expect(backend).toContain(kind)
       }
-      expect(captured.svg).toBe(ordinary.svg)
       expect(recorded.geometry.revision).toBe(revision)
-      expect(captured.inputs.sourceEmission).toEqual(ordinary.inputs.sourceEmission)
-      expect(captured.components.observation.operations).toEqual(ordinary.components.observation.operations)
-      expect(captured.components.observation.markerDefinitions).toEqual(ordinary.components.observation.markerDefinitions)
-      expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
       const fresh = nativeRouteRequest(source, selected), written = writeRequest(fresh)
       expect(written.svg).toBe(renderMermaidSVG(source, selected))
       const parser = new SaxesParser({ xmlns: false }), rectangles: Array<Record<string, string>> = []
@@ -1658,12 +1651,10 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
         const node = state.nodes[0]!
         state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, 1 / 3, 32.000000000002, 20.000000002) })
       }), row = seeded.state.nodes[0]!, original = seeded.state.box(row.box)
-      const data = recordRouteGraphDocument(seeded.state, seeded.canvas, seeded.request), ordinary = writeFinalGraphSvg(data), captured = writeFinalGraphSvg(data, {}, true)
+      const data = recordRouteGraphDocument(seeded.state, seeded.canvas, seeded.request)
+      writeFinalGraphSvg(data)
       const oracle = currentGraphWriterOracle(seeded, source, {}, data)
-      expect(captured.backendSvg).toBe(writeGraphDocument(data).svg)
-      expect(captured.backendSvg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      expect(captured.svg).toBe(ordinary.svg)
-      expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
+      expect(writeGraphDocument(data).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
       for (const field of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Object.is(seeded.state.geometry.boxes[field][row.box], original[field])).toBe(true)
       expect(Object.is(seeded.state.geometry.boxes.x[row.box], x)).toBe(true)
     }
@@ -1936,19 +1927,15 @@ describe('Basalt authentic final output gate', () => {
       const value = nativeRouteRequest(source)
       const frame = value.state.box(value.canvas)
       value.state.geometry.setBox(value.canvas, { owner: value.state.geometry.boxes.owner[value.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, width, frame.height) })
-      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), captured = writeFinalGraphSvg(recorded, {}, true)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
       const oracle = currentGraphWriterOracle(value, source, {}, recorded)
       expect(Number(formatSvgNumber(width))).toBe(width)
-      expect(captured.backendSvg).toBe(writeGraphDocument(recorded).svg)
-      expect(captured.svg).toBe(output.svg)
       if (width > 1_000_000) {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('scene.width')
         expect(() => finishRequest(output)).toThrow('scene.width')
-        expect(() => finishRequest(captured)).toThrow('scene.width')
       } else {
         expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writtenColours(writeGraphDocument(recorded).svg, oracle.colors))
         expect(finishRequest(output).svg).toBe(output.svg)
-        expect(finishRequest(captured).paint).toEqual(finishRequest(output).paint)
       }
     }
   })
