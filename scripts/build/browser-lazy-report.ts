@@ -129,7 +129,7 @@ if (!MEASURE_ONLY && dynamicImports.length !== BROWSER_BUILTIN_FAMILY_IDS.length
   throw new Error(`Async entry has ${dynamicImports.length} dynamic imports; expected one core plus ${BROWSER_BUILTIN_FAMILY_IDS.length} families`)
 }
 
-const forbiddenInputs = Object.keys(metafile.inputs).filter(path => /(?:^|\/)(?:ascii\/|png(?:-|\/|\.ts)|browser-png\.ts|agent\/families-builtin\.ts|agent\/family-layouts\.ts|agent\/verify\.ts|agent\/mutate\.ts|agent\/[^/]+-body\.ts)/.test(path) || path.includes('@resvg/'))
+const forbiddenInputs = Object.keys(metafile.inputs).filter(path => /(?:^|\/)(?:ascii\/|png(?:-|\/|\.ts)|browser-png\.ts|scene\/backend-conformance|agent\/families-builtin\.ts|agent\/family-layouts\.ts|agent\/verify\.ts|agent\/mutate\.ts|agent\/[^/]+-body\.ts)/.test(path) || path.includes('@resvg/'))
 if (forbiddenInputs.length > 0) {
   throw new Error(`SVG-only browser graph contains forbidden capabilities:\n${forbiddenInputs.join('\n')}`)
 }

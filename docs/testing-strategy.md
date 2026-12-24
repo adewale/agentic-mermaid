@@ -31,6 +31,12 @@ repository-wide typechecking (the
 list is `QUALITY_CHECKS` in `scripts/ci/quality-gates.ts`). The workflow calls
 this same entry point, so the local list and CI list cannot diverge.
 
+The type check (`scripts/ci/typecheck-core.ts`) runs TypeScript on
+`tsconfig.json` and adds one rule for non-test `src/`: do not read a value that
+may be a numeric handle for truth, because handle 0 is valid. Compare it with
+null or undefined, or constrain the type parameter to `object`. There is no
+exemption list. A handle typed as plain `number | undefined` is not caught.
+
 Before pushing a pull-request update, run `bun run check:pre-push`. It runs the
 same list without the install step, then the website payload budgets that the
 `E2E (payload)` lane checks. A check whose local tool is missing (Docker for

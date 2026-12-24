@@ -27,6 +27,7 @@
 import { describe, test, expect } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
+import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseMermaid } from '../parser.ts'
@@ -55,7 +56,8 @@ function offences(id: string, source: string): string[] {
     // A flowchart the core parser rejects is an offence, never a silent pass.
     return [`${id}: unparseable — ${error instanceof Error ? error.message : String(error)}`]
   }
-  const positioned = layoutGraphSync(graph)
+  const { result: positioned, rollbacks } = passRollbacks(() => layoutGraphSync(graph))
+  expect(rollbacks, `${id}: passes that kept their earlier routes`).toEqual([])
   expect(positioned.nodes.map(node => node.id).sort(), `${id}: authored nodes`).toEqual([...graph.nodes.keys()].sort())
   expect(positioned.edges.map(edge => JSON.stringify([edge.source, edge.target])).sort(), `${id}: authored edges`).toEqual(graph.edges.map(edge => JSON.stringify([edge.source, edge.target])).sort())
   return hardViolations(assessLayout(graph, positioned)).map(v => `${id}: ${v.metric} — ${v.detail}`)
@@ -220,7 +222,7 @@ const MISLEADING_EXAMPLES: GroupedCase[] = [
 // Reduced issue-A7 counterexample of a broken pass contract: the labelled
 // source n11 is fed by an edge from subgraph G0, which cannot travel with the
 // source's slide, so the (since removed) labelled-source slide left that endpoint off the moved
-// outline and worsened portRate (LayoutMetricBudgetError, no render at all).
+// outline and worsened portRate.
 const PASS_CONTRACT_EXAMPLES: GroupedCase[] = [
   {
     source: 'flowchart LR\n  subgraph G0[Group 0]\n    n9\n  end\n  n11 <-->|e5| n7\n  G0 ---|e8| n11\n  n12 -.->|e12| n4\n  n10 -.-> n7\n  n9 --o|e18| n10\n  n6 ---|e19| n7\n',
@@ -267,7 +269,8 @@ describe('authored group frames hold their members in every look', () => {
     fc.assert(fc.property(groupedFlowchartArb, ({ source, members, look, mustCertify }) => {
       const options = look === 'default' ? {} : { style: look }
       // Issue A7: valid source always renders, whether or not a candidate certifies.
-      const { svg, receipt } = renderMermaidSVGWithReceipt(source, options)
+      const { result: { svg, receipt }, rollbacks } = passRollbacks(() => renderMermaidSVGWithReceipt(source, options))
+      expect(rollbacks, `${look}\n${source}`).toEqual([])
       expect(svg.startsWith('<svg'), `${look}\n${source}`).toBe(true)
       const request = resolveRenderRequestForExecution(source, options, 'svg')
       const result = positionResolvedFamily('flowchart', request)

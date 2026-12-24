@@ -421,7 +421,7 @@ function moveDeclaration(body: C4Body, record: C4Element | C4Boundary, parentId:
 }
 
 function inputObject<T>(value: T): T {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('C4 operation payload must be an object')
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('C4 operation payload must be an object')
   return value
 }
 

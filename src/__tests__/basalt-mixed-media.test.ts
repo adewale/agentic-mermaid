@@ -44,18 +44,15 @@ test('actual mixed icon/image inputs retain captured declaration-order frames an
 test('plain known icons preserve raw source pose and formatted final transform observations', () => {
   const source = 'flowchart LR\nA@{ icon: "book", form: "rounded", label: "Known repeating scale", h: 50 }'
   const output = original(source)
-  const wrapper = output.emission.tape.find(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
-  if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual known icon wrapper')
-  expect(wrapper.wrapper.presentation.icon?.scale).toBe(2.08333333333)
+  const iconWrapper = (written: typeof output) => written.emission.tape.find(event => event.ancestors?.wrapper.presentation.kind === 'icon')?.ancestors?.wrapper
+  expect(iconWrapper(output)?.presentation.icon?.scale).toBe(2.08333333333)
   const backend = writeGraphDocument(output.inputs.recorded)
   expect(backend.svg).toContain(`scale(${50 / 24})`)
-  const rawWrapper = backend.emission.tape.find(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
-  if (!rawWrapper || rawWrapper.kind !== 'open') throw new Error('Missing backend icon transform')
-  expect(rawWrapper.wrapper.presentation.icon?.scale).toBe(50 / 24)
+  expect(iconWrapper(backend)?.presentation.icon?.scale).toBe(50 / 24)
   const glyph = output.surfaces.find(surface => surface.geometry.kind === 'curated-icon')
   if (!glyph || glyph.geometry.kind !== 'curated-icon') throw new Error('Missing original raw glyph pose')
   expect(output.emission.surfaceGeometry.boxes.width[glyph.geometry.pose]).toBe(50)
-  expect(output.viewport.sourcePolicy).toBeDefined()
+  expect(output.viewport.relation).not.toBe('fixed-unrepaired')
 })
 
 test('an ignored image leaves the icon output and its work unchanged, and its raw string out of the SVG', () => {

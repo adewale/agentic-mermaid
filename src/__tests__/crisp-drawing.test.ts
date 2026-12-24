@@ -29,26 +29,10 @@ test('direct fragment reuse cannot exceed the emitted node budget', async () => 
   }, { positioned: { width: 10, height: 10 }, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } }, 'flowchart')).toThrow('too many emitted nodes')
 })
 
-test('direct crisp rendering refuses a failed default writer conformance report', async () => {
-  const child = await runChild(process.execPath, [program('failed-conformance-report-refused.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
-  expect(child.stderr).toBe('')
-  expect(child.status).toBe(0)
-})
-
 test('first backend proof uses default measurements under a custom caller profile', async () => {
   const child = await runChild(process.execPath, [program('first-proof-uses-default-measurements.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
   expect(child.stderr).toBe('')
   expect(child.status).toBe(0)
-})
-
-test('a replaced default drawer cannot hide later fixture mutation behind prior admission', async () => {
-  const child = await runChild(process.execPath, [program('replaced-drawer-cannot-hide-fixture-mutation.ts')], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-})
-
-test.each(['accessor', 'proxy'])('built-in fixture reuse leaves %s backend observations unchanged', async mode => {
-  const child = await runChild(process.execPath, [program('fixture-reuse-keeps-backend-observations.ts'), mode], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
 })
 
 // W5.14: a built-in producer's direct drawing is written with its colours

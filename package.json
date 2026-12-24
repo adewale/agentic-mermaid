@@ -67,6 +67,18 @@
       "node": "./dist/layout-optimization.node.js",
       "default": "./dist/layout-optimization.js"
     },
+    "#mermaid-yaml": {
+      "node": "./dist/mermaid-yaml.node.js",
+      "default": "./dist/mermaid-yaml.js"
+    },
+    "#d3-sankey": {
+      "node": "./dist/d3-sankey.node.js",
+      "default": "./dist/d3-sankey.js"
+    },
+    "#entities": {
+      "node": "./dist/entities.node.js",
+      "default": "./dist/entities.js"
+    },
     "#optional-kernels": "./dist/optional-kernels.node.js"
   },
   "bin": {
@@ -166,7 +178,7 @@
     "test:basalt": "AM_TEST_BACKEND=basalt bun run test",
     "test:basalt:graph-kit": "bun run scripts/ci/run-basalt-unit-tests.ts",
     "typecheck": "bun run typecheck:core && bun run typecheck:repo",
-    "typecheck:core": "tsc --noEmit -p tsconfig.json",
+    "typecheck:core": "bun scripts/ci/typecheck-core.ts",
     "typecheck:repo": "bun eval/trident/prepare.ts && tsc --noEmit -p tsconfig.repo.json",
     "quality:check": "bun run scripts/ci/quality-gates.ts",
     "check:pre-push": "bun run scripts/ci/quality-gates.ts --pre-push",

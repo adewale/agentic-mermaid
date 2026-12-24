@@ -477,7 +477,7 @@ export function ganttDependencyRoutes({ dependencies, bars, rows, plot }: GanttD
  *  widest measured line. Single-line results keep `lines.length === 1` and the
  *  exact pre-wrap measurement, so unwrapped charts stay byte-identical. */
 interface WrappedColumnLabel {
-  lines: string[]
+  lines: readonly string[]
   width: number
   block: PixelTextBlock
 }

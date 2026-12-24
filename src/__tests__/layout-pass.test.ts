@@ -25,6 +25,9 @@ import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
+import { passRollbacks } from './helpers/pass-rollbacks.ts'
+import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
+import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 // Pass-effect enforcement runs only under the test preload's assertions
 // (AGENTIC_MERMAID_SCENE_ASSERTIONS=1), which the Basalt run turns off.
@@ -44,6 +47,36 @@ describe('source-aware ELK child order', () => {
     expect(elk.children!.map(node => node.id)).toEqual(['C', 'Z'])
     expect(elk.children!.find(node => node.id === 'Z')!.children!.map(node => node.id)).toEqual(['A', 'B'])
   })
+})
+
+describe('a pass that worsens its own metric keeps its earlier routes', () => {
+  // The pass seats a loop across a line, moves the line clear of the loop, and
+  // so takes the line off its port (issue #651).
+  test('the chart draws the same on both pipelines', () => {
+    const source = `flowchart RL
+  subgraph G [Search]
+    d0{"two<br/>lines"}
+    i0["Go"]
+  end
+  d0 --> i0
+  d0 --> d0
+  d0 --> o2
+  i0 --> o2
+  d0 -->|two<br/>lines| d0`
+    const { result, rollbacks } = passRollbacks(() => expectOriginalRender(source))
+    expect(rollbacks).toEqual(['applyRouteContracts:portRate', 'applyRouteContracts:portRate'])
+    expect(result.receipt.layoutCertification?.status).toBe('passed')
+    expect(verifyMermaid(source).ok).toBe(true)
+  })
+
+  test('no real diagram needs it', async () => {
+    const needed: unknown[] = []
+    for (const { id, source } of await realDiagrams()) for (const [pipeline, on] of [['original', onOriginal], ['basalt', onBasalt]] as const) {
+      const { rollbacks } = passRollbacks(() => on(() => renderMermaidSVG(source)))
+      if (rollbacks.length) needed.push({ id, pipeline, rollbacks })
+    }
+    expect(needed).toEqual([])
+  }, 120_000)
 })
 
 describe('declared pass budgets on actual ELK geometry', () => {
@@ -187,17 +220,20 @@ S1["same word ok"] --> D`],
     } finally { pass.run = run }
   })
 
+  // Both draw A --> B as ELK placed it: one straight arrow, port to port.
   test('canonical contacts cannot yield without a measured higher-priority repair', () => {
     const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'applyRouteContracts')!, run = pass.run
-    let calls = 0, failure: unknown
+    let calls = 0, drawn: ReturnType<typeof passRollbacks<PositionedGraph>> | undefined
     pass.run = context => {
       calls++; run(context)
       context.edges[0]!.points = context.edges[0]!.points.map(point => ({ x: point.x, y: point.y + 3 }))
     }
     // Pin ELK's canonical straight contact rather than the forest's dogleg.
-    try { withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA-->B'))) } catch (error) { failure = error } finally { pass.run = run }
-    expect(failure).toBeInstanceOf(LayoutMetricBudgetError)
-    expect(failure).toMatchObject({ pass: 'applyRouteContracts', metric: 'portRate', before: 1, after: 0, allowance: 0 })
+    const draw = () => withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA-->B')))
+    try { drawn = passRollbacks(draw) } finally { pass.run = run }
+    expect(drawn.rollbacks).toEqual(['applyRouteContracts:portRate'])
+    expect(drawn.result.edges[0]!.points).toEqual(draw().edges[0]!.points)
+    expect(drawn.result.certification?.status).toBe('passed')
     expect(calls).toBe(1)
   })
 
@@ -246,7 +282,7 @@ S1["same word ok"] --> D`],
     expect(opposingRoutePartners(subject, peers)).toEqual([edges[2]!])
     expect(bundled.has(subject)).toBe(false)
   })
-  test('the engine rejects actual detour bends before fallback without audit options', () => {
+  test('the engine undoes actual detour bends without another candidate or audit options', () => {
     const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'alignLayerNodes')!
     const run = pass.run
     let producerCalls = 0
@@ -264,16 +300,11 @@ S1["same word ok"] --> D`],
         end,
       ]
     }
-    let failure: unknown
-    try {
-      withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA --> B')))
-    } catch (error) {
-      failure = error
-    } finally {
-      pass.run = run
-    }
-    expect(failure).toBeInstanceOf(LayoutMetricBudgetError)
-    expect(failure).toMatchObject({ pass: 'alignLayerNodes', metric: 'bends', before: 0, after: 4, allowance: 0 })
+    const draw = () => withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA --> B')))
+    let drawn: ReturnType<typeof passRollbacks<PositionedGraph>> | undefined
+    try { drawn = passRollbacks(draw) } finally { pass.run = run }
+    expect(drawn.rollbacks).toEqual(['alignLayerNodes:bends'])
+    expect(drawn.result.edges[0]!.points).toEqual(draw().edges[0]!.points)
     expect(producerCalls).toBe(1)
   })
 
@@ -589,8 +620,8 @@ S1["same word ok"] --> D`],
   // A slide re-anchors a straight edge onto its target's entry port; an
   // arrival there that may not share its terminal (a twin, another stroke or
   // marker, marked or not) would be seated apart again, bending the edge the
-  // slide was for. beautiful-mermaid#133 with `Top --> Bot` added threw
-  // LayoutMetricBudgetError from this pass, on both pipelines.
+  // slide was for: beautiful-mermaid#133 with `Top --> Bot` added exceeded this
+  // pass's budget, on both pipelines.
   test.each([
     ['fan-in across ranks', 'flowchart LR\nN2-->N3\nN1-->N2\nN0-->N3\nN0-->N2'],
     ['beautiful-mermaid#133 with Top --> Bot added', 'graph TD\n  Top <--> Bot\n  Top <-.- Bot\n  Top --> Bot'],
@@ -609,7 +640,7 @@ S1["same word ok"] --> D`],
     try {
       // Under the Basalt run, the public render lays the graph out through
       // Basalt's port of the pass.
-      expect(renderMermaidSVG(source)).toContain('<svg')
+      expect(passRollbacks(() => renderMermaidSVG(source)).rollbacks).toEqual([])
       expect(verifyMermaid(source).ok).toBe(true)
       const positioned = layoutGraphSync(parseMermaid(source))
       expect(positioned.certification?.status).toBe('passed')
@@ -701,6 +732,10 @@ describe('runPipeline invariant enforcement', () => {
     },
     ...over,
   })
+  const checkpoint = (c: TestCtx) => {
+    const nodes = c.nodes.map(node => ({ node, before: { ...node } }))
+    return () => { for (const { node, before } of nodes) Object.assign(node, before) }
+  }
   const moveFirstNode = (c: TestCtx) => {
     const n = c.nodes[0]
     if (n) n.x = 9
@@ -721,7 +756,7 @@ describe('runPipeline invariant enforcement', () => {
       budget.worsenBy = 1
       budget.whenImproves = 'crossings'
       budgets.portRate = 'improve-only'
-    } })], { measureMetrics: (c, metrics) => {
+    } })], { checkpoint, measureMetrics: (c, metrics) => {
       requested.push([...metrics])
       return { symErr: c.nodes[0]!.x, bends: 0, crossings: 1 - c.nodes[0]!.x }
     } })
@@ -735,9 +770,9 @@ describe('runPipeline invariant enforcement', () => {
     const suspended = new DeferredDependencyError('Indexed crossings', async () => {})
     const pass = mkPass({ id: 'suspended-measurement', mayChangeMetrics: { crossings: 'improve-only' } })
     let failure: unknown
-    try { runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { measureMetrics: () => { throw suspended } }) } catch (error) { failure = error }
+    try { runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { checkpoint, measureMetrics: () => { throw suspended } }) } catch (error) { failure = error }
     expect(failure).toBe(suspended)
-    expect(() => runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { measureMetrics: () => { throw new Error('broken') } })).toThrow(LayoutPassContractError)
+    expect(() => runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { checkpoint, measureMetrics: () => { throw new Error('broken') } })).toThrow(LayoutPassContractError)
   })
 
   test('requested arrays belong to one run even if custom measurement mutates them', () => {
@@ -745,7 +780,7 @@ describe('runPipeline invariant enforcement', () => {
     const pass = mkPass({ id: 'request-ownership', mayChangeMetrics: { bends: 'improve-only' } })
     for (let run = 0; run < 2; run++) {
       let first = true
-      runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { measureMetrics: (_context, metrics) => {
+      runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { checkpoint, measureMetrics: (_context, metrics) => {
         if (first) {
           starts.push([...metrics])
           const mutable = metrics as RubricMetric[]
@@ -939,21 +974,15 @@ describe('runPipeline invariant enforcement', () => {
     expect(inner).toEqual(['initial'])
   })
 
-  test('a geometry pass cannot silently exceed its bend allowance', () => {
+  test.each(['bends', 'hard'] as const)('a pass that exceeds its %s allowance is undone and reported, and later passes run', metric => {
     const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    expect(() =>
-      runPipeline(
-        ctx,
-        [
-          mkPass({
-            id: 'reroute',
-            mayChangeMetrics: { bends: { worsenBy: 2 } },
-            run: moveFirstNode,
-          }),
-        ],
-        { measureMetrics: c => ({ bends: c.nodes[0]!.x }) },
-      ),
-    ).toThrow(/reroute.*bends.*allowance 2/)
+    let seen: number | undefined
+    const { rollbacks } = passRollbacks(() => runPipeline(ctx, [
+      mkPass({ id: 'reroute', mayChangeMetrics: { [metric]: { worsenBy: 2 } }, run: moveFirstNode }),
+      mkPass({ id: 'dependent', after: ['reroute'], run: c => { seen = c.nodes[0]!.x } }),
+    ], { checkpoint, measureMetrics: c => ({ [metric]: c.nodes[0]!.x }) }))
+    expect(rollbacks).toEqual([`reroute:${metric}`])
+    expect(seen).toBe(0)
   })
 
   test('a losing cosmetic proposal restores its owned geometry before dependent passes', () => {
@@ -1015,6 +1044,25 @@ describe('runPipeline invariant enforcement', () => {
       .toThrow(/invalid-restore.*frozen geometry/)
   })
 
+  // Undoing the pass that certifies routes leaves them without a certificate,
+  // so a later repair has none to re-issue. No other uncertified route may move.
+  test.each([
+    ['the certifying pass was undone, may be rewritten', 'contracts', false],
+    ['the certifying pass ran and left it so, may not', undefined, true],
+    ['an earlier pass was undone, may not', 'align', true],
+  ] as const)('a frozen route without a certificate, because %s', (_name, undone, throws) => {
+    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }] }
+    const budgeted = (id: string) => mkPass({ id, mayChangeMetrics: { bends: 'improve-only' }, freezesNodes: id === 'contracts', run: c => { if (id === undone) moveFirstNode(c) } })
+    const { rollbacks, result } = passRollbacks(() => {
+      try {
+        runPipeline(ctx, [budgeted('align'), budgeted('contracts'), mkPass({ id: 'reroute', run: c => { movePoint(c, 1, 5) } })], { checkpoint, measureMetrics: c => ({ bends: c.nodes[0]!.x }) })
+      } catch (error) { return error }
+    })
+    expect(rollbacks).toEqual(undone ? [`${undone}:bends`] : [])
+    if (throws) expect(result).toMatchObject({ pass: 'reroute', contract: 'certificate' })
+    else expect(result).toBeUndefined()
+  })
+
   test('a cosmetic rollback cannot leave a stale frozen route certificate', () => {
     const ctx: TestCtx = { frozen: true, nodes: [], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], labelPosition: { x: 0.5, y: 0 }, routeCertificate: {} }] }
     const proposal = mkPass({ id: 'invalid-restore', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
@@ -1051,8 +1099,11 @@ describe('runPipeline invariant enforcement', () => {
         c.nodes[0]!.x = 1
       },
     })
-    expect(() => runPipeline(ctx, [pass], { measureMetrics: c => ({ portRate: c.nodes[0]!.x }) })).not.toThrow()
-    expect(() => runPipeline(ctx, [pass])).toThrow(/no geometry measurement/)
+    const measureMetrics = (c: TestCtx) => ({ portRate: c.nodes[0]!.x })
+    expect(passRollbacks(() => runPipeline(ctx, [pass], { checkpoint, measureMetrics })).rollbacks).toEqual([])
+    expect(ctx.nodes[0]!.x).toBe(1)
+    expect(() => runPipeline(ctx, [pass], { checkpoint })).toThrow(/no geometry measurement/)
+    expect(() => runPipeline(ctx, [pass], { measureMetrics })).toThrow(/no geometry checkpoint/)
   })
 
   test('ports may yield to fewer bends only when the higher-priority metric improves', () => {
@@ -1068,17 +1119,19 @@ describe('runPipeline invariant enforcement', () => {
           if (removeBends) c.nodes[0]!.y = 0
         },
       })
-    expect(() => runPipeline(make(), [pass(true)], { measureMetrics })).not.toThrow()
-    expect(() => runPipeline(make(), [pass(false)], { measureMetrics })).toThrow(/straighten.*portRate/)
+    const rollbacks = (removeBends: boolean) => passRollbacks(() => runPipeline(make(), [pass(removeBends)], { checkpoint, measureMetrics })).rollbacks
+    expect(rollbacks(true)).toEqual([])
+    expect(rollbacks(false)).toEqual(['straighten:portRate'])
   })
 
   test('each extra crossing needs a separately repaired parallel overlap, rather than bend reduction', () => {
     const make = (): TestCtx => ({ frozen: false, nodes: [{ x: 0, y: 2, width: 5, height: 1 }], log: [] })
     const measureMetrics = (context: TestCtx) => ({ crossings: context.nodes[0]!.x, parallelOverlaps: context.nodes[0]!.y, bends: context.nodes[0]!.width })
     const pass = (crossings: number, overlaps: number) => mkPass({ id: 'separate', mutates: ['positions', 'dimensions'], mayChangeMetrics: { crossings: { worsenBy: 1, whenImproves: 'parallelOverlaps', perImprovement: true } }, run: c => { c.nodes[0]!.x = crossings; c.nodes[0]!.y = overlaps; c.nodes[0]!.width = 0 } })
-    expect(() => runPipeline(make(), [pass(2, 0)], { measureMetrics })).not.toThrow()
-    expect(() => runPipeline(make(), [pass(2, 1)], { measureMetrics })).toThrow(/crossings.*allowance 1/)
-    expect(() => runPipeline(make(), [pass(1, 2)], { measureMetrics })).toThrow(/crossings.*allowance 0/)
+    const rollbacks = (crossings: number, overlaps: number) => passRollbacks(() => runPipeline(make(), [pass(crossings, overlaps)], { checkpoint, measureMetrics })).rollbacks
+    expect(rollbacks(2, 0)).toEqual([])
+    expect(rollbacks(2, 1)).toEqual(['separate:crossings'])
+    expect(rollbacks(1, 2)).toEqual(['separate:crossings'])
   })
 })
 

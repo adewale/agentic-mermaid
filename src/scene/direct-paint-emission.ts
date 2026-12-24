@@ -258,11 +258,12 @@ export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInsp
  * certification spends the rest (owner decision 17). Every drawing pays for
  * the records capture keeps, from counts the emission already has: four per
  * submitted part slot, one per fragment, three per group, two per leaf
- * occurrence plus two per connector label, its marker references, and eight
- * per character of the root tag and definitions it reads back. A drawing
- * this code did not write (`owned` false) also pays for the defensive copy
- * of each node, field by field. A built-in producer's node is kept as built,
- * so there is no copy and nothing more to pay. */
+ * occurrence plus two per connector label, and eight per character of the
+ * root tag it reads back. A drawing this code did not write (`owned` false)
+ * also pays for the defensive copy of each node, field by field, and for
+ * reading its marker definitions back and comparing each with the descriptor
+ * its connectors name. A built-in producer's node is kept as built, and its
+ * definitions are written from those descriptors. */
 export function createDirectPaintEmission(maxOperations: number, owned = false) {
   const budget = createPaintWork(maxOperations), pay = budget.pay
   let uncertain = false
@@ -275,7 +276,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     if (value === null || value === undefined || typeof value === 'boolean') return value
     if (typeof value === 'number' || typeof value === 'string') return value
     if (typeof value !== 'object' || !pay() || parents.includes(value)) throw failed
-    if (isImmutablePixelTextPart(value)) return value
+    if (Object.isFrozen(value) && isImmutablePixelTextPart(value)) return value
     const prototype = Object.getPrototypeOf(value)
     if (prototype !== Object.prototype && prototype !== null && prototype !== Array.prototype) throw failed
     // The object-entry visit covers constant prototype/reflection work. Key
@@ -387,6 +388,9 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       // Every inline label can add one primitive; noninline labels only make
       // this a conservative upper bound. Failed reservations are conditional.
       if (!reserveDirectPaintOccurrence(node.kind === 'connector' ? node.labels.length : 0, pay)) return false
+      // A built-in producer writes its definitions from the descriptors its
+      // connectors name, so only another drawing's are read back and compared.
+      if (owned) return !budget.exhausted
       if (node.kind === 'connector') {
         retainDirectPaintMarkerReferences({ start: () => node.markers.start, mid: () => node.markers.mid, end: () => node.markers.end }, references, pay)
       } else if (node.kind === 'document' && node.element === 'definitions') {
@@ -406,7 +410,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       return { node: captured, conditional: false }
     },
     finish(inspection: ScenePaintGeometryInspection, header: Omit<SceneDoc, 'parts'>): void {
-      verifyDirectPaintMarkerResources(references, resources, pay, maxOperations, owned, markUncertain, {
+      if (!owned) verifyDirectPaintMarkerResources(references, resources, pay, maxOperations, false, markUncertain, {
         expected: marker => serializeMarkerResource(marker, { indent: 0 }).replace(/(^|\n)[ \t]+(?=<)/g, '$1'),
         characters: expected => expected.length,
         same: (actual, expected) => actual === expected,

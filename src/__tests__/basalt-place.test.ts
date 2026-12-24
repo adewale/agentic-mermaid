@@ -173,11 +173,12 @@ test('actual placement input diagnostics isolate reuse, nesting, reentrancy and 
   const { withGraphPlacementInputObserver, layoutGraphSync } = await import('../layout-engine.ts')
   const { parseMermaid } = await import('../parser.ts')
   const source = 'flowchart TD\nsubgraph Sales\nA --> B\nend\nC --> A'
+  const leaked: boolean[] = []
   let outer = 0, inner = 0
   withGraphPlacementInputObserver(event => {
     outer++
     if (event.reuse) {
-      expect(event.reuse.slots.has('diagnostic-only')).toBe(false)
+      leaked.push(event.reuse.slots.has('diagnostic-only'))
       event.reuse.slots.set('diagnostic-only', [123])
     }
     // No recursive input observation from a callback-triggered layout.
@@ -188,6 +189,8 @@ test('actual placement input diagnostics isolate reuse, nesting, reentrancy and 
     expect(() => withGraphPlacementInputObserver(() => {}, () => { throw Error('stop') })).toThrow('stop')
     layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
   })
+  // Checked here: the layout would take a failure in the observer for a failed candidate.
+  expect(new Set(leaked)).toEqual(new Set([false]))
   expect(outer).toBeGreaterThan(1)
   expect(inner).toBe(1)
   const seen = outer

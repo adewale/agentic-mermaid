@@ -104,7 +104,7 @@ export interface PositionedPieLegendItem {
    * suffix riding on the last line). The renderer joins with '\n'; layout
    * measures each line so multiline rows size and clear correctly.
    */
-  lines: string[]
+  lines: readonly string[]
   block?: import('../shared/prepared-text.ts').PixelTextBlock
   /** Measured width of the widest line, as the layout reserved it. */
   textWidth: number

@@ -145,7 +145,7 @@ export function labelGeometryShafts<Edge, Reference, Anchor, Revision>(access: L
     const data = access.read(edge), reference = access.pointsReference(edge, points)
     const cache = retained && access.owned() ? retained : undefined
     const prior = cache?.get(edge)
-    const paid = prior !== undefined && prior.reference === reference && (!pay || (prior.revision ? access.sameRevision(prior.revision, edge)
+    const paid = prior !== undefined && prior.reference === reference && (!pay || (prior.revision !== undefined ? access.sameRevision(prior.revision, edge)
       : prior.anchor === access.anchorReference(edge) && prior.certificate === data.routeCertificate && prior.hasCertificate === access.hasCertificate(edge)))
     if (paid && sameShaft(prior, data, style, points)) return prior.ink
     if (!paid && pay && !pay(shaftWork(data, points))) return undefined

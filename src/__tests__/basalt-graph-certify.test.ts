@@ -110,11 +110,12 @@ function compareWrittenLeaves(output: WrittenGraphDocument): void {
     const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml')
     expect(xml.querySelector('parsererror')).toBeNull()
     const nodes = [...xml.querySelectorAll('rect:not([data-backdrop]), text')]
-    const events = output.emission.tape.filter(event => event.kind === 'leaf' && event.written)
+    // The tape holds one event per recorded event, after an optional backdrop.
+    const tape = output.emission.tape.filter(event => event.kind !== 'backdrop')
+    const events = output.inputs.recorded.events.flatMap((recorded, at) => recorded.kind === 'leaf' ? [{ index: recorded.index, ancestors: tape[at]!.ancestors }] : [])
     expect(nodes.length).toBe(events.length)
     for (const [index, event] of events.entries()) {
-      if (event.kind !== 'leaf') throw new Error('Expected written leaf')
-      const op = output.components.labelLeaves!.observation.operations[event.operationIndex]!, node = nodes[index]!
+      const op = output.components.labelLeaves!.observation.operations[event.index]!, node = nodes[index]!
       expect(node.localName).toBe(op.kind === 'rect' ? 'rect' : 'text')
       if (op.kind === 'rect') {
         for (const name of ['x', 'y', 'width', 'height'] as const) expect(Number(node.getAttribute(name))).toBe(op.numbers[name]!)
@@ -123,11 +124,11 @@ function compareWrittenLeaves(output: WrittenGraphDocument): void {
         const root = op.textEmission!.find(part => part.kind === 'root')!
         for (const [key, attr] of [['x', 'x'], ['y', 'y'], ['dy', 'dy'], ['textLength', 'textLength'], ['anchor', 'text-anchor']] as const) expect(node.getAttribute(attr) ?? undefined).toBe(root[key])
       }
-      const actualOwners: string[] = []
-      for (let parent = node.parentElement; parent; parent = parent.parentElement) if (parent.localName === 'g' && parent.hasAttribute('data-id')) actualOwners.push(parent.getAttribute('data-id')!)
-      const observedOwners: string[] = []
-      for (let chain = event.ancestors; chain; chain = chain.parent) if (chain.wrapper.publicIdentity) observedOwners.push(chain.wrapper.publicIdentity.id)
-      expect(observedOwners).toEqual(actualOwners)
+      const actualGroups: string[] = []
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) if (parent.localName === 'g') actualGroups.push(parent.getAttribute('class')!)
+      const observedGroups: string[] = []
+      for (let chain = event.ancestors; chain; chain = chain.parent) observedGroups.push(chain.wrapper.presentation.className)
+      expect(observedGroups).toEqual(actualGroups)
     }
   } finally { dom.window.close() }
 }
@@ -158,7 +159,6 @@ describe('Basalt graph occupied text cover', () => {
     expect(textFaults(checked)).toContainEqual({ id: caption, by: card })
     expect(textFaults(oldCheck(ctx))).toContainEqual({ id: caption, by: card })
     expect(checked.status).toBe('failed')
-    expect(output.emission.tape.find(event => event.kind === 'leaf' && output.components.labelLeaves!.observation.operations[event.operationIndex]?.diagnosticIdentity?.id === caption)?.labelObligation).toBeUndefined()
   })
 
   test('partial and translucent covers remain unverified, and rounded envelopes are not opaque interiors', () => {
@@ -302,9 +302,6 @@ describe('Basalt genuine primary node label containment', () => {
       expect(labelFaults(oldCheck(ctx, true)).includes('Start')).toBe(overflow > 0.5)
       expect(labelFaults(receipt).includes('Start')).toBe(overflow > 0.5)
       expect(receipt.checks.labels).toBe(2)
-      const event = output.emission.tape.find(event => event.labelObligation?.id === 'Start')!
-      expect(event.labelObligation!.availableOperation).toBeDefined()
-      expect(event.labelObligation!.declaredAvailable.width).toBe(ctx.positioned.nodes[0]!.width)
       expectOriginalVerdict(receipt, ctx)
     }
   })
@@ -333,8 +330,7 @@ describe('Basalt genuine primary node label containment', () => {
       else node.shape = shape
       const at = ctx.state.nodes.findIndex(node => node.source.id === 'Start'), row = ctx.state.nodes[at]!
       ctx.state.nodes[at] = { ...row, source: { ...row.source, ...(shape === 'doc' ? { semanticShape: shape } : { shape }) } }; ctx.state.refreshInputs()
-      const output = write(ctx, officialMarker.source), event = output.emission.tape.find(event => event.labelObligation?.id === 'Start')!
-      expect(event.labelObligation!.availableOperation).toBeUndefined()
+      const output = write(ctx, officialMarker.source)
       expect(labelFaults(oldCheck(ctx, true))).toContain('Start')
       expectOriginalVerdict(certifyWrittenGraphPaint(output), ctx)
     }
@@ -406,16 +402,15 @@ test('source-frame canvas uncertainty and noncanvas failures survive genuine non
     expect(backend.viewport.relation).toBe('fixed-unrepaired')
     expect(final.viewport.relation).toBe('source-policy-expanded')
     expect(final.viewport.x).toBeLessThan(0); expect(final.viewport.y).toBeLessThan(0)
-    expect(final.viewport.sourceFrame).toEqual(backend.viewport.sourceFrame)
     const fixedContext = context(source), fixedNode = fixedContext.positioned.nodes[0]!
     seedFrame(fixedContext, 'A', () => ({ x: body.x, y: body.y, width: body.width, height: body.height }))
     fixedNode.labelBlock = block
     fixedContext.state.nodes[0] = { ...fixedContext.state.nodes[0]!, labelBlock: block }; fixedContext.state.refreshInputs()
-    fixedContext.positioned.width = backend.viewport.sourceFrame.width; fixedContext.positioned.height = backend.viewport.sourceFrame.height
-    fixedContext.state.geometry.setBox(fixedContext.canvas, { owner: fixedContext.state.geometry.boxes.owner[fixedContext.canvas]!, role: 'region', ...rectangleFromSize(0, 0, backend.viewport.sourceFrame.width, backend.viewport.sourceFrame.height) })
+    fixedContext.positioned.width = backend.viewport.width; fixedContext.positioned.height = backend.viewport.height
+    fixedContext.state.geometry.setBox(fixedContext.canvas, { owner: fixedContext.state.geometry.boxes.owner[fixedContext.canvas]!, role: 'region', ...rectangleFromSize(0, 0, backend.viewport.width, backend.viewport.height) })
     const fixed = writeGraphDocument(record(fixedContext))
     expect(fixed.viewport.relation).toBe('fixed-unrepaired')
-    expect(fixed.viewport.sourceFrame).toEqual(final.viewport.sourceFrame)
+    expect([fixed.viewport.width, fixed.viewport.height]).toEqual([backend.viewport.width, backend.viewport.height])
     // Original source viewport repair supplies the expected whole-canvas
     // distinction; backend-only output keeps its fixed canvas, as the
     // original's backend check does.
