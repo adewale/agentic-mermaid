@@ -35,7 +35,7 @@ from its third argument.
 | `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`), peak RSS and heap after GC for both paths, and the five slowest ratios. |
 | `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both paths in one process, interleaved per input, each path timed twice so every comparison has a self-against-self control in the same run. Prints the geometric-mean Basalt / public ratio (`timeRatio`) with a 95% bootstrap interval, the same for public against itself (`aaRatio`), the A/A band (`aaBand`), the inputs slower than that band (`slowerThanBand`, G7's second clause) and the self-against-self ratios beyond it (`selfFlags`). `cold` is G7(a): new renders with the ELK and position caches off, timed in this thread's CPU time (`measure: 'thread-cpu'`, decision 27) with rounds sized to about 100 ms per arm; the same figures in wall time are under `wall` and are not the gate. `warm` is G7(b): repeated renders with the caches on, in wall time (see the caveat below). Quick takes about 45 s cold and 6 s warm on 4 vCPUs; corpus about 3 minutes cold. |
 | `bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>` | G7(a)'s count over two `paired cold` runs: the inputs slower than their run's band in both runs, and the self-against-self ratios beyond it in both (decision 32). Each input flagged in both runs is timed again with 100 interleaved rounds per arm, against the smaller of the two runs' bands. `slowerConfirmed` and `selfFlagsConfirmed` count those still beyond it (decision 31), and `slowerThanGate` counts the inputs confirmed slower than 1.15. G7 needs no `slowerThanGate` and no confirmed self-flag; the inputs in `slowerConfirmed` are listed in the progress log (decision 34). Run it from the checkout that made the two runs. |
-| `bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]` | Heap retained over many renders with a fresh `idPrefix` each, the current pipeline and the shipped default; exits 1 when Basalt grows over 10 MB more (below). |
+| `bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]` | Heap kept per render over a long process, the current pipeline against the shipped default, each render with a fresh `idPrefix` and a changed label; exits 1 when Basalt keeps over 5 KB a render more than the current pipeline. `lane-check.sh` runs it. See "Memory over a long process". |
 | `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
 
 To tell whether a change makes the Basalt path faster or slower, run
@@ -78,16 +78,42 @@ memory to the results-only branch `basalt-perf-watch`:
 `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`.
 
 `cold.mjs heap [renders]` checks what a long-lived process keeps (decision 35).
-It renders `fixture/pele-100.mmd` with a fresh `idPrefix` per render (default
-80 renders), the current pipeline (`public`) and the shipped default
-(`basalt`) in a process each, with every cache at its shipped default (it
-clears `AGENTIC_MERMAID_ELK_CACHE` and `AGENTIC_MERMAID_EXPERIMENTS`), and prints the JavaScript heap after four full collections
-at five points (render 1, 20, 40, 60 and 80). It exits 1 when Basalt's heap
-grows from render 20 to the last by over 10 MB more than public's. The growth
-is compared, not the level, so a fixed difference between the two pipelines
-passes. `heap 80 text-spans` turns the output cache off in both arms, so what
-still grows is kept outside it. Each takes about 20 s. The check exists for
-review R11-1: at `47b6deac6`, with the ELK cache off, the current pipeline
-grew 5 MB and Basalt 36 MB, because the marker cache kept each render's drawing.
+It renders `fixture/pele-100.mmd` 600 times, each render with a fresh
+`idPrefix` and one label changed, so a store keyed by prefix, by source or by
+text grows with the renders. The current pipeline (`public`) and the shipped
+default (`basalt`) run at once, in a process each, with every cache at its
+shipped default (it clears `AGENTIC_MERMAID_ELK_CACHE` and
+`AGENTIC_MERMAID_EXPERIMENTS`). From render 300 it reads the JavaScript heap
+after four full collections every 10 renders (31 points) and fits a line by
+least squares: the KB each render leaves behind. It exits 1 when Basalt's
+slope is over 5 KB a render above the current pipeline's. The slopes are
+compared, not the levels, so a fixed difference between the pipelines passes.
+`heap 600 text-spans` turns the output cache off in both arms, so what still
+grows is kept outside it. A run takes 51 to 57 s on a quiet 4-vCPU machine.
+`lane-check.sh` runs it for a lane that changes `src` outside the tests.
+
+Sampling starts at render 300 because the output cache holds 256 renders.
+While it fills, the heap grows about 40 KB a render on both pipelines, and the
+cache holds each SVG itself, so a second holder of that SVG costs nothing
+until the cache evicts it.
+
+The limit comes from measurement on the tree that deleted the unread written
+fields (review B15-1), each leak planted in a scratch copy of
+`src/basalt/graph/public-staging.ts`:
+
+| Run | Basalt's slope above public's, KB a render | Verdict |
+| --- | --- | --- |
+| clean, 13 runs | 0.5, −0.4, 0.4, −1.0, −0.5, −0.3, 0.3, −0.4, 1.5, 0.0, 0.7, 0.3, 0.2 | pass |
+| every render's tape kept | 11.3 | fail |
+| every output SVG string kept | 35.3 | fail |
+| one written document kept per distinct source | 748.0 | fail |
+| every render's written components and SVG kept | 602.7 | fail |
+
+5 KB is over three times the largest clean reading and under half the
+smallest plant. A leak under about 5 KB a render passes. The check
+it replaces compared growth from render 20 to 80 on one source with a 10 MB
+limit, and passed the first three plants (review B15-2). It exists for review
+R11-1: at `47b6deac6`, with the ELK cache off, the current pipeline grew 5 MB
+and Basalt 36 MB, because the marker cache kept each render's drawing.
 
 `fixtures.mjs` holds the sources. Mermaid 12 needs a DOM and is not covered.
