@@ -42,6 +42,8 @@
     "dist/browser.global.js",
     "dist/builtin-font-metrics.js",
     "dist/builtin-font-metrics.node.js",
+    "dist/d3-sankey.js",
+    "dist/d3-sankey.node.js",
     "dist/elk-solver.cjs",
     "dist/elk-solver.js",
     "dist/elk-solver.node.cjs",

@@ -71,6 +71,10 @@
       "node": "./dist/mermaid-yaml.node.js",
       "default": "./dist/mermaid-yaml.js"
     },
+    "#d3-sankey": {
+      "node": "./dist/d3-sankey.node.js",
+      "default": "./dist/d3-sankey.js"
+    },
     "#optional-kernels": "./dist/optional-kernels.node.js"
   },
   "bin": {

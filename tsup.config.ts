@@ -24,6 +24,8 @@ export default defineConfig({
     'layout-optimization.node': 'src/layout/optimization-context.node.ts',
     'mermaid-yaml': 'src/shared/mermaid-yaml.ts',
     'mermaid-yaml.node': 'src/shared/mermaid-yaml.node.ts',
+    'd3-sankey': 'src/sankey/d3-sankey.ts',
+    'd3-sankey.node': 'src/sankey/d3-sankey.node.ts',
   },
   format: ['esm'],
   // Type declarations only for importable library entries, not CLI bins.
@@ -72,6 +74,8 @@ export default defineConfig({
         args.kind === 'entry-point' ? undefined : { path: '#layout-optimization', external: true })
       build.onResolve({ filter: /\/mermaid-yaml\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#mermaid-yaml', external: true })
+      build.onResolve({ filter: /\/d3-sankey\.ts$/ }, args =>
+        args.kind === 'entry-point' ? undefined : { path: '#d3-sankey', external: true })
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#elk-solver', external: true })
     },
