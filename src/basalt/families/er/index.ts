@@ -1,7 +1,7 @@
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import type { PositionedErDiagram } from '../../../er/types.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
-import type { ErWork } from './labels.ts'
+import { erRelationshipBlock, type ErWork } from './labels.ts'
 import { admitErModel, type ErModel } from './model.ts'
 import { measureErEntities, placeEr } from './place.ts'
 import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
@@ -36,10 +36,12 @@ export function layoutErModel(model: ErModel): ErLayout {
       return layout
     })
   }
-  const sizes = measureErEntities(model)
+  // Entity tables and relationship captions are measured once; placement,
+  // frame padding and the layout's faces read these blocks.
+  const sizes = measureErEntities(model), captions = diagram.relationships.map(rel => erRelationshipBlock(rel, model.style, model.styleFace))
   return runElkGraphBackend(options, () => {
-    const solve = placeEr(model, sizes, work), layout = createErLayout(model, solve.slab)
-    extractErLayout(layout, solve, sizes, work)
+    const solve = placeEr(model, sizes, captions, work), layout = createErLayout(model, solve.slab)
+    extractErLayout(layout, solve, sizes, captions, work)
     prepareErText(layout)
     withErTitle(layout, diagram.title)
     finishErGeometry(layout, work)

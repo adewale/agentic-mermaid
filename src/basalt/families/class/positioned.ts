@@ -3,14 +3,13 @@
  * certification read. A view built once from the slab after finishing; the
  * placement stays the owner of the geometry. */
 import type { PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassNote, PositionedClassRelationship } from '../../../class/types.ts'
-import { resolveLabelContent } from '../../../shared/display-text.ts'
-import { annotationText, cardinalityText, memberText, noteText, roleText } from './model.ts'
 import { cardPaint } from './paint.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, pointOf, routePoints } from './place.ts'
 
 export function positionedClassView(placement: ClassPlacement): PositionedClassDiagram {
   const { model, slab } = placement, diagram = model.diagram
   const classes = placement.cards.map((card): PositionedClassNode => {
+    const text = model.classText[card.node]!
     const cls = diagram.classes[card.node]!, b = boxOf(slab, card.box), paint = cardPaint(model, cls)
     const glyph = card.interfaceBox === undefined ? undefined : boxOf(slab, card.interfaceBox)
     return {
@@ -27,14 +26,15 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       ...(cls.href ? { href: cls.href } : {}),
       ...(cls.tooltip !== undefined ? { tooltip: cls.tooltip } : {}),
       ...(paint ? { inlineStyle: paint } : {}),
-      labelBlock: roleText(model, resolveLabelContent(cls.label, cls.labelContent), 'node'),
-      attributeBlocks: cls.attributes.map(member => memberText(model, member)),
-      methodBlocks: cls.methods.map(member => memberText(model, member)),
-      ...(cls.annotation !== undefined ? { annotationBlock: annotationText(model, cls.annotation) } : {}),
+      labelBlock: text.label,
+      attributeBlocks: text.attributes,
+      methodBlocks: text.methods,
+      ...(text.annotation ? { annotationBlock: text.annotation } : {}),
       ...(glyph ? { interfaceBox: { x: glyph.x, y: glyph.y, width: glyph.width, height: glyph.height } } : {}),
     }
   })
   const relationships = diagram.relationships.map((rel, index): PositionedClassRelationship => {
+    const text = model.relationText[index]!
     const route = placement.routes[index]!, label = pointOf(slab, route.label), from = pointOf(slab, route.fromCardinality), to = pointOf(slab, route.toCardinality)
     return {
       from: rel.from, to: rel.to, type: rel.type, lineStyle: rel.lineStyle, markerAt: rel.markerAt, fromType: rel.fromType, toType: rel.toType,
@@ -48,9 +48,9 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       labelPosition: label,
       ...(from ? { fromCardinalityPosition: from } : {}),
       ...(to ? { toCardinalityPosition: to } : {}),
-      ...(rel.label !== undefined ? { labelBlock: roleText(model, resolveLabelContent(rel.label, rel.labelContent), 'edge') } : {}),
-      ...(rel.fromCardinality !== undefined ? { fromCardinalityBlock: cardinalityText(model, resolveLabelContent(rel.fromCardinality, rel.fromCardinalityContent)) } : {}),
-      ...(rel.toCardinality !== undefined ? { toCardinalityBlock: cardinalityText(model, resolveLabelContent(rel.toCardinality, rel.toCardinalityContent)) } : {}),
+      ...(text.label ? { labelBlock: text.label } : {}),
+      ...(text.from ? { fromCardinalityBlock: text.from } : {}),
+      ...(text.to ? { toCardinalityBlock: text.to } : {}),
     }
   })
   const notes = placement.notes.map((place): PositionedClassNote => {
@@ -62,7 +62,7 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       x: b.x, y: b.y, width: b.width, height: b.height,
       ...(target ? { targetX: target.x, targetY: target.y } : {}),
       ...(anchor ? { noteX: anchor.x, noteY: anchor.y } : {}),
-      textBlock: noteText(model, note),
+      textBlock: model.noteText[place.note]!,
     }
   })
   const namespaces = placement.frames.map((frame): PositionedClassNamespace => {

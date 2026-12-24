@@ -5,7 +5,7 @@ import { LayoutCertificationError } from '../../../layout/certification-error.ts
 import { directionToElk } from '../../../layout/backend.ts'
 import type { LayoutOptions } from 'elkjs'
 import { generatedIds } from '../../../shared/generated-identity.ts'
-import { type DisplayTextInput, resolveLabelContent } from '../../../shared/display-text.ts'
+import { resolveLabelContent } from '../../../shared/display-text.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, type PositionedDiagramTitle, titleOnlyCanvas } from '../../../styles.ts'
@@ -16,7 +16,7 @@ import { createGeometrySlab } from '../../core/slab.ts'
 import { placeGraph } from '../../graph/place/direct.ts'
 import { measureRenderStage } from '../../../render-stages.ts'
 import { compilePlacementTopology, createPlacementTopology } from '../../graph/place/topology.ts'
-import { type CardSize, CLASS_METRICS as M, type ClassModel, cardinalityText, measureCards, noteText, roleText } from './model.ts'
+import { type CardSize, CLASS_METRICS as M, type ClassModel, measureCards, roleText } from './model.ts'
 import { noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { type ClassWork, classMarkerHeaderInsets, classMarkerMinimums, createClassWork } from './surfaces.ts'
 
@@ -191,7 +191,7 @@ export function placePass(model: ClassModel, state: ClassPlacementState): ClassP
   const generated = generatedIds(diagram.classes.map(cls => cls.id))
   const handleOf = new Map<string, number>(), infoOf = new Map<number, { info: NamespaceInfo; headerHeight: number; labelWidth: number }>()
   for (const info of namespaces) {
-    const block = roleText(model, resolveLabelContent(info.ns.label ?? info.ns.name, info.ns.labelContent), 'group')
+    const block = roleText(style, resolveLabelContent(info.ns.label ?? info.ns.name, info.ns.labelContent), 'group')
     const headerHeight = namespaceHeaderHeight(model, state.titles.get(info.path) ?? block.text)
     const id = generated(NS_PREFIX + info.path, ['class', 'elk-namespace', info.path])
     model.identities.intern({ id, role: 'group' })
@@ -227,7 +227,7 @@ export function placePass(model: ClassModel, state: ClassPlacementState): ClassP
   for (const [index, rel] of diagram.relationships.entries()) {
     const edge: Parameters<typeof target.createEdge>[0] = { id: `e${index}`, sources: [rel.from], targets: [rel.to] }
     if (rel.label) {
-      const metrics = roleText(model, resolveLabelContent(rel.label, rel.labelContent), 'edge')
+      const metrics = model.relationText[index]!.label!
       if (metrics.lineBlocks.some(line => line.runs.some(run => run.text.trim().length > 0))) edge.labels = [{ text: metrics.text, width: metrics.width + 8, height: metrics.height + RELATION_LABEL_HALO_WIDTH }]
     }
     const fromChain = namespaceOf.get(rel.from)?.ancestors ?? [], toChain = namespaceOf.get(rel.to)?.ancestors ?? []
@@ -321,12 +321,11 @@ export function seatCardinalities(placement: ClassPlacement, extraObstacles: rea
   for (const [index, rel] of relationships.entries()) {
     const position = pointOf(slab, placement.routes[index]!.label)
     if (!rel.label || !position) continue
-    const metrics = roleText(model, resolveLabelContent(rel.label, rel.labelContent), 'edge')
+    const metrics = model.relationText[index]!.label!
     obstacles.push(rectangleFromEdges(position.x - metrics.width / 2 - 2, position.y - 8 - metrics.height / 2 - 2, position.x + metrics.width / 2 + 2, position.y - 8 + metrics.height / 2 + 2))
   }
   const { width, height } = placement
-  const allocate = (text: DisplayTextInput, endpoint: Point, toward: Point, preferred?: Point): Point => {
-    const metrics = cardinalityText(model, text)
+  const allocate = (metrics: PixelTextBlock, endpoint: Point, toward: Point, preferred?: Point): Point => {
     const halfW = metrics.width / 2 + 2, halfH = metrics.height / 2 + 2
     const accepted = (box: Rectangle): boolean => box.x >= 0 && box.y >= 0 && box.right <= width && box.bottom <= height && obstacles.every(obstacle => !intersects(box, obstacle)) && extraObstacles.every(obstacle => !strictIntersects(box, obstacle))
     if (preserveExisting && preferred) {
@@ -351,10 +350,10 @@ export function seatCardinalities(placement: ClassPlacement, extraObstacles: rea
   for (const [index, rel] of relationships.entries()) {
     const route = placement.routes[index]!, points = routePoints(slab, route.path), owner = model.relationOwners[index]!
     if (points.length < 2) continue
-    if (rel.fromCardinality) seat(route, 'fromCardinality', owner, allocate(resolveLabelContent(rel.fromCardinality, rel.fromCardinalityContent), points[0]!, points[1]!, pointOf(slab, route.fromCardinality)))
+    if (rel.fromCardinality) seat(route, 'fromCardinality', owner, allocate(model.relationText[index]!.from!, points[0]!, points[1]!, pointOf(slab, route.fromCardinality)))
     if (rel.toCardinality) {
       const last = points.length - 1
-      seat(route, 'toCardinality', owner, allocate(resolveLabelContent(rel.toCardinality, rel.toCardinalityContent), points[last]!, points[last - 1]!, pointOf(slab, route.toCardinality)))
+      seat(route, 'toCardinality', owner, allocate(model.relationText[index]!.to!, points[last]!, points[last - 1]!, pointOf(slab, route.toCardinality)))
     }
   }
 }
@@ -369,7 +368,7 @@ function seatNotes(placement: ClassPlacement): void {
   let width = placement.width, height = placement.height
   let freestandingY = Math.max(height + 16, M.padding)
   for (const [index, note] of notes.entries()) {
-    const metrics = noteText(model, note)
+    const metrics = model.noteText[index]!
     const noteWidth = Math.max(90, metrics.width + 24), noteHeight = Math.max(40, metrics.height + 18)
     const cardIndex = note.for ? placement.cards.findIndex(card => model.diagram.classes[card.node]!.id === note.for) : -1
     const owner = model.identities.intern({ id: `note:${index}`, role: 'note' })
@@ -415,11 +414,11 @@ export function frameTitleBlock(placement: ClassPlacement, frame: ClassFrame): P
     }
     collect(frame.path)
     if (model.diagram.relationships.some(rel => members.has(rel.from) !== members.has(rel.to))) {
-      const widest = Math.max(...parts.map(part => roleText(model, part, 'group').width))
-      return roleText(model, parts.join('\u200b'), 'group', Math.min(room, Math.ceil(widest)))
+      const widest = Math.max(...parts.map(part => roleText(style, part, 'group').width))
+      return roleText(style, parts.join('\u200b'), 'group', Math.min(room, Math.ceil(widest)))
     }
   }
-  return roleText(model, resolveLabelContent(label, ns.labelContent), 'group', room)
+  return roleText(style, resolveLabelContent(label, ns.labelContent), 'group', room)
 }
 
 function wrappedTitles(placement: ClassPlacement): Map<string, string> {
@@ -427,7 +426,7 @@ function wrappedTitles(placement: ClassPlacement): Map<string, string> {
   for (const frame of placement.frames) {
     const ns = frame.namespace
     const block = frameTitleBlock(placement, frame)
-    const unwrapped = roleText(placement.model, resolveLabelContent(ns.label ?? ns.name, ns.labelContent), 'group')
+    const unwrapped = roleText(placement.model.style, resolveLabelContent(ns.label ?? ns.name, ns.labelContent), 'group')
     if (block.text !== unwrapped.text) titles.set(frame.path, block.text)
   }
   return titles
