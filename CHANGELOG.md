@@ -563,6 +563,15 @@ read **Breaking changes** before upgrading.
   decision's box was moved off its port as if it ran through the decision. No
   real diagram in the quality corpus changed.
 
+- **A Flowchart or State diagram no longer fails to render because a layout
+  pass worsened its own metric.** The render used to end in `INTERNAL_ERROR`
+  (`LAYOUT_METRIC_BUDGET_EXCEEDED`). The pass is now undone and the drawing goes
+  on from the routes it started from, on both graph pipelines and in tests as in
+  the product. A few generated Flowcharts with a self-loop on a decision reached
+  this; their loop can sit across another line, and `verify` still reports that.
+  No real diagram in the quality corpus reaches it. `LayoutMetricBudgetError`
+  stays exported.
+
 - **`ROUTE_STALE_AFTER_NODE_MOVE` no longer reports a line that only passes over
   the empty corner of a node's box.** It now asks whether the line runs through
   the node as drawn, which is what layout certification already counts.

@@ -18,7 +18,8 @@ This doc is the *map*. The route-engine details live in
 Implemented boundary: the Flowchart/State graph engine certifies final retained
 geometry and hard rubric invariants over at most three deterministic strategy
 candidates, then returns a receipt or explicit failure. Per-pass metric budgets
-are enforced in production, alongside pass order and frozen-geometry contracts.
+are enforced in production, alongside pass order and frozen-geometry contracts:
+a pass that exceeds its budget is undone and the render continues.
 This does not implement every construction or exact-predicate proposal below. Every built-in family's final
 projection also passes the family rubric's hard geometry checks at the common
 positioning boundary; specialized layouters have one attempt and fail explicitly.

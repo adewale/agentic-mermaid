@@ -17,6 +17,7 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { measureRouteContractMetrics } from './helpers/route-counts.ts'
+import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { shapeRoutingProfile } from '../shape-outline.ts'
 
 // A render that another test file left in the output cache would skip graph
@@ -1518,21 +1519,22 @@ test('the actual source hard allowance counts records rather than bend magnitude
 test('required contract-stage admission matches the original ordered allowance after actual parallel execution', async () => {
   const routes = await import('../basalt/graph/route/index.ts')
   const { runRouteContractStage } = await import('../basalt/graph/route/contracts.ts')
+  const { keepingRoutes } = await import('../basalt/graph/route/pipeline.ts')
   const { measureRubricMetrics } = await import('../layout-rubric.ts')
-  const { LAYOUT_PIPELINE, layoutGraphSync } = await import('../layout-engine.ts')
+  const { LAYOUT_PIPELINE, checkpointPass, layoutGraphSync } = await import('../layout-engine.ts')
   const { parseMermaid } = await import('../parser.ts')
-  const { runPipeline, LayoutMetricBudgetError } = await import('../layout/pass.ts')
+  const { runPipeline } = await import('../layout/pass.ts')
   const { terminalAssignment } = await import('../layout/terminal-assignment.ts')
   const { createLayoutRouteEdges } = await import('../layout/route-marker-clearance.ts')
   const { transferConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
   const requested = ['straight', 'hard', 'crossings', 'endpointApproaches', 'bends', 'portRate', 'opposingOverlaps'] as const
-  const failure = (error: unknown) => { if (!(error instanceof LayoutMetricBudgetError)) throw error; return { metric: error.metric, before: error.before, after: error.after, allowance: error.allowance } }
   const sources = [
     'flowchart LR\nStart[Budget producer start] --> Stop[Budget producer stop]',
     'flowchart RL\nN6((a longer label goes here))\nN2 ---> N0\nN6 ===>|warnings| N0\nN1 ----> N6',
     'flowchart TD\nA[Budget done] -->|done| B[Budget b]\nA --> B\nA --> B\nB --> C',
     // Moved below: C --> D's caption sits on A --> B's straight lane, so the
-    // pass bends A --> B, and no metric that would pay for that improves.
+    // pass bends A --> B, and no metric that would pay for that improves. Both
+    // pipelines undo the pass and keep A --> B straight.
     'flowchart LR\nA{Budget vertex} --> B[Budget off-port]\nC[Budget c] -->|x| D[Budget d]',
     // Real diagrams: in the first the pass lowers port rate, which its bend
     // improvement allows, so the stage must read its conditions after the pass.
@@ -1560,11 +1562,10 @@ test('required contract-stage admission matches the original ordered allowance a
       for (const id of ['applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes']) { const step = LAYOUT_PIPELINE.find(step => step.id === id)!; if (!step.enabled || step.enabled(expected)) step.run(expected) }
       const positioned = { nodes: expected.nodes, edges, groups: expected.groups, width: 0, height: 0 }, before = measureRubricMetrics(expected.graph, positioned, requested, expected.style, bundled)
       const step = LAYOUT_PIPELINE.find(step => step.id === 'applyRouteContracts')!
-      let error: ReturnType<typeof failure> | undefined
-      try { runPipeline(expected, [{ ...step, after: [] }], { measureMetrics: (_context, metrics) => measureRubricMetrics(expected.graph, positioned, metrics, expected.style, bundled) }) }
-      catch (caught) { error = failure(caught) }
-      if (offPort) expect(error).toEqual({ metric: 'straight', before: 2, after: 1, allowance: 0 })
-      expect(actual[observed++]!).toEqual({ before, after: measureRubricMetrics(expected.graph, positioned, requested, expected.style, bundled), tracksSeated: Boolean(expected.tracksSeated), error,
+      const { rollbacks } = passRollbacks(() => runPipeline(expected, [{ ...step, after: [] }], { checkpoint: checkpointPass, measureMetrics: (_context, metrics) => measureRubricMetrics(expected.graph, positioned, metrics, expected.style, bundled) }))
+      expect(rollbacks).toEqual(offPort ? ['applyRouteContracts:straight'] : [])
+      if (offPort) expect(edges.map(edge => edge.points)).toEqual(edges.map(edge => lanes[edge.source]!.points))
+      expect(actual[observed++]!).toEqual({ before, after: measureRubricMetrics(expected.graph, positioned, requested, expected.style, bundled), tracksSeated: Boolean(expected.tracksSeated), rollbacks,
         paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition), claims: edges.map(edge => edge.routeCertificate) })
     }, () => routeSource(source, (state, tracks) => {
       routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
@@ -1574,8 +1575,7 @@ test('required contract-stage admission matches the original ordered allowance a
       }
       const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
       const before = measureRouteContractMetrics(state), frame = state.checkpoint(), columns = state.geometry.snapshot(), rows = [...state.edges]
-      let error: ReturnType<typeof failure> | undefined
-      try {
+      const { rollbacks } = passRollbacks(() => keepingRoutes(state, () => {
         // The full measure is the oracle: the stage always reads the budgeted
         // metrics on both sides of the pass, and any condition it reads, over
         // the routes as they were or as they are, equals it too.
@@ -1583,10 +1583,8 @@ test('required contract-stage admission matches the original ordered allowance a
         for (const [reading, full] of [[result.before, before], [result.after, after]] as const) expect(reading).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...reading }).map(metric => [metric, full[metric as keyof typeof full]])))
         expect(Object.keys(result.before)).toEqual(Object.keys(result.after))
         if (Object.hasOwn(result.before, 'hard')) conditioned++
-      }
-      catch (caught) { error = failure(caught) }
-      if (offPort) expect(error).toEqual({ metric: 'straight', before: 2, after: 1, allowance: 0 })
-      actual.push({ before, after: measureRouteContractMetrics(state), tracksSeated: parallel.tracksSeated, error,
+      }, undefined))
+      actual.push({ before, after: measureRouteContractMetrics(state), tracksSeated: parallel.tracksSeated, rollbacks,
         paths: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)), claims: state.edges.map(edge => edge.presentation.routeCertificate) })
       state.rollback(frame)
       const { revision: _oldRevision, ...oldColumns } = columns, { revision: _newRevision, ...restored } = state.geometry.snapshot()

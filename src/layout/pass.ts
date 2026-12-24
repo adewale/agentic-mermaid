@@ -2,6 +2,7 @@ export { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, withinLayoutPreferenceBudge
 import { DeferredDependencyError } from './certification-error.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
 import { freezeRoutes } from './route-values.ts'
+import { observeFallback } from '../performance-observations.ts'
 import type { PositionedEdge } from '../types.ts'
 
 // The LayoutPass abstraction — see docs/design/system/route-contracts.md.
@@ -35,7 +36,9 @@ export class LayoutPassContractError extends Error {
   }
 }
 
-/** A pass exceeded its declared allowance on the geometry it actually produced. */
+/** A pass exceeded its declared allowance on the geometry it actually produced.
+ * The render keeps the geometry the pass started from (`observePassRollback`);
+ * only a cosmetic proposal whose own rollback fails its budget lets it out. */
 export class LayoutMetricBudgetError extends LayoutPassContractError {
   readonly metric: RubricMetric
   readonly before: number
@@ -56,6 +59,13 @@ export class LayoutMetricBudgetError extends LayoutPassContractError {
     this.allowance = allowance
     this.name = 'LayoutMetricBudgetError'
   }
+}
+
+/** A pass that worsens its own metric gives up its writes and the render goes
+ * on, in tests as in the product. Both pipelines report it here, as a
+ * `fallback` observation owned by `layout-pass`, so a test can require none. */
+export function observePassRollback(failure: LayoutMetricBudgetError): void {
+  observeFallback('layout-pass', `${failure.pass}:${failure.metric}`)
 }
 
 /** The geometry `runPipeline` observes to enforce the freeze invariant. */
@@ -81,22 +91,27 @@ export interface LayoutPass<C extends PassContextBase> {
   after: string[]
   /** Mutation classes. Frozen boxes and routes are checked independently. */
   mutates: PassEffect[]
-  /** Per-metric acceptance budgets, enforced in production. */
+  /** Per-metric acceptance budgets, enforced in production: a pass that exceeds
+   * one is undone. */
   mayChangeMetrics?: Partial<Record<RubricMetric, MetricBudget>>
   /** After this pass, node geometry is frozen (the route-contract pass). */
   freezesNodes?: boolean
   /** When present and false, the pass is skipped (e.g. bundling without mergeEdges). */
   enabled?: (ctx: C) => boolean
-  /** Opt in to transactional cosmetic proposals with hard-safe restoration. */
+  /** A cosmetic pass that restores only what it moved, by its own returned
+   * rollback, and must also leave the hard metrics as they were. */
   proposal?: true
   /** A cosmetic proposal may return a geometry-only rollback. Required passes
-   * return void; ordering, measurement, hard and freeze failures always escape. */
+   * return void; ordering, measurement and freeze failures always escape. */
   run: (ctx: C) => void | (() => void)
 }
 
 export interface RunOptions<C extends PassContextBase> {
   /** Measure only requested declared budgets on actual before/after geometry. */
   measureMetrics?: (ctx: C, metrics: readonly RubricMetric[]) => PassMetrics
+  /** Capture the geometry a budgeted pass may write; the returned function puts
+   * it back. */
+  checkpoint?: (ctx: C) => () => void
   /** Debug/CI only: called after each pass that actually ran (e.g. to measure the ratchet). */
   onAfterPass?: (pass: LayoutPass<C>, ctx: C) => void
 }
@@ -190,6 +205,7 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
     }
     const restorationMetrics = pass.proposal ? measured.includes('hard') ? [...measured] : [...measured, 'hard' as const] : measured
     if ((budgets.length || pass.proposal) && !opts.measureMetrics) throw new LayoutPassContractError(pass.id, 'measurement', `Layout pass '${pass.id}' declares metric budgets but no geometry measurement was supplied`)
+    if (budgets.length && !pass.proposal && !opts.checkpoint) throw new LayoutPassContractError(pass.id, 'measurement', `Layout pass '${pass.id}' declares metric budgets but no geometry checkpoint was supplied`)
     const measure = (requested = measured): PassMetrics => {
       try { return opts.measureMetrics!(ctx, requested) }
       catch (error) {
@@ -230,7 +246,7 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
             : budget.worsenBy * (budget.perImprovement ? Math.floor(improvement + 1e-6) : 1)
           if (change(metric) > allowance + 1e-6) {
             const failure = new LayoutMetricBudgetError(pass.id, metric, metricsBefore[metric]!, metricsAfter[metric]!, allowance)
-            if (metric === 'hard') throw failure
+            if (metric === 'hard' && pass.proposal) throw failure
             metricFailure ??= failure
           }
         }
@@ -261,7 +277,8 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
               if (!unchanged || Boolean(prior.labelPosition) !== Boolean(edge.labelPosition) || (prior.labelPosition && !shifted(prior.labelPosition, edge.labelPosition!))) {
                 throw new LayoutPassContractError(pass.id, 'freeze', `LayoutPass freeze: '${pass.id}' did not translate all frozen routes and labels uniformly`)
               }
-            } else if (!unchanged && (!pass.mutates.includes('edges') || edge.routeCertificate === undefined || edge.routeCertificate === prior.certificate)) {
+            } else if (!unchanged && (!pass.mutates.includes('edges') || prior.certificate !== undefined && (edge.routeCertificate === undefined || edge.routeCertificate === prior.certificate))) {
+              // A route the contract pass gave up on has no certificate to go stale.
               throw new LayoutPassContractError(pass.id, 'certificate', `LayoutPass certificate: '${pass.id}' rewrote edge geometry after the route-contract freeze without re-issuing routeCertificate`)
             }
           }
@@ -274,11 +291,15 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
     // identity, so this declared-effect check is what stands for the frozen
     // values routes get (after the route-contract freeze, the check above).
     const undeclared = valueAssertions && !frozen ? undeclaredBoxEffects(ctx, pass.mutates) : undefined
+    const restore = budgets.length && !pass.proposal ? opts.checkpoint!(ctx) : undefined
     const rollback = pass.run(ctx)
     if (rollback && !pass.proposal) throw new LayoutPassContractError(pass.id, 'metric-budget', `Layout pass '${pass.id}' returned a rollback without declaring a cosmetic proposal`)
     const metricFailure = checkMetrics()
     checkFrozenGeometry()
-    if (metricFailure) {
+    if (metricFailure && restore) {
+      restore()
+      observePassRollback(metricFailure)
+    } else if (metricFailure) {
       if (!rollback) throw metricFailure
       rollback()
       const restoredFailure = checkMetrics(true)

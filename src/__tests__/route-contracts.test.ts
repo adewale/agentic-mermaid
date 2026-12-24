@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
+import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
 import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
@@ -3124,7 +3125,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
   })
 
-  it('charts of decisions, twin links and a loop always draw', () => {
+  it('charts of decisions, twin links and a loop draw without undoing a pass', () => {
     const LABELS = ['Go', 'Did the<br/>index build?', 'Is it ready to ship now?'], CAPTIONS = ['', 'no', 'a longer branch label', 'two<br/>lines']
     const chart = fc.record({
       direction: fc.constantFrom('LR', 'RL', 'TB', 'BT'),
@@ -3134,7 +3135,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     })
     type Chart = typeof chart extends fc.Arbitrary<infer T> ? T : never
     // At most one loop a chart, and the decisions in a group: outside that a
-    // line can still be pushed off its port (issue #651, known remainder).
+    // line can still be pushed off its port, and the pass is undone (issue #651).
     const source = ({ direction, members, outside, links }: Chart): string => {
       const count = members.length + outside
       let looped = false
@@ -3156,6 +3157,7 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
       links: [link(1, 3), link(0, 1), link(1, 0), link(1, 0), link(2, 0, '', true)],
     }
     fc.assert(fc.property(chart, value => {
+      expect(passRollbacks(() => renderMermaidSVG(source(value))).rollbacks, source(value)).toEqual([])
       expect(verifyMermaid(source(value)).ok, source(value)).toBe(true)
     }), fcParameters({ numRuns: 60, seed: 651, examples: ['LR', 'RL', 'TB', 'BT'].flatMap(direction => [loop, twin].map(value => [{ direction, ...value }] as [Chart])) }))
   })

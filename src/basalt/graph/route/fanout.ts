@@ -35,7 +35,7 @@ export function routeFanoutAccess(state: RouteStorage, stageLabels: FanoutGeomet
 }
 
 /** Required stage9 uses the source's soft budgets after actual fanout writes;
- * a budget failure escapes, preserving the source non-proposal policy. */
+ * a budget failure throws, and the pipeline undoes the writes. */
 export function emitRouteFanouts(state: RouteStorage) {
   const access = routeFanoutAccess(state, (proposed, routeOnly) => stageRouteFanoutLabels(state, proposed, routeOnly))
   const geometry = { ...access, features: (at: number) => state.nodes[at]!.source }
