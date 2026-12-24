@@ -119,3 +119,5 @@ step tracked-tree bash -c 'git status --porcelain --untracked-files=no | tee /de
 
 total=$(( $(date +%s) - start_all ))
 note "TOTAL $(grep -c '^PASS' "$out/summary.txt") pass, $(grep -c '^FAIL' "$out/summary.txt") fail, ${total}s"
+# Exit non-zero when any step failed, so a caller can trust the exit code as well as summary.txt.
+! grep -q '^FAIL' "$out/summary.txt"
