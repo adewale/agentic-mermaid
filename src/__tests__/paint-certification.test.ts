@@ -1528,8 +1528,8 @@ test.each(['current', 'basalt'] as const)('final ER certification rejects a grou
   try {
     if (pipeline === 'current') onOriginalPath(reject)
     else {
-      // Basalt draws its layout's slab, not the positioned view, so the defect
-      // goes into the slab's route before the drawing reads it.
+      // Basalt's layout is its slab, and the view it draws is read from there,
+      // so the defect goes into the slab's route and a new view is made.
       const installed = basaltFamily<PositionedErDiagram>('er')
       installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
         const made = basaltEr.layoutBasaltEr(context)
