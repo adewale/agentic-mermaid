@@ -2553,7 +2553,9 @@ text or serialized bytes of the default SVG's own drawing (they accept, or
 meet the final SVG limit), and the hand-drawn SVG passes the final SVG limit
 earlier. With verify's scene-point refusal dropped on both pipelines the old
 test passes and this one fails. `f0ba6aea5` runs the limits in turn, because
-eight child processes at once starved `layout-worst-case.test.ts`.
+eight child processes at once starved `layout-worst-case.test.ts`. In
+three full default suites on 4 vCPUs its "chain 150" test then took 7.2, 6.6
+and 6.5 s of its 15 s limit, and this file 230, 241 and 237 s.
 
 ### R17-2 (minor): an authored stroke width Basalt cannot write lays the diagram out twice
 
@@ -2611,7 +2613,16 @@ one answer on all three selections.
   from that function; the eight planted-reference tests of `52c8ae245` and
   the final-walk case of `cb80e407a` still pass.
 
-Response:
+Response: fixed in `5a80220f1`. Both finishes call `secureFinalGraphicalSvg`
+in `src/shared/graphical-output.ts`, which picks the mode, times the stage,
+applies the policy and holds the result to the final byte limit. It was built
+on `basalt/scan-speed`, which leaves one scanner: `applyWrittenOutputSecurityPolicy`
+and `graphicalOutputSecurityPolicy` no longer exist, so there is no policy
+choice left to preserve. The planted-reference and final-walk tests pass on
+both backends. In-process A/B, 2026-12-24, shuffled arms, new/old: 216 real
+Flowchart and State diagrams 1.004 [0.989, 1.012] on the default (control
+1.000) and 1.002 [0.987, 1.017] on the current pipeline (control 0.996);
+seven other families 0.996 to 1.006 (controls 0.998 to 1.009).
 
 ### R17-4 (minor): the exact work-limit walk computes figures only a test reads
 
