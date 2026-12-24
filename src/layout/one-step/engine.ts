@@ -397,9 +397,15 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   // the line it enters its target on.
   // With `lane`, a straight edge's bare dummy keeps only the lane proof's
   // clearance from a node beside it (collectLaneGeometryBlockers).
-  const fits = (item: number, x: number, lane = false): boolean => {
+  // With `join`, a dummy may run on one line with a dummy already there of
+  // an edge sharing its target terminal: the two arrive as one shaft.
+  const fits = (item: number, x: number, lane = false, join = false): boolean => {
     const roster = layers[items[item]!.layer]!, index = roster.indexOf(item)
-    const before = roster[index - 1], after = roster[index + 1]
+    const merges = (other: number): boolean => join && items[other]!.kind === 'dummy' && items[item]!.kind === 'dummy' && Math.abs(items[other]!.x - x) < 1e-6 && shares(items[other]!.edge!, items[item]!.edge!, 'end')
+    let low = index - 1, high = index + 1
+    while (low >= 0 && merges(roster[low]!)) low--
+    while (high < roster.length && merges(roster[high]!)) high++
+    const before = roster[low], after = roster[high]
     const apart = (a: Item, b: Item): number => lane && (a.kind === 'node') !== (b.kind === 'node') && (a.kind === 'dummy' || b.kind === 'dummy') ? (a.breadth + b.breadth) / 2 + CLEARANCE + 1e-3 : separation(a, b)
     return (before === undefined || x - items[before]!.x >= apart(items[before]!, items[item]!) - 1e-6)
       && (after === undefined || items[after]!.x - x >= apart(items[item]!, items[after]!) - 1e-6)
@@ -412,8 +418,8 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     const chain = chains.get(at)!, run = chain.filter(item => items[item]!.kind !== 'node')
     if (!run.length) continue
     const last = segments.find(segment => segment.edge === at && segment.lower === chain[chain.length - 1])!
-    const lines = [...(fanOf.get(last)!.lower === undefined ? [items[last.lower]!.x + last.lowerOffset] : []), ...run.map(item => items[item]!.x).reverse()]
-    const line = lines.find(value => run.every(item => items[item]!.x === value || fits(item, value)))
+    const target = items[last.lower]!.x + last.lowerOffset, lines = [target, ...run.map(item => items[item]!.x).reverse()]
+    const line = lines.find(value => run.every(item => items[item]!.x === value || fits(item, value, false, value === target && fanOf.get(last)!.lower !== undefined)))
     if (line !== undefined) for (const item of run) items[item]!.x = line
   }
   for (let pass = 0, moved = true; moved && pass < 4; pass++) {
