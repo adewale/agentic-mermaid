@@ -29,7 +29,6 @@ test('source-filled lane groups use the original path and turned-title programme
     const options = { padding: 13.125, embedFontImport: false }
     const expected = onOriginal(() => renderMermaidSVGWithReceipt(input, options)), result = renderOnBasalt(input, options)
     expect(result.svg).toBe(expected.svg)
-    expect(result.output.viewport.status).toBe('unverified')
     expect(result.receipt.layoutCertification!.status).toBe(expected.receipt.layoutCertification!.status)
     const recorded = (result.output).inputs.recorded
     for (const surface of recorded.surfaces) if (surface.kind === 'group-lane-path') {
@@ -38,27 +37,25 @@ test('source-filled lane groups use the original path and turned-title programme
       expect(surface.program.frame).not.toBe(surface.sourceBox)
       if (surface.program.kind === 'pool-lane-outline') expect(surface.program.band).not.toBe(surface.sourceBox)
     }
-    for (const surface of result.output.surfaces.filter(surface => surface.kind === 'group-lane-path')) {
+    for (const surface of result.output.surfaces.filter(surface => surface.geometry.kind === 'group-lane-path')) {
       if (surface.geometry.kind !== 'group-lane-path') throw new Error('Expected actual lane programme operands')
-      expect(surface.primitive).toBeUndefined()
       expect(result.output.emission.surfaceGeometry.boxes.owner[surface.geometry.program.frame]).toBe(surface.declaredOwner)
       expect(surface.pathData).toBeDefined()
       expect(Object.isFrozen(surface.geometry.program)).toBe(true)
     }
-    expect(result.output.surfaces.some(surface => surface.kind === 'group-lane-path')).toBe(true)
-    const rotated = result.output.components.labelLeaves?.observation.operations.filter(operation => operation.transform)
+    expect(result.output.surfaces.some(surface => surface.geometry.kind === 'group-lane-path')).toBe(true)
+    const rotated = [...result.output.components.labelLeaves?.observation.operations.entries() ?? []].filter(([, operation]) => operation.transform)
     if (direction === 'LR' || direction === 'RL') {
-      expect(rotated?.length).toBe(2)
-      for (const operation of rotated ?? []) {
+      expect(rotated.length).toBe(2)
+      for (const [at, operation] of rotated) {
         expect(operation.transform?.angle).toBe(-90)
-        expect(operation.ownAttributes.transform).toBe('present')
         if (!operation.transform) throw new Error('Expected actual source rotation')
-        const raw = recorded.geometry.points
-        expect(operation.transform.cx).toBe(raw.x[operation.sourcePrimitive.index]!)
-        expect(operation.transform.cy).toBe(raw.y[operation.sourcePrimitive.index]!)
+        const raw = recorded.geometry.points, anchor = recorded.labelList.operations[at]!.primitive.index
+        expect(operation.transform.cx).toBe(raw.x[anchor]!)
+        expect(operation.transform.cy).toBe(raw.y[anchor]!)
         expect(result.output.svg).toContain(`transform="${operation.transform.serialized}"`)
       }
-    } else expect(rotated?.length).toBe(0)
+    } else expect(rotated.length).toBe(0)
   }
 })
 

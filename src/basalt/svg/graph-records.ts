@@ -162,18 +162,11 @@ export interface RecordedGraphConnectors {
   readonly labelGroups: readonly LabelGroup[]
 }
 
-export const MARKER_ELEMENT_ABSENCE = ({ transform: 'absent', style: 'absent', className: 'absent', opacity: 'absent', fillOpacity: 'absent', strokeOpacity: 'absent', filter: 'absent', display: 'absent', visibility: 'absent', clipPath: 'absent', mask: 'absent', vectorEffect: 'absent', paintOrder: 'absent', strokeDasharray: 'absent', strokeDashoffset: 'absent', strokeMiterlimit: 'absent' } as const)
-
-export const MARKER_CONTAINER_ABSENCE = ({ ...MARKER_ELEMENT_ABSENCE, viewBox: 'absent', preserveAspectRatio: 'absent', overflow: 'absent', fill: 'absent', stroke: 'absent', strokeWidth: 'absent', strokeLinecap: 'absent', strokeLinejoin: 'absent' } as const)
-
-export const CONNECTOR_OWN_ABSENCE = ({ transform: 'absent', style: 'absent', opacity: 'absent', fillOpacity: 'absent', strokeOpacity: 'absent', filter: 'absent', display: 'absent', visibility: 'absent', clipPath: 'absent', mask: 'absent', vectorEffect: 'absent', paintOrder: 'absent', strokeLinecap: 'absent', strokeLinejoin: 'absent', strokeMiterlimit: 'absent', strokeDashoffset: 'absent', markerMid: 'absent' } as const)
-
 export type WrittenMarkerPaint = Readonly<Pick<MarkPaint, 'fill' | 'stroke' | 'strokeWidth' | 'strokeLinecap' | 'strokeLinejoin'>>
 
 export interface WrittenMarkerElement {
   readonly geometry: Readonly<{ kind: 'polygon'; points: readonly Readonly<{ x: number; y: number }>[] }> | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }>
   readonly paint: WrittenMarkerPaint
-  readonly ownAttributes: typeof MARKER_ELEMENT_ABSENCE & Readonly<{ fill?: 'absent'; stroke?: 'absent'; strokeWidth?: 'absent'; strokeLinecap?: 'absent'; strokeLinejoin?: 'absent' }>
 }
 
 export interface WrittenMarkerDefinition {
@@ -188,7 +181,6 @@ export interface WrittenMarkerDefinition {
   readonly orient: 'auto'
   /** Omission is retained separately from the SVG markerUnits default. */
   readonly units: Readonly<{ attribute?: 'strokeWidth' | 'userSpaceOnUse'; effective: 'strokeWidth' | 'userSpaceOnUse' }>
-  readonly ownAttributes: typeof MARKER_CONTAINER_ABSENCE
   readonly elements: readonly WrittenMarkerElement[]
 }
 
@@ -205,9 +197,8 @@ export interface WrittenGraphConnectors {
   readonly labelGroups: readonly LabelGroup[]
   readonly observation: Readonly<{
     geometry: GeometryView<'raw-pixel'>
-    operations: readonly Readonly<{ diagnosticId: string; pathData?: string; written: boolean; sourcePath?: number; className?: string; fill?: 'none'; ownAttributes?: typeof CONNECTOR_OWN_ABSENCE; markerStartBinding?: WrittenMarkerBinding; markerEndBinding?: WrittenMarkerBinding; route?: Route; stroke?: Readonly<{ color: string; width: string; dash?: string }>; markerStart?: string; markerEnd?: string }>[]
+    operations: readonly Readonly<{ pathData?: string; written: boolean; markerStartBinding?: WrittenMarkerBinding; markerEndBinding?: WrittenMarkerBinding; route?: Route; stroke?: Readonly<{ color: string; width: string; dash?: string }>; markerStart?: string; markerEnd?: string }>[]
     resourceIds: readonly string[]
-    boundary: 'backend' | 'final'
     markerDefinitions: readonly WrittenMarkerDefinition[]
   }>
 }

@@ -70,5 +70,5 @@ export function writeSvgDocument(header: SvgDocumentHeader, source: readonly Svg
     chunks.push(structural(pending))
     svg = chunks.join('')
   }
-  return { svg, css, shadowId, scopedCss, root: { width: header.width, height: header.height, viewBox: header.viewBox, style: header.style, className: scope } }
+  return { svg }
 }

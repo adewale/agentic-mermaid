@@ -18,7 +18,6 @@ import type { IdentityEntry, IdentityTable } from '../core/tables.ts'
 import { xmlCarriableText } from '../../shared/text-controls.ts'
 
 export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string; readonly strokeDasharray?: string }
-export const ABSENT_OWN_SVG_PRESENTATION = ({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' } as const)
 export type WrittenIdentity = Readonly<Pick<IdentityEntry, 'id' | 'role'>>
 interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint; readonly diagnosticIdentity?: WrittenIdentity }
 export interface RectangleOperation extends LeafBase {
@@ -48,23 +47,9 @@ export interface LeafPaintList<Unit extends PixelGeometryUnit> extends PaintList
   readonly texts: readonly PixelTextBlock[]
 }
 export interface WrittenLeafOperation {
-  /** Actual own attribute presence/absence, not computed CSS presentation. */
-  readonly ownAttributes: Omit<typeof ABSENT_OWN_SVG_PRESENTATION, 'transform'> & Readonly<{ transform: 'absent' | 'present' }>
   readonly transform?: Readonly<{ kind: 'rotate'; angle: -90; cx: number; cy: number; serialized: string }>
   readonly kind: 'rect' | 'prepared-text'
-  readonly owner: number
   readonly primitive: LeafOperation['primitive']
-  readonly sourcePrimitive: LeafOperation['primitive']
-  /** Source diagnostic name and declared ownership are not emitted DOM ids. */
-  readonly diagnosticIdentity?: WrittenIdentity
-  readonly declaredOwner: Readonly<{ index: number; id: string; role: IdentityEntry['role'] }>
-  readonly publicIdentity?: WrittenIdentity
-  readonly className?: string
-  /** Rectangle scalar observations are complete. Actual text root/line/fragment
-   * attributes are retained below, but no independent glyph/ink containment or
-   * paint proof may be inferred from this emission trace.
-   */
-  readonly complete: boolean
   readonly numbers: Readonly<Record<string, number>>
   readonly paint: LeafPaint
   /** Actual explicit typography attributes, not computed/installed font proof. */
@@ -115,7 +100,6 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
     const numbers: Record<string, number> = {}
     const typography: Record<string, string> = {}
     const writtenPaint: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
-    let publicIdentity: WrittenIdentity | undefined, emittedClass: string | undefined
     let backendAttributes = ''
     const attribute = (name: string, value: string | number): string => {
       // Only a resolved paint differs from its source operand.
@@ -140,13 +124,12 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       if (captureBackend) backendAttributes += ` ${name}="${source ?? encoded}"`
       return ` ${name}="${encoded}"`
     }
-    const hooks = (): string => op.className !== undefined ? attribute('class', emittedClass = op.className) : ''
+    const hooks = (): string => op.className !== undefined ? attribute('class', op.className) : ''
     const paint = (): string => (op.paint.fill !== undefined ? attribute('fill', op.paint.fill) : '') + (op.paint.stroke !== undefined ? attribute('stroke', op.paint.stroke) : '') + (op.paint.strokeWidth !== undefined ? attribute('stroke-width', op.paint.strokeWidth) : '') + (op.paint.strokeDasharray !== undefined ? attribute('stroke-dasharray', op.paint.strokeDasharray) : '')
     const identity = (): string => {
       if (op.identity === undefined) return ''
       const entry = list.identities[op.identity]!
       if (!hasDomSvgIdentityRole(entry.role)) return ''
-      publicIdentity = ({ id: entry.id, role: entry.role })
       return attribute('data-id', entry.id) + attribute('data-role', entry.role)
     }
     let transform: WrittenLeafOperation['transform']
@@ -184,8 +167,7 @@ export function writeLeaves<Unit extends PixelGeometryUnit>(list: LeafPaintList<
       primitive = ({ kind: 'point', index: emitted.appendPoint({ owner: op.owner, role: 'text-anchor', x: numbers.x, y: numbers.y }) })
     }
     leaves.push(svg)
-    const declared = list.identities[op.owner]!
-    observed.push(({ ownAttributes: transform ? ({ ...ABSENT_OWN_SVG_PRESENTATION, transform: 'present' as const }) : ABSENT_OWN_SVG_PRESENTATION, ...(transform ? { transform } : {}), kind: op.kind, owner: op.owner, primitive, sourcePrimitive: op.primitive, ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : {}), declaredOwner: ({ index: op.owner, id: declared.id, role: declared.role }), ...(publicIdentity ? { publicIdentity } : {}), ...(emittedClass !== undefined ? { className: emittedClass } : {}), complete: op.kind === 'rect', numbers: (numbers), paint: (writtenPaint), ...(op.kind === 'prepared-text' ? { textEmission: (textEmission), typography: ({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) }))
+    observed.push({ ...(transform ? { transform } : {}), kind: op.kind, primitive, numbers, paint: writtenPaint, ...(op.kind === 'prepared-text' ? { textEmission, typography: ({ fontSize: typography.fontSize!, fontWeight: typography.fontWeight!, ...(typography.fontFamily !== undefined ? { fontFamily: typography.fontFamily } : {}), ...(typography.letterSpacing !== undefined ? { letterSpacing: typography.letterSpacing } : {}) }) } : {}) })
   }
 
   return ({ svg: leaves.join('\n'), leaves: (leaves), ...(backendLeaves ? { backendLeaves } : {}), observation: ({ geometry: emitted, operations: (observed) }) })

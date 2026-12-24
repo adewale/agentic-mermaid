@@ -39,7 +39,6 @@ test('the real unresolved icon preserves its body, prepared fallback, primary la
   const occurrence = recorded.paint.program.occurrences.find(row => row.id === 'node:A:icon')
   expect(occurrence?.owner).toEqual({ id: 'A', role: 'node' })
   expect(occurrence?.role).toBe('icon')
-  expect(output.viewport.status).toBe('unverified')
 })
 
 test('whole media-aware fallback programs keep title/style/form/empty labels and genuine custom preparations', () => {
