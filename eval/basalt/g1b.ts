@@ -72,7 +72,8 @@ const safeName = (id: string, index: number) => `${String(index).padStart(4, '0'
 function readSet(dir: string): SvgSet {
   const index = join(dir, 'index.json'), entries = new Map<string, Entry>()
   if (existsSync(index)) {
-    const recorded = JSON.parse(readFileSync(index, 'utf8')) as { label: string; pipeline?: string; root?: string; entries: Array<Entry & { file?: string }> }
+    const recorded = JSON.parse(readFileSync(index, 'utf8')) as { label: string; pipeline?: string; root?: string; entries?: Array<Entry & { file?: string }> }
+    if (!recorded.entries) throw new PipelineError(`${dir} holds an unfinished capture: ${recorded.label}`)
     for (const { file, ...entry } of recorded.entries) entries.set(entry.id, { ...entry, ...file ? { svg: readFileSync(join(dir, file), 'utf8') } : {} })
     return { label: recorded.label, pipeline: recorded.pipeline, root: recorded.root, entries }
   }
@@ -245,6 +246,10 @@ async function capture(argv: string[]) {
   const inputs = await matrixInputs(diagrams, optionCells(sourcesFile ? ['default'] : list('--cells')))
   const revision = Bun.spawnSync(['git', 'rev-parse', '--short=12', 'HEAD'], { cwd: root }).stdout.toString().trim()
   mkdirSync(out, { recursive: true })
+  // Until the capture succeeds its index has no entries, which `classify`
+  // refuses; without an index it would read the bare SVG files.
+  const label = `${pipeline} at ${revision || root}`
+  writeFileSync(join(out, 'index.json'), JSON.stringify({ label }))
   const message = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)
   const entries = inputs.map(({ id, cell, diagram: d, options }, at) => {
     const entry: Entry & { file?: string } = { id, cell, family: d.family, source: d.source }
@@ -263,13 +268,12 @@ async function capture(argv: string[]) {
     try { entry.painting = paint(d.source, { render: options }).painting } catch { /* as above */ }
     return entry
   })
-  writeFileSync(join(out, 'index.json'), JSON.stringify({ label: `${pipeline} at ${revision || root}`, pipeline, root, entries }))
   console.log(`g1b capture: ${diagrams.length} diagrams, ${entries.length} renders over ${new Set(entries.map(e => e.cell)).size} option cells, ${entries.filter(e => e.error).length} render errors, ${pipeline} pipeline at ${revision || root} → ${out}`)
   const own = pipeline === 'current' ? 'current' : 'basalt', drew = Map.groupBy(entries.filter(e => e.drawnBy && GRAPH_KIT.includes(e.family ?? '')), e => e.family ?? 'unknown')
   const never = [...drew].filter(([, set]) => !set.some(e => e.drawnBy === own)).map(([family]) => family)
-  if (!never.length) return
-  if (pipeline === 'basalt') throw new PipelineError(`The basalt capture drew ${never.join(', ')} on the current pipeline`)
-  console.log(pipeline === 'current' ? `  no current pipeline here: Basalt drew ${never.join(', ')}` : `  not on Basalt by default: ${never.join(', ')}`)
+  if (never.length && pipeline === 'basalt') throw new PipelineError(`The basalt capture drew ${never.join(', ')} on the current pipeline`)
+  writeFileSync(join(out, 'index.json'), JSON.stringify({ label, pipeline, root, entries }))
+  if (never.length) console.log(pipeline === 'current' ? `  no current pipeline here: Basalt drew ${never.join(', ')}` : `  not on Basalt by default: ${never.join(', ')}`)
 }
 
 // ---------------------------------------------------------------- CLI

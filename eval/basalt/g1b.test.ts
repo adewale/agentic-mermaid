@@ -101,6 +101,17 @@ test('classify: two pipelines of one checkout that drew every render the same wa
   expect(result.err).toContain('both arms ran the same pipeline')
 }, 60_000)
 
+// The set a failed capture leaves looks complete: every SVG is written.
+test('classify: a set whose capture failed is refused, even against itself', () => {
+  const sources = temp.file('mislabelled.json', JSON.stringify([{ id: 'one', family: 'flowchart', source: 'pie\n  "A" : 1\n' }])), out = temp.dir()
+  const captured = cli('capture', '--out', out, '--pipeline', 'basalt', '--sources', sources)
+  expect(captured.code).not.toBe(0)
+  expect(captured.err).toContain('drew flowchart on the current pipeline')
+  const result = cli('classify', out, out)
+  expect(result.code).not.toBe(0)
+  expect(result.err).toContain('unfinished capture')
+}, 60_000)
+
 test('capture: a pipeline name that is not one of the three is refused', () => {
   const result = cli('capture', '--out', temp.dir(), '--pipeline', 'flowchart-state')
   expect(result.code).not.toBe(0)
