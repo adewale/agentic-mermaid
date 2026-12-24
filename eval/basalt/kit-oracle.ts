@@ -71,7 +71,7 @@ const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = awai
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/agentflow.ts')]
+  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/agentflow.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]

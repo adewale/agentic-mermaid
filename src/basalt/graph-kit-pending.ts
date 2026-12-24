@@ -5,4 +5,3 @@
 // preview worker.
 import './families/block/install.ts'
 import './families/er/install.ts'
-import './families/swimlane/install.ts'
