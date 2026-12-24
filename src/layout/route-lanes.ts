@@ -960,7 +960,8 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
 }
 
 /** Same trunk/caption predicate over explicit roster handles and the exact
- * authored stroke/occurrence fields. Invisible peers remain part of the rule. */
+ * authored stroke/occurrence fields. Invisible peers remain part of the rule.
+ * Compare the result with null: a handle can be the number 0. */
 export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Edge[], read: (edge: Edge) => Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'inlineStyle' | 'edgeIndex'>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle, labelPosition: Point | undefined): Edge | null {
   const data = read(edge)
   if (!data.label || !labelPosition) return null

@@ -572,6 +572,12 @@ read **Breaking changes** before upgrading.
   No real diagram in the quality corpus reaches it. `LayoutMetricBudgetError`
   stays exported.
 
+- **A line beside a caption that sits on the first link's line draws the same on
+  both graph pipelines.** The newer pipeline ignored that conflict when the
+  other link was the diagram's first, and kept a longer turn on a line going
+  back up the chart. Only generated Flowcharts reached it; no real diagram in
+  the quality corpus changed.
+
 - **`ROUTE_STALE_AFTER_NODE_MOVE` no longer reports a line that only passes over
   the empty corner of a node's box.** It now asks whether the line runs through
   the node as drawn, which is what layout certification already counts.

@@ -1830,3 +1830,32 @@ test('the joined numeric runner preserves the actual nineteen-stage source resul
     expect(seen).toBe(actual.length); expect(seen).toBeGreaterThan(0)
   }
 })
+
+// d0's second loop has its caption on the line of the graph's first edge,
+// Basalt's edge handle 0. Read for truth, that conflict vanished, and d0 -> o1
+// kept the long exit stub the original pipeline shortens.
+test('a caption on the first edge\'s line is a conflict on both pipelines, at every stage', async () => {
+  const { withRouteStageObserver } = await import('../basalt/graph/route/index.ts')
+  const { expectOriginalRender } = await import('./helpers/basalt-public.ts')
+  const source = `flowchart RL
+  subgraph G [Search]
+    d0{"Go"}
+    i0{"Go"}
+  end
+  o1 --> d0
+  d0 ==> o0
+  o1 -->|two<br/>lines| i0
+  d0 -->|a longer branch label| d0
+  d0 -.->|a longer branch label| o1`
+  const plain = (point: Point | undefined) => point && { x: point.x, y: point.y }
+  type Stage = { pass: string; routes: unknown }
+  const original: Stage[] = [], basalt: Stage[] = []
+  withLayoutPassObserver((pass, value) => {
+    original.push({ pass, routes: (value as LayoutPassContext).edges.map(edge => ({ points: edge.points.map(plain), label: plain(edge.labelPosition) })) })
+  }, () => withRouteStageObserver((pass, state) => {
+    basalt.push({ pass, routes: state.edges.map(edge => ({ points: state.pathPoints(edge.path).map(plain), label: edge.label === undefined ? undefined : plain(state.point(edge.label)) })) })
+  }, () => expectOriginalRender(source)))
+  const shared = new Set(original.map(stage => stage.pass)), common = basalt.filter(stage => shared.has(stage.pass)), names = new Set(common.map(stage => stage.pass))
+  expect(names).toContain('applyRouteContracts')
+  expect(common).toEqual(original.filter(stage => names.has(stage.pass)))
+})
