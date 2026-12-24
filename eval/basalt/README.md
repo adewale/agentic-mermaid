@@ -328,9 +328,7 @@ difference between two sets in numeric (within 1e-6, passes), geometric
 (invariants and `quality:impact` metrics unchanged), worse, or unclassified,
 and fails on any of the last three without an entry in
 `g1b-approvals.json` naming the diagram and class. Two certificates agree when
-their status and content do: the work count (`checks.operations`, decision 28)
-is left out, and so is the wording of an `OUTPUT_SCOPE` issue and of the
-limitations, where each pipeline names its own unfinished proof.
+everything in them does but the work count (`checks.operations`, decision 28).
 
 Both gates also run a fixed option matrix (`option-matrix.ts`, decision 35):
 a sample of real diagrams again under each of `font: 'Arial'`, a fresh

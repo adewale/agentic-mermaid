@@ -22,8 +22,8 @@
 // `classify` pairs the sets by diagram id (a directory of bare `.svg` files
 // pairs by file name) and puts each byte difference in one class:
 //   numeric       the same document apart from numbers, each within 1e-6
-//                 (and the style scope hash, which hashes the whole output);
-//                 passes.
+//                 (and the style scope hash, which hashes the whole output),
+//                 and a certificate with the same issues; passes.
 //   geometric     the invariants hold as in the baseline (the same drawn
 //                 identities, relations and text; no render error; a
 //                 certificate no worse; no more hard rubric violations) and
@@ -119,12 +119,21 @@ function svgDefects(svg: string): number {
 }
 
 /** What a certificate says, for comparing two pipelines on one drawing: all of
- * it but the work it took (`checks.operations`, decision 28) and the wording
- * of an OUTPUT_SCOPE issue and of the limitations. Each pipeline names the
- * part of its own proof that stopped there, so only the code is shared. */
+ * it but the work it took (`checks.operations`, decision 28). */
 function certificateContent(certificate: PaintLayoutCertification): string {
-  const { limitations: _limitations, issues, checks: { operations: _operations, ...checks }, ...rest } = certificate
-  return JSON.stringify({ ...rest, checks, issues: issues.map(issue => issue.code === 'OUTPUT_SCOPE' ? { code: issue.code } : issue) })
+  const { checks: { operations: _operations, ...checks }, ...rest } = certificate
+  return JSON.stringify({ ...rest, checks })
+}
+/** The certificate fields two entries disagree on; of a list, the items only one side has. */
+function certificateDifference(a: string | undefined, b: string | undefined, only?: string): string {
+  const [x, y] = [a, b].map(text => JSON.parse(text ?? '{}') as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>]
+  const own = (value: unknown, other: unknown) => {
+    if (!Array.isArray(value) || !Array.isArray(other)) return JSON.stringify(value) ?? 'absent'
+    const theirs = new Set(other.map(item => JSON.stringify(item)))
+    return value.map(item => JSON.stringify(item)).filter(item => !theirs.has(item)).join(' ') || 'nothing more'
+  }
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(key => (!only || key === only) && JSON.stringify(x[key]) !== JSON.stringify(y[key]))
+    .map(key => `${key} ${own(x[key], y[key]).slice(0, 240)} → ${own(y[key], x[key]).slice(0, 240)}`).join(', ')
 }
 
 type Quality = { score: (layout: RenderedLayout, input: { svg?: string; painting?: Painting; source?: string }) => Record<string, number>; keys: string[]; order: (score: Record<string, number>) => number[]; hard: (layout: RenderedLayout) => number }
@@ -150,13 +159,17 @@ function classifyOne(id: string, base: Entry | undefined, cand: Entry | undefine
     return cand.error ? { id, class: 'worse', why: `candidate render error: ${cand.error}` } : { id, class: 'unclassified', why: `baseline render error only: ${base.error}` }
   }
   if (base.svg === cand.svg && base.status === cand.status && base.certificate === cand.certificate) return undefined
-  if (base.svg === cand.svg && base.status === cand.status) return { id, class: 'unclassified', why: `the ${base.status ?? 'missing'} certificate says something else: ${base.certificate} → ${cand.certificate}` }
+  if (base.svg === cand.svg && base.status === cand.status) return { id, class: 'unclassified', why: `${base.status} certificates differ: ${certificateDifference(base.certificate, cand.certificate)}` }
   if (base.svg === cand.svg) return rank(cand.status) > rank(base.status) ? { id, class: 'worse', why: `certificate ${base.status} → ${cand.status}` } : { id, class: 'unclassified', why: `certificate ${base.status} → ${cand.status}` }
   const distance = numericDistance(base.svg!, cand.svg!)
   // Numbers are compared by value, so a label respelled from 1.10 to 1.1 has
   // distance 0: a difference is numeric only when what is drawn reads the same.
   const sameMeaning = meaning(base.svg!) === meaning(cand.svg!)
-  if (sameMeaning && distance !== undefined && distance <= NUMERIC_TOLERANCE && rank(cand.status) <= rank(base.status)) return { id, class: 'numeric', why: `largest number change ${distance}` }
+  if (sameMeaning && distance !== undefined && distance <= NUMERIC_TOLERANCE && rank(cand.status) <= rank(base.status)) {
+    // Moved numbers move the certificate's own; what it found must not change.
+    const issues = certificateDifference(base.certificate, cand.certificate, 'issues')
+    return issues ? { id, class: 'unclassified', why: `certificates differ: ${issues}` } : { id, class: 'numeric', why: `largest number change ${distance}` }
+  }
   // Invariants: what is drawn, its validity and its certificate.
   const broken: string[] = []
   if (!sameMeaning) broken.push('drawn identities, relations or text changed')

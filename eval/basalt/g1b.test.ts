@@ -17,7 +17,7 @@ const cli = (...args: string[]) => {
 }
 
 const SOURCE = 'flowchart LR\n  A[Alpha] --> B[Beta 1.10]\n  B --> C[Gamma]\n  style C fill:#0e1117\n'
-const CASES = ['same', 'numeric', 'geometric', 'worse', 'respelled', 'recoloured', 'certificate'] as const
+const CASES = ['same', 'numeric', 'geometric', 'worse', 'respelled', 'recoloured', 'certificate', 'numeric-certificate'] as const
 
 test('classify: numeric passes, geometric and worse fail until approved by diagram and class, one-sided diagrams are unclassified', () => {
   const sources = temp.file('sources.json', JSON.stringify(CASES.map(id => ({ id, source: SOURCE }))))
@@ -42,9 +42,13 @@ test('classify: numeric passes, geometric and worse fail until approved by diagr
   edit('respelled', svg => svg.replaceAll('Beta 1.10', 'Beta 1.1'))
   // A fill changed between two colours that both parse as the number 0e…: a visible change.
   edit('recoloured', svg => svg.replaceAll('#0e1117', '#0e9999'))
-  // The same drawing and status, but the certificate reports an issue.
-  const recertified = index.entries.find(entry => entry.id === 'certificate')!
-  recertified.certificate = JSON.stringify({ ...JSON.parse(recertified.certificate), issues: [{ code: 'TEXT_OCCLUDED', id: 'node-label:A', message: 'constructed' }] })
+  // The same status, but the certificate reports an issue the baseline's does
+  // not: on the same drawing, and on one that is otherwise only numeric.
+  edit('numeric-certificate', moveA(4e-7))
+  for (const id of ['certificate', 'numeric-certificate']) {
+    const entry = index.entries.find(item => item.id === id)!
+    entry.certificate = JSON.stringify({ ...JSON.parse(entry.certificate), issues: [{ code: 'OUTPUT_SCOPE', id: 'written-graph', message: 'constructed' }] })
+  }
   // A diagram only the candidate has, in another option cell.
   writeFileSync(join(candidate, 'index.json'), JSON.stringify({ ...index, entries: [...index.entries, { id: 'extra', cell: 'font-arial', error: 'not rendered' }] }))
 
@@ -52,24 +56,25 @@ test('classify: numeric passes, geometric and worse fail until approved by diagr
   const first = cli('classify', baseline, candidate, '--approvals', none, '--json')
   expect(first.code, first.err).toBe(1)
   const report = JSON.parse(first.out) as { cells: unknown; differences: Array<{ id: string; class: string; approved?: string }>; failing: Array<{ id: string }> }
-  expect(Object.fromEntries(report.differences.map(d => [d.id, d.class]))).toEqual({ numeric: 'numeric', geometric: 'geometric', worse: 'worse', respelled: 'worse', recoloured: 'geometric', certificate: 'unclassified', extra: 'unclassified' })
-  expect(report.cells).toEqual({ default: { compared: 7, differ: 6, failing: 5 }, 'font-arial': { compared: 1, differ: 1, failing: 1 } })
-  expect(report.failing.map(d => d.id).sort()).toEqual(['certificate', 'extra', 'geometric', 'recoloured', 'respelled', 'worse'])
+  expect(Object.fromEntries(report.differences.map(d => [d.id, d.class]))).toEqual({ numeric: 'numeric', geometric: 'geometric', worse: 'worse', respelled: 'worse', recoloured: 'geometric', certificate: 'unclassified', 'numeric-certificate': 'unclassified', extra: 'unclassified' })
+  expect(report.cells).toEqual({ default: { compared: 8, differ: 7, failing: 6 }, 'font-arial': { compared: 1, differ: 1, failing: 1 } })
+  expect(report.failing.map(d => d.id).sort()).toEqual(['certificate', 'extra', 'geometric', 'numeric-certificate', 'recoloured', 'respelled', 'worse'])
 
   // An approval passes only the class it names.
   const wrongClass = temp.file('wrong.json', JSON.stringify([{ id: 'worse', class: 'geometric', reason: 'names the wrong class' }]))
-  expect(JSON.parse(cli('classify', baseline, candidate, '--approvals', wrongClass, '--json').out).failing.map((d: { id: string }) => d.id).sort()).toEqual(['certificate', 'extra', 'geometric', 'recoloured', 'respelled', 'worse'])
+  expect(JSON.parse(cli('classify', baseline, candidate, '--approvals', wrongClass, '--json').out).failing.map((d: { id: string }) => d.id).sort()).toEqual(['certificate', 'extra', 'geometric', 'numeric-certificate', 'recoloured', 'respelled', 'worse'])
   const approvals = temp.file('approvals.json', JSON.stringify([
     { id: 'geometric', class: 'geometric', reason: 'owner approved by name' },
     { id: 'worse', class: 'worse', reason: 'layout-tradeoff-approved' },
     { id: 'respelled', class: 'worse', reason: 'constructed' },
     { id: 'recoloured', class: 'geometric', reason: 'constructed' },
     { id: 'certificate', class: 'unclassified', reason: 'constructed' },
+    { id: 'numeric-certificate', class: 'unclassified', reason: 'constructed' },
     { id: 'extra', class: 'unclassified', reason: 'new diagram' },
   ]))
   const approved = cli('classify', baseline, candidate, '--approvals', approvals, '--json')
   expect(approved.code, approved.err).toBe(0)
-  expect(JSON.parse(approved.out).differences.filter((d: { approved?: string }) => d.approved).length).toBe(6)
+  expect(JSON.parse(approved.out).differences.filter((d: { approved?: string }) => d.approved).length).toBe(7)
 }, 120_000)
 
 test('classify: a non-numeric difference between bare SVG files, with no captured layout to measure, is unclassified', () => {
