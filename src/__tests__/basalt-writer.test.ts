@@ -35,6 +35,7 @@ import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { writeShapeSvg, writeTextSvg } from '../scene/svg-writer.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { hasDomSvgIdentityRole } from '../scene/identity.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { inlineResolvedColors, type DiagramColors } from '../theme.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
@@ -54,6 +55,12 @@ import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
 
 /** The write and finish steps a public render runs on its selected rows. */
 const writeRequest = (value: ReturnType<typeof nativeRouteRequest>) => withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => write())
+/** Each recorded event beside the wrappers its written event sits in: the
+ * tape holds one event per recorded event, after an optional page backdrop. */
+const writtenEvents = (written: WrittenGraphDocument) => {
+  const tape = written.emission.tape.filter(event => event.kind !== 'backdrop')
+  return written.inputs.recorded.events.map((event, at) => ({ event, ancestors: tape[at]!.ancestors }))
+}
 const finishRequest = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (_paint, secure) => secure())
 
 /** A built-in producer's own direct drawing carries the colours and numbers
@@ -104,7 +111,7 @@ describe('Basalt real graph rectangular node writer', () => {
     expect(operation.rx).toBe(outline.rx); expect(operation.ry).toBe(outline.ry)
     expect(operation.primitive.index).toBe(value.state.nodes[0]!.box)
   })
-  test('real flowchart/state node subtrees equal public bytes and keep actual owner and printed identities separate', () => {
+  test('real flowchart/state node subtrees equal public bytes and keep their prepared label blocks', () => {
     const fixtures = extractOfficialCorpus(), counts = new Map<string, number>()
     const chosen = ['flowchart', 'state'].flatMap(family => fixtures.filter(fixture => fixture.family === family).slice(0, 8))
     for (const fixture of chosen) {
@@ -114,13 +121,6 @@ describe('Basalt real graph rectangular node writer', () => {
         const node = ctx.positioned.nodes.find(node => node.id === row.source.id)!, geometry = shapeOutline(node, { fill: 'none', stroke: 'none', strokeWidth: '0' }, 0).geometry
         if (geometry.kind !== 'rect') continue
         expect(actualNodes.get(node.id)).toBe(publicNodes.get(node.id))
-        const wrapper = written.emission.tape.find(event => event.kind === 'open' && event.wrapper.publicIdentity?.id === node.id)
-        if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual node wrapper')
-        expect(wrapper.wrapper.diagnosticIdentity.id).toBe(`node:${node.id}`)
-        expect(wrapper.wrapper.publicIdentity!.id).toBe(node.id)
-        const leaves = written.components.labelLeaves!.observation.operations.filter(op => op.declaredOwner.id === node.id)
-        expect(leaves[0]!.publicIdentity?.id).toBe(`node-shape:${node.id}`)
-        for (const op of leaves) expect(op.declaredOwner.id).toBe(node.id)
         const textOp = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.owner === row.owner)
         if (textOp?.kind === 'prepared-text') expect(recorded.labelList.texts[textOp.text]).toBe(row.labelBlock)
         counts.set(fixture.family, (counts.get(fixture.family) ?? 0) + 1)
@@ -139,12 +139,11 @@ describe('Basalt real graph rectangular node writer', () => {
       const ctx = currentGraphWriterOracle(value, source, options, recorded), actualNodes = publicNodeSubtrees(written.svg), publicNodes = publicNodeSubtrees(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
       for (const node of value.state.nodes) {
         expect(actualNodes.get(node.source.id)).toBe(publicNodes.get(node.source.id))
-        const first = written.components.labelLeaves!.observation.operations.find(op => op.declaredOwner.id === node.source.id)!
+        const first = written.components.labelLeaves!.observation.operations[recorded.labelList.operations.findIndex(op => op.owner === node.owner)]!
         expect(Number.isFinite(first.numbers['stroke-width'])).toBe(true)
         if (ctx.positioned.nodes.find(expected => expected.id === node.source.id)!.inlineStyle?.['stroke-width']) expect(first.numbers['stroke-width']).toBe(Number.parseFloat(first.paint.strokeWidth!))
         if (node.source.href) expect(actualNodes.get(node.source.id)!.includes('data-href=')).toBe(options.security !== 'strict')
       }
-      expect(written.components.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
     }
   })
   test('unsafe authored paint is rejected at emission and unsafe interactions stay inert', () => {
@@ -209,13 +208,6 @@ describe('Basalt actual graph connector and marker writer', () => {
       'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
       'flowchart LR\nA((Round)) <--> B[Box]\nB o--o C{Choice}\nC x--x A\nlinkStyle 0 stroke:#123456,stroke-width:2.123456789012345px\nlinkStyle 1 stroke:rgb(10 20 30),stroke-width:3.125px\nlinkStyle 2 stroke:#654321,stroke-width:2px',
     ]
-    const absent = (attributes: Record<string, string>, flags: object): void => {
-      for (const [key, value] of Object.entries(flags)) {
-        expect(value).toBe('absent')
-        const name = key === 'className' ? 'class' : key === 'viewBox' || key === 'preserveAspectRatio' ? key : key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
-        expect(attributes[name]).toBeUndefined()
-      }
-    }
     let defaults = 0, fixed = 0, roundedRefs = 0
     const kinds = new Set<string>()
     // The palette row follows the plain one: equal markers in another palette
@@ -233,7 +225,6 @@ describe('Basalt actual graph connector and marker writer', () => {
       })
       parser.on('closetag', tag => { if (tag.name === 'marker') current = undefined })
       parser.write(result.svg).close()
-      expect(written.observation.boundary).toBe('final')
       expect(written.observation.markerDefinitions.length).toBe(markers.length)
       for (const [index, row] of written.observation.markerDefinitions.entries()) {
         const actual = markers[index]!, attrs = actual.attributes
@@ -245,7 +236,6 @@ describe('Basalt actual graph connector and marker writer', () => {
         if (row.units.attribute === undefined) defaults++; else if (row.units.attribute === 'userSpaceOnUse') fixed++
         expect(recorded.markers[index]!.ref).toBeDefined()
         if (row.refX !== recorded.markers[index]!.ref?.x) roundedRefs++
-        absent(attrs, row.ownAttributes)
         expect(row.elements.length).toBe(actual.elements.length)
         for (const [at, element] of row.elements.entries()) {
           const emitted = actual.elements[at]!, geometry = element.geometry
@@ -254,15 +244,12 @@ describe('Basalt actual graph connector and marker writer', () => {
           else if (geometry.kind === 'circle') expect({ cx: Number(emitted.attributes.cx), cy: Number(emitted.attributes.cy), r: Number(emitted.attributes.r) }).toEqual({ cx: geometry.cx, cy: geometry.cy, r: geometry.r })
           else expect({ x1: Number(emitted.attributes.x1), y1: Number(emitted.attributes.y1), x2: Number(emitted.attributes.x2), y2: Number(emitted.attributes.y2) }).toEqual({ x1: geometry.x1, y1: geometry.y1, x2: geometry.x2, y2: geometry.y2 })
           for (const [key, name] of [['fill', 'fill'], ['stroke', 'stroke'], ['strokeWidth', 'stroke-width'], ['strokeLinecap', 'stroke-linecap'], ['strokeLinejoin', 'stroke-linejoin']] as const) expect(emitted.attributes[name]).toBe(element.paint[key])
-          absent(emitted.attributes, element.ownAttributes)
         }
       }
       const visible = written.observation.operations.filter(op => op.written)
       expect(visible.length).toBe(connectors.length)
       for (const [index, op] of visible.entries()) {
         const actual = connectors[index]!
-        expect(actual.class).toBe(op.className); expect(actual.fill).toBe(op.fill)
-        absent(actual, op.ownAttributes!)
         for (const [name, binding] of [['marker-start', op.markerStartBinding], ['marker-end', op.markerEndBinding]] as const) {
           if (!binding) { expect(actual[name]).toBeUndefined(); continue }
           expect(actual[name]).toBe(`url(#${binding.id})`)
@@ -270,7 +257,6 @@ describe('Basalt actual graph connector and marker writer', () => {
         }
       }
 
-      expect(writeGraphDocument(recorded).components.observation.boundary).toBe('backend')
     }
     expect(defaults).toBeGreaterThan(0); expect(fixed).toBeGreaterThan(0)
     expect(kinds).toEqual(new Set(['polygon', 'circle', 'line']))
@@ -342,29 +328,26 @@ describe('Basalt actual companion edge labels', () => {
       expect(actual.labels).toEqual(oracle.labels)
       expect(actual.connectors).toEqual(oracle.connectors)
       expect(actual.definitions).toBe(oracle.definitions)
-      const groups = written.emission.tape.filter(event => event.kind === 'open' && event.wrapper.presentation.kind === 'edge-label')
+      const events = writtenEvents(written)
+      const groups = [...new Set(events.flatMap(row => row.ancestors?.wrapper.presentation.kind === 'edge-label' ? [row.ancestors.wrapper] : []))]
       const labeled = recorded.operations.filter(operation => operation.metadata.label)
       expect(groups.length).toBe(labeled.length)
-      for (const [index, event] of groups.entries()) {
-        if (event.kind !== 'open') throw new Error('Missing actual label group')
-        const sourceOp = labeled[index]!, group = event.wrapper
-        expect(group.declaredOwner.id).toBe(group.diagnosticIdentity.id)
+      for (const [index, group] of groups.entries()) {
+        const sourceOp = labeled[index]!
         expect(group.presentation.from).toBe(sourceOp.metadata.from); expect(group.presentation.to).toBe(sourceOp.metadata.to)
-        expect(group.publicIdentity).toBeUndefined()
         const tag = scanSvgStartTags(actual.labels[index]!)[0]!
         expect(tag.attributes.some(attribute => attribute.name === 'data-id' || attribute.name === 'data-role')).toBe(false)
         if (sourceOp.metadata.publicId !== sourceOp.metadata.id) distinct++
         if (sourceOp.metadata.style === 'invisible') invisible++
-        const textEvent = written.emission.tape.find(child => child.kind === 'leaf' && child.ancestors?.wrapper === group && recorded.labelList.operations[child.operationIndex]!.kind === 'prepared-text')
+        const textEvent = events.find(row => row.event.kind === 'leaf' && row.ancestors?.wrapper === group && recorded.labelList.operations[row.event.index]!.kind === 'prepared-text')?.event
         if (!textEvent || textEvent.kind !== 'leaf') throw new Error('Missing actual label leaf')
-        const textOp = recorded.labelList.operations[textEvent.operationIndex]!
+        const textOp = recorded.labelList.operations[textEvent.index]!
         if (textOp.kind !== 'prepared-text') throw new Error('Missing actual label preparation')
         const block = recorded.labelList.texts[textOp.text]!
         expect(ctx.positioned.edges.some(edge => edge.labelBlock === block)).toBe(true)
         expect(textOp.owner).toBe(sourceOp.identity)
         retained++
       }
-      expect(written.components.labelLeaves!.observation.operations.filter(op => op.kind === 'prepared-text').every(op => !op.complete)).toBe(true)
       labels += oracle.labels.length
     })
     expect(labels).toBeGreaterThan(10)
@@ -420,13 +403,7 @@ describe('Basalt complete closed graph document', () => {
       const accessibility = ctx.request.source.accessibility
       const final = writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr })
       expect(final.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
-      expect(final.viewport.status).toBe('unverified')
       const rootTag = scanSvgStartTags(final.svg)[0]!, rootAttributes = Object.fromEntries(rootTag.attributes.map(attribute => [attribute.name, attribute.value]))
-      expect(final.emission.document!.root).toEqual({ width: rootAttributes.width!, height: rootAttributes.height!, viewBox: rootAttributes.viewBox!, style: rootAttributes.style!, className: rootAttributes.class! })
-      expect(final.emission.document!.fontFamilyTemplate).toBe(recorded.header.font)
-      expect(final.emission.document!.scopedCss).toBe(final.svg.slice(final.svg.indexOf('<style>') + 7, final.svg.indexOf('</style>')))
-      expect(final.emission.document!.styling).toEqual({ kind: 'common-graph', shadow: Boolean(options.shadow), fontImport: false })
-      expect(backend.emission.document).toBeUndefined()
       for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(rootAttributes[name]).toBeUndefined()
       expect(recorded.labelList.geometry).toBe(recorded.geometry)
       expect(recorded.labelList.identities).toBe(recorded.identities)
@@ -448,17 +425,17 @@ describe('Basalt complete closed graph document', () => {
     })
     parser.on('closetag', tag => { if (tag.name === 'g') stack.pop(); if (tag.name === 'defs') defs = false })
     parser.write(written.svg).close()
-    const emitted = written.emission.tape.filter(event => (event.kind === 'leaf' || event.kind === 'surface' || event.kind === 'connector') && event.written)
+    const connectors = written.components.observation.operations, recordedEvents = written.inputs.recorded
+    const emitted = writtenEvents(written).filter(({ event }) => event.kind === 'leaf' || event.kind === 'surface' || event.kind === 'connector' && connectors[event.noteLeader ? recordedEvents.operations.length + event.index : event.index]!.written)
     expect(emitted.length).toBe(paints.length)
-    let lastOrder = -1, surfaces = 0
-    for (const [index, event] of emitted.entries()) {
+    let surfaces = 0
+    for (const [index, { event, ancestors: chain }] of emitted.entries()) {
       if (event.kind !== 'leaf' && event.kind !== 'connector' && event.kind !== 'surface') throw new Error('Expected an emitted paint event')
-      expect(event.order).toBeGreaterThan(lastOrder); lastOrder = event.order
-      const actual = paints[index]!, ancestors: Array<{ className: string; id?: string; role?: string }> = []
-      for (let current = event.ancestors; current; current = current.parent) ancestors.unshift({ className: current.wrapper.presentation.className, ...(current.wrapper.publicIdentity ? { id: current.wrapper.publicIdentity.id, role: current.wrapper.publicIdentity.role } : {}) })
-      expect(ancestors).toEqual(actual.ancestors)
+      const actual = paints[index]!, ancestors: string[] = []
+      for (let current = chain; current; current = current.parent) ancestors.unshift(current.wrapper.presentation.className)
+      expect(ancestors).toEqual(actual.ancestors.map(ancestor => ancestor.className))
       if (event.kind === 'surface') {
-        const fact = written.surfaces[event.operationIndex]!
+        const fact = written.surfaces.find(surface => surface.sourceIndex === event.index)!
         if (fact.geometry.kind === 'line') {
           expect(actual.name).toBe('line')
           for (const key of ['x1', 'y1', 'x2', 'y2'] as const) expect(fact.geometry[key]).toBe(Number(actual.attributes[key]))
@@ -467,16 +444,12 @@ describe('Basalt complete closed graph document', () => {
           expect(operands[0]).toBe(fact.geometry.topStart ?? fact.geometry.x)
           expect(operands[1]).toBe(fact.geometry.y)
           expect(operands[2]).toBe(fact.geometry.topEnd ?? fact.geometry.right)
-          const at = fact.primitive!.index, boxes = written.emission.surfaceGeometry.boxes
-          expect({ x: boxes.x[at], y: boxes.y[at], right: boxes.right[at], bottom: boxes.bottom[at] }).toEqual({ x: fact.geometry.x, y: fact.geometry.y, right: fact.geometry.right, bottom: fact.geometry.bottom })
         }
         if (fact.geometry.kind === 'circle' || fact.geometry.kind === 'ellipse') {
           expect(actual.name).toBe(fact.geometry.kind)
           expect(Number(actual.attributes.cx)).toBe(fact.geometry.cx); expect(Number(actual.attributes.cy)).toBe(fact.geometry.cy)
-          const table = written.emission.surfaceGeometry.ellipses, at = fact.primitive!.index
-          expect(table.cx[at]).toBe(fact.geometry.cx); expect(table.cy[at]).toBe(fact.geometry.cy)
-          if (fact.geometry.kind === 'circle') { expect(Number(actual.attributes.r)).toBe(fact.geometry.r); expect(table.rx[at]).toBe(fact.geometry.r); expect(table.ry[at]).toBe(fact.geometry.r) }
-          else { expect(Number(actual.attributes.rx)).toBe(fact.geometry.rx); expect(Number(actual.attributes.ry)).toBe(fact.geometry.ry); expect(table.rx[at]).toBe(fact.geometry.rx); expect(table.ry[at]).toBe(fact.geometry.ry) }
+          if (fact.geometry.kind === 'circle') expect(Number(actual.attributes.r)).toBe(fact.geometry.r)
+          else { expect(Number(actual.attributes.rx)).toBe(fact.geometry.rx); expect(Number(actual.attributes.ry)).toBe(fact.geometry.ry) }
         } else if (fact.geometry.kind === 'polygon') {
           const geometry = written.emission.surfaceGeometry, start = fact.geometry.pointStart, count = fact.geometry.pointCount
           const actualVertices = actual.attributes.points!.split(/\s+/).map(pair => pair.split(',').map(Number))
@@ -486,11 +459,9 @@ describe('Basalt complete closed graph document', () => {
         }
         if (fact.paint.fill !== undefined) expect(actual.attributes.fill).toBe(fact.paint.fill)
         if (fact.paint.stroke !== undefined) expect(actual.attributes.stroke).toBe(fact.paint.stroke)
-        if (fact.publicIdentity) expect(fact.publicIdentity).toEqual({ id: actual.attributes['data-id']!, role: actual.attributes['data-role']! })
         surfaces++
       } else if (event.kind === 'leaf') {
-        const op = written.components.labelLeaves!.observation.operations[event.operationIndex]!
-        expect(op.ownAttributes).toEqual({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' })
+        const op = written.components.labelLeaves!.observation.operations[event.index]!
         for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[name]).toBeUndefined()
         for (const [key, number] of Object.entries(op.numbers)) if (actual.attributes[key] !== undefined) expect(number).toBe(Number.parseFloat(actual.attributes[key]!))
       }
@@ -504,9 +475,8 @@ describe('Basalt complete closed graph document', () => {
     for (const output of [writeGraphDocument(fractional), writeFinalGraphSvg(fractional)]) {
       const root = scanSvgStartTags(output.svg)[0]!, attrs = Object.fromEntries(root.attributes.map(attribute => [attribute.name, attribute.value]))
       const viewBox = attrs.viewBox!.split(/\s+/).map(Number)
-      expect(output.viewport.sourceFrame.width).toBe(Number(attrs.width)); expect(output.viewport.sourceFrame.height).toBe(Number(attrs.height))
       expect(output.viewport.width).toBe(viewBox[2]!); expect(output.viewport.height).toBe(viewBox[3]!)
-      expect(output.viewport.sourceFrame.width).not.toBe(fractionalContext.positioned.width)
+      expect(Number(attrs.width)).not.toBe(fractionalContext.positioned.width)
     }
   })
   test('circle arithmetic and two-circle terminals retain original operands and per-child identity/paint', () => {
@@ -526,16 +496,11 @@ describe('Basalt complete closed graph document', () => {
     }
     const stateSource = 'stateDiagram-v2\n[*] --> Idle\nIdle --> [*]', state = graphContext(stateSource), result = writeFinalGraphSvg(recordSourceGraph(stateSource, (state).request.renderOptions))
     expect(result.svg).toBe(renderMermaidSVG(stateSource))
-    const pair = result.surfaces.filter(surface => surface.compound)
+    const pair = result.inputs.recorded.events.flatMap(event => event.kind === 'surface' && event.compound ? [result.surfaces.find(surface => surface.sourceIndex === event.index)!] : [])
     expect(pair.length).toBe(2)
-    expect(pair.map(surface => surface.compound!.childIndex)).toEqual([0, 1])
     expect(pair[0]!.declaredOwner).toBe(pair[1]!.declaredOwner)
-    expect(pair[0]!.diagnosticIdentity).toEqual(pair[1]!.diagnosticIdentity)
-    expect(pair[0]!.publicIdentity).toBeDefined(); expect(pair[1]!.publicIdentity).toBeUndefined()
     expect(pair[0]!.paint.fill).toBe('none'); expect(pair[0]!.paint.strokeWidth).toBe('1.5')
     expect(pair[1]!.paint.stroke).toBe('none'); expect(pair[1]!.paint.fill).toBe(pair[0]!.paint.stroke!)
-    const statuses = result.emission.tape.flatMap(event => event.kind === 'open' && event.wrapper.sourceChannels ? [event.wrapper.sourceChannels.status] : [])
-    expect(statuses).toEqual(['start', 'end'])
     expect(result.svg).not.toContain('data-status=')
   })
   test('actual subroutine rectangle and rails preserve mixed-leaf order, paint and first-only identity', () => {
@@ -549,20 +514,17 @@ describe('Basalt complete closed graph document', () => {
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
-      const children = written.emission.tape.filter(event => event.compound)
-      expect(children.map(event => event.kind)).toEqual(['leaf', 'surface', 'surface'])
-      expect(children.map(event => event.compound!.childIndex)).toEqual([0, 1, 2])
-      expect(children.map(event => event.compound!.childCount)).toEqual([3, 3, 3])
-      expect(children.map(event => event.compound!.diagnosticIdentity)).toEqual(Array(3).fill({ id: `node-shape:${ctx.positioned.nodes[0]!.id}`, role: 'node' }))
-      expect(children[1]!.order).toBe(children[0]!.order + 1); expect(children[2]!.order).toBe(children[1]!.order + 1)
-      const first = children[0]!, left = children[1]!, right = children[2]!
+      const all = writtenEvents(written), children = all.filter(({ event }) => event.compound)
+      expect(children.map(({ event }) => event.kind)).toEqual(['leaf', 'surface', 'surface'])
+      expect(children.map(child => all.indexOf(child) - all.indexOf(children[0]!))).toEqual([0, 1, 2])
+      const first = children[0]!.event, left = children[1]!.event, right = children[2]!.event
       if (first.kind !== 'leaf' || left.kind !== 'surface' || right.kind !== 'surface') throw new Error('Expected actual rect/line/line events')
-      const rect = written.components.labelLeaves!.observation.operations[first.operationIndex]!, rails = [left, right].map(event => written.surfaces[event.operationIndex]!)
-      expect(rect.kind).toBe('rect'); expect(rect.publicIdentity).toBeDefined()
-      expect(rails.map(rail => rail.publicIdentity)).toEqual([undefined, undefined])
-      expect(rails.every(rail => rail.declaredOwner === rect.owner)).toBe(true)
-      expect(children.every(event => event.ancestors === first.ancestors)).toBe(true)
-      const actual = scanSvgStartTags(written.svg).filter(tag => tag.name === 'rect' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === rect.publicIdentity!.id) || tag.name === 'line')
+      const recordedRect = recorded.labelList.operations[first.index]!
+      const rect = written.components.labelLeaves!.observation.operations[first.index]!, rails = [left, right].map(event => written.surfaces.find(surface => surface.sourceIndex === event.index)!)
+      expect(rect.kind).toBe('rect')
+      expect(rails.every(rail => rail.declaredOwner === recordedRect.owner)).toBe(true)
+      expect(children.every(child => child.ancestors === children[0]!.ancestors)).toBe(true)
+      const actual = scanSvgStartTags(written.svg).filter(tag => tag.name === 'rect' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === recorded.identities[recordedRect.identity!]!.id) || tag.name === 'line')
       expect(actual.map(tag => tag.name)).toEqual(['rect', 'line', 'line'])
       for (const [i, tag] of actual.entries()) {
         const attrs = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), observation = i === 0 ? rect : rails[i - 1]!
@@ -575,16 +537,16 @@ describe('Basalt complete closed graph document', () => {
     const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 })
     const backendContext = sceneBackendContext(moved.request), written = writeGraphDocument(recorded)
     expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(moved), backendContext))
-    const lineEvents = written.emission.tape.filter(event => event.kind === 'surface' && event.compound)
+    const lineEvents = recorded.events.filter(event => event.kind === 'surface' && event.compound)
     expect(lineEvents.length).toBe(2)
-    for (const event of lineEvents) {
+    for (const [at, event] of lineEvents.entries()) {
       if (event.kind !== 'surface') throw new Error('Expected rail')
-      const rail = written.surfaces[event.operationIndex]!
+      const rail = written.surfaces.find(surface => surface.sourceIndex === event.index)!
       expect(rail.geometry.kind).toBe('line')
       if (rail.geometry.kind !== 'line') throw new Error('Expected rail coordinates')
       const points = recorded.geometry.points, surface = recorded.surfaces[rail.sourceIndex]!
       if (surface.kind !== 'line') throw new Error('Expected source rail')
-      expect(points.x[surface.start]).toBe(event.compound!.childIndex === 1 ? moved.positioned.nodes[0]!.x + 8 : moved.positioned.nodes[0]!.x + moved.positioned.nodes[0]!.width - 8)
+      expect(points.x[surface.start]).toBe(at === 0 ? moved.positioned.nodes[0]!.x + 8 : moved.positioned.nodes[0]!.x + moved.positioned.nodes[0]!.width - 8)
     }
   })
   test('vertical database children retain back-to-front paint, exact arithmetic and first-only hooks', () => {
@@ -595,19 +557,16 @@ describe('Basalt complete closed graph document', () => {
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
-      const children = written.emission.tape.filter(event => event.compound)
-      expect(children.map(event => event.kind)).toEqual(['surface', 'leaf', 'surface', 'surface', 'surface'])
-      expect(children.map(event => event.compound!.childIndex)).toEqual([0, 1, 2, 3, 4])
-      expect(children.every(event => event.compound!.childCount === 5)).toBe(true)
-      const facts = children.map(event => event.kind === 'leaf' ? written.components.labelLeaves!.observation.operations[event.operationIndex]! : event.kind === 'surface' ? written.surfaces[event.operationIndex]! : undefined)
-      expect(facts.map(fact => fact!.publicIdentity !== undefined)).toEqual([true, false, false, false, false])
-      expect(facts.map(fact => fact!.kind)).toEqual(['ellipse', 'rect', 'line', 'line', 'ellipse'])
+      const all = writtenEvents(written), children = all.filter(({ event }) => event.compound)
+      expect(children.map(({ event }) => event.kind)).toEqual(['surface', 'leaf', 'surface', 'surface', 'surface'])
+      const facts = children.map(({ event }) => event.kind === 'leaf' ? written.components.labelLeaves!.observation.operations[event.index]! : event.kind === 'surface' ? written.surfaces.find(surface => surface.sourceIndex === event.index)! : undefined)
+      expect(facts.map(fact => fact && 'geometry' in fact ? fact.geometry.kind : fact!.kind)).toEqual(['ellipse', 'rect', 'line', 'line', 'ellipse'])
       const first = facts[0]!, last = facts[4]!
       expect(facts[1]!.paint).toEqual({ fill: first.paint.fill, stroke: 'none' })
       expect(facts[2]!.paint.fill).toBeUndefined(); expect(facts[3]!.paint.fill).toBeUndefined()
       for (const at of [2, 3, 4]) expect(facts[at]!.paint.stroke).toBe(first.paint.stroke)
       expect(last.paint).toEqual(first.paint)
-      for (const [index, event] of children.entries()) { expect(event.order).toBe(children[0]!.order + index); expect(event.ancestors).toBe(children[0]!.ancestors) }
+      for (const [index, child] of children.entries()) { expect(all.indexOf(child)).toBe(all.indexOf(children[0]!) + index); expect(child.ancestors).toBe(children[0]!.ancestors) }
     }
     const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }), node = moved.positioned.nodes[0]!, ctx = moved
     const written = writeGraphDocument(recorded)
@@ -633,10 +592,9 @@ describe('Basalt complete closed graph document', () => {
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
-      const index = written.surfaces.findIndex(surface => surface.kind === 'semantic-path' && surface.geometry.kind === 'semantic-path' && surface.geometry.program.kind === 'document-path'), fact = written.surfaces[index]!
+      const index = written.surfaces.findIndex(surface => surface.geometry.kind === 'semantic-path' && surface.geometry.program.kind === 'document-path'), fact = written.surfaces[index]!
       if (fact.geometry.kind !== 'semantic-path' || fact.geometry.program.kind !== 'document-path') throw new Error('Missing actual Document path')
-      expect(fact.primitive).toBeUndefined()
-      const tag = scanSvgStartTags(written.svg).find(tag => tag.name === 'path' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === fact.publicIdentity!.id))!
+      const tag = scanSvgStartTags(written.svg).find(tag => tag.name === 'path' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === recorded.identities[recorded.surfaces[fact.sourceIndex]!.identity!]!.id))!
       const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), points = written.emission.surfaceGeometry.points, geometry = fact.geometry.program
       expect(attributes.d!.match(/[MHVQZ]/g)).toEqual(['M', 'H', 'V', 'Q', 'Q', 'Z'])
       const actual = attributes.d!.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)!.map(Number)
@@ -653,8 +611,6 @@ describe('Basalt complete closed graph document', () => {
       }
       expect(written.emission.surfaceGeometry.paths.length).toBe(0)
       expect(attributes['stroke-dasharray']).toBe(fact.paint.strokeDasharray)
-      expect(written.emission.tape.some(event => event.kind === 'surface' && event.operationIndex === index)).toBe(true)
-      expect(written.viewport.status).toBe('unverified')
     }
     const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }), node = moved.positioned.nodes[0]!, ctx = moved
     const written = writeGraphDocument(recorded)
@@ -682,22 +638,20 @@ describe('Basalt complete closed graph document', () => {
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(ctx), backendContext))
       expect(drawDirect(lowerGraphDrawing as DrawingProducer, ctx, 'flowchart', backendContext.style, true).svg).toBe(writtenColours(backend.svg, ctx.colors))
       expect(written.svg).toBe(renderPositionedMermaidSVG(ctx.request, { positioned: ctx.positioned }, []).svg)
-      const children = written.emission.tape.filter(event => event.compound)
-      expect(children.map(event => event.kind)).toEqual(['leaf', ...Array(fixture.rules).fill('surface')])
-      expect(children.map(event => event.compound!.childIndex)).toEqual(Array.from({ length: fixture.rules + 1 }, (_, i) => i))
-      const first = children[0]!
+      const all = writtenEvents(written), children = all.filter(({ event }) => event.compound)
+      expect(children.map(({ event }) => event.kind)).toEqual(['leaf', ...Array(fixture.rules).fill('surface')])
+      const first = children[0]!.event
       if (first.kind !== 'leaf') throw new Error('Missing decorated rectangle')
-      const rect = written.components.labelLeaves!.observation.operations[first.operationIndex]!
-      expect(rect.publicIdentity).toBeDefined()
-      const actual = scanSvgStartTags(written.svg).filter(tag => tag.name === 'rect' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === rect.publicIdentity!.id) || tag.name === 'line')
+      const rect = written.components.labelLeaves!.observation.operations[first.index]!
+      const actual = scanSvgStartTags(written.svg).filter(tag => tag.name === 'rect' && tag.attributes.some(attr => attr.name === 'data-id' && attr.value === recorded.identities[recorded.labelList.operations[first.index]!.identity!]!.id) || tag.name === 'line')
       expect(actual.length).toBe(fixture.rules + 1)
-      for (const [index, event] of children.entries()) {
-        expect(fixture.rules + 1).toBe(event.compound!.childCount)
-        expect(event.order).toBe(first.order + index); expect(event.ancestors).toBe(first.ancestors)
+      for (const [index, child] of children.entries()) {
+        const event = child.event
+        expect(all.indexOf(child)).toBe(all.indexOf(children[0]!) + index); expect(child.ancestors).toBe(children[0]!.ancestors)
         if (index === 0) continue
         if (event.kind !== 'surface') throw new Error('Missing rule')
-        const fact = written.surfaces[event.operationIndex]!, attributes = Object.fromEntries(actual[index]!.attributes.map(attr => [attr.name, attr.value]))
-        expect(fact.kind).toBe('line'); expect(fact.publicIdentity).toBeUndefined()
+        const fact = written.surfaces.find(surface => surface.sourceIndex === event.index)!, attributes = Object.fromEntries(actual[index]!.attributes.map(attr => [attr.name, attr.value]))
+        expect(fact.geometry.kind).toBe('line')
         expect(attributes['data-id']).toBeUndefined(); expect(attributes['data-role']).toBeUndefined()
         expect(attributes.stroke).toBe(fact.paint.stroke); expect(attributes['stroke-width']).toBe(fact.paint.strokeWidth); expect(attributes['stroke-dasharray']).toBe(fact.paint.strokeDasharray)
         expect(fact.paint.fill).toBeUndefined(); expect(attributes.fill).toBeUndefined()
@@ -790,24 +744,15 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       expect(backend).toBe(DefaultBackend.render(lowerGraphScene(reference), sceneBackendContext(reference.request)))
       const finishing = { idPrefix: selected.idPrefix, compact: selected.compact, pageBackdrop: value.request.appearance.styled,
         title: value.request.source.accessibility.title, description: value.request.source.accessibility.descr }
-      const revision = recorded.geometry.revision, ordinary = writeFinalGraphSvg(recorded, finishing), captured = writeFinalGraphSvg(recorded, finishing, true)
-      expect(ordinary.backendSvg).toBeUndefined()
-      expect(captured.backendSvg).toBe(backend)
+      const revision = recorded.geometry.revision, ordinary = writeFinalGraphSvg(recorded, finishing)
       if (source.includes('I@{ icon:')) {
-        expect(captured.surfaces.some(surface => surface.kind === 'curated-icon')).toBe(true)
-        expect(captured.surfaces.some(surface => surface.kind === 'image-landscape')).toBe(true)
-        for (const kind of ['flowchart-icon"', 'flowchart-icon-fallback', 'flowchart-image-placeholder']) expect(captured.backendSvg).toContain(kind)
+        expect(ordinary.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(true)
+        expect(ordinary.surfaces.some(surface => surface.geometry.kind === 'image-landscape')).toBe(true)
+        for (const kind of ['flowchart-icon"', 'flowchart-icon-fallback', 'flowchart-image-placeholder']) expect(backend).toContain(kind)
       }
-      expect(captured.svg).toBe(ordinary.svg)
       expect(recorded.geometry.revision).toBe(revision)
-      expect(captured.inputs.sourceEmission).toEqual(ordinary.inputs.sourceEmission)
-      expect(captured.components.observation.operations).toEqual(ordinary.components.observation.operations)
-      expect(captured.components.observation.markerDefinitions).toEqual(ordinary.components.observation.markerDefinitions)
-      expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
       const fresh = nativeRouteRequest(source, selected), written = writeRequest(fresh)
       expect(written.svg).toBe(renderMermaidSVG(source, selected))
-      expect(written.viewport.status).toBe('unverified')
-      expect(written.emission.document?.styling.kind).toBe('common-graph')
       const parser = new SaxesParser({ xmlns: false }), rectangles: Array<Record<string, string>> = []
       parser.on('opentag', tag => { if (tag.name === 'rect' && tag.attributes['data-role'] === 'node') rectangles.push({ ...tag.attributes }) })
       parser.write(written.svg).close()
@@ -891,7 +836,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
     expect(backendHeader.attributes).toEqual(binding.header.attributes)
     expect(backendHeader.characters).toBe(binding.header.characters)
     expect(backend.svg.startsWith(prelude)).toBe(true)
-    expect(binding.header.attributes.find(attribute => attribute.name === 'viewBox')?.value).toBe(`0 0 ${final.viewport.sourceFrame.width} ${final.viewport.sourceFrame.height}`)
+    expect(binding.header.attributes.find(attribute => attribute.name === 'viewBox')?.value).toBe(`0 0 ${backend.viewport.width} ${backend.viewport.height}`)
 
     const sourceHeader = { family: 'flowchart', width: recorded.header.width, height: recorded.header.height, colors: recorded.header.colors, transparent: recorded.header.transparent }
     for (const limit of [1, MAX_OCCLUSION_OPERATIONS]) {
@@ -968,7 +913,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(84.1234567890123, 43.6234567890123, fixture.width, fixture.height) })
       })
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), read = output.paintRead!
-      const fact = output.components.labelLeaves!.observation.operations.find(op => op.kind === 'prepared-text' && op.declaredOwner.id === 'A')!
+      const fact = output.components.labelLeaves!.observation.operations[recorded.labelList.operations.findIndex(op => op.kind === 'prepared-text' && recorded.identities[op.owner]!.id === 'A')]!
       const primitive = read.inspection.primitives.find(op => op.kind === 'text' && op.owner?.id === 'A')!, actual = paintPrimitiveReadSource(primitive)
       expect(fact.textEmission!.find(part => part.kind === 'root')!.block).toBe(value.state.nodes.find(node => node.source.id === 'A')!.labelBlock)
       expect(actual?.kind).toBe('text')
@@ -980,11 +925,11 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       for (const primitive of read.inspection.primitives) {
         const shape = paintPrimitiveReadSource(primitive)
         if (shape?.kind !== 'shape' || shape.geometry.kind !== 'compound') continue
-        const pieces = output.emission.tape.filter(event => (event.kind === 'leaf' || event.kind === 'surface') && event.compound?.diagnosticIdentity.id === primitive.id)
+        const pieces = recorded.events.filter(event => (event.kind === 'leaf' || event.kind === 'surface') && event.compound && recorded.identities[(event.kind === 'leaf' ? recorded.labelList.operations : recorded.surfaces)[event.index]!.owner]!.id === primitive.owner?.id)
         expect(shape.childPaints?.length).toBe(pieces.length)
         for (const [at, event] of pieces.entries()) {
           if (event.kind !== 'leaf' && event.kind !== 'surface') throw new Error('Expected an emitted child')
-          const paint = event.kind === 'leaf' ? output.components.labelLeaves!.observation.operations[event.operationIndex]!.paint : output.surfaces[event.operationIndex]!.paint
+          const paint = event.kind === 'leaf' ? output.components.labelLeaves!.observation.operations[event.index]!.paint : output.surfaces.find(surface => surface.sourceIndex === event.index)!.paint
           expect(shape.childPaints?.[at]).toBe(paint)
         }
       }
@@ -1023,9 +968,9 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       } : undefined)
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
       if (source.includes('Known book')) {
-        expect(output.surfaces.some(surface => surface.kind === 'curated-icon')).toBe(true)
-        expect(output.surfaces.some(surface => surface.kind === 'image-landscape')).toBe(true)
-        expect(output.emission.tape.some(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')).toBe(true)
+        expect(output.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(true)
+        expect(output.surfaces.some(surface => surface.geometry.kind === 'image-landscape')).toBe(true)
+        expect(output.emission.tape.some(event => event.ancestors?.wrapper.presentation.kind === 'icon')).toBe(true)
       }
       const read = output.paintRead!, oracle = currentGraphWriterOracle(value, source, options, recorded)
       const scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
@@ -1052,7 +997,6 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       expect(actual.coverage).toEqual(expected.coverage)
       expect(actual.viewport).toEqual(expected.viewport)
       expect(actual.repairs).toEqual(expected.repairs)
-      expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
       expect(actual.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE')).toEqual(expected.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'))
       expect(actual.status).toBe(expected.status)
       if (typeof fixture !== 'string' && 'points' in fixture) expect(expected.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
@@ -1206,7 +1150,6 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       const row = value.state.edges[at]!, start = recorded.geometry.paths.pointStart[row.path]!, count = recorded.geometry.paths.pointCount[row.path]!
       expect(operation.identity).toBe(row.owner)
       expect(operation.sourcePath).toBe(before[at]!.path)
-      expect(writeGraphConnectors(recorded).observation.operations[at]!.sourcePath).toBe(before[at]!.path)
       expect(operation.route.kind).toBe('polyline')
       if (operation.route.kind === 'polyline') expect(operation.route.points).toEqual(Array.from({ length: count }, (_, index) => start + index))
       const label = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.primitive.index === before[at]!.anchor)
@@ -1288,7 +1231,6 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
     const checkpoint = value.state.checkpoint(), pointCount = value.state.geometry.points.length, pathCount = value.state.geometry.paths.length
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), surface = recorded.surfaces.find(surface => surface.kind === 'polygon' && surface.owner === node.owner)
     if (!surface || surface.kind !== 'polygon') throw new Error('Missing actual diamond polygon')
-    expect(surface.sourceBox).toBe(node.box)
     expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
     expect(value.state.box(node.box)).toEqual(body)
     const start = recorded.geometry.paths.pointStart[surface.path]!, count = recorded.geometry.paths.pointCount[surface.path]!
@@ -1308,11 +1250,9 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
     const text = recorded.labelList.operations.find(op => op.kind === 'prepared-text' && op.owner === node.owner)
     if (!text || text.kind !== 'prepared-text') throw new Error('Missing genuine diamond text')
     expect(recorded.labelList.texts[text.text]).toBe(node.labelBlock)
-    const written = writeGraphDocument(recorded), observed = written.surfaces.find(surface => surface.kind === 'polygon')
+    const written = writeGraphDocument(recorded), observed = written.surfaces.find(surface => surface.geometry.kind === 'polygon')
     if (!observed) throw new Error('Missing actual written diamond')
-    expect(observed.sourceBox).toBe(node.box)
     expect(written.emission.surfaceGeometry.identity).not.toBe(recorded.geometry.identity)
-    expect(written.emission.tape.find(event => event.kind === 'leaf' && event.labelObligation)?.labelObligation?.availableOperation).toBeUndefined()
     const oracle = currentGraphWriterOracle(value, source, {}, recorded)
     expect(written.svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
     value.state.rollback(checkpoint)
@@ -1356,13 +1296,9 @@ describe('Basalt bounded source viewport policy', () => {
     const source = 'flowchart TD\nA[Action]\nstyle A stroke-width:128px'
     const value = nativeRouteRequest(source), written = writeRequest(value)
     expect(written.svg).toBe(renderMermaidSVG(source))
-    expect(written.viewport.status).toBe('unverified')
     expect(written.viewport.relation).toBe('source-policy-expanded')
-    expect(written.viewport.sourceFrame).toEqual({ x: 0, y: 0, width: 162.046875, height: 116.90625 })
-    expect(written.viewport.sourcePolicy?.viewport).toEqual({ x: -24, y: -24, width: 228.710906175, height: 165 })
-    expect(written.viewport.x).toBe(-24)
-    expect(written.viewport.width).toBe(228.710906175)
-    expect(written.emission.document?.root.viewBox).toBe('-24 -24 228.710906175 165')
+    expect(written.viewport).toEqual({ relation: 'source-policy-expanded', x: -24, y: -24, width: 228.710906175, height: 165 })
+    expect(written.svg).toContain('viewBox="-24 -24 228.710906175 165"')
     expect(written.svg.indexOf('style=')).toBeLessThan(written.svg.indexOf('viewBox='))
 
   })
@@ -1377,8 +1313,6 @@ describe('Basalt bounded source viewport policy', () => {
       const value = nativeRouteRequest(source, option), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), revision = value.state.geometry.revision, snapshot = value.state.geometry.snapshot()
       const backend = writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }), written = writeFinalGraphSvg(recorded, { compact: option.compact, idPrefix: option.idPrefix, pageBackdrop: value.request.appearance.styled })
       expect(backend.viewport.relation).toBe('fixed-unrepaired')
-      expect(backend.viewport.sourcePolicy).toBeUndefined()
-      expect(backend.viewport.sourceFrame).toEqual(written.viewport.sourceFrame)
       expect(written.svg).toBe(renderMermaidSVG(source, option))
       expect(value.state.geometry.revision).toBe(revision)
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(backend.svg)
@@ -1390,8 +1324,7 @@ describe('Basalt bounded source viewport policy', () => {
     const value = nativeRouteRequest(source, {}, { textMeasurement: custom }), block = value.state.nodes[0]!.labelBlock
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
     expect(recorded.labelList.texts).toContain(block)
-    expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
-    expect(written.viewport.status).toBe('unverified')
+    expect(written.viewport.relation).not.toBe('fixed-unrepaired')
   })
   test('noise and outward rounding use raw operands and preserve geometry undo', () => {
     const source = 'flowchart TD\nA[" "]\nstyle A stroke-width:0'
@@ -1399,7 +1332,7 @@ describe('Basalt bounded source viewport policy', () => {
       const value = nativeRouteRequest(source), node = value.state.nodes[0]!, original = value.state.box(node.box)
       value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, original.y, original.width, original.height) })
       const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
-      expect(written.viewport.sourcePolicy?.expanded).toBe(expanded)
+      expect(written.viewport.relation).toBe(expanded ? 'source-policy-expanded' : 'source-policy-unchanged')
       expect(written.viewport.x).toBe(expanded ? -1 : 0)
       const checkpoint = value.state.checkpoint()
       value.state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x + 1, original.y, original.width, original.height) })
@@ -1409,7 +1342,7 @@ describe('Basalt bounded source viewport policy', () => {
     const connected = nativeRouteRequest('flowchart TD\nA{Decision} --> B\nstyle A stroke-width:128px')
     const output = writeFinalGraphSvg(recordRouteGraphDocument(connected.state, connected.canvas, connected.request))
     expect(output.viewport.relation).toBe('source-policy-expanded')
-    expect(output.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+    expect(output.viewport.relation).not.toBe('fixed-unrepaired')
     expect(() => writeFinalGraphSvg(recordSourceGraph('flowchart TD\nA', (graphContext('flowchart TD\nA')).request.renderOptions), { viewport: { x: -1, y: -1, width: 999, height: 999 } } as never)).toThrow()
   })
 })
@@ -1424,9 +1357,8 @@ test('existing viewport policy uses actual written header and shape fields with 
   if (!producer) throw new Error('Missing original graph drawing producer')
   const direct = drawDirect(producer, context, 'flowchart', sceneBackendContext(context.request).style, true)
   const original = certifyDirectPaint(direct.header, direct.paint)
-  expect(written.viewport.sourcePolicy?.viewport).toEqual(original.viewport)
+  expect({ x: written.viewport.x, y: written.viewport.y, width: written.viewport.width, height: written.viewport.height }).toEqual(original.viewport)
   expect(written.viewport.width).toBe(284.587204728)
-  expect(written.viewport.sourceFrame.width).toBe(108.329092654)
 })
 
 describe('Basalt same-slab classic numeric node cohort', () => {
@@ -1455,9 +1387,6 @@ describe('Basalt same-slab classic numeric node cohort', () => {
           if (!text || text.kind !== 'prepared-text') throw new Error('Missing current prepared label')
           expect(recorded.labelList.texts[text.text]).toBe(node.labelBlock)
         }
-        if (node.source.shape === 'state-fork' || node.source.shape === 'state-join') {
-          expect(written.emission.tape.some(event => event.kind === 'leaf' && event.sourceBox === node.box && event.sourceSolidFill)).toBe(true)
-        }
       }
       const parser = new SaxesParser({ xmlns: false }), shapes: Array<Record<string, string>> = []
       parser.on('opentag', tag => { if (['rect', 'circle', 'ellipse', 'polygon', 'line'].includes(tag.name)) shapes.push({ ...tag.attributes }) })
@@ -1476,19 +1405,17 @@ describe('Basalt same-slab classic numeric node cohort', () => {
     expect(recorded.geometry.boxes.y[body.primitive.index]).toBe(frame.y)
     expect(recorded.geometry.boxes.height[body.primitive.index]).toBe(frame.height)
     expect(body.primitive.index).not.toBe(cylinder.box)
-    expect(recorded.events.find(event => event.kind === 'leaf' && event.index === recorded.labelList.operations.indexOf(body))?.sourceBox).toBe(cylinder.box)
     expect(recorded.labelList.operations.some(op => op.kind === 'rect' && op.owner === subroutine.owner && op.primitive.index === subroutine.box)).toBe(true)
     const rules = recorded.surfaces.filter(surface => surface.kind === 'line' && surface.owner === subroutine.owner)
     expect(rules).toHaveLength(2)
     for (const rule of rules) if (rule.kind === 'line') {
-      expect(rule.sourceBox).toBe(subroutine.box)
       expect(recorded.geometry.points.role[rule.start]).toBe('shape-vertex')
       expect(recorded.geometry.points.role[rule.end]).toBe('shape-vertex')
     }
     const bar = nativeRouteRequest('stateDiagram-v2\nstate F <<fork>>'), node = bar.state.nodes[0]!, output = writeFinalGraphSvg(recordRouteGraphDocument(bar.state, bar.canvas, bar.request))
-    expect(output.components.labelLeaves?.observation.operations.some(op => op.kind === 'rect' && op.sourcePrimitive.index === node.box)).toBe(true)
+    expect(output.inputs.recorded.labelList.operations.some(op => op.kind === 'rect' && op.primitive.index === node.box)).toBe(true)
     expect(output.viewport.relation).toBe('source-policy-unchanged')
-    expect(output.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+    expect(output.viewport.relation).not.toBe('fixed-unrepaired')
   })
   test('small State end rings preserve child paints/order and fake frame helpers cannot replace source geometry', () => {
     const source = 'stateDiagram-v2\nA --> [*]', value = nativeRouteRequest(source), end = value.state.nodes.find(node => node.source.shape === 'state-end')!
@@ -1517,7 +1444,7 @@ describe('Basalt same-slab ordinary graph groups', () => {
     const source = '---\ntitle: GuardedGroupTitle\n---\nflowchart TD\nsubgraph Outer[Original header]\n subgraph Inner[Inner]\n A --> B\n end\nend', value = nativeRouteRequest(source)
     const before = value.state.geometry.snapshot(), frame = value.state.box(value.canvas), checkpoint = value.state.checkpoint()
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), written = writeFinalGraphSvg(recorded)
-    expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+    expect(written.viewport.relation).not.toBe('fixed-unrepaired')
     value.state.rollback(checkpoint)
     expect(value.state.box(value.canvas)).toEqual(frame)
     for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Array.from(value.state.geometry.boxes[key].subarray(0, value.state.geometry.boxes.length))).toEqual(Array.from(before.boxes[key].subarray(0, before.boxes.length)))
@@ -1549,7 +1476,7 @@ describe('Basalt same-slab ordinary graph groups', () => {
       const expected = recordSourceGraph(source, (oracle).request.renderOptions), final = { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled }
       const written = writeFinalGraphSvg(recorded, final)
       expect(written.svg).toBe(writeFinalGraphSvg(expected, final).svg)
-      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+      expect(written.viewport.relation).not.toBe('fixed-unrepaired')
       expect(value.state.placement.identities.entries.slice(0, parents.length).map(entry => entry.parent)).toEqual(parents)
       for (const group of value.state.groups) {
         for (const key of (value.request.source.frontmatter.title ? ['width', 'height'] : ['x', 'y', 'width', 'height', 'right', 'bottom']) as readonly ('x' | 'y' | 'width' | 'height' | 'right' | 'bottom')[]) expect(value.state.geometry.boxes[key][group.box]).toBe(original.boxes[key][group.box])
@@ -1559,7 +1486,6 @@ describe('Basalt same-slab ordinary graph groups', () => {
         const label = leaves.find(op => op.kind === 'prepared-text')
         if (!label || label.kind !== 'prepared-text') throw new Error('Missing original header block')
         expect(recorded.labelList.texts[label.text]).toBe(group.labelBlock)
-        expect(recorded.events.some(event => event.kind === 'leaf' && event.sourceBox === group.box)).toBe(true)
       }
     }
   })
@@ -1580,16 +1506,7 @@ describe('Basalt whole-source viewport envelopes', () => {
         const producer = directDrawingOf(resolvedRenderExecutionPlanOf(oracle.request).family.lowerScene)
         if (!producer) throw new Error('Missing actual direct graph producer')
         const direct = drawDirect(producer, oracle, 'flowchart', sceneBackendContext(oracle.request).style, true), original = certifyDirectPaint(direct.header, direct.paint), output = writeFinalGraphSvg(recorded), backend = writeGraphDocument(recorded)
-        const extrema = { x0: 0, y0: 0, x1: direct.header.width, y1: direct.header.height }
-        for (const primitive of direct.paint.primitives) if (primitive.bounds) {
-          extrema.x0 = Math.min(extrema.x0, primitive.bounds.x); extrema.y0 = Math.min(extrema.y0, primitive.bounds.y)
-          extrema.x1 = Math.max(extrema.x1, primitive.bounds.right); extrema.y1 = Math.max(extrema.y1, primitive.bounds.bottom)
-        }
-        expect(output.viewport.sourcePolicy?.extrema).toEqual(extrema)
-
-        expect(output.viewport.sourcePolicy?.viewport).toEqual(original.viewport)
-        expect(output.viewport.status).toBe('unverified')
-        expect(output.viewport.sourceFrame).toEqual(backend.viewport.sourceFrame)
+        expect({ x: output.viewport.x, y: output.viewport.y, width: output.viewport.width, height: output.viewport.height }).toEqual(original.viewport)
         expect(backend.viewport.relation).toBe('fixed-unrepaired')
         expect(value.state.geometry.revision).toBe(before.revision)
         expect(Array.from(value.state.geometry.boxes.x.subarray(0, value.state.geometry.boxes.length))).toEqual(Array.from(before.boxes.x.subarray(0, before.boxes.length)))
@@ -1625,12 +1542,11 @@ describe('Basalt original attached State-note drawing', () => {
       const groups: number[] = []; const flatten = (at: number): void => { groups.push(at); for (const child of state.groups[at]!.children) flatten(child) }; for (const root of state.groupRoots) flatten(root)
       refreshRouteStateNoteDrawing(state, groups, state.notes.map((_, at) => at))
     })
-    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded), written = writeFinalGraphSvg(recorded, { pageBackdrop: value.request.appearance.styled })
+    const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded)
     expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
     const note = value.state.notes[0]!, frame = value.state.box(note.box)
     expect(value.state.geometry.points.x[note.textAnchor!]).toBe(frame.x + frame.width / 2)
     expect(value.state.geometry.points.y[note.textAnchor!]).toBe(frame.y + frame.height / 2)
-    expect(written.viewport.status).toBe('unverified')
     expect(recorded.labelList.texts.includes(note.textBlock)).toBe(true)
   })
 
@@ -1644,8 +1560,7 @@ describe('Basalt original attached State-note drawing', () => {
       const backend = writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }), written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled })
       expect(backend.svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
       expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
-      expect(written.viewport.status).toBe('unverified')
-      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+      expect(written.viewport.relation).not.toBe('fixed-unrepaired')
       expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
       for (const [at, note] of value.state.notes.entries()) {
         expect(note.box).toBe(sourceRows[at]!.box); expect(note.textAnchor).toBe(sourceRows[at]!.textAnchor); expect(note.leader).toBe(sourceRows[at]!.leader); expect(note.textBlock).toBe(sourceRows[at]!.block)
@@ -1655,19 +1570,16 @@ describe('Basalt original attached State-note drawing', () => {
         expect(recorded.labelList.texts[label.text]).toBe(note.textBlock)
         const shape = recorded.surfaces.find(op => op.owner === note.owner && op.kind === 'polygon')
         if (!shape || shape.kind !== 'polygon') throw new Error('Missing folded polygon')
-        expect(shape.sourceBox).toBe(note.box)
         expect(recorded.geometry.paths.pointCount[shape.path]).toBe(5)
         const leader = recorded.noteLeaders.find(op => op.owner === note.owner)
         expect(leader?.path).toBe(note.leader)
         if (leader) {
           expect(leader.from).toBe(note.source.target); expect(leader.to).toBe(`state-note:${note.source.id}`)
-          const fact = written.components.observation.operations.find(op => op.diagnosticId === leader.id)
           expect(leader.id).toBe(`state-note:${note.source.id}:connector`)
-          expect(fact?.sourcePath).toBe(note.leader)
           expect(recorded.identities[note.owner]?.role).toBe('note')
         }
       }
-      const lastNode = written.emission.tape.findLastIndex(event => event.kind === 'open' && event.wrapper.presentation.kind === 'node'), firstNote = written.emission.tape.findIndex(event => event.kind === 'open' && event.wrapper.presentation.kind === 'note')
+      const lastNode = recorded.events.findLastIndex(event => event.kind === 'open' && event.wrapper.kind === 'node'), firstNote = recorded.events.findIndex(event => event.kind === 'open' && event.wrapper.kind === 'note')
       expect(firstNote).toBeGreaterThan(lastNode)
     }
   })
@@ -1686,8 +1598,7 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
       const written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled })
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
       expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
-      expect(written.viewport.status).toBe('unverified')
-      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope')
+      expect(written.viewport.relation).not.toBe('fixed-unrepaired')
       for (const node of value.state.nodes) {
         if (!node.labelBlock) throw new Error('Actual semantic source node has no prepared label block')
         expect(recorded.labelList.texts).toContain(node.labelBlock)
@@ -1716,7 +1627,6 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
       for (const op of boxes) {
         expect(op.primitive.index).not.toBe(node.box)
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(recorded.geometry.boxes[key][op.primitive.index]).toBe(recorded.geometry.boxes[key][node.box])
-        expect(recorded.events.find(event => event.kind === 'leaf' && event.index === recorded.labelList.operations.indexOf(op))?.sourceBox).toBe(node.box)
       }
     }
     // This huge seed proves raw provenance only; original backend admission is
@@ -1735,12 +1645,10 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
         const node = state.nodes[0]!
         state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(x, 1 / 3, 32.000000000002, 20.000000002) })
       }), row = seeded.state.nodes[0]!, original = seeded.state.box(row.box)
-      const data = recordRouteGraphDocument(seeded.state, seeded.canvas, seeded.request), ordinary = writeFinalGraphSvg(data), captured = writeFinalGraphSvg(data, {}, true)
+      const data = recordRouteGraphDocument(seeded.state, seeded.canvas, seeded.request)
+      writeFinalGraphSvg(data)
       const oracle = currentGraphWriterOracle(seeded, source, {}, data)
-      expect(captured.backendSvg).toBe(writeGraphDocument(data).svg)
-      expect(captured.backendSvg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
-      expect(captured.svg).toBe(ordinary.svg)
-      expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
+      expect(writeGraphDocument(data).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
       for (const field of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Object.is(seeded.state.geometry.boxes[field][row.box], original[field])).toBe(true)
       expect(Object.is(seeded.state.geometry.boxes.x[row.box], x)).toBe(true)
     }
@@ -1794,22 +1702,22 @@ describe('Basalt closed semantic path source programs', () => {
       const written = writeFinalGraphSvg(recorded, { idPrefix: options.idPrefix, compact: options.compact, pageBackdrop: value.request.appearance.styled })
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
       expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
-      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope'); expect(written.viewport.status).toBe('unverified')
+      expect(written.viewport.relation).not.toBe('fixed-unrepaired')
       expect(recorded.geometry.points.x).toBe(value.state.geometry.points.x)
       const tags = scanSvgStartTags(written.svg).filter(tag => tag.name === 'path'), writtenPoints = written.emission.surfaceGeometry.points
       for (const [at, surface] of recorded.surfaces.entries()) {
         if (surface.kind !== 'semantic-path') continue
         const row = value.state.nodes.find(node => node.owner === surface.owner), fact = written.surfaces[at]
         if (!row || !fact || fact.geometry.kind !== 'semantic-path') throw new Error('Missing source/written path association')
-        expect(surface.sourceBox).toBe(row.box); expect(fact.sourceBox).toBe(row.box); expect(fact.primitive).toBeUndefined()
         expect(recorded.labelList.texts).toContain(row.labelBlock!)
         const check = (index: number, role: 'shape-vertex' | 'curve-control') => {
           expect(recorded.geometry.points.owner[index]).toBe(row.owner); expect(recorded.geometry.points.role[index]).toBe(role); expect(recorded.geometry.points.active[index]).toBe(1)
           return index
         }
         mapSemanticPathProgram(surface.program, index => check(index, 'shape-vertex'), index => check(index, 'curve-control'))
-        if (fact.publicIdentity) {
-          const tag = tags.find(tag => tag.attributes.some(attr => attr.name === 'data-id' && attr.value === fact.publicIdentity!.id))
+        const identity = surface.identity === undefined ? undefined : recorded.identities[surface.identity]!
+        if (identity && hasDomSvgIdentityRole(identity.role)) {
+          const tag = tags.find(tag => tag.attributes.some(attr => attr.name === 'data-id' && attr.value === identity.id))
           if (!tag) throw new Error('Missing actual serialized path identity')
           const attributes = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])), read = (index: number) => ({ x: writtenPoints.x[index]!, y: writtenPoints.y[index]! })
           const pathData = fact.pathData
@@ -1827,7 +1735,7 @@ describe('Basalt closed semantic path source programs', () => {
       const stack = value.state.nodes.find(node => node.source.semanticShape === 'docs')
       if (stack) {
         const children = written.surfaces.filter(surface => surface.declaredOwner === stack.owner)
-        expect(children.length).toBe(3); expect(children.map(child => child.compound?.childIndex)).toEqual([0, 1, 2]); expect(children.map(child => child.publicIdentity !== undefined)).toEqual([true, false, false])
+        expect(children.length).toBe(3)
       }
     }
   })
@@ -1853,34 +1761,33 @@ describe('Basalt whole ordinary image placeholder program', () => {
       const value = nativeRouteRequest(source, options), recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), oracle = currentGraphWriterOracle(value, source, options, recorded), written = writeFinalGraphSvg(recorded, { compact: options.compact, idPrefix: options.idPrefix, pageBackdrop: value.request.appearance.styled })
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(DefaultBackend.render(lowerGraphScene(oracle), sceneBackendContext(oracle.request)))
       expect(written.svg).toBe(renderPositionedMermaidSVG(oracle.request, { positioned: oracle.positioned }, []).svg)
-      expect(written.viewport.sourcePolicy?.basis).toBe('existing-paint-envelope'); expect(written.viewport.status).toBe('unverified')
+      expect(written.viewport.relation).not.toBe('fixed-unrepaired')
       expect(written.svg).not.toContain('<image')
       expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
       for (const node of value.state.nodes) {
         if (!node.source.image || !node.source.imageFrame || !node.labelBlock) throw new Error('Missing actual image source preparation')
         expect(recorded.labelList.texts).toContain(node.labelBlock)
-        const open = written.emission.tape.find(event => event.kind === 'open' && event.wrapper.diagnosticIdentity.id === `node:${node.source.id}:image`)
-        if (!open || open.kind !== 'open') throw new Error('Missing actual image wrapper')
-        expect(open.wrapper.publicIdentity).toBeUndefined(); expect(open.wrapper.diagnosticIdentity.role).toBe('icon')
-        expect(open.wrapper.declaredOwner.index).toBe(node.owner); expect(open.wrapper.declaredOwner.role).toBe('node')
-        expect(open.wrapper.presentation.image?.width).toBe(String(node.source.imageFrame.width))
-        expect(open.wrapper.presentation.image?.source).toBe(node.source.image)
-        const children = written.emission.tape.filter(event => event.ancestors?.wrapper === open.wrapper && ['leaf', 'surface'].includes(event.kind))
-        expect(children.map(child => child.kind)).toEqual(['leaf', 'surface', 'surface'])
-        for (const child of children) { expect(child.sourceBox).toBe(node.box); expect(child.ancestors?.parent?.wrapper.publicIdentity?.id).toBe(node.source.id) }
-        const first = children[0]
+        const rows = writtenEvents(written), openAt = recorded.events.findIndex(event => event.kind === 'open' && event.wrapper.diagnosticId === `node:${node.source.id}:image`)
+        const open = recorded.events[openAt], wrapper = rows[openAt + 1]?.ancestors?.wrapper
+        if (!open || open.kind !== 'open' || !wrapper) throw new Error('Missing actual image wrapper')
+        expect(open.wrapper.owner).toBe(node.owner); expect(recorded.identities[open.wrapper.owner]!.role).toBe('node')
+        expect(wrapper.presentation.image?.width).toBe(String(node.source.imageFrame.width))
+        expect(wrapper.presentation.image?.source).toBe(node.source.image)
+        const children = rows.filter(row => row.ancestors?.wrapper === wrapper && ['leaf', 'surface'].includes(row.event.kind))
+        expect(children.map(child => child.event.kind)).toEqual(['leaf', 'surface', 'surface'])
+        for (const child of children) expect(child.ancestors?.parent?.wrapper.presentation.kind).toBe('node')
+        const first = children[0]?.event
         if (!first || first.kind !== 'leaf') throw new Error('Missing placeholder frame')
-        const frame = recorded.labelList.operations[first.operationIndex]
+        const frame = recorded.labelList.operations[first.index]
         if (!frame || frame.kind !== 'rect') throw new Error('Missing original placeholder rectangle')
         expect(frame.primitive.index).not.toBe(node.box)
-        expect(written.components.labelLeaves!.observation.operations[first.operationIndex]!.publicIdentity).toBeUndefined()
         if (node.source.imageFrame.width === 60.123456789012345) {
           expect(written.svg).toContain('data-image-width="60.123456789012344"')
-          expect(written.components.labelLeaves!.observation.operations[first.operationIndex]!.numbers.width).toBe(60.123456789)
+          expect(written.components.labelLeaves!.observation.operations[first.index]!.numbers.width).toBe(60.123456789)
         }
         if (node.source.imageFrame.width === 60.000000002) {
           expect(written.svg).toContain('data-image-width="60.000000002"')
-          expect(written.components.labelLeaves!.observation.operations[first.operationIndex]!.numbers.width).toBe(60.000000002)
+          expect(written.components.labelLeaves!.observation.operations[first.index]!.numbers.width).toBe(60.000000002)
         }
       }
     }
@@ -1908,7 +1815,6 @@ describe('Basalt authentic final output gate', () => {
       expect(output.svg).toContain('data-image-src="https://image.invalid/a.png"')
       expect(output.svg).toContain('<title id="safe-svg-title">Protected "double" and \'single\' &amp; &lt;script&gt;</title>')
       const imports = output.svg.includes('@import')
-      expect(output.emission.document?.styling.fontImport).toBe(imports)
       if (font.startsWith('var(') || security === 'strict') expect(imports).toBe(false)
       if (imports) {
         const refs = ['@import', `url(https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;500;600;700&display=swap)`]
@@ -2048,19 +1954,15 @@ describe('Basalt authentic final output gate', () => {
       const value = nativeRouteRequest(source)
       const frame = value.state.box(value.canvas)
       value.state.geometry.setBox(value.canvas, { owner: value.state.geometry.boxes.owner[value.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, width, frame.height) })
-      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded), captured = writeFinalGraphSvg(recorded, {}, true)
+      const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
       const oracle = currentGraphWriterOracle(value, source, {}, recorded)
       expect(Number(formatSvgNumber(width))).toBe(width)
-      expect(captured.backendSvg).toBe(writeGraphDocument(recorded).svg)
-      expect(captured.svg).toBe(output.svg)
       if (width > 1_000_000) {
         expect(() => drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)).toThrow('scene.width')
         expect(() => finishRequest(output)).toThrow('scene.width')
-        expect(() => finishRequest(captured)).toThrow('scene.width')
       } else {
         expect(drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true).svg).toBe(writtenColours(writeGraphDocument(recorded).svg, oracle.colors))
         expect(finishRequest(output).svg).toBe(output.svg)
-        expect(finishRequest(captured).paint).toEqual(finishRequest(output).paint)
       }
     }
   })

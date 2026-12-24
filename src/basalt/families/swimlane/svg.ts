@@ -58,7 +58,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
           observeCache('direct-drawing', 'miss')
           return writeFinalRouteGraphSvg(drawing, request)
         })
-        return { output: value.output, layout: { source: value.source, uncertifiedLayout } }
+        return { output: value.output, layout: { uncertifiedLayout } }
       })))
     const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }
     return withTextMeasurementExecution(plan.textMeasurement, () => withRenderStageContinuation('paint-certification', closePaint => {

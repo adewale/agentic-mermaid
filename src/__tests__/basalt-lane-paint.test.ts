@@ -213,11 +213,11 @@ for (const { direction, padding, shadow } of cases) {
     const scalars = viewBox.split(' ').map(Number)
     expect(scalars).toHaveLength(4)
     expect(actual.viewport).toEqual({ x: scalars[0]!, y: scalars[1]!, width: scalars[2]!, height: scalars[3]! })
-    expect(output.emission.document?.root.viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
-    if (direction === 'TD' && padding !== 13.125) expect(output.emission.document?.root.viewBox).toBe('-243 -243 1868.06371639 638')
+    expect(viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
+    if (direction === 'TD' && padding !== 13.125) expect(viewBox).toBe('-243 -243 1868.06371639 638')
     expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
     expect(actual.status).toBe(expected.status)
-    for (const [at, surface] of output.surfaces.entries()) if (surface.kind === 'group-lane-path') {
+    for (const [at, surface] of output.surfaces.entries()) if (surface.geometry.kind === 'group-lane-path') {
       const path = readWrittenGraphPath(output, at)
       expect(path.signature).toBe(surface.pathData!)
       expect(path.bounds()).toBeDefined()
