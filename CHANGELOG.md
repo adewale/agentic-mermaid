@@ -605,6 +605,11 @@ read **Breaking changes** before upgrading.
   `layoutSafety: 'strict'` now refuses these diagrams, as it refuses every
   certificate that did not pass. Basalt reaches the same verdicts: it no
   longer reports measured Latin-1 and Latin Extended-A text as unverified.
+- The menu icon on a Sequence actor with links is drawn as three middle dots
+  (`···`) instead of `⋯`. The bundled Inter face has no glyph for `⋯`, so a
+  viewer's fallback face drew it and its certificate was `unverified`; these
+  diagrams now certify as `passed`. Nothing moves, and terminal output is
+  unchanged.
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the

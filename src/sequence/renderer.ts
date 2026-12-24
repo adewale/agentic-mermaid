@@ -9,7 +9,7 @@ import { svgOpenTag, buildStyleBlock, buildShadowDefs, opaqueFillValue, resolved
 import { FONT_SIZES, FONT_WEIGHTS, STROKE_WIDTHS, TEXT_BASELINE_SHIFT, applyTextTransform, resolveRenderStyle, diagramTitleFields } from '../styles.ts'
 import type { RenderStyleDefaults, ResolvedRenderStyle } from '../styles.ts'
 import { SEQUENCE_STYLE_DEFAULTS } from './layout.ts'
-import { SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyph, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
+import { ACTOR_MENU_TEXT, SEQUENCE_CENTRAL_CIRCLE, SEQUENCE_DESTROY_CROSS_RADIUS, sequenceActorIconScale, sequenceDestroyCrossStrokeWidth, sequenceIconGlyph, sequenceMarkerFor, sequenceMarkerResources } from './geometry.ts'
 import { buildAccessibilityAttrs } from '../shared/svg-a11y.ts'
 import { escapeAttr, escapeDisplayAttr, escapeXml } from '../multiline-utils.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../scene/ir.ts'
@@ -495,7 +495,7 @@ function renderActor<T>(
 
   const menuColor = type === 'participant' ? boxTextColor : rawTextColor
   if (actor.links) children.push({ indent: 2, node: marks.text({
-    id: `actor:${id}:menu`, role: 'icon', text: '⋯', block: actor.menuBlock, x: x + width / 2 - 7, y: y + 10,
+    id: `actor:${id}:menu`, role: 'icon', text: ACTOR_MENU_TEXT, block: actor.menuBlock, x: x + width / 2 - 7, y: y + 10,
     fontSize: 10, anchor: 'middle', paint: { fill: menuColor }, channels: { category: id },
     baselineShift: 0, attributes: { className: 'sequence-actor-menu' },
   }) })
