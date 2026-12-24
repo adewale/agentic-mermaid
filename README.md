@@ -43,18 +43,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-24T04:19:46Z at `ce68a7287`
+## Latest: 2026-12-24T10:19:56Z at `f69393555`
 
-Paired, G7(a) gate in per-thread CPU time: Basalt ÷ public **0.953** (95% 0.944–0.963; A/A 0.998), 2/217 diagrams slower than the A/A band of 1.061 (worst mermaid-6337.mmd 1.4×); self-against-self beyond the band: 7 (public 4, Basalt 3). Two-run count: needs a second check at this head. Wall time, not the gate: 0.953 (95% 0.944–0.962; A/A 0.998), 3/217 slower than its A/A band of 1.06. Run took 112 s.
+Paired, G7(a) gate in per-thread CPU time: Basalt ÷ public **0.958** (95% 0.949–0.967; A/A 1.002), 5/217 diagrams slower than the A/A band of 1.064 (worst mermaid-3739.mmd 1.14×); self-against-self beyond the band: 10 (public 7, Basalt 4). Two-run count: needs a second check at this head. Wall time, not the gate: 0.958 (95% 0.949–0.967; A/A 1.002), 6/217 slower than its A/A band of 1.07. Run took 112 s.
 
 G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -745 B gzip; flowchart 36759 B, state 39129 B; initial 7722 B.
 
-Basalt ÷ base 0.85 (noise band ±5%), head ÷ base 0.91, Mermaid 13 ÷ base 0.075, Pele ÷ base 0.028. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.85 (noise band ±5%), head ÷ base 0.98, Mermaid 13 ÷ base 0.065, Pele ÷ base 0.026. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired CPU (slower, self) | Paired wall (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-24 10:19 | `f69393555` | 0.958 (5, 10) | 0.958 (6) | 0.85 | 0.97 | 0.98 | 0.065 | 0.026 | 216/216 | 0.99 | 177 | 358 / 384 / 370 | 63 / 66 |
 | 2026-12-24 04:19 | `ce68a7287` | 0.953 (2, 7) | 0.953 (3) | 0.85 | 0.96 | 0.91 | 0.075 | 0.028 | 216/216 | 0.93 | 177 | 359 / 383 / 368 | 62 / 66 |
 | 2026-12-24 02:19 | `2dd4f2987` | 0.954 (5, 12) | 0.954 (5) | 0.90 | 0.99 | 0.93 | 0.077 | 0.033 | 216/216 | 0.91 | 173 | 359 / 383 / 368 | 63 / 65 |
 | 2026-12-24 00:19 | `900e1c3c5` | 0.959 (7, 7) | 0.959 (7) | 0.91 | 1.00 | 0.94 | 0.071 | 0.030 | 216/216 | 0.97 | 167 | 359 / 371 / 373 | 62 / 66 |
