@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 
 import { lowerArchitectureOnBasalt } from '../basalt/families/architecture/paint.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
-import { lowerClassScene } from '../class/renderer.ts'
+import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
 import { layoutBlockDiagram } from '../block/layout.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
@@ -321,24 +321,10 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('class rounded relationships share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerClassScene({
-      positioned: {
-        width: 120,
-        height: 120,
-        classes: [],
-        notes: [],
-        namespaces: [],
-        relationships: [{
-          from: 'A',
-          to: 'B',
-          type: 'association',
-          markerAt: 'to',
-          points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
-        }],
-      },
-      colors: COLORS,
-      resolved: { renderOptions: {}, styleFace: { edge: { bendRadius: 20 } } },
-    })), offset)
+    assertRoundedProjection(onlyConnector(routedClassScene([{
+      from: 'A', to: 'B', type: 'association', markerAt: 'to',
+      points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
+    }], { edge: { bendRadius: 20 } })), offset)
   })
 
   test.each([0, 32.123456789])('block rounded edges retain the same normal joins at offset %s', offset => {

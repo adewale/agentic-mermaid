@@ -384,21 +384,6 @@ gone from code and current docs. Dated documents may keep old words.
   reads and writes the slab rows, and the positioned view is read from them
   (`positioned.ts`); only these duplicated copies remain.
 
-- [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
-  (`todo`). `src/basalt/families/class/**` holds moved copies of the class
-  layout's stages until the graph-kit cutover (decision 14) deletes
-  `src/class/layout.ts`, `owned-surfaces.ts`, `header-lanes.ts`,
-  `elk-contacts.ts` and `annotation-seats.ts`: `CLASS_METRICS` duplicates
-  `CLS`, `HeaderRouteCapacityError` duplicates `ClassHeaderRouteCapacityError`,
-  and `header-lanes.ts` and the self-loop contact construction in `route.ts`
-  repeat their positioned counterparts on the slab. The class model's
-  `ambientTextTable` measures under the request's installed measurement
-  profile rather than installing its own; it goes when Basalt owns the
-  request's measurement profile. The marker-ink
-  verdict (`ClassPlacement.markerInk`) is not yet read by any receipt; at
-  cutover an `'unverified'` verdict must make the layout certification
-  unverified, never passed (decision 15).
-
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
   path templates, the rounded connector projection, or the per-family work
@@ -423,6 +408,12 @@ gone from code and current docs. Dated documents may keep old words.
   render and a Basalt render of one graph reuse one ELK result; give Basalt
   its own store only when the old graph path is gone.
 
+- [ ] **TRANS-11 — The Class marker-ink verdict nothing reads** (`todo`).
+  `ClassPlacement.markerInk` is `'unverified'` when the marker-ink check stops
+  before every pair (its work ledger, a rounded bend), and no receipt says so;
+  the layout it replaced did not either. An `'unverified'` verdict must make
+  the layout certification unverified, never passed (decision 15).
+
 - [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
   (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
   controller and access contract beside it) is Basalt's. The Swimlane family
@@ -439,9 +430,11 @@ gone from code and current docs. Dated documents may keep old words.
   the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
   `install.ts` in the lazy entry). Block, ER and Swimlane have not: no entry
   imports their `install.ts`, so they stay on the current pipeline
-  (`src/basalt/graph-kit-pending.ts`, for tests and gates). `'current'`
-  selects the current pipeline for all ten, for comparisons
-  (`AM_TEST_BACKEND=current`; `AM_TEST_BACKEND=kit` puts the three on Basalt).
+  (`src/basalt/graph-kit-pending.ts`, for tests and gates). Class,
+  Architecture, C4, Use Case and Agentflow have no other layout. `'current'`
+  selects the current pipeline for the other five, and Agentflow's direct
+  drawing, for comparisons (`AM_TEST_BACKEND=current`;
+  `AM_TEST_BACKEND=kit` puts the three on Basalt).
   The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When
@@ -473,9 +466,8 @@ gone from code and current docs. Dated documents may keep old words.
     adapter does not use it (it projects through `projectGraphFields`). On the
     default path only debug layout JSON (`layoutMermaid` with `debug: true`)
     reaches it, through the Flowchart and State hooks' `projectPositioned`. Its
-    importers are those two hooks, the Swimlane and Agentflow hooks and
-    `src/agent/family-layouts.ts`: it goes when those two families cut over
-    and the debug projection has another source.
+    importers are those two hooks, the Swimlane and Agentflow hooks, whose
+    public layout it projects, and `src/agent/family-layouts.ts`.
   - Not dead: `lowerGraphScene` (`src/renderer.ts`). Strict and sketch renders,
     `verify` and the resolved-Scene API lower the positioned result that the
     Scene adapter returns. `src/layout/flowchart-viewport.ts` and

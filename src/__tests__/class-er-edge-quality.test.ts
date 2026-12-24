@@ -2,7 +2,7 @@
 //
 // The issue-#26 audit corrected a false spec claim that class/ER diagrams
 // inherit the flowchart route-contract pass — they don't; they render through
-// their own ELK ORTHOGONAL engines (src/class/layout.ts, src/er/layout.ts call
+// their own ELK ORTHOGONAL engines (src/basalt/families/class, src/er/layout.ts call
 // elkLayoutSync directly). That is a DELIBERATE boundary, not a defect: this
 // suite is the evidence. It measures the very metrics the route-contract
 // straightener exists to fix (diagonal segments, duplicate/collinear points)
@@ -15,7 +15,7 @@
 // silently regressing.
 import { describe, expect, it } from 'bun:test'
 import { parseClassDiagram } from '../class/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
+import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { verifyMermaid } from '../agent/index.ts'
@@ -84,7 +84,7 @@ const ER_DIAGRAMS: Array<[string, string]> = [
 
 describe('class diagram relationship edges are orthogonal and clean (ELK direct, no straightener)', () => {
   it.each(CLASS_DIAGRAMS)('%s: zero diagonals, zero duplicate points', (_name, src) => {
-    const d = layoutClassDiagram(parseClassDiagram(prep(src)))
+    const d = layoutClassOnBasalt(parseClassDiagram(prep(src)))
     expect(d.relationships.length).toBeGreaterThan(0)
     const defects = edgeDefects(d.relationships.map(r => r.points as Pt[]))
     expect(defects.diagonals).toBe(0)

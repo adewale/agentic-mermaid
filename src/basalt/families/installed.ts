@@ -19,8 +19,8 @@ export interface BasaltFamily<P extends PositionedDiagram> {
 }
 
 const families = new Map<BasaltFamilyId, BasaltFamily<never>>()
-// Where a family can still be laid out by the current pipeline, its layout is
-// drawn by the pipeline that made it.
+// ER can still be laid out by the current pipeline, so its layout is drawn by
+// the pipeline that made it.
 const laidOut = new WeakSet<object>()
 
 export function installBasaltFamily<P extends PositionedDiagram>(id: BasaltFamilyId, family: BasaltFamily<P>): void {
