@@ -1,18 +1,16 @@
 // The work-limit walk over a Basalt drawing is skipped when an upper bound on
 // what each limit is charged rules a refusal out, so a bound must never be
-// below the charge: one that is would let an oversized drawing through.
-import { describe, expect, test } from 'bun:test'
+// below the charge: one that is would let an oversized drawing through. Each
+// drawing is therefore walked with every limit set to that drawing's own bound,
+// in a process whose limits can be changed. scene-work-limits.test.ts holds the
+// limits themselves, and that Basalt refuses past them.
+import { afterAll, describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 import '../index.ts'
-import { assertDrawnGraphLimits, boundDrawnGraph, chargeDrawnGraph } from '../basalt/graph/drawn-limits.ts'
-import type { WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
-import { withResolvedCertifiedRouteGraph } from '../basalt/graph/resolved-candidate.ts'
-import { originalGraphicalStagingEligible } from '../graphical-staging-eligibility.ts'
 import { detectDiagramType } from '../mermaid-source.ts'
-import { resolveRenderRequestForExecution } from '../render-contract.ts'
-import { SCENE_VALIDATION_LIMITS } from '../scene/scene-validation-core.ts'
 import type { RenderOptions } from '../types.ts'
+import type { DrawnLimitsAnswer, DrawnLimitsRequest } from './helpers/drawn-limits-child.ts'
 import { STRUCTURAL_FAMILY_ARBS } from './helpers/family-structural-arbs.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
@@ -22,94 +20,71 @@ const OPTIONS: Record<string, RenderOptions> = {
   'a look with its own corners': { style: { roles: { node: { cornerRadius: 7 }, edge: { bendRadius: 9 } } } },
 }
 
-function withDrawing<T>(source: string, options: RenderOptions, use: (output: WrittenGraphDocument) => T): T | undefined {
-  const request = resolveRenderRequestForExecution(source, options, 'svg')
-  return originalGraphicalStagingEligible(request) ? withResolvedCertifiedRouteGraph(request, value => use(value.write().output)) : undefined
-}
-function refusal(run: () => void): string | undefined {
-  try { run(); return undefined } catch (error) {
-    const { code, message } = error as Error & { code?: string }
-    if (code === 'DIAGRAM_WORK_LIMIT' || code === 'SCENE_VALIDATION_FAILED') return message
-    throw error
-  }
-}
-
-/** Whether a drawing is refused, asked with and without the bounds;
- * undefined when Basalt does not write the request. */
-const refused = (source: string, options: RenderOptions): boolean | undefined => withDrawing(source, options, output => {
-  const walked = refusal(() => chargeDrawnGraph(output))
-  expect(refusal(() => assertDrawnGraphLimits(output))).toBe(walked)
-  return walked !== undefined
+let settle: { resolve: (answer: DrawnLimitsAnswer) => void; reject: (error: Error) => void } | undefined
+const child = Bun.spawn([process.execPath, `${import.meta.dir}/helpers/drawn-limits-child.ts`], {
+  // The Scene cross-checks would replace the current pipeline's direct drawing.
+  env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'inherit', stderr: 'inherit',
+  ipc({ answer, error }: { answer: DrawnLimitsAnswer; error?: string }) { if (error) settle!.reject(new Error(error)); else settle!.resolve(answer) },
+  onExit(_child, code) { settle?.reject(new Error(`The renderer's process ended with ${code}`)) },
 })
-
-/** The drawing's nodes `count` times over, without their bytes, so that the
- * point limit is reached before the serialized ones. */
-function copies(output: WrittenGraphDocument, count: number): WrittenGraphDocument {
-  const { recorded } = output.inputs, { events, paint } = recorded, { components } = output
-  const times = <T>(copy: (at: number) => readonly T[]): T[] => Array.from({ length: count }, (_, at) => copy(at)).flat()
-  const backdrop = output.emission.tape[0]?.kind === 'backdrop' ? 1 : 0
-  const blank = output.chunks.map(chunk => ({ ...chunk, value: '' })), body = blank.slice(backdrop, backdrop + events.length + events.filter(event => !event.inline).length)
-  const occurrences = times(at => paint.program.occurrences.filter(({ kind }) => at === 0 || kind !== 'document')
-    .map(occurrence => ({ ...occurrence, eventStart: occurrence.eventStart + at * events.length, eventEnd: occurrence.eventEnd + at * events.length })))
-  return { ...output, chunks: [...blank.slice(0, backdrop), ...times(() => body)],
-    components: { ...components, connectors: components.connectors.map(() => ''), labelLeaves: components.labelLeaves && { ...components.labelLeaves, leaves: components.labelLeaves.leaves.map(() => '') } },
-    inputs: { ...output.inputs, recorded: { ...recorded, events: times(() => events), paint: { ...paint, program: { ...paint.program, occurrences } } } } }
-}
-
-/** Whether the walk accepts the most copies of a drawing that the point bound
- * allows. Points are the one figure whose bound is close to the charge. */
-const pointsBounded = (source: string, options: RenderOptions): boolean | undefined => withDrawing(source, options, output => {
-  const one = boundDrawnGraph(output).maxPoints, two = boundDrawnGraph(copies(output, 2)).maxPoints
-  if (two === one) return true
-  const most = copies(output, 1 + Math.floor((SCENE_VALIDATION_LIMITS.maxPoints - one) / (two - one)))
-  expect(boundDrawnGraph(most).maxPoints).toBeLessThanOrEqual(SCENE_VALIDATION_LIMITS.maxPoints)
-  return !refusal(() => chargeDrawnGraph(most))?.includes('scene points')
+afterAll(() => { child.kill() })
+const ask = (request: DrawnLimitsRequest): Promise<DrawnLimitsAnswer> => new Promise((resolve, reject) => {
+  settle = { resolve, reject }
+  child.send(request)
 })
+const atBounds = (source: string, options: RenderOptions) => ask({ ask: 'bounds', source, options })
 
 describe('the work-limit bounds are never below what the validator charges', () => {
   const joined = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => prefix + index).join(' & ')
-  const captioned = (lines: number) => ['flowchart LR', ...Array.from({ length: 12 }, (_, at) => `n${at} -->|"${`${'界'.repeat(500)}<br/>`.repeat(lines)}"| n${at + 1}`)].join('\n')
+  const captioned = ['flowchart LR', ...Array.from({ length: 12 }, (_, at) => `n${at} -->|"${'界'.repeat(500)}"| n${at + 1}`)].join('\n')
+  const mixed = `${'界🙂&'.repeat(200)}<br/>`.repeat(5)
   test.each(Object.entries(OPTIONS))('on the real Flowchart and State diagrams: %s', async (_name, options) => {
-    const diagrams = (await realDiagrams()).filter(({ source }) => ['flowchart', 'state'].includes(detectDiagramType(source) ?? ''))
-    const judged = diagrams.map(({ id, source }) => ({ id, bounded: pointsBounded(source, options) }))
-    expect(judged.filter(({ bounded }) => !bounded)).toEqual([])
-    expect(judged.length).toBeGreaterThan(200)
-  }, 120_000)
-
-  test('on fans up to and past the point limit', () => {
-    for (const n of [40, 50, 57, 58, 62]) {
-      expect({ n, refused: refused(`flowchart TD\n${joined('a', n)} --> ${joined('b', n)}`, {}) }).toEqual({ n, refused: n > 57 })
+    const diagrams = (await realDiagrams()).filter(({ source }) => ['flowchart', 'state'].includes(detectDiagramType(source) ?? '')), refused: unknown[] = []
+    for (const { id, source } of diagrams) {
+      const answer = await atBounds(source, options)
+      if (answer !== 'accepted') refused.push({ id, answer })
     }
-  }, 240_000)
+    expect(refused).toEqual([])
+    expect(diagrams.length).toBeGreaterThan(200)
+  }, 60_000)
 
   // Text whose bytes pass its characters, a document that shrinks when it is
   // finished, curves sampled between their commands, and a label charged as
   // text and again with its connector.
-  test.each<[string, string, RenderOptions, boolean]>([
-    ['CJK captions over the text limit, whose bound alone asks for the walk', captioned(58), {}, true],
-    ['CJK captions under it', captioned(52), {}, false],
-    ['a node past the widest extent', `flowchart LR\nA["${'M'.repeat(90_000)}"]`, {}, true],
-    ['CJK in a group near the byte limit', `flowchart LR\nA["${`${'界🙂&'.repeat(200)}<br/>`.repeat(560)}"] --> B`, {}, false],
-    ['CJK in a group over it', `flowchart LR\nA["${`${'界🙂&'.repeat(200)}<br/>`.repeat(1100)}"] --> B`, {}, true],
-    ['an empty compact diagram', 'flowchart LR', { compact: true }, false],
-    ['authored curves', `flowchart TD\n${Array.from({ length: 9 }, (_, a) => Array.from({ length: 9 }, (_, b) => `a${a} e${a}x${b}@--> b${b}\ne${a}x${b}@{ curve: basis }`)).flat().join('\n')}`, {}, false],
-    ['rounded bends', `flowchart TD\n${joined('a', 12)} --> ${joined('b', 12)}`, { style: { roles: { edge: { bendRadius: 9 } } } }, false],
-    ['an edge label over the byte limit of one mark', `flowchart LR\nA -->|"${`${'&'.repeat(1000)}<br/>`.repeat(600)}"| B`, {}, true],
-  ])('on %s', (_name, source, options, expected) => {
-    expect(refused(source, options)).toBe(expected)
-  }, 60_000)
+  test.each<[string, string, RenderOptions]>([
+    ['CJK captions', captioned, {}],
+    ['a wide node', `flowchart LR\nA["${'M'.repeat(900)}"]`, {}],
+    ['CJK in a group', `flowchart LR\nA["${mixed}"] --> B`, {}],
+    ['CJK in nested groups', `flowchart LR\nsubgraph P[Outer]\nsubgraph S[In 界]\nA["${mixed}"]\nend\nend`, {}],
+    ['CJK in a State', `stateDiagram-v2\nstate "${mixed}" as A\nA --> B`, {}],
+    ['an empty compact diagram', 'flowchart LR', { compact: true }],
+    ['a fan', `flowchart TD\n${joined('a', 30)} --> ${joined('b', 30)}`, {}],
+    ['authored curves', `flowchart TD\n${Array.from({ length: 9 }, (_, a) => Array.from({ length: 9 }, (_, b) => `a${a} e${a}x${b}@--> b${b}\ne${a}x${b}@{ curve: basis }`)).flat().join('\n')}`, {}],
+    ['rounded bends', `flowchart TD\n${joined('a', 12)} --> ${joined('b', 12)}`, { style: { roles: { edge: { bendRadius: 9 } } } }],
+    ['a long edge label', `flowchart LR\nA -->|"${`${'&'.repeat(1000)}<br/>`.repeat(6)}"| B`, {}],
+  ])('on %s', async (_name, source, options) => {
+    expect(await atBounds(source, options)).toBe('accepted')
+  })
 
-  // The composed group reaches 5,000,000 bytes at 493,044 ampersands, where
-  // the current pipeline's direct writer refuses the next one too.
+  // The label is written twice, so its composed group passes the limit on one
+  // serialization before any mark does.
+  const long = `${'&'.repeat(1000)}<br/>`.repeat(4)
   test.each([
-    ['a node', (label: string) => `flowchart LR\nA["${label}"] --> B`],
-    ['a nested node', (label: string) => `flowchart LR\nsubgraph P[Outer]\nsubgraph S[In 界]\nA["${label}"]\nend\nend`],
-    ['a State', (label: string) => `stateDiagram-v2\nstate "${label}" as A\nA --> B`],
-  ])('on a group at the byte limit of one serialization: %s', (_name, source) => {
-    const judged = [493_000, 493_044, 493_045, 520_000].map(count =>
-      refused(source((`${'&'.repeat(1000)}<br/>`).repeat(Math.floor(count / 1000)) + '&'.repeat(count % 1000)), {}))
-    expect(judged).toEqual([false, false, true, true])
-  }, 120_000)
+    ['a node', `flowchart LR\nA["${long}"] --> B`],
+    ['a nested node', `flowchart LR\nsubgraph P[Outer]\nsubgraph S[In 界]\nA["${long}"]\nend\nend`],
+    ['a State', `stateDiagram-v2\nstate "${long}" as A\nA --> B`],
+  ])('both pipelines charge the same bytes for a group: %s', async (_name, source) => {
+    // The comment keeps a render under one limit from answering for another.
+    const at = async (value: number) => await ask({ ask: 'pipelines', limit: 'maxSerializationBytesPerNode', value, source: `${source}\n%% ${value}` }) as readonly string[]
+    let refused = 0, accepted = 200_000
+    while (accepted - refused > 1) {
+      const value = (refused + accepted) >> 1
+      if ((await at(value))[0] === 'accepted') accepted = value
+      else refused = value
+    }
+    const refusal = expect.stringContaining('oversized SVG serialization')
+    expect([await at(refused), await at(accepted)]).toEqual([[refusal, refusal], ['accepted', 'accepted']])
+  })
 
   // Shapes with polygons and compounds, every end marker, curves (sampled
   // points), wide and escaped text, invisible links and custom marker paint.
@@ -124,13 +99,14 @@ describe('the work-limit bounds are never below what the validator charges', () 
       ...(curved ? links.map((_link, index) => `e${index}@{ curve: ${curve} }`) : []),
       ...(paint ? ['linkStyle 0 stroke:rgb( 12 , 34 , 56 ),stroke-width:3px'] : []),
     ].join('\n'))
-  test('on generated diagrams', () => {
+  test('on generated diagrams', async () => {
     let drawn = 0
-    fc.assert(fc.property(fc.oneof(flowchart, STRUCTURAL_FAMILY_ARBS.flowchart!, STRUCTURAL_FAMILY_ARBS.state!), fc.constantFrom(...Object.values(OPTIONS)), (source, options) => {
-      const bounded = pointsBounded(source, options)
-      if (bounded) drawn++
-      expect(bounded).not.toBe(false)
+    await fc.assert(fc.asyncProperty(fc.oneof(flowchart, STRUCTURAL_FAMILY_ARBS.flowchart!, STRUCTURAL_FAMILY_ARBS.state!), fc.constantFrom(...Object.values(OPTIONS)), async (source, options) => {
+      const answer = await atBounds(source, options)
+      if (answer === null) return
+      expect(answer).toBe('accepted')
+      drawn++
     }), fcParameters({ numRuns: 300 }))
     expect(drawn).toBeGreaterThan(150)
-  }, 240_000)
+  }, 120_000)
 })
