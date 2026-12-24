@@ -4,7 +4,6 @@ import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '..
 import { createFillInkResolver } from '../color-resolver.ts'
 import { escapeAttr, escapeXml } from '../multiline-utils.ts'
 import { canvasOf, f, labelContainerBounds, retainedLabelBounds, retainedLabelGeometry } from '../positioned-views/geometry.ts'
-import { DefaultBackend } from '../scene/backend.ts'
 import { projectRoundedConnectorPath } from '../scene/rounded-connector-path.ts'
 import { serializeMarkerResources } from '../scene/marker-resources.ts'
 import { blockMarkers as markers, blockMarkerTerminal } from './markers.ts'
@@ -13,7 +12,7 @@ import { diagramTitleFields } from '../styles.ts'
 import { buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import { arrowMask, arrowSize, blockArrowPoints } from './arrows.ts'
-import { blockShapeNode } from './layout.ts'
+import { blockShapeNode } from './shapes.ts'
 import type { PositionedBlockDiagram } from './types.ts'
 import { arrowheadDirection } from '../shared/relation-direction.ts'
 import { groupTitleStartX } from '../shared/group-title.ts'
@@ -147,9 +146,6 @@ export function lowerBlockDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   if (p.title) parts.push(marks.text(diagramTitleFields(p.title, p.style)))
   parts.push(marks.documentClose())
   return { family: 'block', width: p.width, height: p.height, colors, transparent, parts }
-}
-export function renderBlockSvg(ctx: RenderContext<PositionedBlockDiagram>): string {
-  return DefaultBackend.render(lowerBlockScene(ctx), { seed: 0 })
 }
 export function projectBlockPositioned({ positioned: p }: FamilyPositionedProjectionContext<PositionedBlockDiagram>): FamilyPositionedView {
   const textAt = (n: (typeof p.nodes)[number]) => {

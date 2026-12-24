@@ -5,9 +5,9 @@ import { useTestChildren } from './helpers/test-child.ts'
 // Basalt serves the graph-kit families that have cut over in every shipped
 // entry (Basalt plan decision 41). Each entry runs in its own process, with the
 // old layouts made to throw: a request that takes one fails, whichever suite
-// selection (AM_TEST_BACKEND) runs. Block and ER have not cut over
-// (basalt/graph-kit-pending.ts) and must take theirs.
-const PENDING = ['block-beta', 'erDiagram']
+// selection (AM_TEST_BACKEND) runs. ER has not cut over
+// (basalt/graph-kit-pending.ts) and must take its own.
+const PENDING = ['erDiagram']
 const run = useTestChildren(60_000), root = join(import.meta.dir, '..', '..'), children = join(import.meta.dir, 'children', 'basalt')
 
 for (const entry of ['index', 'svg', 'ascii', 'agent', 'agent-core', 'png-wasm', 'mcp', 'preview worker', 'lazy']) test(`${entry}: only the families that have not cut over reach an old layout`, async () => {

@@ -317,8 +317,8 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
-- Eight diagram families render through Basalt, the new rendering pipeline:
-  Flowchart, State, Class, Architecture, C4, Use Case, Agentflow and Swimlane. Every
+- Nine diagram families render through Basalt, the new rendering pipeline:
+  Flowchart, State, Class, Architecture, C4, Block, Use Case, Agentflow and Swimlane. Every
   entry that draws or positions them uses it: SVG and its receipt, PNG, sketch
   looks, `layoutSafety: 'strict'`, `verify`, layout JSON (with or without debug
   certificates), the resolved-Scene API, the synchronous and lazy browser
@@ -328,7 +328,7 @@ read **Breaking changes** before upgrading.
   (`operations`); its verdicts do not change, and their default-look PNG
   rasterises the SVG Basalt writes rather than drawing a second time. The other
   families are unchanged.
-- The previous layouts of Class, Architecture, C4, Use Case and Agentflow are
+- The previous layouts of Class, Architecture, C4, Block, Use Case and Agentflow are
   removed. Against the last revision before Basalt the `agentic-mermaid` and
   `/svg` entries and the browser bundle grow by 126–136 KB gzip, and `/ascii`
   shrinks by 22 KB: it loads no pixel layout for those families except the
