@@ -43,18 +43,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-24T12:20:06Z at `2bdbc7225`
+## Latest: 2026-12-24T14:20:39Z at `dcc77687c`
 
-Paired, G7(a) gate in per-thread CPU time: Basalt ÷ public **0.953** (95% 0.943–0.963; A/A 1.000), 8/217 diagrams slower than the A/A band of 1.055 (worst mermaid-6337.mmd 1.36×); self-against-self beyond the band: 8 (public 6, Basalt 3). Two-run count: needs a second check at this head. Wall time, not the gate: 0.953 (95% 0.943–0.964; A/A 1.002), 9/217 slower than its A/A band of 1.07. Run took 114 s.
+Paired, G7(a) gate in per-thread CPU time: Basalt ÷ public **0.966** (95% 0.958–0.975; A/A 1.000), 16/217 diagrams slower than the A/A band of 1.056 (worst mermaid-5094.mmd 1.31×); self-against-self beyond the band: 11 (public 8, Basalt 4). Two-run count: needs a second check at this head. Wall time, not the gate: 0.965 (95% 0.957–0.974; A/A 1.001), 10/217 slower than its A/A band of 1.06. Run took 117 s.
 
-G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -745 B gzip; flowchart 36759 B, state 39129 B; initial 7722 B.
+G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -437 B gzip; flowchart 113378 B, state 117318 B; initial 7754 B.
 
-Basalt ÷ base 0.88 (noise band ±5%), head ÷ base 0.98, Mermaid 13 ÷ base 0.071, Pele ÷ base 0.027. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.88 (noise band ±7%), head ÷ base 1.03, Mermaid 13 ÷ base 0.070, Pele ÷ base 0.035. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired CPU (slower, self) | Paired wall (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-24 14:20 | `dcc77687c` | 0.966 (16, 11) | 0.965 (10) | 0.88 | 1.07 | 1.03 | 0.070 | 0.035 | 216/216 | 0.90 | 187 | 360 / 395 / 367 | 63 / 66 |
 | 2026-12-24 12:20 | `2bdbc7225` | 0.953 (8, 8) | 0.953 (9) | 0.88 | 1.00 | 0.98 | 0.071 | 0.027 | 216/216 | 0.91 | 179 | 357 / 374 / 371 | 63 / 66 |
 | 2026-12-24 10:19 | `f69393555` | 0.958 (5, 10) | 0.958 (6) | 0.85 | 0.97 | 0.98 | 0.065 | 0.026 | 216/216 | 0.99 | 177 | 358 / 384 / 370 | 63 / 66 |
 | 2026-12-24 04:19 | `ce68a7287` | 0.953 (2, 7) | 0.953 (3) | 0.85 | 0.96 | 0.91 | 0.075 | 0.028 | 216/216 | 0.93 | 177 | 359 / 383 / 368 | 62 / 66 |
