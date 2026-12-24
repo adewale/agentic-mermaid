@@ -372,9 +372,8 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
     // must also clear the live peer routes before occupancy can be committed.
     // A caption sits beyond its arc, so a frame holding the node must hold
     // arc and caption together: the arc may then run shallower, down to the
-    // depth a side needs to be offered at all. `besideCards` holds it short of
-    // the cards facing that side too.
-    const captionFitDepth = (side: PortSide, besideCards: boolean): number => {
+    // depth a side needs to be offered at all.
+    const captionFitDepth = (side: PortSide): number => {
       if (!pill) return Infinity
       const vertical = side === 'N' || side === 'S', sign = side === 'W' || side === 'N' ? -1 : 1
       const sideCoord = side === 'W' ? box().x : side === 'E' ? box().x + box().width : side === 'N' ? box().y : box().y + box().height
@@ -383,15 +382,6 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
         if (group === frame || read.group(group).concurrencyRegion || !(cx > read.group(group).x && cx < read.group(group).x + read.group(group).width && cy > read.group(group).y && cy < read.group(group).y + read.group(group).height)) continue
         const inner = vertical ? (sign < 0 ? read.group(group).y + (read.group(group).headerHeight ?? 0) : read.group(group).y + read.group(group).height) : sign < 0 ? read.group(group).x : read.group(group).x + read.group(group).width
         fit = Math.min(fit, (inner - sideCoord) * sign - pillMain(side) - 4)
-      }
-      if (!besideCards) return fit
-      const halo = labelHaloExtension(read.data(edge), style.lineWidth ?? 1), centre = vertical ? cx : cy
-      const half = (vertical ? pill.width : pill.height) / 2 + LABEL_PILL_PADDING + halo
-      for (const other of read.nodes) {
-        const card = read.id(other) === nodeId() ? undefined : cardPaint(other)
-        if (!card || (vertical ? card.x : card.y) >= centre + half || (vertical ? card.right : card.bottom) <= centre - half) continue
-        const near = ((vertical ? (sign < 0 ? card.bottom : card.y) : sign < 0 ? card.right : card.x) - sideCoord) * sign
-        if (near > 0) fit = Math.min(fit, near - halo - pillMain(side) - 4 - EPS)
       }
       return fit
     }
@@ -405,8 +395,8 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
     // Each end rests as near the ink as what it draws allows: a bare end on
     // its own lane's ink, an arrowhead by its falling flanks.
     const startFront = endFront(read.data(edge).hasArrowStart, read.data(edge).startMarker), finalFront = endFront(read.data(edge).hasArrowEnd, read.data(edge).endMarker)
-    const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }, seatInside = true, besideCards = false): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
-      const fit = captionFitDepth(side, besideCards)
+    const candidateFor = (side: PortSide, g: { d: number; desired: number; clear: number }, seatInside = true): { points: Point[]; labels: LabelUpdate[]; depth: number } | null => {
+      const fit = captionFitDepth(side)
       let depth = Math.max(Math.min(g.desired, g.clear), 8)
       if (fit < depth && fit >= Math.min(g.desired, 14)) depth = fit
       const d = g.d
@@ -541,8 +531,6 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
       }
       return { pairs, introduced, owners }
     }
-    const lineCrossings = (points: readonly Point[]): number => read.data(edge).style === 'invisible' ? 0
-      : read.edges.reduce((sum, other) => other === edge || read.data(other).style === 'invisible' ? sum : sum + countPointPairCrossings(points, read.points(other)), 0)
     let bestCrossings = Infinity, bestConflicts = Infinity, bestMasks: ReturnType<typeof masks>
     for (const [pass, seatInside] of (inset ? [false, true] : [true]).entries()) for (const side of allocatedOrder) {
       if (pass > 0 && chosen) break
@@ -553,7 +541,9 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
       if (!candidate) continue
       let crossings = 0, conflicts = 0, masked: ReturnType<typeof masks>
       if (compare) {
-        crossings = lineCrossings(candidate.points)
+        if (read.data(edge).style !== 'invisible') for (const other of read.edges) {
+          if (other !== edge && read.data(other).style !== 'invisible') crossings += countPointPairCrossings(candidate.points, read.points(other))
+        }
         // A square seat is preferred only while it costs no crossing.
         if (!seatInside && crossings > 0) continue
         const previousNew = bestMasks?.introduced ?? Infinity
@@ -577,28 +567,6 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
       bestConflicts = conflicts
       bestMasks = masked
       if (!compare || (crossings === 0 && conflicts === 0 && (preferExisting ? masked?.pairs === 0 : !masked?.pairs))) break
-    }
-    // A seat across a line that leaves this node straight bends that line round
-    // the loop and off its port. A side refused only because a full-depth
-    // caption would meet the card beyond it serves better, with a shallower
-    // arc, when it crosses nothing.
-    const seat = clipped
-    if (compare && pill && seat && bestCrossings > 0 && read.edges.some(other => {
-      const { source, target, style: line } = read.data(other)
-      return source !== target && (source === nodeId() || target === nodeId()) && line !== 'invisible' && read.points(other).length === 2 && routeMeetsSelfLoop(seat, read.points(other))
-    })) for (const side of allocatedOrder) {
-      if (!sideHasSlot(side)) continue
-      const g = pickGeometry(side)
-      const candidate = g.clear < Math.min(g.desired, 14) ? null : candidateFor(side, g, true, true)
-      if (!candidate || lineCrossings(candidate.points) > 0) continue
-      chosen = side
-      geo = g
-      clipped = candidate.points
-      labelUpdates = candidate.labels
-      depth = candidate.depth
-      bestConflicts = conflictsFor(labelUpdates, clipped)
-      bestMasks = masks(labelUpdates, clipped)
-      break
     }
     if (!chosen || !geo || !clipped) {
       // Preserve the existing widest-side fallback, requiring the same full
