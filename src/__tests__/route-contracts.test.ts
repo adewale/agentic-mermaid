@@ -3107,8 +3107,8 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
       links: fc.array(fc.record({ from: fc.nat(5), to: fc.nat(5), caption: fc.constantFrom(...CAPTIONS), dotted: fc.boolean() }), { minLength: 2, maxLength: 8 }),
     })
     type Chart = typeof chart extends fc.Arbitrary<infer T> ? T : never
-    // At most one loop a chart: several loops can still push a line off its
-    // port (issue #651, known remainder).
+    // At most one loop a chart, and the decisions in a group: outside that a
+    // line can still be pushed off its port (issue #651, known remainder).
     const source = ({ direction, members, outside, links }: Chart): string => {
       const count = members.length + outside
       let looped = false
