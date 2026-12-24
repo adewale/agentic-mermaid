@@ -1836,6 +1836,45 @@ if a family's Basalt path is not faster than its current one.
       changes. Nothing is switched off by the study; what to do with its
       result is the owner's decision.
 
+45. Certification is opt-in (owner decision, 24 December 2026: "Make
+    certification opt-in. Figure out if it's actually useful at runtime.
+    What else is like certification? Can we apply the same techniques to
+    them?"). This changes decision 8's "keep certification" from "runs on
+    every render" to "runs when asked for"; certification stays as a
+    feature.
+    - **Evidence it rests on.** On the 217 real Flowchart and State
+      diagrams the paint checker and certificate are 9.0–9.4% of a render
+      and the final family check 1.5–2.2%; on the 162 with at most 5 nodes,
+      paint read plus paint certification is 14.2%. A plain SVG render
+      returns a string that holds none of it. Over 818 real inputs and
+      7,334 generated or hostile ones, no string caller received a refusal
+      from either check, and switching them off changed no SVG.
+    - **What opt-in means** (the integrator's reading, built on a branch
+      and reviewed before it merges). Certification is computed only for a
+      caller who asks: `verify`, `renderAndVerifyMermaid`, `layoutSafety:
+      'strict'`, a receipt whose certification is read, and an explicit
+      request on the CLI and the MCP tools. A render that does not ask
+      neither computes it nor refuses on it. The CLI, the MCP render tools
+      and PNG read the receipt on every render today, so their default
+      output changes: it no longer carries a certificate unless asked.
+      That is a public change and is documented as one.
+    - **What still runs on every render.** Work that decides the drawing
+      or its safety: admission, the rubric's metrics, the header-band rule
+      of candidate geometry (with it off, 6 generated SVGs change), the
+      paint read's envelopes (they size the viewBox), route proofs, the
+      writer's escaping, and the work limits.
+    - **Whether it is useful at run time, and what else is like it.** A
+      read-only study answers both: who reads a certificate in practice
+      and what it has caught, and which other work is computed on every
+      render for a result that only some callers read or that only tests
+      our own code (the built-in backend's conformance run, budgets that
+      throw when a pass's own bookkeeping regresses, per-mark validation
+      of our own producers, the security scan and style scoping of bytes
+      our own writer wrote, work counting for receipts, freezes at
+      internal hand-offs). For each it names the technique that applies:
+      on request, at build and test time, by construction, by a proven
+      bound, or kept.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
