@@ -4,6 +4,7 @@ import { blockStagingEligible, renderBlockSvg } from '../basalt/families/block/s
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
 import { resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 // Basalt's internal Block entry must draw what the family's own path draws:
 // the parse with the frontmatter title and accessibility text, spans,
@@ -31,12 +32,13 @@ const cases: Array<[string, RenderOptions]> = [
 ]
 
 test.each(cases)('the internal Block entry draws %p byte-identically with the same certificate', (source, options) => {
-  const expected = renderMermaidSVGWithReceipt(source, options)
+  // The certificates are read, so both renders ask for them (plan decision 45).
+  const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   let family: string | undefined
   const actual = withStagedGraphicalRenderer((request, diagnostics) => {
     family = resolvedRenderExecutionPlanOf(request).family.id
     return renderBlockSvg(request, diagnostics)
-  }, () => renderMermaidSVGWithReceipt(source, options))
+  }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
   expect(family).toBe('block')
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)

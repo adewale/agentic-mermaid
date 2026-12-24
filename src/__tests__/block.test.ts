@@ -19,6 +19,7 @@ import { wcagContrastRatio } from '../shared/color-math.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { knownStyles, renderMermaidSVGWithReceipt } from '../index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const cases = JSON.parse(readFileSync(new URL('../../eval/mermaid-block-bench/cases.json', import.meta.url), 'utf8')) as { id: string; source: string; expect: unknown }[]
 function semantic(body: BlockBody) {
@@ -125,7 +126,8 @@ describe('built-in block', () => {
     expect(parsed.body.edges).toHaveLength(1)
     expect(parsed.body.edges[0]).toMatchObject({ start: 'A', end: 'B', pattern, thickness })
     for (const bendRadius of [0, 12]) {
-      const result = renderMermaidSVGWithReceipt(source, { style: { roles: { relationship: { bendRadius } } } })
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { style: { roles: { relationship: { bendRadius } } } }))
       expect(result.receipt.layoutCertification?.status).toBe('passed')
       const edge = scanSvgStartTags(result.svg).find(tag => tag.attributes.some(attribute => attribute.name === 'data-role' && attribute.value === 'edge'))!
       const attrs = Object.fromEntries(edge.attributes.map(attribute => [attribute.name, attribute.value]))

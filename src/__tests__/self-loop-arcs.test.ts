@@ -29,6 +29,7 @@ import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import type { PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, Point } from '../types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const STATE_SRC = `stateDiagram-v2
   [*] --> Idle
@@ -114,7 +115,8 @@ C -->|wait| C`
       .toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]))
     expect(positioned.edges.filter(edge => edge.source === edge.target)
       .every(edge => edge.routeCertificate?.invariant === 'self-loop')).toBe(true)
-    const product = renderMermaidSVGWithReceipt(source)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const product = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
     expect(product.receipt.layoutCertification).toMatchObject({ status: 'passed', unit: 'px', checks: { markers: 7 } })
   })
 
@@ -358,7 +360,7 @@ test('a marker-safe nested state loop also keeps its prepared label clear of for
   S3 --> S3: x
   S4 --> S4: q
   S1 --> [*]`
-  const result = renderMermaidSVGWithReceipt(source)
+  const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   for (const label of ['retry', 'a longer label goes here', 'fan out', 'q']) expect(result.svg).toContain(label)
 })
@@ -608,6 +610,6 @@ describe('loops take one free face each and nest only where a free face would ta
 
     expect(loops.every((edge, k) => edge.routeCertificate?.invariant === 'self-loop' && edge.routeCertificate.loopSide === loopFaces[k])).toBe(true)
     expect(auditRouteContracts(positioned, graph)).toEqual([])
-    expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification?.status).toBe('passed')
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)).receipt.layoutCertification?.status).toBe('passed')
   })
 })

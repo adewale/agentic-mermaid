@@ -15,6 +15,7 @@ import { createMermaidBrowserPNGRenderer } from '../browser-png.ts'
 import { MermaidFamilyDetectionError } from '../family-detection.ts'
 import { ParsedDiagramFamilyMismatchError } from '../render-contract.ts'
 import type { ParsedDiagram } from '../agent/types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 function parsed(source: string): ParsedDiagram {
   const result = parseRegisteredMermaid(source)
@@ -121,7 +122,8 @@ test('mutating the caller object after a call changes neither the results nor th
   delete input.meta.wrapperSource
   const config = { flowchart: { nodeSpacing: 31 } }
   input.meta.frontmatter = { title: 'Before', config }
-  const svg = renderMermaidSVGWithReceipt(input), scene = renderResolvedSceneWithReceipt(input)
+  // The certificates are read, so the renders ask for them (plan decision 45).
+  const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(input)), scene = withCertificationAsked('report', () => renderResolvedSceneWithReceipt(input))
   const layout = layoutMermaidWithReceipt(input, { regions: true, actions: true })
   const snapshot = JSON.stringify([svg, scene, layout])
   config.flowchart.nodeSpacing = 99

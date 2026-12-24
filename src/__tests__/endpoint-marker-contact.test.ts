@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
@@ -176,7 +177,8 @@ describe('family-owned endpoint and visible-marker contact (#258)', () => {
     for (const [from, to] of [['R', 'L'], ['L', 'R'], ['T', 'B'], ['B', 'T']]) {
       test(`large Architecture ring binds shaft and visible marker contacts to actual paint: ${graphLayout ? 'explicit' : 'default'}/${from}`, () => {
         const source = `architecture-beta\njunction j\nservice b(server)[B]\nj:${from}<-->${to}:b`
-        const result = renderMermaidSVGWithReceipt(source, { ...options(3, false), ...(graphLayout ? { graphLayout } : {}), architecture: { visual: { junctionOuterRadius: 40 } } })
+        // The certificate is read, so the render asks for it (plan decision 45).
+        const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { ...options(3, false), ...(graphLayout ? { graphLayout } : {}), architecture: { visual: { junctionOuterRadius: 40 } } }))
         for (const contact of architectureContacts(result.svg, 'junction-ring:j', 'service-card:b')) {
           expect(contact.shaft).toBeLessThan(1e-6)
           expect(contact.visible).toBeLessThan(1e-6)

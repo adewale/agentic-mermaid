@@ -4,11 +4,13 @@
 import { PaintLayoutCertificationError, renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
+// The certificate is read, so the render asks for it (plan decision 45).
+import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
 const cases = JSON.parse(process.argv[2]!) as Array<[string, RenderOptions]>
 type Pipeline = <T>(run: () => T) => T
 const read = (pipeline: Pipeline, source: string, options: RenderOptions) => {
-  const rendered = pipeline(() => renderMermaidSVGWithReceipt(source, options)), proof = rendered.receipt.layoutCertification!
+  const rendered = pipeline(() => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))), proof = rendered.receipt.layoutCertification!
   let strict = 'accepted'
   try { pipeline(() => renderMermaidSVGWithReceipt(source, { ...options, layoutSafety: 'strict' })) } catch (error) {
     if (!(error instanceof PaintLayoutCertificationError)) throw error

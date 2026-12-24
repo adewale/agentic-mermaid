@@ -39,8 +39,9 @@ describe('focused SVG entry', () => {
 
   test('deferred receipts retain admitted evidence when optional prototype fields change after rendering', () => {
     const source = 'sequenceDiagram\n  Alice->>Bob: request'
-    const expected = focused(source).receipt
-    const artifact = focused(source)
+    // The whole receipt is compared, so both renders ask for its certificate.
+    const expected = withCertificationAsked('report', () => focused(source)).receipt
+    const artifact = withCertificationAsked('report', () => focused(source))
     const injected = {
       resolutionDiagnostics: [{ code: 'INJECTED_AFTER_RENDER' }],
       textMeasurement: { identity: { id: 'injected-after-render', version: '9.9.9' } },
@@ -73,10 +74,11 @@ describe('focused SVG entry', () => {
       for (const source of [getFamily(id)!.example, witness.source]) {
         const options = { ...witness.options, security: 'strict' as const, idPrefix: 'receipt-check-', embedFontImport: false }
         const callerOptions = { ...options }
-        const artifact = focused(source, callerOptions)
+        // Whole receipts are serialized, so every render asks for its certificate.
+        const artifact = withCertificationAsked('report', () => focused(source, callerOptions))
         callerOptions.idPrefix = 'changed-after-render-'
         const serialized = JSON.stringify(artifact)
-        expect(serialized, id).toBe(JSON.stringify(complete(source, options)))
+        expect(serialized, id).toBe(JSON.stringify(withCertificationAsked('report', () => complete(source, options))))
 
         // Independent FNV-1a reference over the actual final SVG's UTF-16
         // JSON code units; production uses two 32-bit halves.
@@ -90,7 +92,7 @@ describe('focused SVG entry', () => {
         Reflect.set(artifact.receipt, 'graphicalProjectionDigest', 'poisoned-receipt')
         const alternate = { ...options, idPrefix: 'other-receipt-', bg: options.bg === '#e0f2fe' ? '#f1f5f9' : '#e0f2fe' }
         expect(focused(source, alternate).receipt.graphicalProjectionDigest, id).not.toBe(digest)
-        expect(JSON.stringify(focused(source, options)), id).toBe(serialized)
+        expect(JSON.stringify(withCertificationAsked('report', () => focused(source, options))), id).toBe(serialized)
       }
     }
   }, 30_000)

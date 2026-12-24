@@ -15,6 +15,7 @@ import { parseClassDiagram } from '../class/parser.ts'
 import { parseSequenceDiagram } from '../sequence/parser.ts'
 import { parseTimelineDiagram } from '../timeline/parser.ts'
 import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const PROPERTY_RUNS = 50
 const ID_HEAD = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
@@ -253,7 +254,8 @@ describe('property-based class parsing', () => {
       const positioned = positionFamilyArtifact(parsed.value, { renderOptions: options, output: 'svg' })!.positioned as PositionedClassDiagram
       expect(parsed.value.body).toEqual(before)
       expect(positioned.title?.text).toBe(variant % 3 === 2 ? 'Class development' : undefined)
-      const result = renderMermaidSVGWithReceipt(sample.source, options)
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(sample.source, options))
       expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
       expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ requested: 'elk', selected: 'elk', fallback: 'none', role: 'primary' })])
       const placed = positioned

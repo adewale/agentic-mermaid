@@ -43,6 +43,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { certificationAskAt } from '../shared/certification-ask.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 import type { Painting } from '../shared/painted-text.ts'
@@ -231,10 +232,7 @@ async function capture(argv: string[]) {
     if (snapshot.basaltGraphKitSelection) snapshot.selectBasaltGraphKit('current')
   }
   const index = await import(`${root}/src/index.ts`), agent = await import(`${root}/src/agent/index.ts`)
-  // Certification is opt-in from plan decision 45: ask for it, at a root that
-  // has the ask; an older root certifies every render.
-  const ask: <T>(run: () => T) => T = existsSync(`${root}/src/shared/certification-ask.ts`)
-    ? (await import(`${root}/src/shared/certification-ask.ts`)).withCertificationAsked.bind(undefined, 'refuse') : run => run()
+  const ask = await certificationAskAt(root, 'refuse')
   const paint = await (await import('../shared/painted-text.ts')).paintedTextApi(root)
   const sourcesFile = value('--sources')
   let diagrams: Array<{ id: string; family?: string; source: string }>

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { buildMermaid, layoutMermaid, mutate, parseRegisteredMermaid, parseUsecaseModel, renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, renderResolvedScene, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { lowerPositionedFamilyScene } from '../graphical-render.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { type ParserObservation, withParserObservation } from '../shared/parser-observation.ts'
@@ -217,7 +218,8 @@ Early --> Inside`)
       const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(source)))
       const [a, b] = chart.edges.map(edge => edge.points.at(-1)!)
       expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeLessThan(1e-6)
-      const certification = (renderMermaidSVGWithReceipt(source).receipt as { layoutCertification?: { status: string; issues: unknown[] } }).layoutCertification
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const certification = (withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)).receipt as { layoutCertification?: { status: string; issues: unknown[] } }).layoutCertification
       expect(certification).toMatchObject({ status: 'passed', issues: [] })
     }
   })

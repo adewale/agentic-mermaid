@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import fc from 'fast-check'
 import { readFileSync } from 'node:fs'
 import { renderMermaidASCII, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -55,7 +56,8 @@ describe('ER layout backends', () => {
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
     expect(quality.labelConflicts?.total).toBe(0)
     expect(receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: backend, fallback: 'none' })])
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const tags = scanSvgStartTags(rendered.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
     expect(tags.filter(tag => tag.attrs.class === 'entity').map(tag => tag.attrs['data-id'])).toEqual(Array.from({ length: size }, (_, i) => `N${i}`))
@@ -79,7 +81,7 @@ describe('ER layout backends', () => {
     expect(quality.edgeCrossings).toBe(0)
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
     expect(quality.labelConflicts?.total).toBe(0)
-    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification?.status).toBe('passed')
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions)).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('preserves cards, cardinalities, identifying shafts and labels in %s', direction => {
@@ -94,7 +96,7 @@ describe('ER layout backends', () => {
       expect(rel.points.length).toBeGreaterThanOrEqual(2)
       for (let i = 1; i < rel.points.length; i++) expect(rel.points[i - 1]!.x === rel.points[i]!.x || rel.points[i - 1]!.y === rel.points[i]!.y).toBe(true)
     }
-    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     for (const label of ['CUSTOMER', 'ORDER', 'AUDIT', 'Stable customer id', 'customer_id', 'places', 'reviews', 'belongs', 'records', 'delegates']) expect(rendered.svg).toContain(label)
@@ -162,9 +164,9 @@ describe('ER layout backends', () => {
       expect(child.y + child.height).toBeLessThanOrEqual(parent.y + parent.height)
     }
     const stages: string[] = [], options = { ...elkOptions, nodeSpacing: 53 }
-    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, options))
+    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
     expect(stages).toContain('elk')
-    const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} })
+    const reference = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} }))
     const renderedProof = rendered.receipt.layoutCertification!, referenceProof = reference.receipt.layoutCertification!
     if (renderedProof.scope !== 'builtin-scene' || referenceProof.scope !== 'builtin-scene') throw new Error('SVG must retain built-in Scene evidence')
     const expectedLabels = ['Accounts and orders with retained measured headers', 'Customer records', 'Audit trail and records', 'CUSTOMER', 'ORDER', 'AUDIT', 'RECORD', 'Stable customer id', 'places', 'records', 'exchanges', 'logs']
@@ -185,9 +187,9 @@ describe('ER layout backends', () => {
   test.each([0, 8])('keeps nested frame connectors clear of unrelated cards with bend radius %s', bendRadius => {
     const source = 'erDiagram\ndirection LR\nsubgraph TOP\n direction TB\n subgraph B1\n  direction RL\n  I1 ||--|| F1 : links\n end\n subgraph B2\n  direction BT\n  I2 ||--|| F2 : links\n end\nend\nA ||--|| TOP : links\nTOP ||--|| B : links\nB1 ||--|| B2 : links'
     const style = { roles: { relationship: { bendRadius } } }
-    const reference = renderMermaidSVGWithReceipt(source, { graphLayout: {}, style })
+    const reference = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {}, style }))
     if (bendRadius === 0) expect(reference.receipt.layoutCertification?.status).toBe('passed')
-    const result = renderMermaidSVGWithReceipt(source, { ...elkOptions, style })
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { ...elkOptions, style }))
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
     if (bendRadius > 0) {
@@ -266,7 +268,7 @@ function expectRetainedErRouteInk({ direction, backend, framesOnly, vocabulary, 
   const source = generated ?? (selfLoops ? (selfLoops === 'framed' ? framedSelfRelationships : selfRelationships).replace('direction LR', `direction ${direction}`) : siblings ? direction === 'LR' ? siblingFrameNormals : siblingFrameNormals.replace('erDiagram', `erDiagram\ndirection ${direction}`) : (framesOnly ? frameOnlyNormals : mixed).replace('direction LR', `direction ${direction}`)), options = { graphLayout: {}, ...(style ? { style } : {}) }
   const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
   let placed!: ReturnType<typeof layoutErDiagram>, rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-  expect(() => { placed = layoutErDiagram(model, options); rendered = renderMermaidSVGWithReceipt(source, options) }).not.toThrow()
+  expect(() => { placed = layoutErDiagram(model, options); rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)) }).not.toThrow()
   if (!generated && !framesOnly && !siblings && !selfLoops) {
     // TOP explicitly says TB and B1 -> B2 is an authored dependency between
     // its direct child frames, even when the diagram's outer flow differs.
@@ -447,7 +449,7 @@ describe('ER final candidate backend ownership', () => {
     })
     try {
       let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-      expect(() => { rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} }) }).not.toThrow()
+      expect(() => { rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} })) }).not.toThrow()
       expect(rendered.receipt.layoutCertification?.status).toBe('passed')
       const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), elkOptions)
       expect(placed.relationships).toHaveLength(3)

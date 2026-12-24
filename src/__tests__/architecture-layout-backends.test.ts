@@ -11,6 +11,7 @@ import { parseArchitectureDiagram } from '../architecture/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const elkOptions = { graphLayout: {} }
 const highContrastElk = { graphLayout: {}, style: ['accessible-high-contrast', 'catppuccin-latte'], bg: '#111827', transparent: false, seed: 19, security: 'default' as const, embedFontImport: false }
@@ -38,7 +39,8 @@ describe('Architecture layout backends', () => {
       for (let i = 1; i < edge.points.length; i++) expect(edge.points[i - 1]!.x === edge.points[i]!.x || edge.points[i - 1]!.y === edge.points[i]!.y).toBe(true)
     }
     if (source === fixture) expect(new Set(placed.services.filter(service => service.id.startsWith('src')).map(service => service.y)).size).toBe(1)
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     // Curved marker/junction occupied envelopes may remain unverified. Keep
     // the existing fixture certification requirements explicit.
     if (_name !== 'high-contrast stock alignment') expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
@@ -81,7 +83,7 @@ describe('Architecture layout backends', () => {
     expect(model).toEqual(original)
     expect(placed.edges.map(edge => [edge.source, edge.target])).toEqual(model.edges.map(edge => [edge.source, edge.target]))
     expect(placed.services.map(service => [service.id, service.parentId])).toEqual(model.services.map(service => [service.id, service.parentId]))
-    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
     const parsed = parseRegisteredMermaid(source)
@@ -91,7 +93,7 @@ describe('Architecture layout backends', () => {
 
   test('retains empty frames and empty diagrams', () => {
     const grouped = 'architecture-beta\ngroup g[Group]'
-    const framed = renderMermaidSVGWithReceipt(grouped, elkOptions)
+    const framed = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(grouped, elkOptions))
     expect(framed.svg).toContain('Group')
     expect(framed.receipt.layoutCertification?.status).toBe('passed')
     expect(renderMermaidSVGWithReceipt(grouped, { graphLayout: {} }).receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])

@@ -5,6 +5,7 @@ import { parseMermaid } from '../parser.ts'
 import { onShapeOutline } from '../layout-rubric.ts'
 import type { Direction } from '../types.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const flags = withPerformanceExperiments
 
@@ -55,10 +56,11 @@ N8[x] --> N9[x]`
 
 test('output caching preserves C4 artifacts with private identity callbacks', () => {
   const source = 'C4Deployment\ntitle Runtime\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nPerson(user,"User")\nRel(user,api,"Calls","HTTPS")'
-  const baseline = flags([], () => renderMermaidSVGWithReceipt(source))
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const baseline = flags([], () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)))
   expect(baseline.receipt.layoutCertification?.status).toBe('passed')
   for (let request = 0; request < 2; request++) {
-    const actual = flags(['output-cache'], () => renderMermaidSVGWithReceipt(source))
+    const actual = flags(['output-cache'], () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)))
     expect(actual.svg).toBe(baseline.svg)
     expect(actual.receipt.layoutCertification).toEqual(baseline.receipt.layoutCertification)
   }

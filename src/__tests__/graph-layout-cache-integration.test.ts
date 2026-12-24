@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { expect, test } from 'bun:test'
 import { useTestChildren } from './helpers/test-child.ts'
 
@@ -15,7 +16,8 @@ const program = (name: string): string => join(import.meta.dir, 'children', 'gra
 test('ELK reuse preserves comment edits and rechecks current style maps and host metrics', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15.mmd', import.meta.url), 'utf8')
   const options = { graphLayout: {}, nodeSpacing: 73 }
-  const render = (value: string) => withPerformanceExperiments(['text-spans', 'output-cache'], () => renderMermaidSVGWithReceipt(value, options))
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const render = (value: string) => withPerformanceExperiments(['text-spans', 'output-cache'], () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(value, options)))
   const first = render(source), edited = render(source + '\n%% reviewed')
   expect(edited.svg).toBe(first.svg)
   expect(edited.receipt.layoutDecisions).toEqual(first.receipt.layoutDecisions)
@@ -23,7 +25,7 @@ test('ELK reuse preserves comment edits and rechecks current style maps and host
   expect(edited.receipt.requestDigest).not.toBe(first.receipt.requestDigest)
   for (const style of ['style n0 stroke-width:4px', 'linkStyle default stroke-width:4px', 'style n0 font-family:monospace', 'style n0 font-family:Inter']) {
     const changed = source + '\n' + style
-    const cold = withPerformanceExperiments([], () => renderMermaidSVGWithReceipt(changed, options))
+    const cold = withPerformanceExperiments([], () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(changed, options)))
     expect(render(changed)).toEqual(cold)
     expect(render(changed + '\n%% reviewed').svg).toBe(cold.svg)
     expect(cold.svg).not.toBe(first.svg)

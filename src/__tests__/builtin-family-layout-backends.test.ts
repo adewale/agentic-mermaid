@@ -3,6 +3,7 @@ import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const forests = {
   usecase: 'usecase-beta\ndirection LR\nA("Root")\nB("Approve")\nC("Review")\nD("Archive")\nA --> B\nA --> C\nC --> D',
@@ -11,7 +12,8 @@ const forests = {
 for (const [family, input] of Object.entries(forests)) {
   test.each(['LR', 'RL', 'TB', 'BT'])(`${family} forest keeps readable typed contacts in %s using ELK`, direction => {
     const source = input.replace('LR', direction), stages: string[] = []
-    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, { style: 'github-dark' }))
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { style: 'github-dark' })))
     expect(stages).toContain('elk'); expect(stages).not.toContain('agentic')
     expect(rendered.receipt.layoutDecisions).toBeUndefined()
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')

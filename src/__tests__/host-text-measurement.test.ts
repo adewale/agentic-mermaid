@@ -26,6 +26,7 @@ import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { receiptOf, resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { PositionedRadarChart } from '../radar/types.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const SOURCE = 'flowchart TD\n  A[Hello world]'
 const RADAR_SOURCE = 'radar-beta\naxis a["AB"],b["CD"],c["EF"]\ncurve v["GH"]{1,2,3}'
@@ -173,7 +174,8 @@ describe('trusted host pixel measurement profiles', () => {
       inputs.push(input)
       return [...input.text].length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)
     }) })
-    const output = renderer.renderMermaidSVGWithReceipt(source, { font: 'Inter' })
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const output = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt(source, { font: 'Inter' }))
     const tags = scanSvgStartTags(output.svg).map(tag => ({ name: tag.name, ...Object.fromEntries(tag.attributes.map(a => [a.name, a.value])) })) as Array<Record<string, string>>
     const shape = (id: string) => tags.find(tag => tag['data-id'] === `node-shape:${id}`)!
     const label = (id: string) => {
@@ -212,7 +214,7 @@ describe('trusted host pixel measurement profiles', () => {
     if (!parsed.ok) throw Error('Expected Usecase source')
     const original = structuredClone(parsed.value.body)
     const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)) })
-    const result = renderer.renderMermaidSVGWithReceipt(parsed.value)
+    const result = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt(parsed.value))
     const ellipses = scanSvgStartTags(result.svg).filter(tag => tag.name === 'ellipse').map(tag => Object.fromEntries(tag.attributes.map(a => [a.name, a.value])))
     expect(ellipses.map(tag => Number(tag.rx))).toEqual([164, 68])
     expect(result.svg.match(/textLength="192"/g)).toHaveLength(2)
@@ -223,7 +225,7 @@ describe('trusted host pixel measurement profiles', () => {
 
   test('local face advances fit a circular node without replacing its outline contract', () => {
     const renderer = createMermaidRenderer({ textMeasurement: profile(input => input.text.length * (input.fontFamily === 'Share Tech Mono' ? 12 : 4)) })
-    const result = renderer.renderMermaidSVGWithReceipt('flowchart TB\nA((IIIIIIIIIIIIIIII)) --> B[Done]\nstyle A font-family:Share Tech Mono')
+    const result = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt('flowchart TB\nA((IIIIIIIIIIIIIIII)) --> B[Done]\nstyle A font-family:Share Tech Mono'))
     const circle = scanSvgStartTags(result.svg).find(tag => tag.name === 'circle' && tag.attributes.some(a => a.name === 'data-id' && a.value === 'node-shape:A'))!
     const radius = Number(circle.attributes.find(a => a.name === 'r')!.value)
     // Sixteen independently supplied 12px advances: the corners of their
@@ -243,7 +245,7 @@ describe('trusted host pixel measurement profiles', () => {
       }) })
       const sourceValue = _family === 'Usecase' ? value.replaceAll(',', '\\,') : value
       const source = `${base}\nclassDef local font-family:Inter\nclass A local\nstyle A font-family:${sourceValue}`
-      const result = renderer.renderMermaidSVGWithReceipt(source, { style: { font: 'Share Tech Mono' } })
+      const result = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt(source, { style: { font: 'Share Tech Mono' } }))
       const labels = inputs.filter(input => input.text === 'HHHiiii')
       expect({ value, faces: [...new Set(labels.map(input => input.fontFamily))] }).toEqual({ value, faces: ['Share Tech Mono'] })
       expect(new Set(labels.map(input => input.monospace)).size).toBe(1)
@@ -292,7 +294,7 @@ describe('trusted host pixel measurement profiles', () => {
         if (!parsed.ok) throw Error('Expected retained literal font data')
         const before = structuredClone(parsed.value.body)
         for (const input of [source, parsed.value, serializeMermaid(parsed.value)]) {
-          const result = renderer.renderMermaidSVGWithReceipt(input, { font: 'Share Tech Mono' })
+          const result = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt(input, { font: 'Share Tech Mono' }))
           expect(result.svg.match(/textLength="119"/g)).toHaveLength(2)
           expect(result.svg).toMatch(/fill="(?:red|#ff0000)"/)
           expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
@@ -320,7 +322,7 @@ describe('trusted host pixel measurement profiles', () => {
       }) })
       for (const input of [source, parsed.value, serializeMermaid(parsed.value)]) {
         inputs.length = 0
-        const result = renderer.renderMermaidSVGWithReceipt(input)
+        const result = withCertificationAsked('report', () => renderer.renderMermaidSVGWithReceipt(input))
         expect(inputs.some(value => value.text === 'HHHiiii' && value.fontFamily === family)).toBe(true)
         expect(result.svg).toContain('textLength="119"')
         expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed' })
@@ -463,8 +465,8 @@ describe('trusted host pixel measurement profiles', () => {
       },
     })
     const svg = createMermaidRenderer({ textMeasurement }).renderMermaidSVGWithReceipt(SOURCE)
-    const native = createMermaidPNGRenderer({ textMeasurement }).renderMermaidPNGWithReceipt(SOURCE, { scale: 0.1, onWarning: () => {} })
-    const raster = await browser.renderMermaidPNGWithReceipt(SOURCE, {}, 0.1)
+    const native = withCertificationAsked('report', () => createMermaidPNGRenderer({ textMeasurement }).renderMermaidPNGWithReceipt(SOURCE, { scale: 0.1, onWarning: () => {} }))
+    const raster = await withCertificationAsked('report', () => browser.renderMermaidPNGWithReceipt(SOURCE, {}, 0.1))
     expect(browserSvg).toMatch(/<rect[^>]*width="150"/)
     expect(native.receipt).toEqual(raster.receipt)
     expect(svg.receipt.sharedRequestDigest).toBe(native.receipt.sharedRequestDigest)

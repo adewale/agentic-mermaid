@@ -17,6 +17,8 @@ import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceE
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import type { RenderOptions } from '../types.ts'
 
 const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), ...(cache ? ['output-cache' as const] : [])]
@@ -32,13 +34,15 @@ const pipelines: Record<string, <T>(run: () => T) => T> = {
   },
 }
 
-/** The SVG, the receipt as plain data, and the output-cache outcomes. */
-function render(source: string, options: RenderOptions = {}) {
+/** The SVG, the receipt as plain data, and the output-cache outcomes. A
+ * render that asks for certification carries its certificate; one that does
+ * not is read without it, so nothing is drawn again (plan decision 45). */
+function render(source: string, options: RenderOptions = {}, asked = false) {
   const outcomes: string[] = []
   const rendered = withPerformanceObserver(event => {
     if (event.kind === 'cache' && event.owner === 'graphical-output') outcomes.push(event.outcome)
-  }, () => renderMermaidSVGWithReceipt(source, options))
-  return { svg: rendered.svg, receipt: JSON.parse(JSON.stringify(rendered.receipt)) as unknown, outcomes }
+  }, () => asked ? withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)) : renderMermaidSVGWithReceipt(source, options))
+  return { svg: rendered.svg, receipt: JSON.parse(JSON.stringify(asked ? rendered.receipt : receiptWithoutCertification(rendered.receipt))) as unknown, outcomes }
 }
 
 const example = (id: string) => BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
@@ -53,15 +57,15 @@ const sources = [
   { id: 'wide-glyph state', source: 'stateDiagram-v2\nstate Group {\nstate "wide 界 #35; text" as A\nstate "Tail" as B\nA --> B: first\nA --> B: second\nB --> A: return\n}\n[*] --> Group' },
 ]
 
-for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]) {
-  test(`every pipeline repeats the cold SVG and receipt of its own render (${order.join(', ')})`, () => {
+for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]) for (const asked of [false, true]) {
+  test(`every pipeline repeats the cold SVG and receipt of its own render (${order.join(', ')}${asked ? ', certificate asked' : ''})`, () => {
     for (const { id, source } of sources) {
-      const unique = `${source}\n%% ${order.join(' ')}`
+      const unique = `${source}\n%% ${order.join(' ')}${asked ? ' asked' : ''}`
       for (const name of order) {
         const pipeline = pipelines[name]!
-        const cold = pipeline(() => withCache(false, () => render(unique)))
-        const first = pipeline(() => withCache(true, () => render(unique)))
-        const repeat = pipeline(() => withCache(true, () => render(unique)))
+        const cold = pipeline(() => withCache(false, () => render(unique, {}, asked)))
+        const first = pipeline(() => withCache(true, () => render(unique, {}, asked)))
+        const repeat = pipeline(() => withCache(true, () => render(unique, {}, asked)))
         const label = `${id} on ${name}`
         expect({ label, outcomes: first.outcomes }).toEqual({ label, outcomes: ['miss'] })
         expect({ label, outcomes: repeat.outcomes }).toEqual({ label, outcomes: ['hit'] })
@@ -103,7 +107,8 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
   for (const [source, options] of cases) for (const name of Object.keys(pipelines)) {
     const unique = `${source}\n%% ${name}`
     const label = `${source.split('\n')[1]} on ${name}`
-    const receipt = () => pipelines[name]!(() => renderMermaidSVGWithReceipt(unique, options)).receipt
+    // The caller reads (and writes) every field, its certificate included.
+    const receipt = () => withCertificationAsked('report', () => pipelines[name]!(() => renderMermaidSVGWithReceipt(unique, options))).receipt
     const cold = withCache(false, receipt)
     const coldJson = JSON.parse(JSON.stringify(cold)) as unknown
     withCache(true, () => {
@@ -112,7 +117,7 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
         expect({ label, outcome, frozen: frozenness(served) }).toEqual({ label, outcome, frozen: frozenness(cold) })
         scribble(served)
       }
-      const later = pipelines[name]!(() => render(unique, options))
+      const later = pipelines[name]!(() => render(unique, options, true))
       expect(later.outcomes).toEqual(['hit'])
       expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
@@ -122,7 +127,7 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
 test('a repeated PNG repeats the cold bytes and receipt', () => {
   const source = 'flowchart LR\n  PngCacheA --> PngCacheB'
   const png = (cache: boolean) => withCache(cache, () => {
-    const rendered = renderMermaidPNGWithReceipt(source, { embedFontImport: false })
+    const rendered = withCertificationAsked('report', () => renderMermaidPNGWithReceipt(source, { embedFontImport: false }))
     return { png: [...rendered.png], receipt: JSON.parse(JSON.stringify(rendered.receipt)) as unknown }
   })
   const cold = png(false)
@@ -171,7 +176,7 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
   }
   for (const id of ['flowchart', 'state', 'er', 'block', 'swimlane']) for (const name of Object.keys(pipelines)) {
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% ask ${name}`, label = `${id} on ${name}`
-    const fresh = withCache(false, () => JSON.stringify(pipeline(() => renderMermaidSVGWithReceipt(unique)).receipt.layoutCertification))
+    const fresh = withCache(false, () => JSON.stringify(withCertificationAsked('report', () => pipeline(() => renderMermaidSVGWithReceipt(unique))).receipt.layoutCertification))
     withCache(true, () => {
       const [unread, none] = certificates(() => pipeline(() => renderMermaidSVGWithReceipt(unique)))
       expect({ label, checked: none }).toEqual({ label, checked: 0 })

@@ -8,6 +8,7 @@ import { withParserObservation } from '../shared/parser-observation.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
 import { withoutCertificationOperations } from './helpers/certification-operations.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const source = `---
 title: AgentFlow ownership
@@ -39,11 +40,12 @@ test('Architecture canonical source preserves literal rows and declaration order
   const text = 'architecture-beta\nservice first["First  \n  \n    Last"]\njunction join\nservice second[Second]\nfirst:R -- L:second'
   const diagram = parsed(text)
   expect(diagram.canonicalSource).toBe(text)
-  const expectedSVG = renderRootSVG(text, options)
+  // The certificates are read, so the renders ask for them (plan decision 45).
+  const expectedSVG = withCertificationAsked('report', () => renderRootSVG(text, options))
   const expectedTerminal = renderMermaidASCIIWithReceipt(text, { colorMode: 'none' })
   expect(expectedSVG.svg).toContain('    Last')
   for (const input of [diagram, { ...diagram }, structuredClone(diagram), parsed(diagram.canonicalSource)]) {
-    expect(renderRootSVG(input, options)).toEqual(expectedSVG)
+    expect(withCertificationAsked('report', () => renderRootSVG(input, options))).toEqual(expectedSVG)
     expect(renderMermaidASCIIWithReceipt(input, { colorMode: 'none' })).toEqual(expectedTerminal)
   }
 })
@@ -53,9 +55,9 @@ test('parsed AgentFlow retains indentation-sensitive source and the same palette
   const preserved = serializeMermaid(diagram, { wrapper: 'verbatim' })
   for (const style of [undefined, 'hand-drawn'] as const) {
     const appearance = { ...options, ...(style ? { style } : {}) }
-    const expected = renderRootSVG(source, appearance)
-    expect(renderRootSVG(diagram, appearance)).toEqual(expected)
-    expect(renderMermaidSVGWithReceipt(diagram, appearance)).toEqual(expected)
+    const expected = withCertificationAsked('report', () => renderRootSVG(source, appearance))
+    expect(withCertificationAsked('report', () => renderRootSVG(diagram, appearance))).toEqual(expected)
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(diagram, appearance))).toEqual(expected)
   }
   expect(serializeMermaid(diagram, { wrapper: 'verbatim' })).toBe(preserved)
 })
@@ -90,7 +92,7 @@ test('source edits invalidate an owned handoff; public body edits retain the fam
   expect(renderRootSVG(diagram, options).svg).toContain('Original')
   const changed = 'agentflow-beta LR\nA[Source edit] --> B[Publish]'
   Object.assign(diagram, { canonicalSource: changed })
-  expect(renderRootSVG(diagram, options)).toEqual(renderRootSVG(changed, options))
+  expect(withCertificationAsked('report', () => renderRootSVG(diagram, options))).toEqual(withCertificationAsked('report', () => renderRootSVG(changed, options)))
   expect(renderRootSVG(diagram, options).svg).toContain('Source edit')
 })
 
@@ -98,7 +100,7 @@ test('typed edits render their newly admitted source and retain nested metadata'
   const diagram = parsed()
   const changed = mutateChecked(diagram, { kind: 'set_label', target: 'A', label: 'Edited collection' })
   if (!changed.ok) throw new Error(changed.error.message)
-  expect(renderRootSVG(changed.value, options)).toEqual(renderRootSVG(serializeMermaid(changed.value), options))
+  expect(withCertificationAsked('report', () => renderRootSVG(changed.value, options))).toEqual(withCertificationAsked('report', () => renderRootSVG(serializeMermaid(changed.value), options)))
   expect(renderRootSVG(changed.value, options).svg).toContain('Edited collection')
   expect(renderRootSVG(diagram, options).svg).toContain('Collect')
 })
@@ -116,16 +118,16 @@ test('terminal rendering consumes the same owned model while preserving its sour
 test('Native PNG and browser PNG transport the owned model with the same drawing and receipt as source', async () => {
   const diagram = parsed()
   const pngOptions = { ...options, onWarning: () => {} }
-  expect(renderMermaidPNGWithReceipt(diagram, pngOptions)).toEqual(renderMermaidPNGWithReceipt(source, pngOptions))
+  expect(withCertificationAsked('report', () => renderMermaidPNGWithReceipt(diagram, pngOptions))).toEqual(withCertificationAsked('report', () => renderMermaidPNGWithReceipt(source, pngOptions)))
   const browser = async (input: ParsedDiagram | string) => {
     let projected = ''
-    const result = await renderMermaidPNGInBrowserWithReceipt(input, options, { scale: 1 }, async (svg, context) => {
+    const result = await withCertificationAsked('report', () => renderMermaidPNGInBrowserWithReceipt(input, options, { scale: 1 }, async (svg, context) => {
       projected = svg
       return {
         png: pngFixture(context.rasterDimensions.width, context.rasterDimensions.height),
         fontSources: ['embedded-data-uri'],
       }
-    })
+    }))
     return { projected, result }
   }
   expect(await browser(diagram)).toEqual(await browser(source))
@@ -137,7 +139,7 @@ test('only a source-bound model owned by the current producer skips parser work'
     let statements = 0
     const rendered = withPerformanceExperiments([], () => withParserObservation('agentflow', event => {
       if (event.unit === 'statement') statements++
-    }, () => renderRootSVG(value, options)))
+    }, () => withCertificationAsked('report', () => renderRootSVG(value, options))))
     return { statements, rendered }
   }
   const owned = render(diagram)
@@ -174,10 +176,10 @@ test('editing the directive envelope cannot leave an older body-authored config 
   for (const diagram of [parsed(authored), structuredClone(parsed(authored))]) {
     diagram.meta.initDirectives.length = 0
     const body = 'agentflow-beta LR\nA[Collect] --> B[Publish]'
-    expect(renderRootSVG(diagram, options)).toEqual(renderRootSVG(body, options))
+    expect(withCertificationAsked('report', () => renderRootSVG(diagram, options))).toEqual(withCertificationAsked('report', () => renderRootSVG(body, options)))
     const directive = '%%{init: {"themeVariables":{"primaryColor":"#c0ffd0"}}}%%'
     diagram.meta.initDirectives.push({ raw: directive, parsed: { themeVariables: { primaryColor: '#c0ffd0' } } })
-    expect(renderRootSVG(diagram, options)).toEqual(renderRootSVG(`${directive}\n${body}`, options))
+    expect(withCertificationAsked('report', () => renderRootSVG(diagram, options))).toEqual(withCertificationAsked('report', () => renderRootSVG(`${directive}\n${body}`, options)))
   }
 })
 
@@ -186,7 +188,7 @@ test('unowned and cross-realm parsed objects use current source, and wrong famil
   const current = 'agentflow-beta LR\nA[Unowned source] --> B[Publish]'
   const foreign = runInNewContext('({ ...diagram, canonicalSource: source })', { diagram, source: current }) as ParsedDiagram
   for (const value of [{ ...diagram, canonicalSource: current }, foreign]) {
-    expect(renderRootSVG(value, options)).toEqual(renderRootSVG(current, options))
+    expect(withCertificationAsked('report', () => renderRootSVG(value, options))).toEqual(withCertificationAsked('report', () => renderRootSVG(current, options)))
   }
   Object.assign(diagram, { kind: 'flowchart' })
   expect(() => renderRootSVG(diagram, options)).toThrow(/serialized as family "agentflow"/)

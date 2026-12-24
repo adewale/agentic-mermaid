@@ -1,4 +1,5 @@
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { verifyMermaid } from '../agent/verify.ts'
@@ -612,7 +613,8 @@ describe('bounded final layout certification', () => {
   // band, which no candidate avoided when this was written.
   test('State drawings share the report-safety fallback', () => {
     const source = 'stateDiagram-v2\n  state G0 {\n    direction LR\n    a\n    b\n  }\n  b --> b\n  b --> c\n  c --> G0'
-    const { svg, receipt } = renderMermaidSVGWithReceipt(source)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
     expect(svg.startsWith('<svg')).toBe(true)
     const geometry = (receipt.layoutCertification as { geometry?: { violations: Array<{ kind: string }> } } | undefined)?.geometry
     if (!geometry) return
@@ -1023,7 +1025,7 @@ describe('retained header bands are independent of frame height', () => {
     ['flowchart subgraph', 'graph LR\nsubgraph one\nend\nA --> B\n'],
     ['state composite', 'stateDiagram-v2\n  state one {\n  }\n  A --> B\n'],
   ])('public empty %s retains authored identity and a visible frame under its band', (_, source) => {
-    const rendered = renderMermaidSVGWithReceipt(source, { embedFontImport: false })
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false }))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(rendered.svg).toContain('data-id="one"')
     expect(rendered.svg).toContain('data-id="A"')

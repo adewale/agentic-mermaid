@@ -4,6 +4,7 @@ import { renderSwimlaneSvg, swimlaneStagingEligible } from '../basalt/families/s
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
 import { resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 // Basalt's internal Swimlane entry must draw what the family's own path
 // draws: the same source preparation (label wrapping, title, swimlane.theme),
@@ -15,12 +16,13 @@ const cases: Array<[string, RenderOptions]> = [
 ]
 
 test.each(cases)('the internal Swimlane entry draws %p byte-identically with the same certificate status', (source, options) => {
-  const expected = renderMermaidSVGWithReceipt(source, options)
+  // The certificates are read, so both renders ask for them (plan decision 45).
+  const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   let family: string | undefined
   const actual = withStagedGraphicalRenderer((request, diagnostics) => {
     family = resolvedRenderExecutionPlanOf(request).family.id
     return renderSwimlaneSvg(request, diagnostics)
-  }, () => renderMermaidSVGWithReceipt(source, options))
+  }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
   expect(family).toBe('swimlane')
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)

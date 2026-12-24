@@ -14,6 +14,7 @@ import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { renderMermaidSVGWithReceipt, GraphLayoutUnsupportedError } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { resolveRenderRequest, validateSerializableRenderOptions } from '../render-contract.ts'
 import { captureCli } from './helpers/cli-capture.ts'
 import { flowchartMultigraph, flowchartSubgraphs } from '../../eval/shared/graph-fixtures.ts'
@@ -39,7 +40,8 @@ describe('checked graph layout selection', () => {
     expect(result.layout.nodes).toHaveLength(15)
     expect(result.layout.edges.map(edge => `${edge.from} --> ${edge.to}`)).toEqual(GROUP_PATHS)
     for (const group of ['A', 'B', 'C']) expect(result.layout.groups.find(scope => scope.id === `Group${group}`)!.members.slice().sort()).toEqual(Array.from({ length: 5 }, (_, i) => group + i))
-    expect(renderMermaidSVGWithReceipt(source, ELK).receipt.layoutCertification?.status).toBe('passed')
+    // The certificate is read, so the render asks for it (plan decision 45).
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test.each(['preserve-order', 'hints', 'local-direction', 'partial', 'labelled', 'cycle', 'scope-cycle'] as const)('retains scoped ordering constraints for %s', mode => {
@@ -116,7 +118,7 @@ describe('checked graph layout selection', () => {
   ].flatMap(sample => ['TD', 'BT', 'LR', 'RL'].map(direction => ({ ...sample, direction }))))('retains labelled duplicates without displacing safe captions in ELK cycle $seed in $direction', ({ seed, nodes, edges, from, to, labels, direction }) => {
     const source = generatedFlowchartSamples({ start: seed, count: 1 })[0]!.source.replace('flowchart TD', `flowchart ${direction}`)
     const options = { graphLayout: {}, ...(seed === 40 ? { layoutSafety: 'strict' as const } : {}) }
-    const svg = renderMermaidSVGWithReceipt(source, options)
+    const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     const result = layoutMermaidWithReceipt(source, { ...options, debug: true })
     expect(result.layout.nodes).toHaveLength(nodes)
     expect(result.layout.edges).toHaveLength(edges)
@@ -139,7 +141,7 @@ describe('checked graph layout selection', () => {
     { direction, links: 'A --> B & C', ids: ['A', 'B', 'C'], facts: ['A->B', 'A->C'] },
   ]))('routes a complete rectangular fan net $links without extra crossings in $direction', ({ direction, links, ids, facts }) => {
     const source = `---\ntitle: Complete fan\n---\nflowchart ${direction}\n${links}`
-    const svg = renderMermaidSVGWithReceipt(source, ELK)
+    const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK))
     const layout = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
     const reference = layoutMermaidWithReceipt(source, { graphLayout: {}, debug: true })
     expect(layout.layout.nodes.map(node => node.id).sort()).toEqual(ids)
@@ -176,7 +178,7 @@ describe('checked graph layout selection', () => {
     { nodes: 9, edges: 23, source: readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url), 'utf8'), reducedRoute: { from: 'n1', to: 'n8', label: 'edge 0 xxx' } },
   ])('retains authored cyclic $nodes-node labelled multigraph occurrences', ({ source, nodes, edges, crossings, reducedRoute }) => {
     const titledSource = '---\ntitle: Cyclic routes\n---\n' + source
-    const svg = renderMermaidSVGWithReceipt(titledSource, ELK)
+    const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(titledSource, ELK))
     const laidOut = layoutMermaidWithReceipt(titledSource, { ...ELK, debug: true })
     const quality = measureQuality(laidOut.layout)
     expect(quality.nodeCount).toBe(nodes)
@@ -237,7 +239,7 @@ describe('checked graph layout selection', () => {
     { seed: 22, generator: 'sha256-counter-v1' as const },
   ])('retains authored long-edge occurrences for development $generator seed $seed', ({ seed, generator }) => {
     const source = generatedFlowchartSamples({ start: seed, count: 1 }, generator)[0]!.source
-    const rendered = renderMermaidSVGWithReceipt(source, ELK)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK))
     const laidOut = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
     const quality = measureQuality(laidOut.layout)
     expect(quality.nodeCount).toBe(8 + seed % 13)
@@ -253,7 +255,7 @@ describe('checked graph layout selection', () => {
   test('contains wide nested headers in ELK without changing frame endpoints', async () => {
     const source = await Bun.file(new URL('../../eval/layout-compare/fixtures/nested-wide-titles.mmd', import.meta.url)).text()
     const options = { graphLayout: {} }
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     const { layout, receipt } = layoutMermaidWithReceipt(source, { ...options, debug: true })
     expect(layout.groups).toHaveLength(3)
     expect(layout.nodes).toHaveLength(4)
@@ -278,7 +280,7 @@ describe('checked graph layout selection', () => {
   test.each(['TD', 'LR'] as const)('certifies mixed shape outlines, labelled branches and markers in %s', direction => {
     const source = `flowchart ${direction}\nA([Start]) --> B{Choose}\nB -->|yes| C[(Database)]\nB -->|no| D((End))\nD --> E[[Audit]]`
     const stages: string[] = []
-    const result = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, ELK))
+    const result = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)))
 
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
     expect(layoutGraphSync(parseFlowchart(source), ELK).certification).toMatchObject({ status: 'passed', hardViolations: 0 })
@@ -291,7 +293,7 @@ describe('checked graph layout selection', () => {
     { name: 'interacting loop and parallel corridors', source: flowchartMultigraph(24), nodes: 24, edges: 75, labels: ['Node 0', 'Node 23', 'transition 0', 'transition 68'] },
   ])('renders $name with ELK and preserves graph certification', ({ source, nodes, edges, labels }) => {
     const stages: string[] = []
-    const result = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, ELK))
+    const result = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)))
 
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
     for (const label of labels) expect(result.svg).toContain(label)
@@ -309,7 +311,7 @@ describe('checked graph layout selection', () => {
     const source = `stateDiagram-v2\ndirection ${direction}\nstate F <<fork>>\nstate J <<join>>\nstate C <<choice>>\n[*] --> F\nF --> A\nF --> B\nA --> J\nB --> J\nJ --> C\nC --> A: retry\nC --> [*]: done\nnote right of A : keep this note`
     const options = { ...ELK, mermaidConfig: { state: { forkWidth: 120, forkHeight: 24, fontSize: 22, noteMargin: 50 } } }
     const stages: string[] = []
-    const result = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, options))
+    const result = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
     const rendered = layoutMermaidWithReceipt(source, { ...options, debug: true })
     const bars = rendered.layout.nodes.filter(node => node.id === 'F' || node.id === 'J')
     expect(bars).toHaveLength(2)
@@ -351,7 +353,7 @@ describe('checked graph layout selection', () => {
     { name: 'concurrent regions with reciprocal labels', source: 'stateDiagram-v2\n[*] --> Active\nstate Active {\n [*] --> NumLockOff\n NumLockOff --> NumLockOn : EvNumLockPressed\n NumLockOn --> NumLockOff : EvNumLockPressed\n note right of NumLockOff : inner note\n --\n [*] --> CapsLockOff\n CapsLockOff --> CapsLockOn : EvCapsLockPressed\n CapsLockOn --> CapsLockOff : EvCapsLockPressed\n --\n [*] --> ScrollLockOff\n ScrollLockOff --> ScrollLockOn : EvScrollLockPressed\n ScrollLockOn --> ScrollLockOff : EvScrollLockPressed\n}', nodes: 10, groups: 4, edges: 10, frame: 'Active' },
   ])('retains $name without flattening frame endpoints', ({ source, nodes, groups, edges, frame: frameId }) => {
     const stages: string[] = []
-    const svg = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, ELK))
+    const svg = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)))
     const result = layoutMermaidWithReceipt(source, { ...ELK, debug: true })
 
     expect(result.layout.nodes).toHaveLength(nodes)
@@ -388,7 +390,7 @@ describe('checked graph layout selection', () => {
     const parsed = parseMermaid(source)
     if (!parsed.ok) throw new Error('cross-scope example must parse')
     const stages: string[] = []
-    const svg = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, ELK))
+    const svg = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)))
     const result = layoutMermaidWithReceipt(source, ELK)
 
     expect(result.layout.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D'])
@@ -450,7 +452,7 @@ describe('checked graph layout selection', () => {
     const source = family === 'flowchart' ? `flowchart ${direction}\nsubgraph Outer\n subgraph Inner\n  A --> B\n end\nend\n${from} -->|${label}| ${to}`
       : `stateDiagram-v2\n direction ${direction === 'TD' ? 'TB' : direction}\nstate Outer {\n state Inner {\n  A --> B\n }\n}\n${from} --> ${to} : ${label}`
     const stages: string[] = []
-    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source, ELK))
+    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)))
 
     expect(rendered.receipt.layoutDecisions?.[0]).toMatchObject({ selected: 'elk', fallback: 'none' })
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')

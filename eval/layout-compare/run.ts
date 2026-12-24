@@ -32,6 +32,7 @@ import { validateJsonSchema } from '../../src/shared/schema-validation.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
 import { namespaceSvgIds } from '../../src/renderer.ts'
 import { attemptApi, failureCode, type ApiFailure } from './outcomes.ts'
+import { withCertificationAsked } from '../../src/shared/certification-ask.ts'
 import { generatedFlowchartSamples, graphStressSamples, type GeneratedFlowchartRange, type GeneratedFlowchartKind } from './generated.ts'
 
 const ROOT = join(import.meta.dir, '..', '..')
@@ -151,10 +152,10 @@ export function collectSamples(options: { includeStress?: boolean } = {}): Sampl
 
 export function snapshotSample(input: SampleInput, idPrefix: string, options: RenderOptions = {}, projection: { includeAscii?: boolean } = {}): SampleResult {
   const layout = attemptApi(() => layoutMermaidWithReceipt(input.source, { ...options, debug: true }))
-  // The capture asks for the receipt's certificate, so a failure computing it
-  // is this API's failure (plan decision 45).
+  // The capture records the receipt's certificate, so it asks for it up front
+  // (plan decision 45); a failure computing it is this API's failure.
   const rendered = attemptApi(() => {
-    const value = renderMermaidSVGWithReceipt(input.source, { ...options, idPrefix })
+    const value = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(input.source, { ...options, idPrefix }))
     return { svg: value.svg, receipt: JSON.parse(JSON.stringify(value.receipt)) as RecordedRenderReceipt }
   })
   const ascii = projection.includeAscii === false ? undefined : attemptApi(() => renderMermaidASCII(input.source, options))

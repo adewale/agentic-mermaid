@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { SaxesParser } from 'saxes'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { colorPixelBox, redPixel, renderSvgPixels } from './helpers/raster.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 function styled(sourceLine: string): string {
   return renderMermaidSVG(`flowchart LR
@@ -115,7 +116,8 @@ describe('raster-safe Flowchart endpoint markers', () => {
     test(`elk ${direction} keeps every actual cross cap on the route side of both endpoint faces`, () => {
       for (const fixed of [false, true]) {
         const source = `flowchart ${direction}\nA x--x B${fixed ? '\nlinkStyle 0 stroke:#ff0000,stroke-width:4px' : ''}`
-        const result = renderMermaidSVGWithReceipt(source, { embedFontImport: false, graphLayout: {}, style: { roles: { edge: { lineWidth: 2 } } } })
+        // The certificate is read, so the render asks for it (plan decision 45).
+        const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false, graphLayout: {}, style: { roles: { edge: { lineWidth: 2 } } } }))
         expect(result.receipt.layoutCertification?.status).not.toBe('failed')
         const edge = result.svg.match(/<polyline class="edge"[^>]*>/)?.[0]
         expect(edge).toBeDefined()

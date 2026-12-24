@@ -7,6 +7,8 @@ import * as marks from '../../../scene/marks.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { resolveRenderRequest, resolvedFamilyRenderContextOf } from '../../../render-contract.ts'
 import { positionResolvedFamily } from '../../../positioning.ts'
+// The drawings' certificates are read, so the renders ask (plan decision 45).
+import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 const group = marks.group
 let groups = 0
 const spy = spyOn(marks, 'group').mockImplementation(fields => {
@@ -17,7 +19,7 @@ const spy = spyOn(marks, 'group').mockImplementation(fields => {
 for (const id of knownBuiltinFamilies()) for (const options of [{}, { style: 'tokyo-night' }, { style: 'paper', transparent: true }, { style: { formatVersion: 1, roles: { label: { fontWeight: 600 } } } }] satisfies RenderOptions[]) {
   const stages: string[] = []
   const result = withRenderStageObserver(sample => stages.push(sample.stage),
-    () => renderMermaidSVGWithReceipt(getFamily(id)!.example, options))
+    () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(getFamily(id)!.example, options)))
   if (!result.svg.startsWith('<svg') || !result.receipt.layoutCertification) throw new Error('missing drawing/proof: ' + id)
   if (stages.includes('scene') || !stages.includes('drawing')) throw new Error('missing direct drawing: ' + id)
 }
@@ -27,7 +29,7 @@ const journey = BUILTIN_FAMILY_METADATA.find(family => family.id === 'journey')!
 const treatment: RenderOptions = { style: ['status-dashboard', 'github-dark'], seed: 0, compact: true, embedFontImport: false }
 const directStages: string[] = [], sceneStages: string[] = []
 const directJourney = withRenderStageObserver(sample => directStages.push(sample.stage),
-  () => renderMermaidSVGWithReceipt(journey, treatment))
+  () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(journey, treatment)))
 const sceneJourney = withRenderStageObserver(sample => sceneStages.push(sample.stage),
   () => renderMermaidSVGWithReceipt(journey, { ...treatment, layoutSafety: 'strict' }))
 if (!directStages.includes('drawing') || directStages.includes('scene') || !sceneStages.includes('scene'))

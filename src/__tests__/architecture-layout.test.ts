@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import fc from 'fast-check'
 import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
@@ -584,7 +585,8 @@ describe('layoutArchitectureDiagram', () => {
   // between them: overlap-audit cases 41 and 21 painted the label over a card
   // and over an arrowhead, so paint certification could not pass.
   it.each([21, 41])('seats overlap-audit case %i\'s labels clear of cards and arrowheads', index => {
-    const { receipt } = renderMermaidSVGWithReceipt(gen.architecture!(index))
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const { receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(gen.architecture!(index)))
     expect(receipt.layoutCertification?.status).toBe('passed')
   })
 

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderUsecaseSvg, usecaseStagingEligible } from '../basalt/families/usecase/svg.ts'
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
 import { resolvedRenderExecutionPlanOf } from '../render-contract.ts'
@@ -38,12 +39,13 @@ const cases: Array<[string, RenderOptions]> = [
 ]
 
 test.each(cases)('the internal Use Case entry draws %p byte-identically with the same certificate', (source, options) => {
-  const expected = renderMermaidSVGWithReceipt(source, options)
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   let family: string | undefined
   const actual = withStagedGraphicalRenderer((request, diagnostics) => {
     family = resolvedRenderExecutionPlanOf(request).family.id
     return renderUsecaseSvg(request, diagnostics)
-  }, () => renderMermaidSVGWithReceipt(source, options))
+  }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
   expect(family).toBe('usecase')
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)

@@ -11,6 +11,7 @@ import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { MermaidSyntaxError, parseAgentflowModel, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
 const source = `agentflow-beta TB
@@ -278,8 +279,9 @@ test('AgentFlow graph-only consumers omit occurrence records without changing co
   expect(renderDomain).toEqual(domain)
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
-  const direct = renderMermaidSVGWithReceipt(source)
-  const owned = renderMermaidSVGWithReceipt(parsed.value)
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const direct = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
+  const owned = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(parsed.value))
   expect(direct.svg).toBe(owned.svg)
   expect(JSON.parse(JSON.stringify(direct.receipt))).toEqual(JSON.parse(JSON.stringify(owned.receipt)))
   const terminal = renderMermaidASCIIWithReceipt(source, { colorMode: 'none', layoutSafety: 'strict' })

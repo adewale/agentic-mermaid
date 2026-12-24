@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { knownStyles, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { readFileSync } from 'node:fs'
@@ -130,7 +131,8 @@ describe('public hierarchy endpoints', () => {
     const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
     expect(layout.edges.map(edge => ({ from: edge.from, to: edge.to })))
       .toEqual([{ from: 'outside', to: 'subgraph1' }, { from: 'outside', to: 'top2' }, { from: 'top1', to: 'bottom1' }, { from: 'top2', to: 'bottom2' }])
-    const rendered = renderMermaidSVGWithReceipt(source, options), svg = rendered.svg
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)), svg = rendered.svg
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const headers = measureRenderedText(svg).texts.filter(text => ['subgraph1', 'subgraph2'].includes(text.content))
     expect(headers).toHaveLength(2)
@@ -529,7 +531,7 @@ describe('hierarchy parameter compatibility', () => {
 
   test('the actual Cloud SVG retains four arrows without an opposing shared shaft', () => {
     expectSharedHierarchyPorts(parseMermaid(HIERARCHY_PARAMETER_CLOUD), {}, 4)
-    const { svg, receipt } = renderMermaidSVGWithReceipt(HIERARCHY_PARAMETER_CLOUD, { embedFontImport: false })
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(HIERARCHY_PARAMETER_CLOUD, { embedFontImport: false }))
     expect(receipt.layoutCertification?.status).toBe('passed')
     const carriers = scanSvgStartTags(svg).filter(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge')
     expect(carriers).toHaveLength(4)
@@ -569,9 +571,9 @@ describe('hierarchy parameter compatibility', () => {
   api --> db`
     // Exact editorHash payload resolution: crisp/seed0 is reset before the
     // status-dashboard Look and Salmon Palette, with strict SVG sink policy.
-    const { svg, receipt } = renderMermaidSVGWithReceipt(source, {
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, {
       embedFontImport: false, security: 'strict', style: ['status-dashboard', 'salmon'],
-    })
+    }))
     expect(['passed', 'unverified']).toContain(receipt.layoutCertification?.status ?? '')
     const tags = scanSvgStartTags(svg), root = tags.find(tag => tag.name === 'svg')!
     const width = Number(decodedSvgAttributeValue(root, 'width')), height = Number(decodedSvgAttributeValue(root, 'height'))
@@ -670,7 +672,7 @@ describe('protected UP synthetic boundary ports', () => {
   test('the actual base BT SVG keeps coherent ports, upward flow and crosses headers only perpendicularly', () => {
     const source = 'flowchart BT\nsubgraph S1\nA[One]\nend\nsubgraph S2\nB[Two]\nend\nA --> B'
     expectSharedHierarchyPorts(parseMermaid(source), {}, 2)
-    const {svg, receipt} = renderMermaidSVGWithReceipt(source, {embedFontImport: false})
+    const {svg, receipt} = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, {embedFontImport: false}))
     expect(receipt.layoutCertification?.status).toBe('passed')
     const tags = scanSvgStartTags(svg), carriers = tags.filter(tag => decodedSvgAttributeValue(tag, 'data-role') === 'edge')
     expect(carriers).toHaveLength(1)
