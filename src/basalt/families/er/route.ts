@@ -749,41 +749,23 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
   // group endpoints are routed after ELK. Translate the complete geometry as
   // one unit so group frames, endpoint routes, and their labels retain a real
   // canvas margin instead of being clipped at x/y=0.
-  const entityBoxes = layout.entities.map((_, at) => entityBox(layout, at)), groupBoxes = layout.groups.map((_, at) => groupBox(layout, at))
-  const routes = relationships.map((_, index) => routeOf(layout, index))
-  const xs = [
-    ...entityBoxes.flatMap(entity => [entity.x, entity.x + entity.width]),
-    ...groupBoxes.flatMap(group => [group.x, group.x + group.width]),
-    ...routes.flatMap(points => points.map(point => point.x)),
-  ]
-  const ys = [
-    ...entityBoxes.flatMap(entity => [entity.y, entity.y + entity.height]),
-    ...groupBoxes.flatMap(group => [group.y, group.y + group.height]),
-    ...routes.flatMap(points => points.map(point => point.y)),
-  ]
+  const boxes = layout.slab.boxes, points = layout.slab.points, paths = layout.slab.paths, placed = [layout.entityBoxes, layout.groupBoxes]
+  let minX = Infinity, minY = Infinity
+  for (const rows of placed) for (const at of rows) { minX = Math.min(minX, boxes.x[at]!, boxes.x[at]! + boxes.width[at]!); minY = Math.min(minY, boxes.y[at]!, boxes.y[at]! + boxes.height[at]!) }
+  for (const route of layout.routes) for (let i = paths.pointStart[route.path]!, end = i + paths.pointCount[route.path]!; i < end; i++) { minX = Math.min(minX, points.x[i]!); minY = Math.min(minY, points.y[i]!) }
   const labelBounds = erPreferredLabelBounds(layout, relationshipBlocks)
   // Once compound packing has moved groups, ELK's entity-only canvas no
   // longer describes the drawing: a group lined up with the one it follows
   // can leave the band ELK stacked it in empty (official ER #18). The
   // drawing's own bounds set the canvas then, on every side.
   const floor = packed ? -Infinity : 0
-  const dx = Math.max(floor, xs.length ? M.padding - Math.min(...xs) : 0, ...labelBounds.map(box => -box.x0))
-  const dy = Math.max(floor, ys.length ? M.padding - Math.min(...ys) : 0, ...labelBounds.map(box => -box.y0))
+  const dx = Math.max(floor, minX === Infinity ? 0 : M.padding - minX, ...labelBounds.map(box => -box.x0))
+  const dy = Math.max(floor, minY === Infinity ? 0 : M.padding - minY, ...labelBounds.map(box => -box.y0))
   if (dx !== 0 || dy !== 0) translateEr(layout, dx, dy)
-  const width = Math.max(
-    packed ? 0 : solve.width + dx,
-    ...layout.entityBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding),
-    ...layout.groupBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding),
-    ...relationships.flatMap((_, index) => routeOf(layout, index).map(point => point.x + M.padding)),
-    ...labelBounds.map(box => box.x1 + dx),
-  )
-  const height = Math.max(
-    packed ? 0 : solve.height + dy,
-    ...layout.entityBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding),
-    ...layout.groupBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding),
-    ...relationships.flatMap((_, index) => routeOf(layout, index).map(point => point.y + M.padding)),
-    ...labelBounds.map(box => box.y1 + dy),
-  )
+  let width = packed ? 0 : solve.width + dx, height = packed ? 0 : solve.height + dy
+  for (const rows of placed) for (const at of rows) { width = Math.max(width, boxes.x[at]! + boxes.width[at]! + M.padding); height = Math.max(height, boxes.y[at]! + boxes.height[at]! + M.padding) }
+  for (const route of layout.routes) for (let i = paths.pointStart[route.path]!, end = i + paths.pointCount[route.path]!; i < end; i++) { width = Math.max(width, points.x[i]! + M.padding); height = Math.max(height, points.y[i]! + M.padding) }
+  for (const box of labelBounds) { width = Math.max(width, box.x1 + dx); height = Math.max(height, box.y1 + dy) }
   setCanvas(layout, width, height)
 }
 
