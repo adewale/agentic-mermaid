@@ -4,6 +4,11 @@
 // drawing is therefore walked with every limit set to that drawing's own bound,
 // in a process whose limits can be changed. scene-work-limits.test.ts holds the
 // limits themselves, and that Basalt refuses past them.
+//
+// An ASCII drawing must also fit a third of its byte bounds, which leaves no
+// room to miss its header or its definitions. The bound's one character an
+// event is slack that no drawing here needs, so leaving it out fails no test;
+// it keeps the bound above the charge however a writer joins a shape's parts.
 import { afterAll, describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -58,6 +63,7 @@ describe('the work-limit bounds are never below what the validator charges', () 
     ['CJK in nested groups', `flowchart LR\nsubgraph P[Outer]\nsubgraph S[In 界]\nA["${mixed}"]\nend\nend`, {}],
     ['CJK in a State', `stateDiagram-v2\nstate "${mixed}" as A\nA --> B`, {}],
     ['an empty compact diagram', 'flowchart LR', { compact: true }],
+    ['many markers', `flowchart LR\n${Array.from({ length: 32 }, (_, at) => `a${at} ${['-->', 'x--x', 'o--o', '<-->'][at % 4]} b${at}\nlinkStyle ${at} stroke:#${(0x100000 + at).toString(16)}`).join('\n')}`, {}],
     ['a fan', `flowchart TD\n${joined('a', 30)} --> ${joined('b', 30)}`, {}],
     ['authored curves', `flowchart TD\n${Array.from({ length: 9 }, (_, a) => Array.from({ length: 9 }, (_, b) => `a${a} e${a}x${b}@--> b${b}\ne${a}x${b}@{ curve: basis }`)).flat().join('\n')}`, {}],
     ['rounded bends', `flowchart TD\n${joined('a', 12)} --> ${joined('b', 12)}`, { style: { roles: { edge: { bendRadius: 9 } } } }],
