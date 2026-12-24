@@ -312,13 +312,14 @@ per package.
 `kit-oracle.ts --g1a` is G1a (plan §6): over the selected real graph-kit
 diagrams and two one-step variants of each (an edge added between the first
 and last top-level node, an isolated node added), written by the typed
-editing surface, each pipeline (switch off, switch on) must render without
+editing surface, the current pipeline and the one compared with it (the whole
+graph kit, or `--pipeline flowchart-state` for what ships) must render without
 error, draw every node, container and relation of the parsed model exactly
 once (`g1a.ts` reads `data-id`, `data-from` and `data-to`), have no hard
 rubric violation, and give a certificate no worse than the current
 pipeline's unless `g1a-allow.json` lists the source with a reason. It exits
-1 on any failure and reports time per pipeline and option cell. All 370 diagrams take about
-3.5 minutes; Flowchart and State, which `quality:check` gates, about 2.3.
+1 on any failure and reports time per pipeline and option cell. On a quiet 4-vCPU machine the ten
+families take about 1.5 minutes.
 
 `g1b.ts` is G1b: `capture` writes one SVG set (per diagram the SVG, and in
 `index.json` the certificate, public layout and painting), for a

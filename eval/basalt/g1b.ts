@@ -1,7 +1,7 @@
 // G1b (plan §6, decision 25): classify every byte difference between two SVG
 // sets, a baseline and a candidate (two pipelines, or two revisions).
 //
-//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt]
+//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|flowchart-state|basalt]
 //                                  [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]
 //   bun eval/basalt/g1b.ts classify <baseline-dir> <candidate-dir> [--approvals <file>] [--json]
 //
@@ -15,8 +15,9 @@
 // cell. It writes one `<n>.svg` per entry and `index.json` with each entry's
 // id, source, certificate (without its work count, which decision 28 never
 // compares between pipelines), public layout and painting, which the quality
-// scorer reads. `--pipeline basalt`
-// turns the graph-kit switch on. Run it twice to get the two sets.
+// scorer reads. `--pipeline` sets the graph-kit switch: `current` (the
+// default here), `flowchart-state` (what ships) or `basalt` (the whole kit).
+// Run it twice to get the two sets.
 //
 // `classify` pairs the sets by diagram id (a directory of bare `.svg` files
 // pairs by file name) and puts each byte difference in one class:
@@ -199,7 +200,7 @@ async function capture(argv: string[]) {
   const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
   const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
   const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = value('--pipeline') ?? 'current'
-  if (!out || (pipeline !== 'current' && pipeline !== 'basalt')) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]'); process.exit(2) }
+  if (!out || !['current', 'flowchart-state', 'basalt'].includes(pipeline)) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|flowchart-state|basalt] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]'); process.exit(2) }
   let within = <T>(run: () => T): T => run()
   if (pipeline === 'basalt') {
     await import(`${root}/src/basalt/graph-kit.ts`)
@@ -207,6 +208,10 @@ async function capture(argv: string[]) {
     const { withBasaltGraphLayout } = await import(`${root}/src/basalt/scene/layout.ts`)
     selectBasaltGraphKit('kit')
     within = run => withBasaltGraphLayout(run)
+  } else if (pipeline === 'flowchart-state') {
+    // The synchronous entry installs Basalt for these two, Scene adapter included.
+    await import(`${root}/src/index.ts`)
+    ;(await import(`${root}/src/render-options-snapshot.ts`)).selectBasaltGraphKit('flowchart-state')
   } else {
     // Since the Flowchart and State cutover the default is Basalt for those two.
     const snapshot = await import(`${root}/src/render-options-snapshot.ts`)

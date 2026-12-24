@@ -27,6 +27,8 @@
 //                       g1a-allow.json); then the option matrix's sample under each other
 //                       option cell (option-matrix.ts); exits 1 on any failure; reports
 //                       time per pipeline
+//     --pipeline p      with --g1a, what is compared with the current pipeline: basalt (the
+//                       whole graph kit, the default) or flowchart-state (what ships)
 //     --cells a,b       with --g1a, only these option cells (default: all)
 //
 // Caches are off by default (the ELK cache and the output-cache experiment,
@@ -284,12 +286,18 @@ async function runG1a(): Promise<number> {
     const input = prepareRenderInput(source)
     return positionFamilyForDirectRender(resolveRenderRequestForExecution(input.source, options, 'svg', undefined, input.resolutionOptions)).positioned
   }
+  const compared = value('--pipeline') ?? 'basalt'
+  if (compared !== 'basalt' && compared !== 'flowchart-state') { console.error('--pipeline: basalt or flowchart-state'); return 2 }
+  const shippedOn = async <T,>(run: () => T): Promise<T> => {
+    selectBasaltGraphKit('flowchart-state')
+    try { return run() } finally { selectBasaltGraphKit('current') }
+  }
   // Current pipeline: the Flowchart and State geometry the family's layout
   // hook places for this request. Basalt: the geometry its Scene adapter served.
   const pipelines = (family: string): Array<import('./g1a.ts').Pipeline> => [
     { name: 'current', within: async run => run(), render,
       layout: (source, options) => ({ layout: layoutMermaidWithReceipt(source, options).layout, positioned: ROUTED.has(family) ? positionedOf(source, options) : undefined }) },
-    { name: 'basalt', within: run => basaltOn(run), render,
+    { name: compared, within: compared === 'basalt' ? run => basaltOn(run) : shippedOn, render,
       layout: (source, options) => {
         let positioned: unknown
         const inner = stagedGraphLayout()
@@ -324,7 +332,7 @@ async function runG1a(): Promise<number> {
     if ((index + 1) % 25 === 0) console.error(`g1a: ${index + 1}/${inputs.length} inputs, ${((performance.now() - started) / 1000).toFixed(0)} s`)
   }
   const failing = rows.filter(r => r.findings.length || (r.worse && !r.allowed))
-  const summary = Object.fromEntries(['current', 'basalt'].map(name => {
+  const summary = Object.fromEntries(['current', compared].map(name => {
     const own = rows.filter(r => r.pipeline === name)
     const tally = (set: Row[]) => ({ sources: set.length, failing: set.filter(r => failing.includes(r)).length, seconds: +(set.reduce((s, r) => s + r.ms, 0) / 1000).toFixed(1) })
     const byFamily: Record<string, ReturnType<typeof tally>> = {}
@@ -338,7 +346,7 @@ async function runG1a(): Promise<number> {
   else {
     console.log(`G1a: ${diagrams.length} real diagrams and their one-step variants, and the option sample per option cell; caches off; ${report.seconds} s`)
     for (const [name, s] of Object.entries(summary)) {
-      console.log(`  ${name.padEnd(8)} ${s.sources} sources, ${s.failing} failing, ${s.seconds} s rendering`)
+      console.log(`  ${name.padEnd(15)} ${s.sources} sources, ${s.failing} failing, ${s.seconds} s rendering`)
       for (const [name, f] of [...Object.entries(s.byFamily), ...Object.entries(s.byCell).map(([cell, f]) => [`[${cell}]`, f] as const)]) console.log(`    ${name.padEnd(19)} ${String(f.sources).padStart(4)} sources ${String(f.failing).padStart(3)} failing ${String(f.seconds).padStart(7)} s`)
     }
     if (skipped.length) console.log(`\nvariants not constructed (${skipped.length}): ${skipped.slice(0, 10).map(s => `${s.id}: ${s.reason}`).join('; ')}`)
