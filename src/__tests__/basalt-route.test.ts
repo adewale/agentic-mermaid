@@ -23,9 +23,22 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 // placement, so the default source runs with that cache off.
 const renderCold = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), () => renderMermaidSVG(source, { embedFontImport: false }))
 
+/** Runs with a callback the layout calls while it tries a candidate. The layout
+ * takes an error there, a failed expectation included, for a failed candidate
+ * and goes on to the next, so the first one is rethrown when the run ends. */
+function surfacing<Args extends unknown[]>(visit: (...args: Args) => void, run: (visit: (...args: Args) => void) => void): void {
+  const failures: unknown[] = []
+  try { run((...args) => { try { visit(...args) } catch (error) { failures.push(error); throw error } }) }
+  catch (error) { throw failures.length ? failures[0] : error }
+  if (failures.length) throw failures[0]
+}
+function observePasses(visit: Parameters<typeof withLayoutPassObserver>[0], run: () => unknown): void {
+  surfacing(visit, observed => withLayoutPassObserver(observed, run))
+}
+
 function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderCold(source)): RouteStorage {
-  const states: RouteStorage[] = [], failures: unknown[] = []
-  const visited = () => withGraphPlacementInputObserver(event => {
+  const states: RouteStorage[] = []
+  surfacing((state: RouteStorage, tracks?: ParallelTracks) => { states.push(state); visit?.(state, tracks) }, visited => withGraphPlacementInputObserver(event => {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
     const groups = (values: typeof event.graph.subgraphs, parent?: number): void => { for (const group of values) { const at = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, at); groups(group.children, at) } }
     groups(event.graph.subgraphs)
@@ -34,12 +47,9 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
     const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
     const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
-    // The layout takes an error here for a failed candidate and tries the next.
-    try { states.push(state); visit?.(state, input.tracks) } catch (error) { failures.push(error); throw error }
+    visited(state, input.tracks)
     // The placement input observer belongs to the original pipeline.
-  }, () => onOriginalPath(execute))
-  try { visited() } catch (error) { throw failures.length ? failures[0] : error }
-  if (failures.length) throw failures[0]
+  }, () => onOriginalPath(execute)))
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
 }
@@ -798,7 +808,7 @@ test.each([
   const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}`, import.meta.url), 'utf8')
   const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; tracksSeated: boolean }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applySymmetricParallelEdgeLanes') return
     const context = value as LayoutPassContext, direct = actual[observed++]!
     expect(direct).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), tracksSeated: context.tracksSeated === true })
@@ -834,7 +844,7 @@ test.each([
   const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
   const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; ownership: unknown; tracksSeated: boolean }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applySymmetricParallelEdgeLanes') return
     const context = value as LayoutPassContext
     expect(actual[observed++]!).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), ownership: context.edges.map(edge => [context.bundled.has(edge), hasConstructedBundleRoute(edge)]), tracksSeated: context.tracksSeated === true })
@@ -895,7 +905,7 @@ test.each([
   const { countEdgeCrossings, countParallelRouteOverlaps } = await import('../layout-rubric.ts')
   const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; ownership: unknown; metrics: unknown }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applyParallelDuplicateLanes') return
     const context = value as LayoutPassContext
     expect(actual[observed++]!).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), ownership: context.edges.map(edge => [context.bundled.has(edge), hasConstructedBundleRoute(edge)]), metrics: { crossings: countEdgeCrossings(context.edges), parallelOverlaps: countParallelRouteOverlaps(context.edges) } })
@@ -979,7 +989,7 @@ test('actual slab endpoint allocation preserves source slot order, semantic role
   const source = 'flowchart LR\nA[Port source] --> B[Port target]\nA --> B\nB -->|return| A\nA --> A'
   const actual: Array<{ slots: unknown; sideUse: unknown }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applyParallelDuplicateLanes') return
     const context = value as LayoutPassContext, classes = classifyRoutes(context.graph), plan = allocateRoutePorts(context, context.graph, classes)
     const { ctx } = buildRouteLaneContext(context, context.graph, context.style, classes, edge => context.bundled.has(edge) && hasConstructedBundleRoute(edge))
@@ -1268,7 +1278,7 @@ test('fresh lane audit matches actual source fanout geometry over a real bundle,
     let readingOracle = false, observed = 0
     const actual: Array<{ hitches: unknown; sideUse: unknown; exemptions: boolean[] }> = []
     let claims: ReturnType<typeof layoutGraphSync>['edges'] = []
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (readingOracle || pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext
       // Source-only oracle projection; no source geometry enters the direct
@@ -1371,7 +1381,7 @@ test('actual nearer-side slab feedback matches original component decisions on r
     const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${file}`, import.meta.url), 'utf8')
     const actual: Array<{ outcomes: boolean[]; paths: unknown; labels: unknown }> = []
     let observed = 0
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       // Evaluation-only source copies preserve real source construction and
@@ -1441,7 +1451,7 @@ test('the whole direct contract producer matches actual authored repairs, fixed-
     const options = optionSets[caseIndex]
     const actual: unknown[] = [], initial: unknown[] = []
     let observed = 0
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       // Expected-only source invocation on genuine current prefix9 inputs.
@@ -1538,7 +1548,7 @@ test('required contract-stage admission matches the original ordered allowance a
     const offPort = index === 3
     const actual: unknown[] = []
     let observed = 0
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       for (const edge of context.edges) { const copy = { ...edge }; edges.push(copy); transferConstructedBundleRoute(edge, copy); if (context.bundled.has(edge)) bundled.add(copy) }
