@@ -430,9 +430,7 @@ gone from code and current docs. Dated documents may keep old words.
   `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
   `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
   `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
-  `basalt/graph/place-families.ts`, `basalt/graph/route/ports.ts` and
-  `usecase/layout.ts`. Point those at the
-  new modules, then drop the re-exports. Basalt's placement cache still keys
+  `basalt/graph/route/ports.ts` and tests. Point those at the new modules, then drop the re-exports. Basalt's placement cache still keys
   and stores through `elk-instance.ts`, shared with the old path so a public
   render and a Basalt render of one graph reuse one ELK result; give Basalt
   its own store only when the old graph path is gone.
@@ -475,9 +473,7 @@ gone from code and current docs. Dated documents may keep old words.
     that selection. A descriptor must still have a `layout`, because
     `familyLayoutPolicy` and the public projection checks require one.
   - `layoutGraphSync`: also held by Agentflow
-    (`src/svg-family-hooks/agentflow.ts`) and Use Case
-    (`src/usecase/layout.ts`), which have not cut over, and by the tests listed
-    below.
+    (`src/svg-family-hooks/agentflow.ts`) and by the tests listed below.
   - `layoutElkGraphPlacementSync`: held by Architecture
     (`src/architecture/layout.ts`) and Swimlane
     (`src/swimlane/positioned-access.ts`).

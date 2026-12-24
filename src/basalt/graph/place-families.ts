@@ -1,7 +1,7 @@
 /** The graph engine's placement lifecycle for families that finish with
  * their own stages: ELK placement, bounded candidate selection and
  * post-selection text retention, read live from the selected candidate. */
-import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from '../../layout-engine.ts'
+import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from './place/candidates.ts'
 import { selectLayoutCandidateValues } from '../../layout/certification.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { resolveRenderStyle } from '../../styles.ts'

@@ -6,7 +6,7 @@ import { applyErFrontmatterDirection, layoutErDiagram, resolveErRenderOptions } 
 import { parseErDiagram } from '../er/parser.ts'
 import { lowerErDrawing } from '../er/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
+import { basaltDrawingOf, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -15,7 +15,7 @@ import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
 
 /** A layout draws with the pipeline that made it. */
 const lowerErScene = sceneLowering<PositionedErDiagram>(<T,>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedErDiagram>) =>
-  (basaltDrawing('er', ctx.positioned) ?? lowerErDrawing)(marks, ctx))
+  (basaltDrawingOf('er', ctx.positioned) ?? lowerErDrawing)(marks, ctx))
 
 /** The ER SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */

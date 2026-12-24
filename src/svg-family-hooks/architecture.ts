@@ -7,14 +7,14 @@ import { layoutArchitectureDiagram } from '../architecture/layout.ts'
 import { architectureSourceLines, architectureStatementEnds, parseArchitectureDiagram } from '../architecture/parser.ts'
 import { lowerArchitectureDrawing } from '../architecture/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
+import { basaltDrawingOf, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
 
 /** A layout draws with the pipeline that made it. */
 const lowerArchitectureScene = sceneLowering<PositionedArchitectureDiagram>(<T,>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedArchitectureDiagram>) =>
-  (basaltDrawing('architecture', ctx.positioned) ?? lowerArchitectureDrawing)(marks, ctx))
+  (basaltDrawingOf('architecture', ctx.positioned) ?? lowerArchitectureDrawing)(marks, ctx))
 
 /** The architecture SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */

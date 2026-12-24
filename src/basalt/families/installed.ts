@@ -19,8 +19,8 @@ export interface BasaltFamily<P extends PositionedDiagram> {
 }
 
 const families = new Map<BasaltFamilyId, BasaltFamily<never>>()
-// While the current pipeline can still be selected, a layout is drawn by the
-// pipeline that made it.
+// Where a family can still be laid out by the current pipeline, its layout is
+// drawn by the pipeline that made it.
 const laidOut = new WeakSet<object>()
 
 export function installBasaltFamily<P extends PositionedDiagram>(id: BasaltFamilyId, family: BasaltFamily<P>): void {
@@ -43,7 +43,12 @@ export function basaltLayout<P extends PositionedDiagram>(id: BasaltFamilyId, ct
   return positioned
 }
 
+/** The drawing of a family that has no other. */
+export function basaltDrawing<P extends PositionedDiagram>(id: BasaltFamilyId): DrawingProducer<P> {
+  return (marks, ctx) => basaltFamily<P>(id).draw!(marks, ctx)
+}
+
 /** Basalt's drawing of a layout it made; undefined for the current pipeline's. */
-export function basaltDrawing<P extends PositionedDiagram>(id: BasaltFamilyId, positioned: P): DrawingProducer<P> | undefined {
+export function basaltDrawingOf<P extends PositionedDiagram>(id: BasaltFamilyId, positioned: P): DrawingProducer<P> | undefined {
   return laidOut.has(positioned) ? basaltFamily<P>(id).draw : undefined
 }

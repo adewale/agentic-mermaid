@@ -9,25 +9,13 @@ import { preparePixelText } from '../../../shared/prepared-text.ts'
 import { drawingDocument, drawingDocumentOpen } from '../../../shared/scene-document.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../../../styles.ts'
-import type { PositionedDiagram, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, RenderContext } from '../../../types.ts'
-import type { PositionedUsecase, UsecaseBody } from '../../../usecase/types.ts'
+import type { PositionedGroup, RenderContext } from '../../../types.ts'
+import type { PositionedUsecase } from '../../../usecase/types.ts'
 
 type UsecaseGroup = Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height' | 'inlineStyle' | 'headerHeight' | 'labelBlock' | 'nodeIds'>
-/** What the Use Case drawing reads: placed nodes, boundary frames and routes,
- * the title, the family body, and the actor figures with their attachments. */
-export interface UsecaseDrawingSource extends PositionedDiagram {
-  readonly title?: PositionedGraph['title']
-  readonly nodes: readonly Pick<PositionedNode, 'id' | 'x' | 'y' | 'width' | 'height' | 'inlineStyle' | 'labelBlock'>[]
-  readonly groups: readonly UsecaseGroup[]
-  readonly edges: readonly Pick<PositionedEdge, 'id' | 'source' | 'target' | 'points' | 'style' | 'inlineStyle' | 'hasArrowStart' | 'hasArrowEnd' | 'startMarker' | 'endMarker' | 'labelBlock' | 'labelPosition'>[]
-  readonly body: UsecaseBody
-  readonly actors: PositionedUsecase['actors']
-  readonly actorAttachments: PositionedUsecase['actorAttachments']
-}
-
 /** The Use Case drawing, for any drawing factory: the direct writer or the
  * Scene. */
-export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<UsecaseDrawingSource>): DrawingDocument<T> {
+export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedUsecase>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, undefined, resolved.styleFace),
     body = chart.body,
     parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]

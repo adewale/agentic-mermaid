@@ -6,7 +6,7 @@ import { layoutClassDiagram, resolveClassRenderOptions } from '../class/layout.t
 import { classStatementEnds, expandInlineNamespaceStatement, parseClassDiagram } from '../class/parser.ts'
 import { lowerClassDrawing } from '../class/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
+import { basaltDrawingOf, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedClassDiagram } from '../class/types.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -15,7 +15,7 @@ import { checkAllClassLikeAuthoredStyles } from '../shared/style-props.ts'
 
 /** A layout draws with the pipeline that made it. */
 const lowerClassScene = sceneLowering<PositionedClassDiagram>(<T,>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedClassDiagram>) =>
-  (basaltDrawing('class', ctx.positioned) ?? lowerClassDrawing)(marks, ctx))
+  (basaltDrawingOf('class', ctx.positioned) ?? lowerClassDrawing)(marks, ctx))
 
 /** The class SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */

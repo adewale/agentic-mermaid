@@ -5,7 +5,7 @@ import { layoutC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { lowerC4Drawing } from '../c4/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
+import { basaltDrawingOf, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedC4Diagram } from '../c4/layout.ts'
 import type { C4Body } from '../c4/types.ts'
@@ -14,7 +14,7 @@ import { normalizerReadsDiagram } from '../experimental/owned-family.ts'
 
 /** A layout draws with the pipeline that made it. */
 const lowerC4Scene = sceneLowering<PositionedC4Diagram>(<T,>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedC4Diagram>) =>
-  (basaltDrawing('c4', ctx.positioned) ?? lowerC4Drawing)(marks, ctx))
+  (basaltDrawingOf('c4', ctx.positioned) ?? lowerC4Drawing)(marks, ctx))
 
 /** Parse authored identities once at the request boundary, before any output
  * display admission. Pixel and cell adapters consume this same semantic plan. */
