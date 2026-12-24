@@ -463,6 +463,36 @@ gone from code and current docs. Dated documents may keep old words.
   delete the scopes and the switch with them, and point the tests that open a
   scope at the default path.
 
+  **Dead for Flowchart and State by default, and what still holds it.** No
+  shipped entry reaches the old Flowchart or State layout under the default
+  selection (`flowchart-state-default-routes.test.ts`).
+  - The bodies of the `layout` hooks in `src/svg-family-hooks/flowchart.ts` and
+    `state.ts`, `layoutFlowchartViewport` (`src/layout/flowchart-viewport.ts`)
+    and the `layoutFlowchartLanes` re-export with its lazy twin
+    (`src/swimlane/flowchart-lanes.ts`, `flowchart-lanes.lazy.ts`): held only
+    by the `'current'` selection, which runs them for G1b, G7, the kit oracle,
+    `pipeline-self-identity.test.ts` and `onOriginalPath`. Delete them with
+    that selection. A descriptor must still have a `layout`, because
+    `familyLayoutPolicy` and the public projection checks require one.
+  - `layoutGraphSync`: also held by Agentflow
+    (`src/svg-family-hooks/agentflow.ts`) and Use Case
+    (`src/usecase/layout.ts`), which have not cut over, and by the tests listed
+    below.
+  - `layoutElkGraphPlacementSync`: held by Architecture
+    (`src/architecture/layout.ts`) and Swimlane
+    (`src/swimlane/positioned-access.ts`).
+  - `src/layout-engine.ts`, `LAYOUT_PIPELINE` and `runPipeline`
+    (`src/layout/pass.ts`): held by those two functions. Basalt still imports
+    helpers from `layout-engine.ts` (`orderPlacementConcurrencyRegions`,
+    `stateNoteRoomFromFrames`, `estimateNodeSize`, `translateGraphGeometryY`,
+    and the re-exports of TRANS-9) and error classes from `layout/pass.ts`;
+    move those first.
+  - Not dead: `lowerGraphScene` (`src/renderer.ts`) and
+    `projectGraphPositioned` (`src/positioned-views/graph.ts`). Strict and
+    sketch renders, `verify` and the resolved-Scene API lower the positioned
+    result that Basalt's Scene adapter returns, and debug layout JSON projects
+    it.
+
   **Before the parity tests or the old engine go: tests that still read it.**
   Since the cutover `layoutGraphSync` lays out no shipped Flowchart or State
   diagram, but these tests judge its geometry, so a Basalt regression passes
