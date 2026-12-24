@@ -4,7 +4,7 @@ import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
-import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
+import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
@@ -70,7 +70,6 @@ export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: 
         (layout, write) => {
           closeLayout()
           const output = measureRenderStage('drawing', () => {
-            if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
             observeCache('direct-drawing', 'miss')
             return write()
           })

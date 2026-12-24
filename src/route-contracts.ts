@@ -9,7 +9,7 @@ import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteA
 import { seatCaption } from './layout/label-seat.ts'
 import { feedbackDetourKind, shortenFeedbackRoute, tightenOuterFeedback } from './layout/route-feedback.ts'
 import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, allocateRoutePorts, anchorMain, attachSpan, axisPoint, bendCount, buildRouteLaneContext, classifyRoutes, facingSide, flattenGroups, hasFacetAttachments, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, setRoutePoints, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle } from './layout/route-geometry.ts'
-import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNodeBBox, tryStraighten, zLabelSlots } from './layout/route-lanes.ts'
+import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNode, tryStraighten, zLabelSlots } from './layout/route-lanes.ts'
 import { laneMarkerBlocker, ownsLayoutRouteInputs } from './layout/route-marker-clearance.ts'
 import { routeScratch } from './layout/route-scratch.ts'
 import { routeNeighborhood } from './layout/route-neighborhood.ts'
@@ -103,7 +103,7 @@ export function applyRouteContracts(
     blocked: (edge, coordinate, lo, hi, axis, carriesLabel) => hasDirectLaneBlocker(edge, coordinate, lo, hi, ctx, axis, carriesLabel),
     straighten: (edge, source, target, axis, lane) => tryStraighten(edge, source, target, ctx, axis, lane),
     marker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-    throughNode: edge => routeThroughNodeBBox(edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
+    throughNode: edge => routeThroughNode(edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
     crossings: (edge, points, limit) => countRouteCrossings(points, edge, ctx, limit),
     findSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx), labelSlots: edge => zLabelSlots(edge, ctx),
     caption: (edge, preferred) => { seatCaption(edge, ctx, ctx.style, preferred) },

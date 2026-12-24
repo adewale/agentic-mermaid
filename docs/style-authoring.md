@@ -290,7 +290,10 @@ identical `drawNode`/`render` calls, emits unsafe or malformed SVG, drops the
 document sentinels, or fails any claim-keyed witness. Namespaced extension claims
 with no core witness remain explicitly `unverified-extension`.
 `runBackendConformance` exposes the immutable report and
-`knownBackendDescriptors()` retains it for discovery.
+`knownBackendDescriptors()` retains it for discovery. The
+built-in backends pass the same kit in this repository's tests, on the source
+and on the built package, so rendering with them does not run it; reading a
+built-in descriptor's `conformance` does, once.
 
 Host backends must opt into both the versioned core lifecycle and Scene wire
 contract explicitly; no built-in compatibility default is borrowed by

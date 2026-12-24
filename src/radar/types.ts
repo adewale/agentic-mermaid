@@ -100,7 +100,7 @@ export interface PositionedRadarAxis {
   labelY: number
   anchor: 'start' | 'middle' | 'end'
   /** Wrapped label lines (≥1). */
-  lines: string[]
+  lines: readonly string[]
   /** Widest measured label line (px) — the de-collision/knockout footprint. */
   labelWidth: number
   /** Leader line from the outer ring to a label displaced clear of a neighbour
@@ -140,7 +140,7 @@ export interface PositionedRadarTickLabel {
 export interface PositionedRadarLegendItem {
   label: string
   /** Wrapped legend label lines (≥1) — budget-wrapped with reserved row height. */
-  lines: string[]
+  lines: readonly string[]
   colorIndex: number
   x: number
   y: number

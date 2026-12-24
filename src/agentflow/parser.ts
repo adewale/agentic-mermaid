@@ -4,7 +4,7 @@ import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { parseMermaid } from '../parser.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { consumeClassShorthandPrefix } from '../shared/mermaid-identifiers.ts'
-import { prepareDisplayText } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText } from '../shared/display-text.ts'
 import { observeParserMutation, observeParserStatement, parserObservationActive, withParserObservationGrammar } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import type { MermaidSubgraph } from '../types.ts'
@@ -323,7 +323,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     roleMap.set(id, connectors.has(id) ? 'connector' : agentflowRole(data?.shape || node.shape))
     if (data?.label !== undefined) {
       node.label = String(data.label)
-      node.labelContent = { value: node.label, prepared: prepareDisplayText(node.label, data.labelType === 'markdown' ? 'formatted' : 'literal') }
+      node.labelContent = { value: node.label, prepared: freezeDisplayPlan(prepareDisplayText(node.label, data.labelType === 'markdown' ? 'formatted' : 'literal')) }
       if (data.labelType === 'markdown') node.markdownLabel = true
       else delete node.markdownLabel
     }

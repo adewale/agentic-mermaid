@@ -597,6 +597,30 @@ when native PNG memory must be bounded too. In browsers, use a
 (`--timeout`) and both MCP servers already apply deadlines; SECURITY.md
 [lists them](../SECURITY.md#time-bounds).
 
+## Start-up in short-lived processes
+
+In a script that renders once and exits, loading the library costs more than
+rendering, and much of the load is the runtime compiling its code. Node (22.1
+and later) and Bun can keep the compiled code between runs:
+
+```sh
+NODE_COMPILE_CACHE="$HOME/.cache/my-app" node render.mjs
+```
+
+One measurement, from importing the library to a first small flowchart, with
+the cache already written:
+
+| Runtime | Without | With | Cache on disk |
+|---|---|---|---|
+| Node 22.24 | 243 ms | 167 ms | 2.1 MB |
+| Bun 1.4.5 | 265 ms | 205 ms | 20 MB |
+
+The library does not set the variable: it applies to every module the process
+loads and writes to disk, so it is the application's choice. Under Node, `am`
+and `agentic-mermaid-mcp` turn the cache on for themselves, and
+`NODE_DISABLE_COMPILE_CACHE=1` turns it off. A long-lived server gains only when
+it starts.
+
 ## Advanced use
 
 Use the [advanced reference](./api-advanced.md) for receipts, host-selected

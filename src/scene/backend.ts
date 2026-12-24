@@ -14,7 +14,6 @@ import { formatSvgNumber } from '../shared/svg-number.ts'
 import type { SceneDoc, SceneNode } from './ir.ts'
 import { indentLines } from './marks.ts'
 import type { StyleSpec } from './style-registry.ts'
-import { backendWithAdmittedConformanceFixture, runBackendConformance } from './backend-conformance.ts'
 import type { BackendConformanceReport } from './backend-conformance.ts'
 import {
   ESSENTIAL_SCENE_PRIMITIVE_CAPABILITIES,
@@ -71,7 +70,7 @@ export interface BackendDescriptor {
   /** Stable preferred input for first-party backends. */
   readonly inputName: string
   /** Claim-keyed executable SVG conformance: run at registration for a host
-   * backend, and at first use (draw, render or this read) for a built-in. */
+   * backend, and on the first read of this field for a built-in. */
   readonly conformance: BackendConformanceReport
 }
 
@@ -151,11 +150,10 @@ export const DefaultBackend: StyleBackend = {
   },
 }
 
-const OWNED_DEFAULT_RENDERERS = new WeakSet<StyleBackend['render']>([DefaultBackend.render])
 const ORIGINAL_DEFAULT_FIELDS = Object.getOwnPropertyDescriptors(DefaultBackend)
 let enrolledOriginalDefault: StyleBackend | undefined
 
-/** Only our unchanged own-data implementation may reuse the private fixture.
+/** Only our unchanged own-data implementation takes the owned writer's path.
  * Check identity first so custom backends and Proxies observe no new reads. */
 function hasOriginalDefaultImplementation(backend: StyleBackend): boolean {
   if (backend !== DefaultBackend) return false
@@ -166,12 +164,12 @@ function hasOriginalDefaultImplementation(backend: StyleBackend): boolean {
   return true
 }
 
-/** A replacement method must use the checked backend path. */
+/** A replaced render method must use the extension-facing Scene path. */
 export function isBuiltinDefaultBackend(backend: StyleBackend): boolean {
-  return backend === DefaultBackend && OWNED_DEFAULT_RENDERERS.has(backend.render)
+  return backend === DefaultBackend && backend.render === ORIGINAL_DEFAULT_FIELDS.render!.value
 }
 
-/** Match the original implementation after enrollment wrapped and froze it. */
+/** Match the original implementation after enrollment froze it. */
 export function isOriginalEnrolledDefaultBackend(backend: unknown): boolean {
   return enrolledOriginalDefault !== undefined && backend === enrolledOriginalDefault
 }
@@ -197,70 +195,21 @@ let selectionSnapshot: readonly BackendDescriptor[] | undefined
  * sibling backend or observe a half-committed candidate. */
 let backendConformanceCandidate: string | null = null
 
-interface BuiltInConformance {
-  readonly report: () => BackendConformanceReport
-  readonly running: () => boolean
+/** Runs the executable conformance kit: at registration for a host backend, and
+ * for a built-in only when a descriptor's `conformance` is read. The test suite
+ * and the built-artifact check prove the built-ins, so no draw or render does.
+ * Entries that offer either import backend-conformance-kit.ts, which installs
+ * it; without it both refuse. */
+let conformanceKit: ((backend: StyleBackend, id: string) => BackendConformanceReport) | undefined
+
+/** @internal */
+export function installBackendConformanceKit(run: NonNullable<typeof conformanceKit>): void {
+  conformanceKit = run
 }
 
-/** Running every built-in backend's executable SVG conformance at import cost
- * each process tens to hundreds of milliseconds, mostly for sketch backends a
- * render may never use. A built-in's report is computed once, on its first
- * draw or render or the first read of its descriptor, inside the same
- * mutation guard as a registration. */
-function lazyBuiltInConformance(backend: StyleBackend, id: string, originalDefault: boolean): BuiltInConformance {
-  let report: BackendConformanceReport | undefined
-  let running = false
-  return {
-    running: () => running,
-    report: () => {
-      if (report) return report
-      const outer = backendConformanceCandidate
-      backendConformanceCandidate = id
-      running = true
-      try {
-        report = runBackendConformance(originalDefault ? backendWithAdmittedConformanceFixture(backend) : backend, id)
-      } finally {
-        running = false
-        backendConformanceCandidate = outer
-      }
-      return report
-    },
-  }
-}
-
-/** A built-in proves its conformance before it first draws or renders, as a
- * host backend does before it registers, so a built-in that fails in this
- * runtime never produces output. Direct calls on a registered built-in, such
- * as `DefaultBackend.render`, are covered too. Calls made while its
- * conformance runs pass through: that run executes only the conformance
- * fixtures and never calls host code, so no caller sees unproven output. */
-export function assertBackendConformance(report: BackendConformanceReport, inputName: string): void {
-  if (report.passed) return
-  const failures = report.checks.filter(check => !check.passed)
-    .map(check => `${check.id}${check.diagnostic ? `: ${check.diagnostic}` : ''}`)
-  throw new Error(`Built-in backend "${inputName}" failed SVG conformance: ${failures.join('; ')}`)
-}
-
-function refuseUntilConforming(backend: StyleBackend, inputName: string, conformance: BuiltInConformance): StyleBackend {
-  const methods = backend as { drawNode: StyleBackend['drawNode']; render: StyleBackend['render'] }
-  const { drawNode, render } = backend
-  let proven = false
-  const prove = (): void => {
-    if (proven || conformance.running()) return
-    const report = conformance.report()
-    assertBackendConformance(report, inputName)
-    proven = true
-  }
-  methods.drawNode = (node, ctx) => {
-    prove()
-    return drawNode.call(backend, node, ctx)
-  }
-  methods.render = (doc, ctx) => {
-    prove()
-    return render.call(backend, doc, ctx)
-  }
-  if (backend === DefaultBackend && OWNED_DEFAULT_RENDERERS.has(render)) OWNED_DEFAULT_RENDERERS.add(methods.render)
-  return backend
+function runConformanceKit(backend: StyleBackend, id: string): BackendConformanceReport {
+  if (!conformanceKit) throw new Error(`Backend "${id}" cannot be checked: this entry does not load scene/backend-conformance-kit.ts`)
+  return conformanceKit(backend, id)
 }
 
 function assertBackendRegistryMutationAllowed(): void {
@@ -412,7 +361,7 @@ export function registerBackend(backend: StyleBackend, options: BackendRegistrat
     requireExtensionContractCompatibility(identity, 'core')
     requireExtensionContractCompatibility(identity, 'scene')
     validateBackendCapabilities(snapshot, id)
-    const conformance = runBackendConformance(snapshot, id)
+    const conformance = runConformanceKit(snapshot, id)
     if (!conformance.passed) {
       const failures = conformance.checks
         .filter(check => !check.passed)
@@ -459,8 +408,7 @@ export function registerBuiltInBackend(backend: StyleBackend): void {
     if (existingInput !== undefined) throw new Error(`Backend input name "${inputName}" already selects "${existingInput}"`)
     const originalDefault = hasOriginalDefaultImplementation(backend)
     validateBackendCapabilities(backend, id)
-    const conformance = lazyBuiltInConformance(backend, id, originalDefault)
-    const frozen = freezeBuiltInBackend(refuseUntilConforming(backend, inputName, conformance))
+    const frozen = freezeBuiltInBackend(backend)
     registerExtension(BACKENDS, {
       identity: backendIdentity(id, {
         version: CORE_BACKEND_VERSION,
@@ -469,7 +417,8 @@ export function registerBuiltInBackend(backend: StyleBackend): void {
       }),
       value: frozen,
     })
-    BACKEND_CONFORMANCE.set(id, conformance.report)
+    let report: BackendConformanceReport | undefined
+    BACKEND_CONFORMANCE.set(id, () => report ??= runConformanceKit(frozen, id))
     BACKEND_INPUT_NAMES.set(inputName, id)
     BUILT_IN_BACKEND_VALUES.add(frozen)
     if (originalDefault) enrolledOriginalDefault = frozen

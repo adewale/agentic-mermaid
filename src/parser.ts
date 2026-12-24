@@ -317,12 +317,13 @@ function edgeMetadataStatement(graph: MermaidGraph, line: string): MetadataState
   const idLength = flowchartNodeIdLength(statement)
   const open = idLength > 0 ? statement.slice(idLength).match(new RegExp(`^${METADATA_OPEN_SOURCE}`)) : null
   if (!open) return null
-  const { end, entries } = readFlowchartMetadata(statement, idLength + open[0].length - 1)
-  if (statement.slice(end + 1).trim() !== '') return null
   const id = statement.slice(0, idLength)
   // As upstream's `addVertex`: the block addresses an edge declared so far
-  // with that id; otherwise it declares (or refines) a node.
-  return graph.edges.some(edge => edge.id === id) ? { id, entries } : null
+  // with that id; otherwise it declares (or refines) a node, whose own reader
+  // reads the block.
+  if (!graph.edges.some(edge => edge.id === id)) return null
+  const { end, entries } = readFlowchartMetadata(statement, idLength + open[0].length - 1)
+  return statement.slice(end + 1).trim() === '' ? { id, entries } : null
 }
 
 // ============================================================================

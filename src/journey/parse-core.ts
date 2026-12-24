@@ -3,7 +3,7 @@
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { ENTITY_MARKER_RE, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, type LabelContent, type PreparedDisplayText } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, type LabelContent, type PreparedDisplayText } from '../shared/display-text.ts'
 import { journeyGrammarText } from './family-source.ts'
 // Journey parse core — the single grammar shared by the renderer parser
 // (src/journey/parser.ts), the structured agent parser
@@ -76,7 +76,7 @@ function journeyText(value: string, actor = false): { value: string; content?: L
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized), ENTITY_MARKER_RE, token => projectEntityMarkers(token))
   return JSON.stringify(journeyTextRuns(prepared)) === JSON.stringify(journeyTextRuns(prepareDisplayText(text)))
     ? { value: text }
-    : { value: text, content: { value: text, prepared } }
+    : { value: text, content: { value: text, prepared: freezeDisplayPlan(prepared) } }
 }
 
 function journeyTextRuns(plan: PreparedDisplayText): unknown {

@@ -279,7 +279,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     let statement: ParserObservation | undefined
     withParserObservation('kanban', event => {
       if (event.unit === 'statement') { statement = event; return }
-      if (event.unit !== 'mutation' || (event.kind !== 'add-column' && event.kind !== 'add-task') || !statement?.source || !event.value || typeof event.value !== 'object' || Array.isArray(event.value)) return
+      if (event.unit !== 'mutation' || (event.kind !== 'add-column' && event.kind !== 'add-task') || !statement?.source || typeof event.value !== 'object' || event.value === null || Array.isArray(event.value)) return
       const value = event.value as Record<string, unknown>
       const start = statement.source.offset, end = statement.source.endOffset
       if (typeof value.id !== 'string' || start === undefined || end === undefined) return
@@ -375,7 +375,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
         statement = event
         return
       }
-      if (event.unit !== 'mutation' || !statement?.source?.line || !event.value || typeof event.value !== 'object' || Array.isArray(event.value)) return
+      if (event.unit !== 'mutation' || !statement?.source?.line || typeof event.value !== 'object' || event.value === null || Array.isArray(event.value)) return
       const value = event.value as Record<string, unknown>
       if (typeof value.id !== 'string') return
       const id = value.id,

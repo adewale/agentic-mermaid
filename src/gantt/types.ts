@@ -206,7 +206,7 @@ export interface GanttBarLayout {
    *  only when the label exceeded the column budget and wrapped to 2+ lines
    *  (standard mode). Text-transform is ALREADY applied — renderers draw
    *  these verbatim. Absent = single line, current rendering. */
-  labelLines?: string[]
+  labelLines?: readonly string[]
   labelBlock?: import('../shared/prepared-text.ts').PixelTextBlock
 }
 
@@ -217,7 +217,7 @@ export interface GanttSectionBand {
   rowStart: number
   rowEnd: number
   /** Wrapped section-header lines (same contract as GanttBarLayout.labelLines). */
-  labelLines?: string[]
+  labelLines?: readonly string[]
   labelBlock?: import('../shared/prepared-text.ts').PixelTextBlock
 }
 

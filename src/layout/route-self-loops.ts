@@ -270,6 +270,12 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
       const halo = labelHaloExtension(read.data(owner), style.lineWidth ?? 1)
       return labelHaloRectangle(rect, halo)
     }
+    const bodyStyle = style as Partial<ResolvedRenderStyle>
+    const cardPaint = (other: Node) => {
+      const shape = read.shape(other)
+      const outline = shapeOutline(shape, { fill: shape.inlineStyle?.fill ?? bodyStyle.nodeFillColor ?? 'var(--_node-fill)', stroke: shape.inlineStyle?.stroke ?? bodyStyle.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: shape.inlineStyle?.['stroke-width'] ?? String(bodyStyle.nodeLineWidth ?? STROKE_WIDTHS.innerBox) }, bodyStyle.cornerRadius ?? 0)
+      return shapePaintBounds(outline.geometry, outline.paint, outline.childPaints)
+    }
     const labelPlanFor = (side: PortSide, depth: number, points: Point[], alternate?: Point): LabelUpdate[] | null => {
       if (!read.data(edge).label || !pill) return []
       // Center the pill normally just beyond its outer segment. If a blocker
@@ -317,7 +323,6 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
       // Prove the COMPLETE prepared pill and halo, including earlier labels a
       // nested loop would shift. No live seat or occupancy is changed here.
       const positions = new Map(updates.map(update => [update.edge, update.position]))
-      const bodyStyle = style as Partial<ResolvedRenderStyle>
       for (const update of updates) {
         const rect = paintedLabel(update.edge, update.position)
         const ownRect = read.rectangle(read.copy(update.edge, { labelPosition: update.position }))
@@ -340,8 +345,7 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
           return !Number.isFinite(error) || overlapWithPositiveArea(rect, rectangleFromSize(x - error, y - error, w + 2 * error, h + 2 * error))
         }
         for (const other of read.nodes) {
-          const outline = shapeOutline(read.shape(other), { fill: read.shape(other).inlineStyle?.fill ?? bodyStyle.nodeFillColor ?? 'var(--_node-fill)', stroke: read.shape(other).inlineStyle?.stroke ?? bodyStyle.nodeBorderColor ?? 'var(--_node-stroke)', strokeWidth: read.shape(other).inlineStyle?.['stroke-width'] ?? String(bodyStyle.nodeLineWidth ?? STROKE_WIDTHS.innerBox) }, bodyStyle.cornerRadius ?? 0)
-          const bounds = shapePaintBounds(outline.geometry, outline.paint, outline.childPaints)
+          const bounds = cardPaint(other)
           if (!bounds || meets(bounds.x, bounds.y, bounds.right - bounds.x, bounds.bottom - bounds.y)) return null
         }
         for (const group of read.groups) {
