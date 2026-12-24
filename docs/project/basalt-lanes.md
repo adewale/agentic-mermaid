@@ -37,6 +37,11 @@ decisions in §10 bind), current state is in
   change is a gain only when its interval does not overlap the control's.
   Count work (calls, reads, writes, cache misses) on both pipelines before
   trusting a profile (decision 35). Never invent a number.
+- **State the runtime mode.** These cloud environments set
+  `BUN_OPTIONS=--smol` (Bun's small-heap mode, which collects far more
+  often). Users do not run that way. Gate numbers, and any timing or heap
+  figure in a report or a commit message, are taken with
+  `env -u BUN_OPTIONS`; a figure taken in small-heap mode says so.
 - **Count before you time (decision 42).** An accessor on a hot path
   returns a view or a stored value; it never builds an object, array or
   key per read. Before a family's first timing, report a count table per
