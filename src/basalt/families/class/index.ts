@@ -73,7 +73,7 @@ export function basaltClassDrawing(placement: ClassPlacement) {
   return <T>(marks: DrawingFactory<T>, ctx: ClassPaintContext): DrawingDocument<T> => drawBasaltClass(marks, placement, ctx)
 }
 
-const placements = new WeakMap<object, ClassPlacement>()
+const placements = new WeakMap<object, { placement: ClassPlacement; positioned: PositionedClassDiagram }>()
 /** The class layout of every entry: the positioned view of its placement,
  * which stays retained for the drawing. */
 export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiagram {
@@ -86,12 +86,16 @@ export function layoutClassOnBasalt(diagram: ClassDiagram, options: RenderOption
 }
 function retainedView(placement: ClassPlacement): PositionedClassDiagram {
   const positioned = positionedClassView(placement)
-  placements.set(positioned, placement)
+  placements.set(positioned.classes, { placement, positioned })
   return positioned
 }
-/** The Basalt placement a positioned class view was made from. */
-export function retainedClassPlacement(positioned: object): ClassPlacement {
-  const placement = placements.get(positioned)
-  if (!placement) throw new Error('Not a Basalt class layout')
-  return placement
+/** The Basalt placement a positioned class view was made from. A layout hook
+ * may return the view with another canvas, which is drawn; the drawing reads
+ * everything else from the placement, so a view with other contents is
+ * refused. */
+export function retainedClassPlacement(view: PositionedClassDiagram): ClassPlacement {
+  const kept = placements.get(view.classes)
+  if (!kept || (['relationships', 'notes', 'namespaces', 'title'] as const).some(key => view[key] !== kept.positioned[key])) throw new Error('Not a Basalt class layout')
+  const { placement } = kept
+  return view.width === placement.width && view.height === placement.height ? placement : { ...placement, width: view.width, height: view.height }
 }
