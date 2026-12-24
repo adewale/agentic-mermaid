@@ -1951,6 +1951,21 @@ if a family's Basalt path is not faster than its current one.
       measure; after the fixes, 8 of 110,000 generated decision charts and
       0 real diagrams still reach the throw (issue #651).
 
+47. Owner decision of 24 December 2026, about 11:55 UTC: "keep the full
+    final scan on every render for now, and revisit when the one-pass writer
+    lands". The whole-document final scan stays on every finish, ours and
+    hosts', in default and strict. A cheaper arrangement was measured on a
+    scratch branch (`d79f7573f`): the style block checked where it is built
+    and the whole-document scan only under strict and for host drawings. It
+    saved about 2.5% on Flowchart and State and 7–9% on ER, Class, Block,
+    Sequence and Gantt. In default mode it no longer caught, in our own
+    drawings, an external reference, a `javascript:` paint, `<script>`,
+    `onload` or malformed XML planted in the final bytes outside the style
+    block (7 existing tests failed), and the writer's entry checks it relied
+    on were listed by hand, not complete by construction. Revisit when the
+    one-pass writer gives every written value one typed entry point; the
+    scan may then go if that entry point is shown complete.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
