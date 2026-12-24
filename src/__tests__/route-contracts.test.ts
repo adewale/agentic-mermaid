@@ -3034,6 +3034,27 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(e.routeCertificate?.targetPort).toBeDefined()
   })
 
+  // Side occupancy counts flow lines only, so the line leaving the group left
+  // Decide's exit side looking single. The vertex hook then bent the straight
+  // line beside it, which the pass's own metric budget refused: no drawing.
+  it.each(['LR', 'RL'].flatMap(direction => [['', ''], ['|yes|', '|no|']].map(([yes, no]) => [direction, yes, no] as const)))(
+    '%s: a decision with one line inside its group and one leaving draws both straight (labels %s %s)', (direction, yes, no) => {
+      const source = `flowchart ${direction}
+  subgraph Search
+    Decide{"Release search?"}
+    Index
+  end
+  Decide -->${yes} Index
+  Decide -->${no} Report`
+      const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
+      expect(positioned.edges.map(edge => [edge.source, edge.target, edge.points.length, edge.routeCertificate?.invariant]).sort()).toEqual([
+        ['Decide', 'Index', 2, 'straight'], ['Decide', 'Report', 2, 'straight'],
+      ])
+      expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+      expect(verifyMermaid(source).ok).toBe(true)
+      expect(renderMermaidSVG(source)).toContain('Report')
+    })
+
   it("a blocked vertex emit hooks into the target's facing cross-side port (1 bend, not a 2-bend Z)", () => {
     // Direct geometry, bypassing the placement repair: the target sits fully
     // below the vertex lane (its span cannot host a straight emit), no

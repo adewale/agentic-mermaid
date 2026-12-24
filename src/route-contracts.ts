@@ -173,6 +173,7 @@ export interface RouteContractGeometry<Node, Edge, Probe = Edge> {
 export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContractGeometry<Node, Edge, Probe>, options?: { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }): RouteCertificate[] {
   const axis = read.axis
   const drafts: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
+  const arrivedStraight = new Set<Edge>()
 
   // Attempt one proof-carrying straightening; updates geometry + certificate.
   // `applied` means the route is straight; `mutated` means geometry moved this
@@ -195,16 +196,18 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       cert.invariant = read.feedbackKind(edge, cert.routeClass, source, target, read.axis) ?? 'unverified-shape'
       return { applied: false, mutated: false }
     }
+    const clearStraight = (): boolean => {
+      if (read.points(edge).length !== 2) return false
+      const start = read.points(edge)[0]!, end = read.points(edge)[1]!, main = axis.main, cross = axis.cross
+      return start[cross] === end[cross] && read.invalid(edge, source!, target!) === 0
+        && !read.blocked(edge, start[cross], Math.min(start[main], end[main]), Math.max(start[main], end[main]), edgeAxis)
+    }
     // A valid contact, as produced, need not move to a preferred diamond vertex.
     // Preserve its straight lane only after checking current obstacles and
     // actual endpoint approaches; blocked or invalid routes still need repair.
-    if (options?.preserveStraightRoutes && read.points(edge).length === 2) {
-      const start = read.points(edge)[0]!, end = read.points(edge)[1]!, main = axis.main, cross = axis.cross
-      if (start[cross] === end[cross] && read.invalid(edge, source!, target!) === 0
-        && !read.blocked(edge, start[cross], Math.min(start[main], end[main]), Math.max(start[main], end[main]), edgeAxis)) {
-        markStraightDraft(cert)
-        return { applied: true, mutated: false }
-      }
+    if (options?.preserveStraightRoutes && clearStraight()) {
+      markStraightDraft(cert)
+      return { applied: true, mutated: false }
     }
     // Port ranking, hard case: a diamond side carrying exactly ONE line
     // always emits from its vertex (the user-facing convention dot and
@@ -224,8 +227,11 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       }
       // Next-best after the straight vertex lane: the 1-bend hook into the
       // target's facing cross-side port; the 2-bend Z into the flow-side
-      // port only when no hook exists.
-      if (tryVertexHook(edge, source!, target!, edgeAxis) || tryZRoute(edge, source!, target!, edgeAxis, true)) {
+      // port only when no hook exists. Neither may bend a route that arrived
+      // straight and is still clear: a preferred port alone does not pay for a
+      // lost straight route (ROUTE_CONTRACT_METRIC_BUDGETS). Such a route takes
+      // a straight lane below, its own at worst.
+      if (!(arrivedStraight.has(edge) && clearStraight()) && (tryVertexHook(edge, source!, target!, edgeAxis) || tryZRoute(edge, source!, target!, edgeAxis, true))) {
         cert.invariant = 'explained-detour'
         cert.directLaneClear = false
         cert.directLaneBlockedBy = dedupeBlockers(direct.blockers)
@@ -792,6 +798,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     if (source !== undefined) normalized = trimOccludedShapeEndpoint(normalized, read.shape(source), true)
     if (target !== undefined) normalized = trimOccludedShapeEndpoint(normalized, read.shape(target), false)
     if (!read.marker(edge, normalized)) read.setPoints(edge, normalized)
+    if (read.points(edge).length === 2) arrivedStraight.add(edge)
     read.retainBundle(edge, bundle)
 
     const edgeIndex = read.edge(edge).edgeIndex ?? -1

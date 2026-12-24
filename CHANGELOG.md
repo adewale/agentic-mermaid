@@ -528,6 +528,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A decision with one arrow inside its group and one leaving it renders.**
+  In a left-to-right or right-to-left Flowchart,
+  `subgraph Search / Decide{"Release search?"} / Index / end` with
+  `Decide --> Index` and `Decide --> Report` failed with `INTERNAL_ERROR:
+  Layout pass 'applyRouteContracts' worsened straight from 2 to 1`. The arrow
+  that stays in the group was straight, and the pass bent it to start at the
+  diamond's point, which its own metric budget refuses. It now keeps the
+  straight arrow. No real diagram in the quality corpus was affected.
+
 - A Sankey flow above 1,000,000 now renders on every path. The Scene
   checked a mark's data value (`channels.value`) against the 1,000,000-unit
   bound for coordinates, but a flow value is authored data, not a length, and

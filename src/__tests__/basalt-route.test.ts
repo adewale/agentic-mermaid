@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import type { ParallelTracks } from '../layout/rank-reservations.ts'
-import type { RouteClass } from '../types.ts'
+import type { Point, RouteClass } from '../types.ts'
 import type { LayoutPassContext } from '../layout-engine.ts'
 import { withLayoutPassObserver } from '../layout/pass.ts'
 import { withGraphPlacementInputObserver } from '../layout-engine.ts'
@@ -1512,11 +1512,18 @@ test('required contract-stage admission matches the original ordered allowance a
     'flowchart LR\nStart[Budget producer start] --> Stop[Budget producer stop]',
     'flowchart RL\nN6((a longer label goes here))\nN2 ---> N0\nN6 ===>|warnings| N0\nN1 ----> N6',
     'flowchart TD\nA[Budget done] -->|done| B[Budget b]\nA --> B\nA --> B\nB --> C',
-    'flowchart LR\nA{Budget vertex} --> B[Budget off-port]',
+    // Moved below: C --> D's caption sits on A --> B's straight lane, so the
+    // pass bends A --> B, and no metric that would pay for that improves.
+    'flowchart LR\nA{Budget vertex} --> B[Budget off-port]\nC[Budget c] -->|x| D[Budget d]',
     // Real diagrams: in the first the pass lowers port rate, which its bend
     // improvement allows, so the stage must read its conditions after the pass.
     ...['mermaid-rs-renderer-163', 'merman-189', 'beautiful-mermaid-25-overflow'].map(name => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')),
   ]
+  const frames: Record<string, readonly [number, number, number, number]> = { A: [0, 0, 100, 100], B: [300, 70, 100, 100], C: [20, 120, 40, 40], D: [240, 120, 40, 40] }
+  const lanes: Record<string, { points: Point[]; label?: Point }> = {
+    A: { points: [{ x: 60, y: 90 }, { x: 300, y: 90 }] },
+    C: { points: [{ x: 60, y: 140 }, { x: 240, y: 140 }], label: { x: 150, y: 100 } },
+  }
   for (const [index, source] of sources.entries()) {
     const offPort = index === 3
     const actual: unknown[] = []
@@ -1526,24 +1533,24 @@ test('required contract-stage admission matches the original ordered allowance a
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       for (const edge of context.edges) { const copy = { ...edge }; edges.push(copy); transferConstructedBundleRoute(edge, copy); if (context.bundled.has(edge)) bundled.add(copy) }
       const expected = { ...context, nodes: context.nodes.map(node => ({ ...node })), edges, bundled, terminals: terminalAssignment(edges) }
-      if (offPort) { for (const node of expected.nodes) Object.assign(node, node.id === 'A' ? { x: 0, y: 0, width: 100, height: 100 } : { x: 300, y: 70, width: 100, height: 100 }); edges[0]!.points = [{ x: 60, y: 90 }, { x: 300, y: 90 }]; edges[0]!.routeCertificate = undefined }
+      if (offPort) {
+        for (const node of expected.nodes) { const [x, y, width, height] = frames[node.id]!; Object.assign(node, { x, y, width, height }) }
+        for (const edge of edges) { const lane = lanes[edge.source]!; Object.assign(edge, { points: lane.points.map(point => ({ ...point })), labelPosition: lane.label && { ...lane.label }, routeCertificate: undefined }) }
+      }
       for (const id of ['applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes']) { const step = LAYOUT_PIPELINE.find(step => step.id === id)!; if (!step.enabled || step.enabled(expected)) step.run(expected) }
       const positioned = { nodes: expected.nodes, edges, groups: expected.groups, width: 0, height: 0 }, before = measureRubricMetrics(expected.graph, positioned, requested, expected.style, bundled)
       const step = LAYOUT_PIPELINE.find(step => step.id === 'applyRouteContracts')!
       let error: ReturnType<typeof failure> | undefined
       try { runPipeline(expected, [{ ...step, after: [] }], { measureMetrics: (_context, metrics) => measureRubricMetrics(expected.graph, positioned, metrics, expected.style, bundled) }) }
       catch (caught) { error = failure(caught) }
-      if (offPort) expect(error).toEqual({ metric: 'straight', before: 1, after: 0, allowance: 0 })
+      if (offPort) expect(error).toEqual({ metric: 'straight', before: 2, after: 1, allowance: 0 })
       expect(actual[observed++]!).toEqual({ before, after: measureRubricMetrics(expected.graph, positioned, requested, expected.style, bundled), tracksSeated: Boolean(expected.tracksSeated), error,
         paths: edges.map(edge => edge.points), labels: edges.map(edge => edge.labelPosition), claims: edges.map(edge => edge.routeCertificate) })
     }, () => routeSource(source, (state, tracks) => {
       routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
       if (offPort) {
-        for (const node of state.nodes) {
-          const frame: readonly [number, number, number, number] = node.source.id === 'A' ? [0, 0, 100, 100] : [300, 70, 100, 100]
-          state.setNodeBox(state.nodes.indexOf(node), rectangleFromSize(...frame))
-        }
-        state.setRoute(0, [{ x: 60, y: 90 }, { x: 300, y: 90 }]); state.clearRouteCertificate(0)
+        state.nodes.forEach((node, at) => state.setNodeBox(at, rectangleFromSize(...frames[node.source.id]!)))
+        state.edges.forEach((edge, at) => { const lane = lanes[edge.presentation.source]!; state.setRoute(at, lane.points); state.setLabel(at, lane.label); state.clearRouteCertificate(at) })
       }
       const parallel = routes.routeParallelLanes(state, tracks); routes.routeDuplicateLanes(state, parallel)
       const before = measureRouteContractMetrics(state), frame = state.checkpoint(), columns = state.geometry.snapshot(), rows = [...state.edges]
@@ -1556,7 +1563,7 @@ test('required contract-stage admission matches the original ordered allowance a
         expect(result.after).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...result.after }).map(metric => [metric, after[metric as keyof typeof after]])))
       }
       catch (caught) { error = failure(caught) }
-      if (offPort) expect(error).toEqual({ metric: 'straight', before: 1, after: 0, allowance: 0 })
+      if (offPort) expect(error).toEqual({ metric: 'straight', before: 2, after: 1, allowance: 0 })
       actual.push({ before, after: measureRouteContractMetrics(state), tracksSeated: parallel.tracksSeated, error,
         paths: state.edges.map(edge => state.pathPoints(edge.path)), labels: state.edges.map(edge => edge.label === undefined ? undefined : state.point(edge.label)), claims: state.edges.map(edge => edge.presentation.routeCertificate) })
       state.rollback(frame)
