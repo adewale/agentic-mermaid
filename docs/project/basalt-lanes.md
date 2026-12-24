@@ -37,6 +37,34 @@ decisions in §10 bind), current state is in
   change is a gain only when its interval does not overlap the control's.
   Count work (calls, reads, writes, cache misses) on both pipelines before
   trusting a profile (decision 35). Never invent a number.
+- **State the runtime mode.** These cloud environments set
+  `BUN_OPTIONS=--smol` (Bun's small-heap mode, which collects far more
+  often). Users do not run that way. Gate numbers, and any timing or heap
+  figure in a report or a commit message, are taken with
+  `env -u BUN_OPTIONS`; a figure taken in small-heap mode says so.
+- **Count before you time (decision 42).** An accessor on a hot path
+  returns a view or a stored value; it never builds an object, array or
+  key per read. Before a family's first timing, report a count table per
+  render on its real diagrams, Basalt against the current pipeline:
+  objects and arrays built by accessors, text preparations and lookups,
+  boxes and points written, slab appends, number formats. A count where
+  Basalt is higher is removed or explained in one line.
+- **Time before you push (decision 42).** A commit that touches a render
+  path, a correctness fix included, carries its in-process comparison in
+  the message: the change behind a temporary flag in one checkout, arms
+  shuffled, per-thread CPU, a self-against-self control, the family's
+  real diagrams. Two checkouts in one process differ by about 4% on their
+  own, and two processes cannot resolve 3%.
+- **Construct, do not re-check (decision 44).** When a lane meets a check
+  that re-proves what an earlier stage guarantees, it reports it with the
+  measured cost and what would make the guarantee structural. It removes
+  the check only inside its own files and only with the guarantee made
+  structural in the same commit; otherwise it reports and leaves it.
+- **Close the class (decision 42).** When a finding is the second of its
+  kind (an entry that draws without Basalt, a limit one surface enforces
+  and another does not), fix it at the one owner and drive the test from
+  the owner's own table, so a new member fails until it is handled. Do
+  not copy the table into the test.
 - **Before reporting.** Merge the current `origin/basalt-backend`, then
   run `eval/basalt/ci/lane-check.sh <checkout>` and quote its output. A
   failure that also fails on the base is pre-existing: say so. Any other
@@ -81,6 +109,12 @@ constructible failure.
   - Memory retained after a render, including with a fresh `idPrefix` per
     render.
   - Code that grew where the change should have deleted it.
+  - Defence in depth where construction would do (decision 44): a check,
+    walk, copy or freeze that re-proves what an earlier stage already
+    guarantees. Name what guarantees it, what re-checks it, the measured
+    cost, and what would make it structural so the check and its code can
+    be deleted. A guard on input from outside (hosts, registered
+    backends, custom measurers, untrusted source) is not a candidate.
 - **Each finding gives:** title and severity (blocker, important, minor);
   where (file and line at the head); the claim in plain sentences; the
   evidence (input, command and actual output, and whether it was run);

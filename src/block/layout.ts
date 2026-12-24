@@ -7,7 +7,7 @@ import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { pointOnRoutingBoundary, shapeCardinalPorts } from '../shape-outline.ts'
 import { assertBlockDiagramWork } from '../shared/family-work-limits.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
-import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
+import { authoredFontSize, checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { NodeShape, Point, PositionedEdge, PositionedNode, RenderOptions } from '../types.ts'
 import { arrowMask, arrowSize, blockArrowPoints } from './arrows.ts'
@@ -68,7 +68,7 @@ export function layoutBlockDiagram(model: BlockBody, options: RenderOptions = {}
     const composite = block.type === 'composite'
     const declarations = [...(classes.get('default')?.styles ?? []), ...(block.classes ?? []).flatMap(name => classes.get(name)?.styles ?? []), ...(block.styles ?? [])]
     const props = checkedAuthoredStyle(parseStyleProps(declarations.join(',')), `style ${block.id}`),
-      fontSize = Number.parseFloat(props['font-size'] ?? '') || (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
+      fontSize = authoredFontSize(props, `style ${block.id}`) ?? (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
     const authoredWeight = props['font-weight']?.trim().toLowerCase(),
       fontWeight = authoredWeight === undefined ? (composite ? style.groupHeaderFontWeight : style.nodeLabelFontWeight) : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
     if (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000) throw new Error(`style ${block.id}: font-weight must be normal, bold, or a number from 1 to 1000`)

@@ -556,7 +556,7 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. Each pipeline gives identical bytes and receipts with itself: repeated renders, cold and warm caches; different call orders, including layout, `verify` and PNG before SVG; and after a caller writes to returned values (decision 25). |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). Decisions 34 and 43 amend (a): no diagram may be confirmed slower than 1.15 after re-timing, and for the eight families of decision 41 the 95% interval must include or lie below 1.00 (level is enough); Flowchart and State keep the interval wholly below 1.00. |
 | G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
@@ -1696,6 +1696,288 @@ if a family's Basalt path is not faster than its current one.
       candidate, resolves conflicts and publishes the candidate branch.
       The integrator decides what goes in, checks the merges and makes the
       merge to `basalt-backend`.
+
+42. Work that moves the needle on speed is assigned, and three process
+    faults are fixed (owner instruction, 24 December 2026: "Fix B15-1 and
+    B15-2. Assign the work that will move the needle. Fix what went
+    wrong."). The items below are the integrator's application of that
+    instruction; none changes a gate's pass rule or what is drawn.
+    - **What the evidence showed.** Shaving the current work has given 2–5%
+      a change, and Flowchart and State stand at about 0.93–0.95 of the
+      current pipeline. Two costs had not been measured. Cost grows faster
+      than size: a 7-node flowchart takes 14 ms and a 50-node one 165–173
+      ms, where Mermaid 13 takes 1.5 and 3.9 ms; the 22 most expensive real
+      diagrams hold about half of all CPU. And a one-shot render is mostly
+      import: 298 ms packaged under Node, of which import is 199 ms and the
+      first render 77 ms.
+    - **Assigned.**
+      - `basalt/route-savings`: growth of each pass with size, then pruning
+        of pairs that provably cannot change the answer, with identical
+        output, and a `scale` measure.
+      - `basalt/small-fixes`: what import and the first render are made
+        of, then the changes that alter no behaviour, and a `oneshot`
+        measure. A change to a public surface is reported, not built.
+      - `basalt/kit-speed`: Class and ER at least as fast as the current
+        pipeline. `basalt/kit-cutover` keeps Block, Usecase and Swimlane.
+      - `basalt/r15-fixes`: review findings B15-1 (fields the writer
+        records and nothing reads) and B15-2 (a heap check that passes
+        planted leaks).
+    - **Fault 1: the speed gate measured one distance.** G7 compares
+      Basalt with the pipeline it replaces. Growth with size and one-shot
+      cost are now measured and reported with every timing run and every
+      two-hourly check. They are reported measures with no threshold; a
+      threshold is the owner's to set once there is a baseline.
+    - **Fault 2: each family port rebuilt views, arrays and keys on every
+      read, and speed was measured after the port.** A lane now reports a
+      count table per family before its first timing (objects built by
+      accessors, text lookups, boxes and points written, against the
+      current pipeline), and every commit that touches a render path
+      carries its in-process comparison before it is pushed
+      (`docs/project/basalt-lanes.md`).
+    - **Fault 3: instances were patched before the class was closed.** An
+      entry that drew without Basalt was found three times, and a limit
+      that other surfaces enforce three times. The second finding of a
+      class is fixed at its one owner, with a test driven by the owner's
+      own table (the entries; the validator's limits) so that a new member
+      cannot be missed.
+    - **Correction, 24 December 02:51 UTC.** The growth study refutes the
+      first cost above. Real Flowchart and State diagrams are small
+      (median 3 nodes, 95th percentile 14, largest 91) and total cost
+      grows about linearly with size (slope 1.10, interval 0.86–1.37).
+      The 7-node and 50-node figures differ mostly because the 50-node
+      diagram is placed and routed twice: 73 of its 157 ms is the second
+      attempt. Pruning three passes kept output identical and saved
+      nothing measurable on the corpus (1.004, control 0.982–1.017), so it
+      is not built and growth is not a recurring measure. The study names
+      two larger costs, and `basalt/route-savings` and `basalt/r9-4b` are
+      reassigned to them: second attempts are 14% of all CPU on 8 real
+      diagrams (the question is whether the losing attempt can stop early
+      on a proven bound, with the winner unchanged), and work outside
+      placement, routing and candidate checks is 38% of all CPU and 54% on
+      diagrams of up to 5 nodes, which are three quarters of the corpus.
+    - **Second attempts: closed under Phase A, 24 December 03:11 UTC.**
+      Over the 656 real diagrams only 8 run a second attempt, all
+      Flowchart, and the losing attempts total about 11% of Flowchart and
+      State CPU. The second attempt wins 6 of 7 comparisons, so it has to
+      finish. No term of the comparison has a sound bound before the last
+      pass that rewrites routes: crossings fell in 8 passes on real
+      diagrams, and a bound on contacts and crossings picks the wrong
+      winner on 2 of the 7. The receipt publishes both attempts' scores,
+      so stopping one early changes the receipt even with the same SVG.
+      The two attempts share almost nothing (0 nodes and 0 routes in the
+      same place on 7 of 8). Running the usual winner first costs more: 48
+      selections that stop after one attempt today would each gain one. A
+      sound shortcut for the arrival-seating trials removes 9 of 34 real
+      trials with identical output and does not clear its control (0.979
+      and 0.991), so it is not built.
+    - **Not assigned.** Work that is itself the decision stays as it is:
+      the second placement (11% of mean CPU on 8 diagrams; defaulting to
+      the usual winner redraws 33 real diagrams, 16 of them worse) and
+      certification (kept by the owner when decision 8 was made). Changing
+      either changes drawings or what is guaranteed, which is Phase B and
+      not open (decision 38).
+
+43. For the eight families of decision 41, level is enough (owner decision,
+    24 December 2026: "Level is enough"). This amends G7(a) for Class, ER,
+    Architecture, C4, Block, Agentflow, Usecase and Swimlane.
+    - **The rule.** A family may cut over when new renders on Basalt are
+      no slower than the current pipeline: in each of two runs the 95%
+      interval of Basalt ÷ current includes 1.00 or lies below it, and no
+      diagram is confirmed slower than 1.15 after re-timing (decision 34).
+      G7(b), repeat renders no slower, is unchanged, and so is every other
+      gate.
+    - **Flowchart and State** keep the rule they already pass: the
+      interval wholly below 1.00.
+    - **Why.** For these families the cutover buys one pipeline in place
+      of two, every surface reading one layout, and the old layout code
+      deleted. With both pipelines present the svg bundle is 67.7 KB over
+      its ceiling, and old code can be deleted only for a family that has
+      cut over. Three families were level with no known cause left to fix
+      (Class 0.995 and 0.997 after its fix, C4 1.003 and 0.987,
+      Architecture 0.996 and 0.984).
+    - **Standing on 24 December 03:20 UTC**, on `basalt/kit-cutover`
+      `5366d869e` with `basalt/kit-speed` for Class: Usecase 0.968,
+      Agentflow 0.968, Architecture, C4 and Class pass. ER (1.03), Block
+      (1.03) and Swimlane (1.03–1.04, one diagram at 1.38) do not, and
+      still have to reach level.
+    - **A family that gets close and stalls** (owner, 24 December 2026:
+      "If a family gets close to level but can't find a small boost to get
+      to level then we should start looking for bigger wins"). When the
+      small same-output fixes are spent and the family is still above
+      level, the lane stops shaving and looks for a larger gain: work the
+      family does that it need not do at all, or a cost every family
+      shares (the fixed cost of a small render, placement preparation,
+      drawing). It does not add machinery for 1%, and the family does not
+      cut over slower. A larger gain that would change a drawing or a
+      guarantee is brought to the owner before it is built.
+
+44. Watch for defence in depth, and find out what must always run (owner
+    instruction, 24 December 2026: "We should keep an eye out for places
+    where we are using defense in depth but correctness by construction
+    would be more efficient and remove unnecessary code. We should ask
+    someone to figure out if features like certification could be placed
+    behind a flag so that we could figure out if they always need to be
+    on."). This extends decision 8. Certification stays as a feature; the
+    question is whether it, and work like it, has to run on every render.
+    - **Standing watch.** Lanes report, and the design reviewer looks for,
+      any check, walk, copy or freeze that re-proves what an earlier stage
+      guarantees (`docs/project/basalt-lanes.md`). Four were found the
+      hard way before this: the security walk over SVG our own writer had
+      just produced, the validator walking every drawn node on every
+      render, shape views re-checked 176,535 times, and a trial that ran
+      under different eligibility from the pass it predicts.
+    - **The study** (`basalt/checks-study`, read-only). For every piece of
+      checking or evidence-building a render does: what it guarantees,
+      what it costs by toggle, and who consumes its result (the drawing
+      itself, the value a default call returns, only a caller who asks, or
+      nobody). From that, each is classed as must run, could be computed
+      on demand with the same answers, or could sit behind an internal
+      flag, and the corpus is run with each candidate off to see what
+      changes. Nothing is switched off by the study; what to do with its
+      result is the owner's decision.
+
+45. Certification is opt-in (owner decision, 24 December 2026: "Make
+    certification opt-in. Figure out if it's actually useful at runtime.
+    What else is like certification? Can we apply the same techniques to
+    them?"). This changes decision 8's "keep certification" from "runs on
+    every render" to "runs when asked for"; certification stays as a
+    feature.
+    - **Evidence it rests on.** On the 217 real Flowchart and State
+      diagrams the paint checker and certificate are 9.0–9.4% of a render
+      and the final family check 1.5–2.2% (toggle, two runs); the checker is
+      9.2% on the 162 with at most 5 nodes. A separate profile of those 162
+      puts paint read plus paint certification at 14.2%, which includes the
+      paint read that must still run. On the drawing path the other 31
+      families use, the checker is 11.3–11.6% over 439 real diagrams. A
+      plain SVG render
+      returns a string that holds none of it. Over 818 real inputs and
+      7,334 generated or hostile ones, no string caller received a refusal
+      from either check, and switching them off changed no SVG.
+    - **What opt-in means** (the integrator's reading, built on a branch
+      and reviewed before it merges). Certification is computed only for a
+      caller who asks: `verify`, `renderAndVerifyMermaid`, `layoutSafety:
+      'strict'`, a receipt whose certification is read, and an explicit
+      request on the CLI and the MCP tools. A render that does not ask
+      neither computes it nor refuses on it. The CLI, the MCP render tools
+      and PNG read the receipt on every render today, so their default
+      output changes: it no longer carries a certificate unless asked.
+      That is a public change and is documented as one.
+    - **What still runs on every render.** Work that decides the drawing
+      or its safety: admission, the rubric's metrics, the header-band rule
+      of candidate geometry (with it off, 6 generated SVGs change), the
+      paint read's envelopes (they size the viewBox), route proofs, the
+      writer's escaping, and the work limits.
+    - **Study result, 24 December 04:27 UTC.** No consumer acts on a
+      default render's certificate: nothing retries or chooses another
+      layout, the editor and website never read it, and agents are told to
+      call `verify`, a separate call. At run time it is useful to callers
+      who ask and can refuse: `verify`, the edit gate in `mutate` and
+      `build`, and strict. Its record of catching defects is at
+      development time (property runs, corpus gates, review). The
+      run-time incidents on record are self-checks refusing valid
+      diagrams: issue #641 (a Class diagram with two plain links at one
+      class fails "No certified layout"; reproduced on this branch) and
+      issue #651 (a pass's metric budget). Other work of the same kind,
+      with the technique that applies: certificate-only capture inside
+      drawing and work counting for receipts (on request); the built-in
+      backend's conformance run and pass metric budgets (build and test
+      time; both wait for the owner); markers read back and re-serialised,
+      style scoping that re-finds what the writer wrote, the security scan
+      of bytes the writer wrote, group tags parsed back, and freezes
+      between our own stages (by construction); per-mark validation of
+      our own producers (a proven bound). Kept: the rubric's metrics, the
+      header-band rule, paint envelopes for the viewBox, admission, work
+      limits, and every guard on outside input.
+    - **Whether it is useful at run time, and what else is like it.** A
+      read-only study answers both: who reads a certificate in practice
+      and what it has caught, and which other work is computed on every
+      render for a result that only some callers read or that only tests
+      our own code (the built-in backend's conformance run, budgets that
+      throw when a pass's own bookkeeping regresses, per-mark validation
+      of our own producers, the security scan and style scoping of bytes
+      our own writer wrote, work counting for receipts, freezes at
+      internal hand-offs). For each it names the technique that applies:
+      on request, at build and test time, by construction, by a proven
+      bound, or kept.
+
+46. Owner decisions of 24 December 2026, about 10:50 UTC, answering eight
+    questions put by the integrator ("1- yes 2- refuse then like main
+    3- apply your recommendation 4- yes 5- yes 6- yes 7- yes 8- yes").
+    - **Security fix (amends decision 17).** Review finding R16-1 showed
+      that skipping the paint check for our own drawings, and reducing
+      the final scan to `<style>` blocks, let an authored Venn fill make a
+      browser fetch an external URL, by default and under strict, where
+      `main` refuses it. The fix as built on `basalt/cutover-a2`
+      (`0b113b57b`, `cb80e407a`, `52c8ae245`) is approved: admission of
+      every authored style value in every family; the paint checks run for
+      our own drawings; the whole-document final scan runs on every finish,
+      Basalt's included. Measured cost of the scan: about 4% on Flowchart
+      and State and 7–11% on the Scene-path families; the paint checks
+      about 1%. A cheaper arrangement (the scan only under strict and for
+      host drawings, with the style block checked where it is built) is
+      being measured and will be brought to the owner as its own question.
+    - **Authored style values that cannot be drawn are refused, as on
+      `main`.** This replaces the "ignore with a warning" rule built on
+      `basalt/cutover-a2`; the divergence recorded for it is withdrawn.
+    - **Lanes stopped by the Fable spend limit** (05:30 UTC). The
+      certification opt-in lane is recreated on another model now; the
+      one-pass writer lane resumes after the limit resets (25 December,
+      04:00 UTC).
+    - **The one-pass writer replaces Basalt's SVG writer** once it covers
+      every mark and matches today's writer byte for byte, receipts and
+      certificates included; the old writer and its tests are deleted in
+      that change.
+    - **ER cuts over in the same batch as certification opt-in**, judged
+      against what users have today: ER after the batch is no slower than
+      ER before it on its real diagrams, in place of level with the current
+      pipeline at the same commit. This amends decision 43 for ER.
+    - **Lazy download growth above the 2% pull-request gate** for Swimlane
+      (+14.5%), Agentflow (+14.7%), Use Case (+7.2%), Architecture (+6.8%)
+      and Requirement (+2.4%) is accepted for the seven-family cutover, all
+      under their ceilings. Correction from the module lists of the two
+      builds: only Swimlane and Agentflow load Basalt's writer beside the old
+      renderer, which Scene, sketch and strict still need; that is an open
+      transition (TRANS-19) whose end is one drawing path per family. Use
+      Case and Architecture grew by Basalt's shared router and placement,
+      which they now use: the cost of the cutover, not a transition.
+      Requirement uses no Basalt layout; its ELK chunk now also fetches a
+      shared chunk of route and shape helpers (about 15 kB raw), which a
+      different chunk division may remove.
+    - **The built-in backend's conformance run moves to build and test
+      time.** Host-registered backends keep it at registration. This
+      settles review finding R15-5.
+    - **A routing pass that worsens its own metric keeps its earlier routes**
+      in place of throwing on a user's render. The budgets stay as the
+      measure; after the fixes, 8 of 110,000 generated decision charts and
+      0 real diagrams still reach the throw (issue #651).
+
+47. Owner decision of 24 December 2026, about 11:55 UTC: "keep the full
+    final scan on every render for now, and revisit when the one-pass writer
+    lands". The whole-document final scan stays on every finish, ours and
+    hosts', in default and strict. A cheaper arrangement was measured on a
+    scratch branch (`d79f7573f`): the style block checked where it is built
+    and the whole-document scan only under strict and for host drawings. It
+    saved about 2.5% on Flowchart and State and 7–9% on ER, Class, Block,
+    Sequence and Gantt. In default mode it no longer caught, in our own
+    drawings, an external reference, a `javascript:` paint, `<script>`,
+    `onload` or malformed XML planted in the final bytes outside the style
+    block (7 existing tests failed), and the writer's entry checks it relied
+    on were listed by hand, not complete by construction. Revisit when the
+    one-pass writer gives every written value one typed entry point; the
+    scan may then go if that entry point is shown complete.
+
+48. Owner decision of 24 December 2026, about 14:05 UTC: "Yes to the open
+    question as long as there isn't a type-theoretic solution that's
+    better/cleaner". The question: add a check that forbids reading a value
+    for truth where it may be a numeric handle or a handle-or-nothing result,
+    as its own step in the pre-push gates and CI, over all non-test `src`.
+    It follows a Basalt defect in which a conflict with edge handle 0 was
+    read as false and dropped (2 of 110,000 generated charts drawn
+    differently by the two pipelines; 0 real). Before building it, the lane
+    compares, in order of preference: a construction that removes the class
+    without a gate; a standard lint rule; the custom rule (about 30 lines,
+    0 exemptions after rewriting 24 sites). The comparison is recorded with
+    the commit.
 
 ## 11. Sources
 

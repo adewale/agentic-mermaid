@@ -10,7 +10,7 @@ import { blockMarkers, blockMarkerTerminal } from '../../../block/markers.ts'
 import { blockTextPlan } from '../../../block/text.ts'
 import type { Block } from '../../../block/types.ts'
 import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
-import { checkedAuthoredStyle, parseStyleProps } from '../../../shared/style-props.ts'
+import { authoredFontSize, checkedAuthoredStyle, parseStyleProps } from '../../../shared/style-props.ts'
 import { diagramTitleBand, type DiagramTitleBand } from '../../../styles.ts'
 import { createPlacedLayout, placeBox, type PlacedLayout } from '../../kits/placed/layout.ts'
 import type { BlockModel } from './model.ts'
@@ -58,7 +58,7 @@ export function placeBlocks(model: BlockModel): BlockPlacement {
     const composite = block.type === 'composite'
     const declarations = [...(classes.get('default')?.styles ?? []), ...(block.classes ?? []).flatMap(name => classes.get(name)?.styles ?? []), ...(block.styles ?? [])]
     const props = checkedAuthoredStyle(parseStyleProps(declarations.join(',')), `style ${block.id}`),
-      fontSize = Number.parseFloat(props['font-size'] ?? '') || (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
+      fontSize = authoredFontSize(props, `style ${block.id}`) ?? (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
     const authoredWeight = props['font-weight']?.trim().toLowerCase(),
       fontWeight = authoredWeight === undefined ? (composite ? style.groupHeaderFontWeight : style.nodeLabelFontWeight) : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
     if (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000) throw new Error(`style ${block.id}: font-weight must be normal, bold, or a number from 1 to 1000`)
