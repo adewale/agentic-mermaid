@@ -92,6 +92,11 @@ export interface OneStepEngineRules {
   hook(edge: number, end: 'start' | 'end'): number
   /** Whether the node is a diamond whose lines attach at its facets and vertices. */
   facets(node: number): boolean
+  /** How far a caption's pill keeps from the edge's own end node: its halo,
+   * marker and a visible run of line (labelEndpointClearance). */
+  captionClearance(edge: number, end: 'start' | 'end'): number
+  /** The caption's pill, across and along the flow (pillRectangle). */
+  captionPill(edge: number): { breadth: number; depth: number }
   /** How far inside its box face toward (`out`) or from (`in`) the flow the
    * node's outline lies at `cross` from the face's start (anchorMain). */
   inset(node: number, face: 'out' | 'in', cross: number): number
@@ -396,7 +401,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   // a jog on a clear lane. The upstream item moves first, so the run keeps
   // the line it enters its target on.
   // With `lane`, a straight edge's bare dummy keeps only the lane proof's
-  // clearance from a node beside it (collectLaneGeometryBlockers).
+  // clearance from a node or caption beside it (collectLaneGeometryBlockers).
   // With `join`, a dummy may run on one line with a dummy already there of
   // an edge sharing its target terminal: the two arrive as one shaft.
   const fits = (item: number, x: number, lane = false, join = false): boolean => {
@@ -406,7 +411,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     while (low >= 0 && merges(roster[low]!)) low--
     while (high < roster.length && merges(roster[high]!)) high++
     const before = roster[low], after = roster[high]
-    const apart = (a: Item, b: Item): number => lane && (a.kind === 'node') !== (b.kind === 'node') && (a.kind === 'dummy' || b.kind === 'dummy') ? (a.breadth + b.breadth) / 2 + CLEARANCE + 1e-3 : separation(a, b)
+    const apart = (a: Item, b: Item): number => lane && (a.kind === 'dummy') !== (b.kind === 'dummy') ? (a.breadth + b.breadth) / 2 + CLEARANCE + 1e-3 : separation(a, b)
     return (before === undefined || x - items[before]!.x >= apart(items[before]!, items[item]!) - 1e-6)
       && (after === undefined || items[after]!.x - x >= apart(items[item]!, items[after]!) - 1e-6)
   }
@@ -766,16 +771,19 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
       events.push({ kind: 'label', at, scope: root, x: 0, y: 0, width: 0, height: 0 })
     }
   }
+  // A caption sits on its route's longest run along the flow (the first of
+  // equals), between the outlines, at the first seat of the route contracts'
+  // label slot search (searchLabelGeometrySlot) that keeps its pill clear of
+  // the nodes (its own ends by its endpoint clearance), the other captions
+  // and the other routes. A route whose longest run is not on its caption's
+  // lane keeps the caption at its lane, which reserved the room.
+  type Box = { c0: number; c1: number; r0: number; r1: number; gap: number }
+  const seat = new Map<number, { c: number; r: number }>()
+  const runs = new Map<number, { c: number; r0: number; r1: number }>()
   for (const at of topology.edges.keys()) {
-    edgeLabels[at] = []
-    const box = caption.get(at), input = topology.edges[at]!.input.labels?.[0]
-    if (!box || !input) continue
-    const item = items[chains.get(at)!.find(value => items[value]!.kind === 'label')!]!
-    // The caption sits at the middle of its route's longest run along the
-    // flow (the first of equals), the seat the route contracts' label slot
-    // search takes, when that run passes its own lane; its lane reserved
-    // the room either way.
-    // The route's ends lie where it meets its nodes' outlines.
+    const labelAt = chains.get(at)!.find(value => items[value]!.kind === 'label')
+    if (labelAt === undefined || !topology.edges[at]!.input.labels?.length) continue
+    const item = items[labelAt]!
     const points = routes.get(at)!.map(point => ({ ...point }))
     const source = items[chains.get(at)![0]!]!, target = items[chains.get(at)![chains.get(at)!.length - 1]!]!
     points[0]!.r -= rules.inset(source.node!, 'out', points[0]!.c - (source.x - source.breadth / 2))
@@ -786,8 +794,49 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
       if (Math.abs(a.c - b.c) > 1e-9) continue
       if (!run || Math.abs(b.r - a.r) > run.r1 - run.r0 + 1e-9) run = { c: a.c, r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r) }
     }
-    const top = run && Math.abs(run.c - item.x) < 1e-6 ? (run.r0 + run.r1) / 2 - item.depth / 2 : itemTop(item)
-    const placed = mapBox(item.x, top, item.breadth, item.depth)
+    seat.set(at, { c: item.x, r: itemTop(item) + item.depth / 2 })
+    if (run && Math.abs(run.c - item.x) < 1e-6) runs.set(at, run)
+  }
+  const PAD = 2
+  for (const [at, run] of runs) {
+    const item = items[chains.get(at)!.find(value => items[value]!.kind === 'label')!]!
+    const [sourceAt, targetAt] = [chains.get(at)![0]!, chains.get(at)![chains.get(at)!.length - 1]!]
+    const obstacles: Box[] = []
+    items.forEach((node, index) => {
+      if (node.kind !== 'node') return
+      const gap = Math.max(PAD, index === sourceAt ? rules.captionClearance(at, 'start') : 0, index === targetAt ? rules.captionClearance(at, 'end') : 0)
+      obstacles.push({ c0: node.x - node.breadth / 2, c1: node.x + node.breadth / 2, r0: itemTop(node), r1: itemTop(node) + node.depth, gap })
+    })
+    for (const [other, place] of seat) {
+      if (other === at) continue
+      const box = rules.captionPill(other)
+      obstacles.push({ c0: place.c - box.breadth / 2, c1: place.c + box.breadth / 2, r0: place.r - box.depth / 2, r1: place.r + box.depth / 2, gap: PAD })
+    }
+    for (const [other, points] of routes) {
+      if (other === at) continue
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!, b = points[i]!
+        obstacles.push({ c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c), r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r), gap: PAD })
+      }
+    }
+    const pill = rules.captionPill(at)
+    const clear = (r: number): boolean => obstacles.every(o => !(run.c - pill.breadth / 2 < o.c1 + o.gap && run.c + pill.breadth / 2 + o.gap > o.c0 && r - pill.depth / 2 < o.r1 + o.gap && r + pill.depth / 2 + o.gap > o.r0))
+    let found = [0.5, 1 / 3, 2 / 3, 0.25, 0.75, 1 / 6, 5 / 6].map(t => run.r0 + (run.r1 - run.r0) * t).find(clear)
+    if (found === undefined && run.r1 - run.r0 >= pill.depth - 1e-6) {
+      // The seats just beside each obstacle across the pill's band, nearest
+      // the middle first.
+      const middle = (run.r0 + run.r1) / 2, half = pill.depth / 2, seats = [middle]
+      for (const o of obstacles) if (!(o.c1 + o.gap <= run.c - pill.breadth / 2 || o.c0 - o.gap >= run.c + pill.breadth / 2)) seats.push(o.r0 - o.gap - half - 1e-6, o.r1 + o.gap + half + 1e-6)
+      found = seats.filter(value => value >= run.r0 + half - 1e-6 && value <= run.r1 - half + 1e-6).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b).slice(0, 16).find(clear)
+    }
+    if (found !== undefined) seat.set(at, { c: run.c, r: found })
+  }
+  for (const at of topology.edges.keys()) {
+    edgeLabels[at] = []
+    const box = caption.get(at), input = topology.edges[at]!.input.labels?.[0]
+    if (!box || !input) continue
+    const item = items[chains.get(at)!.find(value => items[value]!.kind === 'label')!]!
+    const placed = mapBox(item.x, seat.get(at)!.r - item.depth / 2, item.breadth, item.depth)
     const label = labels.length
     labels.push({ id: input.id, text: input.text, frame: root, edge: at, port: false })
     edgeLabels[at]!.push(label)

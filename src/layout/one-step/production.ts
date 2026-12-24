@@ -7,6 +7,10 @@ import type { RouteStorage, RoutingSetup } from '../../basalt/graph/route/model.
 import { measureRenderStage } from '../../render-stages.ts'
 import { graphEdgePresentation } from '../passes/elk-edges.ts'
 import { assignTerminalRoster } from '../terminal-assignment.ts'
+import { labelEndpointClearance } from '../../shared/edge-label-geometry.ts'
+import { LABEL_PILL_PADDING } from '../../shared/edge-label-constants.ts'
+import { resolveLabelContent } from '../../shared/display-text-reading.ts'
+import { graphEdgeTextBlock } from '../../graph-text.ts'
 import { anchorMain, attachSpan, axisFor, facingSide, hasFacetAttachments, terminalHookLength } from '../route-geometry.ts'
 import { resolveNodeInlineStyle } from '../../color-resolver.ts'
 import { fitSizeToLayoutGrid } from '../../shared/layout-grid.ts'
@@ -57,6 +61,12 @@ export function placeOneStepRoutes(input: OneStepRouteInput): { state: RouteStor
     span: (node, face, marked) => attachSpan(shapeOf(node), axis, face === 'out' ? 1 : -1, marked),
     marked: (at, end) => end === 'start' ? presentation(at).hasArrowStart : presentation(at).hasArrowEnd,
     hook: (at, end) => terminalHookLength(setup.style, presentation(at), end),
+    captionClearance: (at, end) => labelEndpointClearance(presentation(at), setup.style.lineWidth ?? 1, end),
+    captionPill: at => {
+      const edge = presentation(at), block = graphEdgeTextBlock(resolveLabelContent(edge.label ?? '', edge.labelContent), setup.style)
+      const width = block.width + 2 * LABEL_PILL_PADDING, height = block.height + 2 * LABEL_PILL_PADDING
+      return axis.main === 'y' ? { breadth: width, depth: height } : { breadth: height, depth: width }
+    },
     facets: node => hasFacetAttachments(shapeOf(node)),
     inset: (node, face, cross) => {
       const shape = shapeOf(node), facing = face === 'out' ? 1 : -1, main = anchorMain(shape, cross, axis, facing)
