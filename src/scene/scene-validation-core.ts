@@ -896,7 +896,7 @@ function validateNodeSerialization(value: SceneNode, path: string, state: Valida
   return serialized
 }
 
-function validateNode(value: unknown, path: string, state: ValidationState, depth: number, enclosing?: SceneOwner): void {
+function validateNode(value: unknown, path: string, state: ValidationState, depth: number, enclosing?: SceneOwner, written?: string): void {
   if (depth > MAX_SCENE_DEPTH) {
     add(state.diagnostics, 'SCENE_BOUNDS', path, `exceeds maximum nesting depth ${MAX_SCENE_DEPTH}`)
     return
@@ -962,7 +962,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     validateChannels(value.channels, `${path}.channels`, state.diagnostics, state.external)
   }
   const serialized = !state.direct || kind === 'document'
-    ? validateNodeSerialization(value as unknown as SceneNode, path, state)
+    ? validateNodeSerialization(value as unknown as SceneNode, path, state, written)
     : undefined
   if (!trusted) {
     if (value.transform !== undefined) {
@@ -1635,8 +1635,9 @@ export function sceneValidationMode(value: unknown, options: SceneValidationOpti
 export interface DirectSceneValidator {
   /** Rejects invalid source fields before writing; groups must have children: [].
    * A drawing may pass the mark's bytes as it wrote them (a built-in
-   * producer's, with its colours resolved), which are charged and returned
-   * in place of the default serialization. */
+   * producer's, with its colours resolved, or a writer's that builds no
+   * marks), which are charged and returned in place of the default
+   * serialization. */
   node(node: SceneNode, depth?: number, written?: string): string
   depth(depth: number): void
   enclosure(artworkId: string, owner: SceneOwner): void
@@ -1690,10 +1691,10 @@ export function createDirectSceneValidator(
         throw sceneAdmissionError(diagnostics, true)
       }
       const path = `scene.parts[${state.nodeCount}]`
-      validateNode(node, path, state, nesting)
+      validateNode(node, path, state, nesting, undefined, written)
       // Typed leaves must be structurally admissible before any writer runs.
       if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
-      const serialized = node.kind === 'document' ? sceneNodeSerialization(node) : validateNodeSerialization(node, path, state, written)
+      const serialized = node.kind === 'document' ? written ?? sceneNodeSerialization(node) : validateNodeSerialization(node, path, state, written)
       if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
       return serialized!
     },

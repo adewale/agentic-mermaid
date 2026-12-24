@@ -25,7 +25,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
-import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
+import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphEvent, type GraphWrapper, type DocumentNodePathRefs, type GraphCompoundOccurrence, type GraphCompoundChildCount, type WrittenGraphConnectors, type GraphLabelObligation } from './graph-connectors.ts'
 import { ABSENT_OWN_SVG_PRESENTATION, captureLeafPaint, escapeWrittenAttr, type LeafPaint } from './leaves.ts'
 import { graphPaintViewport, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -95,6 +95,9 @@ export interface WrittenGraphDocument {
   readonly components: WrittenGraphConnectors
   readonly source: WrittenGraphConnectors['source']
   readonly surfaces: readonly WrittenGraphSurface[]
+  /** The bytes of each surface and wrapper opening as written, by its event;
+   * `components` holds the other nodes'. */
+  readonly eventSvg: ReadonlyMap<GraphEvent, string>
   readonly emission: Readonly<{ identity: symbol; source: GeometryContext; document?: GraphFinalDocumentContext; leafGeometry: GeometryContext; connectorGeometry: GeometryContext; surfaceGeometry: GeometryView<'raw-pixel'>; tape: readonly GraphEmittedEvent[] }>
   readonly viewport: Readonly<{
     status: 'unverified'
@@ -190,7 +193,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, captureBackend, commonColors)
   const escape = escapeWrittenAttr
   const palette = commonColors ?? createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
-  const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
+  const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = [], eventSvg = new Map<GraphEvent, string>()
   const surfaceSlab = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   const source = components.source
   const leafGeometry = ({ identity: components.labelLeaves!.observation.geometry.identity, revision: components.labelLeaves!.observation.geometry.revision })
@@ -222,7 +225,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   for (const event of recorded.events) {
     if (!event.inline) plain('\n' + ' '.repeat(event.indent))
     if (event.kind === 'open') {
-      const written = writeWrapper(event.wrapper, recorded, final, escape, captureBackend); plain(written.svg, written.backendSvg)
+      const written = writeWrapper(event.wrapper, recorded, final, escape, captureBackend); plain(written.svg, written.backendSvg); eventSvg.set(event, written.svg)
       tape.push(({ kind: 'open', order: tape.length, source, ...(ancestors ? { ancestors } : {}), wrapper: written.observation }))
       ancestors = ({ wrapper: written.observation, ...(ancestors ? { parent: ancestors } : {}) })
       continue
@@ -351,6 +354,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const identity = op.identity !== undefined ? recorded.identities[op.identity]! : undefined
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? ({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) { const fields = attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role); attrs += fields; if (captureBackend) backendAttrs += fields }
+    eventSvg.set(event, `<${tag}${attrs} />`)
     plain(`<${tag}${attrs} />`, captureBackend ? `<${tag}${backendAttrs} />` : undefined)
     surfaces.push(({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: ({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(pathData !== undefined ? { pathData } : {}), ...(primitive ? { primitive } : {}), paint: (writtenPaint) }))
     tape.push(({ kind: 'surface', order: tape.length, source, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(event.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, observed: surfaceContext, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
@@ -358,7 +362,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
   plain('\n</svg>')
   surfaceContext.revision = surfaceSlab.revision;
-  return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), final,
+  return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), eventSvg, final,
     emission: ({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
 function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
@@ -367,7 +371,7 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
   // pipeline (outputSupported in certifyWrittenGraphPaint).
   const paintRead = read && { ...read, complete: read.complete && document !== undefined }
 
-  const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? ({ ...output.emission, document }) : output.emission,
+  const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, eventSvg: output.eventSvg, emission: document ? ({ ...output.emission, document }) : output.emission,
     viewport: ({ status: 'unverified' as const,
       relation: policy ? policy.expanded ? 'source-policy-expanded' as const : 'source-policy-unchanged' as const : 'fixed-unrepaired' as const,
       x: policy ? Number(formatSvgNumber(policy.viewport.x)) : 0, y: policy ? Number(formatSvgNumber(policy.viewport.y)) : 0,
