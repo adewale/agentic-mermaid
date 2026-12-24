@@ -12,7 +12,7 @@ import { renderMermaidPNGWithReceipt } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
 import '../basalt/graph-kit.ts'
-import { basaltGraphKitSelected, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
@@ -26,8 +26,8 @@ const pipelines: Record<string, <T>(run: () => T) => T> = {
   current: run => onOriginalPath(run),
   staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
   kit: run => {
-    const selected = basaltGraphKitSelected()
-    selectBasaltGraphKit(true)
+    const selected = basaltGraphKitSelection()
+    selectBasaltGraphKit('kit')
     try { return run() } finally { selectBasaltGraphKit(selected) }
   },
 }

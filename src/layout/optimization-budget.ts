@@ -9,7 +9,7 @@ export interface LayoutOptimizationEvidence {
   readonly alternativesAttempted: number
   readonly selected: readonly string[]
 }
-interface Budget { extra: number; primary: number; attempts: number; optional: boolean; selected: string[] }
+interface Budget { owner: object; extra: number; primary: number; attempts: number; optional: boolean; selected: string[] }
 let active: Budget | undefined
 const evidence = new WeakMap<object, LayoutOptimizationEvidence>()
 // Internal ablation switch, captured once before module startup. Public
@@ -20,16 +20,18 @@ const features = configured === undefined ? undefined : new Set(configured.split
 export function layoutOptimizationEnabled(name: 'elk-order' | 'ports' | 'wrap'): boolean { return features === undefined || features.has(name) }
 
 /** One deterministic optional allowance shared by wrapping, ordering and
- * placement. Existing mandatory fallback work remains separately accounted. */
+ * placement. Existing mandatory fallback work remains separately accounted.
+ * A scope nested inside its own owner's allowance joins it: one request has
+ * one allowance and one evidence record, however many of its layers open it. */
 export function withLayoutOptimizationBudget<T>(owner: object, options: GraphLayoutOptions | undefined, run: () => T, isolate = false): T {
-  if (active && !isolate) return run()
+  if (active && (!isolate || active.owner === owner)) return run()
   const previous = active
   if (!options?.quality && !options?.viewport) {
     if (!isolate || !active) return run()
     active = undefined
     try { return run() } finally { active = previous }
   }
-  const budget: Budget = { extra: 0, primary: 0, attempts: 0, optional: false, selected: [] }
+  const budget: Budget = { owner, extra: 0, primary: 0, attempts: 0, optional: false, selected: [] }
   active = budget
   try { return run() } finally {
     evidence.set(owner, Object.freeze({ additionalProducerLimit: 2, additionalProducerCalls: budget.extra, primaryProducerCalls: budget.primary, alternativesAttempted: budget.attempts, selected: Object.freeze([...budget.selected]) }))

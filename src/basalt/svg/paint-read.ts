@@ -2,13 +2,14 @@ import { writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { writtenMarkerDescriptor } from './marker-definition.ts'
 import { readConnectorContour, connectorPathContours, readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
-import { shapePaints, textPaints, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
+import { retainUnmeasuredPaintText, shapePaints, textPaints, type UnmeasuredPaintText, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
-import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, hasBundledTextInkFont, type PaintBoundsScalar } from '../../scene/bounds.ts'
+import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintCertificationOptions, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
 import type { MarkerDescriptor, MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import { composeMatrices, type AffineMatrix } from '../../scene/transforms.ts'
+import { withUnmeasuredText } from '../../scene/positioned.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
 import { readRecordedGraphConnectorPaint, readRecordedGraphEmissionWork, type GraphEvent, type GraphSourcePaintOccurrence, type GraphGeometrySignatureField, type RecordedGraphDocument } from './graph-connectors.ts'
 import type { WrittenGraphBody, WrittenGraphDocument } from './graph-document.ts'
@@ -25,8 +26,6 @@ export interface WrittenGraphPaintRead {
   /** Emitted paint bindings, independent of the checker verdict. The written
    * document narrows it to its own final context (no shadow, no font import). */
   readonly complete: boolean
-  /** Named uncertainties in this read, already covered by the receipt scope. */
-  readonly limitations: readonly string[]
   readonly gaps: readonly Readonly<{ id: string; message: string }>[]
 }
 
@@ -35,8 +34,7 @@ export interface WrittenGraphPaintRead {
 export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: WrittenGraphBody): WrittenGraphPaintRead | undefined {
   const source = readRecordedGraphEmissionWork(recorded, output.components), program = recorded.paint.program
   if (source.outsideOriginalLimits.length) return undefined
-  const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = [], limitations: string[] = []
-  let unboundAdvance = false, unboundTextInk = false
+  const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
@@ -240,15 +238,14 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
         if (!hidden) {
           const extent = paintedStrokeExtent(fact.paint, false)
           const fontFamily = typography.fontFamily ?? recorded.header.font
-          if (!hasBundledTextInkFont(fontFamily) || block.lineBlocks.some(line => line.runs.some(run => run.italic && run.text.trim()))) unboundTextInk = true
           const local = writtenPreparedTextBounds({ block, x: points.x[at]!, y: points.y[at]!, fontSize: Number(typography.fontSize), fontWeight: Number(typography.fontWeight),
             fontFamily, letterSpacing: Number(typography.letterSpacing ?? 0), emissions })
           if (!local) gap(entry.id, 'Actual written text line/fragment placement is unfinished')
           else {
-            if (local.unboundAdvance) {
-              unboundAdvance = true
-              limitations.push(`${entry.id}: Viewer-shaped text has no emitted fitted advance; its prepared allocation remains only an envelope policy`)
-            }
+            // The Scene certificate's rule for unfitted text (unmeasuredTextLine):
+            // fitted text in any face is measured; its receipt limitation names
+            // faces and italics the bundled ink allowance does not describe.
+            if (local.unmeasured) unmeasured.push({ id: entry.id, ...local.unmeasured })
             if (extent !== undefined) {
               const transform = composedTransform(directPaintParentTransform(parent, () => ownTransform), ownTransform)
               bounds = paintedBox(local.occupied, extent, false, transform)
@@ -305,8 +302,9 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
   }
   for (const entry of program.occurrences) occurrence(entry)
   const inspection = recorder.finish()
+  retainUnmeasuredPaintText(inspection, unmeasured)
   retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header, workModel: program.workModel }, primitive => source.observations[primitive.order]?.observed === true)
-  return ({ inspection, complete: !unboundAdvance && !unboundTextInk && gaps.length === 0, gaps: (gaps), limitations })
+  return ({ inspection, complete: gaps.length === 0, gaps: (gaps) })
 }
 
 /** The shared controller over the paint read the writer recorded, checking the
@@ -317,8 +315,8 @@ export function certifyWrittenGraphPaint(output: WrittenGraphDocument, allowance
   const read = output.paintRead, input = output.inputs, source = input.sourceEmission
   if (!read) throw new TypeError('Written paint is outside the original bounded SVG path data domain')
   const outputSupported = !input.recorded.header.colors.shadow, viewport = { expanded: output.viewport.relation === 'source-policy-expanded', viewport: output.viewport }
-  const result = certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport, ownWork: allowance })
-  if (read.complete && result.status === 'passed') return result
+  const result = withUnmeasuredText(certifyPaintReads(source.header, read.inspection, input.program.visitLabels, { outputGaps: read.gaps, outputSupported, emittedViewport: viewport, ownWork: allowance }), read.inspection)
+  if (read.complete) return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   // Development scope cannot consume an original failure slot or change the
   // original report-safety refusal at the issue cap. Genuine binding gaps
