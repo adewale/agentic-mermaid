@@ -1,7 +1,7 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { decodeXML } from 'entities'
 import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
-import { applyWrittenOutputSecurityPolicy, isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
+import { applyOutputSecurityPolicy, isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint, readWrittenGraphPaint, type WrittenGraphPaintRead } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
@@ -428,7 +428,7 @@ export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
     // The written bytes are walked, not the writer's own account of them:
     // strict must refuse, and default report, whatever reached them.
-    const secured = measureRenderStage('svg-security', () => applyWrittenOutputSecurityPolicy(output.svg, graphicalOutputSecurityMode(request) ?? 'default'))
+    const secured = measureRenderStage('svg-security', () => applyOutputSecurityPolicy(output.svg, graphicalOutputSecurityMode(request) ?? 'default'))
     assertFinalSvgByteBudget(secured.svg, 'final SVG output')
     return ({ output, svg: secured.svg, paint,
       diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),

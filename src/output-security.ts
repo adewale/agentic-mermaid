@@ -8,7 +8,7 @@
 // innerHTML.
 // ============================================================================
 
-import { asciiXmlNameEnd } from './shared/xml-name.ts'
+import { asciiXmlNameEnd, asciiXmlNamePartEnd } from './shared/xml-name.ts'
 
 export const OUTPUT_SECURITY_POLICY_VERSION = 2 as const
 export type OutputSecurityMode = 'default' | 'strict'
@@ -24,6 +24,7 @@ export interface OutputSecurityResult {
 }
 
 export function normalizeCssObfuscation(svg: string): string {
+  if (!svg.includes('\\') && !svg.includes('/*')) return svg
   return svg
     .replace(/\/\*[\s\S]*?\*\//g, '')
     // CSS removes a backslash followed by a physical line break before it
@@ -80,14 +81,11 @@ function startTags(markup: string): string[] {
 
 const XML_NAMED_REFERENCES = new Set(['amp', 'lt', 'gt', 'quot', 'apos'])
 
-function isXmlWhitespace(char: string | undefined): boolean {
-  return char === ' ' || char === '\t' || char === '\n' || char === '\r'
-}
-
-function readXmlNameEnd(source: string, start: number): number {
+/** The end of the unprefixed name, or the prefix, starting here; -1 if none does. */
+function readXmlNamePartEnd(source: string, start: number): number {
   const code = source.charCodeAt(start), lower = code | 32
   if (!((lower >= 97 && lower <= 122) || code === 95)) return -1
-  return asciiXmlNameEnd(source, start + 1)
+  return asciiXmlNamePartEnd(source, start + 1)
 }
 
 interface XmlQualifiedName {
@@ -110,14 +108,6 @@ function parsePrefixedXmlName(name: string): XmlQualifiedName | undefined {
 const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace'
 const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/'
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
-
-interface XmlElementFrame {
-  readonly name: string
-  readonly namespaces: ReadonlyMap<string, string>
-  // Always an own field: an inherited Object.prototype value must not turn an
-  // ordinary element into a style frame.
-  readonly styleStart: number | undefined
-}
 
 function isAllowedXmlCodePoint(codePoint: number): boolean {
   return codePoint === 0x9 || codePoint === 0xa || codePoint === 0xd
@@ -162,212 +152,274 @@ export function verifySvgDocumentEnvelope(svg: string): boolean {
   return verifyDocumentEnvelope(svg)
 }
 
-/** Element kinds and style ranges recorded during one envelope walk, so the
- * final inspection scans only style bodies instead of the whole document. */
-interface WrittenDocumentInspection { elements: number; styleStarts: number[]; styleEnds: Array<{ start: number; end: number }> }
+/** What one envelope walk records for the final inspection: attribute
+ * findings, element kinds, and where style elements open and close. */
+interface DocumentInspection {
+  readonly refs: string[]
+  readonly active: string[]
+  failed: boolean
+  failure: unknown
+  elements: number
+  readonly styleStarts: number[]
+  readonly styleEnds: Array<{ start: number; end: number }>
+}
 
-function verifyDocumentEnvelope(svg: string, observeAttribute?: (name: string, rawValue: string) => void, document?: WrittenDocumentInspection): boolean {
+/** Whether two spans of the source hold the same characters. */
+function sameSpan(source: string, left: number, leftEnd: number, right: number, rightEnd: number): boolean {
+  if (leftEnd - left !== rightEnd - right) return false
+  while (left < leftEnd) if (source.charCodeAt(left++) !== source.charCodeAt(right++)) return false
+  return true
+}
+
+function xmlWhitespaceEnd(source: string, start: number): number {
+  let end = start
+  for (;; end++) {
+    const code = source.charCodeAt(end)
+    if (code !== 32 && code !== 9 && code !== 10 && code !== 13) return end
+  }
+}
+
+/** Whether an attribute could need inspectAttributeSecurity, from its length
+ * and first letters. It may say yes to a name that function ignores, never no
+ * to one it reads. A prefixed name always goes there. */
+function mayNeedInspection(source: string, name: number, nameEnd: number, value: number, valueEnd: number): boolean {
+  const first = source.charCodeAt(name) | 32
+  if (first === 111 && (source.charCodeAt(name + 1) | 32) === 110) return true // on…
+  switch (nameEnd - name) {
+    case 2: if (first !== 116) return false; break // to
+    case 3: return first === 115 // src
+    case 4: // href, data; fill, from, mask
+      if (first === 104 || first === 100) return true
+      if (first !== 102 && first !== 109) return false
+      break
+    case 5: if (first !== 115) return false; break // style
+    case 6: if (first !== 99 && first !== 102 && first !== 115 && first !== 118) return false; break // cursor, filter, stroke, values
+    case 9: if (first !== 99) return false; break // clip-path
+    case 10: case 12: if (first !== 109) return false; break // marker-end, marker-mid, marker-start
+    default: return false
+  }
+  // A CSS value: only one holding a delimiter can hold a finding.
+  for (; value < valueEnd; value++) {
+    const code = source.charCodeAt(value)
+    if (code === 40 || code === 58 || code === 64 || code === 92 || code === 38) return true // CSS_SECURITY_DELIMITERS
+  }
+  return false
+}
+
+function recordElement(name: string, start: number, document: DocumentInspection): void {
+  if (/^style\b/i.test(name)) document.styleStarts.push(start)
+  const unsafe = SECURITY_ELEMENT_NAME.exec(name)?.[1]
+  if (unsafe) {
+    const index = SECURITY_ELEMENT_NAMES.findIndex(tag => tag.toLowerCase() === unsafe.toLowerCase())
+    document.elements |= 1 << (index < 0 ? SECURITY_ELEMENT_NAMES.length : index)
+  }
+}
+
+/** The walk reads character codes in place and makes a string only for what
+ * needs one: a namespaced attribute, a value to inspect, a reference to check.
+ * The next `<`, `&` and `]]>` are each found once and kept until passed. */
+function verifyDocumentEnvelope(svg: string, document?: DocumentInspection): boolean {
   if (!hasOnlyXmlCharacters(svg)) return false
-  const stack: XmlElementFrame[] = []
-  const shortAttributeNames: string[] = []
+  const length = svg.length
+  // Open elements: the span of each name, and the namespaces inside it.
+  const openNames: number[] = [], openNameEnds: number[] = [], openNamespaces: Array<ReadonlyMap<string, string>> = []
+  let depth = 0
+  // Attribute name spans of the current tag.
+  const names: number[] = [], nameEnds: number[] = []
   let longAttributeNames: Set<string> | undefined
-  let rootSeen = false
-  let rootClosed = false
-  let styleDepth = 0
+  let rootSeen = false, rootClosed = false, inStyle = false
+  let nextReference = svg.indexOf('&'), nextCdataEnd = svg.indexOf(']]>')
   // A leading byte-order mark is legal XML; elsewhere it is text.
-  let cursor = svg[0] === '\ufeff' ? 1 : 0
+  let cursor = svg.charCodeAt(0) === 0xfeff ? 1 : 0
 
-  while (cursor < svg.length) {
-    if (svg[cursor] !== '<') {
+  while (cursor < length) {
+    if (svg.charCodeAt(cursor) !== 60) {
       const boundary = svg.indexOf('<', cursor)
-      const end = boundary < 0 ? svg.length : boundary
-      const text = svg.slice(cursor, end)
+      const end = boundary < 0 ? length : boundary
       // Outside the root only XML whitespace is allowed; JavaScript's trim()
       // would also discard NBSP, BOM and other Unicode spaces.
-      if ((stack.length === 0 && !/^[ \t\n\r]*$/.test(text))
-        || text.includes(']]>')
-        || !hasWellFormedXmlReferences(text)) return false
+      if (depth === 0 && xmlWhitespaceEnd(svg, cursor) < end) return false
+      if (nextCdataEnd >= 0 && nextCdataEnd < cursor) nextCdataEnd = svg.indexOf(']]>', cursor)
+      if (nextCdataEnd >= 0 && nextCdataEnd < end) return false
+      if (nextReference >= 0 && nextReference < cursor) nextReference = svg.indexOf('&', cursor)
+      if (nextReference >= 0 && nextReference < end && !hasWellFormedXmlReferences(svg.slice(cursor, end))) return false
       cursor = end
       continue
     }
 
-    if (svg.startsWith('<!--', cursor)) {
-      if (stack.length === 0) return false
+    const next = svg.charCodeAt(cursor + 1)
+    // Only a comment is allowed here. First-party serializers need no CDATA,
+    // DTD or processing instruction. Excluding CDATA keeps the security
+    // scanner and XML parser on one text model: a fake `</style>` inside it
+    // cannot truncate the later CSS-reference scan.
+    if (next === 33 || next === 63) {
+      if (depth === 0 || !svg.startsWith('<!--', cursor)) return false
       const end = svg.indexOf('-->', cursor + 4)
       const content = end < 0 ? '' : svg.slice(cursor + 4, end)
       if (end < 0 || content.includes('--') || content.endsWith('-')) return false
       cursor = end + 3
       continue
     }
-    // First-party serializers do not need CDATA. Excluding it keeps the
-    // security scanner and XML parser on one text model: a fake `</style>`
-    // inside CDATA cannot truncate the later CSS-reference scan.
-    if (svg.startsWith('<![CDATA[', cursor)) return false
-    if (svg.startsWith('<!', cursor) || svg.startsWith('<?', cursor)) return false
 
-    if (svg.startsWith('</', cursor)) {
-      let end = readXmlNameEnd(svg, cursor + 2)
-      if (end < 0) return false
-      const name = svg.slice(cursor + 2, end)
-      if (name.includes(':')) return false
-      while (isXmlWhitespace(svg[end])) end++
-      const frame = stack.pop()
-      if (svg[end] !== '>' || frame?.name !== name) return false
-      if (frame.styleStart !== undefined) {
-        styleDepth--
+    if (next === 47) {
+      const nameEnd = readXmlNamePartEnd(svg, cursor + 2)
+      if (nameEnd < 0 || depth === 0) return false
+      depth--
+      const end = xmlWhitespaceEnd(svg, nameEnd)
+      if (svg.charCodeAt(end) !== 62 || !sameSpan(svg, cursor + 2, nameEnd, openNames[depth]!, openNameEnds[depth]!)) return false
+      if (inStyle) {
+        inStyle = false
         document?.styleEnds.push({ start: cursor, end: end + 1 })
       }
       cursor = end + 1
-      if (stack.length === 0) {
-        if (name !== 'svg' || rootClosed) return false
-        rootClosed = true
-      }
+      if (depth === 0) rootClosed = true
       continue
     }
 
     // SVG styles have text content. Element children can truncate a lexical
     // CSS scan or join CSS tokens differently from their serialized markup.
-    if (styleDepth > 0) return false
-    const nameEnd = readXmlNameEnd(svg, cursor + 1)
-    // The admitted serializer subset has only unprefixed SVG elements.
-    // Qualified-name objects are needed for attributes, never for elements.
-    if (nameEnd < 0 || rootClosed) return false
-    const name = svg.slice(cursor + 1, nameEnd)
-    if (name.includes(':')) return false
-    if (stack.length === 0) {
-      if (rootSeen || name !== 'svg') return false
-      rootSeen = true
-    }
-
-    const styleStart = cursor
-    const isStyle = name.toLowerCase() === 'style'
-    if (document) {
-      if (/^style\b/i.test(name)) document.styleStarts.push(styleStart)
-      const unsafe = SECURITY_ELEMENT_NAME.exec(name)?.[1]
-      if (unsafe) {
-        const index = SECURITY_ELEMENT_NAMES.findIndex(tag => tag.toLowerCase() === unsafe.toLowerCase())
-        document.elements |= 1 << (index < 0 ? SECURITY_ELEMENT_NAMES.length : index)
+    if (inStyle) return false
+    const nameStart = cursor + 1, nameEnd = readXmlNamePartEnd(svg, nameStart)
+    // The admitted serializer subset has only unprefixed SVG elements and one
+    // `svg`, the root. Qualified names are read for attributes only.
+    if (nameEnd < 0 || svg.charCodeAt(nameEnd) === 58 || rootClosed) return false
+    const isSvg = nameEnd - nameStart === 3 && svg.startsWith('svg', nameStart)
+    if (isSvg === rootSeen) return false
+    rootSeen = true
+    let isStyle = false
+    switch (svg.charCodeAt(nameStart) | 32) {
+      // The first letters of style and SECURITY_ELEMENT_NAMES' elements.
+      case 97: case 101: case 102: case 105: case 111: case 115: {
+        const name = svg.slice(nameStart, nameEnd)
+        isStyle = name.toLowerCase() === 'style'
+        if (document) recordElement(name, cursor, document)
       }
     }
 
-    let end = nameEnd
-    let attributeCount = 0
-    let usingLongAttributes = false
+    // A value may not hold `<`, so every value of this tag ends before the next one.
+    const following = svg.indexOf('<', nameEnd), limit = following < 0 ? length : following
+    let end = nameEnd, attributeCount = 0, selfClosing = false
     let namespaceAttributes: Array<{ readonly name: string; readonly prefix?: string; readonly local?: string; readonly value: string }> | undefined
-    let selfClosing = false
     for (;;) {
-      const hadWhitespace = isXmlWhitespace(svg[end])
-      while (isXmlWhitespace(svg[end])) end++
-      if (svg[end] === '>') { end++; break }
-      if (svg[end] === '/' && svg[end + 1] === '>') {
+      const attributeStart = xmlWhitespaceEnd(svg, end), code = svg.charCodeAt(attributeStart)
+      if (code === 62) { end = attributeStart + 1; break }
+      if (code === 47 && svg.charCodeAt(attributeStart + 1) === 62) {
         selfClosing = true
-        end += 2
+        end = attributeStart + 2
         break
       }
-      if (!hadWhitespace) return false
-      const attributeEnd = readXmlNameEnd(svg, end)
+      if (attributeStart === end) return false
+      let attributeEnd = readXmlNamePartEnd(svg, attributeStart)
       if (attributeEnd < 0) return false
-      const attribute = svg.slice(end, attributeEnd)
+      const prefixed = svg.charCodeAt(attributeEnd) === 58
+      if (prefixed) attributeEnd = asciiXmlNameEnd(svg, attributeEnd)
       // Most SVG tags have few attributes. A bounded small-list scan avoids
-      // allocating a hash table per tag; large/untrusted tags retain linear
-      // lookup through one document-local scratch set. Neither survives a call.
+      // a hash table per tag; large/untrusted tags retain linear lookup
+      // through one document-local scratch set. Neither survives a call.
       if (attributeCount < 16) {
-        for (let index = 0; index < attributeCount; index++) if (shortAttributeNames[index] === attribute) return false
-        shortAttributeNames[attributeCount++] = attribute
+        for (let index = 0; index < attributeCount; index++) if (sameSpan(svg, attributeStart, attributeEnd, names[index]!, nameEnds[index]!)) return false
+        names[attributeCount] = attributeStart
+        nameEnds[attributeCount] = attributeEnd
       } else {
-        if (!usingLongAttributes) {
+        if (attributeCount === 16) {
           longAttributeNames ??= new Set()
           longAttributeNames.clear()
-          for (let index = 0; index < attributeCount; index++) longAttributeNames.add(shortAttributeNames[index]!)
-          usingLongAttributes = true
+          for (let index = 0; index < 16; index++) longAttributeNames.add(svg.slice(names[index]!, nameEnds[index]!))
         }
+        const attribute = svg.slice(attributeStart, attributeEnd)
         if (longAttributeNames!.has(attribute)) return false
         longAttributeNames!.add(attribute)
       }
-      const prefixed = attribute.includes(':')
-      const attributeName = prefixed ? parsePrefixedXmlName(attribute) : undefined
-      if (prefixed && !attributeName) return false
-      end = attributeEnd
-      while (isXmlWhitespace(svg[end])) end++
-      if (svg[end] !== '=') return false
-      end++
-      while (isXmlWhitespace(svg[end])) end++
-      const quote = svg[end]
-      if (quote !== '"' && quote !== "'") return false
-      const valueStart = ++end
-      end = svg.indexOf(quote, valueStart)
-      if (end < 0) return false
-      const value = svg.slice(valueStart, end)
-      if (value.includes('<') || !hasWellFormedXmlReferences(value)) return false
+      attributeCount++
+      end = xmlWhitespaceEnd(svg, attributeEnd)
+      if (svg.charCodeAt(end) !== 61) return false
+      end = xmlWhitespaceEnd(svg, end + 1)
+      const quote = svg.charCodeAt(end)
+      if (quote !== 34 && quote !== 39) return false
+      const valueStart = end + 1
+      end = svg.indexOf(quote === 34 ? '"' : "'", valueStart)
+      if (end < 0 || end > limit) return false
+      if (nextReference >= 0 && nextReference < valueStart) nextReference = svg.indexOf('&', valueStart)
+      if (nextReference >= 0 && nextReference < end && !hasWellFormedXmlReferences(svg.slice(valueStart, end))) return false
       // Namespace expansion never consumes ordinary unprefixed attributes:
-      // their raw names already prove uniqueness. Still validate every value
-      // and report its raw bytes to security in the original lexical order.
-      if (attributeName || attribute === 'xmlns') {
+      // their raw names already prove uniqueness.
+      if (prefixed || attributeEnd - attributeStart === 5 && svg.startsWith('xmlns', attributeStart)) {
+        const attribute = svg.slice(attributeStart, attributeEnd)
+        const attributeName = prefixed ? parsePrefixedXmlName(attribute) : undefined
+        if (prefixed && !attributeName) return false
         namespaceAttributes ??= []
-        namespaceAttributes.push({ name: attribute, prefix: attributeName?.prefix, local: attributeName?.local, value: decodeXmlNamespaceValue(value) })
+        namespaceAttributes.push({ name: attribute, prefix: attributeName?.prefix, local: attributeName?.local, value: decodeXmlNamespaceValue(svg.slice(valueStart, end)) })
       }
-      observeAttribute?.(attribute, value)
+      if (document && !document.failed && (prefixed || mayNeedInspection(svg, attributeStart, attributeEnd, valueStart, end))) {
+        try {
+          inspectAttributeSecurity(svg.slice(attributeStart, attributeEnd), svg.slice(valueStart, end), document.refs, document.active)
+        } catch (error) {
+          // Finish XML validation before surfacing security errors: malformed
+          // envelopes have always taken precedence, including invalid CSS escapes.
+          document.failed = true
+          document.failure = error
+        }
+      }
       end++
     }
 
-    // Frames share inherited bindings until a declaration changes them. Never
-    // mutate a parent's map: a child's declarations cannot leak to siblings.
-    const inheritedNamespaces = stack.at(-1)?.namespaces
-    let namespaces: ReadonlyMap<string, string> = inheritedNamespaces ?? new Map([['xml', XML_NAMESPACE]])
-    let declaredNamespaces: Map<string, string> | undefined
-    if (namespaceAttributes) for (const attribute of namespaceAttributes) {
-      const isDefaultDeclaration = attribute.name === 'xmlns'
-      const isPrefixedDeclaration = attribute.prefix === 'xmlns'
-      if (!isDefaultDeclaration && !isPrefixedDeclaration) continue
-      const prefix = isDefaultDeclaration ? '' : attribute.local!
-      const uri = attribute.value
-      if (prefix === 'xmlns'
-        || uri === XMLNS_NAMESPACE
-        || (prefix === 'xml' && uri !== XML_NAMESPACE)
-        || (prefix !== 'xml' && uri === XML_NAMESPACE)
-        || (prefix !== '' && uri === '')) return false
-      if (!declaredNamespaces) {
-        declaredNamespaces = new Map(namespaces)
-        namespaces = declaredNamespaces
+    // Elements share inherited bindings until a declaration changes them.
+    // Never mutate a parent's map: a child's declarations cannot leak to siblings.
+    let namespaces: ReadonlyMap<string, string> = depth > 0 ? openNamespaces[depth - 1]! : new Map([['xml', XML_NAMESPACE]])
+    if (namespaceAttributes) {
+      let declaredNamespaces: Map<string, string> | undefined
+      for (const attribute of namespaceAttributes) {
+        const isDefaultDeclaration = attribute.name === 'xmlns'
+        const isPrefixedDeclaration = attribute.prefix === 'xmlns'
+        if (!isDefaultDeclaration && !isPrefixedDeclaration) continue
+        const prefix = isDefaultDeclaration ? '' : attribute.local!
+        const uri = attribute.value
+        if (prefix === 'xmlns'
+          || uri === XMLNS_NAMESPACE
+          || (prefix === 'xml' && uri !== XML_NAMESPACE)
+          || (prefix !== 'xml' && uri === XML_NAMESPACE)
+          || (prefix !== '' && uri === '')) return false
+        if (!declaredNamespaces) {
+          declaredNamespaces = new Map(namespaces)
+          namespaces = declaredNamespaces
+        }
+        declaredNamespaces.set(prefix, uri)
       }
-      declaredNamespaces.set(prefix, uri)
-    }
 
+      let expandedAttributes: Set<string> | undefined
+      for (const attribute of namespaceAttributes) {
+        if (attribute.name === 'xmlns' || attribute.prefix === 'xmlns') continue
+        // Raw-name uniqueness already proves unprefixed attributes unique.
+        // A declared prefix always has a nonempty URI, so only prefixed names
+        // can alias one another after namespace expansion.
+        const namespace = namespaces.get(attribute.prefix!)
+        if (namespace === undefined) return false
+        const expanded = `${namespace}\u0000${attribute.local}`
+        if (!expandedAttributes) expandedAttributes = new Set()
+        if (expandedAttributes.has(expanded)) return false
+        expandedAttributes.add(expanded)
+      }
+    }
     // One deliberately small serializer subset: every element is an
     // unprefixed SVG element. Namespaced attributes (xml/xlink/extension
     // metadata) remain available, but prefixed or namespace-reset elements
     // cannot bypass local-name security checks or render differently by host.
-    if (namespaces.get('') !== SVG_NAMESPACE) return false
-    if (stack.length > 0 && name === 'svg') {
-      // Preserve the established single-SVG-document contract; nested SVG
-      // roots are not part of the admitted backend serialization subset.
-      return false
-    }
-
-    let expandedAttributes: Set<string> | undefined
-    if (namespaceAttributes) for (const attribute of namespaceAttributes) {
-      if (attribute.name === 'xmlns' || attribute.prefix === 'xmlns') continue
-      // Raw-name uniqueness already proves unprefixed attributes unique.
-      // A declared prefix always has a nonempty URI, so only prefixed names
-      // can alias one another after namespace expansion.
-      const namespace = namespaces.get(attribute.prefix!)
-      if (namespace === undefined) return false
-      const expanded = `${namespace}\u0000${attribute.local}`
-      if (!expandedAttributes) expandedAttributes = new Set()
-      if (expandedAttributes.has(expanded)) return false
-      expandedAttributes.add(expanded)
-    }
+    // Only the root and an element with declarations can change the default.
+    if ((depth === 0 || namespaceAttributes) && namespaces.get('') !== SVG_NAMESPACE) return false
 
     cursor = end
     if (selfClosing) {
-      if (stack.length === 0) return false
+      if (depth === 0) return false
     } else {
-      if (isStyle) styleDepth++
-      stack.push({ name, namespaces, styleStart: isStyle ? styleStart : undefined })
+      inStyle = isStyle
+      openNames[depth] = nameStart
+      openNameEnds[depth] = nameEnd
+      openNamespaces[depth] = namespaces
+      depth++
     }
   }
 
-  return rootSeen && rootClosed && stack.length === 0
+  return rootClosed && depth === 0
 }
 
 /** Namespace identity uses XML's literal-whitespace normalization followed by
@@ -561,45 +613,21 @@ export function verifyNoExternalRefs(svg: string): { ok: boolean; refs: string[]
   return { ok: refs.length === 0, refs: [...refs] }
 }
 
-function inspectFinalDocument(svg: string, useWritten = false): SecurityFindings | false {
-  const refs: string[] = []
-  const active: string[] = []
-  let failed = false
-  let failure: unknown
-  const document: WrittenDocumentInspection | undefined = useWritten ? { elements: 0, styleStarts: [], styleEnds: [] } : undefined
-  const valid = verifyDocumentEnvelope(svg, (name, rawValue) => {
-    if (failed) return
-    try {
-      inspectAttributeSecurity(name, rawValue, refs, active)
-    } catch (error) {
-      // Finish XML validation before surfacing security errors: malformed
-      // envelopes have always taken precedence, including invalid CSS escapes.
-      failed = true
-      failure = error
-    }
-  }, document)
-  if (!valid) return false
-  if (failed) throw failure
-  if (document) {
-    let end = -1, closing = 0
-    const styles: string[] = []
-    for (const start of document.styleStarts) {
-      if (start < end) continue
-      const open = svg.indexOf('>', start)
-      while (closing < document.styleEnds.length && document.styleEnds[closing]!.start <= open) closing++
-      const close = document.styleEnds[closing]
-      if (!close) break
-      end = close.end
-      styles.push(svg.slice(start, end))
-    }
-    return inspectSecurityTail(styles.join('').replace(/<!--[\s\S]*?-->/g, ''), refs, active, document.elements)
+function inspectFinalDocument(svg: string): SecurityFindings | false {
+  const document: DocumentInspection = { refs: [], active: [], failed: false, failure: undefined, elements: 0, styleStarts: [], styleEnds: [] }
+  if (!verifyDocumentEnvelope(svg, document)) return false
+  if (document.failed) throw document.failure
+  let end = -1, closing = 0, styles = ''
+  for (const start of document.styleStarts) {
+    if (start < end) continue
+    const open = svg.indexOf('>', start)
+    while (closing < document.styleEnds.length && document.styleEnds[closing]!.start <= open) closing++
+    const close = document.styleEnds[closing]
+    if (!close) break
+    end = close.end
+    styles += svg.slice(start, end)
   }
-  return inspectSecurityTail(svg.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
-}
-
-function applySecurityPolicy(svg: string, mode: OutputSecurityMode, useWritten: boolean): OutputSecurityResult {
-  const inspection = inspectFinalDocument(svg, useWritten)
-  return applyOutputSecurityFindings(svg, mode, inspection)
+  return inspectSecurityTail(styles.replace(/<!--[\s\S]*?-->/g, ''), document.refs, document.active, document.elements)
 }
 
 /** The one decision on what a walk of the final bytes found. */
@@ -625,12 +653,5 @@ export function applyOutputSecurityFindings(svg: string, mode: OutputSecurityMod
 
 /** Public boundary always examines arbitrary supplied SVG bytes. */
 export function applyOutputSecurityPolicy(svg: string, mode: OutputSecurityMode = 'default'): OutputSecurityResult {
-  return applySecurityPolicy(svg, mode, false)
-}
-
-/** Private original-writer boundary: the envelope walk also records element
- * kinds and style ranges, so the final inspection scans only style bodies.
- * Every attribute is still inspected in that walk. */
-export function applyWrittenOutputSecurityPolicy(svg: string, mode: OutputSecurityMode = 'default'): OutputSecurityResult {
-  return applySecurityPolicy(svg, mode, true)
+  return applyOutputSecurityFindings(svg, mode, inspectFinalDocument(svg))
 }
