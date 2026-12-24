@@ -17,6 +17,7 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { measureRouteContractMetrics } from './helpers/route-counts.ts'
+import { shapeRoutingProfile } from '../shape-outline.ts'
 
 // A render that another test file left in the output cache would skip graph
 // placement, so the default source runs with that cache off.
@@ -60,6 +61,7 @@ test('routing shapes stay one object until their own box changes, and follow a r
     const shapes = [nodeShape(0), nodeShape(1), groupShape(0), groupShape(1)]
     const read = () => [nodeShape(0), nodeShape(1), groupShape(0), groupShape(1)]
     expect([shapes[0], shapes[2]].map(shape => frame(shape!))).toEqual([frame(state.box(node.box)), frame(state.box(group.box))])
+    const profiles = (at: number) => shapeRoutingProfile(nodeShape(at)), held = [profiles(0), profiles(1)]
     // A route write moves no box: shape profiles keyed by these objects hold.
     const outer = state.checkpoint()
     state.setRoute(0, state.pathPoints(state.edges[0]!.path).map(point => ({ x: point.x + 1, y: point.y })))
@@ -68,10 +70,14 @@ test('routing shapes stay one object until their own box changes, and follow a r
     state.geometry.setBox(group.box, { owner: group.owner, role: 'group', ...wide })
     state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...moved })
     expect([nodeShape(0), groupShape(0)].map(frame)).toEqual([frame(moved), frame(wide)])
+    // The moved node's profile follows it; the unmoved node still holds its own.
+    expect([profiles(0) === held[0], profiles(1) === held[1]]).toEqual([false, true])
+    expect(profiles(0).sides.N.preferred).toEqual({ x: 16, y: 2 })
     expect([nodeShape(1), groupShape(1)]).toEqual([shapes[1]!, shapes[3]!])
     expect(nodeShape(1) === shapes[1]).toBe(true)
     state.rollback(outer)
     expect(read()).toEqual(shapes)
+    expect(profiles(0)).toEqual(held[0]!)
   })
 })
 
@@ -1096,7 +1102,7 @@ test('actual producer certificates preserve object identity, own presence and ne
 
 test('lane shape snapshots retain live frames and resolved source geometry through writes and rollback', async () => {
   const { createRouteBaseLanes } = await import('../basalt/graph/route/contract-lanes.ts')
-  const { shapeRoutingProfile, pointOnRoutingBoundary } = await import('../shape-outline.ts')
+  const { pointOnRoutingBoundary } = await import('../shape-outline.ts')
   const { routeNodeShape } = await import('../basalt/graph/route/data.ts')
   routeSource('flowchart LR\nsubgraph G[Group]\nS[Source]\nend\nG --> T[Target]', state => {
     const at = state.nodes.findIndex(node => node.source.id === 'S'), row = state.nodes[at]!
@@ -1517,6 +1523,7 @@ test('required contract-stage admission matches the original ordered allowance a
     // improvement allows, so the stage must read its conditions after the pass.
     ...['mermaid-rs-renderer-163', 'merman-189', 'beautiful-mermaid-25-overflow'].map(name => readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')),
   ]
+  let conditioned = 0
   for (const [index, source] of sources.entries()) {
     const offPort = index === 3
     const actual: unknown[] = []
@@ -1550,10 +1557,12 @@ test('required contract-stage admission matches the original ordered allowance a
       let error: ReturnType<typeof failure> | undefined
       try {
         // The full measure is the oracle: the stage always reads the budgeted
-        // metrics after the pass, and any condition it reads equals it too.
+        // metrics on both sides of the pass, and any condition it reads, over
+        // the routes as they were or as they are, equals it too.
         const result = runRouteContractStage(state, parallel), after = measureRouteContractMetrics(state)
-        expect(result.before).toEqual(before)
-        expect(result.after).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...result.after }).map(metric => [metric, after[metric as keyof typeof after]])))
+        for (const [reading, full] of [[result.before, before], [result.after, after]] as const) expect(reading).toEqual(Object.fromEntries(Object.keys({ straight: 0, bends: 0, portRate: 0, ...reading }).map(metric => [metric, full[metric as keyof typeof full]])))
+        expect(Object.keys(result.before)).toEqual(Object.keys(result.after))
+        if (Object.hasOwn(result.before, 'hard')) conditioned++
       }
       catch (caught) { error = failure(caught) }
       if (offPort) expect(error).toEqual({ metric: 'straight', before: 1, after: 0, allowance: 0 })
@@ -1565,6 +1574,7 @@ test('required contract-stage admission matches the original ordered allowance a
     }, () => layoutGraphSync(parseMermaid(source))))
     expect(observed).toBe(actual.length); expect(observed).toBeGreaterThan(0)
   }
+  expect(conditioned).toBeGreaterThanOrEqual(3)
 })
 
 test('private points-only settlement owns copied source references and restores real route, claim and construction state', async () => {

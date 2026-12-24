@@ -1781,7 +1781,17 @@ Cross-examination confirmed all four findings.
 - **How to confirm:** digest unchanged; `sameRevision` calls per render
   fall by about 80 times; paired CPU below 1.00.
 
-Response:
+Response: Fixed on `basalt/route-savings` by "Give a routing shape one
+validity rule". `finalRead` uses `nodeShape`; a live view is declared a fixed
+shape when it is built, so `shapeRoutingProfile` returns the profile it holds;
+`built` is gone. Other callers keep `sameRevision`. Per render over the 217
+real Flowchart and State diagrams, on one render of each: `sameRevision`
+walks 660.6 to 3.2, shapes built by `finalRead` 213.1 to 0. Over the 656 real
+diagrams and 1,311 generated graphs, 5.1 million held profiles were compared
+with rebuilt ones and 643,000 `finalRead` shapes with `nodeShape`: 0 differ.
+Thread CPU over the 147 diagrams with edges: 0.973 [0.968, 0.978] against
+controls of 1.003 [0.999, 1.008] and 0.999 [0.996, 1.003]. SVG and receipts
+are unchanged on both pipelines.
 
 ### R12-2 (minor): the writer stamps slab identity and revision that only tests read
 

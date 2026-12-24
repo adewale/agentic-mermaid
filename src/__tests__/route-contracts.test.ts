@@ -122,6 +122,27 @@ describe('outward exact endpoint approaches', () => {
     expect(alone.route).toEqual([{ x: 250, y: 90 }, { x: 250, y: 145 }, { x: 230, y: 145 }, { x: 230, y: 200 }])
     expect(seat(60)).toEqual(alone)
   })
+  // The seat search stops a trial once it crosses or touches more than it may,
+  // and drops seats that cannot rank before a best route without crossings.
+  // Routes and unbounded work were read from the search without either bound.
+  it.each([
+    { bound: 'later seats, after the first port wins', lanes: [[190, 250, 200]], route: [[250, 90], [250, 145], [230, 145], [230, 200]], work: 4, unbounded: 12 },
+    { bound: 'later seats, but not before a route without crossings is found', lanes: [[220, 280, 150]], route: [[250, 90], [250, 146.73], [216, 146.73], [216, 203.47]], work: 10, unbounded: 12 },
+    { bound: 'a trial past its limit, while a seat crossing fewer routes still wins', lanes: [[220, 340, 200], [210, 260, 130]], route: [[250, 90], [250, 146.73], [216, 146.73], [216, 203.47]], work: 17, unbounded: 18 },
+  ] as Array<{ bound: string; lanes: number[][]; route: number[][]; work: number; unbounded: number }>)('bounds the seat search without changing its route: $bound', ({ lanes, route, work, unbounded }) => {
+    const box = (id: string, x: number, y: number, width: number, height: number, shape: PositionedNode['shape'] = 'rectangle'): PositionedNode => ({ id, label: id, shape, x, y, width, height })
+    const link = (source: string, target: string, points: number[][]): PositionedEdge => ({ source, target, label: undefined, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x: x!, y: y! })) })
+    const nodes = [box('A', 220, 50, 60, 40), box('B', 200, 200, 60, 60, 'circle')], edges = [link('A', 'B', [[250, 90], [250, 207.64]])]
+    for (const [i, [from, to, y]] of lanes.entries()) {
+      nodes.push(box(`S${i}`, from! - 4, y! - 2, 4, 4), box(`T${i}`, to!, y! - 2, 4, 4))
+      edges.push(link(`S${i}`, `T${i}`, [[from!, y!], [to!, y!]]))
+    }
+    let paid = 0
+    expect(repairInwardEndpointApproaches(nodes, edges, [], undefined, undefined, undefined, true, operations => { paid += operations })).toBe(1)
+    expect(edges[0]!.points.map(point => [Number(point.x.toFixed(2)), Number(point.y.toFixed(2))])).toEqual(route)
+    expect(paid).toBe(work)
+    expect(paid).toBeLessThan(unbounded)
+  })
   // A curved flowchart node in a loop with each of its k steps (a captioned
   // edge out to each and one back) is laid out so every arrow meets its
   // outline within the arrival angle (40° of the outline's normal) where the
