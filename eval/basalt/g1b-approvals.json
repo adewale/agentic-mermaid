@@ -1,1 +1,4 @@
-[]
+[
+  { "id": "official/sequence:sequenceDiagram.md#36", "class": "worse", "reason": "owner decision 39" },
+  { "id": "official/sequence:sequenceDiagram.md#37", "class": "worse", "reason": "owner decision 39" }
+]
