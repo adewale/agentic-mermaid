@@ -65,7 +65,7 @@ const writtenEvents = (written: WrittenGraphDocument) => {
   const tape = written.emission.tape.filter(event => event.kind !== 'backdrop')
   return written.inputs.recorded.events.map((event, at) => ({ event, ancestors: tape[at]!.ancestors }))
 }
-const finishRequest = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (_paint, secure) => secure())
+const finishRequest = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (paint, secure) => ({ ...secure(), output, paint }))
 
 /** A built-in producer's own direct drawing carries the colours and numbers
  * finishing writes for backend bytes (W5.14). */

@@ -24,6 +24,8 @@ import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { readRecordedGraphEmissionWork, type GraphSourceEmissionWork, writeGraphConnectors, type GraphCreationPaintWork, type GraphSourcePaintProgram, type RecordedGraphDocument, type GraphEvent, type GraphWrapper, type DocumentNodePathRefs, type WrittenGraphConnectors } from './graph-connectors.ts'
+import type { DrawnGraphDocument } from './graph-connectors.ts'
+import { withOnePassSvgPaint } from './one-pass.ts'
 import { captureLeafPaint, escapeWrittenAttr, type LeafPaint } from './leaves.ts'
 import { graphPaintViewport, type GraphSourceViewportPolicy } from './viewport.ts'
 
@@ -86,12 +88,8 @@ export interface ConstructedGraphPaintInputs {
   readonly sourceEmission: GraphSourceEmissionWork
   readonly program: GraphSourcePaintProgram
 }
-export interface UndigestedWrittenGraphSvg {
-  readonly output: WrittenGraphDocument
-  readonly svg: string
-  readonly paint: PaintLayoutCertification
-  readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[]
-}
+/** The bytes a render returns, after the refusal, the budgets and the final scan. */
+export interface FinishedGraphSvg { readonly svg: string; readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[] }
 type GraphLayoutPaint = Readonly<{
   uncertifiedLayout?: PaintLayoutCertification['geometry']
   layoutCost?: PaintLayoutCertification['layoutCost']
@@ -356,7 +354,8 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
 /** The actual checked paint is available at the original backend-cache
  * publication point, before refusal/security. Only secure continues finishing;
  * public request receipts retain their original lazy digest. */
-export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => UndigestedWrittenGraphSvg) => T): T {
+export function withWrittenGraphSvgPaint<T>(output: DrawnGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => FinishedGraphSvg) => T): T {
+  if ('onePass' in output) return withOnePassSvgPaint(output, layout, use)
   const input = output.inputs, request = input.recorded.drawing!.request
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
   const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
@@ -366,6 +365,6 @@ export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout
     output.admitPrecompact?.()
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
     const secured = secureFinalGraphicalSvg(request, output.svg)
-    return { output, svg: secured.svg, paint, diagnostics: secured.diagnostics }
+    return { svg: secured.svg, diagnostics: secured.diagnostics }
   })
 }

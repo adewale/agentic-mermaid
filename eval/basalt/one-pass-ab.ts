@@ -9,7 +9,8 @@
 // the closes of its layout, drawing and paint-certification stages. A counter
 // in the selector shows each arm drew with the writer it names.
 //
-//   bun eval/basalt/one-pass-ab.ts [rounds=30]
+//   bun eval/basalt/one-pass-ab.ts [rounds=30] [families=flowchart,state]
+// (swimlane and agentflow use the same writer; they are drawn under 'kit').
 // Prints, per set (all, those the one-pass writer draws, those with at most
 // five nodes), one-pass / recorded as a geometric mean over diagrams of
 // per-diagram median times, with a seeded 95% bootstrap interval, each
@@ -22,9 +23,10 @@ const { symbols } = dlopen('libc.so.6', { clock_gettime: { args: ['i32', 'ptr'],
 const spec = new BigInt64Array(2), specAt = ptr(spec)
 const cpu = (): number => { symbols.clock_gettime(3, specAt); return Number(spec[0]) * 1e3 + Number(spec[1]) / 1e6 }
 
-const rounds = Number(process.argv[2] ?? 30)
+const rounds = Number(process.argv[2] ?? 30), families = (process.argv[3] ?? 'flowchart,state').split(',')
 const { renderMermaidSVG } = await import('../../src/index.ts')
 const snapshot = await import('../../src/render-options-snapshot.ts')
+if (families.some(family => family !== 'flowchart' && family !== 'state')) { await import('../../src/basalt/graph-kit.ts'); snapshot.selectBasaltGraphKit('kit') }
 const { withRenderStageObserver } = await import('../../src/render-stages.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
@@ -52,7 +54,7 @@ function run(writer: Writer, source: string): { times: [number, number, number];
   return { times: [end - start, drawingEnd - layoutEnd, paintEnd - drawingEnd], svg, drew }
 }
 
-const all = (await realDiagrams()).filter(diagram => ['flowchart', 'state'].includes(diagram.family ?? detectCompatibilityGraphFamilyFromFirstLine(mermaidFirstLine(diagram.source)) ?? ''))
+const all = (await realDiagrams()).filter(diagram => families.includes(diagram.family ?? detectCompatibilityGraphFamilyFromFirstLine(mermaidFirstLine(diagram.source)) ?? ''))
 interface Subject { id: string; source: string; covered: boolean; nodes: number }
 const subjects: Subject[] = []
 let dropped = 0
@@ -88,7 +90,7 @@ function ratio(indices: readonly number[], of: (arms: number[][]) => number): st
   const show = (value: number) => Math.exp(value).toFixed(3)
   return `${show(logs.reduce((a, b) => a + b, 0) / logs.length)} [${show(boot[50]!)}, ${show(boot[1949]!)}]`
 }
-console.log(`one-pass A/B: ${subjects.length} real Flowchart/State diagrams drawn by Basalt's writer (${dropped} others dropped), ${subjects.filter(subject => subject.covered).length} drawn by the one-pass writer; ${rounds} rounds; thread CPU; every arm drew with the writer it names`)
+console.log(`one-pass A/B: ${subjects.length} real ${families.join(' and ')} diagrams drawn by Basalt's writer (${dropped} others dropped), ${subjects.filter(subject => subject.covered).length} drawn by the one-pass writer; ${rounds} rounds; thread CPU; every arm drew with the writer it names`)
 const sets: ReadonlyArray<readonly [string, (subject: Subject) => boolean]> = [['all', () => true], ['one-pass draws', subject => subject.covered], ['at most 5 nodes', subject => subject.nodes <= 5], ['at most 5 nodes, one-pass draws', subject => subject.nodes <= 5 && subject.covered]]
 for (const [name, keep] of sets) {
   const indices = subjects.map((subject, at) => keep(subject) ? at : -1).filter(at => at >= 0)

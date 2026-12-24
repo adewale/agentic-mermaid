@@ -25,11 +25,12 @@ const argv = process.argv.slice(2)
 const flag = (name: string) => argv.includes(name)
 const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
 
+await import('../../src/basalt/graph-kit.ts')
 const { renderMermaidSVGWithReceipt } = await import('../../src/index.ts')
 const snapshot = await import('../../src/render-options-snapshot.ts')
 const certification = await import('../../src/scene/paint-certification.ts')
 const limits = await import('../../src/basalt/graph/drawn-limits.ts')
-const onePass = await import('../../src/basalt/svg/one-pass.ts')
+const graphDocument = await import('../../src/basalt/svg/graph-document.ts')
 const { paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveUntransformed, scenePrimitiveTurnedOutline, unmeasuredPaintText } = await import('../../src/scene/inspection.ts')
 const { directEmissionWorkOf, hasDirectEmissionOccurrence } = await import('../../src/scene/direct-paint-emission.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -103,10 +104,11 @@ function checkerInput([header, inspection, visitLabels, options]: Any[]): string
 }
 
 let checker: string | undefined, bound: string | undefined
-const certify = certification.certifyPaintReads, assertLimits = limits.assertDrawnGraphLimits, withPaint = onePass.withOnePassSvgPaint
+// Every graph-kit family is drawn: Swimlane and Agentflow use the same writer.
+snapshot.selectBasaltGraphKit('kit')
+const certify = certification.certifyPaintReads, withPaint = graphDocument.withWrittenGraphSvgPaint
 spyOn(certification, 'certifyPaintReads').mockImplementation((...args: Any[]) => { checker = checkerInput(args); return (certify as Any)(...args) })
-spyOn(limits, 'assertDrawnGraphLimits').mockImplementation((output: Any) => { bound = canonical(limits.boundDrawnGraph(output)); return assertLimits(output) })
-spyOn(onePass, 'withOnePassSvgPaint').mockImplementation((output: Any, ...rest: Any[]) => { bound = canonical(output.bound); return (withPaint as Any)(output, ...rest) })
+spyOn(graphDocument, 'withWrittenGraphSvgPaint').mockImplementation((output: Any, ...rest: Any[]) => { bound = canonical('onePass' in output ? output.bound : limits.boundDrawnGraph(output)); return (withPaint as Any)(output, ...rest) })
 
 const FACETS = ['svg', 'receipt', 'checker', 'bound'] as const
 type Facets = Record<typeof FACETS[number], string>
@@ -146,6 +148,10 @@ const CONSTRUCTED: ReadonlyArray<readonly [string, string]> = [
   ['compound-outlines', 'flowchart LR\n  A[(Database)] --> B[[Subroutine]] --> C(((Double))) --> D{{Hexagon}}\n  D --> E[/Lean/] --> F[\\Alt\\] --> G[/Trap\\] --> H[\\Trap/] --> I>Flag] --> J([Stadium]) --> K((Circle))\n  L@{ shape: lin-cyl, label: "Disk" } --> M@{ shape: win-pane, label: "Pane" } --> N@{ shape: div-rect, label: "Div" } --> O@{ shape: cross-circ } --> P@{ shape: st-rect, label: "Stack" } --> Q@{ shape: tag-rect, label: "Tag" } --> R@{ shape: curv-trap, label: "Display" } --> S@{ shape: h-cyl, label: "Queue" } --> T@{ shape: fr-rect, label: "Framed" } --> U@{ shape: dbl-circ, label: "Stop" } --> V@{ shape: f-circ }'],
   ['semantic-paths', 'flowchart LR\n  A@{ shape: doc, label: "Doc" } --> B@{ shape: docs, label: "Docs" } --> C@{ shape: lin-doc, label: "Lined" } --> D@{ shape: tag-doc, label: "Tagged" } --> E@{ shape: flag, label: "Flag" }\n  E --> F@{ shape: bow-rect, label: "Bow" } --> G@{ shape: cloud, label: "Cloud" } --> H@{ shape: brace, label: "Brace" } --> I@{ shape: brace-r, label: "Right" } --> J@{ shape: braces, label: "Both" } --> K@{ shape: delay, label: "Delay" } --o L@{ shape: text, label: "Text" }\n  style B fill:#fee,stroke:#f00,stroke-width:3px,stroke-dasharray:4 2\n  style G fill:none,stroke:none'],
   ['media', 'flowchart TD\n  A@{ icon: "server", form: "square", label: "User", pos: "t", h: 60 } --> B@{ icon: "cloud", form: "circle", label: "Store" }\n  B --> C@{ img: "https://example.com/a.png?x=1&y=2", label: "Image <b>one</b>", pos: "b", w: 80, h: 50, constraint: "on" }\n  C --> D@{ icon: "no:such&icon", label: "Unknown" }\n  D --> E@{ icon: "database", form: "rounded", label: "Data" }\n  style A fill:#fee,stroke:#f00,color:#00f'],
+  ['swimlane-stacked-lanes', 'swimlane-beta LR\n  subgraph ops [Operations & "<b>more</b>"]\n    a[Receive] --> b[Plan]\n    b --> a\n  end\n  subgraph legal [界面 Legal]\n    c{Review?}\n  end\n  subgraph last [Last]\n    d[(Store)]\n  end\n  a --> b --> c\n  c -->|"yes & no"| d\n  d --o a\n  c x--x b\n  classDef hot fill:#fff2cc,stroke:#d6a500,color:#111\n  class c hot\n  style legal fill:#eef,stroke:#00f,stroke-width:3px,stroke-dasharray:4 2,color:#006\n  style last fill:none'],
+  ['swimlane-columns', 'swimlane-beta\n  subgraph Sales\n    lead[Qualify lead] --> quote[Prepare quote]\n  end\n  subgraph Ops\n    ship[Ship]\n  end\n  subgraph Only\n    bill[Bill]\n  end\n  quote --> ship --> bill\n  bill -.-> lead'],
+  ['swimlane-one-lane', 'swimlane-beta LR\n  subgraph solo [Solo]\n    a --> a\n  end'],
+  ['agentflow-nested', 'agentflow-beta TB\n  brief["Release <brief>"]@{ shape: input }\n  flow team["Content Team"]\n    flow writer["Drafting Agent"]\n      draft["Draft"]@{ shape: task }\n      lookup["search"]@{ shape: tool }\n      guide["Tone"]@{ shape: refdoc }\n      draft --> lookup\n      lookup --> draft\n      draft -.- guide\n    end\n    flow reviewer["Review"]\n      ok["Accurate?"]@{ shape: decision }\n    end\n    writer --> reviewer\n  end\n  publish["Publish"]@{ shape: action }\n  brief --> team\n  ok --> publish'],
   ['wide-graphemes-beside-markers', 'flowchart LR\n  A["界面"] -->|"👩‍👩‍👧‍👦 家族"| B["🇯🇵 日本語"]\n  B --o C["ｗｉｄｅ"]\n  C x--x D["e\u0301 a\u030a"]\n  D <-->|"مرحبا"| A'],
   ['ids-like-generated', 'flowchart TD\n  defs --> prelude --> svg-close --> diagram-title\n  node-shape --> node-label\n  subgraph group-rect["group S"]\n    group-label --> group-header\n  end\n  subgraph edge-label["nested id"]\n    A --> B\n  end\n  A A@--> B\n  B defs@--> A'],
   ['duplicate-ids-across-groups-and-nodes', 'flowchart TD\n  subgraph A\n    A1 --> A2\n  end\n  A --> B\n  subgraph B\n    B1\n  end\n  A e1@--> B1\n  e1 --> A2'],
@@ -165,18 +171,15 @@ const CONSTRUCTED_OPTIONS: ReadonlyArray<readonly [string, RenderOptions]> = [
   ['font-arial', { font: 'Arial' }], ['shadow', { shadow: true }], ['transparent', { transparent: true }], ['look-tufte', { style: 'look:tufte' }], ['bad-prefix', { idPrefix: 'a b"<' }],
 ]
 
-interface Input { id: string; source: string; options: RenderOptions; graph: boolean }
+interface Input { id: string; source: string; options: RenderOptions }
 const inputs: Input[] = []
 const set = value('--set'), only = value('--ids')?.split(',')
 if (set !== 'constructed') {
-  const { mermaidFirstLine } = await import('../../src/mermaid-source-wrapper.ts')
-  const { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../src/shared/family-router.ts')
   const diagrams = await realDiagrams()
   const matrix = await matrixInputs(flag('--quick') ? diagrams.filter((_, at) => at % 8 === 0) : diagrams, OPTION_CELLS)
-  for (const input of matrix) inputs.push({ id: input.id, source: input.diagram.source, options: input.options,
-    graph: ['flowchart', 'state'].includes(input.diagram.family ?? detectCompatibilityGraphFamilyFromFirstLine(mermaidFirstLine(input.diagram.source)) ?? '') })
+  for (const input of matrix) inputs.push({ id: input.id, source: input.diagram.source, options: input.options })
 }
-if (set !== 'real') for (const [name, source] of CONSTRUCTED) for (const [cell, options] of CONSTRUCTED_OPTIONS) inputs.push({ id: `constructed/${name} [${cell}]`, source, options, graph: true })
+if (set !== 'real') for (const [name, source] of CONSTRUCTED) for (const [cell, options] of CONSTRUCTED_OPTIONS) inputs.push({ id: `constructed/${name} [${cell}]`, source, options })
 
 const totals = { inputs: 0, onePass: 0, leftToRecorded: 0, notBasalt: 0, errors: 0 }
 const different: Record<typeof FACETS[number], string[]> = { svg: [], receipt: [], checker: [], bound: [] }

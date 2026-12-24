@@ -165,13 +165,13 @@ export function prepareCertifiedColdRouteGraph<T>(use: (selected: CertifiedRoute
  * of `withPreparedRouteProducer`; no cache is read or written. */
 export function withCheckedColdRouteGraph<T>(producer: RouteGraphProducer,
   check: (read: CertifiedRouteRead) => UncertifiedLayoutReceipt | undefined,
-  use: (layout: CertifiedRouteLayoutEvidence, write: () => WrittenGraphDocument) => T): T {
+  use: (layout: CertifiedRouteLayoutEvidence, write: () => DrawnGraphDocument) => T): T {
   const request = producer.request
   return selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
     withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
       const checked = checkTitle(title), uncertifiedLayout = check(selected().read())
       return use({ ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout,
-        layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }, () => write())
+        layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }, () => write('drawn'))
     }))
 }
 
@@ -210,11 +210,8 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     const observe = (decision: GraphLayoutDecision) => retainRequestGraphLayoutDecision(request, decision, 'primary')
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
       const layout = { uncertifiedLayout: swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout }
-      const write = () => {
-        const written = writeFinalRouteGraphSvg(drawing, request)
-        return { output: written.output, layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
-      }
-      return use({ layout, write, draw: write })
+      const evidence = () => ({ ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) })
+      return use({ layout, write: () => ({ output: writeFinalRouteGraphSvg(drawing, request, 'final').output, layout: evidence() }), draw: () => ({ output: writeFinalRouteGraphSvg(drawing, request).output, layout: evidence() }) })
     }))
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
       () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>

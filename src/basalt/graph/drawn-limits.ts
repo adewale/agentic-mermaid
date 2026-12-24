@@ -15,6 +15,7 @@ import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { buildShadowDefs } from '../../theme.ts'
 import { visitGraphConnectorPathLiteral } from '../svg/connector-literal.ts'
 import { writtenGraphEventSvg, type WrittenGraphDocument } from '../svg/graph-document.ts'
+import type { DrawnGraphDocument } from '../svg/graph-connectors.ts'
 import type { GraphEvent, GraphSourcePaintOccurrence, RecordedGraphDocument } from '../svg/graph-records.ts'
 
 // A trusted drawing is charged for how many points it holds, not where they
@@ -30,7 +31,9 @@ type DrawnGraphBounds = Readonly<Record<keyof typeof LIMITS, number>>
 /** Refuse an oversized drawing as the other surfaces do, before its paint is
  * certified and before any byte is returned or cached. A limit with no bound
  * is never ruled out, so the exact walk decides it. */
-export function assertDrawnGraphLimits(output: WrittenGraphDocument): void {
+export function assertDrawnGraphLimits(output: DrawnGraphDocument): void {
+  // The one-pass writer hands over only a drawing its own bounds clear.
+  if ('onePass' in output) return
   const bound: Partial<DrawnGraphBounds> = boundDrawnGraph(output)
   for (const limit of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
     if (!(bound[limit]! <= LIMITS[limit])) { chargeDrawnGraph(output); return }
