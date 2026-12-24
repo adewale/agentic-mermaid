@@ -446,6 +446,13 @@ gone from code and current docs. Dated documents may keep old words.
   both, then specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
+- [ ] **TRANS-20 — Two Flowchart and State SVG writers on Basalt**
+  (`owner-decision`). `src/basalt/svg/one-pass.ts` writes and records each mark
+  in one pass, behind the internal `selectBasaltGraphWriter` (default
+  `'recorded'`, today's writer, which also draws the marks the new one does not
+  cover). If the owner approves the replacement, finish its coverage, flip the
+  default, and delete the recording writer, the selector, `one-pass-oracle.ts`
+  and `one-pass-ab.ts`; if not, delete the one-pass writer and the selector.
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the

@@ -84,7 +84,7 @@ export function readWrittenGraphPath(output: WrittenGraphBody, surfaceIndex: num
 }
 
 /** Original closed literal reader shared by genuine path occurrences. */
-function ownedLiteralPathRead(signature: string, literal: (write: NodePathLiteralWrite) => void): Extract<PaintPathRead, { kind: 'owned' }> {
+export function ownedLiteralPathRead(signature: string, literal: (write: NodePathLiteralWrite) => void): Extract<PaintPathRead, { kind: 'owned' }> {
   let moveCount = 0, characters = 0
   literal((part, kind) => { characters += part.length; if (kind === 'command' && part === 'M') moveCount++ })
   if (characters !== signature.length) throw new TypeError('Written path disagrees with its actual literal program')

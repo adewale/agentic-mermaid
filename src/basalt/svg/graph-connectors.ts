@@ -45,6 +45,8 @@ import type { IdentityTable } from '../core/tables.ts'
 import { writeFinalGraphSvg, type WrittenGraphDocument } from './graph-document.ts'
 import type { IdentityEntry } from '../core/tables.ts'
 import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
+import { onePassCovers, writeOnePass, UNCOVERED, type OnePassGraphDocument } from './one-pass.ts'
+import { basaltGraphWriterRuns, basaltGraphWriterSelection } from '../../render-options-snapshot.ts'
 const isOrdinaryImageNode = (node: GraphNodeDrawingMetadata): boolean => nodePaintProgram(node) === 'image'
 const isUnknownIconNode = (node: GraphNodeDrawingMetadata): boolean => nodePaintProgram(node) === 'unknown-icon'
 const isKnownIconNode = (node: GraphNodeDrawingMetadata): boolean => nodePaintProgram(node) === 'known-icon'
@@ -1104,7 +1106,7 @@ function assertDrawingBackendConformance(request: ResolvedRenderRequest): void {
 /** The original preparation/title transaction, with final emission deferred
  * until the selected consumer actually needs bytes. */
 export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: number, request: ResolvedRenderRequest,
-  use: (title: RouteTitle | undefined, write: { (boundary: 'record'): RecordedGraphDocument; (boundary?: 'final'): WrittenGraphDocument; (boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument }) => T): T {
+  use: (title: RouteTitle | undefined, write: { (boundary: 'record'): RecordedGraphDocument; (boundary?: 'final'): WrittenGraphDocument; (boundary: 'drawn'): DrawnGraphDocument; (boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument }) => T): T {
   const prepared = prepareRouteRectangleDrawing(state, canvas, request)
   predeclareRouteDrawing(state.placement.identities, prepared)
   const checkpoint = state.checkpoint()
@@ -1112,10 +1114,11 @@ export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: numb
     const title = applyRouteTitle(state, canvas, request)
     function write(boundary: 'record'): RecordedGraphDocument
     function write(boundary?: 'final'): WrittenGraphDocument
+    function write(boundary: 'drawn'): DrawnGraphDocument
     function write(boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument
-    function write(boundary: 'record' | 'final' = 'final'): RecordedGraphDocument | WrittenGraphDocument {
-      if (boundary === 'final') assertDrawingBackendConformance(request)
-      return finishRouteGraphDrawing(prepared, request, boundary, title)
+    function write(boundary: 'record' | 'final' | 'drawn' = 'final'): RecordedGraphDocument | DrawnGraphDocument {
+      if (boundary !== 'record') assertDrawingBackendConformance(request)
+      return boundary === 'drawn' ? drawRouteGraph(prepared, request, title) : finishRouteGraphDrawing(prepared, request, boundary, title)
     }
     const result = use(title, write)
     state.commit(checkpoint)
@@ -1125,6 +1128,22 @@ export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: numb
     throw error
   }
 }
+/** A drawn Flowchart or State document: today's writer's, or the one-pass
+ * writer's when the internal selector names it and it covers the drawing. */
+export type DrawnGraphDocument = WrittenGraphDocument | OnePassGraphDocument
+const finishing = (request: ResolvedRenderRequest) => ({ idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+function drawRouteGraph(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, title: RouteTitle | undefined): DrawnGraphDocument {
+  if (basaltGraphWriterSelection() === 'one-pass') {
+    const drawing: RouteRectangleDrawing = ({ ...prepared, ...(title ? { title } : {}) })
+    if (onePassCovers(drawing)) try {
+      const drawn = writeOnePass(drawing, finishing(request))
+      basaltGraphWriterRuns['one-pass']++
+      return drawn
+    } catch (error) { if (error !== UNCOVERED) throw error }
+  }
+  basaltGraphWriterRuns.recorded++
+  return finishRouteGraphDrawing(prepared, request, 'final', title)
+}
 /** Shared original final drawing work; projection stays in its source owner. */
 function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record', title: RouteTitle | undefined): RecordedGraphDocument
 function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'final', title: RouteTitle | undefined): WrittenGraphDocument
@@ -1132,18 +1151,20 @@ function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: Resol
 function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, boundary: 'record' | 'final', title: RouteTitle | undefined): RecordedGraphDocument | WrittenGraphDocument {
   const drawing: RouteRectangleDrawing = ({ ...prepared, ...(title ? { title } : {}) })
   const recorded = recordGraph(drawing, request.source.originalText) as RecordedGraphDocument
-  return boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+  return boundary === 'record' ? recorded : writeFinalGraphSvg(recorded, finishing(request))
 }
 
 /** The winning viewport trial already performed its actual title phase.
  * Only this operation can continue; drawing and conformance are still unpaid. */
-export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest): WrittenGraphDocument {
+export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest): WrittenGraphDocument
+export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest, boundary: 'drawn'): DrawnGraphDocument
+export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest, boundary?: 'drawn'): DrawnGraphDocument {
   const projected = operation, prepared = prepareProjectedRouteRectangleDrawing(operation, request)
   predeclareRouteDrawing(projected.state.placement.identities, prepared)
   const producer = (projected.state), checkpoint = producer.checkpoint()
   try {
     assertDrawingBackendConformance(request)
-        const written = finishRouteGraphDrawing(prepared, request, 'final', projected.title)
+        const written = boundary ? drawRouteGraph(prepared, request, projected.title) : finishRouteGraphDrawing(prepared, request, 'final', projected.title)
         producer.commit(checkpoint)
     return written
   } catch (error) { producer.rollback(checkpoint); throw error }
@@ -1162,7 +1183,7 @@ function writeFinalRouteDrawing(prepared: RouteRectangleDrawing, request: Resolv
     predeclareRouteDrawing(prepared.source.identities, prepared)
   return prepared.source.withJournal(() => {
     const recorded = recordGraph(prepared, request.source.originalText) as RecordedGraphDocument
-    const output = writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
+    const output = writeFinalGraphSvg(recorded, finishing(request))
     return { output }
   })
 }

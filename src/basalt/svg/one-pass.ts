@@ -1,0 +1,599 @@
+// The one-pass graph writer (Basalt plan decision 30; behind
+// selectBasaltGraphWriter, default off). Each paint call writes its mark: the
+// call formats the mark's numbers once and puts them in the mark's SVG and in
+// the read record the paint checker reads. A group holds its opening tag and
+// its children. One walk then appends the strings in draw order and gives each
+// mark its key, owner and ancestors. The viewBox is the union of the marks'
+// painted envelopes, so the root tag is written last.
+//
+// A drawing with a mark this writer does not write yet is left to today's
+// writer: `onePassCovers` says so before anything is written, and the few
+// cases only known while writing throw UNCOVERED, having changed nothing.
+import { decodeXML } from 'entities'
+import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
+import { graphGroupHeader } from '../../graph-group-header.ts'
+import { escapeAttr, renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
+import { applyOutputSecurityFindings, isSafeActionHref, type OutputSecurityDiagnostic, type SecurityFindings } from '../../output-security.ts'
+import type { ResolvedRenderRequest } from '../../render-contract.ts'
+import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
+import { relationAccessibility } from '../../scene/accessibility.ts'
+import { sceneAssertionsEnabled } from '../../scene/assertions.ts'
+import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds } from '../../scene/bounds.ts'
+import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
+import { captureDirectPaintDefinitions, createPaintWork, MAX_OCCLUSION_OPERATIONS, readDirectPaintHeader, reserveDirectPaintGroup, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, retainDirectPaintReadEmission, verifyDirectPaintMarkerResources } from '../../scene/direct-paint-emission.ts'
+import { drawingHeaderFields, type CommonDocumentRecipe, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphStateNoteDrawingFactory } from '../../scene/drawing.ts'
+import { writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
+import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
+import { retainUnmeasuredPaintText, shapePaints, textPaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
+import type { ConnectorContourSemantics, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
+import { writtenPoint } from '../../scene/marks.ts'
+import { roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
+import { certifyPaintReads, MAX_ISSUES, PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
+import { withUnmeasuredText } from '../../scene/positioned.ts'
+import { measureRenderStage } from '../../render-stages.ts'
+import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
+import { paintEnvelopeExtrema, paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
+import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, validateDirectSceneHeader, type SceneCharges } from '../../scene/scene-validation-core.ts'
+import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
+import { safeCssPaint } from '../../shared/css-color.ts'
+import { cssPixelLength } from '../../shared/css-pixel-length.ts'
+import type { Rectangle } from '../../shared/rectangle.ts'
+import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
+import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
+import { createCommonPaletteCssResolver } from '../../theme.ts'
+import type { ConnectorSource } from '../paint/connectors.ts'
+import type { BasaltMarks } from '../paint/marks.ts'
+import { nodePaintProgram } from '../paint/nodes.ts'
+import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
+import { visitGraphConnectorPathLiteral, type GraphConnectorPathLiteral } from './connector-literal.ts'
+import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
+import type { GraphFinalOptions } from './graph-document.ts'
+import { refuse } from './graph-presentation.ts'
+import type { Marker, SourceMarkerLiteral, WrittenMarkerDefinition } from './graph-records.ts'
+import { captureLeafPaint, escapeWrittenAttr as esc, type LeafPaint } from './leaves.ts'
+import { writtenMarkerDescriptor } from './marker-definition.ts'
+import { writeMarkerDefinitions, type WrittenMarkerDefinitions } from './marker-definitions.ts'
+import { createReadPaintRecorder } from './paint-recorder.ts'
+import { compoundRead, connectorRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
+import { lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
+
+/** Thrown, before anything is changed, for a drawing only known while writing
+ * to need today's writer. */
+export const UNCOVERED = Object.freeze({ uncovered: true })
+const uncovered = (): never => { throw UNCOVERED }
+
+const COVERED_BODIES: ReadonlySet<string | undefined> = new Set(['rectangle', 'diamond', 'classic-numeric', 'numeric-semantic', 'floating-note'])
+/** Whether every mark of this drawing is one the one-pass writer writes. */
+export function onePassCovers(drawing: RouteRectangleDrawing): boolean {
+  return drawing.notes.length === 0
+    && drawing.nodes.every(node => COVERED_BODIES.has(nodePaintProgram(node.metadata)))
+    && drawing.groups.every(group => !group.metadata.poolLane && !group.metadata.sideHeader)
+}
+
+type Point = Readonly<{ x: number; y: number }>
+type PieceKind = 'command' | 'number' | 'separator'
+/** A written mark: its bytes, and what the walk needs to record its paint. */
+interface Mark {
+  readonly group: false
+  readonly kind: 'shape' | 'text' | 'connector' | 'document'
+  readonly id: string
+  readonly role: SceneRole
+  /** The subject the paint program named, else the nearest group's. */
+  readonly owner?: SceneOwner
+  /** A connector's public identity, its owner outside any group. */
+  readonly identity?: SceneOwner
+  /** One element per line; empty for the document's open and close. */
+  readonly svg: string
+  readonly elements: number
+  readonly text: boolean
+  /** Whether the paint work could pay for this mark's capture. */
+  readonly captured: boolean
+  readonly hidden: boolean
+  readonly bounds?: Rectangle
+  readonly reads: DirectPaintReadSource
+  readonly gaps?: readonly string[]
+  readonly unmeasured?: Readonly<{ text: string; reason: string }>
+  /** A connector's labels and its source markers, for the paint work. */
+  readonly labels?: number
+  readonly markerStart?: MarkerDescriptor
+  readonly markerEnd?: MarkerDescriptor
+  readonly definitions?: WrittenMarkerDefinitions
+}
+interface Group {
+  readonly group: true
+  readonly open: string
+  /** The ancestor its children's paint names. */
+  readonly own: SceneOwner
+  readonly captured: boolean
+  readonly children: readonly { readonly node: Token; readonly indent: number }[]
+}
+type Token = Mark | Group
+
+const DOCUMENT: DirectPaintReadSource = { kind: 'document' }
+const NO_ANCESTORS: readonly SceneOwner[] = []
+const WORLD: SceneTransform = { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
+const IDENTITY = [1, 0, 0, 1, 0, 0] as const
+const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) && Number.isFinite(bounds.right) && Number.isFinite(bounds.bottom) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
+const n = (value: number): number => Number(formatSvgNumber(value))
+/** A route's points are read as its geometry, its route and hit records and
+ * its terminal projection; this bounds their cost, so about 12,000 routed
+ * points in one drawing use the whole paint allowance. */
+const ROUTE_POINT_UNITS = 32
+/** Basalt's own work for checking one emitted marker definition: markers
+ * come from a closed set of admitted programmes, so a constant bounds it. */
+const MARKER_UNITS = 16
+// The Scene's limits on a drawing (drawn-limits.ts): a UTF-16 code unit
+// encodes to at most three UTF-8 bytes; beside its route and markers a
+// connector is charged two endpoints, two route tangents and at most one
+// label anchor; a contour its two ends and their two tangents.
+const BYTES_PER_CHARACTER = 3, CONNECTOR_POINTS = 5, CONTOUR_POINTS = 4
+function markerPoints(marker: MarkerDescriptor | undefined): number { return marker ? 1 + geometryPoints(marker.geometry) : 0 }
+function geometryPoints(geometry: Geometry | undefined): number {
+  if (geometry?.kind === 'compound') return geometry.children.reduce((sum, child) => sum + geometryPoints(child), 0)
+  return geometry && 'points' in geometry ? geometry.points?.length ?? 0 : 0
+}
+
+export interface OnePassGraphDocument {
+  readonly onePass: true
+  readonly svg: string
+  readonly request: ResolvedRenderRequest
+  readonly security: SecurityFindings
+  readonly compact: boolean
+  /** Admission of the style-scoped bytes, before optional compaction. */
+  readonly admitPrecompact: () => void
+  /** The header the Scene validator admits and the one paint is checked against. */
+  readonly finalHeader: Omit<SceneDoc, 'parts'>
+  readonly header: Omit<SceneDoc, 'parts'>
+  readonly viewport: Readonly<{ expanded: boolean; viewport: Readonly<{ x: number; y: number; width: number; height: number }> }>
+  /** What the paint checker reads: every mark's record, in paint order. */
+  readonly inspection: ScenePaintGeometryInspection
+  readonly gaps: readonly Readonly<{ id: string; message: string }>[]
+  readonly labels: PaintLabelVisitor
+  /** Whether the theme's shadow, which the checker does not describe, is drawn. */
+  readonly shadow: boolean
+  /** Upper bounds on what the Scene validator would charge this drawing. */
+  readonly bound: SceneCharges
+}
+
+export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalOptions): OnePassGraphDocument {
+  const request = native.request, prefix = options.idPrefix ?? '', compact = options.compact ?? false
+  if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') throw new TypeError('Invalid graph finishing option')
+  const slab = native.source.geometry, boxes = slab.boxes
+  // One allowance spans the capture below and the checker's predicates. A
+  // request that lowers a retained Scene (strict, asserted) does not spend it.
+  const workModel = sceneAssertionsEnabled(request) ? 'retained-scene' : 'direct-emission'
+  const work = createPaintWork(workModel === 'retained-scene' ? Infinity : MAX_OCCLUSION_OPERATIONS), pay = work.pay
+  let uncertain = false
+  const unknown = (): void => { uncertain = true }
+  const initialHeaderCaptured = pay()
+  if (!initialHeaderCaptured) uncertain = true
+  /** One unit per written fragment; exhaustion leaves the verdict uncertain. */
+  const capture = (units = 1): boolean => { if (pay(units)) return true; uncertain = true; return false }
+  const slots = (count: number): void => { if (count > LIMITS.maxNodes || !pay(count)) uncertain = true }
+  // The running totals the Scene validator's limits are judged against.
+  let points = 0, textCharacters = 0
+
+  let recipe!: CommonDocumentRecipe, compiled!: CompiledCommonHeader, capturedHeader!: Omit<SceneDoc, 'parts'>, colors!: ReturnType<typeof createCommonPaletteCssResolver>
+  let definitions: WrittenMarkerDefinitions | undefined
+  const originals = new Map<string, MarkerDescriptor>(), descriptors = new Map<WrittenMarkerDefinition, MarkerDescriptor | undefined>()
+
+  const spellings = new Map<string, { text: string; attr: string }>()
+  /** A paint as the final document spells it, and as its attribute holds it. */
+  const colour = (value: string): { text: string; attr: string } => {
+    let found = spellings.get(value)
+    if (!found) {
+      const attr = colors.css(escapeAttr(value)), text = decodeXML(attr)
+      if (safeCssPaint(text) === undefined) throw new TypeError('Resolved writer paint must remain non-fetching safe CSS')
+      spellings.set(value, found = { text, attr })
+    }
+    return found
+  }
+  /** The paint attributes of the last `paintOf`, in written order. */
+  let paintAttrs = ''
+  const paintOf = (paint: LeafPaint): LeafPaint => {
+    captureLeafPaint(paint)
+    const written: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
+    paintAttrs = ''
+    if (paint.fill !== undefined) { const c = colour(paint.fill); written.fill = c.text; paintAttrs += ` fill="${c.attr}"` }
+    if (paint.stroke !== undefined) { const c = colour(paint.stroke); written.stroke = c.text; paintAttrs += ` stroke="${c.attr}"` }
+    if (paint.strokeWidth !== undefined) { written.strokeWidth = formatSvgNumericAttribute('stroke-width', paint.strokeWidth); paintAttrs += ` stroke-width="${esc(written.strokeWidth)}"` }
+    if (paint.strokeDasharray !== undefined) { written.strokeDasharray = formatSvgNumericAttribute('stroke-dasharray', paint.strokeDasharray); paintAttrs += ` stroke-dasharray="${esc(written.strokeDasharray)}"` }
+    return written
+  }
+  const identity = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) ? ` data-id="${esc(id)}" data-role="${esc(role)}"` : ''
+
+  /** One written element of a shape: its bytes, its record and its paint. */
+  interface Piece { readonly svg: string; readonly geometry: PaintGeometryRead; readonly paint: LeafPaint }
+  const piece = (tag: string, attrs: string, geometry: PaintGeometryRead, paint: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
+    const written = paintOf(paint)
+    return { svg: `<${tag}${className ? ` class="${esc(className)}"` : ''}${attrs}${paintAttrs}${id === undefined ? '' : identity(id, role)} />`, geometry, paint: written }
+  }
+  const rectPiece = (x: number, y: number, width: number, height: number, rx: number | undefined, ry: number | undefined, paint: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
+    const sx = formatSvgNumber(x), sy = formatSvgNumber(y), sw = formatSvgNumber(width), sh = formatSvgNumber(height)
+    let attrs = ` x="${sx}" y="${sy}" width="${sw}" height="${sh}"`
+    const values: { x: number; y: number; width: number; height: number; rx?: number; ry?: number } = { x: Number(sx), y: Number(sy), width: Number(sw), height: Number(sh) }
+    if (rx !== undefined) { const s = formatSvgNumber(rx); attrs += ` rx="${s}"`; values.rx = Number(s) }
+    if (ry !== undefined) { const s = formatSvgNumber(ry); attrs += ` ry="${s}"`; values.ry = Number(s) }
+    return piece('rect', attrs, scalarRead('rect', values), paint, id, role, className)
+  }
+  const polygonPiece = (vertices: readonly Point[], paint: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
+    if (vertices.length < 3) refuse()
+    const values = vertices.map(vertex => ({ x: n(vertex.x), y: n(vertex.y) }))
+    points += values.length
+    return piece('polygon', ` points="${esc(formatSvgNumericAttribute('points', values.map(value => `${value.x},${value.y}`).join(' ')))}"`, pointsRead('polygon', values), paint, id, role, className)
+  }
+  /** One primitive of a shape. `box` draws a rectangle as that slab frame. */
+  const geometryPiece = (geometry: Geometry, paint: LeafPaint, id: string | undefined, role: SceneRole, className: string | undefined, box?: number): Piece => {
+    switch (geometry.kind) {
+      case 'rect': return box === undefined ? rectPiece(geometry.x, geometry.y, geometry.width, geometry.height, geometry.rx, geometry.ry, paint, id, role, className)
+        : rectPiece(boxes.x[box]!, boxes.y[box]!, boxes.width[box]!, boxes.height[box]!, geometry.rx, geometry.ry, paint, id, role, className)
+      case 'circle': { const v = { cx: n(geometry.cx), cy: n(geometry.cy), r: n(geometry.r) }; return piece('circle', ` cx="${formatSvgNumber(v.cx)}" cy="${formatSvgNumber(v.cy)}" r="${formatSvgNumber(v.r)}"`, scalarRead('circle', v), paint, id, role, className) }
+      case 'ellipse': { const v = { cx: n(geometry.cx), cy: n(geometry.cy), rx: n(geometry.rx), ry: n(geometry.ry) }; return piece('ellipse', ` cx="${formatSvgNumber(v.cx)}" cy="${formatSvgNumber(v.cy)}" rx="${formatSvgNumber(v.rx)}" ry="${formatSvgNumber(v.ry)}"`, scalarRead('ellipse', v), paint, id, role, className) }
+      case 'line': { const v = { x1: n(geometry.x1), y1: n(geometry.y1), x2: n(geometry.x2), y2: n(geometry.y2) }; return piece('line', ` x1="${formatSvgNumber(v.x1)}" y1="${formatSvgNumber(v.y1)}" x2="${formatSvgNumber(v.x2)}" y2="${formatSvgNumber(v.y2)}"`, scalarRead('line', v), paint, id, role, className) }
+      case 'polygon': return polygonPiece(geometry.points, paint, id, role, className)
+      default: return refuse()
+    }
+  }
+  const shapeMark = (id: string, role: SceneRole, owner: SceneOwner | undefined, only: Piece): Mark => {
+    const hidden = !shapePaints(only.paint), bounds = hidden ? undefined : only.geometry.paintedBounds(only.paint, undefined)
+    return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: only.svg, elements: 1, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+      reads: { kind: 'shape', geometry: only.geometry, paint: only.paint, ...(hidden ? {} : { pieceEnvelopes: [bounds] }) } }
+  }
+  type ShapeFields = Readonly<{ id: string; role: SceneRole; owner?: SceneOwner; geometry: Geometry; paint: MarkPaint; childPaints?: readonly MarkPaint[]; attributes?: Readonly<{ className?: string }>; transform?: unknown }>
+  /** A shape as one mark. A source compound stays one mark, even with one
+   * child: its summary paint is the source's, and each piece keeps its own. */
+  const shape = (fields: ShapeFields, box?: number): Mark => {
+    if (fields.transform) uncovered()
+    const { id, role, owner, geometry } = fields, className = fields.attributes?.className
+    if (geometry.kind !== 'compound') return shapeMark(id, role, owner, geometryPiece(geometry, fields.paint, id, role, className, box))
+    const pieces = geometry.children.map((child, at) => geometryPiece(child, fields.childPaints?.[at] ?? fields.paint, at ? undefined : id, role, at ? undefined : className, at ? undefined : box))
+    const summary = fields.paint, paints = pieces.map(each => each.paint), hidden = [summary, ...paints].every(paint => !shapePaints(paint))
+    const read = compoundRead(pieces.map(each => each.geometry), geometry.children.map(child => Object.keys(child)), paints)
+    const bounds = hidden ? undefined : read.paintedBounds(summary, undefined)
+    return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: pieces.map(each => each.svg).join('\n'), elements: pieces.length, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+      reads: { kind: 'shape', geometry: read, paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: pieces.map(each => each.geometry.paintedBounds(each.paint, WORLD)) }) } }
+  }
+  type TextFields = Parameters<DrawingFactory<Token>['text']>[0]
+  const text = (fields: TextFields): Mark => {
+    const block = fields.block, owner = fields.owner
+    if (fields.transform || fields.baselineShift !== undefined || !block) return uncovered()
+    const paint = paintOf(fields.paint), className = fields.attributes?.className
+    const family = block.fontFamily ? formatSvgNumericAttribute('font-family', block.fontFamily) : undefined
+    const fontSize = formatSvgNumber(block.fontSize), fontWeight = formatSvgNumber(block.fontWeight), spacing = block.letterSpacing !== 0 ? formatSvgNumber(block.letterSpacing) : undefined
+    const emissions: PreparedTextEmission[] = []
+    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize,
+      `${className ? `class="${esc(className)}" ` : ''}text-anchor="${esc(fields.anchor)}"${family === undefined ? '' : ` font-family="${esc(family)}"`} font-size="${fontSize}" font-weight="${fontWeight}"${spacing === undefined ? '' : ` letter-spacing="${spacing}"`}${paintAttrs}${identity(fields.id, fields.role)}`,
+      0.35, block.prepared.display === 'literal', emission => { emissions.push(emission) })
+    const root = emissions.find(emission => emission.kind === 'root')!, descendants = emissions.some(emission => emission.kind !== 'root')
+    const hidden = !textPaints(emissions.some(emission => (!descendants || emission.kind !== 'root') && emission.text.trim() !== ''), paint)
+    let bounds: Rectangle | undefined, gap: string | undefined, unmeasured: Mark['unmeasured']
+    if (!hidden) {
+      const extent = paintedStrokeExtent(paint, false)
+      const local = writtenPreparedTextBounds({ block: root.block, x: Number(root.x), y: Number(root.y!), fontSize: Number(fontSize), fontWeight: Number(fontWeight), fontFamily: family ?? recipe.font, letterSpacing: Number(spacing ?? 0), emissions })
+      if (!local) gap = 'Actual written text line/fragment placement is unfinished'
+      else {
+        unmeasured = local.unmeasured
+        if (extent !== undefined) bounds = paintedBox(local.occupied, extent, false, undefined)
+      }
+    }
+    textCharacters += block.text.length
+    return { group: false, kind: 'text', id: fields.id, role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+      reads: { kind: 'text', paint }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}) }
+  }
+  const document = (id: string, role: SceneRole): Mark => ({ group: false, kind: 'document', id, role, svg: '', elements: 0, text: false, captured: capture(), hidden: true, reads: DOCUMENT })
+  /** A group's capture: its child slots, its own fragment and its context. */
+  const group = (open: string, publicId: string | undefined, diagnosticId: string, role: SceneRole, children: Group['children'], source: GraphGroupFieldProgram | undefined): Group => {
+    slots(children.length)
+    if (!source) return refuse()
+    const captured = capture(), reserved = captured && reserveDirectPaintGroup(pay)
+    if (captured && !reserved) uncertain = true
+    if (!pay()) uncertain = true
+    const context = source.paintContext
+    if (!context) uncertain = true
+    // No graph paint program sets a group paint, visibility or transform here.
+    if (context?.paint || context?.visibility || context?.transform) uncovered()
+    return { group: true, open, own: { id: captured ? publicId ?? diagnosticId : diagnosticId, role }, captured, children }
+  }
+
+  const band = (band: GraphHeaderBandRecipe): Mark => {
+    if (band.side !== undefined) uncovered()
+    const p = topRoundedRectOperands(band.x, band.y, band.width, band.height, band.radius), x = n(p.x), y = n(p.y), right = n(p.right), bottom = n(p.bottom)
+    const tokens: string[] = [], kinds: PieceKind[] = [], write: NodePathLiteralWrite = (part, kind) => { tokens.push(part); kinds.push(kind) }
+    if (p.r === 0) squareHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom)
+    else roundedHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom, n(p.r), n(p.topStart), n(p.topEnd), n(p.shoulderY))
+    const d = formatSvgNumericAttribute('d', tokens.join(''))
+    return shapeMark(band.id, 'group-header', undefined, piece('path', ` d="${esc(d)}"`, pathRead(d, tokens, kinds), band.paint, band.id, 'group-header'))
+  }
+
+  const descriptor = (marker: MarkerDescriptor | undefined): { id: string; value: MarkerDescriptor | undefined } | undefined => {
+    if (!marker) return undefined
+    const binding = definitions!.markerBindings.get(marker.id)
+    if (!binding) throw new TypeError('Connector marker has no emitted definition')
+    const definition = definitions!.markerDefinitions[binding.definition]!
+    if (!descriptors.has(definition)) descriptors.set(definition, writtenMarkerDescriptor(definition))
+    return { id: binding.id, value: descriptors.get(definition) }
+  }
+  const connector = (r: GraphConnectorRecipe, label: string | undefined): Mark => {
+    const { geometry, stroke: authored, markers: resources } = r, invisible = r.style === 'invisible'
+    if (authored) {
+      if (safeCssPaint(authored.color) === undefined || cssPixelLength(authored.width) === undefined || cssPixelLength(authored.width)! < 0) refuse()
+      if (authored.dash !== undefined && !/^(?:4 4|8 4)$/.test(authored.dash)) refuse()
+    }
+    if (invisible ? authored !== undefined || resources !== undefined : !authored) refuse()
+    for (const marker of [resources?.start, resources?.end]) if (marker && originals.get(marker.id) !== marker) throw new TypeError('Connector marker does not belong to its definitions')
+    const commands = geometry.kind === 'path' ? geometry.commands : undefined
+    if (commands && commands.syntax !== 'rounded' && commands.syntax !== 'cubic') refuse()
+    // What the source declares: how many points the Scene would hold for this
+    // route, and whether each end has a tangent to turn a marker along.
+    let samples = 0
+    let declared: readonly Pick<ConnectorContourSemantics, 'startTangent' | 'endTangent'>[]
+    const sampled = (): Point[] => { const out: Point[] = []; visitProjectedConnectorPoints(commands!.start, commands!.segments, point => { out.push(writtenPoint(point)); return true }, 0.5); return out }
+    const chord = (at: readonly Point[]): ConnectorContourSemantics | undefined => readConnectorContour({ first: () => at[0], last: () => at.at(-1), closed: () => false, scalarLine: () => false,
+      pairs(reverse, visit, proceed = true) { if (reverse) for (let i = at.length - 1; i > 0 && proceed; i--) proceed = visit(at[i - 1]!, at[i]!); else for (let i = 1; i < at.length && proceed; i++) proceed = visit(at[i - 1]!, at[i]!) } })
+    // The written points: every operand formatted once. An invisible route is
+    // not written, so its record keeps the layout's own numbers.
+    const at: Point[] = [], store = (point: Point): number => at.push(invisible ? { x: point.x, y: point.y } : { x: n(point.x), y: n(point.y) }) - 1
+    let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string, contours: readonly ConnectorContourSemantics[], path: GraphConnectorPathLiteral | undefined
+    if (commands) {
+      visitProjectedConnectorPoints(commands.start, commands.segments, () => { samples++; return true }, 0.5)
+      const supplied = connectorPathContours(commands.start, commands.segments)
+      const derived = supplied.every(contour => contour.startTangent && contour.endTangent) ? undefined : chord(sampled())
+      declared = supplied.map((contour, index) => ({ startTangent: contour.startTangent ?? (index === 0 ? derived?.startTangent : undefined), endTangent: contour.endTangent ?? (index === 0 ? derived?.endTangent : undefined) }))
+      path = { syntax: commands.syntax as 'rounded' | 'cubic', start: store(commands.start), commands: commands.segments.map(segment => segment.kind === 'line' ? { kind: 'line', end: store(segment.end) }
+        : segment.kind === 'quadratic' ? { kind: 'quadratic', control: store(segment.control), end: store(segment.end) }
+          : { kind: 'cubic', control1: store(segment.control1), control2: store(segment.control2), end: store(segment.end) }) }
+      const tokens: string[] = [], kinds: PieceKind[] = [], write: NodePathLiteralWrite = (part, kind) => { tokens.push(part); kinds.push(kind) }
+      visitGraphConnectorPathLiteral(path, (index, delimiter) => { write(formatSvgNumber(at[index]!.x), 'number'); write(delimiter, 'separator'); write(formatSvgNumber(at[index]!.y), 'number') }, write)
+      value = formatSvgNumericAttribute('d', tokens.join(''))
+      if (value.length > LIMITS.maxTextLength) uncovered()
+      read = pathRead(value, tokens, kinds)
+      const segments = path.commands.map((command): ConnectorPathProjectionSegment => command.kind === 'line' ? { kind: 'line', end: at[command.end]! }
+        : command.kind === 'quadratic' ? { kind: 'quadratic', control: at[command.control]!, end: at[command.end]! }
+          : { kind: 'cubic', control1: at[command.control1]!, control2: at[command.control2]!, end: at[command.end]! })
+      contours = connectorPathContours(at[path.start]!, segments)
+    } else {
+      if (geometry.kind !== 'polyline') return refuse()
+      for (const point of geometry.points) store(point)
+      samples = at.length
+      value = formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' '))
+      read = pointsRead('polyline', at)
+      const contour = chord(invisible ? geometry.points.map(writtenPoint) : at)
+      contours = contour ? [contour] : []
+      declared = contours
+    }
+    const labels = label ? 1 : 0
+    const captured = capture(1 + ROUTE_POINT_UNITS * samples)
+    if (!pay()) uncertain = true
+    points += CONNECTOR_POINTS + declared.length * CONTOUR_POINTS + labels + markerPoints(resources?.start) + markerPoints(resources?.end) + samples
+    // Sanitizing a label replaces characters one for one or two for one.
+    if (label) textCharacters += label.length
+    const first = at[0]!, last = at.at(-1)!
+    // SVG gives a path of zero length the positive x direction, and draws its
+    // markers: https://www.w3.org/TR/SVG2/paths.html#PathDirectionality
+    if ((commands ? commands.segments.length > 0 : at.length > 1) && at.every(point => point.x === first.x && point.y === first.y)) contours = contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } }))
+    const gaps: string[] = []
+    const start = descriptor(resources?.start), end = descriptor(resources?.end)
+    for (const marker of [start, end]) if (marker && !marker.value) gaps.push('Actual emitted marker definition has no scalar binding')
+    const markers = { start: start?.value, end: end?.value, mid: [] }
+    const sourceUnknown = !!resources?.start && !declared[0]?.startTangent || !!resources?.end && !declared.at(-1)?.endTangent
+    const unknownOrientation = sourceUnknown || !!markers.start && !contours[0]?.startTangent || !!markers.end && !contours.at(-1)?.endTangent
+    if (unknownOrientation) gaps.push(sourceUnknown ? 'Original unknown-orientation marker signature has no scalar binding yet' : 'Actual emitted marker orientation has no scalar binding')
+    const endpoints = { from: r.from, to: r.to, start: {}, end: {} }
+    let svg = '', stroke: ConnectorStroke
+    if (invisible) stroke = { color: 'var(--_line)', width: '1', lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false }
+    else {
+      const paint = colour(authored!.color), width = formatSvgNumericAttribute('stroke-width', authored!.width), dash = authored!.dash === undefined ? undefined : formatSvgNumericAttribute('stroke-dasharray', authored!.dash)
+      stroke = { color: paint.text, width, ...(dash === undefined ? {} : { dash: { array: dash } }), lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false }
+      const accessibility = relationAccessibility({ id: r.publicId, role: 'edge', from: r.from, to: r.to }, r.accessibleLabel, r.direction)!
+      svg = `<${commands ? 'path' : 'polyline'} class="${esc(['edge', ...r.classNames].join(' '))}" data-style="${esc(r.style)}" data-arrow-start="${r.hasArrowStart}" data-arrow-end="${r.hasArrowEnd}"`
+        + (r.hasArrowStart ? ` data-marker-start="${esc(r.startMarker!)}"` : '') + (r.hasArrowEnd ? ` data-marker-end="${esc(r.endMarker!)}"` : '')
+        + (r.label ? ` data-label="${esc(r.label)}"` : '') + (r.curve ? ` data-curve="${esc(r.curve)}"` : '') + (r.animation ? ` data-animate="true" data-animation="${esc(r.animation)}"` : '')
+        + ` ${commands ? 'd' : 'points'}="${esc(value)}" fill="${colour('none').attr}" stroke="${paint.attr}" stroke-width="${esc(width)}"` + (dash === undefined ? '' : ` stroke-dasharray="${esc(dash)}"`)
+        + (start ? ` marker-start="${esc(`url(#${start.id})`)}"` : '') + (end ? ` marker-end="${esc(`url(#${end.id})`)}"` : '')
+        + ` data-relationship="flowchart-edge" data-direction="${esc(r.direction)}" data-id="${esc(r.publicId)}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
+        + ` role="${esc(accessibility.role)}" aria-roledescription="${esc(accessibility.roleDescription)}" aria-label="${esc(accessibility.label)}" />`
+    }
+    const joins = !!commands || at.length !== 2
+    const anchors = { starts: [first], ends: [last] }
+    const written = { lineStyle: lineStyle(r.style), endpoints, stroke, markers, labels: [], route: { closed: false, contours } }
+    const regions = invisible || unknownOrientation ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
+    const bounds = invisible ? undefined : connectorPaintReadBounds(written, { bounds: () => read.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [],
+      singleCubic() {
+        const only = path?.commands.length === 1 ? path.commands[0] : undefined
+        return only?.kind === 'cubic' ? ribbonCubicPointBounds(at[path!.start]!, at[only.control1]!, at[only.control2]!, at[only.end]!, Number.parseFloat(String(stroke.width)) / 2) : undefined
+      } }, undefined)
+    return { group: false, kind: 'connector', id: r.id, role: 'edge', identity: { id: r.publicId, role: 'edge' }, svg, elements: 1, text: false, captured, hidden: invisible, ...(bounds ? { bounds } : {}),
+      reads: connectorRead(written.lineStyle, endpoints, stroke, markers, { geometry: read, closed: false }, joins, regions), ...(gaps.length ? { gaps } : {}),
+      labels, ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}) }
+  }
+
+  const marks: BasaltMarks<Token> = {
+    graphDocumentOpen(open) {
+      recipe = captureCommonHeader(open); compiled = compileCommonHeaderSource(recipe)
+      capturedHeader = readDirectPaintHeader({ family: resolvedRenderExecutionPlanOf(request).family.id, width: open.width, height: open.height, colors: open.colors, transparent: open.transparent },
+        compiled.source.characters, () => compiled.source.root, undefined, work, unknown)
+      colors = createCommonPaletteCssResolver(open.colors, [compiled.source.attributes.find(attribute => attribute.name === 'style')!.value, compiled.style.slice(7, -8)])
+      return document('prelude', 'prelude')
+    },
+    graphMarkerDefinitions(defs) {
+      if (definitions || defs.id !== 'defs') refuse()
+      for (const marker of defs.markerResources) { if (originals.has(marker.id)) refuse(); originals.set(marker.id, marker); points += markerPoints(marker) }
+      definitions = writeMarkerDefinitions(defs.markerResources as readonly Marker[], originals, defs.colors, { prefix, compact: false, final: true }, colors)
+      return { ...document('defs', 'defs'), svg: definitions.svg, elements: 1, definitions }
+    },
+    documentClose: () => document('svg-close', 'chrome'),
+    shape: fields => shape(fields as ShapeFields),
+    text: fields => text(fields),
+    graphNodeGroup(r, source) {
+      if (r.href && !isSafeActionHref(r.href)) throw new TypeError('Graph node interaction must be a safe inert href')
+      return group(`<g class="${esc(r.className)}" data-id="${esc(r.publicId)}" data-label="${esc(sanitizeDisplayLines(r.label))}" data-shape="${esc(r.shape)}"${r.semanticShape ? ` data-semantic-shape="${esc(r.semanticShape)}"` : ''}${r.href ? ` data-href="${esc(r.href)}" role="link" tabindex="0"` : ''}${r.floatingNoteId !== undefined ? ` data-floating-note-id="${esc(r.floatingNoteId)}"` : ''} data-role="${r.role}">`,
+        r.publicId, r.id, 'node', r.children, source)
+    },
+    graphSubgraphGroup(r, source) {
+      return group(`<g class="${r.kind}" data-id="${esc(r.publicId)}"${r.kind === 'subgraph' ? ` data-region="subgraph" data-label="${esc(sanitizeDisplayLines(r.label!))}"` : ''}${r.parentId ? ` data-parent-id="${esc(r.parentId)}"` : ''} data-role="group">`,
+        r.publicId, r.id, 'group', r.children, source)
+    },
+    graphEdgeLabelGroup(r, source) {
+      return group(`<g class="edge-label" data-from="${esc(r.from)}" data-to="${esc(r.to)}" data-label="${esc(sanitizeDisplayLines(r.label))}">`, undefined, r.id, 'edge-label', r.children, source)
+    },
+    graphStateNoteGroup: uncovered,
+    graphHeaderBand: band,
+    graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
+  }
+  const frame = (at: number) => ({ x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]! })
+  const rectangles: GraphRectangleNodeFactory<Token, number> = { frame, rectangle: (_marks, at, fields) => shapeMark(fields.id, fields.role, undefined, rectPiece(boxes.x[at]!, boxes.y[at]!, boxes.width[at]!, boxes.height[at]!, fields.rx, fields.ry, fields.paint, fields.id, fields.role)) }
+  const diamonds: GraphDiamondNodeFactory<Token, number> = { frame, diamond: (_marks, _at, fields) => { if (fields.vertices.length !== 4) refuse(); return shapeMark(fields.id, 'node', undefined, polygonPiece(fields.vertices, fields.paint, fields.id, 'node')) } }
+  const numerics: GraphNumericNodeFactory<Token, number> = { frame, outline: (_marks, at, fields, sourceBody) => shape(fields, sourceBody === 'full-frame' ? at : undefined) }
+  const unwritten = { frame, path: uncovered, body: uncovered, placeholder: uncovered, artwork: uncovered, fallback: uncovered }
+  const row = (reference: number) => native.groups[reference] ?? refuse()
+  const groups: GraphGroupDrawingFactory<Token, number> = {
+    metadata: reference => row(reference).metadata, frame: reference => frame(row(reference).box), children: reference => row(reference).children,
+    header(reference, style) { const metadata = row(reference).metadata; return graphGroupHeader({ ...frame(row(reference).box), label: metadata.label, labelBlock: metadata.labelBlock, headerHeight: metadata.headerHeight, sideHeader: metadata.sideHeader }, style) },
+    shape: (_marks, reference, fields, sourceBody, path) => path ? uncovered() : shape(fields as ShapeFields, sourceBody === 'full-frame' ? row(reference).box : undefined),
+    text: (_marks, _reference, fields) => text(fields),
+    band: (_marks, _reference, recipe) => band(recipe),
+  }
+  const notes = { metadata: uncovered, frame: uncovered, anchor: uncovered, connection: uncovered, shape: uncovered, text: uncovered, leader: uncovered } as unknown as GraphStateNoteDrawingFactory<Token, number> & { connection(reference: number): undefined }
+  const edges: ConnectorSource<Token> = {
+    metadata: reference => native.edges[reference]?.metadata ?? refuse(),
+    points(reference) {
+      const path = native.source.edges[reference]!.path, start = slab.paths.pointStart[path]!, count = slab.paths.pointCount[path]!, out: Array<{ x: number; y: number }> = []
+      for (let at = start; at < start + count; at++) out.push(native.source.point(at))
+      return out
+    },
+    sourcePoint() {},
+    anchor: reference => { const label = native.source.edges[reference]!.label; return label === undefined ? undefined : native.source.point(label) },
+    block: reference => native.source.edges[reference]?.labelBlock,
+    connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label),
+    text: (_marks, _reference, fields) => text(fields),
+  }
+  const lowered = lowerRouteRectangleDrawing<Token>(marks, rectangles, diamonds, numerics, unwritten as unknown as GraphSemanticPathNodeFactory<Token, number>, unwritten as unknown as GraphImageNodeFactory<Token, number>,
+    unwritten as unknown as GraphIconFallbackNodeFactory<Token, number>, unwritten as unknown as GraphKnownIconNodeFactory<Token, number>, groups, notes, edges, (_title, fields) => text(fields), native)
+  slots(lowered.parts.length)
+  if (!definitions) return refuse()
+  const defs = definitions
+
+  // The header the checker reads: the root as written, in the family the
+  // finished document declares.
+  const finalHeader = drawingHeaderFields(lowered.family, lowered.width, lowered.height, lowered.colors, lowered.transparent)
+  const capturedFinal = pay()
+  if (!capturedFinal || !pay()) uncertain = true
+  const header = { ...capturedHeader, family: capturedFinal ? finalHeader.family : resolvedRenderExecutionPlanOf(request).family.id }
+
+  // The one walk: bytes in draw order, and each mark's paint record.
+  const recorder = createReadPaintRecorder(header), chunks: SvgDocumentChunk[] = []
+  const gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
+  const references: MarkerDescriptor[] = [], resources = new Map<string, SourceMarkerLiteral | undefined>(), observed = new WeakSet<ScenePaintGeometry>()
+  if (!initialHeaderCaptured) gaps.push({ id: 'source-context', message: 'Original creation/header accounting was not captured' })
+  let plain = '', elements = 0, occurrences = 0
+  const visit = (node: Token, key: string, indent: number, ancestors: readonly SceneOwner[], conditional: boolean): void => {
+    const pad = '\n' + ' '.repeat(indent)
+    if (node.group) {
+      plain += pad + node.open
+      elements += 2
+      const inner = [...ancestors, node.own], within = conditional || !node.captured, children = node.children
+      for (let at = 0; at < children.length; at++) visit(children[at]!.node, `${key}.${at}`, indent + children[at]!.indent, inner, within)
+      plain += pad + '</g>'
+      return
+    }
+    occurrences++
+    elements += node.elements
+    // The checker's work for this mark: its occurrence, then what it reads.
+    let seen = false
+    if (node.captured && reserveDirectPaintOccurrence(node.labels ?? 0, pay)) {
+      if (node.kind === 'connector') retainDirectPaintMarkerReferences({ start: () => node.markerStart, mid: () => [], end: () => node.markerEnd }, references, pay)
+      else if (node.definitions) captureDirectPaintDefinitions(node.definitions.source, resources, pay, unknown)
+      seen = !work.exhausted
+    }
+    if (node.gaps) for (const message of node.gaps) gaps.push({ id: node.id, message })
+    if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
+    const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
+    const has = !node.hidden && measured(node.bounds)
+    const primitive = recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
+      ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}), ...(conditional || !seen ? { visibility: 'conditional' as const } : {}),
+      ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, IDENTITY, true)
+    if (seen) observed.add(primitive)
+    if (node.elements === 0) return
+    const svg = indent && node.svg.includes('\n') ? node.svg.replace(/\n/g, pad) : node.svg
+    if (node.text && compact) { chunks.push({ kind: 'plain', value: plain + pad }, { kind: 'text', value: svg }); plain = '' } else plain += pad + svg
+  }
+  const backdrop = (options.pageBackdrop ?? false) && !recipe.transparent
+  if (backdrop) plain += `\n<rect width="${n(recipe.width)}" height="${n(recipe.height)}" fill="${esc(colors.attribute('var(--bg)') ?? 'var(--bg)')}" data-backdrop="page" />`
+  for (let at = 0; at < lowered.parts.length; at++) visit(lowered.parts[at]!, `scene.${at}`, 0, NO_ANCESTORS, false)
+  chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
+  verifyDirectPaintMarkerResources(references, resources, pay, MAX_OCCLUSION_OPERATIONS, true, unknown, {
+    expected(marker) { const value = defs.markerLiterals.get(marker); if (!value) throw new TypeError('Source marker was not emitted by this definition program'); return value },
+    characters: expected => expected.trimmedCharacters,
+    same: (actual, expected) => actual === expected,
+    sameData: (prior, marker) => prior === marker,
+    markupCost: marker => defs.markerLiterals.has(marker) ? MARKER_UNITS : undefined,
+  })
+  const inspection = recorder.finish()
+  retainUnmeasuredPaintText(inspection, unmeasured)
+  retainDirectPaintReadEmission(inspection, { operations: work.operations, exhausted: work.exhausted, uncertain, header, workModel }, primitive => observed.has(primitive))
+
+  // The viewBox: the canvas joined with every painted envelope, unless some
+  // unconditional paint is unmeasured.
+  let policy: OnePassGraphDocument['viewport'] | undefined
+  if (!inspection.primitives.some(primitive => primitive.visibility !== 'conditional' && primitive.coverage === 'unmeasured')) {
+    const extrema = paintEnvelopeExtrema(header.width, header.height, inspection.primitives), decision = paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
+    policy = { expanded: decision.repaired, viewport: decision.viewport }
+  }
+  const attribute = (name: string): string => compiled.source.attributes.find(each => each.name === name)!.value
+  const sourceStyle = attribute('style'), sourceCss = compiled.style.slice(7, -8)
+  const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : attribute('viewBox')
+  const budget = createFinalSvgByteBudget('style-scoped SVG output')
+  let characters = 0
+  const written = writeSvgDocument({ xmlns: attribute('xmlns'), width: attribute('width'), height: attribute('height'), viewBox, style: colors.css(sourceStyle), css: colors.css(sourceCss), viewport: policy },
+    chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, length => { characters = length; return budget.start(length) })
+
+  // Each labelled node's label box and the frame it must stay in.
+  const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
+  const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
+  for (const node of native.nodes) {
+    if (!node.metadata.label.trim()) continue
+    const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
+    const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
+    labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
+  }
+  const bound: SceneCharges = { points, nodes: elements + occurrences, textBytes: textCharacters * BYTES_PER_CHARACTER, serializationBytes: (characters + elements + compiled.source.characters + defs.source.characters) * BYTES_PER_CHARACTER }
+  // A drawing these bounds cannot clear is charged exactly, by today's writer.
+  if (!(bound.points <= LIMITS.maxPoints && bound.nodes <= LIMITS.maxNodes && bound.textBytes <= LIMITS.maxTextBytes && bound.serializationBytes <= Math.min(LIMITS.maxAggregateSerializationBytes, LIMITS.maxSerializationBytesPerNode))) uncovered()
+  return { onePass: true, svg: written.svg, request, security: { active: [], refs: compiled.references }, compact, admitPrecompact: budget.assert, finalHeader, header,
+    viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
+    inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow, bound }
+}
+
+/** The shared checker over the records the writer kept, checking the viewport
+ * it emitted and counting its own work (decision 15). A gap in those records
+ * keeps its scope: failures and unknowns are never promoted. */
+export function certifyOnePassPaint(output: OnePassGraphDocument): PaintLayoutCertification {
+  const result = withUnmeasuredText(certifyPaintReads(output.header, output.inspection, output.labels, { outputGaps: output.gaps, outputSupported: !output.shadow, emittedViewport: output.viewport, ownWork: {} }), output.inspection)
+  if (!output.gaps.length) return result
+  const message = 'Written operation binding and final output-security/digest qualification are incomplete'
+  const issues = result.status !== 'failed' && result.issues.length < MAX_ISSUES ? [...result.issues, { code: 'OUTPUT_SCOPE' as const, id: 'written-graph', message }] : result.issues
+  return { ...result, status: result.status === 'passed' ? 'unverified' : result.status, issues, limitations: [...result.limitations, message] }
+}
+
+/** The checked paint, then the refusal and security the finished bytes pass
+ * before they are returned. */
+export function withOnePassSvgPaint<T>(output: OnePassGraphDocument, layout: Readonly<{ uncertifiedLayout?: PaintLayoutCertification['geometry']; layoutCost?: PaintLayoutCertification['layoutCost'] }> | undefined,
+  use: (paint: PaintLayoutCertification, secure: () => { svg: string; diagnostics: readonly Readonly<OutputSecurityDiagnostic>[] }) => T): T {
+  const request = output.request
+  validateDirectSceneHeader(output.finalHeader)
+  const paint = composeGeometryCertification(certifyOnePassPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
+  return use(paint, () => {
+    if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+    output.admitPrecompact()
+    if (output.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
+    const secured = measureRenderStage('svg-security', () => applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security))
+    assertFinalSvgByteBudget(secured.svg, 'final SVG output')
+    return { svg: secured.svg, diagnostics: secured.diagnostics.map(diagnostic => ({ ...diagnostic })) }
+  })
+}
+
+function lineStyle(style: GraphConnectorRecipe['style']): 'solid' | 'dotted' | 'thick' | 'invisible' { return style === 'dotted' || style === 'thick' || style === 'invisible' ? style : 'solid' }
+function labelVisitor(labels: readonly (readonly [string, Parameters<Parameters<PaintLabelVisitor>[0]>[1], Parameters<Parameters<PaintLabelVisitor>[0]>[2]])[]): PaintLabelVisitor {
+  return visit => { for (const label of labels) visit(label[0], label[1], label[2]) }
+}

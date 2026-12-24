@@ -6,6 +6,7 @@ import type { LayoutOptimizationEvidence } from '../../layout/optimization-budge
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
 import { withRouteGraphSvgTitleCheck, writeProjectedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
 import type { WrittenGraphDocument } from '../svg/graph-document.ts'
+import type { DrawnGraphDocument } from '../svg/graph-connectors.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
@@ -190,6 +191,8 @@ export interface RouteGraphSvgContinuation {
   readonly layout: Pick<CertifiedRouteLayoutEvidence, 'certification' | 'uncertifiedLayout' | 'layoutCost'>
   /** The selected layout's emission. */
   write(): CertifiedRouteSvgResult
+  /** The same, by the writer the internal selector names (selectBasaltGraphWriter). */
+  draw(): Omit<CertifiedRouteSvgResult, 'output'> & { readonly output: DrawnGraphDocument }
 }
 
 /** Internal public-render staging continuation: the selected, checked layout
@@ -206,10 +209,11 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     const observe = (decision: GraphLayoutDecision) => retainRequestGraphLayoutDecision(request, decision, 'primary')
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
       const layout = { uncertifiedLayout: swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout }
-      return use({ layout, write: () => {
+      const write = () => {
         const written = writeFinalRouteGraphSvg(drawing, request)
         return { output: written.output, layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
-      } })
+      }
+      return use({ layout, write, draw: write })
     }))
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
       () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
@@ -217,13 +221,15 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
           const checked = checkTitle(title)
           const uncertifiedLayout = routeFinalCheck(selected().read(), request, strategy).uncertifiedLayout
           const layout = { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
-          return use({ layout, write: () => ({ output: write(), layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
+          const evidence = () => ({ ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) })
+          return use({ layout, write: () => ({ output: write(), layout: evidence() }), draw: () => ({ output: write('drawn'), layout: evidence() }) })
         }))))
     const search = viewportCandidateBindings(trial => {
       const uncertifiedLayout = routeFinalCheck(trial.selected().read(), request, strategy).uncertifiedLayout
       const layout = { ...trial.layout, certification: uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout }
-      return use({ layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request),
-        layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
+      const evidence = () => ({ ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) })
+      return use({ layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request), layout: evidence() }),
+        draw: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request, 'drawn'), layout: evidence() }) })
     })
     return withGraphLayoutDecisionObserver(observe, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
   })

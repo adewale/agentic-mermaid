@@ -8,6 +8,8 @@ import { withResolvedCertifiedRouteGraph, type RouteGraphSvgContinuation } from 
 import { assertDrawnGraphLimits } from './drawn-limits.ts'
 import { withBasaltGraphLayout } from '../scene/layout.ts'
 import { withWrittenGraphSvgPaint } from '../svg/graph-document.ts'
+import { withOnePassSvgPaint } from '../svg/one-pass.ts'
+import type { PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../render-stages.ts'
@@ -34,11 +36,15 @@ function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuatio
   const plan = resolvedRenderExecutionPlanOf(request)
   const written = measureRenderStage('drawing', () => {
     if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
-    const written = value.write()
-    assertDrawnGraphLimits(written.output)
+    const written = value.draw()
+    // The one-pass writer leaves a drawing its bounds cannot clear to today's.
+    if (!('onePass' in written.output)) assertDrawnGraphLimits(written.output)
     return written
   })
-  return withRenderStageContinuation('paint-certification', closePaint => withWrittenGraphSvgPaint(written.output, written.layout, (paint, secure) => {
+  const output = written.output
+  const certified = <T>(use: (paint: PaintLayoutCertification, secure: () => { svg: string; diagnostics: readonly Readonly<OutputSecurityDiagnostic>[] }) => T): T =>
+    'onePass' in output ? withOnePassSvgPaint(output, written.layout, use) : withWrittenGraphSvgPaint(output, written.layout, use)
+  return withRenderStageContinuation('paint-certification', closePaint => certified((paint, secure) => {
     closePaint()
     const finished = secure()
     diagnostics.push(...finished.diagnostics)

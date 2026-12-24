@@ -139,6 +139,17 @@ export function selectBasaltGraphKit(next: BasaltGraphKitSelection): void {
   basaltGraphKit = next
 }
 
+/** Internal and temporary (Basalt plan decision 30, the one-pass writer): which
+ * writer draws a Flowchart or State request Basalt serves. 'recorded' is
+ * today's writer and the default; 'one-pass' writes the marks it covers in one
+ * pass and leaves the rest to 'recorded'. Not a render option. `runs` counts
+ * the drawings each writer wrote, so a comparison can show which one ran. */
+export type BasaltGraphWriterSelection = 'recorded' | 'one-pass'
+let basaltGraphWriter: BasaltGraphWriterSelection = 'recorded'
+export const basaltGraphWriterRuns: Record<BasaltGraphWriterSelection, number> = { recorded: 0, 'one-pass': 0 }
+export function basaltGraphWriterSelection(): BasaltGraphWriterSelection { return basaltGraphWriter }
+export function selectBasaltGraphWriter(next: BasaltGraphWriterSelection): void { basaltGraphWriter = next }
+
 /** Basalt's Flowchart and State renderer; it declines (undefined) every other family. */
 export function installBasaltFlowchartState(renderer: StagedGraphicalRenderer): void { flowchartStateRenderer = renderer }
 
