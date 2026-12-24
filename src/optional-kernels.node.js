@@ -17,3 +17,6 @@ export function d3SankeyPackage() {
 export function acornPackage() {
   return typeof require === 'function' ? require('acorn') : createRequire(import.meta.url)('acorn')
 }
+export function entitiesPackage() {
+  return typeof require === 'function' ? require('entities') : createRequire(import.meta.url)('entities')
+}

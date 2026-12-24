@@ -75,6 +75,10 @@
       "node": "./dist/d3-sankey.node.js",
       "default": "./dist/d3-sankey.js"
     },
+    "#entities": {
+      "node": "./dist/entities.node.js",
+      "default": "./dist/entities.js"
+    },
     "#acorn": {
       "node": "./dist/acorn.node.js",
       "default": "./dist/acorn.js"

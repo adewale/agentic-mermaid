@@ -49,6 +49,8 @@
     "dist/elk-solver.cjs",
     "dist/elk-solver.js",
     "dist/elk-solver.node.cjs",
+    "dist/entities.js",
+    "dist/entities.node.js",
     "dist/index-[hash].d.ts",
     "dist/index.d.ts",
     "dist/index.js",

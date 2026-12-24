@@ -26,6 +26,8 @@ export default defineConfig({
     'mermaid-yaml.node': 'src/shared/mermaid-yaml.node.ts',
     'd3-sankey': 'src/sankey/d3-sankey.ts',
     'd3-sankey.node': 'src/sankey/d3-sankey.node.ts',
+    entities: 'src/entities.ts',
+    'entities.node': 'src/entities.node.ts',
     acorn: 'src/mcp/acorn.ts',
     'acorn.node': 'src/mcp/acorn.node.ts',
   },
@@ -51,8 +53,9 @@ export default defineConfig({
   // Bundle roughjs/perfect-freehand into every installed entry: Node ESM
   // cannot resolve roughjs' extensionless bin/generator subpath. They remain
   // development inputs, not runtime dependencies of the published artifact.
-  noExternal: ['roughjs', 'perfect-freehand'],
-  external: ['./inter-metrics-kernel.cjs', './layout-optimization.cjs', '@resvg/resvg-js', './elk-solver.cjs', 'entities', 'node:vm', 'node:fs', 'node:path', 'node:url', 'node:http', 'node:crypto', 'node:os'],
+  // `entities` is listed so the plugin below sees its imports; it stays external.
+  noExternal: ['roughjs', 'perfect-freehand', /^entities(?:\/|$)/],
+  external: ['./inter-metrics-kernel.cjs', './layout-optimization.cjs', '@resvg/resvg-js', './elk-solver.cjs', 'node:vm', 'node:fs', 'node:path', 'node:url', 'node:http', 'node:crypto', 'node:os'],
   // Keep the solver provider external so installed Node entries load the CJS
   // kernel on first ELK use. Other bundlers resolve the ESM provider.
   onSuccess: async () => {
@@ -78,6 +81,8 @@ export default defineConfig({
         args.kind === 'entry-point' ? undefined : { path: '#mermaid-yaml', external: true })
       build.onResolve({ filter: /\/d3-sankey\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#d3-sankey', external: true })
+      build.onResolve({ filter: /^entities(?:\/decode)?$/ }, args =>
+        ({ path: /[\\/]src[\\/]entities\.ts$/.test(args.importer) ? args.path : '#entities', external: true }))
       build.onResolve({ filter: /\/acorn\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#acorn', external: true })
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
