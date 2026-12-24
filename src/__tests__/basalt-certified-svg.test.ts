@@ -80,13 +80,16 @@ test('custom and nested title measurement stays inside the original request and 
   const source = '---\ntitle: Host measured title\n---\nflowchart LR\nA[Alpha] --> B[Beta]', options = { padding: 3.25 }
   for (const scale of [0.45, 0.91]) {
     let nested = 0
+    const statuses: unknown[] = []
     const profile: TextMeasurementProfile = { id: `selected-host-${scale}`, version: '1.0.0', measure: input => {
-      if (!nested++) expect(renderMermaidSVGWithReceipt('flowchart LR\nNestedA --> NestedB', { embedFontImport: false }).receipt.layoutCertification?.status).toBe('passed')
+      if (!nested++) statuses.push(renderMermaidSVGWithReceipt('flowchart LR\nNestedA --> NestedB', { embedFontImport: false }).receipt.layoutCertification?.status)
       return Array.from(input.text).length * input.fontSize * scale
     } }
     const render = () => { nested = 0; return createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVG(source, options) }
     const actual = onBasalt(render)
     expect(actual).toBe(onOriginal(render))
+    // Checked here: the layout would take a failure while measuring for a failed candidate.
+    expect(statuses).toEqual(['passed', 'passed'])
     expect(titles(actual)).toBe(1)
   }
   const failed: TextMeasurementProfile = { id: 'selected-title-failure', version: '1.0.0', measure: input => { if (input.text.includes('Host measured title')) throw new Error('actual host title failure'); return input.text.length * 8 } }

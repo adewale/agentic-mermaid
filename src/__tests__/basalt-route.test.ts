@@ -23,9 +23,22 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 // placement, so the default source runs with that cache off.
 const renderCold = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), () => renderMermaidSVG(source, { embedFontImport: false }))
 
+/** Runs with a callback the layout calls while it tries a candidate. The layout
+ * takes an error there, a failed expectation included, for a failed candidate
+ * and goes on to the next, so the first one is rethrown when the run ends. */
+function surfacing<Args extends unknown[]>(visit: (...args: Args) => void, run: (visit: (...args: Args) => void) => void): void {
+  const failures: unknown[] = []
+  try { run((...args) => { try { visit(...args) } catch (error) { failures.push(error); throw error } }) }
+  catch (error) { throw failures.length ? failures[0] : error }
+  if (failures.length) throw failures[0]
+}
+function observePasses(visit: Parameters<typeof withLayoutPassObserver>[0], run: () => unknown): void {
+  surfacing(visit, observed => withLayoutPassObserver(observed, run))
+}
+
 function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void, execute: () => unknown = () => renderCold(source)): RouteStorage {
   const states: RouteStorage[] = []
-  withGraphPlacementInputObserver(event => {
+  surfacing((state: RouteStorage, tracks?: ParallelTracks) => { states.push(state); visit?.(state, tracks) }, visited => withGraphPlacementInputObserver(event => {
     const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
     const groups = (values: typeof event.graph.subgraphs, parent?: number): void => { for (const group of values) { const at = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, at); groups(group.children, at) } }
     groups(event.graph.subgraphs)
@@ -34,9 +47,9 @@ function routeSource(source: string, visit?: (state: RouteStorage, tracks?: Para
     const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
     const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
     const state = extractDirectRoutes(placed, dense, event.graph, event.routing).state
-    states.push(state); visit?.(state, input.tracks)
+    visited(state, input.tracks)
     // The placement input observer belongs to the original pipeline.
-  }, () => onOriginalPath(execute))
+  }, () => onOriginalPath(execute)))
   if (!states[0]) throw new Error('Source did not execute graph placement')
   return states[0]
 }
@@ -795,7 +808,7 @@ test.each([
   const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}`, import.meta.url), 'utf8')
   const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; tracksSeated: boolean }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applySymmetricParallelEdgeLanes') return
     const context = value as LayoutPassContext, direct = actual[observed++]!
     expect(direct).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), tracksSeated: context.tracksSeated === true })
@@ -831,7 +844,7 @@ test.each([
   const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
   const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; ownership: unknown; tracksSeated: boolean }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applySymmetricParallelEdgeLanes') return
     const context = value as LayoutPassContext
     expect(actual[observed++]!).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), ownership: context.edges.map(edge => [context.bundled.has(edge), hasConstructedBundleRoute(edge)]), tracksSeated: context.tracksSeated === true })
@@ -892,7 +905,7 @@ test.each([
   const { countEdgeCrossings, countParallelRouteOverlaps } = await import('../layout-rubric.ts')
   const actual: Array<{ points: unknown; labels: unknown; certificates: boolean[]; ownership: unknown; metrics: unknown }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applyParallelDuplicateLanes') return
     const context = value as LayoutPassContext
     expect(actual[observed++]!).toEqual({ points: context.edges.map(edge => edge.points), labels: context.edges.map(edge => edge.labelPosition), certificates: context.edges.map(edge => Object.hasOwn(edge, 'routeCertificate')), ownership: context.edges.map(edge => [context.bundled.has(edge), hasConstructedBundleRoute(edge)]), metrics: { crossings: countEdgeCrossings(context.edges), parallelOverlaps: countParallelRouteOverlaps(context.edges) } })
@@ -976,7 +989,7 @@ test('actual slab endpoint allocation preserves source slot order, semantic role
   const source = 'flowchart LR\nA[Port source] --> B[Port target]\nA --> B\nB -->|return| A\nA --> A'
   const actual: Array<{ slots: unknown; sideUse: unknown }> = []
   let observed = 0
-  withLayoutPassObserver((pass, value) => {
+  observePasses((pass, value) => {
     if (pass !== 'applyParallelDuplicateLanes') return
     const context = value as LayoutPassContext, classes = classifyRoutes(context.graph), plan = allocateRoutePorts(context, context.graph, classes)
     const { ctx } = buildRouteLaneContext(context, context.graph, context.style, classes, edge => context.bundled.has(edge) && hasConstructedBundleRoute(edge))
@@ -1265,7 +1278,7 @@ test('fresh lane audit matches actual source fanout geometry over a real bundle,
     let readingOracle = false, observed = 0
     const actual: Array<{ hitches: unknown; sideUse: unknown; exemptions: boolean[] }> = []
     let claims: ReturnType<typeof layoutGraphSync>['edges'] = []
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (readingOracle || pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext
       // Source-only oracle projection; no source geometry enters the direct
@@ -1368,7 +1381,7 @@ test('actual nearer-side slab feedback matches original component decisions on r
     const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${file}`, import.meta.url), 'utf8')
     const actual: Array<{ outcomes: boolean[]; paths: unknown; labels: unknown }> = []
     let observed = 0
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       // Evaluation-only source copies preserve real source construction and
@@ -1438,7 +1451,7 @@ test('the whole direct contract producer matches actual authored repairs, fixed-
     const options = optionSets[caseIndex]
     const actual: unknown[] = [], initial: unknown[] = []
     let observed = 0
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       // Expected-only source invocation on genuine current prefix9 inputs.
@@ -1535,7 +1548,7 @@ test('required contract-stage admission matches the original ordered allowance a
     const offPort = index === 3
     const actual: unknown[] = []
     let observed = 0
-    withLayoutPassObserver((pass, value) => {
+    observePasses((pass, value) => {
       if (pass !== 'applySymmetricFanoutEmissions') return
       const context = value as LayoutPassContext, edges = createLayoutRouteEdges(context.style), bundled = new Set<typeof edges[number]>()
       for (const edge of context.edges) { const copy = { ...edge }; edges.push(copy); transferConstructedBundleRoute(edge, copy); if (context.bundled.has(edge)) bundled.add(copy) }
@@ -1612,7 +1625,7 @@ test('private points-only settlement owns copied source references and restores 
     try {
       expect(input.ownsInputs()).toBe(true)
       const result = producer.withPointCopy(() => {
-        expect(input.ownsInputs()).toBe(false)
+        expect(input.ownsInputs()).toBe(true)
         expect(input.isBundled(0)).toBe(true)
         expect(input.hasConstructed(0)).toBe(true)
         expect(input.sourceReferences(0).label).toBe(beforeRefs[0]!.label)
@@ -1629,7 +1642,7 @@ test('private points-only settlement owns copied source references and restores 
         const privateRefs = input.sourceReferences(0), privatePath = state.pathPoints(state.edges[0]!.path)
         discarded = privatePath[1]!
         producer.withPointCopy(() => {
-          expect(input.ownsInputs()).toBe(false)
+          expect(input.ownsInputs()).toBe(true)
           expect(input.sourceReferences(0).points).not.toBe(privateRefs.points)
           applyDirectRouteContracts(state)
         })
@@ -1675,17 +1688,23 @@ test('private points-only settlement owns copied source references and restores 
 })
 
 test('arrival settlement invokes the real raw contract producer inside the actual source points-copy lifetime', async () => {
-  const { settleRouteContractTrial } = await import('../basalt/graph/route/contracts.ts')
+  const { applyDirectRouteContracts, settleRouteContractTrial } = await import('../basalt/graph/route/contracts.ts')
   const { applyRouteContracts } = await import('../route-contracts.ts')
   const { settledArrivalReadings } = await import('../layout/passes/arrival-slots.ts')
   const { terminalAssignment } = await import('../layout/terminal-assignment.ts')
   const { countEdgeCrossings } = await import('../layout-rubric.ts')
   const { layoutGraphSync } = await import('../layout-engine.ts')
   const { parseMermaid } = await import('../parser.ts')
-  for (const source of ['flowchart LR\nA[Settled source] -->|settled caption| B[Settled target]\nC[Settled peer] --> B', 'flowchart TD\nS[Settled loop] -->|again| S\nS --> T[Settled other]']) {
+  // The last two route wrongly when a marker view, or an obstacle list, is
+  // reused after the write that made it stale.
+  const reusing = ['flowchart TD\nn2 <--> n0\nn1 <--> n0\nn2 -->|step 78| n0\nn0 <--> n2', 'flowchart LR\nn0 <--> n1\nn1 --> n0\nn2 -->|step 93| n1\nn2 <--> n0\nn2 --> n1']
+  for (const source of ['flowchart LR\nA[Settled source] -->|settled caption| B[Settled target]\nC[Settled peer] --> B', 'flowchart TD\nS[Settled loop] -->|again| S\nS --> T[Settled other]', ...reusing]) {
     routeSource(source, state => {
       const input = (state).lanes, nodes = state.nodes.map(node => ({ ...node.source, ...state.box(node.box), labelBlock: node.labelBlock, inlineStyle: node.inlineStyle, classNames: node.classNames ? [...node.classNames] : undefined }))
       const before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => input.sourceReferences(at))
+      const routes = () => ({ paths: state.edges.map(row => state.pathPoints(row.path)), labels: state.edges.map(row => row.label === undefined ? undefined : state.point(row.label)), claims: state.edges.map(row => row.presentation.routeCertificate) })
+      const stage = () => { const frame = state.checkpoint(); applyDirectRouteContracts(state); const settled = routes(); state.rollback(frame); return settled }
+      const untried = stage()
       for (const staged of [false, true]) {
         const edge = state.edges[0]!, original = state.pathPoints(edge.path), anchor = edge.label === undefined ? undefined : state.point(edge.label)
         const proposal = staged ? new Map([[0, { points: original.map((point, at) => ({ x: point.x, y: point.y + (at === 0 ? 0.25 : 0) })), labelPosition: anchor }]]) : undefined
@@ -1697,12 +1716,18 @@ test('arrival settlement invokes the real raw contract producer inside the actua
         applyRouteContracts({ nodes: nodes.map(node => ({ ...node })), edges: copies, groups: [], terminals: terminalAssignment(copies) }, state.graph, new Set(), state.setup.style)
         const expected = { readings: settledArrivalReadings(copies, edge => edge, edge => edge.points), crossings: countEdgeCrossings(copies), paths: copies.map(edge => edge.points), labels: copies.map(edge => edge.labelPosition), claims: copies.map(edge => edge.routeCertificate) }
         const actual = settleRouteContractTrial(state, proposal, () => {
-          expect(input.ownsInputs()).toBe(false)
+          expect(input.ownsInputs()).toBe(true)
           const handles = input.edges.map((_, at) => at), points = (at: number) => input.pathPoints(input.edges[at]!.path)
           return { readings: settledArrivalReadings(handles, at => input.edges[at]!.presentation, points),
             crossings: countEdgeCrossings(handles.map(at => ({ style: input.edges[at]!.presentation.style, points: points(at) }))), paths: handles.map(points), labels: input.edges.map(row => row.label === undefined ? undefined : input.point(row.label)), claims: input.edges.map(row => row.presentation.routeCertificate) }
         })
         expect(actual).toEqual(expected)
+        // The trial predicts the stage, and neither a discarded trial nor one
+        // that fails part-way leaves the stage anything but its own inputs.
+        if (!staged) expect({ paths: actual.paths, labels: actual.labels, claims: actual.claims }).toEqual(untried)
+        expect(stage()).toEqual(untried)
+        expect(() => settleRouteContractTrial(state, proposal, () => { state.checkpoint(); state.setRoute(0, [{ x: 1, y: 2 }, { x: 3, y: 4 }]); throw new Error('Actual trial failure') })).toThrow('Actual trial failure')
+        expect(stage()).toEqual(untried)
         const { revision: _revision, ...columns } = state.geometry.snapshot(), { revision: _oldRevision, ...oldColumns } = before
         expect(columns).toEqual(oldColumns); expect(state.edges).toEqual(rows)
         for (const [at, ref] of refs.entries()) { expect(input.sourceReferences(at).points).toBe(ref.points); expect(input.sourceReferences(at).label).toBe(ref.label) }
