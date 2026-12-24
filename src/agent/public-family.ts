@@ -6,10 +6,11 @@ import { getFamily as installedFamily, type FamilyDescriptor } from './families.
 // One public descriptor for each installed one, so asking twice gives the same.
 const published = new WeakMap<FamilyDescriptor, FamilyDescriptor>()
 
-/** The registered descriptor of a family. A host may call a built-in family's
- * layout and Scene hooks, or wrap them in a family of its own. Their results
- * carry prepared text that our own stages share unfrozen, so here, where they
- * leave our code, that text is frozen. */
+/** The registered descriptor of a family; for a built-in one, a published copy
+ * whose layout and Scene hooks are not the installed functions. A host may
+ * call those hooks, or wrap them in a family of its own. Their results carry
+ * prepared text that our own stages share unfrozen, so here, where they leave
+ * our code, that text is frozen. */
 export function getFamily(kind: FamilyId | string): FamilyDescriptor | undefined {
   const installed = installedFamily(kind)
   if (!installed || !isOwnedFamily(installed)) return installed

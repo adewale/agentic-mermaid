@@ -56,6 +56,12 @@ read **Breaking changes** before upgrading.
     `'native'`;
   - the upstream family index marks a header Agentic Mermaid draws with
     `agenticStatus: 'builtin'`, was `'native'`.
+- **`getFamily` returns a published copy of a built-in family's descriptor,**
+  not the installed object. It is frozen and stays the same object from call to
+  call. Its `layout` and `lowerScene` are new functions that run the built-in
+  hooks and freeze the prepared text in what they return, as that text always
+  was for a caller. Every other field is the installed one, and a family you
+  registered is returned as registered.
 - **Terminal receipts carry no pixel connector evidence for built-in
   families.** `renderMermaidASCIIWithReceipt` no longer computes a pixel
   layout and Scene to describe connectors the terminal does not draw:
