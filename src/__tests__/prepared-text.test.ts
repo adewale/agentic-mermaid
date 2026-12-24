@@ -8,7 +8,7 @@ import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { prepareCellText } from '../ascii/prepared-text.ts'
 import { labelDisplayLength } from '../agent/label-metrics.ts'
-import { preparePixelText, fitPixelText, isImmutablePixelTextPart, pixelTextLine, transferRetainedPixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
+import { preparePixelText, fitPixelText, freezePreparedText, isImmutablePixelTextPart, pixelTextLine, transferRetainedPixelText, type PixelTextBlock } from '../shared/prepared-text.ts'
 import { renderMultilineText } from '../multiline-utils.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { nodeWorldBounds } from '../scene/bounds.ts'
@@ -168,8 +168,6 @@ describe('prepared display text', () => {
     expect(block.prepared.source).toBe('#lt;b#gt;')
     expect(block.lineBlocks[0]!.runs.map(run => run.text).join('')).toBe('<b>')
     expect(block.prepared.lines[0]![0]!.text).toBe('<b>')
-    expect(Object.isFrozen(block.prepared)).toBe(true)
-    expect(Object.isFrozen(block.prepared.lines[0]![0]!.clusters)).toBe(true)
   })
 
   it('keeps monospace metrics distinct from proportional text', () => {
@@ -269,8 +267,6 @@ describe('prepared display text', () => {
     expect(block.width).toBeGreaterThan(5)
     expect(block.lineBlocks[0]!.originX).toBeGreaterThan(0)
     expect(fitPixelText('iiiiiiiiiiii', { ...typography, letterSpacing: -12 }, { width: 1, height: 100 }).kind).toBe('needs-space')
-    expect(Object.isFrozen(block.lines)).toBe(true)
-    expect(Object.isFrozen(block.lineBlocks[0]!.runs[0])).toBe(true)
   })
 
   it.each([3, -12])('retains the actual glyph allocations for tracking %s across measurement contexts', letterSpacing => {
@@ -284,8 +280,6 @@ describe('prepared display text', () => {
     const problems: string[] = []
     nodeProblems(node, 'tracked', problems)
     expect(problems).toEqual([])
-    expect(Object.isFrozen(block.lineBlocks[0]!.fragments)).toBe(true)
-    expect(Object.isFrozen(block.lineBlocks[0]!.fragments![0])).toBe(true)
   })
 })
 
@@ -620,7 +614,7 @@ it.each<[string, () => PixelTextBlock]>([
   ['decoded tokens joined to literals', () => preparePixelText(concatDisplayText(['1. ', replaceDisplayTextTokens(prepareDisplayText('#lt;b'), /#\w+;/g, decodeMermaidEntities)]), typography)],
   ['a projected line', () => pixelTextLine(preparePixelText('one\ntwo', typography), 1)!],
   ['a caller\'s own prepared text', () => preparePixelText(structuredClone(prepareDisplayText('Own <b>text</b>')), typography)],
-])('a finished block is frozen throughout: %s', (_name, build) => {
+])('text a hook returns to a host is frozen throughout: %s', (_name, build) => {
   const block = build(), writable: string[] = []
   const visit = (value: unknown, path: string): void => {
     if (typeof value === 'function') writable.push(path)
@@ -628,9 +622,10 @@ it.each<[string, () => PixelTextBlock]>([
     if (!Object.isFrozen(value)) writable.push(path)
     for (const key of Reflect.ownKeys(value)) visit(Reflect.get(value, key), `${path}.${String(key)}`)
   }
-  visit(block, 'block')
-  expect(writable).toEqual([])
   expect(isImmutablePixelTextPart(block)).toBe(true)
+  // A layout record can hold a block's lines beside, and before, the block.
+  visit(freezePreparedText({ lines: block.lines, block }).block, 'block')
+  expect(writable).toEqual([])
 })
 
 it('keeps none of the live objects a caller put in its own prepared text', () => {

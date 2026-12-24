@@ -248,7 +248,7 @@ export function layoutSankeyDiagram(diagram: SankeyDiagram, options: RenderOptio
   // -- labels + canvas bounds ------------------------------------------------
   const flowCenterX = flowLeft + flowWidth / 2
   interface LabelPlan {
-    lines: string[]
+    lines: readonly string[]
     block: PixelTextBlock
     anchor: 'start' | 'end'
     width: number

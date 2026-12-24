@@ -72,7 +72,6 @@ export {
   FAMILY_CONFORMANCE_MAX_EXAMPLE_BYTES,
   FAMILY_CONFORMANCE_VERSION,
   FAMILY_DESCRIPTOR_CONTRACT_VERSION,
-  getFamily,
   getFamilyConformanceReport,
   isBuiltinFamilyId,
   isExternalFamilyId,
@@ -80,6 +79,7 @@ export {
   knownFamilies,
   UNREGISTERED_FAMILY_CAPABILITY_STATES,
 } from './families.ts'
+export { getFamily } from './public-family.ts'
 export { projectPositionedView } from './family-layouts.ts'
 export { FamilyConformanceError, registerFamily } from './family-registration.ts'
 export { edgeIdOf, mutate, mutateChecked, mutatePreservingSource } from './mutate.ts'

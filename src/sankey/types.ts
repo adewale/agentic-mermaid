@@ -59,7 +59,7 @@ export interface PositionedSankeyNode {
   x1: number
   y1: number
   /** Label lines (name, plus the formatted value line when `showValues`). */
-  labelLines: string[]
+  labelLines: readonly string[]
   labelBlock?: import('../shared/prepared-text.ts').PixelTextBlock
   /** Label anchor position and side. */
   labelX: number

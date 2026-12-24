@@ -25,7 +25,7 @@ import { breakLineTags, normalizeBrTags } from '../multiline-utils.ts'
 import { encodeMermaidEntities, encodeMermaidAuthoredEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from '../shared/mermaid-entity-display.ts'
 import { syntaxError } from '../shared/syntax-error.ts'
-import { prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, resolveLabelContent, type LabelContent } from '../shared/display-text.ts'
 
 const ER_ENTITY_REFUSAL: EntityRefusal = { subject: 'ER text entity', example: 'A["I #9829; ER"]' }
 
@@ -120,7 +120,7 @@ export function erTextContent(authored: string, value: string, literal = false):
   if (!/#\w+;/.test(authored)) return undefined
   const normalized = literal ? normalizeBrTags(authored) : normalizedErText(authored)
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalized, literal ? 'literal' : 'formatted'), /#\w+;/g, decodeErText)
-  return { value, prepared, authored }
+  return { value, prepared: freezeDisplayPlan(prepared), authored }
 }
 
 export function erTextLabel(authored: string, display = false): { label: string; labelContent?: LabelContent } {

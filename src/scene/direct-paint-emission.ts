@@ -275,7 +275,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
     if (value === null || value === undefined || typeof value === 'boolean') return value
     if (typeof value === 'number' || typeof value === 'string') return value
     if (typeof value !== 'object' || !pay() || parents.includes(value)) throw failed
-    if (isImmutablePixelTextPart(value)) return value
+    if (Object.isFrozen(value) && isImmutablePixelTextPart(value)) return value
     const prototype = Object.getPrototypeOf(value)
     if (prototype !== Object.prototype && prototype !== null && prototype !== Array.prototype) throw failed
     // The object-entry visit covers constant prototype/reflection work. Key

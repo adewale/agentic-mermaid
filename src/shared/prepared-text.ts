@@ -55,7 +55,7 @@ export interface PixelTextBlock {
   readonly unit: 'px'
   readonly prepared: PreparedDisplayText
   readonly text: string
-  readonly lines: string[]
+  readonly lines: readonly string[]
   readonly lineBlocks: readonly PixelTextLine[]
   readonly breaks: readonly TextBreak[]
   readonly width: number
@@ -78,12 +78,32 @@ const preparedBlocks = new WeakSet<object>()
 const defaultMeasuredBlocks = new WeakSet<object>()
 export function hasDefaultPixelTextMeasurement(value: object): boolean { return defaultMeasuredBlocks.has(value) }
 // The finished blocks built here, never the transferable measurement brand.
-// As for display plans, every part is frozen before the part that holds it.
 const builtBlocks = new WeakSet<object>()
 /** Whether a value is a finished block or display plan built by our own
- * constructors, which its reader may share instead of copying. A line or run
- * inside one answers false: ask about the whole. */
+ * constructors, which our own stages may share instead of copying: their types
+ * are readonly and none writes to one. It is frozen only once it has left our
+ * code, so a boundary checks that too. A line or run inside one answers false. */
 export function isImmutablePixelTextPart(value: object): boolean { return builtBlocks.has(value) || isRetainedDisplayPlan(value) }
+/** Freeze the prepared text a value holds, and nothing else of the value. For a
+ * result of ours that goes to a host as our own stages use it. */
+export function freezePreparedText<T>(value: T): T {
+  const seen = new Set<unknown>(), text = new Set<unknown>()
+  const visit = (item: unknown, inText: boolean): void => {
+    if (item === null || typeof item !== 'object') return
+    const isText = inText || 'lineStarts' in item || 'lineBlocks' in item
+    // A record can hold a block's lines before the block that owns them, so
+    // text is followed again when it is reached as text.
+    const visited = isText ? text : seen
+    if (visited.has(item)) return
+    visited.add(item)
+    // A deferred field stays unread: only own data values are visited.
+    if (item instanceof Map) for (const child of item.values()) visit(child, isText)
+    else for (const { value: child } of Object.values(Object.getOwnPropertyDescriptors(item))) visit(child, isText)
+    if (isText) Object.freeze(item)
+  }
+  visit(value, false)
+  return value
+}
 export function isRetainedPixelText(value: object): boolean { return preparedBlocks.has(value) }
 export function transferRetainedPixelText(source: object, snapshot: object): void {
   if (preparedBlocks.has(source)) preparedBlocks.add(snapshot)
@@ -103,7 +123,7 @@ function coalesce(runs: readonly DisplayRun[]): DisplayRun[] {
     if (prior && sameStyle(prior, run)) {
       // Only the newly copied accumulator is mutable; input runs stay retained.
       prior.text += run.text
-      prior.clusters = prior.clusters && run.clusters ? Object.freeze([...prior.clusters, ...run.clusters]) : undefined
+      prior.clusters = prior.clusters && run.clusters ? [...prior.clusters, ...run.clusters] : undefined
       prior.sourceEnd = run.sourceEnd
     } else {
       prior = { ...run }
@@ -168,12 +188,12 @@ function trackingLayout(runs: readonly DisplayRun[], options: PixelTextOptions):
     const run = runs[cluster.runIndex]!, next = clusters[index + 1]
     const lastInStyle = !next || !sameStyle(run, runs[next.runIndex]!)
     const width = trackedGlyphWidth(cluster.text, run, lastInStyle, options)
-    const fragment = Object.freeze({ ...cluster, x, width, glyphWidth: glyphWidth(cluster.text, run, width, options) })
+    const fragment = { ...cluster, x, width, glyphWidth: glyphWidth(cluster.text, run, width, options) }
     min = Math.min(min, x); max = Math.max(max, x + width)
     x += width + (options.letterSpacing ?? 0)
     return fragment
   })
-  return { width: max - min, originX: -min, fragments: Object.freeze(fragments) }
+  return { width: max - min, originX: -min, fragments }
 }
 
 /** Fit each style run itself: fitting a parent containing style descendants is
@@ -189,11 +209,11 @@ function styledRunLayout(runs: readonly DisplayRun[], options: PixelTextOptions)
   let x = 0
   const fragments = groups.map(({ runIndex, text }) => {
     const width = advance([{ ...runs[runIndex]!, text }], options)
-    const fragment = Object.freeze({ runIndex, text, x, width, glyphWidth: glyphWidth(text, runs[runIndex], width, options) })
+    const fragment = { runIndex, text, x, width, glyphWidth: glyphWidth(text, runs[runIndex], width, options) }
     x += width
     return fragment
   })
-  return { width: x, originX: 0, fragments: Object.freeze(fragments) }
+  return { width: x, originX: 0, fragments }
 }
 
 function trackedGlyphWidth(text: string, run: DisplayRun, lastInStyle: boolean, options: PixelTextOptions): number {
@@ -352,19 +372,16 @@ export function preparePixelText(source: DisplayTextInput, options: PixelTextOpt
   const lineHeight = options.fontSize * Math.max(LINE_HEIGHT_RATIO, /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(visible) ? 2.4 : 0, maxMarks ? LINE_HEIGHT_RATIO + maxMarks * 0.6 : 0)
   const lineBlocks = broken.map((runs, i) => {
     const text = runs.map(run => prepared.display === 'literal' ? run.text : serializeStyledSegment(run)).join('')
-    for (const run of runs) Object.freeze(run)
     const ascii = !/[^\x20-\x7e]/u.test(text)
     const styled = runs.some(run => run.bold || run.italic || run.underline || run.strikethrough)
     const allocation = ascii ? (options.letterSpacing ?? 0) !== 0 ? trackingLayout(runs, options) : styled ? styledRunLayout(runs, options) : undefined : undefined
     const width = allocation?.width ?? advance(runs, options)
     const fitted = ascii && !allocation && runs.length ? { glyphWidth: glyphWidth(runs.map(run => run.text).join(''), undefined, width, options) } : {}
-    return Object.freeze({ runs: Object.freeze(runs), text, width, ...fitted, baseline: i * lineHeight + options.fontSize * 0.35, originX: allocation?.originX ?? 0, ...(allocation ? { fragments: allocation.fragments } : {}) })
+    return { runs, text, width, ...fitted, baseline: i * lineHeight + options.fontSize * 0.35, originX: allocation?.originX ?? 0, ...(allocation ? { fragments: allocation.fragments } : {}) }
   })
   const lines = lineBlocks.map(line => line.text)
-  Object.freeze(lines)
-  for (const item of breaks) Object.freeze(item)
   const width = lineBlocks.reduce((max, line) => Math.max(max, line.width), 0)
-  const block: PixelTextBlock = Object.freeze({ unit: 'px', prepared, text: lines.join('\n'), lines, lineBlocks: Object.freeze(lineBlocks), breaks: Object.freeze(breaks), width, height: lines.length * lineHeight, lineHeight, fontSize: options.fontSize, fontWeight: options.fontWeight, letterSpacing: options.letterSpacing ?? 0, monospace: options.monospace ?? false, safeFont: options.safeFont ?? false, ...(options.fontFamily ? { fontFamily: options.fontFamily } : {}) })
+  const block: PixelTextBlock = { unit: 'px', prepared, text: lines.join('\n'), lines, lineBlocks, breaks, width, height: lines.length * lineHeight, lineHeight, fontSize: options.fontSize, fontWeight: options.fontWeight, letterSpacing: options.letterSpacing ?? 0, monospace: options.monospace ?? false, safeFont: options.safeFont ?? false, ...(options.fontFamily ? { fontFamily: options.fontFamily } : {}) }
   builtBlocks.add(block)
   preparedBlocks.add(block)
   if (defaultMeasurement) defaultMeasuredBlocks.add(block)
@@ -378,8 +395,7 @@ export function pixelTextLine(block: PixelTextBlock | undefined, index: number):
   if (!block || !line) return undefined
   if (!isRetainedPixelText(block)) throw new TypeError('Pixel line projection requires retained preparation')
   const lines = [line.text]
-  Object.freeze(lines)
-  const projected: PixelTextBlock = Object.freeze({ ...block, text: line.text, lines, lineBlocks: Object.freeze([Object.freeze({ ...line, baseline: block.fontSize * 0.35 })]), breaks: Object.freeze([]), width: line.width, height: block.lineHeight })
+  const projected: PixelTextBlock = { ...block, text: line.text, lines, lineBlocks: [{ ...line, baseline: block.fontSize * 0.35 }], breaks: [], width: line.width, height: block.lineHeight }
   // A line of an admitted copy keeps that copy's parts, which are not ours.
   if (builtBlocks.has(block)) builtBlocks.add(projected)
   preparedBlocks.add(projected)

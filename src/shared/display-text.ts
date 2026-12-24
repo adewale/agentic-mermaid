@@ -6,10 +6,10 @@ import type { LabelDisplay } from '../multiline-utils.ts'
 import { serializeStyledSegment } from './inline-format.ts'
 import { graphemes } from './graphemes.ts'
 import { sanitizeTextControls } from './text-controls.ts'
-import { immutableDisplayPlan, prepareDisplayText, retainDisplayPlan, sourceSpan, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text-reading.ts'
+import { ownedDisplayPlan, prepareDisplayText, retainDisplayPlan, sourceSpan, type DisplayRun, type DisplayTextInput, type PreparedDisplayText } from './display-text-reading.ts'
 
 export {
-  filterDiscretionaryDisplayClusters, prepareDisplayText, resolveLabelContent, transformDisplayText,
+  filterDiscretionaryDisplayClusters, freezeDisplayPlan, prepareDisplayText, resolveLabelContent, transformDisplayText,
   type DisplayRun, type DisplayTextInput, type LabelContent, type PreparedDisplayText,
 } from './display-text-reading.ts'
 
@@ -21,10 +21,10 @@ export function preparedDisplayTextValue(prepared: PreparedDisplayText): string 
 /** Decode tokens only after formatting has been read. A replacement retains
  * the whole token's span in the normalized, pre-expansion source. */
 export function replaceDisplayTextTokens(prepared: PreparedDisplayText, pattern: RegExp, replace: (token: string) => string): PreparedDisplayText {
-  prepared = immutableDisplayPlan(prepared)
+  prepared = ownedDisplayPlan(prepared)
   if (prepared.transform) throw new TypeError('Display tokens must be decoded before text transforms')
   const tokens = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g')
-  const lines = prepared.lines.map(line => Object.freeze(line.map(run => {
+  const lines = prepared.lines.map(line => line.map(run => {
     const sourceStarts: number[] = [], sourceEnds: number[] = []
     for (const cluster of run.clusters ?? [{ text: run.text, sourceStart: run.sourceStart, sourceEnd: run.sourceEnd }]) {
       for (let index = 0; index < cluster.text.length; index++) {
@@ -49,9 +49,9 @@ export function replaceDisplayTextTokens(prepared: PreparedDisplayText, pattern:
       cursor = match.index + match[0].length
     }
     append(run.text.slice(cursor), cursor, run.text.length, false)
-    return Object.freeze({ ...run, text: clusters.map(cluster => cluster.text).join(''), clusters: Object.freeze(clusters) })
-  })))
-  return retainDisplayPlan({ ...prepared, lines: Object.freeze(lines) })
+    return { ...run, text: clusters.map(cluster => cluster.text).join(''), clusters }
+  }))
+  return retainDisplayPlan({ ...prepared, lines })
 }
 
 /** The inverse display layer: encode literal run text before adding its real
@@ -74,12 +74,12 @@ export function concatDisplayText(parts: readonly DisplayTextInput[]): PreparedD
     const offset = source.length
     for (const [index, runs] of prepared.lines.entries()) {
       if (index > 0) { lines.push([]); lineStarts.push(offset + prepared.lineStarts[index]!) }
-      for (const run of runs) lines.at(-1)!.push(Object.freeze({
+      for (const run of runs) lines.at(-1)!.push({
         ...run, sourceStart: offset + run.sourceStart, sourceEnd: offset + run.sourceEnd,
-        ...(run.clusters ? { clusters: Object.freeze(run.clusters.map(cluster => Object.freeze({ ...cluster, sourceStart: offset + cluster.sourceStart, sourceEnd: offset + cluster.sourceEnd }))) } : {}),
-      }))
+        ...(run.clusters ? { clusters: run.clusters.map(cluster => ({ ...cluster, sourceStart: offset + cluster.sourceStart, sourceEnd: offset + cluster.sourceEnd })) } : {}),
+      })
     }
     source += prepared.source
   }
-  return retainDisplayPlan({ source, display, lines: Object.freeze(lines.map(line => Object.freeze(line))), lineStarts: Object.freeze(lineStarts) })
+  return retainDisplayPlan({ source, display, lines, lineStarts })
 }
