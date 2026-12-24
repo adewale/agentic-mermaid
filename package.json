@@ -75,6 +75,10 @@
       "node": "./dist/d3-sankey.node.js",
       "default": "./dist/d3-sankey.js"
     },
+    "#acorn": {
+      "node": "./dist/acorn.node.js",
+      "default": "./dist/acorn.js"
+    },
     "#optional-kernels": "./dist/optional-kernels.node.js"
   },
   "bin": {

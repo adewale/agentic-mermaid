@@ -14,3 +14,6 @@ export function mermaidYamlRuntime() {
 export function d3SankeyPackage() {
   return typeof require === 'function' ? require('d3-sankey') : createRequire(import.meta.url)('d3-sankey')
 }
+export function acornPackage() {
+  return typeof require === 'function' ? require('acorn') : createRequire(import.meta.url)('acorn')
+}

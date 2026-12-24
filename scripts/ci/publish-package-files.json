@@ -28,6 +28,8 @@
     "assets/fonts/NotoEmoji-Regular.ttf",
     "assets/fonts/ShareTechMono.ttf",
     "assets/hero.png",
+    "dist/acorn.js",
+    "dist/acorn.node.js",
     "dist/agent-core.d.ts",
     "dist/agent-core.js",
     "dist/agent.d.ts",

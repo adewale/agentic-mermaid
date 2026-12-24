@@ -26,6 +26,8 @@ export default defineConfig({
     'mermaid-yaml.node': 'src/shared/mermaid-yaml.node.ts',
     'd3-sankey': 'src/sankey/d3-sankey.ts',
     'd3-sankey.node': 'src/sankey/d3-sankey.node.ts',
+    acorn: 'src/mcp/acorn.ts',
+    'acorn.node': 'src/mcp/acorn.node.ts',
   },
   format: ['esm'],
   // Type declarations only for importable library entries, not CLI bins.
@@ -76,6 +78,8 @@ export default defineConfig({
         args.kind === 'entry-point' ? undefined : { path: '#mermaid-yaml', external: true })
       build.onResolve({ filter: /\/d3-sankey\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#d3-sankey', external: true })
+      build.onResolve({ filter: /\/acorn\.ts$/ }, args =>
+        args.kind === 'entry-point' ? undefined : { path: '#acorn', external: true })
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#elk-solver', external: true })
     },
