@@ -7,7 +7,7 @@ import type { RouteStorage, RoutingSetup } from '../../basalt/graph/route/model.
 import { measureRenderStage } from '../../render-stages.ts'
 import { graphEdgePresentation } from '../passes/elk-edges.ts'
 import { assignTerminalRoster } from '../terminal-assignment.ts'
-import { attachSpan, axisFor, terminalHookLength } from '../route-geometry.ts'
+import { anchorMain, attachSpan, axisFor, facingSide, hasFacetAttachments, terminalHookLength } from '../route-geometry.ts'
 import { resolveNodeInlineStyle } from '../../color-resolver.ts'
 import { fitSizeToLayoutGrid } from '../../shared/layout-grid.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
@@ -57,6 +57,13 @@ export function placeOneStepRoutes(input: OneStepRouteInput): { state: RouteStor
     span: (node, face, marked) => attachSpan(shapeOf(node), axis, face === 'out' ? 1 : -1, marked),
     marked: (at, end) => end === 'start' ? presentation(at).hasArrowStart : presentation(at).hasArrowEnd,
     hook: (at, end) => terminalHookLength(setup.style, presentation(at), end),
+    facets: node => hasFacetAttachments(shapeOf(node)),
+    inset: (node, face, cross) => {
+      const shape = shapeOf(node), facing = face === 'out' ? 1 : -1, main = anchorMain(shape, cross, axis, facing)
+      if (main === null) return 0
+      const side = facingSide(axis, facing)
+      return side === 'S' ? shape.height - main : side === 'E' ? shape.width - main : main
+    },
   }))
   if ('refused' in result) return refuse(result.refused)
   const placement: DirectPlacement = materializePlacement(dense, input.owners, result.emission)

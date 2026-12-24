@@ -28,6 +28,7 @@
 import type { DensePlacementTopology } from '../../basalt/graph/place/topology.ts'
 import type { PlacementEmission, PlacementEmissionEvent } from '../../basalt/graph/place/direct.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../shared/layout-grid.ts'
+import { PORT_TOLERANCE } from '../route-geometry.ts'
 
 export type OneStepEngineResult = { readonly emission: PlacementEmission } | { readonly refused: string }
 
@@ -89,6 +90,11 @@ export interface OneStepEngineRules {
   /** The straight shaft an end keeps before its route turns: the route
    * contracts' terminal hook (terminalHookLength). */
   hook(edge: number, end: 'start' | 'end'): number
+  /** Whether the node is a diamond whose lines attach at its facets and vertices. */
+  facets(node: number): boolean
+  /** How far inside its box face toward (`out`) or from (`in`) the flow the
+   * node's outline lies at `cross` from the face's start (anchorMain). */
+  inset(node: number, face: 'out' | 'in', cross: number): number
 }
 
 export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepEngineRules): OneStepEngineResult {
@@ -433,41 +439,83 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   const free = (item: number, face: 'out' | 'in', lane: number, except: Segment): boolean => {
     const list = face === 'out' ? down.get(item)! : up.get(item)!
     if ((taken.get(item * 2 + (face === 'out' ? 0 : 1)) ?? []).some(other => Math.abs(other - lane) < edgeEdge)) return false
-    // Ports still drawn at their spread or fan positions on this face.
-    return list.every(segment => segment === except || Math.abs((face === 'out' ? items[segment.upper]!.x + segment.upperOffset : items[segment.lower]!.x + segment.lowerOffset) - lane) >= edgeEdge)
+    // Ports still drawn at their spread or fan positions on this face; an
+    // end that may share this one's terminal holds nothing against it.
+    return list.every(segment => segment === except || shares(segment.edge, except.edge, face === 'out' ? 'start' : 'end') || Math.abs((face === 'out' ? items[segment.upper]!.x + segment.upperOffset : items[segment.lower]!.x + segment.lowerOffset) - lane) >= edgeEdge)
   }
-  const straighten = (segment: Segment): boolean => {
-    const upper = items[segment.upper]!, lower = items[segment.lower]!
-    const from = faceSpan(upper, 'out', rules.marked(segment.edge, 'start')), to = faceSpan(lower, 'in', rules.marked(segment.edge, 'end'))
+  // A diamond's two or three forward lines leave from its facets (and its
+  // vertex), in their targets' order (diamondSpreadPortSet). With every
+  // target on one rank and no straight pair, each runs from its facet to its
+  // target's centre and turns one hook past the facet, the Z the route
+  // contracts pin it to (diamondSpreadGeometryTargetPortConstraint); else
+  // its facet is the first lane it may straighten on.
+  const facetLane = new Map<Segment, number>(), facetDrop = new Map<Segment, number>()
+  const far = (segment: Segment): Item => items[chains.get(segment.edge)![chains.get(segment.edge)!.length - 1]!]!
+  const absolute = (item: Item, span: { lo: number; hi: number } | null): [number, number] | undefined => span ? [item.x - item.breadth / 2 + span.lo, item.x - item.breadth / 2 + span.hi] : undefined
+  for (const [item, list] of down) {
+    const node = items[item]!
+    if (node.kind !== 'node' || !rules.facets(node.node!) || (list.length !== 2 && list.length !== 3)) continue
+    const sorted = [...list].sort((a, b) => far(a).x - far(b).x || a.edge - b.edge)
+    const offsets = sorted.length === 2 ? [-node.breadth / 4, node.breadth / 4] : [-node.breadth / 4, 0, node.breadth / 4]
+    sorted.forEach((segment, index) => facetLane.set(segment, node.x + offsets[index]!))
+    if (!sorted.every(segment => far(segment).layer === far(sorted[0]!).layer && items[segment.lower]!.kind === 'node')) continue
+    const own = absolute(node, rules.span(node.node!, 'out', false))
+    const straightPair = sorted.length === 2 && !!own && sorted.every(segment => { const span = absolute(far(segment), rules.span(far(segment).node!, 'in', false)); return !!span && Math.min(span[1], own[1]) - Math.max(span[0], own[0]) > 1e-6 })
+    if (straightPair) continue
+    sorted.forEach((segment, index) => {
+      if (Math.abs(node.x + offsets[index]! - far(segment).x) <= PORT_TOLERANCE) return
+      segment.upperOffset = snapToLayoutGrid(offsets[index]!)
+      segment.lowerOffset = 0
+      fanOf.set(segment, {})
+      facetDrop.set(segment, offsets[index] === 0 ? 0 : node.depth / 4)
+    })
+  }
+  // A whole edge runs straight, its captions and dummies on its lane, when
+  // the lane meets both faces where they are free and every item on it fits
+  // its layer: the route contracts straighten an edge, caption and all.
+  const ends = (at: number): [Segment, Segment] => {
+    const chain = chains.get(at)!
+    return [segments.find(segment => segment.edge === at && segment.upper === chain[0])!, segments.find(segment => segment.edge === at && segment.lower === chain[chain.length - 1])!]
+  }
+  const straighten = (at: number): boolean => {
+    const [first, last] = ends(at), chain = chains.get(at)!, inner = chain.slice(1, -1)
+    const upper = items[first.upper]!, lower = items[last.lower]!
+    const from = faceSpan(upper, 'out', rules.marked(at, 'start')), to = faceSpan(lower, 'in', rules.marked(at, 'end'))
     if (!from || !to) return false
     const low = Math.max(from[0], to[0]), high = Math.min(from[1], to[1])
     if (low > high) return false
-    // The route contracts' lane order (laneSearchGeometry): the ports'
-    // centres, the route's own ends and extremes, the overlap's middle, then
-    // its quartiles.
-    const own = [upper.x + segment.upperOffset, lower.x + segment.lowerOffset], middle = (low + high) / 2
-    const lanes = [lower.x, upper.x, own[1]!, own[0]!, Math.min(...own), Math.max(...own), middle, (low + middle) / 2, (middle + high) / 2]
-    const lane = lanes.find(value => value >= low - 1e-6 && value <= high + 1e-6 && free(segment.upper, 'out', value, segment) && free(segment.lower, 'in', value, segment))
+    // The route contracts' lane order (laneSearchGeometry): a diamond's
+    // facet, the ports' centres, the route's own ends and extremes, the
+    // overlap's middle, then its quartiles.
+    const own = [upper.x + first.upperOffset, lower.x + last.lowerOffset], middle = (low + high) / 2, crossing = [...own, ...inner.map(item => items[item]!.x)]
+    const lanes = [...(facetLane.has(first) ? [facetLane.get(first)!] : []), lower.x, upper.x, own[1]!, own[0]!, Math.min(...crossing), Math.max(...crossing), middle, (low + middle) / 2, (middle + high) / 2]
+    const lane = lanes.find(value => value >= low - 1e-6 && value <= high + 1e-6 && free(first.upper, 'out', value, first) && free(last.lower, 'in', value, last) && inner.every(item => items[item]!.x === value || fits(item, value)))
     if (lane === undefined) return false
-    segment.upperOffset = snapToLayoutGrid(lane - upper.x)
-    segment.lowerOffset = snapToLayoutGrid(lane - lower.x)
-    fanOf.set(segment, {})
-    claim(segment.upper, 'out', lane); claim(segment.lower, 'in', lane)
+    first.upperOffset = snapToLayoutGrid(lane - upper.x)
+    const line = upper.x + first.upperOffset
+    last.lowerOffset = line - lower.x
+    for (const item of inner) items[item]!.x = line
+    fanOf.set(first, {}); fanOf.set(last, {})
+    claim(first.upper, 'out', line); claim(last.lower, 'in', line)
     return true
   }
   // A fan-in straightens whole or not at all: a member left joining at the
   // target's centre would cross its straightened siblings' lanes.
-  const groups = new Map<string, Segment[]>()
-  segments.forEach((segment, index) => {
-    if (items[segment.upper]!.kind !== 'node' || items[segment.lower]!.kind !== 'node' || busOf.has(segment)) return
-    const key = fanOf.get(segment)!.lower !== undefined ? `l${fanOf.get(segment)!.lower}` : `s${index}`
-    groups.set(key, [...(groups.get(key) ?? []), segment])
-  })
+  const groups = new Map<string, number[]>()
+  for (const at of edges) {
+    const [first, last] = ends(at)
+    if (busOf.has(first) || busOf.has(last) || facetDrop.has(first)) continue
+    const key = fanOf.get(last)!.lower !== undefined ? `l${fanOf.get(last)!.lower}` : `e${at}`
+    groups.set(key, [...(groups.get(key) ?? []), at])
+  }
   for (const group of groups.values()) {
-    const saved = group.map(segment => [segment.upperOffset, segment.lowerOffset, fanOf.get(segment)!] as const), savedTaken = new Map([...taken].map(([key, lanes]) => [key, [...lanes]]))
+    const touched = group.flatMap(at => ends(at)), moved = group.flatMap(at => chains.get(at)!.slice(1, -1))
+    const saved = touched.map(segment => [segment.upperOffset, segment.lowerOffset, fanOf.get(segment)!] as const), savedX = moved.map(item => items[item]!.x)
+    const savedTaken = new Map([...taken].map(([key, lanes]) => [key, [...lanes]]))
     const all = group.map(straighten).every(Boolean)
     if (all || group.length === 1) continue
-    group.forEach((segment, index) => { [segment.upperOffset, segment.lowerOffset] = saved[index]!; fanOf.set(segment, saved[index]![2]) })
+    touched.forEach((segment, index) => { [segment.upperOffset, segment.lowerOffset] = saved[index]!; fanOf.set(segment, saved[index]![2]) })
+    moved.forEach((item, index) => { items[item]!.x = savedX[index]! })
     taken.clear(); for (const [key, lanes] of savedTaken) taken.set(key, lanes)
   }
   // A segment between a node and a long edge's dummy or caption runs on that
@@ -522,7 +570,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   const trackOf = new Map<Segment, number>()
   const gapDepth: number[] = []
   for (let layer = 0; layer + 1 < layerCount; layer++) {
-    const bent = segments.filter(segment => items[segment.upper]!.layer === layer && Math.abs(portX(segment, 'upper') - portX(segment, 'lower')) > 1e-6)
+    const bent = segments.filter(segment => items[segment.upper]!.layer === layer && !facetDrop.has(segment) && Math.abs(portX(segment, 'upper') - portX(segment, 'lower')) > 1e-6)
     // A fan's bent segments share one track: one unit per fan.
     const units = new Map<string, Segment[]>()
     for (const segment of bent) {
@@ -616,6 +664,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
       if (i === 0) push({ c: startC, r: startR })
       else push({ c: startC, r: startR })
       if (trackOf.has(segment)) { const r = trackY(segment); push({ c: startC, r }); push({ c: endC, r }) }
+      else if (facetDrop.has(segment)) { const r = snapToLayoutGrid(startR - facetDrop.get(segment)! + rules.hook(segment.edge, 'start')); push({ c: startC, r }); push({ c: endC, r }) }
       push({ c: endC, r: endR })
     }
     routes.set(at, points)
@@ -696,7 +745,11 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     // flow (the first of equals), the seat the route contracts' label slot
     // search takes, when that run passes its own lane; its lane reserved
     // the room either way.
-    const points = routes.get(at)!
+    // The route's ends lie where it meets its nodes' outlines.
+    const points = routes.get(at)!.map(point => ({ ...point }))
+    const source = items[chains.get(at)![0]!]!, target = items[chains.get(at)![chains.get(at)!.length - 1]!]!
+    points[0]!.r -= rules.inset(source.node!, 'out', points[0]!.c - (source.x - source.breadth / 2))
+    points[points.length - 1]!.r += rules.inset(target.node!, 'in', points[points.length - 1]!.c - (target.x - target.breadth / 2))
     let run: { c: number; r0: number; r1: number } | undefined
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1]!, b = points[i]!
