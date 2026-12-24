@@ -17,8 +17,8 @@
 import { describe, it, expect } from 'bun:test'
 import { createRequire } from 'node:module'
 import { parseErDiagram } from '../er/parser.ts'
-import { layoutErDiagram } from '../er/layout.ts'
-import { lowerErScene } from '../er/renderer.ts'
+import { layoutErOnBasalt } from '../basalt/families/er/index.ts'
+import { ER_SVG_HOOKS } from '../svg-family-hooks/er.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
 import type { SceneNode } from '../scene/ir.ts'
@@ -29,8 +29,8 @@ const { JSDOM } = createRequire(import.meta.url)('jsdom')
 /** Lower `A <glyphs> B : x` and return the marker geometry at entity1's end. */
 function markerFor(glyphs: string): { lines: number; circles: number; category: string } {
   const lines = toMermaidLines(`erDiagram\nA ${glyphs} B : x`)
-  const scene = lowerErScene({
-    positioned: layoutErDiagram(parseErDiagram(lines)),
+  const scene = ER_SVG_HOOKS.lowerScene({
+    positioned: layoutErOnBasalt(parseErDiagram(lines)),
     colors: { bg: '#ffffff', fg: '#27272A' },
     resolved: { renderOptions: {} },
   })
@@ -110,7 +110,7 @@ describe('crow\'s-foot marker vocabulary (upstream reference)', () => {
     const written = serializeMermaid(renamed.value)
     const model = parseErDiagram(toMermaidLines(written))
     expect(model.relationships[0]).toMatchObject({ entity1: 'RELEASE', cardinality1: 'parent', cardinality2: 'zero-many' })
-    const scene = lowerErScene({ positioned: layoutErDiagram(model), colors: { bg: '#ffffff', fg: '#27272A' }, resolved: { renderOptions: {} } })
+    const scene = ER_SVG_HOOKS.lowerScene({ positioned: layoutErOnBasalt(model), colors: { bg: '#ffffff', fg: '#27272A' }, resolved: { renderOptions: {} } })
     let marker: SceneNode | undefined
     visitSceneNodes(scene.parts, part => { if (!marker && part.kind === 'shape' && part.role === 'cardinality' && part.id.endsWith(':1')) marker = part })
     if (!marker || marker.kind !== 'shape' || marker.geometry.kind !== 'compound') throw new Error('Expected parent geometry')

@@ -19,13 +19,15 @@
  */
 import { describe, it, expect, spyOn } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import * as elkProducer from '../elk-instance.ts'
+import * as basaltErPlace from '../basalt/families/er/place.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid, layoutMermaid } from '../agent/index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
-import { layoutErDiagram, ER_STYLE_DEFAULTS, ErRouteWorkLimitError } from '../er/layout.ts'
-import { separateRelationshipLabels } from '../er/renderer.ts'
+import { separateRelationshipLabels } from '../basalt/families/er/labels.ts'
+import { ER_STYLE } from '../basalt/families/er/model.ts'
+import { ErRouteWorkLimitError } from '../er/errors.ts'
+import { layoutErOnBasalt } from '../basalt/families/er/index.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -51,11 +53,11 @@ describe('er subgraph rendering (#103)', () => {
   it('eager and lazy rendering expose exhausted contained-route work', async () => {
     const source = ['erDiagram', 'subgraph p', 'subgraph c', 'A', 'end', ...Array.from({ length: 40 }, (_, i) => `B${i}`), 'end', ...Array.from({ length: 1000 }, () => 'p ||--|| c : contains')].join('\n')
     expect(() => renderMermaidSVG(source)).toThrow(ErRouteWorkLimitError)
-    const elk = spyOn(elkProducer, 'elkLayoutSync')
+    const elk = spyOn(basaltErPlace, 'placeEr')
     try {
       // ELK placement and final family routing share the existing allowance;
       // exhaustion must not restart the producer with a fresh budget.
-      expect(() => layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })).toThrow(ErRouteWorkLimitError)
+      expect(() => layoutErOnBasalt(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })).toThrow(ErRouteWorkLimitError)
       expect(elk).toHaveBeenCalledTimes(1)
     } finally { elk.mockRestore() }
     const { default: browser } = await import('../browser-lazy/families/er.ts')
@@ -271,7 +273,7 @@ inner ||--|| ext : links`,
       }
       const unrelated = positioned.relationships.find(relation => relation.label === 'unrelated')
       if (unrelated) {
-        const baseline = layoutErDiagram({ ...model, relationships: model.relationships.filter(relation => relation.label !== 'contains') }).relationships.find(relation => relation.label === 'unrelated')!
+        const baseline = layoutErOnBasalt({ ...model, relationships: model.relationships.filter(relation => relation.label !== 'contains') }).relationships.find(relation => relation.label === 'unrelated')!
         expect(unrelated.points).toHaveLength(2)
         const dx = unrelated.points[0]!.x - baseline.points[0]!.x, dy = unrelated.points[0]!.y - baseline.points[0]!.y
         unrelated.points.forEach((point, i) => {
@@ -293,10 +295,10 @@ inner ||--|| ext : links`,
         expect({ frame: frame.id, other: other.id, clear: gap >= 20 - 0.01 }).toEqual({ frame: frame.id, other: other.id, clear: true })
       }
       const routeObstacles = [...positioned.entities.map(box => ({ box, header: false })), ...positioned.groups.map(group => ({ box: { ...group, height: group.headerHeight }, header: true }))]
-      const labels = separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE_DEFAULTS))
+      const labels = separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE))
       const labelBoxes: { x: number; y: number; width: number; height: number }[] = []
-      for (const relationship of positioned.relationships) {
-        const at = labels.get(relationship)
+      for (const [index, relationship] of positioned.relationships.entries()) {
+        const at = labels.get(index)
         if (relationship.label) {
           expect(at).toBeDefined()
           if (at) {

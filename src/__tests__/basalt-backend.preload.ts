@@ -30,7 +30,7 @@ else {
   const load = () => { require('../basalt/graph-kit.ts'); if (pending) require('../basalt/graph-kit-pending.ts') }
   installStagedGraphicalRenderer(() => { load(); return undefined })
   installStagedGraphLayout((request, source) => { load(); return stagedGraphLayout()!(request, source) }, basaltGraphKitSelected)
-  for (const id of ['agentflow', 'architecture', 'c4', 'class', 'usecase', 'swimlane', ...(pending ? ['er'] as const : [])] as const) {
+  for (const id of ['agentflow', 'architecture', 'c4', 'class', 'usecase', 'swimlane', ...(pending ? [] as const : [])] as const) {
     installBasaltFamily(id, { layout: ctx => { load(); return basaltFamily(id).layout(ctx) } })
   }
 }

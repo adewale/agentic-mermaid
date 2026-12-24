@@ -6,7 +6,7 @@ import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutErOnBasalt } from '../basalt/families/er/index.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -14,8 +14,8 @@ import { missingSvgLabels } from './helpers/svg-labels.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
-import * as elkProducer from '../elk-instance.ts'
-import * as erLabels from '../er/label-layout.ts'
+import * as basaltErPlace from '../basalt/families/er/place.ts'
+import * as basaltErRoute from '../basalt/families/er/route.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../layout/backend.ts'
 
 const elkOptions = { graphLayout: {} }
@@ -85,9 +85,9 @@ describe('ER layout backends', () => {
   test.each(['TB', 'BT', 'LR', 'RL'])('preserves cards, cardinalities, identifying shafts and labels in %s', direction => {
     const source = fixture.replace('direction LR', `direction ${direction}`)
     const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
-    const placed = layoutErDiagram(model, elkOptions)
+    const placed = layoutErOnBasalt(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutErDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutErOnBasalt(model, elkOptions)).toEqual(placed)
     expect(placed.entities.map(entity => [entity.id, entity.attributes])).toEqual(model.entities.map(entity => [entity.id, entity.attributes]))
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(model.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label })))
     for (const rel of placed.relationships) {
@@ -119,9 +119,9 @@ describe('ER layout backends', () => {
   test.each(['TB', 'BT', 'LR', 'RL'])('retains nested ER frames, local directions and frame/leaf endpoints in %s', direction => {
     const source = compoundFixture.replace('direction LR', `direction ${direction}`)
     const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
-    const placed = layoutErDiagram(model, elkOptions)
+    const placed = layoutErOnBasalt(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutErDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutErOnBasalt(model, elkOptions)).toEqual(placed)
     expect(placed.entities).toHaveLength(4)
     expect(placed.groups.map(({ id, parentId, label }) => ({ id, parentId, label }))).toEqual(model.groups.map(({ id, parentId, label }) => ({ id, parentId, label })))
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(model.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label })))
@@ -265,8 +265,8 @@ function expectRetainedErRouteInk({ direction, backend, framesOnly, vocabulary, 
   const mixed = vocabulary ? mixedFrameNormals.replace('I1 ||--|| F1', 'I1 }|--o| F1').replace('I2 ||--|| F2 : links', 'I2 }o--|| F2').replace('A ||--|| TOP', 'A u--o{ TOP').replace('TOP ||--|| B', 'TOP |o--|{ B').replace('B1 ||--|| B2 : links', 'B1 }o--o{ B2') : mixedFrameNormals
   const source = generated ?? (selfLoops ? (selfLoops === 'framed' ? framedSelfRelationships : selfRelationships).replace('direction LR', `direction ${direction}`) : siblings ? direction === 'LR' ? siblingFrameNormals : siblingFrameNormals.replace('erDiagram', `erDiagram\ndirection ${direction}`) : (framesOnly ? frameOnlyNormals : mixed).replace('direction LR', `direction ${direction}`)), options = { graphLayout: {}, ...(style ? { style } : {}) }
   const model = parseErDiagram(toMermaidLines(source)), original = structuredClone(model)
-  let placed!: ReturnType<typeof layoutErDiagram>, rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-  expect(() => { placed = layoutErDiagram(model, options); rendered = renderMermaidSVGWithReceipt(source, options) }).not.toThrow()
+  let placed!: ReturnType<typeof layoutErOnBasalt>, rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
+  expect(() => { placed = layoutErOnBasalt(model, options); rendered = renderMermaidSVGWithReceipt(source, options) }).not.toThrow()
   if (!generated && !framesOnly && !siblings && !selfLoops) {
     // TOP explicitly says TB and B1 -> B2 is an authored dependency between
     // its direct child frames, even when the diagram's outer flow differs.
@@ -438,18 +438,20 @@ test('ER self-relationship arches stay distinct, attached and clear for generate
 describe('ER final candidate backend ownership', () => {
   test('rechecks moved cardinality ink before allocating the next automatic port', () => {
     const source = 'erDiagram\nA ||--|| B : ""\nA ||--|| B : ""\nA ||--|| B : ""'
-    const original = elkProducer.elkLayoutSync
-    const producer = spyOn(elkProducer, 'elkLayoutSync').mockImplementation(input => {
-      const placed = original(input), a = placed.children![0]!, b = placed.children![1]!, y = a.y! + a.height! / 2
+    const original = basaltErPlace.placeEr
+    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, work) => {
+      const placed = original(model, sizes, work), [a, b] = placed.entities.map(entity => entity.box), boxes = placed.slab.boxes
+      const y = boxes.y[a!]! + boxes.height[a!]! / 2
       // A legal but crowded producer candidate makes successive final seats
       // depend on ink moved by the previous allocation, on both owned faces.
-      return { ...placed, edges: placed.edges!.map(edge => ({ ...edge, sections: [{ id: 'section', startPoint: { x: a.x! + a.width!, y }, endPoint: { x: b.x!, y } }] })) }
+      for (const [index, path] of placed.routes) placed.slab.replacePathPoints(path, model.relationOwners[index]!, [{ x: boxes.x[a!]! + boxes.width[a!]!, y }, { x: boxes.x[b!]!, y }])
+      return placed
     })
     try {
       let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
       expect(() => { rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} }) }).not.toThrow()
       expect(rendered.receipt.layoutCertification?.status).toBe('passed')
-      const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), elkOptions)
+      const placed = layoutErOnBasalt(parseErDiagram(toMermaidLines(source)), elkOptions)
       expect(placed.relationships).toHaveLength(3)
       for (const end of [false, true]) {
         const ports = placed.relationships.map(rel => (end ? rel.points.at(-1)! : rel.points[0]!).y).sort((a, b) => a - b)
@@ -461,14 +463,15 @@ describe('ER final candidate backend ownership', () => {
 
   test('completes missing raw routes before selecting the final ELK artifact', () => {
     const model = parseErDiagram(toMermaidLines('erDiagram\nOWNER_A ||--o{ OWNER_B : late final geometry'))
-    const original = elkProducer.elkLayoutSync
-    const producer = spyOn(elkProducer, 'elkLayoutSync').mockImplementation(input => {
-      const placed = original(input)
-      return { ...placed, edges: placed.edges!.map(edge => ({ ...edge, sections: [] })) }
+    const original = basaltErPlace.placeEr
+    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, work) => {
+      const placed = original(model, sizes, work)
+      for (const [index, path] of placed.routes) placed.slab.replacePathPoints(path, model.relationOwners[index]!, [])
+      return placed
     })
     const decisions: GraphLayoutDecision[] = []
     try {
-      const placed = withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutErDiagram(model, { graphLayout: {} }))
+      const placed = withGraphLayoutDecisionObserver(decision => decisions.push(decision), () => layoutErOnBasalt(model, { graphLayout: {} }))
       expect(placed.relationships).toHaveLength(1)
       expect(placed.relationships[0]!.points.length).toBeGreaterThanOrEqual(2)
       expect([placed.relationships[0]!.entity1, placed.relationships[0]!.entity2, placed.relationships[0]!.label]).toEqual(['OWNER_A', 'OWNER_B', 'late final geometry'])
@@ -480,11 +483,11 @@ describe('ER final candidate backend ownership', () => {
   test('propagates an unexpected late finalizer error without selecting a completed artifact', () => {
     const model = parseErDiagram(toMermaidLines('erDiagram\nUNEXPECTED_OWNER_A ||--|| UNEXPECTED_OWNER_B : unexpected final error'))
     const unexpected = new Error('ER_ROUTE_BLOCKED: unexpected host failure is not a typed candidate refusal')
-    const elk = spyOn(elkProducer, 'elkLayoutSync')
-    const finish = spyOn(erLabels, 'finalizeErRelationshipLabels').mockImplementation(() => { throw unexpected })
+    const elk = spyOn(basaltErPlace, 'placeEr')
+    const finish = spyOn(basaltErRoute, 'finishErGeometry').mockImplementation(() => { throw unexpected })
     try {
       let caught: unknown
-      try { layoutErDiagram(model, { graphLayout: {} }) } catch (error) { caught = error }
+      try { layoutErOnBasalt(model, { graphLayout: {} }) } catch (error) { caught = error }
       expect(caught).toBe(unexpected)
       expect(elk).toHaveBeenCalledTimes(1)
     } finally { finish.mockRestore(); elk.mockRestore() }

@@ -17,7 +17,7 @@ import { parseClassDiagram } from '../class/parser.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { layoutClassOnBasalt } from '../basalt/families/class/index.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutErOnBasalt } from '../basalt/families/er/index.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
@@ -167,7 +167,7 @@ describe('graph work admission', () => {
       expect(() => layoutClassOnBasalt(classes)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const er = parseErDiagram(['erDiagram', 'A'])
       er.groups = Array.from({ length: 5000 }, (_, i) => ({ id: `G${i}`, label: `G${i}`, entityIds: [] }))
-      expect(() => layoutErDiagram(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
+      expect(() => layoutErOnBasalt(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const architecture = parseArchitectureDiagram(['architecture-beta', 'service S[Service]'])
       architecture.services = Array.from({ length: 5001 }, (_, i) => ({ id: `S${i}`, label: 'Service' }))
       expect(() => architectureToMermaidGraph(architecture)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)

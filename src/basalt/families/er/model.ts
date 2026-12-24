@@ -2,7 +2,7 @@
  * as the er layout hook parses it, its resolved style and the request's
  * identity table. Every later stage reads this model. */
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import { applyErFrontmatterDirection } from '../../../er/layout.ts'
+import { applyErFrontmatterDirection } from '../../../er/config.ts'
 import { parseErDiagram } from '../../../er/parser.ts'
 import type { ErDiagram } from '../../../er/types.ts'
 import { withFrontmatterTitle } from '../../../mermaid-source.ts'

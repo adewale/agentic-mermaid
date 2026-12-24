@@ -1,28 +1,24 @@
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import type { PositionedErDiagram } from '../../../er/types.ts'
+import type { ErDiagram, PositionedErDiagram } from '../../../er/types.ts'
+import type { RenderOptions } from '../../../types.ts'
+import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { erRelationshipBlock, type ErWork } from './labels.ts'
-import { admitErModel, type ErModel } from './model.ts'
+import { admitErModel, erModel, type ErModel } from './model.ts'
 import { measureErEntities, placeEr } from './place.ts'
-import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
-import { drawBasaltEr, type ErPaintContext } from './paint.ts'
 import { createErLayout, type ErLayout, positionedErView } from './positioned.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { extractErLayout, finishErGeometry, layoutErGroupsOnly, prepareErText, withErTitle } from './route.ts'
 
-export type { ErModel } from './model.ts'
-export { type ErLayout, positionedErView } from './positioned.ts'
-
-/** Internal entry, not wired into the public API: the er family on Basalt's
- * own stages, from admission through placement, routing and finishing. */
-export function layoutBasaltEr(ctx: FamilyLayoutContext): { model: ErModel; layout: ErLayout; positioned: PositionedErDiagram } {
-  const model = admitErModel(ctx), layout = layoutErModel(model)
-  return { model, layout, positioned: positionedErView(layout) }
+/** The er family on Basalt's own stages, from admission through placement,
+ * routing and finishing. */
+export function layoutBasaltEr(ctx: FamilyLayoutContext): PositionedErDiagram {
+  return positionedErView(layoutErModel(admitErModel(ctx)))
 }
 
 /** Every stage after admission reads and writes the layout's slab rows;
  * positionedErView projects them. */
-export function layoutErModel(model: ErModel): ErLayout {
+function layoutErModel(model: ErModel): ErLayout {
   const { diagram, options } = model, work: ErWork = { operations: 0 }
   if (diagram.entities.length === 0) {
     return runElkGraphBackend(options, () => {
@@ -49,9 +45,7 @@ export function layoutErModel(model: ErModel): ErLayout {
   })
 }
 
-/** The er drawing of a Basalt layout, for any drawing factory: the direct
- * writer or the Scene. */
-export function basaltErDrawing(layout: ErLayout) {
-  const positioned = positionedErView(layout)
-  return <T>(marks: DrawingFactory<T>, ctx: ErPaintContext): DrawingDocument<T> => drawBasaltEr(marks, positioned, ctx)
+/** The ER layout of a parsed diagram, for callers that hold one. */
+export function layoutErOnBasalt(diagram: ErDiagram, options: RenderOptions = {}, styleFace?: Readonly<InternalStyleFace>): PositionedErDiagram {
+  return positionedErView(layoutErModel(erModel(diagram, options, '', styleFace)))
 }

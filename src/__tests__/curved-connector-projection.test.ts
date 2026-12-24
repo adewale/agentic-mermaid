@@ -6,7 +6,7 @@ import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
-import { lowerErScene } from '../er/renderer.ts'
+import { ER_SVG_HOOKS } from '../svg-family-hooks/er.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
 import { layoutJourneyDiagram, resolveJourneyRequestAppearance } from '../journey/layout.ts'
 import { parseJourneyDiagram } from '../journey/parser.ts'
@@ -342,7 +342,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('ER rounded relationships share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerErScene({
+    assertRoundedProjection(onlyConnector(ER_SVG_HOOKS.lowerScene({
       positioned: {
         width: 120,
         height: 120,
