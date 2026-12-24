@@ -355,7 +355,7 @@ run its steps on any machine with the repository and `bun install` done.
 
 | Command | What it does |
 | --- | --- |
-| `eval/basalt/ci/ci-local.sh <checkout> [base-rev]` | Runs the steps of `.github/workflows/ci.yml` that need no other platform, in order, and writes one log per step and a PASS/FAIL summary under `${CI_OUT:-/tmp/am-ci-local}/runs/<sha9>/`. The header lists the steps it covers and the jobs it cannot. |
+| `eval/basalt/ci/ci-local.sh <checkout> [base-rev]` | Runs the steps of `.github/workflows/ci.yml` that need no other platform, in order, and writes one log per step and a PASS/FAIL summary under `${CI_OUT:-/tmp/am-ci-local}/runs/<sha9>/`. It includes the browser end-to-end files on the installed Chromium (`CI_BROWSER_E2E=0` skips them). The header lists the steps it covers and the jobs it cannot. |
 | `eval/basalt/ci/diff.sh <base-sha9> <candidate-sha9>` | Compares two runs: step status, new failures and fixed ones. Rerun each new failure's file alone before calling it real; a loaded machine produces timeouts. |
 | `eval/basalt/ci/lane-check.sh <checkout> [--output-change]` | What a lane runs before it reports: both typechecks, lint of the changed files, the corpus digest, the heap kept per render (`probe/cold.mjs heap`) when `src` changed outside the tests, and the test files related to the change in the default and Basalt modes. Rules for lanes and reviewers are in `docs/project/basalt-lanes.md`. |
 | `bun eval/basalt/ci/digest.ts <checkout>` | The G1 corpus digest: every real diagram rendered cold then warm. A change meant to keep output unchanged prints its base's digest with `errors 0`. |
