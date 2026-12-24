@@ -99,6 +99,12 @@ export function readThemeValue(vars: MermaidThemeVariables | undefined, ...keys:
   return undefined
 }
 
+/** A graph outline settles its dash list with authoredStrokeDasharray, and
+ * verify names the node whose authored list that reader cannot draw. */
+function checkedGraphStyle(style: Record<string, string> | undefined, directive: string): Record<string, string> | undefined {
+  return checkedAuthoredStyle(style, directive, 'stroke-dasharray')
+}
+
 /**
  * Resolve inline node styles from Mermaid classDef/class/style directives.
  * Class styles are applied first; explicit style directives override them.
@@ -109,7 +115,7 @@ export function resolveNodeInlineStyle(
 ): Record<string, string> | undefined {
   let result = resolveClassInlineStyle(nodeId, graph)
 
-  const nodeStyle = checkedAuthoredStyle(graph.nodeStyles.get(nodeId), `style ${nodeId}`)
+  const nodeStyle = checkedGraphStyle(graph.nodeStyles.get(nodeId), `style ${nodeId}`)
   if (nodeStyle) result = result ? { ...result, ...nodeStyle } : { ...nodeStyle }
 
   return result
@@ -124,7 +130,7 @@ export function resolveClassInlineStyle(id: string, graph: MermaidGraph): Record
   if (!names) return undefined
   let result: Record<string, string> | undefined
   for (const className of graphClassNames(names)) {
-    const classDef = checkedAuthoredStyle(graph.classDefs.get(className), `classDef ${className}`)
+    const classDef = checkedGraphStyle(graph.classDefs.get(className), `classDef ${className}`)
     if (classDef) result = { ...result, ...classDef }
   }
   return result
@@ -141,10 +147,10 @@ export function resolveEdgeInlineStyle(
   const edgeId = graph.edges[edgeIndex]?.id
   let result = edgeId ? resolveClassInlineStyle(edgeId, graph) : undefined
 
-  const defaultStyle = checkedAuthoredStyle(graph.linkStyles.get('default'), 'linkStyle default')
+  const defaultStyle = checkedGraphStyle(graph.linkStyles.get('default'), 'linkStyle default')
   if (defaultStyle) result = result ? { ...result, ...defaultStyle } : { ...defaultStyle }
 
-  const indexStyle = checkedAuthoredStyle(graph.linkStyles.get(edgeIndex), `linkStyle ${edgeIndex}`)
+  const indexStyle = checkedGraphStyle(graph.linkStyles.get(edgeIndex), `linkStyle ${edgeIndex}`)
   if (indexStyle) result = result ? { ...result, ...indexStyle } : { ...indexStyle }
 
   return result

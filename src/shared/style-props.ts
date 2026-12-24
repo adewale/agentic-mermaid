@@ -1,4 +1,4 @@
-import { authoredStrokeWidth, checkedAuthoredStyle, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
+import { checkedAuthoredStyle, isDrawnStyleValue, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
 
 export { AuthoredStyleColorError, authoredStrokeWidth, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
 
@@ -87,6 +87,12 @@ export function parseStyleDeclarations(source: string, options: { caseInsensitiv
   return props
 }
 
+/** The style several statements give one subject, read as CSS reads it: a value
+ * no surface can draw leaves the earlier declaration of its property in place. */
+export function checkedStyleDeclarations(source: string, directive: string): Record<string, string> {
+  return checkedAuthoredStyle(projectStyleDeclarations(parseStyleDeclarations(source).filter(([property, value]) => isDrawnStyleValue(property, value))), directive)
+}
+
 /** Check every recorded directive, including an unused classDef, a style for
  * an undeclared node, or an out-of-range linkStyle. Checking only paint that
  * reaches a Scene would silently accept those authored mistakes. */
@@ -136,11 +142,29 @@ export function serializeStyleProps(style: Record<string, string>): string {
 
 const STYLE_STATEMENT = /^\s*(?:style|classDef|linkStyle)\s+[^:]*?([\w-]+\s*:.*)$/
 
-/** What verify says of a style statement whose stroke width no surface draws.
- * `read` is the family's own reading of the properties, entity codes included. */
-export function undrawnStrokeWidth(statement: string, read: (source: string) => Record<string, string> = parseStyleProps): string | undefined {
+/** What a value of each property has to be for a surface to draw it. */
+const DRAWN_VALUE_FORMS = {
+  'stroke-width': 'A width is a nonnegative number or px length, or a calc() that only adds and subtracts px lengths.',
+  'stroke-dasharray': 'A dash list is `none`, or nonnegative numbers or px lengths.',
+  'fill-opacity': 'An opacity is a number or percentage from 0 to 1.',
+  'font-size': 'A font size is a positive number or px length.',
+  'font-weight': 'A font weight is `normal`, `bold`, or a number from 1 to 1000.',
+} as const
+
+export type DrawnStyleProperty = keyof typeof DRAWN_VALUE_FORMS
+
+/** What verify says of the values in one authored style that its family would
+ * draw if it could. `properties` are the ones the family draws. */
+export function undrawnStyleValues(style: Readonly<Record<string, string>>, properties: readonly DrawnStyleProperty[]): { syntax: string; message: string }[] {
+  return properties.filter(property => style[property] !== undefined && !isDrawnStyleValue(property, style[property]!)).map(property => ({
+    syntax: `style_${property.replaceAll('-', '_')}`,
+    message: `${property}:${style[property]} stays in source and is not drawn; the value of a class or the theme applies. ${DRAWN_VALUE_FORMS[property]}`,
+  }))
+}
+
+/** The same for a style statement. `read` is the family's own reading of the
+ * properties, entity codes included. */
+export function undrawnStatementValues(statement: string, properties: readonly DrawnStyleProperty[], read: (source: string) => Record<string, string> = parseStyleProps): { syntax: string; message: string }[] {
   const style = STYLE_STATEMENT.exec(statement)
-  const width = style ? read(style[1]!)['stroke-width'] : undefined
-  return width === undefined || authoredStrokeWidth(width) !== undefined ? undefined
-    : `stroke-width:${width} stays in source and is not drawn; the width of a class or the theme applies. A width is a nonnegative number or px length, or a calc() that only adds and subtracts px lengths.`
+  return style ? undrawnStyleValues(read(style[1]!), properties) : []
 }

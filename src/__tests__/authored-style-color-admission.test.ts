@@ -9,6 +9,7 @@ import { handleHostedRequest } from '../mcp/hosted-server.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
+import '../basalt/graph-kit.ts'
 import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 
 const INVALID = [
@@ -270,8 +271,9 @@ describe('authored style values are settled before any writer', () => {
   const onBoth = (source: string): unknown[] => {
     const selected = basaltGraphKitSelection()
     try {
-      const [current, basalt] = (['current', 'flowchart-state'] as const).map(kit => { selectBasaltGraphKit(kit); return surfaces(source) })
+      const [current, basalt, kit] = (['current', 'flowchart-state', 'kit'] as const).map(selection => { selectBasaltGraphKit(selection); return surfaces(source) })
       expect(basalt, source).toEqual(current)
+      expect(kit, source).toEqual(current)
       return basalt!
     } finally { selectBasaltGraphKit(selected) }
   }
@@ -304,23 +306,73 @@ describe('authored style values are settled before any writer', () => {
     expect(onBoth(both)).toEqual(surfaces('flowchart TD\n  A[Box]:::c --> B\n  classDef c stroke-width:5px'))
   })
 
-  test('the other families that draw an authored width follow the same rule', () => {
-    for (const [family, make] of Object.entries({
-      class: (paint: string) => `classDiagram\n  class A\n  style A ${paint}`,
-      er: (paint: string) => `erDiagram\n  A ||--o{ B : has\n  style A ${paint}`,
-      requirement: (paint: string) => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nstyle r ${paint}`,
-      block: (paint: string) => `block-beta\n  A B\n  style A ${paint}`,
-      treemap: (paint: string) => `treemap-beta\n"a"\n  "b": 10:::c\nclassDef c ${paint}`,
-      usecase: (paint: string) => `usecase-beta\nactor A\nBrowse("Browse")\nA --> Browse\nstyle Browse ${paint}`,
-      swimlane: (paint: string) => `swimlane-beta\nsubgraph L\nA --> B\nend\nstyle A ${paint}`,
-    })) {
-      const source = make('fill:#f96,stroke-width:zqx')
-      expect(renderMermaidSVG(source), family).toBe(renderMermaidSVG(make('fill:#f96')))
-      expect(reported(source, 'stroke-width:zqx'), family).toBe(true)
-      const parsed = parseRegisteredMermaid(source)
-      expect(parsed.ok && serializeMermaid(parsed.value), family).toContain('stroke-width:zqx')
+  // Every other family that draws authored styles: where it takes them, the
+  // properties it draws beyond fill, each with a value it draws, and the
+  // hostile values its grammar lets through.
+  const TOKENS = ['zqx', '-41px', '41em', '5 5zqx'], ANY = [...TOKENS, 'url(#zq)', 'url(https://zq.invalid/a)', 'var(--zq)', '41%', '"><script>zq</script>']
+  const LINE = { 'stroke-width': '7px', 'stroke-dasharray': '9 7' }, TEXT = { ...LINE, 'font-size': '29px', 'font-weight': '900' }
+  const FAMILIES: Record<string, { places: Record<string, (paint: string) => string>; draws: Record<string, string>; hostile: string[] }> = {
+    class: { draws: LINE, hostile: ANY, places: {
+      style: paint => `classDiagram\n  class A\n  style A ${paint}`, classDef: paint => `classDiagram\n  class A:::c\n  classDef c ${paint}` } },
+    er: { draws: LINE, hostile: ANY, places: {
+      style: paint => `erDiagram\n  A ||--o{ B : has\n  style A ${paint}`, classDef: paint => `erDiagram\n  A:::c ||--o{ B : has\n  classDef c ${paint}` } },
+    block: { draws: TEXT, hostile: ANY, places: {
+      style: paint => `block-beta\n  A B\n  style A ${paint}`, classDef: paint => `block-beta\n  A B\n  classDef c ${paint}\n  class A c` } },
+    requirement: { draws: TEXT, hostile: [...TOKENS, 'url(#zq)', 'url(https://zq.invalid/a)', 'var(--zq)'], places: {
+      style: paint => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nstyle r ${paint}`, classDef: paint => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nclassDef c ${paint}\nclass r c` } },
+    swimlane: { draws: LINE, hostile: ANY, places: { style: paint => `swimlane-beta\nsubgraph L\nA --> B\nend\nstyle A ${paint}` } },
+    treemap: { draws: { 'stroke-width': '7px' }, hostile: ANY, places: { classDef: paint => `treemap-beta\n"a"\n  "b": 10:::c\nclassDef c ${paint}` } },
+    venn: { draws: { 'stroke-width': '7', 'fill-opacity': '0.37' }, hostile: TOKENS, places: {
+      style: paint => `venn-beta\nset A\nset B\nunion A,B\nstyle A ${paint}`, union: paint => `venn-beta\nset A\nset B\nunion A,B\nstyle A,B ${paint}` } },
+  }
+
+  test.each(Object.entries(FAMILIES))('%s draws as if a hostile value were not written, and says so', (family, { places, draws, hostile }) => {
+    for (const make of Object.values(places)) {
+      const without = surfaces(make('fill:#f96'))
+      expect(without[0], family).toStartWith('<svg')
+      for (const [property, drawn] of Object.entries(draws)) {
+        const authored = make(`fill:#f96,${property}:${drawn}`)
+        expect(onBoth(authored)[0], authored).not.toBe(without[0])
+        for (const value of hostile) {
+          const source = make(`fill:#f96,${property}:${value}`)
+          // Terminal output names authored styles it projects, so only the
+          // drawings are compared here.
+          expect(onBoth(source).slice(0, 3), source).toEqual(without.slice(0, 3))
+          const { ok, warnings } = verifyMermaid(source)
+          expect(ok, source).toBe(true)
+          expect(warnings.filter(warning => 'syntax' in warning && warning.syntax === `style_${property.replaceAll('-', '_')}`), source).toHaveLength(1)
+        }
+      }
+      for (const property of ['fill', 'stroke', 'color']) {
+        for (const answer of onBoth(make(`${property}:41em`)).slice(0, 3)) expect(answer, `${family} ${property}`).toStartWith('INVALID_STYLE_COLOR: ')
+      }
     }
-    const today = 'gantt\n  dateFormat YYYY-MM-DD\n  todayMarker stroke-width:zqx\n  section S\n  t :a, 2024-01-01, 3d'
-    expect(verifyMermaid(today).warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'todayMarker.stroke-width' }))
+  })
+
+  test('an ignored value leaves the class value in place, and stays in the source', () => {
+    for (const [make, property, value] of [
+      [(style: string) => `block-beta\n  A B\n  classDef c stroke-dasharray:9 7,font-size:29px\n  class A c\n  style A fill:#f96${style}`, 'font-size', '-41px'],
+      [(style: string) => `block-beta\n  A B\n  classDef c stroke-dasharray:9 7\n  class A c\n  style A fill:#f96${style}`, 'stroke-dasharray', 'zqx'],
+      [(style: string) => `classDiagram\n  class A:::c\n  classDef c stroke-dasharray:9 7\n  style A fill:#f96${style}`, 'stroke-dasharray', 'zqx'],
+      [(style: string) => `erDiagram\n  A:::c ||--o{ B : has\n  classDef c stroke-dasharray:9 7\n  style A fill:#f96${style}`, 'stroke-dasharray', 'zqx'],
+      [(style: string) => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nclassDef c font-weight:900\nclass r c\nstyle r fill:#f96${style}`, 'font-weight', 'zqx'],
+    ] as const) {
+      const source = make(`,${property}:${value}`)
+      expect(onBoth(source)[0], source).toBe(surfaces(make(''))[0])
+      const parsed = parseRegisteredMermaid(source)
+      expect(parsed.ok && serializeMermaid(parsed.value), source).toContain(`${property}:${value}`)
+    }
+  })
+
+  test('Gantt draws its today line without a hostile value, and names the property', () => {
+    const today = (paint: string) => `gantt\n  dateFormat YYYY-MM-DD\n  todayMarker stroke:#f00${paint}\n  section S\n  t :a, 2024-01-01, 3d`
+    const draw = (paint: string): string => renderMermaidSVG(today(paint), { ganttToday: '2024-01-02' })
+    for (const [property, drawn] of Object.entries({ 'stroke-width': '7px', 'stroke-dasharray': '9 7', opacity: '0.37' })) {
+      expect(draw(`,${property}:${drawn}`)).not.toBe(draw(''))
+      for (const value of ['zqx', '-41px', '41em', '5 5zqx', 'url(#zq)', 'var(--zq)']) {
+        expect(draw(`,${property}:${value}`), `${property}:${value}`).toBe(draw(''))
+        expect(verifyMermaid(today(`,${property}:${value}`)).warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: `todayMarker.${property}` }))
+      }
+    }
   })
 })

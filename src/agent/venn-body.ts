@@ -5,6 +5,7 @@ import { mermaidNumber } from '../shared/mermaid-number.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
 import type { VennBody, VennMutationOp } from '../venn/types.ts'
 import { parseVennDiagram, validateVenn, vennRegionId, vennRegionIdentities, vennStatementEnds } from '../venn/parser.ts'
+import { undrawnStyleValues } from '../shared/style-props.ts'
 import { writeGrammarText, readGrammarText, readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { appendGrammarAccessibilityLines, accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
@@ -132,6 +133,7 @@ export function verifyVenn(body: VennBody, options: VerifyOptions): LayoutWarnin
     })
   const supportedStyles = new Set(['fill', 'color', 'stroke', 'stroke-width', 'fill-opacity'])
   for (const style of body.styles) for (const key of Object.keys(style.styles)) if (!supportedStyles.has(key)) warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'venn_style', message: `Venn style property ${key} is retained in source and the model but is not painted.` })
+  for (const style of body.styles) for (const undrawn of undrawnStyleValues(style.styles, ['stroke-width', 'fill-opacity'])) warnings.push({ code: 'UNSUPPORTED_SYNTAX', ...undrawn })
   return warnings
 }
 

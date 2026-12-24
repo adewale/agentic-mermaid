@@ -3,6 +3,7 @@
 // style-props.ts loads only with the families that parse styles.
 import { authoredCssPaintDescription, drawableAuthoredCssPaint } from './css-color.ts'
 import { withoutCssImportant } from './css-priority.ts'
+import { authoredRadius, authoredStrokeDasharray } from '../graph-shape-style.ts'
 import { cssPixelLength } from './css-pixel-length.ts'
 import { syntaxError } from './syntax-error.ts'
 import { SCENE_VALIDATION_LIMITS, SceneValidationError } from '../scene/scene-validation-core.ts'
@@ -53,22 +54,54 @@ export function unsafeStylePaintError(subject: string, paint: StylePaint, direct
   return new AuthoredStyleColorError(subject, paint.property, paint.value, directive)
 }
 
+/** How each authored property that reaches layout or a writer is read: the
+ *  value to draw with, or undefined for a value no surface can draw. */
+const DRAWN_VALUES: ReadonlyMap<string, (value: string) => string | undefined> = new Map([
+  ['stroke-width', authoredStrokeWidth],
+  ['stroke-dasharray', drawnDash],
+  ['opacity', drawnOpacity],
+  ['fill-opacity', drawnOpacity],
+  ['font-size', value => (authoredRadius(value) > 0 ? value : undefined)],
+  ['font-weight', drawnFontWeight],
+])
+
+/** Whether an authored declaration is one a surface can draw. Properties this
+ *  module does not read, and paints, which are refused by name, pass. */
+export function isDrawnStyleValue(property: string, value: string): boolean {
+  const read = DRAWN_VALUES.get(property)
+  return !read || read(value) !== undefined
+}
+
 /** An authored `style`, `classDef` or `linkStyle` record on its way to layout.
  *  It is refused when it paints with something other than a CSS color, or with
  *  a stroke width past the Scene extent. The error names the directive, the
- *  property and the value; scene validation, which still backs the color
- *  check, can only name a scene path. The style returned holds a stroke width
- *  every surface can draw, or none: layout and paint read that style, while
- *  the authored one stays with the source. */
-export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> | undefined>(style: T, directive: string): T {
-  const paint = style && unsafeStylePaint(style)
+ *  property and the value; a built-in family's marks are not checked again.
+ *  The style returned holds values every surface can draw: layout and paint
+ *  read that style, while the authored one stays with the source. `kept` names
+ *  a property to return as authored, for a caller whose own reader settles it. */
+export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> | undefined>(style: T, directive: string, kept?: string): T {
+  if (!style) return style
+  const paint = unsafeStylePaint(style)
   if (paint) throw unsafeStylePaintError(directive, paint, directive)
-  const width = style?.['stroke-width']
-  if (width === undefined) return style
-  const drawn = authoredStrokeWidth(width)
-  if (drawn === width) return admitStrokeWidth(style, width, drawn, directive)
-  const { 'stroke-width': _, ...rest } = style as Readonly<Record<string, string>>
-  return admitStrokeWidth((drawn === undefined ? rest : { ...rest, 'stroke-width': drawn }) as T, width, drawn, directive)
+  let settled: Record<string, string> | undefined
+  for (const property of Object.keys(style)) {
+    const value = style[property]!
+    const read = property === kept ? undefined : DRAWN_VALUES.get(property)
+    const drawn = read ? read(value) : value
+    if (drawn === value) continue
+    settled ??= { ...style }
+    // The one place a value no surface can draw is ignored. To refuse such a
+    // value instead, throw here; verify then reports the refused render.
+    if (drawn === undefined) delete settled[property]
+    else settled[property] = drawn
+  }
+  const width = (settled ?? style)['stroke-width']
+  // Refused here, for every pipeline, before any of them derives an outline, a
+  // hit stroke or a viewport from the width.
+  if (width !== undefined && cssPixelLength(width)! > SCENE_VALIDATION_LIMITS.maxExtent) {
+    throw new SceneValidationError([{ code: 'SCENE_BOUNDS', path: directive, message: `stroke-width ${JSON.stringify(style['stroke-width'])} must not exceed ${SCENE_VALIDATION_LIMITS.maxExtent} user units` }])
+  }
+  return (settled ?? style) as T
 }
 
 /** A `calc()` operator, then a number with or without px. */
@@ -93,11 +126,22 @@ export function authoredStrokeWidth(value: string): string | undefined {
   return Number.isFinite(total) && total >= 0 ? String(total) : undefined
 }
 
-/** Refused here, for every pipeline, before any of them derives an outline, a
- *  hit stroke or a viewport from the width. */
-function admitStrokeWidth<T>(style: T, width: string, drawn: string | undefined, directive: string): T {
-  if (drawn !== undefined && cssPixelLength(drawn)! > SCENE_VALIDATION_LIMITS.maxExtent) {
-    throw new SceneValidationError([{ code: 'SCENE_BOUNDS', path: directive, message: `stroke-width ${JSON.stringify(width)} must not exceed ${SCENE_VALIDATION_LIMITS.maxExtent} user units` }])
-  }
-  return style
+/** A solid line is `none`; otherwise the list in user units. */
+function drawnDash(value: string): string | undefined {
+  const dash = authoredStrokeDasharray(value)
+  return dash === null ? undefined : dash ?? 'none'
+}
+
+/** A number or percentage from 0 to 1. */
+function drawnOpacity(value: string): string | undefined {
+  const match = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(%)?$/i.exec(withoutCssImportant(value))
+  const opacity = match ? Number(match[1]) / (match[2] ? 100 : 1) : Number.NaN
+  return opacity >= 0 && opacity <= 1 ? String(opacity) : undefined
+}
+
+/** `normal`, `bold` or a number from 1 to 1000. */
+function drawnFontWeight(value: string): string | undefined {
+  const weight = withoutCssImportant(value).toLowerCase()
+  if (weight === 'normal' || weight === 'bold') return weight
+  return /^(?:\d+\.?\d*|\.\d+)$/.test(weight) && Number(weight) >= 1 && Number(weight) <= 1000 ? weight : undefined
 }

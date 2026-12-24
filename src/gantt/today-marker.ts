@@ -11,21 +11,16 @@
 //      (GANTT_TODAY_MARKER_STYLE_PROPS); anything else is REPORTED, not
 //      silently dropped: verify names it via INEFFECTIVE_CONFIG
 //      (`todayMarker.<prop>`).
-//   2. paint admission — the effective stroke must be a drawable authored
-//      color, and the effective stroke width within the Scene extent, with
-//      the same named refusals as other source style directives.
-//   3. value sanitation — non-color line properties retain their bounded
-//      character policy; rejected values are reported like unwired ones.
+//   2. style admission — checkedAuthoredStyle settles every wired property:
+//      a stroke that is not a color, or a width past the Scene extent, is
+//      refused by name as in other style directives, and a value no line can
+//      draw is ignored and reported like an unwired property.
 // ============================================================================
 
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 
 /** Wired todayMarker payload properties (everything else lints). */
 export const GANTT_TODAY_MARKER_STYLE_PROPS = ['stroke', 'stroke-width', 'opacity', 'stroke-dasharray'] as const
-
-// Non-color line properties retain their existing character policy. Quotes,
-// context terminators, and fetchable data references cannot reach attributes.
-const SAFE_VALUE_RE = /^[#\w][\w#(),.%\s/-]*$/
 
 export interface GanttTodayMarkerStyle {
   /** Whitelisted, sanitized declarations in payload order. */
@@ -41,11 +36,11 @@ export function parseTodayMarkerStyle(payload: string): GanttTodayMarkerStyle {
   // SVG and terminal projection both select the last case-insensitive
   // property. Validate that effective paint, not a shadowed declaration.
   const props = parseStyleProps(payload, { caseInsensitive: true })
-  const { stroke, 'stroke-width': strokeWidth } = props
-  const drawn = checkedAuthoredStyle<Record<string, string>>({ ...(stroke === undefined ? {} : { stroke }), ...(strokeWidth === undefined ? {} : { 'stroke-width': strokeWidth }) }, 'todayMarker')
-  for (const [prop, authored] of Object.entries(props)) {
-    const value = prop === 'stroke-width' ? drawn[prop] : authored
-    if (value === undefined || !(GANTT_TODAY_MARKER_STYLE_PROPS as readonly string[]).includes(prop) || (prop !== 'stroke' && !SAFE_VALUE_RE.test(value))) {
+  const wired = GANTT_TODAY_MARKER_STYLE_PROPS as readonly string[]
+  const drawn = checkedAuthoredStyle(Object.fromEntries(Object.entries(props).filter(([prop]) => wired.includes(prop))), 'todayMarker')
+  for (const prop of Object.keys(props)) {
+    const value = drawn[prop]
+    if (value === undefined) {
       ignored.push(prop)
       continue
     }
