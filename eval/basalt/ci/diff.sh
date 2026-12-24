@@ -5,7 +5,8 @@
 # are kept in known/<base>.failures there, written from its run on first use.
 CI=${CI_OUT:-/tmp/am-ci-local}; mkdir -p "$CI/known"
 b=$1; c=$2
-combined() { for f in "$CI/runs/$1"/*.failures; do s=$(basename "$f" .failures); sed "s/^/$s\t/" "$f"; done | sort; }
+# all.failures is this script's own output for a run once used as a candidate; it is not a step.
+combined() { for f in "$CI/runs/$1"/*.failures; do s=$(basename "$f" .failures); [ "$s" = all ] && continue; sed "s/^/$s\t/" "$f"; done | sort; }
 [ -f "$CI/known/$b.failures" ] || combined "$b" > "$CI/known/$b.failures"
 combined "$c" > "$CI/runs/$c/all.failures"
 echo "== step status (baseline $b -> candidate $c)"
