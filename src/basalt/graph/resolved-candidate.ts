@@ -8,6 +8,7 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
+import { authoredWidthsWritable } from './authored-widths.ts'
 import { projectRouteGraphTitle, type RouteTitleProjection } from './route/title.ts'
 import { selectRouteCandidateProduction, type PreparedMember, type CertifiedRouteLayoutEvidence, type CertifiedRouteSelection } from './candidate-selection.ts'
 
@@ -79,9 +80,10 @@ export interface RouteGraphSvgContinuation {
 }
 
 /** Internal public-render staging continuation: the selected, checked layout
- * and its deferred emission. */
-export function withResolvedCertifiedRouteGraph<T>(request: ResolvedRenderRequest, use: (value: RouteGraphSvgContinuation) => T): T {
-  return withResolvedRouteGraphRequest(request, scope => withRouteGraphSvgContinuation(scope, use))
+ * and its deferred emission, or undefined, before any layout, for a source
+ * the writer cannot write. */
+export function withResolvedCertifiedRouteGraph<T>(request: ResolvedRenderRequest, use: (value: RouteGraphSvgContinuation) => T): T | undefined {
+  return withResolvedRouteGraphRequest(request, scope => authoredWidthsWritable(scope.source()) ? withRouteGraphSvgContinuation(scope, use) : undefined)
 }
 
 function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value: RouteGraphSvgContinuation) => T): T {

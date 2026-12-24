@@ -16,7 +16,6 @@ import type { ResolvedRenderStyle } from '../../styles.ts'
 import { resolvedColorValue, type DiagramColors } from '../../theme.ts'
 import type { BasaltMarks } from './marks.ts'
 import { groupFieldProgram } from './nodes.ts'
-import { writerStrokeWidth } from '../../shared/css-pixel-length.ts'
 
 type Groups<T> = GraphGroupDrawingFactory<T, number>
 type ShapeFields<T> = Parameters<BasaltMarks<T>['shape']>[0]
@@ -100,7 +99,7 @@ function paintGroup<T>(marks: BasaltMarks<T>, groups: Groups<T>, reference: numb
   const tint = !!pool?.tinted && !paint?.fill && ![bodyFill, headerFill].some(fill => fill === 'none' || fill === 'transparent')
   const rectFill = paint?.fill ?? (tint ? `color-mix(in srgb, ${headerFill} 50%, ${bodyFill})` : bodyFill)
   const rectStroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
-  const border = { stroke: rectStroke, strokeWidth: writerStrokeWidth(paint?.['stroke-width']) ?? String(style.groupLineWidth), strokeDasharray: styleHeader ? authoredStrokeDasharray(paint?.['stroke-dasharray']) ?? undefined : undefined }
+  const border = { stroke: rectStroke, strokeWidth: paint?.['stroke-width'] ?? String(style.groupLineWidth), strokeDasharray: styleHeader ? authoredStrokeDasharray(paint?.['stroke-dasharray']) ?? undefined : undefined }
   const authoredFill = styleHeader && paint?.fill !== undefined
   let surface: string | undefined
   if (pool) {

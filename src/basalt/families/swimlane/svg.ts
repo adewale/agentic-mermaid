@@ -14,11 +14,12 @@ import { withTextMeasurementExecution } from '../../../text-measurement-profile.
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
 import { SWIMLANE_SVG_HOOKS } from '../../../svg-family-hooks/swimlane.ts'
+import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { assertDrawnGraphLimits } from '../../graph/drawn-limits.ts'
-import { swimlaneDrawing } from './layout.ts'
+import { swimlaneDrawing, swimlaneGraph } from './layout.ts'
 
 /** The original staging predicate, for the Swimlane family's own hooks. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
@@ -36,14 +37,16 @@ export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics
 /** One cold Swimlane render of an eligible request: the family's own source
  * preparation, Basalt's lane storage, the final family check under the
  * family's own strategy, the single writer and its paint certification. No
- * cache is read or written. */
-export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
+ * cache is read or written. Undefined for a source the writer cannot write. */
+export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
   const strategy = familyLayoutPolicy('swimlane', request, true).strategy
   return withRenderStageContinuation('layout', closeLayout => {
     const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
       () => withTextMeasurementExecution(plan.textMeasurement, () => {
-        const drawing = swimlaneDrawing(effectiveFamilyLayoutContext(request))
+        const context = effectiveFamilyLayoutContext(request), graph = swimlaneGraph(context)
+        if (!authoredWidthsWritable(graph)) return undefined
+        const drawing = swimlaneDrawing(context, graph)
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
         const output = measureRenderStage('drawing', () => {
@@ -54,6 +57,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         })
         return { output, layout: { uncertifiedLayout } }
       })))
+    if (!written) return undefined
     const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }
     return withTextMeasurementExecution(plan.textMeasurement, () => withRenderStageContinuation('paint-certification', closePaint => {
       observeCache('paint-certification', 'miss', undefined, 'direct')

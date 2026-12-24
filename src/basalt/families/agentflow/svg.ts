@@ -14,6 +14,7 @@ import { measureRenderStage, withRenderStageContinuation } from '../../../render
 import { observeCache } from '../../../performance-observations.ts'
 import { AGENTFLOW_SVG_HOOKS } from '../../../svg-family-hooks/agentflow.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
+import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { withPreparedRouteProducer } from '../../graph/prepared-producer.ts'
 import { withCheckedColdRouteGraph } from '../../graph/checked-route.ts'
 import { routeFinalCheck } from '../../graph/final-fields.ts'
@@ -38,12 +39,14 @@ export function renderStagedAgentflow(request: ResolvedRenderRequest, diagnostic
 /** One cold Agentflow render of an eligible request: the family's source
  * graph on Basalt's route production and default candidate selection, the
  * final family check as `agentflow`, the single writer and its paint
- * certification. No cache is read or written. */
-export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
+ * certification. No cache is read or written. Undefined for a source the
+ * writer cannot write. */
+export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
   return withRenderStageContinuation('layout', closeLayout => withRequestLayoutOptimization(request, () =>
     withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'), () => withTextMeasurementExecution(plan.textMeasurement, () => {
       const { graph, options } = agentflowRouteSource(effectiveFamilyLayoutContext(request))
+      if (!authoredWidthsWritable(graph)) return undefined
       return withPreparedRouteProducer(graph, options, request, producer => withCheckedColdRouteGraph(producer,
         read => routeFinalCheck(read, request, 'agentflow:final').uncertifiedLayout,
         (layout, write) => {
