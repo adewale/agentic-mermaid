@@ -16,6 +16,7 @@ import { type RouteStorage } from './route/model.ts'
 import { authoredWidthsWritable } from './authored-widths.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
 import { projectRouteGraphTitle, type RouteTitleProjection, type RouteTitle } from './route/title.ts'
+import { directLayoutSelected, observeDirectLayout } from '../../layout/direct/selector.ts'
 
 export interface CertifiedRouteRead {
   readonly state: RouteStorage
@@ -52,6 +53,8 @@ type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, consume: SelectedConsumer<T>): T {
   const { facts, authority } = createRouteCandidateRead(producer)
   const selectUntitled = (): RouteProduction => {
+    const direct = directLayoutSelected() ? certifiedDirectCandidate(producer, authority) : undefined
+    if (direct) return direct
     const plan = prepareColdRouteCandidates(producer)
     let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
@@ -228,6 +231,23 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     })
     return withGraphLayoutDecisionObserver(observe, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
   })
+}
+
+/** The direct layout prototype's drawing, kept only when the ordinary
+ * certification passes it alone; otherwise the existing candidates run. */
+function certifiedDirectCandidate(producer: RouteGraphProducer, authority: FinalCandidateAuthority<RouteProduction>): RouteProduction | undefined {
+  if (!('produceDirect' in producer) || typeof producer.produceDirect !== 'function') return undefined
+  const produced = (producer.produceDirect as () => RouteProduction | undefined)()
+  if (!produced) return undefined
+  try {
+    const selected = certifyLayoutCandidateValues(authority, [{ strategy: 'direct', produce: () => produced }])
+    observeDirectLayout({ kind: 'certified' })
+    return selected
+  } catch (error) {
+    if (!(error instanceof LayoutCertificationError)) throw error
+    observeDirectLayout({ kind: 'uncertified', reason: error.message.split('\n')[0]!.slice(0, 160) })
+    return undefined
+  }
 }
 
 function prepareColdRouteCandidates(producer: RouteGraphProducer): RouteCandidatePlan {

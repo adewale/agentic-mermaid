@@ -245,7 +245,7 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
   })
 }
 
-function materializePlacement(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementEmission): DirectPlacement {
+export function materializePlacement(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementEmission): DirectPlacement {
   const root = topology.root,
     slab = createGeometrySlab('layout-grid', owners.identities)
   const ownerAt = (at: number | undefined): number => {

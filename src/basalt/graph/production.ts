@@ -17,6 +17,7 @@ import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions, RouteGraphProducer } from './resolved-produce.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { nodeRole } from './node-role.ts'
+import { placeDirectRoutes } from '../../layout/direct/production.ts'
 
 export interface ProducedRouteGeometry {
   readonly state: RouteStorage
@@ -50,8 +51,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
   recordLayoutProducer: () => void) {
   const contraction = production.contraction, working = contraction?.graph ?? graph
   const base = production.options
-  return { graph, options: base, style, request,
-    produce(candidateOptions: RouteProductionOptions = base, reuse?: LayerReuse) {
+  const createOwners = () => {
       const identities = createIdentityTable(request?.source.originalText ?? ''), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
       const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
       groups(working.subgraphs)
@@ -63,6 +63,11 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       const keptOwners = new Map<number, number>()
       contraction?.routes.forEach((route, at) => { if (typeof route === 'number') keptOwners.set(route, authoredOwners[at]!) })
       const edges = contraction ? working.edges.map((edge, at) => keptOwners.get(at) ?? identities.intern({ id: `junction-route:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') })) : authoredOwners
+      return { identities, root, edges, authoredOwners }
+  }
+  return { graph, options: base, style, request,
+    produce(candidateOptions: RouteProductionOptions = base, reuse?: LayerReuse) {
+      const { identities, root, edges, authoredOwners } = createOwners()
       const build = (overrides: Record<string, string>) => {
         const { target, topology } = createPlacementTopology(), input = prepareGraphPlacement(working, candidateOptions, target)
         if (Object.keys(overrides).length) target.node(input.elkGraph).layoutOptions = { ...target.node(input.elkGraph).layoutOptions, ...overrides }
@@ -98,6 +103,21 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       const routed = runRouteGraphStages(routes, initial.input.tracks), canvas = appendFinalRouteCanvas(routes)
       if (contraction) (routes).publishJunctionExpansion()
       return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style: setup.style }
+    },
+    /** The direct layout prototype's candidate (src/layout/direct), or
+     * undefined when it refuses. Only asked while its selector is on. */
+    produceDirect(candidateOptions: RouteProductionOptions = base) {
+      const { identities, root, edges } = createOwners()
+      let prepared: ReturnType<typeof prepareGraphPlacement<number, number>> | undefined
+      const placed = placeDirectRoutes({ graph: working, options: candidateOptions, contracted: !!contraction, owners: { identities, root, edges },
+        prepare() {
+          const { target, topology } = createPlacementTopology()
+          prepared = prepareGraphPlacement(working, candidateOptions, target)
+          return { dense: compilePlacementTopology(topology, prepared.elkGraph), singleNode: prepared.singleNodePadding !== undefined }
+        },
+        setup: () => graphPlacementRoutingSetup(prepared!.setup.opts, prepared!.setup.style, 'kernel', prepared!.setup.mergeEdges, candidateOptions.linkRankFallback) })
+      if (!placed) return undefined
+      return { state: placed.state, canvas: appendFinalRouteCanvas(placed.state), titleBandRepairs: 0, request, graph, options: candidateOptions, style: placed.state.setup.style }
     },
   }
 }
