@@ -21,10 +21,10 @@ import { sceneAssertionsEnabled } from '../../scene/assertions.ts'
 import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds } from '../../scene/bounds.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { captureDirectPaintDefinitions, createPaintWork, MAX_OCCLUSION_OPERATIONS, readDirectPaintHeader, reserveDirectPaintGroup, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, retainDirectPaintReadEmission, verifyDirectPaintMarkerResources } from '../../scene/direct-paint-emission.ts'
-import { drawingHeaderFields, type CommonDocumentRecipe, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteDrawingFactory } from '../../scene/drawing.ts'
+import { drawingHeaderFields, type CommonDocumentRecipe, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
 import { writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
-import { retainUnmeasuredPaintText, shapePaints, textPaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
+import { retainUnmeasuredPaintText, shapePaints, textPaints, type ConnectorPaintRead, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
 import type { ConnectorContourSemantics, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
 import { writtenPoint } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
@@ -68,8 +68,7 @@ const uncovered = (): never => { throw UNCOVERED }
 
 /** Whether every mark of this drawing is one the one-pass writer writes. */
 export function onePassCovers(drawing: RouteRectangleDrawing): boolean {
-  return drawing.notes.length === 0
-    && drawing.groups.every(group => !group.metadata.poolLane && !group.metadata.sideHeader)
+  return drawing.groups.every(group => !group.metadata.poolLane && !group.metadata.sideHeader)
 }
 
 type Point = Readonly<{ x: number; y: number }>
@@ -139,6 +138,17 @@ function markerPoints(marker: MarkerDescriptor | undefined): number { return mar
 function geometryPoints(geometry: Geometry | undefined): number {
   if (geometry?.kind === 'compound') return geometry.children.reduce((sum, child) => sum + geometryPoints(child), 0)
   return geometry && 'points' in geometry ? geometry.points?.length ?? 0 : 0
+}
+
+/** An open route's one contour, its tangents along its first and last chords. */
+function chord(at: readonly Point[]): ConnectorContourSemantics | undefined {
+  return readConnectorContour({ first: () => at[0], last: () => at.at(-1), closed: () => false, scalarLine: () => false,
+    pairs(reverse, visit, proceed = true) { if (reverse) for (let i = at.length - 1; i > 0 && proceed; i--) proceed = visit(at[i - 1]!, at[i]!); else for (let i = 1; i < at.length && proceed; i++) proceed = visit(at[i - 1]!, at[i]!) } })
+}
+/** SVG gives a path of zero length the positive x direction, and draws its
+ * markers: https://www.w3.org/TR/SVG2/paths.html#PathDirectionality */
+function zeroLengthDirection(contours: readonly ConnectorContourSemantics[], at: readonly Point[]): readonly ConnectorContourSemantics[] {
+  return at.every(point => point.x === at[0]!.x && point.y === at[0]!.y) ? contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } })) : contours
 }
 
 export interface OnePassGraphDocument {
@@ -368,6 +378,19 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     if (!descriptors.has(definition)) descriptors.set(definition, writtenMarkerDescriptor(definition))
     return { id: binding.id, value: descriptors.get(definition) }
   }
+  type Connector = Readonly<Pick<Mark, 'id' | 'identity' | 'svg' | 'captured' | 'hidden' | 'gaps' | 'labels' | 'markerStart' | 'markerEnd'>> & Readonly<{
+    lineStyle: ConnectorPaintRead['lineStyle']; endpoints: ConnectorPaintRead['endpoints']; stroke: ConnectorStroke; markers: ConnectorPaintRead['markers']
+    route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; contours: readonly ConnectorContourSemantics[]; oriented: boolean; singleCubic?: () => Rectangle | undefined }>
+  /** A written connector as one mark: its marker regions and envelope, from
+   * the points, stroke and markers it was written with. */
+  const connectorMark = ({ lineStyle, endpoints, stroke, markers, route, at, contours, oriented, singleCubic, ...mark }: Connector): Mark => {
+    const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
+    const written = { lineStyle, endpoints, stroke, markers, labels: [], route: { closed: false, contours } }
+    const regions = mark.hidden || !oriented ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
+    const bounds = mark.hidden ? undefined : connectorPaintReadBounds(written, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
+    return { ...mark, group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
+      reads: connectorRead(lineStyle, endpoints, stroke, markers, { geometry: route, closed: false }, joins, regions) }
+  }
   const connector = (r: GraphConnectorRecipe, label: string | undefined): Mark => {
     const { geometry, stroke: authored, markers: resources } = r, invisible = r.style === 'invisible'
     if (authored) {
@@ -383,8 +406,6 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     let samples = 0
     let declared: readonly Pick<ConnectorContourSemantics, 'startTangent' | 'endTangent'>[]
     const sampled = (): Point[] => { const out: Point[] = []; visitProjectedConnectorPoints(commands!.start, commands!.segments, point => { out.push(writtenPoint(point)); return true }, 0.5); return out }
-    const chord = (at: readonly Point[]): ConnectorContourSemantics | undefined => readConnectorContour({ first: () => at[0], last: () => at.at(-1), closed: () => false, scalarLine: () => false,
-      pairs(reverse, visit, proceed = true) { if (reverse) for (let i = at.length - 1; i > 0 && proceed; i--) proceed = visit(at[i - 1]!, at[i]!); else for (let i = 1; i < at.length && proceed; i++) proceed = visit(at[i - 1]!, at[i]!) } })
     // The written points: every operand formatted once. An invisible route is
     // not written, so its record keeps the layout's own numbers.
     const at: Point[] = [], store = (point: Point): number => at.push(invisible ? { x: point.x, y: point.y } : { x: n(point.x), y: n(point.y) }) - 1
@@ -422,10 +443,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     points += CONNECTOR_POINTS + declared.length * CONTOUR_POINTS + labels + markerPoints(resources?.start) + markerPoints(resources?.end) + samples
     // Sanitizing a label replaces characters one for one or two for one.
     if (label) textCharacters += label.length
-    const first = at[0]!, last = at.at(-1)!
-    // SVG gives a path of zero length the positive x direction, and draws its
-    // markers: https://www.w3.org/TR/SVG2/paths.html#PathDirectionality
-    if ((commands ? commands.segments.length > 0 : at.length > 1) && at.every(point => point.x === first.x && point.y === first.y)) contours = contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } }))
+    if (commands ? commands.segments.length > 0 : at.length > 1) contours = zeroLengthDirection(contours, at)
     const gaps: string[] = []
     const start = descriptor(resources?.start), end = descriptor(resources?.end)
     for (const marker of [start, end]) if (marker && !marker.value) gaps.push('Actual emitted marker definition has no scalar binding')
@@ -448,18 +466,31 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
         + ` data-relationship="flowchart-edge" data-direction="${esc(r.direction)}" data-id="${esc(r.publicId)}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
         + ` role="${esc(accessibility.role)}" aria-roledescription="${esc(accessibility.roleDescription)}" aria-label="${esc(accessibility.label)}" />`
     }
-    const joins = !!commands || at.length !== 2
-    const anchors = { starts: [first], ends: [last] }
-    const written = { lineStyle: lineStyle(r.style), endpoints, stroke, markers, labels: [], route: { closed: false, contours } }
-    const regions = invisible || unknownOrientation ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
-    const bounds = invisible ? undefined : connectorPaintReadBounds(written, { bounds: () => read.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [],
+    return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, svg, captured, hidden: invisible, ...(gaps.length ? { gaps } : {}), labels,
+      ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}),
+      lineStyle: lineStyle(r.style), endpoints, stroke, markers, route: read, at, contours, oriented: !unknownOrientation,
       singleCubic() {
         const only = path?.commands.length === 1 ? path.commands[0] : undefined
         return only?.kind === 'cubic' ? ribbonCubicPointBounds(at[path!.start]!, at[only.control1]!, at[only.control2]!, at[only.end]!, Number.parseFloat(String(stroke.width)) / 2) : undefined
-      } }, undefined)
-    return { group: false, kind: 'connector', id: r.id, role: 'edge', identity: { id: r.publicId, role: 'edge' }, svg, elements: 1, text: false, captured, hidden: invisible, ...(bounds ? { bounds } : {}),
-      reads: connectorRead(written.lineStyle, endpoints, stroke, markers, { geometry: read, closed: false }, joins, regions), ...(gaps.length ? { gaps } : {}),
-      labels, ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}) }
+      } })
+  }
+
+  /** An attached State note's dashed leader, from its target to the note. */
+  const leader = (r: GraphStateNoteLeaderRecipe): Mark => {
+    if (r.points.length < 2) throw new TypeError('Invalid actual note-owned leader')
+    const at = r.points.map(writtenVertex), contour = chord(r.points.map(writtenPoint)), written = chord(at)
+    const captured = capture(1 + ROUTE_POINT_UNITS * at.length)
+    if (!pay()) uncertain = true
+    points += CONNECTOR_POINTS + (contour ? CONTOUR_POINTS : 0) + at.length
+    const paint = colour(r.paint.stroke), width = formatSvgNumericAttribute('stroke-width', r.paint.strokeWidth), dash = r.paint.strokeDasharray
+    const accessibility = relationAccessibility({ id: r.id, role: 'edge', from: r.from, to: r.to })!
+    return connectorMark({ id: r.id, captured, hidden: false, lineStyle: 'dashed',
+      svg: `<polyline class="state-note-connector" points="${esc(formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' ')))}" fill="${colour('none').attr}" stroke="${paint.attr}" stroke-width="${esc(width)}" stroke-dasharray="${dash}"`
+        + ` data-relationship="edge" data-direction="${r.from === r.to ? 'self' : 'undirected'}" data-id="${esc(r.id)}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
+        + ` role="${esc(accessibility.role)}" aria-roledescription="${esc(accessibility.roleDescription)}" aria-label="${esc(accessibility.label)}" />`,
+      endpoints: { from: r.from, to: r.to, start: { owner: { id: r.from, role: r.targetRole } }, end: { owner: { id: r.to, role: 'note' } } },
+      stroke: { color: paint.text, width, dash: { array: dash }, lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false },
+      markers: { mid: [] }, route: pointsRead('polyline', at), at, contours: zeroLengthDirection(written ? [written] : [], at), oriented: true })
   }
 
   const marks: BasaltMarks<Token> = {
@@ -491,7 +522,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     graphEdgeLabelGroup(r, source) {
       return group(`<g class="edge-label" data-from="${esc(r.from)}" data-to="${esc(r.to)}" data-label="${esc(sanitizeDisplayLines(r.label))}">`, undefined, r.id, 'edge-label', r.children, source)
     },
-    graphStateNoteGroup: uncovered,
+    graphStateNoteGroup: (r, source) => group(`<g class="state-note" data-id="${esc(r.publicId)}" data-target="${esc(r.target)}" data-side="${r.side}" data-role="note">`, r.publicId, r.id, 'note', r.children, source),
     graphHeaderBand: band,
     graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
   }
@@ -510,14 +541,21 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     text: (_marks, _reference, fields) => text(fields),
     band: (_marks, _reference, recipe) => band(recipe),
   }
-  const notes = { metadata: uncovered, frame: uncovered, anchor: uncovered, connection: uncovered, shape: uncovered, text: uncovered, leader: uncovered } as unknown as GraphStateNoteDrawingFactory<Token, number> & { connection(reference: number): undefined }
+  const note = (reference: number) => native.notes[reference] ?? refuse()
+  const pathPoints = (path: number): Array<{ x: number; y: number }> => {
+    const start = slab.paths.pointStart[path]!, count = slab.paths.pointCount[path]!, out: Array<{ x: number; y: number }> = []
+    for (let at = start; at < start + count; at++) out.push(native.source.point(at))
+    return out
+  }
+  const notes: Parameters<typeof lowerRouteRectangleDrawing<Token>>[9] = {
+    metadata: reference => note(reference).metadata, frame: reference => frame(note(reference).box),
+    anchor: reference => { const at = native.noteInputs.notes[reference]!.textAnchor; return at === undefined ? refuse() : native.source.point(at) },
+    connection: reference => { const path = native.noteInputs.notes[reference]!.leader; return path === undefined ? undefined : { points: pathPoints(path), role: note(reference).targetKind } },
+    shape: (_marks, _reference, fields) => shape(fields as ShapeFields), text: (_marks, _reference, fields) => text(fields), leader: (_marks, _reference, recipe) => leader(recipe),
+  }
   const edges: ConnectorSource<Token> = {
     metadata: reference => native.edges[reference]?.metadata ?? refuse(),
-    points(reference) {
-      const path = native.source.edges[reference]!.path, start = slab.paths.pointStart[path]!, count = slab.paths.pointCount[path]!, out: Array<{ x: number; y: number }> = []
-      for (let at = start; at < start + count; at++) out.push(native.source.point(at))
-      return out
-    },
+    points: reference => pathPoints(native.source.edges[reference]!.path),
     sourcePoint() {},
     anchor: reference => { const label = native.source.edges[reference]!.label; return label === undefined ? undefined : native.source.point(label) },
     block: reference => native.source.edges[reference]?.labelBlock,

@@ -154,6 +154,7 @@ const CONSTRUCTED: ReadonlyArray<readonly [string, string]> = [
   ['accessible', 'flowchart TD\n  accTitle: The title\n  accDescr: The description <with> markup & entities\n  A --> B'],
   ['self-loops-and-zero-length', 'flowchart LR\n  A --> A\n  A --> B\n  B --> B\n  B -.-> A'],
   ['invisible-and-animated', 'flowchart LR\n  A ~~~ B\n  B e1@--> C\n  e1@{ animate: true }\n  C e2@==> D\n  e2@{ animation: fast }'],
+  ['state-attached-notes', 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  note right of A : A note with <b>markup</b> & entities\n  note left of B\n    Two lines\n    of note\n  end note\n  state C {\n    D --> E\n    note right of D : inside\n  }\n  B --> C\n  note right of C : on a composite\n  note "floating" as N1'],
   ['state-floating-note-node', 'stateDiagram-v2\n  [*] --> Still\n  Still --> Moving\n  Moving --> Crash\n  Crash --> [*]\n  state "A long state name" as Long\n  Moving --> Long'],
   ['empty-and-single', 'flowchart TD\n  A'],
   ['long-label-lines', `flowchart TD\n  A["${Array.from({ length: 40 }, (_, at) => `line ${at} of a long label`).join('<br/>')}"] --> B`],

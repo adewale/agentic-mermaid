@@ -32,6 +32,7 @@ const COVERED: ReadonlyArray<readonly [string, string, RenderOptions]> = [
   ['compound outlines', OUTLINES, {}],
   ['semantic paths, a document stack included', 'flowchart TD\n  A@{ shape: docs, label: "Docs" } --> B@{ shape: cloud, label: "Cloud" } --> C@{ shape: delay, label: "Delay" } --> D@{ shape: braces, label: "Both" }\n  style A stroke:#f00,stroke-width:3px', {}],
   ['icons, an unresolved icon and an image', 'flowchart TD\n  A@{ icon: "database", form: "square", label: "Data" } --> B@{ img: "https://example.com/a.png", label: "Image", w: 80, h: 50 } --> C@{ icon: "no:such", label: "Unknown" }', {}],
+  ['attached State notes with their leaders', 'stateDiagram-v2\n  [*] --> A\n  note right of A : attached\n  state C {\n    D --> E\n  }\n  A --> C\n  note left of C\n    on a composite\n  end note', {}],
   ['text outside the fitted characters', 'flowchart LR\n  A["界面"] -->|"👩‍👩‍👧‍👦 家族"| B["e\u0301"]', { font: 'Arial' }],
   ['an authored stroke width the writer refuses', 'flowchart LR\n  A --> B\n  style A stroke-width:calc(1px + 1em)', {}],
   ['an authored link width the writer refuses', 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:2em', {}],
@@ -43,13 +44,5 @@ describe('the one-pass graph writer against today\'s writer', () => {
     expect(recorded.onePass).toBe(false)
     expect(onePass.onePass || onePass.output.startsWith('refused: ')).toBe(true)
     expect(onePass.output).toBe(recorded.output)
-  })
-
-  test('a drawing with a mark it does not write yet is left to today\'s writer', () => {
-    const source = 'stateDiagram-v2\n  [*] --> A\n  note right of A : attached'
-    const recorded = draw('recorded', source, {}), onePass = draw('one-pass', source, {})
-    expect(onePass.onePass).toBe(false)
-    expect(onePass.output).toBe(recorded.output)
-    expect(onePass.output).toContain('<svg')
   })
 })
