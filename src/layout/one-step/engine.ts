@@ -648,7 +648,12 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     // A fan-in joins just above its arrowhead: its track is counted from the
     // bottom of the gap, below every other track, so the shared stretch is
     // the arrival shaft and never a source's exit (a shared run otherwise).
-    const fanIn = (unit: Segment[]): boolean => fanOf.get(unit[0]!)!.lower !== undefined
+    // So does a lone route between two nodes leaving or entering off its
+    // face's centre, with no other route in the gap beside it: the route
+    // contracts rebuild it as a Z that turns one hook above its target
+    // first (tryZRoute).
+    const offCentre = (segment: Segment): boolean => items[segment.upper]!.kind === 'node' && items[segment.lower]!.kind === 'node' && !busOf.has(segment) && (Math.abs(segment.upperOffset) > 1e-6 && !facetLane.has(segment) || Math.abs(segment.lowerOffset) > 1e-6)
+    const fanIn = (unit: Segment[]): boolean => fanOf.get(unit[0]!)!.lower !== undefined || (unit.length === 1 && offCentre(unit[0]!) && unitList.every(other => other === unit || !overlaps(unit, other)))
     const upperLevels = Math.max(0, ...unitList.filter(unit => !fanIn(unit)).map(unit => level.get(unit)! + 1))
     const lowerUnits = unitList.filter(fanIn).sort((a, b) => level.get(a)! - level.get(b)! || unitList.indexOf(a) - unitList.indexOf(b))
     const tracks = upperLevels + lowerUnits.length
