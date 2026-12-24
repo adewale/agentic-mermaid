@@ -1519,6 +1519,8 @@ gitGraph LR:
 
 export type BuiltinFamilyId = (typeof BUILTIN_FAMILY_DESCRIPTOR_SEEDS)[number]['id']
 
+const BUILTIN_COLLISION_PRIORITY = 100
+
 function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
   const { sceneRoles, narrower: _narrower, editorDiagramType: _editorDiagramType, editorLabel: _editorLabel, editorDescription: _editorDescription, editorExampleId: _editorExampleId, editorGlyph: _editorGlyph, editorExample: _editorExample, ...descriptor } = seed
   const semanticRoles = sceneRoles.map(row => row.role)
@@ -1533,7 +1535,7 @@ function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: Fam
       compatibility: { core: PACKAGE_VERSION },
       provenance: { owner: 'agentic-mermaid', source: 'built-in' },
     }),
-    collisionPriority: 100,
+    collisionPriority: BUILTIN_COLLISION_PRIORITY,
     aliases: seed.aliases ?? [],
     semanticRoles,
     scenePrimitiveEvidence: declareFamilyScenePrimitiveEvidence(seed.id, sceneRoles, ['src/__tests__/section-a-family-descriptor-conformance.test.ts']),
@@ -1762,7 +1764,7 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
 
 function detectorClaims(descriptor: FamilyDescriptor, header: string): boolean {
   const normalized = normalizedHeader(header)
-  if (!descriptorOwnsDetectionLine(detectionEntry(descriptor), normalized)) return false
+  if (!descriptorOwnsDetectionLine(detectionEntry(descriptor, () => descriptor), normalized)) return false
   return descriptor.detect(normalized) || Boolean(descriptor.detectLoose?.(normalized))
 }
 
@@ -1821,7 +1823,7 @@ function expectedCapabilityState(descriptor: FamilyDescriptor, capability: Famil
   }
 }
 
-function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId, registry: ReadonlyMap<FamilyId, FamilyDescriptor> = REGISTRY): void {
+function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId, registry: ReadonlyMap<FamilyId, FamilyDescriptor> = installedFamilies()): void {
   if (!descriptor || typeof descriptor !== 'object') throw new TypeError('Family descriptor must be an object')
   if (!isBuiltinFamilyId(descriptor.id) && !isExternalFamilyId(descriptor.id)) {
     throw new Error(`External family id "${descriptor.id}" must use the "family:" namespace`)
@@ -2037,11 +2039,59 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   }
 }
 
+type BuiltinFamilyHooks = Parameters<typeof completeBuiltinDescriptor>[1]
+/** A built-in whose hooks are loaded and whose descriptor nothing has read. Its
+ * seed already holds everything header routing needs. */
+interface PendingBuiltin { readonly seed: BuiltinFamilyDescriptorSeed; readonly hooks: BuiltinFamilyHooks; descriptor?: FamilyDescriptor }
+
 /** Built-ins enter this authority only after their implementation is loaded. */
 const REGISTRY = new Map<FamilyId, FamilyDescriptor>()
+const PENDING_BUILTINS = new Map<FamilyId, PendingBuiltin>()
+const NO_FAMILIES: ReadonlyMap<FamilyId, FamilyDescriptor> = new Map()
+
+/** Complete, freeze and validate a pending built-in on its first read. This
+ * changes no routing: the family was installed when it became pending. It runs
+ * no extension code either, so the checks against other families, which call
+ * their detectors, are left to registration and to the built-in suite. */
+function completePending(pending: PendingBuiltin): FamilyDescriptor {
+  if (pending.descriptor) return pending.descriptor
+  const descriptor = completeBuiltinDescriptor(pending.seed, pending.hooks)
+  validateDescriptor(descriptor, undefined, NO_FAMILIES)
+  enrollOwnedFamily(descriptor)
+  pending.descriptor = descriptor
+  const { id } = descriptor
+  if (PENDING_BUILTINS.get(id) === pending) {
+    PENDING_BUILTINS.delete(id)
+    REGISTRY.set(id, descriptor)
+    CONFORMANCE.set(id, builtinFamilyConformanceReport(descriptor))
+  }
+  return descriptor
+}
+
+function installedFamily(id: FamilyId): FamilyDescriptor | undefined {
+  const pending = PENDING_BUILTINS.get(id)
+  return pending ? completePending(pending) : REGISTRY.get(id)
+}
+
+/** Every installed descriptor: built-ins in declaration order, then extensions
+ * in registration order. */
+function installedFamilies(): ReadonlyMap<FamilyId, FamilyDescriptor> {
+  return new Map([
+    ...BUILTIN_FAMILY_DESCRIPTOR_SEEDS.flatMap(({ id }) => { const descriptor = installedFamily(id); return descriptor ? [[id, descriptor] as const] : [] }),
+    ...[...REGISTRY].filter(([id]) => !isBuiltinFamilyId(id)),
+  ])
+}
+
 // Header routing order and each descriptor's normalized headers, derived from
 // the registry when first needed after a change.
-interface DetectionEntry { readonly descriptor: FamilyDescriptor; readonly headers: readonly string[] }
+interface DetectionEntry {
+  readonly id: FamilyId
+  readonly headers: readonly string[]
+  readonly detect: FamilyDescriptor['detect']
+  readonly detectLoose: FamilyDescriptor['detectLoose']
+  /** The exact descriptor of the registry snapshot this order was built from. */
+  readonly descriptor: () => FamilyDescriptor
+}
 interface DetectionOrder {
   readonly entries: readonly DetectionEntry[]
   /** Each normalized header or alias, to the positions in `entries` that declare it. */
@@ -2055,8 +2105,8 @@ function deleteRegisteredFamily(id: FamilyId): void { if (REGISTRY.delete(id)) {
 
 /** @internal Complete first-party hooks, loaded eagerly by the library or on
  * demand by its hosted worker. Extensions use the conformance boundary. */
-export function installBuiltinFamily(id: DiagramKind, hooks: Parameters<typeof completeBuiltinDescriptor>[1]): FamilyDescriptor {
-  const existing = REGISTRY.get(id)
+export function installBuiltinFamily(id: DiagramKind, hooks: BuiltinFamilyHooks): FamilyDescriptor {
+  const existing = installedFamily(id)
   if (existing) return existing
   assertRegistryMutationAllowed()
   const seed = BUILTIN_FAMILY_DESCRIPTOR_SEEDS.find(seed => seed.id === id)
@@ -2069,10 +2119,21 @@ export function installBuiltinFamily(id: DiagramKind, hooks: Parameters<typeof c
   return descriptor
 }
 
+/** @internal Install every built-in of the full library without completing the
+ * descriptors a process never reads. */
+export function installBuiltinFamilies(hooksFor: (id: BuiltinFamilyId) => BuiltinFamilyHooks): void {
+  assertRegistryMutationAllowed()
+  for (const seed of BUILTIN_FAMILY_DESCRIPTOR_SEEDS) {
+    if (!REGISTRY.has(seed.id) && !PENDING_BUILTINS.has(seed.id)) PENDING_BUILTINS.set(seed.id, { seed, hooks: hooksFor(seed.id) })
+  }
+  detectionOrder = undefined
+  noteFamilyRoutingChange()
+}
+
 /** A preview worker may load rendering before editing. Add only the owning
  * mutation hooks, retaining its installed render/terminal implementations. */
 export function installBuiltinMutationHooks(id: DiagramKind, hooks: Pick<FamilyOperations, 'mutate' | 'mutateSource'>): FamilyDescriptor {
-  const existing = REGISTRY.get(id)
+  const existing = installedFamily(id)
   if (!existing) throw new Error(`Built-in family must be loaded before editing: ${id}`)
   if (existing.mutate === hooks.mutate && existing.mutateSource === hooks.mutateSource) return existing
   assertRegistryMutationAllowed()
@@ -2195,7 +2256,7 @@ export function stageFamilyCandidateForConformance(descriptor: FamilyDescriptor,
 /** Explicit replacement seam for characterization tests; returns an idempotent restore. */
 export function replaceFamilyForTest(id: FamilyId, replacement: FamilyDescriptor): () => void {
   assertRegistryMutationAllowed()
-  const previous = REGISTRY.get(id)
+  const previous = installedFamily(id)
   if (!previous) throw new Error(`Cannot replace unknown family "${id}"`)
   const token = Symbol(`replace:${id}`)
   stagedMutation = { id, token }
@@ -2220,11 +2281,12 @@ export function replaceFamilyForTest(id: FamilyId, replacement: FamilyDescriptor
 }
 
 export function getFamily(kind: FamilyId | string): FamilyDescriptor | undefined {
-  return REGISTRY.get(kind as FamilyId)
+  return installedFamily(kind as FamilyId)
 }
 
 /** Immutable executable evidence for one exact registered descriptor. */
 export function getFamilyConformanceReport(kind: FamilyId | string): FamilyConformanceReport | undefined {
+  installedFamily(kind as FamilyId)
   return CONFORMANCE.get(kind as FamilyId)
 }
 
@@ -2238,7 +2300,7 @@ export function effectiveFamilyCapabilityState(descriptor: FamilyDescriptor, cap
 }
 
 export function knownFamilies(): FamilyId[] {
-  const builtins = BUILTIN_FAMILY_DESCRIPTOR_SEEDS.map(f => f.id).filter(id => REGISTRY.has(id))
+  const builtins = BUILTIN_FAMILY_DESCRIPTOR_SEEDS.map(f => f.id).filter(id => REGISTRY.has(id) || PENDING_BUILTINS.has(id))
   const external = Array.from(REGISTRY.keys())
     .filter(id => !isBuiltinFamilyId(id))
     .sort()
@@ -2254,19 +2316,23 @@ export function knownBuiltinFamilies(): BuiltinFamilyId[] {
  * ordinary header arguments and gitGraph's colon form while preventing a
  * broad extension predicate from swallowing future headers such as
  * `auditDiagramV2` or an unrelated upstream family. */
-function descriptorOwnsDetectionLine({ descriptor, headers }: DetectionEntry, line: string): boolean {
+function descriptorOwnsDetectionLine({ id, headers }: DetectionEntry, line: string): boolean {
   return headers.some(header => {
     if (!line.startsWith(header)) return false
     const boundary = line[header.length]
-    return boundary === undefined || boundary === ':' || /\s/.test(boundary) || (descriptor.id === 'timeline' && (boundary === '#' || boundary === '%' || boundary === ';'))
+    return boundary === undefined || boundary === ':' || /\s/.test(boundary) || (id === 'timeline' && (boundary === '#' || boundary === '%' || boundary === ';'))
   })
 }
 
 function registeredDetectionOrder(): DetectionOrder {
   if (detectionOrder) return detectionOrder
-  const entries = Array.from(REGISTRY.values())
-    .sort((a, b) => b.collisionPriority - a.collisionPriority || compareCodePointStrings(a.id, b.id))
-    .map(detectionEntry)
+  const installed = [
+    ...Array.from(REGISTRY.values(), descriptor => ({ family: descriptor, priority: descriptor.collisionPriority, descriptor: () => descriptor })),
+    ...Array.from(PENDING_BUILTINS.values(), pending => ({ family: pending.seed, priority: BUILTIN_COLLISION_PRIORITY, descriptor: () => completePending(pending) })),
+  ]
+  const entries = installed
+    .sort((a, b) => b.priority - a.priority || compareCodePointStrings(a.family.id, b.family.id))
+    .map(({ family, descriptor }) => detectionEntry(family, descriptor))
   const byHeader = new Map<string, number[]>()
   let longestHeader = 0
   entries.forEach(({ headers }, index) => {
@@ -2289,13 +2355,13 @@ function detectionCandidates({ entries, byHeader, longestHeader }: DetectionOrde
     const ordinary = boundary === undefined || boundary === ':' || /\s/.test(boundary)
     if (!ordinary && boundary !== '#' && boundary !== '%' && boundary !== ';') continue
     const owners = byHeader.get(line.slice(0, end))
-    if (owners) for (const index of owners) if (ordinary || entries[index]!.descriptor.id === 'timeline') candidates.push(index)
+    if (owners) for (const index of owners) if (ordinary || entries[index]!.id === 'timeline') candidates.push(index)
   }
   return candidates.length < 2 ? candidates : [...new Set(candidates)].sort((a, b) => a - b)
 }
 
-function detectionEntry(descriptor: FamilyDescriptor): DetectionEntry {
-  return { descriptor, headers: [...descriptor.headers, ...descriptor.aliases].map(normalizedHeader) }
+function detectionEntry(family: BuiltinFamilyDescriptorSeed | FamilyDescriptor, descriptor: () => FamilyDescriptor): DetectionEntry {
+  return { id: family.id, headers: [...family.headers, ...(family.aliases ?? [])].map(normalizedHeader), detect: family.detect, detectLoose: family.detectLoose, descriptor }
 }
 
 /** Descriptor-driven routing for built-ins and installed extensions. */
@@ -2304,12 +2370,12 @@ export function detectRegisteredFamilyDescriptorFromFirstLine(firstLine: string,
   // A detector may change the registry; this walk keeps the order it started with.
   const order = registeredDetectionOrder()
   for (const index of detectionCandidates(order, line)) {
-    const { descriptor } = order.entries[index]!
-    const detector = mode === 'loose' ? (descriptor.detectLoose ?? descriptor.detect) : descriptor.detect
+    const { descriptor, detect, detectLoose } = order.entries[index]!
+    const detector = mode === 'loose' ? (detectLoose ?? detect) : detect
     // Return the immutable descriptor from this exact registry snapshot. A
     // detector is executable extension code and may mutate registry state; a
     // later id lookup would otherwise switch or lose the request's owner.
-    if (detector(line)) return descriptor
+    if (detector(line)) return descriptor()
   }
   return null
 }
