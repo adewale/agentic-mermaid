@@ -23,7 +23,7 @@ import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { resolveLabelContent, preparedDisplayTextValue } from '../shared/display-text.ts'
 import { resolveRenderRequest } from '../render-contract.ts'
 import { verifyMermaid } from '../agent/index.ts'
-import { renderConfigWarningsForMermaid } from '../agent/verify.ts'
+import { renderConfigWarningsForMermaid } from '../agent/config-warnings.ts'
 import { getFamily } from '../agent/families.ts'
 import { replaceFamilyForTest } from '../agent/family-registry.ts'
 import {

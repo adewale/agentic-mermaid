@@ -4,6 +4,7 @@ import { describe, test, expect } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, renameSync, watch as fsWatch, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { BUILTIN_FAMILY_METADATA, getFamily } from '../agent/families.ts'
 import { runCli, renderWatchFrame, watchPathForChanges } from '../cli/index.ts'
 import { captureCli as capture } from './helpers/cli-capture.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
@@ -231,4 +232,26 @@ describe('#930 watch frame (the step every --watch change runs)', () => {
       expect(runCli(['render', f, '--format', 'png', '--output', output, '--scale', scale])).toBe(2)
     }
   })
+})
+
+describe('the entrypoint loads only the SVG code for a plain SVG render', () => {
+  const run = (args: string[]) => spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 })
+
+  test('every family draws, warns and fails as the full library does', () => {
+    const inputs = BUILTIN_FAMILY_METADATA.flatMap(({ id }) => {
+      const example = getFamily(id)!.example
+      return [example, `---\nconfig:\n  theme: dark\n  look: handDrawn\n  bogus: 1\n---\n${example}`, `${example}\n]] broken ((`]
+    }).concat('no such diagram\nA').map((source, index) => temp.file(`input-${index}.mmd`, source))
+    const full = capture(() => runCli(['render', ...inputs])), alone = run([join(import.meta.dir, '..', '..', 'bin', 'am.ts'), 'render', ...inputs])
+    expect(JSON.parse(full.out).files.filter((file: { ok: boolean }) => file.ok).length).toBeGreaterThan(60)
+    expect(alone.stdout).toBe(full.out)
+    expect({ status: alone.status, stderr: alone.stderr }).toEqual({ status: full.code, stderr: full.err })
+  }, 60_000)
+
+  // The first installation of a family wins, so an import that reaches the
+  // full library shows as editing operations here.
+  test('editing and terminal code stays unloaded', () => {
+    const child = run(['-e', `await import('./src/cli/render-svg.ts'); const { getFamily, knownBuiltinFamilies } = await import('./src/agent/family-registry.ts'); process.stdout.write(JSON.stringify(knownBuiltinFamilies().filter(id => getFamily(id).mutate)))`])
+    expect({ stdout: child.stdout, stderr: child.stderr }).toEqual({ stdout: '[]', stderr: '' })
+  }, 30_000)
 })

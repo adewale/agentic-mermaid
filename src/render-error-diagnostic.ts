@@ -3,7 +3,7 @@ import { parseRegisteredMermaid } from './agent/parse.ts'
 import type { ParseError } from './agent/types.ts'
 import { ResolvedSceneError } from './scene/resolved-error.ts'
 import { LocatedParserError, type MermaidSyntaxErrorLocation } from './shared/syntax-error.ts'
-import { AsciiWidthError } from './ascii/index.ts'
+import { AsciiWidthError } from './ascii/width-error.ts'
 import {
   MermaidFamilyDetectionError,
   type FamilyDetectionDiagnostic,

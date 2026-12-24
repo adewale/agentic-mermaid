@@ -68,7 +68,7 @@ function outputDescriptorsById() {
       availability: 'public', security: 'enforced', color: 'srgb', terminal: 'not-applicable',
       transports: {
         library: { availability: 'direct', entrypoint: 'renderMermaidSVG', evidence: ['src/index.ts'] },
-        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format svg', evidence: ['src/cli/index.ts'], format: 'svg', order: 0, help: 'SVG markup', default: true },
+        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format svg', evidence: ['src/cli/render.ts'], format: 'svg', order: 0, help: 'SVG markup', default: true },
         codeMode: { availability: 'direct', entrypoint: 'mermaid.renderMermaidSVGWithReceipt', evidence: ['src/mcp/facade.ts', 'src/mcp/sdk-decl.ts'], method: 'renderMermaidSVGWithReceipt', optionsType: 'SvgRenderOptions', returnType: 'RenderedSvg' },
         localMcp: { availability: 'indirect', entrypoint: 'execute', selector: 'mermaid.renderMermaidSVGWithReceipt', evidence: ['src/mcp/server.ts', 'src/mcp/facade.ts'] },
         hostedMcp: { availability: 'direct', entrypoint: 'render_svg', evidence: ['src/mcp/hosted-server.ts'] },
@@ -86,7 +86,7 @@ function outputDescriptorsById() {
           selector: 'native Node/Bun or injected browser rasterizer',
           evidence: ['src/agent/png.ts', 'src/browser-png.ts', 'src/index.ts'],
         },
-        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format png', evidence: ['src/cli/index.ts'], format: 'png', order: 3, help: 'PNG bytes; requires --output <file.png>; no watch/multi-input' },
+        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format png', evidence: ['src/cli/render.ts'], format: 'png', order: 3, help: 'PNG bytes; requires --output <file.png>; no watch/multi-input' },
         codeMode: { availability: 'unavailable', entrypoint: 'none', reason: 'PNG rasterization is a host tool, not a sandbox SDK method', evidence: ['src/mcp/sdk-decl.ts', 'src/mcp/facade.ts'] },
         localMcp: { availability: 'direct', entrypoint: 'render_png', evidence: ['src/mcp/server.ts'] },
         hostedMcp: { availability: 'direct', entrypoint: 'render_png', evidence: ['src/mcp/hosted-server.ts'] },
@@ -99,7 +99,7 @@ function outputDescriptorsById() {
       availability: 'public', security: 'enforced', color: 'terminal-projected', terminal: 'projected',
       transports: {
         library: { availability: 'direct', entrypoint: 'renderMermaidASCII', selector: 'useAscii: true', evidence: ['src/ascii/index.ts'] },
-        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format ascii', evidence: ['src/cli/index.ts'], format: 'ascii', order: 1, help: '7-bit ASCII art' },
+        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format ascii', evidence: ['src/cli/render.ts'], format: 'ascii', order: 1, help: '7-bit ASCII art' },
         codeMode: { availability: 'direct', entrypoint: 'mermaid.renderMermaidASCIIWithReceipt', selector: 'useAscii: true', evidence: ['src/mcp/facade.ts', 'src/mcp/sdk-decl.ts'], method: 'renderMermaidASCIIWithReceipt', optionsType: 'AsciiRenderOptions', returnType: 'RenderedAscii' },
         localMcp: { availability: 'indirect', entrypoint: 'execute', selector: 'mermaid.renderMermaidASCIIWithReceipt({ useAscii: true })', evidence: ['src/mcp/server.ts', 'src/mcp/facade.ts'] },
         hostedMcp: { availability: 'direct', entrypoint: 'render_ascii', selector: 'useAscii: true', evidence: ['src/mcp/hosted-server.ts'] },
@@ -112,7 +112,7 @@ function outputDescriptorsById() {
       availability: 'public', security: 'enforced', color: 'terminal-projected', terminal: 'projected',
       transports: {
         library: { availability: 'direct', entrypoint: 'renderMermaidASCII', selector: 'useAscii: false (default)', evidence: ['src/ascii/index.ts'] },
-        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format unicode', evidence: ['src/cli/index.ts'], format: 'unicode', order: 2, help: 'Unicode box-drawing text' },
+        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format unicode', evidence: ['src/cli/render.ts'], format: 'unicode', order: 2, help: 'Unicode box-drawing text' },
         codeMode: { availability: 'direct', entrypoint: 'mermaid.renderMermaidASCIIWithReceipt', selector: 'useAscii: false (default)', evidence: ['src/mcp/facade.ts', 'src/mcp/sdk-decl.ts'], method: 'renderMermaidASCIIWithReceipt', optionsType: 'AsciiRenderOptions', returnType: 'RenderedAscii' },
         localMcp: { availability: 'indirect', entrypoint: 'execute', selector: 'mermaid.renderMermaidASCIIWithReceipt({ useAscii: false })', evidence: ['src/mcp/server.ts', 'src/mcp/facade.ts'] },
         hostedMcp: { availability: 'direct', entrypoint: 'render_ascii', selector: 'useAscii: false (default)', evidence: ['src/mcp/hosted-server.ts'] },
@@ -138,7 +138,7 @@ function outputDescriptorsById() {
       availability: 'public', security: 'not-applicable', color: 'not-applicable', terminal: 'not-applicable',
       transports: {
         library: { availability: 'direct', entrypoint: 'layoutMermaid', evidence: ['src/agent/core.ts'] },
-        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format layout', evidence: ['src/cli/index.ts'], format: 'layout', order: 4, help: 'Layout JSON (nodes, edges, groups, bounds)' },
+        cli: { availability: 'direct', entrypoint: 'am render', selector: '--format layout', evidence: ['src/cli/render.ts'], format: 'layout', order: 4, help: 'Layout JSON (nodes, edges, groups, bounds)' },
         codeMode: { availability: 'direct', entrypoint: 'mermaid.layoutMermaidWithReceipt', evidence: ['src/mcp/facade.ts', 'src/mcp/sdk-decl.ts'], method: 'layoutMermaidWithReceipt', optionsType: 'LayoutRenderOptions', returnType: 'RenderedLayoutArtifact' },
         localMcp: { availability: 'indirect', entrypoint: 'execute', selector: 'mermaid.layoutMermaidWithReceipt', evidence: ['src/mcp/server.ts', 'src/mcp/facade.ts'] },
         hostedMcp: { availability: 'indirect', entrypoint: 'execute', selector: 'mermaid.layoutMermaidWithReceipt', evidence: ['src/mcp/hosted-server.ts', 'src/mcp/facade.ts'] },

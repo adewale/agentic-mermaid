@@ -1,5 +1,5 @@
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
-import { renderConfigWarningsForMermaid } from '../agent/verify.ts'
+import { renderConfigWarningsForMermaid } from '../agent/config-warnings.ts'
 import { projectNativePngOutputPolicyInput } from '../png-contract.ts'
 import { mcpDrawnLayoutWarnings, mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
 import { projectMcpRenderOptions } from './tool-surface.ts'

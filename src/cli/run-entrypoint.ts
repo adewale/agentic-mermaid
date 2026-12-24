@@ -1,5 +1,11 @@
-import { preflightCli } from './preflight.ts'
+import { preflightCli, type PreparedCli } from './preflight.ts'
 import { CLI_DEADLINE_CHILD_ENV, isInterruptible, runCliWithDeadline, runWithDeadline } from './deadline.ts'
+
+/** Whether a run only draws SVG in the default look. A sketch look has its own
+ * backends, which --style and --options can select. */
+function drawsPlainSvg({ args: { command, flags } }: PreparedCli): boolean {
+  return command === 'render' && (flags.format === undefined || flags.format === 'svg') && flags.style === undefined && flags.options === undefined
+}
 
 /** Route the package-name binary's registry command to the existing MCP CLI. */
 export async function runAmCli(argv: string[]): Promise<number> {
@@ -15,6 +21,13 @@ export async function runAmCli(argv: string[]): Promise<number> {
   const { args, deadlineMs, json } = prepared, supervised = process.env[CLI_DEADLINE_CHILD_ENV] !== undefined
   const limit = supervised ? undefined : deadlineMs, inProcess = limit !== undefined && isInterruptible(args)
   if (limit !== undefined && !inProcess) return runCliWithDeadline(argv, args.command, limit, json)
+  const timed = <T>(run: () => T): T | number => inProcess ? runWithDeadline(run, args.command, limit, json, startedAt) : run()
+  // An SVG needs no terminal, raster, editing or verification code, a fifth
+  // of what the library loads.
+  if (drawsPlainSvg(prepared)) {
+    const { runRenderCommand } = await import('./render-svg.ts')
+    return timed(() => runRenderCommand(prepared))
+  }
   const { runPreparedCli } = await import('./index.ts')
-  return inProcess ? runWithDeadline(() => runPreparedCli(prepared), args.command, limit, json, startedAt) : runPreparedCli(prepared)
+  return timed(() => runPreparedCli(prepared))
 }

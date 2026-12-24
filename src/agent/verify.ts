@@ -1,7 +1,7 @@
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { eventModelingUnsupportedSyntaxWarnings } from './eventmodeling-body.ts'
-import { canonicalWrapperConfig } from './wrapper-portability.ts'
+import { configWarningsForDiagram, dedupedConcat } from './config-warnings.ts'
 import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
 import { uncertifiedLayoutWarnings } from './uncertified-layout.ts'
 import { layoutCostWarnings } from './layout-cost-warning.ts'
@@ -16,8 +16,6 @@ import { deferredDependency } from '../layout/certification-error.ts'
 // ============================================================================
 
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
-import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
-import { GANTT_TODAY_MARKER_STYLE_PROPS, parseTodayMarkerStyle } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -35,7 +33,6 @@ import { readSequenceText } from '../sequence/text.ts'
 import { wcagCssContrastRatio } from '../shared/color-math.ts'
 import { sameExtensionIdentity } from '../shared/extension-identity.ts'
 import { edgeWarningIds, positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
-import { explicitFamilyConfigDiagnostics, familyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import type { Direction, PositionedGraph, RenderOptions } from '../types.ts'
 import { formatBarValue } from '../xychart/axis-utils.ts'
 import type { PositionedXYChart } from '../xychart/types.ts'
@@ -53,8 +50,7 @@ import { journeyUnsupportedSyntaxWarnings } from './journey-body.ts'
 import { swimlaneUnsupportedSyntaxWarnings } from './swimlane-body.ts'
 import { erUnsupportedSyntaxWarnings } from './er-body.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
-import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
-import { WeightedLru } from '../experimental/weighted-lru.ts'
+import { detectsFlowchartFamily } from '../shared/family-router.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
@@ -88,15 +84,6 @@ import { DEFAULT_LABEL_CHAR_CAP, WARNING_SEVERITY } from './types.ts'
 import type { PositionedC4Diagram } from '../c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
-
-function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
-  const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
-  const family = getFamily(d.kind)
-  const warnings: LayoutWarning[] = familyConfigDiagnostics(d.kind, roots, family?.config, family?.configDiagnostics)
-  try { canonicalWrapperConfig(d.meta, d.kind) }
-  catch (error) { warnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'mermaid_wrapper_config', message: error instanceof Error ? error.message : String(error) }) }
-  return warnings
-}
 
 const KNOWN_SHAPES = new Set(['rectangle', 'service', 'rounded', 'diamond', 'stadium', 'circle', 'ellipse', 'subroutine', 'doublecircle', 'hexagon', 'cylinder', 'asymmetric', 'trapezoid', 'trapezoid-alt', 'lean-r', 'lean-l', 'state-start', 'state-end', 'state-fork', 'state-join', 'state-choice', 'state-history'])
 
@@ -470,27 +457,6 @@ function withLayoutCost(result: VerifyResult, opts: VerifyOptions, positioned: V
   return warnings.length ? { ...result, warnings: dedupedConcat(result.warnings, warnings) } : result
 }
 
-// Gantt's todayMarker directive style payload: the wired line-paint
-// properties apply to the today line (src/gantt/today-marker.ts, the single
-// sanitize/wire table); every other property present in the payload — or a
-// wired one whose value failed sanitation — is named here per P4 instead of
-// being silently swallowed.
-function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
-  try {
-    const normalized = normalizeMermaidSource(d.canonicalSource)
-    const model = applyGanttFrontmatterConfig(parseGanttModel(normalized.lines), normalized.frontmatter)
-    const payload = model.todayMarker?.style
-    if (payload === undefined) return []
-    return [...parseTodayMarkerStyle(payload).ignored].sort().map(prop => ({
-      code: 'INEFFECTIVE_CONFIG',
-      field: `todayMarker.${prop}`,
-      message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired, sanitized properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,
-    }))
-  } catch {
-    return [] // unparseable gantt bodies surface via UNRESOLVABLE_SCHEDULE instead
-  }
-}
-
 /** A subgraph direction the flowchart layouts drop (flowchart/subgraph-direction.ts):
  * the subgraph follows its parent's direction. */
 function flowchartSubgraphDirectionWarnings(d: ValidDiagram): LayoutWarning[] {
@@ -859,46 +825,6 @@ function quadrantHiddenLabelWarnings(positioned: VerificationArtifact): LayoutWa
     // Layout failures have their own RENDER_FAILED path.
     return []
   }
-}
-
-export function configWarningsForDiagram(d: ParsedDiagram): LayoutWarning[] {
-  if (d.body.kind === 'preserved') return []
-  if (d.body.kind === 'extension') {
-    const family = getFamily(d.kind)
-    return family?.configDiagnostics ? familyConfigDiagnostics(d.kind, [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)], family.config, family.configDiagnostics) : []
-  }
-  const builtin = d as ValidDiagram
-  const familySpecific = builtin.kind === 'gantt' ? ganttTodayMarkerWarnings(builtin) : []
-  return dedupedConcat(familySpecific, familyConfigShapeWarnings(builtin))
-}
-
-/**
- * The config warnings a render reports in its `warnings`: the source's own
- * config (frontmatter, init directives) and the explicit
- * `RenderOptions.mermaidConfig` the caller passed, read by the same family
- * diagnostics the render pipeline gives `onConfigDiagnostic`. Every render
- * surface (MCP render tools, CLI render) reports both, so an option the caller
- * passed is never named only on a console. Never lays out or renders.
- */
-export function renderConfigWarningsForMermaid(source: string, options: Pick<RenderOptions, 'mermaidConfig'> = {}): LayoutWarning[] {
-  // A pure function of the text, the explicit config and the family registry:
-  // repeated renders of one source reuse it instead of parsing the diagram again.
-  const config = options.mermaidConfig === undefined ? '' : JSON.stringify(options.mermaidConfig)
-  const key = `${familyRoutingRevision()}\u0000${config}\u0000${source}`
-  const remembered = RENDER_CONFIG_WARNINGS.get(key)
-  if (remembered) return structuredClone(remembered)
-  const warnings = computeRenderConfigWarnings(source, options)
-  RENDER_CONFIG_WARNINGS.set(key, structuredClone(warnings), key.length * 2 + JSON.stringify(warnings).length * 2 + 256)
-  return warnings
-}
-const RENDER_CONFIG_WARNINGS = new WeightedLru<string, LayoutWarning[]>(64, 4 * 1024 * 1024)
-
-function computeRenderConfigWarnings(source: string, options: Pick<RenderOptions, 'mermaidConfig'>): LayoutWarning[] {
-  const parsed = parseRegisteredMermaid(source)
-  if (!parsed.ok) return []
-  const fromSource = configWarningsForDiagram(parsed.value)
-  if (options.mermaidConfig === undefined || parsed.value.body.kind === 'preserved') return fromSource
-  return dedupedConcat(fromSource, explicitFamilyConfigDiagnostics(parsed.value.kind, options.mermaidConfig) as LayoutWarning[])
 }
 
 function commentLossWarnings(parsed: ParsedDiagram): LayoutWarning[] {
@@ -1286,13 +1212,6 @@ export function graphGeometryWarnings(positioned: PositionedGraph, graph: import
   return warnings
 }
 
-function dedupedConcat(a: LayoutWarning[], b: LayoutWarning[]): LayoutWarning[] {
-  if (b.length === 0) return a
-  const seen = new Set(a.map(warningKey))
-  const novel = b.filter(w => !seen.has(warningKey(w)))
-  return novel.length === 0 ? a : [...a, ...novel]
-}
-
 /**
  * Run the registered FamilyDescriptor.verify hook for this diagram's kind.
  * Returns the warnings the descriptor produced. Registered extension families
@@ -1344,21 +1263,6 @@ function mergeFinalize(prev: VerifyResult, extra: LayoutWarning[], opts: VerifyO
   return prev.checks?.sourceLoss === 'detected'
     ? { ...result, checks: { ...result.checks!, sourceLoss: 'detected' } }
     : result
-}
-
-function warningKey(w: LayoutWarning): string {
-  // node disambiguates per-node lints that share a syntax and carry no line
-  // (flowchart_shape_substitution) so two substituted nodes both surface.
-  if (w.code === 'UNSUPPORTED_SYNTAX') return `${w.code}:${w.syntax}:${w.line ?? ''}:${w.node ?? ''}`
-  if (w.code === 'RENDER_FAILED' || w.code === 'INTERNAL_ERROR') return `${w.code}:${w.reason}`
-  if (w.code === 'EDGE_UNDER_GROUP_TITLE') return `${w.code}:${w.edge}:${w.group}`
-  if (w.code === 'NOTE_NEAR_OTHER_STATE') return `${w.code}:${w.note}`
-  if ('target' in w) return `${w.code}:${w.target}`
-  if ('edge' in w) return `${w.code}:${w.edge}`
-  if ('node' in w) return `${w.code}:${w.node}`
-  if ('group' in w) return `${w.code}:${w.group}`
-  if ('a' in w && 'b' in w) return `${w.code}:${w.a}|${w.b}`
-  return w.code
 }
 
 function lintFlowchartGraph(graph: import('../types.ts').MermaidGraph): LayoutWarning[] {
