@@ -1755,6 +1755,21 @@ if a family's Basalt path is not faster than its current one.
       on a proven bound, with the winner unchanged), and work outside
       placement, routing and candidate checks is 38% of all CPU and 54% on
       diagrams of up to 5 nodes, which are three quarters of the corpus.
+    - **Second attempts: closed under Phase A, 24 December 03:11 UTC.**
+      Over the 656 real diagrams only 8 run a second attempt, all
+      Flowchart, and the losing attempts total about 11% of Flowchart and
+      State CPU. The second attempt wins 6 of 7 comparisons, so it has to
+      finish. No term of the comparison has a sound bound before the last
+      pass that rewrites routes: crossings fell in 8 passes on real
+      diagrams, and a bound on contacts and crossings picks the wrong
+      winner on 2 of the 7. The receipt publishes both attempts' scores,
+      so stopping one early changes the receipt even with the same SVG.
+      The two attempts share almost nothing (0 nodes and 0 routes in the
+      same place on 7 of 8). Running the usual winner first costs more: 48
+      selections that stop after one attempt today would each gain one. A
+      sound shortcut for the arrival-seating trials removes 9 of 34 real
+      trials with identical output and does not clear its control (0.979
+      and 0.991), so it is not built.
     - **Not assigned.** Work that is itself the decision stays as it is:
       the second placement (11% of mean CPU on 8 diagrams; defaulting to
       the usual winner redraws 33 real diagrams, 16 of them worse) and
