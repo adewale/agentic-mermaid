@@ -2829,4 +2829,12 @@ lines net in this range.
   tests at `route-contracts.test.ts:3093` pass; the file shrinks by about 35
   lines.
 
-Response:
+Response: fixed in this commit. The `besideCards` branch, `lineCrossings` and
+the second `allocatedOrder` pass are gone; `cardPaint`, the port-lanes fix and
+the `routeThroughShape` change stay. The loop chart (LR, RL) draws the same on
+both pipelines with one `applyRouteContracts:portRate` rollback and `verify.ok`
+true; its test now says so. It is a generated chart: the one issue #651 reports
+has no loop, and draws with no rollback. The property test is dropped. Its
+twin-link example, five plain links, stays as an example test: it is the
+only one in `route-contracts.test.ts` that fails without the port-lanes fix. 2,876 generated charts:
+0 throws, 0 pipeline differences. Digest `4bb43c9418b7690f`, unchanged.

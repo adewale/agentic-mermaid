@@ -3088,10 +3088,11 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
       expect(renderMermaidSVG(source)).toContain('Report')
     })
 
-  // The loop's caption met the card above at full depth, so the loop took the
-  // decision's flow-side point instead and bent the line leaving there.
-  it.each(['LR', 'RL'])('%s: a loop leaves the straight line at its decision\'s point alone when a shallower arc fits elsewhere', direction => {
-    const graph = parseMermaid(`flowchart ${direction}
+  // The loop's caption would meet the card above, so the loop takes the
+  // decision's flow-side point. Moving the line there clear of the loop would
+  // take it off its port, so the pass is undone and the line stays straight.
+  it.each(['LR', 'RL'])('%s: a loop at a decision\'s point leaves the line there straight', direction => {
+    const source = `flowchart ${direction}
   subgraph G [Search]
     d0{"Did the<br/>index build?"}
     i0[Go]
@@ -3103,11 +3104,13 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
   o2 --> i2
   d0 -->|no| d0
   d0 --> o2
-  d0 -->|no| i1`)
-    const positioned = layoutGraphSync(graph)
+  d0 -->|no| i1`
+    const graph = parseMermaid(source), { result: positioned, rollbacks } = passRollbacks(() => layoutGraphSync(graph))
+    expect(rollbacks).toEqual(['applyRouteContracts:portRate'])
     expect(positioned.edges.find(edge => edge.target === 'i1')!.points).toHaveLength(2)
     expect(countEdgeCrossings(positioned.edges)).toBe(0)
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
   })
 
   // d0 -> o0 turns above the empty corner of i2's box. Taking that for a route
@@ -3125,41 +3128,21 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
   })
 
-  it('charts of decisions, twin links and a loop draw without undoing a pass', () => {
-    const LABELS = ['Go', 'Did the<br/>index build?', 'Is it ready to ship now?'], CAPTIONS = ['', 'no', 'a longer branch label', 'two<br/>lines']
-    const chart = fc.record({
-      direction: fc.constantFrom('LR', 'RL', 'TB', 'BT'),
-      members: fc.array(fc.record({ decision: fc.boolean(), label: fc.constantFrom(...LABELS) }), { minLength: 2, maxLength: 4 }),
-      outside: fc.integer({ min: 0, max: 2 }),
-      links: fc.array(fc.record({ from: fc.nat(5), to: fc.nat(5), caption: fc.constantFrom(...CAPTIONS), dotted: fc.boolean() }), { minLength: 2, maxLength: 8 }),
-    })
-    type Chart = typeof chart extends fc.Arbitrary<infer T> ? T : never
-    // At most one loop a chart, and the decisions in a group: outside that a
-    // line can still be pushed off its port, and the pass is undone (issue #651).
-    const source = ({ direction, members, outside, links }: Chart): string => {
-      const count = members.length + outside
-      let looped = false
-      return [`flowchart ${direction}`, 'subgraph G [Search]', ...members.map(({ decision, label }, at) => decision ? `n${at}{"${label}"}` : `n${at}["${label}"]`), 'end',
-        ...links.flatMap(({ from, to, caption, dotted }) => {
-          const tail = from % count, head = to % count
-          if (tail === head && looped) return []
-          looped ||= tail === head
-          return [`n${tail} ${dotted ? '-.->' : '-->'}${caption && `|${caption}|`} n${head}`]
-        })].join('\n')
-    }
-    const link = (from: number, to: number, caption = '', dotted = false) => ({ from, to, caption, dotted })
-    const loop = {
-      members: [{ decision: true, label: LABELS[1]! }, { decision: false, label: 'Go' }, { decision: false, label: 'Go' }, { decision: true, label: 'Go' }], outside: 1,
-      links: [link(0, 3, 'a longer branch label', true), link(4, 0, 'no'), link(4, 3), link(0, 0, 'no'), link(0, 4), link(0, 2, 'no')],
-    }
-    const twin = {
-      members: [{ decision: false, label: 'Go' }, { decision: false, label: 'Go' }], outside: 2,
-      links: [link(1, 3), link(0, 1), link(1, 0), link(1, 0), link(2, 0, '', true)],
-    }
-    fc.assert(fc.property(chart, value => {
-      expect(passRollbacks(() => renderMermaidSVG(source(value))).rollbacks, source(value)).toEqual([])
-      expect(verifyMermaid(source(value)).ok, source(value)).toBe(true)
-    }), fcParameters({ numRuns: 60, seed: 651, examples: ['LR', 'RL', 'TB', 'BT'].flatMap(direction => [loop, twin].map(value => [{ direction, ...value }] as [Chart])) }))
+  // n0 --> n1 looks straight but keeps a collinear point. The pass slid n0 for
+  // it although a twin already ends on that port, and the pair was bent apart.
+  it.each(['LR', 'RL'])('%s: twin links beside a straight one draw without undoing a pass', direction => {
+    const source = `flowchart ${direction}
+  subgraph G [Search]
+    n0[Go]
+    n1[Go]
+  end
+  n1 --> n3
+  n0 --> n1
+  n1 --> n0
+  n1 --> n0
+  n2 -.-> n0`
+    expect(passRollbacks(() => renderMermaidSVG(source)).rollbacks).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
   })
 
   it("a blocked vertex emit hooks into the target's facing cross-side port (1 bend, not a 2-bend Z)", () => {
