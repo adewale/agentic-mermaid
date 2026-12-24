@@ -75,3 +75,28 @@ for (const [family, make] of Object.entries(HOSTILE_SOURCES)) {
   references.push({ family, diagnostics: receipt.diagnostics, direct: drawing.includes('miss') })
 }
 console.log('WRITTEN_REFERENCES ' + JSON.stringify(references))
+
+// Authored paint, not text: each family that takes a style, with the values
+// that would fetch or that no surface can draw.
+const URL = 'url(http://zqx.example/f#a)'
+const STYLED: Record<string, (declaration: string) => string> = {
+  venn: d => `venn-beta\nset A["Front"]:20\nset B["Back"]:12\nunion A,B["x"]:4\nstyle A ${d.replace(/:(.*)/, ':"$1"')}`,
+  'venn union': d => `venn-beta\nset A["Front"]:20\nset B["Back"]:12\nunion A,B["x"]:4\nstyle A,B ${d.replace(/:(.*)/, ':"$1"')}`,
+  class: d => `classDiagram\nclass A\nstyle A ${d}`,
+  er: d => `erDiagram\nA ||--o{ B : has\nstyle A ${d}`,
+  block: d => `block-beta\nA B\nstyle A ${d}`,
+  requirement: d => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nstyle r ${d}`,
+  treemap: d => `treemap-beta\n"a"\n  "b": 10:::c\nclassDef c ${d}`,
+  usecase: d => `usecase-beta\nactor A\nBrowse("Browse")\nA --> Browse\nstyle Browse ${d}`,
+  swimlane: d => `swimlane-beta\nsubgraph L\nA --> B\nend\nstyle A ${d}`,
+  flowchart: d => `flowchart TD\nA --> B\nstyle A ${d}`,
+  state: d => `stateDiagram-v2\nA --> B\nclassDef c ${d}\nclass A c`,
+}
+const paints: unknown[] = []
+for (const [family, make] of Object.entries(STYLED)) for (const property of ['fill', 'stroke', 'color', 'stroke-width', 'stroke-dasharray', 'fill-opacity', 'opacity', 'font-size', 'font-weight']) {
+  for (const value of [URL, `var(--a,${URL})`, 'zqx']) for (const security of ['default', 'strict'] as const) {
+    const row = { family, property, value, security }
+    try { paints.push({ ...row, svg: renderMermaidSVG(make(`${property}:${value}`), { security }) }) } catch (error) { paints.push({ ...row, code: (error as { code?: string }).code, error: String(error) }) }
+  }
+}
+console.log('HOSTILE_PAINTS ' + JSON.stringify(paints))

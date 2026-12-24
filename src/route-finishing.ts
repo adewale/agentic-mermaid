@@ -45,6 +45,7 @@ import {
   portSharpness,
   routeAddsCrossings,
   routeEntersNodeBox,
+  routeThroughShape,
   satisfiesDiamondSpreadTargetPortConstraint,
   sharedTrunkConflict,
   sharedTrunkGeometryConflict,
@@ -661,10 +662,10 @@ export function repairCaptionChannelGeometry<Node, Edge, Group>(read: CaptionCha
       let label: Point | undefined
       if (read.edge(edge).label) for (const segment of orderedLabelSegments({ get points() { return read.points(candidate) } })) {
         const slot = ctx.slot(candidate, segment.a, segment.b)
-        if (slot && paint.clearPaintRectangle(pillRectangle(slot.x, slot.y, m), labelHaloPadding(read.edge(edge), style), edge) && !sharedTrunkGeometryConflict(candidate, read.edges, read.edge, read.points, style, slot)) { label = slot; break }
+        if (slot && paint.clearPaintRectangle(pillRectangle(slot.x, slot.y, m), labelHaloPadding(read.edge(edge), style), edge) && sharedTrunkGeometryConflict(candidate, read.edges, read.edge, read.points, style, slot) === null) { label = slot; break }
       }
       if (read.edge(edge).label && !label) continue
-      if (owner !== edge && sharedTrunkGeometryConflict(owner, [owner, candidate], read.edge, read.points, style, read.label(owner))) continue
+      if (owner !== edge && sharedTrunkGeometryConflict(owner, [owner, candidate], read.edge, read.points, style, read.label(owner)) !== null) continue
       best = { points: route, label, crossings }
       if (crossings <= beforeCrossings) break channels
     }
@@ -1738,7 +1739,7 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
     // obstacles in the middle of a route.
     for (const node of positioned.nodes) {
       if (node.id === edge.source || node.id === edge.target) continue
-      if (routeEntersNodeBox(edge.points, node)) findings.push({ code: 'ROUTE_STALE_AFTER_NODE_MOVE', edge: id, node: node.id })
+      if (routeThroughShape(edge.points, node)) findings.push({ code: 'ROUTE_STALE_AFTER_NODE_MOVE', edge: id, node: node.id })
     }
 
     // ROUTE_LABEL_ON_SHARED_TRUNK: a label pill sitting on a piece of line

@@ -1,12 +1,11 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { decodeXML } from 'entities'
-import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
-import { applyOutputSecurityFindings, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
+import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
+import { isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint, readWrittenGraphPaint, type WrittenGraphPaintRead } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
-import { measureRenderStage } from '../../render-stages.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
@@ -58,7 +57,6 @@ export interface WrittenGraphDocument {
   admitPrecompact?: () => void
   readonly svg: string
   readonly boundary: 'backend' | 'final'
-  readonly security: SecurityFindings | false
   readonly components: WrittenGraphConnectors
   readonly surfaces: readonly WrittenGraphSurface[]
   /** The body as written: an optional backdrop, then each event's own chunk,
@@ -103,7 +101,7 @@ function commonHeader(recorded: RecordedGraphDocument, emitRoot: boolean) {
   const compiled = recorded.paint.program.header, header = compiled.source
   let root: string | undefined
   if (emitRoot) { root = ''; compiled.root(part => { root += part }) }
-  return { root, style: compiled.style, references: compiled.references, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
+  return { root, style: compiled.style, header, attribute(name: 'xmlns' | 'width' | 'height' | 'viewBox' | 'style'): string {
     const field = header.attributes.find(attribute => attribute.name === name)
     if (!field) throw new TypeError('Common graph header lost its actual root attribute')
     return field.value
@@ -294,13 +292,13 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, surfaces: (surfaces), final,
     emission: ({ surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, admitPrecompact?: () => void, characters?: number): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, admitPrecompact?: () => void, characters?: number): WrittenGraphDocument {
   // Bindings are complete only in Basalt's own final document. A font import
   // binds no paint, and a shadow is outside the checked output on every
   // pipeline (outputSupported in certifyWrittenGraphPaint).
   const paintRead = read && { ...read, complete: read.complete && output.final }
 
-  const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, surfaces: output.surfaces, chunks: output.chunks, ...(characters === undefined ? {} : { characters }), emission: output.emission,
+  const written = ({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, surfaces: output.surfaces, chunks: output.chunks, ...(characters === undefined ? {} : { characters }), emission: output.emission,
     viewport: ({
       relation: policy ? policy.expanded ? 'source-policy-expanded' as const : 'source-policy-unchanged' as const : 'fixed-unrepaired' as const,
       x: policy ? Number(formatSvgNumber(policy.viewport.x)) : 0, y: policy ? Number(formatSvgNumber(policy.viewport.y)) : 0,
@@ -328,7 +326,7 @@ export function writeGraphDocument(recorded: RecordedGraphDocument, options: Gra
   const common = commonHeader(recorded, true)
   if (common.root === undefined) throw new TypeError('Backend graph header was not emitted')
   const open = canonicalizeSceneNodeSerialization(common.root) + '\n' + common.style
-  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, read, common.header, undefined, undefined, { active: [], refs: common.references })
+  return result(recorded, open + output.chunks.map(chunk => chunk.value).join(''), output, read, common.header)
 }
 /** Static final construction, without old finishing scans or certificate reuse.
  * Its bounded unconnected source-envelope projection preserves the original
@@ -352,7 +350,7 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: colors.css(sourceRootStyle), css: colors.css(sourceCss), viewport: policy,
   }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, length => { characters = length; return budget.start(length) })
-  return result(recorded, written.svg, output, read, common.header, policy, options, { active: [], refs: common.references }, budget.assert, characters)
+  return result(recorded, written.svg, output, read, common.header, policy, options, budget.assert, characters)
 }
 
 /** The actual checked paint is available at the original backend-cache
@@ -367,10 +365,7 @@ export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout
     if (output.boundary === 'backend') assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
     output.admitPrecompact?.()
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
-    const secured = measureRenderStage('svg-security', () => applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security))
-    assertFinalSvgByteBudget(secured.svg, 'final SVG output')
-    return ({ output, svg: secured.svg, paint,
-      diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),
-    })
+    const secured = secureFinalGraphicalSvg(request, output.svg)
+    return { output, svg: secured.svg, paint, diagnostics: secured.diagnostics }
   })
 }

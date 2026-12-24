@@ -10,7 +10,6 @@ import { withBasaltGraphLayout } from '../scene/layout.ts'
 import { withWrittenGraphSvgPaint } from '../svg/graph-document.ts'
 import { withOnePassSvgPaint } from '../svg/one-pass.ts'
 import type { PaintLayoutCertification } from '../../scene/paint-certification.ts'
-import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../render-stages.ts'
 
@@ -35,7 +34,6 @@ export function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: O
 function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuation, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
   const written = measureRenderStage('drawing', () => {
-    if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
     const written = value.draw()
     // The one-pass writer leaves a drawing its bounds cannot clear to today's.
     if (!('onePass' in written.output)) assertDrawnGraphLimits(written.output)

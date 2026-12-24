@@ -1,3 +1,4 @@
+import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { checkedAuthoredStyle, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
 
 export { AuthoredStyleColorError, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
@@ -132,4 +133,12 @@ export function parseMutableStyleProps(source: unknown): MutableStyleParseResult
 
 export function serializeStyleProps(style: Record<string, string>): string {
   return Object.entries(style).map(([key, value]) => `${key}:${value}`).join(',')
+}
+
+/** The size text is measured at, or undefined where the author names none.
+ *  Refused by name before the text engine sees a size it cannot use. */
+export function authoredFontSize(style: Readonly<Record<string, string>>, directive: string): number | undefined {
+  const value = style['font-size'], size = Number.parseFloat(value ?? '')
+  if (size < 0 || size === Infinity) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(value)} must be a finite positive number` }])
+  return size || undefined
 }

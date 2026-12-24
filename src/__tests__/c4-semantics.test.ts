@@ -488,6 +488,10 @@ UpdateElementStyle(g,$borderColor="navy")`
       { kind: 'add_directive', name: 'FutureStyle', args: [] },
     ]
     for (const op of ops) expect(mutateC4(body, op as C4MutationOp).ok).toBe(false)
+    for (const element of [null, undefined, 0, '', false, 'text', []]) {
+      const result = mutateC4(body, { kind: 'add_element', element } as unknown as C4MutationOp)
+      expect(result.ok ? 'accepted' : result.error.message).toBe('C4 operation payload must be an object')
+    }
     expect(renderC4(body)).toBe(before)
   })
 

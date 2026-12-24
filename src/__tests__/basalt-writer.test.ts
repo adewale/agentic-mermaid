@@ -1,4 +1,5 @@
 import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
+import { assertDrawnGraphLimits } from '../basalt/graph/drawn-limits.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
@@ -9,6 +10,7 @@ import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
 import { prepareRenderInput } from '../agent/render-input.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { describe, expect, test } from 'bun:test'
+import { fileURLToPath } from 'node:url'
 import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
@@ -17,7 +19,7 @@ import { captureCommonHeader, } from '../basalt/svg/common-header.ts'
 import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
-import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
+import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -51,6 +53,9 @@ import { createTextMeasurementExecution, withTextMeasurementExecution } from '..
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
+import { useTestChildren } from './helpers/test-child.ts'
+
+const runTestChild = useTestChildren(30_000)
 
 /** The write and finish steps a public render runs on its selected rows. */
 const writeRequest = (value: ReturnType<typeof nativeRouteRequest>) => withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => write())
@@ -261,19 +266,13 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(kinds).toEqual(new Set(['polygon', 'circle', 'line']))
     expect(roundedRefs).toBeGreaterThan(0)
   })
-  test('earlier renders release their recorded drawings, whatever idPrefix each used', async () => {
-    const draw = (idPrefix: string): WeakRef<object> => {
-      const recorded = recordSourceGraph('flowchart LR\nA --> B\nB <--> C')
-      writeFinalGraphSvg(recorded, { idPrefix })
-      return new WeakRef(recorded)
-    }
-    const drawings = Array.from({ length: 8 }, (_, at) => draw(`released-${at}-`))
-    // A WeakRef holds its target until the current turn ends.
-    await Bun.sleep(0)
-    Bun.gc(true)
-    // The newest drawing can outlive this collection in Bun; the next render frees it.
-    expect(drawings.slice(0, -1).filter(drawing => drawing.deref() !== undefined).length).toBe(0)
-  })
+  test('finished renders release their recorded drawings, whatever idPrefix each used', async () => {
+    // Concurrent compilation is off in the child: a compilation in progress can
+    // hold a finished drawing through many collections, which is not a leak.
+    const child = await runTestChild(process.execPath, [fileURLToPath(new URL('./children/basalt/released-drawings.ts', import.meta.url))],
+      { env: { ...process.env, BUN_JSC_useConcurrentJIT: '0' } })
+    expect(child).toMatchObject({ status: 0, stdout: '[]\n' })
+  }, 35_000)
   test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
     const sources = [
       'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
@@ -1034,6 +1033,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(binding.sourceEmission.exhausted).toBe(!sceneAssertionsEnabled(value.request))
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
         expect(output.paintRead).toBeUndefined()
+        // The work limits are checked before paint, so a public render gets the validator's own refusal.
+        expect(() => assertDrawnGraphLimits(output)).toThrow('must use bounded SVG path data')
         expect(() => certifyWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
         continue
@@ -1818,10 +1819,44 @@ describe('Basalt authentic final output gate', () => {
         expect(typeof expected).toBe('object')
         if (typeof expected === 'object') expect(expected.diagnostics).toEqual(refs.map(reference => ({ code: 'EXTERNAL_REFERENCE', reference })))
         const message = `Error: OutputSecurityPolicy strict verification failed: ${refs.join(', ')}`
-        expect(evaluate(() => applyOutputSecurityFindings(output.svg, 'strict', output.security))).toBe(message)
         expect(evaluate(() => applyOutputSecurityPolicy(output.svg, 'strict'))).toBe(message)
       } else expect(typeof expected).toBe('object')
     }
+  })
+
+  // Admission refuses these values. Planted past it, a paint is refused by the
+  // writer as it draws the mark; whatever still reached the bytes is found by
+  // the finish, which reads them and not the writer's account of them.
+  describe.each([
+    ['flowchart', 'flowchart LR\nA[one] -->|lab| B[two]\nstyle A fill:#ab0001,stroke:#ab0002,color:#ab0003'],
+    ['state', 'stateDiagram-v2\nA --> B : lab\nclassDef c fill:#ab0001,stroke:#ab0002,color:#ab0003\nclass A c'],
+  ])('a hostile value planted past %s admission', (_family, source) => {
+    const fetching = 'url(http://zq.example/f#a)', active = 'url(javascript:alert(1))'
+
+    test.each(['fill', 'stroke', 'color'])('is refused by the writer as a node %s', property => {
+      const value = nativeRouteRequest(source), style = value.state.layout.nodes[0]!.inlineStyle!
+      expect(style[property]).toStartWith('#ab000')
+      Object.assign(style, { [property]: fetching })
+      expect(() => writeRequest(value)).toThrow('Writer paint must be non-fetching safe CSS')
+    })
+
+    const places: [string, (svg: string, value: string) => string][] = [
+      ['a node fill', (svg, value) => svg.replace('fill="#ab0001"', `fill="${value}"`)],
+      ['a label fill', (svg, value) => svg.replace('fill="#ab0003"', `fill="${value}"`)],
+      ['a connector stroke', (svg, value) => svg.replace(/(<(?:path|polyline|line)[^>]*class="edge[^>]*? stroke=")[^"]*/, `$1${value}`)],
+      ['a style block', (svg, value) => svg.replace('</style>', `.node{fill:${value}}</style>`)],
+    ]
+    test.each(places)('is found by the finish in %s', (_place, plant) => {
+      const finish = (security: 'default' | 'strict', hostile: string) => {
+        const value = nativeRouteRequest(source, { security }), output = writeRequest(value)
+        const svg = plant(output.svg, hostile)
+        expect(svg).toContain(hostile)
+        return finishRequest({ ...output, svg }).diagnostics
+      }
+      expect(finish('default', fetching)).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: expect.stringContaining(fetching) }])
+      expect(() => finish('strict', fetching)).toThrow('OutputSecurityPolicy strict verification failed')
+      for (const security of ['default', 'strict'] as const) expect(() => finish(security, active)).toThrow('OutputSecurityPolicy rejected active content')
+    })
   })
 
   test('illegal XML attribute scalars are written as the inert characters the public render writes; illegal palette scalars are refused at admission', () => {

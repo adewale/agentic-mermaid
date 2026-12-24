@@ -13,7 +13,7 @@ import { decodeXML } from 'entities'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { escapeAttr, renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
-import { applyOutputSecurityFindings, isSafeActionHref, type OutputSecurityDiagnostic, type SecurityFindings } from '../../output-security.ts'
+import { isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
@@ -31,10 +31,9 @@ import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLi
 import { certifyPaintReads, MAX_ISSUES, PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
 import { withUnmeasuredText } from '../../scene/positioned.ts'
-import { measureRenderStage } from '../../render-stages.ts'
-import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
+import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
 import { paintEnvelopeExtrema, paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
-import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, validateDirectSceneHeader, type SceneCharges } from '../../scene/scene-validation-core.ts'
+import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, LONG_PATH_DATA, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { iconPathLiteral } from '../../shared/curated-icon-programs.ts'
@@ -134,6 +133,9 @@ const MARKER_UNITS = 16
 // connector is charged two endpoints, two route tangents and at most one
 // label anchor; a contour its two ends and their two tangents.
 const BYTES_PER_CHARACTER = 3, CONNECTOR_POINTS = 5, CONTOUR_POINTS = 4
+// A path command is a letter and at most six numbers, each of at most 24
+// characters, and their separators.
+const COMMAND_CHARACTERS = 160
 function markerPoints(marker: MarkerDescriptor | undefined): number { return marker ? 1 + geometryPoints(marker.geometry) : 0 }
 function geometryPoints(geometry: Geometry | undefined): number {
   if (geometry?.kind === 'compound') return geometry.children.reduce((sum, child) => sum + geometryPoints(child), 0)
@@ -151,11 +153,13 @@ function zeroLengthDirection(contours: readonly ConnectorContourSemantics[], at:
   return at.every(point => point.x === at[0]!.x && point.y === at[0]!.y) ? contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } })) : contours
 }
 
+/** The Scene validator's limits table with each limit replaced by the most
+ * this drawing can come to (drawn-limits.ts). */
+export type GraphLimitBounds = Readonly<Record<keyof typeof LIMITS, number>>
 export interface OnePassGraphDocument {
   readonly onePass: true
   readonly svg: string
   readonly request: ResolvedRenderRequest
-  readonly security: SecurityFindings
   readonly compact: boolean
   /** Admission of the style-scoped bytes, before optional compaction. */
   readonly admitPrecompact: () => void
@@ -169,8 +173,7 @@ export interface OnePassGraphDocument {
   readonly labels: PaintLabelVisitor
   /** Whether the theme's shadow, which the checker does not describe, is drawn. */
   readonly shadow: boolean
-  /** Upper bounds on what the Scene validator would charge this drawing. */
-  readonly bound: SceneCharges
+  readonly bound: GraphLimitBounds
 }
 
 export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalOptions): OnePassGraphDocument {
@@ -189,7 +192,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
   const capture = (units = 1): boolean => { if (pay(units)) return true; uncertain = true; return false }
   const slots = (count: number): void => { if (count > LIMITS.maxNodes || !pay(count)) uncertain = true }
   // The running totals the Scene validator's limits are judged against.
-  let points = 0, textCharacters = 0
+  let points = 0, textCharacters = 0, longestPath = 0
 
   let recipe!: CommonDocumentRecipe, compiled!: CompiledCommonHeader, capturedHeader!: Omit<SceneDoc, 'parts'>, colors!: ReturnType<typeof createCommonPaletteCssResolver>
   let definitions: WrittenMarkerDefinitions | undefined
@@ -411,6 +414,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     const at: Point[] = [], store = (point: Point): number => at.push(invisible ? { x: point.x, y: point.y } : { x: n(point.x), y: n(point.y) }) - 1
     let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string, contours: readonly ConnectorContourSemantics[], path: GraphConnectorPathLiteral | undefined
     if (commands) {
+      longestPath = Math.max(longestPath, (commands.segments.length + 1) * COMMAND_CHARACTERS)
       visitProjectedConnectorPoints(commands.start, commands.segments, () => { samples++; return true }, 0.5)
       const supplied = connectorPathContours(commands.start, commands.segments)
       const derived = supplied.every(contour => contour.startTangent && contour.endTangent) ? undefined : chord(sampled())
@@ -579,14 +583,16 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
   const gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
   const references: MarkerDescriptor[] = [], resources = new Map<string, SourceMarkerLiteral | undefined>(), observed = new WeakSet<ScenePaintGeometry>()
   if (!initialHeaderCaptured) gaps.push({ id: 'source-context', message: 'Original creation/header accounting was not captured' })
-  let plain = '', elements = 0, occurrences = 0
+  let plain = '', elements = 0, occurrences = 0, depth = 0, deepest = 0
   const visit = (node: Token, key: string, indent: number, ancestors: readonly SceneOwner[], conditional: boolean, inline = false): void => {
     const pad = inline ? '' : '\n' + ' '.repeat(indent)
     if (node.group) {
       plain += pad + node.open
       elements += 2
+      deepest = Math.max(deepest, ++depth)
       const inner = [...ancestors, node.own], within = conditional || !node.captured, children = node.children
       for (let at = 0; at < children.length; at++) visit(children[at]!.node, `${key}.${at}`, indent + children[at]!.indent, inner, within, node.inline)
+      depth--
       plain += (node.inline ? '' : pad) + '</g>'
       return
     }
@@ -650,10 +656,15 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
     labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
   }
-  const bound: SceneCharges = { points, nodes: elements + occurrences, textBytes: textCharacters * BYTES_PER_CHARACTER, serializationBytes: (characters + elements + compiled.source.characters + defs.source.characters) * BYTES_PER_CHARACTER }
+  const serializationBytes = (characters + elements + compiled.source.characters + defs.source.characters) * BYTES_PER_CHARACTER
+  // The body holds every group less its own indent, and text is not measured
+  // in a trusted drawing, only path data long enough for its reader.
+  const bound: GraphLimitBounds = { maxPoints: points, maxNodes: elements + occurrences, maxTextBytes: textCharacters * BYTES_PER_CHARACTER,
+    maxAggregateSerializationBytes: serializationBytes, maxSerializationBytesPerNode: serializationBytes, maxFinalSvgBytes: serializationBytes,
+    maxDepth: deepest, maxTextLength: longestPath < LONG_PATH_DATA ? longestPath : Infinity, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
   // A drawing these bounds cannot clear is charged exactly, by today's writer.
-  if (!(bound.points <= LIMITS.maxPoints && bound.nodes <= LIMITS.maxNodes && bound.textBytes <= LIMITS.maxTextBytes && bound.serializationBytes <= Math.min(LIMITS.maxAggregateSerializationBytes, LIMITS.maxSerializationBytesPerNode))) uncovered()
-  return { onePass: true, svg: written.svg, request, security: { active: [], refs: compiled.references }, compact, admitPrecompact: budget.assert, finalHeader, header,
+  for (const limit of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) if (!(bound[limit] <= LIMITS[limit])) uncovered()
+  return { onePass: true, svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, header,
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
     inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow, bound }
 }
@@ -680,9 +691,7 @@ export function withOnePassSvgPaint<T>(output: OnePassGraphDocument, layout: Rea
     if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
     output.admitPrecompact()
     if (output.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
-    const secured = measureRenderStage('svg-security', () => applyOutputSecurityFindings(output.svg, graphicalOutputSecurityMode(request) ?? 'default', output.security))
-    assertFinalSvgByteBudget(secured.svg, 'final SVG output')
-    return { svg: secured.svg, diagnostics: secured.diagnostics.map(diagnostic => ({ ...diagnostic })) }
+    return secureFinalGraphicalSvg(request, output.svg)
   })
 }
 

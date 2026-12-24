@@ -25,7 +25,7 @@ import { normalizeBrTags, normalizePlainLabel, displayText } from './multiline-u
 import { encodeMermaidEntities, encodeMermaidAuthoredEntities } from './shared/mermaid-entities.ts'
 import { decodeMermaidEntities, type EntityRefusal } from './shared/mermaid-entity-display.ts'
 import { FORMAT_TAG_SOURCE } from './shared/inline-format.ts'
-import { prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, type LabelContent } from './shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, preparedDisplayTextValue, replaceDisplayTextTokens, type LabelContent } from './shared/display-text.ts'
 
 export interface ParsedFlowchartLabel {
   text: string
@@ -78,7 +78,7 @@ export function parseFlowchartLabel(raw: string, alreadyUnquoted = false): Parse
     token => token.startsWith('&') ? token : decodeMermaidEntities(token, ENTITY_REFUSAL))
   // Ordinary labels keep their compact string representation. Only a literal
   // entity-produced formatting tag needs runs to distinguish it from markup.
-  const labelContent = preparedDisplayTextValue(prepared) === displayText(text) ? undefined : { value: text, prepared, authored }
+  const labelContent = preparedDisplayTextValue(prepared) === displayText(text) ? undefined : { value: text, prepared: freezeDisplayPlan(prepared), authored }
   return { text, markdown, ...(labelContent ? { labelContent } : {}) }
 }
 

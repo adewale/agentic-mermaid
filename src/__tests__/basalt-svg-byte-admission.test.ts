@@ -26,15 +26,19 @@ test('style-scoped admission counts actual shell and body bytes across UTF-16 ch
 test('a compact public render refuses a drawing whose size before compaction is over the limit', () => {
   const write = graphDocument.writeFinalGraphSvg, stage = 'style-scoped SVG output'
   let enlarged: RecordedGraphDocument | undefined
-  // Enlarge one structural indent in the recorded programme; the writer still
-  // reads its real rows, owners and blocks.
+  // Enlarge the first structural indent inside each of two node groups. Each
+  // group stays under the limit on one serialization; together they pass the
+  // final limit. The writer still reads its real rows, owners and blocks.
+  const indent = Math.ceil(SCENE_VALIDATION_LIMITS.maxFinalSvgBytes / 2)
+  expect(indent).toBeLessThan(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode)
   const seam = spyOn(graphDocument, 'writeFinalGraphSvg').mockImplementation((recorded, options) => {
-    const first = recorded.events.findIndex((event, at) => !event.inline && recorded.events[at - 1]?.kind === 'open')
-    enlarged = { ...recorded, events: recorded.events.map((event, at) => at === first ? { ...event, indent: SCENE_VALIDATION_LIMITS.maxFinalSvgBytes } : event) }
+    const seams = recorded.events.flatMap((event, at) => !event.inline && recorded.events[at - 1]?.kind === 'open' ? [at] : [])
+    expect(seams).toHaveLength(2)
+    enlarged = { ...recorded, events: recorded.events.map((event, at) => seams.includes(at) ? { ...event, indent } : event) }
     return write(enlarged, options)
   })
   try {
-    expect(() => onBasalt(() => renderMermaidSVG('flowchart LR\nA[Actual target]', { embedFontImport: false, compact: true }))).toThrow(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
+    expect(() => onBasalt(() => renderMermaidSVG('flowchart LR\nA[Actual target]\nB[Another target]', { embedFontImport: false, compact: true }))).toThrow(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
   } finally { seam.mockRestore() }
   if (!enlarged) throw new Error('Expected the public render to write the enlarged programme')
   expect(() => assertFinalSvgByteBudget(write(enlarged!, { compact: true }).svg, 'compacted SVG output')).not.toThrow()

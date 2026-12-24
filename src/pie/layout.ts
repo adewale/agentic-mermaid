@@ -175,7 +175,7 @@ function round(n: number): number {
 
 interface LegendRowMetrics {
   block: PixelTextBlock
-  lines: string[]
+  lines: readonly string[]
   fraction: number
   textWidth: number
   reservedWidth: number

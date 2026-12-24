@@ -242,3 +242,9 @@ export function stringifyMermaidYaml(value: unknown): string {
   })
   return document.toString()
 }
+
+/** The package's document writer, for the Kanban serializer's own scalar
+ * quoting, so no family imports the package beside this module. */
+export function yamlDocumentClass(): typeof Document {
+  return Document
+}

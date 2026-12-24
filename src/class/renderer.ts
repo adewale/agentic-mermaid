@@ -151,7 +151,7 @@ export function lowerClassDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
     const occurrence = overlayOccurrence.get(pairKey) ?? 0
     overlayOccurrence.set(pairKey, occurrence + 1)
     const overlay = renderRelationshipMarkerOverlay(marks, rel, style, index, `rel:${pairKey}#${occurrence}`, markerResources)
-    if (overlay) parts.push(overlay)
+    if (overlay != null) parts.push(overlay)
   })
 
   // 3. Notes are first-class UML marks; anchored notes include a connector.

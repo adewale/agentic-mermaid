@@ -2128,7 +2128,26 @@ independently.
   around each limit, compact output and non-ASCII text; each of the four
   cases above is an explicit example.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 598dc20ca and 61a43624a. The
+validator is still the only judge. It runs only when an upper bound passes a
+limit, and the bounds are looked up from its own limits table, so a limit with
+no bound always gets the exact count. The four unsound cases were run against
+the bounds as first written and all held; each is now an explicit example in
+`basalt-drawn-limits.test.ts`:
+
+| Case | Bound | Exact |
+| --- | --- | --- |
+| Text bytes, 12 × 12 CJK fan | 2,487,612 | refused, over 2,000,000 |
+| Serialized bytes, empty compact diagram | 8,604 | 1,647 |
+| Points, 81 edges with authored `basis` curves | 1,439 | 1,115 |
+| Bytes of one node, 600-line edge label | 36,286,290 | refused, over 5,000,000 |
+
+The same test holds every bound against the exact total on the 217 real
+diagrams under six option sets, on fans from 40 to 62 (57 and 58 are either
+side of the limit) and on generated diagrams. No real diagram reaches the
+validator. On 109 real diagrams the bounds take 3.1 µs each and the walk 94.
+Bounds ÷ no charge reads 0.987 [0.952, 1.022] and 1.015 [0.982, 1.042],
+control 0.987 and 0.993.
 
 ### R14-2 (important, 0 real diagrams): the per-group serialization cap is not charged on Basalt's path
 
@@ -2156,7 +2175,17 @@ Response:
 - **How to confirm:** the 520-line case gives the same refusal on every
   surface in the three modes; 450 lines still draws.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 0115f56d4, and the class closed in
+61a43624a. The walk charges a group after its children and then its composed
+bytes, in the direct writer's order. Both pipelines draw a node label of
+493,044 `&` and refuse 493,045 with one message; PNG draws at 480 lines and
+refuses at 600 on both. `layout-worst-case.test.ts` loops over the validator's
+limits table and compares seven surfaces of both pipelines on either side of
+each limit. The one exception is the 100,000 nodes, which no source was found
+to reach. A limit added to the table with no case fails it. The walk also
+refuses over-long path data, which used to fail later as a TypeError.
+Remaining: past 8,000,000 bytes of final SVG both pipelines throw an untyped
+RangeError, worded differently.
 
 ### R14-3 (minor): the import move missed the hosted-PNG check
 
@@ -2174,7 +2203,10 @@ Response:
 - **Suggested change:** add the import.
 - **How to confirm:** the script runs with the old hooks throwing.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 366b2f254. The script imports
+`src/basalt/flowchart-state.ts`. With the old layout made to throw, its
+expected image still draws, and without the import it does not.
+`website/e2e-mcp.sh` passes its 44 checks against a local server.
 
 ### R14-4 (minor): the quality tracker's committed baseline is stale
 
@@ -2345,3 +2377,464 @@ Response:
 - **How to confirm:** one call per write, counted on a render.
 
 Response:
+
+## Round 16, 24 December 2026, 04:34–07:01 UTC
+
+Target: the third layer of the stack, `basalt/kit-cutover` at `87fb31cef`
+against `basalt/stack-b4` at `9ebcdf2bb`: Use Case, Agentflow, Architecture,
+C4 and Class on Basalt by default with their old layouts deleted; Block, ER
+and Swimlane left on the current pipeline.
+
+**Correctness reviewer: three findings, then two follow-up audits.** No
+output difference in the five families or the three left out: head default
+against base current, 0 differences over 3,924 real, 13,860 variant and
+90,000 generated renders under 36 option sets and two host measurers, and
+over 46,816 more comparisons of Scene, layout, verify, PNG and terminal
+output. Every entry imported alone draws all ten families. The follow-up
+audits found R16-1 and R16-2, and that two CI steps end in `| tee` without
+`pipefail` and so cannot report failure.
+
+**Performance and simplicity reviewer: four findings.** Non-test `src` is
++788 / −9,765 lines; four of the five families delete more than they add.
+The sync bundles are under their ceilings (svg 962,926 B gzip). The five
+families are level with the current pipeline within about 3% on this
+reviewer's method; the timing machine's table is the finer reading.
+
+Other findings not logged here: the unit job for all ten families ran no
+test on this head (fixed in `f62dfdc49`); TRANS-13 was closed with
+duplication left in `c4/paint.ts` (restored in `634853a87`); Class computes
+a marker-ink verdict nothing reads (cost recorded under TRANS-11); Class
+draws from a retained placement and ignores a layout edited in place.
+
+### R16-1 (blocker): authored style values reach the SVG unchecked, and a Venn fill makes a browser fetch an external URL
+
+- **Where:** `f6ccb7098` (trusted drawings skip the Scene validator's paint
+  checks; `src/scene/scene-validation-core.ts`) and `6607b475c` (the final
+  scan reduced to `<style>` blocks; `src/graphical-render.ts:250`); Venn
+  admits no style value (`src/families/venn/renderer.ts:29, 46, 57`).
+- **Claim:** for some authored style values the skipped paint check was
+  the first and only check. `style A fill:"url(http://…)"` on a Venn set
+  is written into the SVG, and Chromium requests the URL, by default and
+  under `security: 'strict'`; `am render --security strict` exits 0.
+- **Evidence:** request intercepted in Chromium, inline and as a document.
+  Replaying 1,310 source-driven cases: `main` refuses 849, which
+  `basalt-backend` writes verbatim (Venn paint, `stroke-dasharray` in Class,
+  ER, Block and Requirement, widths in several families). A `300%` stroke
+  width paints over neighbouring shapes. No script execution found in
+  about 512,000 hostile cases. `main` refuses all of them.
+- **Origin:** introduced by `f6ccb7098` and `6607b475c` on this branch.
+- **Suggested change:** admit every authored style property every family
+  writes, run the paint checks for trusted drawings, and restore the full
+  final scan, including on Basalt's own finish.
+- **How to confirm:** the Venn source is refused in default and strict
+  through the library, the CLI and MCP; the 849 cases are refused exactly
+  as on `main`; Chromium requests nothing.
+
+Response:
+
+### R16-2 (important): unit tests never draw the way the package does
+
+- **Where:** `src/__tests__/fc-seed.preload.ts` sets
+  `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`; `retainedDirectDrawing`
+  (`src/scene/positioned.ts:68`) then bypasses direct drawing.
+- **Claim:** the trusted drawing path of `f6ccb7098` is not exercised by an
+  ordinary in-process test, so a regression test for R16-1 written the
+  usual way passes with the hole open. The same switch makes the Agentflow
+  and Swimlane SVG writers decline in most of their test files.
+- **Evidence:** inside `bun test`, the Venn source and a Class
+  `stroke-dasharray:zqx` are refused in all three test modes; the same tree
+  without the preload draws both. Of nine related test files, three reach
+  the trusted path.
+- **Origin:** the preload predates this layer; it hid a defect introduced
+  on this branch.
+- **Suggested change:** run the security, authored-style and per-family
+  render tests with assertions off as well.
+- **How to confirm:** the R16-1 regression test fails on a head without the
+  fix when run in the package's mode.
+
+Response:
+
+### R16-3 (important): the two-arm gates compare Basalt with itself for families whose old layout is deleted
+
+- **Where:** `.github/workflows/ci.yml` (about lines 390–411),
+  `eval/basalt/kit-oracle.ts`, `eval/basalt/g1b.ts:216-229`.
+- **Claim:** with the old layouts gone, both arms call the same layout for
+  Class, C4, Architecture, Use Case, Agentflow, Swimlane and Block. G1b's
+  "0 differ" and G1a's "certificate no worse than current" are true by
+  construction there. `g1b --pipeline flowchart-state` silently captured
+  `'current'`.
+- **Evidence:** a C4 card moved 25 px off its routes and the canvas doubled:
+  G1b current against Basalt reports "23 renders, 0 differ"; the same
+  classifier against the real head reports 23 of 23 differ. Counters in
+  each pipeline's layout show both arms on Basalt for the seven families.
+- **Origin:** introduced by the deletions.
+- **Suggested change:** name the pipelines, refuse unknown values, prove
+  the two arms differ before comparing, and compare deleted families
+  against the base checkout or stored captures.
+- **How to confirm:** the C4 mutant fails the gate.
+
+Response:
+
+### R16-4 (important): the Class header-lane code lost all test protection
+
+- **Where:** deleted `src/__tests__/basalt-class-route.test.ts`; code in
+  `src/basalt/families/class/header-lanes.ts:122, 183, 212, 340, 375` and
+  `surfaces.ts:253` (`cf9520694`).
+- **Claim:** the deletion table says the corpus digest and the Class tests
+  hold the drawing, but no real diagram reaches these stages, as the
+  deleted file itself said.
+- **Evidence:** six one-line breaks each fail the deleted file on the base;
+  on the head each passes 17 Class and route test files, and together they
+  pass the 106 files that mention Class. On the two deleted sources each
+  break changes the SVG, receipt, layout and verify, or turns the render
+  into "No certified layout".
+- **Origin:** introduced by `cf9520694`.
+- **Suggested change:** restore the six cases with literal expected
+  geometry, which head and base agree on today.
+- **How to confirm:** each of the six breaks fails a test.
+
+Response:
+
+### R16-5 (important): the Use Case lazy download carries 72 KB it never uses
+
+- **Where:** `src/basalt/graph/family-graph.ts:5-6`.
+- **Claim:** Use Case's layout imports two helpers from files that also
+  hold the Flowchart and State SVG continuation, so it downloads the graph
+  SVG writer, the Flowchart and State parsers and Swimlane storage while
+  drawing with its own paint. The ceiling's slack hid it.
+- **Evidence:** budgeted gzip 464,799 → 568,678 B (+22%). Moving the helpers
+  to their own files gives 496,749 B with identical output on 656 real
+  diagrams.
+- **Origin:** introduced by this layer as a default download.
+- **Suggested change:** move the helpers to their own files, and have the
+  lazy report fail if a family loads the parser or graph writer it does not
+  use.
+- **How to confirm:** `src/parser.ts` and `svg/graph-connectors.ts` are
+  absent from Use Case's static import graph.
+
+Response:
+
+## Round 17, 24 December 2026, 13:35–14:10 UTC
+
+Target: the first layer's final head, `basalt/cutover-a2` at `de6459408`
+against the last reviewed head `00bf896c9`: authored style values checked
+for every family, paint checks for our own drawings, the whole-document
+final scan, refusal of undrawable authored values as on `main`, and work
+limits for large Basalt drawings.
+
+**Correctness reviewer: one finding.** No defect in the runtime changes.
+SVG, receipts and security diagnostics identical between base and head on
+5,248 renders (656 real diagrams, four option sets, both pipelines);
+hostile text in 14 slots of 9 families gives identical outcomes; the
+stroke-width fallback agrees across the three pipeline settings on 4,840
+style combinations; every work-limit bound over-estimates the exact charge,
+term by term and over a 220-diagram fuzz.
+
+**Design and speed reviewer: three findings.** The hot path is routing, the
+placement engine and text; the change adds the approved scan and a bounds
+check of a few microseconds. Non-test `src` is +317 / −149, mostly the work
+limits round 14 asked for. Memory looks fine. Each reviewer confirmed the
+other's findings.
+
+### R17-1 (minor): the test that replaced "every surface gives one answer" no longer holds the surfaces to that answer
+
+- **Where:** `src/__tests__/scene-work-limits.test.ts:76-79` at
+  `de6459408`, replacing `layout-worst-case.test.ts:97-122` at `00bf896c9`
+  (deleted in `a9a91e545`).
+- **Claim:** the old test required all eight public surfaces (SVG, strict
+  security, strict safety, hand-drawn, layout JSON, resolved Scene, verify,
+  render-and-verify) to accept a fan of 57 and give the exact
+  `DIAGRAM_WORK_LIMIT ... 50000 scene points` refusal at 58 and 60. The new
+  test checks that each surface on Basalt equals the current pipeline, that
+  `under` draws as SVG and lays out, and that `over.svg` is refused. Past a
+  limit only SVG is held to an expected answer, and under it six surfaces
+  are no longer required to accept; a surface that stopped refusing on both
+  pipelines would pass. No other test covers it.
+- **Evidence:** read from the assertions; both reviewers searched the test
+  directory. Today the surfaces agree (n=58: the same message on all eight).
+- **Origin:** introduced by `a9a91e545`.
+- **Suggested change:** a per-limit expected set of surfaces that must
+  refuse, each with the code `over.svg` gives (surfaces that never build the
+  final SVG may rightly accept a source only over a byte limit); every
+  surface must accept `under`.
+- **How to confirm:** make `verifyMermaid` drop the `DIAGRAM_WORK_LIMIT`
+  warning on both pipelines: the current test passes, the amended one fails.
+
+Response: fixed in `9476e7119`. Each limit now names the code the default
+SVG gives past it and the surfaces that answer otherwise, and every surface
+must accept the smaller source. Nine surfaces are held past a limit on both
+pipelines and eight under it on the default one; PNG is left out there, since
+such drawings stop at its raster budget. Exceptions exist at three limits:
+strict safety, hand-drawn, verify and render-and-verify are not charged the
+text or serialized bytes of the default SVG's own drawing (they accept, or
+meet the final SVG limit), and the hand-drawn SVG passes the final SVG limit
+earlier. With verify's scene-point refusal dropped on both pipelines the old
+test passes and this one fails. `f0ba6aea5` runs the limits in turn, because
+eight child processes at once starved `layout-worst-case.test.ts`. In
+three full default suites on 4 vCPUs its "chain 150" test then took 7.2, 6.6
+and 6.5 s of its 15 s limit, and this file 230, 241 and 237 s.
+
+### R17-2 (minor): an authored stroke width Basalt cannot write lays the diagram out twice
+
+- **Where:** `src/shared/css-pixel-length.ts:13-18` (`UnwrittenStrokeWidth`,
+  `writerStrokeWidth`), thrown from `src/basalt/paint/nodes.ts:132`,
+  `connectors.ts:96`, `groups.ts:103`; caught in `src/graphical-render.ts:274-279`.
+- **Claim:** the decline is an exception thrown from paint after placement,
+  routing and candidate selection, so the positioned path lays the diagram
+  out again. Basalt's other declines are decided before any work by its
+  eligibility check; the authored widths are known once the source is
+  parsed.
+- **Evidence:** a stage observer on a 50-edge flowchart with
+  `style n0 stroke-width:var(--w)` shows `layout:117 drawing:2 layout:98`;
+  with `3px`, one layout. Timed 410 ms against 232 ms median (1.76×). SVG
+  and receipt equal the current pipeline's. No real diagram has such a
+  width.
+- **Origin:** introduced by `de6459408`.
+- **Suggested change:** decide the decline before layout, over every site
+  that reads `stroke-width` (node, edge, `linkStyle`, group), with the
+  existing `cssPixelLength(...) >= 0` rule; delete the exception and the
+  try/catch.
+- **How to confirm:** Basalt's route layout runs 0 times for the `var(--w)`
+  source, counted; the SVG still equals the current pipeline's in the
+  authored-style table test; `UnwrittenStrokeWidth` is gone from `src`.
+
+Response: fixed in `1fdee3363`. `authoredWidthsWritable` reads every
+`classDef`, `style` and `linkStyle` width once the source is prepared, and an
+unwritable one sends the source to the positioned path before any layout; the
+exception and the catch are gone. It also covers lanes, Swimlane and
+Agentflow. The reported source now makes one route layout where it made two,
+not zero: Basalt's writer makes none, and the one left is the positioned
+path's, which also lays Flowchart and State out with Basalt. 50 edges with
+`var(--w)`: 49.7 ms before, 29.7 ms after. The authored-style table still finds
+one answer on all three selections.
+
+### R17-3 (minor): the final security step is written in two finishes
+
+- **Where:** `src/basalt/svg/graph-document.ts:482-486` and
+  `src/graphical-render.ts:211-214, 247-250`.
+- **Claim:** both choose the security mode, measure `svg-security`, apply
+  the policy and assert the `final SVG output` byte budget. `cb80e407a`
+  changed one and missed Basalt's; `52c8ae245` had to repeat it. Decision 47
+  will revisit the scan when the one-pass writer lands, and that change
+  will have to be made in both places again.
+- **Evidence:** by reading, with both commit messages; confirmed by the
+  other reviewer. One difference must survive: the positioned finish takes
+  its policy from `graphicalOutputSecurityPolicy(family, backend)`, Basalt's
+  hard-codes `applyWrittenOutputSecurityPolicy`.
+- **Origin:** the split predates this range; this change repeated the rule
+  at both sites.
+- **Suggested change:** one function beside `graphicalOutputSecurityMode`
+  in `src/shared/graphical-output.ts` that chooses the policy, applies it,
+  measures the stage and asserts the final budget; both finishes call it.
+- **How to confirm:** `applyWrittenOutputSecurityPolicy` is referenced only
+  from that function; the eight planted-reference tests of `52c8ae245` and
+  the final-walk case of `cb80e407a` still pass.
+
+Response: fixed in `5a80220f1`. Both finishes call `secureFinalGraphicalSvg`
+in `src/shared/graphical-output.ts`, which picks the mode, times the stage,
+applies the policy and holds the result to the final byte limit. It was built
+on `basalt/scan-speed`, which leaves one scanner: `applyWrittenOutputSecurityPolicy`
+and `graphicalOutputSecurityPolicy` no longer exist, so there is no policy
+choice left to preserve. The planted-reference and final-walk tests pass on
+both backends. In-process A/B, 2026-12-24, shuffled arms, new/old: 216 real
+Flowchart and State diagrams 1.004 [0.989, 1.012] on the default (control
+1.000) and 1.002 [0.987, 1.017] on the current pipeline (control 0.996);
+seven other families 0.996 to 1.006 (controls 0.998 to 1.009).
+
+### R17-4 (minor): the exact work-limit walk computes figures only a test reads
+
+- **Where:** `src/basalt/graph/drawn-limits.ts:105-181` (`chargeDrawnGraph`)
+  and `DirectSceneValidator.charged()` in
+  `src/scene/scene-validation-core.ts:1661, 1744`.
+- **Claim:** `assertDrawnGraphLimits` (`drawn-limits.ts:37`) discards the
+  walk's nine-field result; the only reader is
+  `basalt-drawn-limits.test.ts:43`. To produce it, production recounts each
+  node's and group's UTF-8 bytes, counts the whole final SVG again (line
+  180), and tracks `deepest` and `longestPath`; `charged()` has no
+  production caller.
+- **Evidence:** by reading and search; confirmed by the other reviewer,
+  who traced every refusal to the validator's own calls (`node`,
+  `serialization`, `depth`, `finish`) and the final-SVG limit to
+  `assertFinalSvgByteBudget`. Deleting the figures weakens no limit.
+- **Origin:** introduced in this range (`598dc20ca`, `61a43624a`).
+- **Suggested change:** the walk returns nothing; delete `largestBytes`,
+  the `serialized()` recount, `deepest`, `longestPath`, line 180's count and
+  `charged()`. Keep building `pathData` and passing `d`: the validator's
+  path-data bound needs it. The test still has to show that
+  `boundDrawnGraph` never comes in below the exact charge; do that without
+  re-implementing the validator's budget walk in the test (for example,
+  sources on either side of each limit, refused alike by the bound-first
+  and always-walk paths).
+- **How to confirm:** no production function in `src` has a test as its
+  only reader; both limit test files pass and still fail when a bound is
+  weakened.
+
+Response: fixed in `c151ee5c9`. The walk returns nothing, and the recounts,
+the two maxima and `charged()` are gone; the path data is still built. The
+test repeats a drawing as often as the point bound allows and requires the
+exact walk to accept it, over the real and the generated diagrams; the other
+limits keep authored sources on either side. Fourteen of fifteen weakened
+bounds fail a limit test or `basalt-writer.test.ts` (the path length). The
+fifteenth, the bound on one mark's bytes cut to a third, has no visible
+effect: the document's total or the text bound sends any drawing that large
+to the walk first.
+
+## Round 18, 24 December 2026, 16:35–17:00 UTC
+
+Target: the fixes to the first layer on `basalt/cutover-a2` at `5a80220f1`
+against `basalt-backend` at `227461d8a`: the answers to R17-1, R17-2 and
+R17-4, the work-limit surfaces run one limit at a time, the final SVG scan
+walked by position (`basalt/scan-speed`), and one function securing both
+graphical finishes (R17-3).
+
+**Correctness reviewer: no findings.** The new scanner and both base policies
+agree on 180,000 generated hostile documents (default and strict, about 40%
+accepted) and 46 hand-written edge cases, in verdict, diagnostics and order.
+Stroke widths decided before layout give byte-identical SVG and errors on 207
+probes under three selections. The 5,248 real-diagram renders (two
+selections, four option sets, warm caches) have identical SVG, receipts and
+diagnostics. Every refusal of the drawn-graph limits is unchanged.
+
+**Design reviewer: two minor findings,** both confirmed in cross-examination
+as maintainability findings with no present output defect. The scan now costs
+about 1.2% of a Flowchart/State render, half the base's; nothing from this
+range is in the top 30 of a `flowchart-50` profile.
+
+### R18-1 (minor): the scan's attribute prefilter is a hand-written copy of the security rule's attribute list
+
+- **Where:** `src/output-security.ts:200-222` (`mayNeedInspection`) against
+  the `switch` in `inspectAttributeSecurity` (about lines 576-590) and
+  `CSS_SECURITY_DELIMITERS`.
+- **Claim:** the walk reads an attribute's value only when the prefilter, keyed
+  on the name's length and first letter, says so; it repeats the delimiter set
+  as raw character codes. Nothing derives one list from the other, and the
+  test `written-svg-security.test.ts` keeps a third copy of the names. A name
+  added to the rule but not the prefilter is never inspected in a final SVG,
+  while `verifyNoExternalRefs` (which calls the rule directly) still reports
+  it.
+- **Evidence:** a scratch copy adding `case 'begin':` to the switch's CSS cases
+  makes `verifyNoExternalRefs` report `begin=url(//e.test/a)` on
+  `<svg xmlns="http://www.w3.org/2000/svg"><g begin="url(//e.test/a)"/></svg>`
+  while `applyOutputSecurityPolicy` reports nothing, and
+  `written-svg-security.test.ts` still passes against that copy (11/0). Today
+  the two lists agree (180,000 differential runs, 0 differences). The
+  prefilter earns its place: 15.6 ms per pass over the 217 against 25.1 ms
+  with it forced on. Introduced by `92531d003`.
+- **Suggested change:** one module table of reference and CSS attribute names;
+  the switch becomes set lookups; build the prefilter's (length, first letter)
+  bitmap from the same tables at load; one shared `isCssSecurityDelimiter`.
+- **How to confirm:** add `begin` to the table only; both APIs then report the
+  demonstration input. Walk time on the 217 stays within noise of 15.6 ms.
+
+Response: fixed in `225db20fa`. `REFERENCE_ATTRIBUTES` and `CSS_ATTRIBUTES` are the
+only lists of names; the rule looks a name up in them, and the prefilter's
+length and first-letter table is built from them at load. Both read delimiters
+with `hasCssSecurityDelimiter`. With `begin` added to the table only, both APIs
+report the demonstration input. The walk over 217 real SVGs takes 8.19 ms
+against 8.40 before (control 8.38, this machine). 300,000 generated documents
+and 1312 real renders give the same verdicts and diagnostics.
+
+### R18-2 (minor): the single scan kept the hand-over points of the two-walk design
+
+- **Where:** `src/output-security.ts:616-656` (`inspectFinalDocument`'s
+  `false` sentinel, the exported `applyOutputSecurityFindings` and
+  `SecurityFindings`); `inspectSecurityTail(…, knownElements?)` at about line
+  581 and its `Object.freeze` at about 608;
+  `src/__tests__/written-svg-security.test.ts:23-30`;
+  `src/basalt/svg/graph-document.ts:430`.
+- **Claim:** `applyOutputSecurityFindings` and `SecurityFindings` have no
+  reader outside the file; the optional `knownElements` is a mode switch for
+  the regex scanner behind `verifyNoExternalRefs`; findings that live for one
+  call are frozen; the Basalt finish copies each diagnostic and the positioned
+  finish does not. New in this range: the `styleStart` test plants an
+  `Object.prototype` getter for a field of `XmlElementFrame`, which `92531d003`
+  deleted, so it would pass with no guard at all; its case is covered by
+  "style element children cannot hide outer CSS".
+- **Evidence:** `git grep applyOutputSecurityFindings 5a80220f1` finds only
+  `output-security.ts`; the same at `227461d8a`. The export, the mode switch
+  (`useWritten` at base), the freeze and the diagnostic copy predate the
+  range; the dead test is introduced by it.
+- **Suggested change:** fold the decision into `applyOutputSecurityPolicy` and
+  stop exporting `SecurityFindings`; split the tail into a style-body scan
+  (both callers) and the regex element scan (`verifyNoExternalRefs` only);
+  drop the freeze and the copy; delete the `styleStart` test.
+- **How to confirm:** no export of `output-security.ts` lacks an outside
+  reader; `written-svg-security`, `renderer-security` and `svg-inspection`
+  tests pass; SVG and diagnostics unchanged on the 217.
+
+Response: fixed in `225db20fa`. The decision is inside
+`applyOutputSecurityPolicy`, the findings type is gone, `inspectStyles` and
+`reportElements` serve both APIs and only `verifyNoExternalRefs` looks for
+elements by regex. The freeze, the diagnostic copy and the `styleStart` test
+are deleted, and `normalizeCssObfuscation` and `hasOnlyXmlCharacters`, which
+also had no outside reader, are no longer exported. The three named test files
+pass.
+
+## Round 19, 24 December 2026, 19:35–20:05 UTC
+
+Target: batch 5, `basalt/batch-5` at `b3e86127a` against `basalt-backend` at
+`94aed9bbe`: the round-15 fixes, the backend self-test moved to build and
+test time, the route savings and the retention test, the marker read-back
+and `getFamily` change, the fixes for issue #651 and the check against
+truth-reads of numeric handles.
+
+**Correctness reviewer: no findings.** 5,248 real-diagram renders (two
+pipelines, four option sets) and a further 3,604 (hand-drawn, tufte, strict
+layout safety, bundled Inter, unmerged edges, transparent, the kit pipeline,
+ASCII) are byte-identical; only a receipt work count falls. On 51 real
+flowcharts, 269 forced rollbacks of six budgeted passes each equal running
+without that pass, and all 42 forced rollbacks of the route-contract pass
+certify with no hard violation: no certificate passes a wrong drawing after
+a rollback. Overwriting every writable field of the published layouts
+changes no later render.
+
+**Design reviewer: one minor finding,** confirmed in cross-examination and
+by the integrator's rerun of the real-diagram count. `src/basalt` is −145
+lines net in this range.
+
+### R19-1 (minor): the self-loop "shallower arc" retry outlived the crash it was added for
+
+- **Where:** `src/layout/route-self-loops.ts` at `b3e86127a`: `cardPaint`
+  (274-279), `captionFitDepth(side, besideCards)` (375-395), the
+  `besideCards` parameter of `candidateFor` (408-409), `lineCrossings` (544),
+  the second pass over `allocatedOrder` (581-602); the property test
+  "charts of decisions, twin links and a loop draw without undoing a pass"
+  in `src/__tests__/route-contracts.test.ts:3128`.
+- **Claim:** `80cd775c7` added a second pass that retries a self-loop's seat
+  with a shallower arc held short of the cards, as the fix for the
+  `applyRouteContracts worsened portRate` crash of issue #651. Two commits
+  later `a8a438717` rolls back any pass that worsens its own metric, which
+  removes that crash for every input. What remains is a retry in the router
+  both pipelines share that changes placement only on generated charts. The
+  project rule (CLAUDE.md, "Real input decides what we build") does not let a
+  fix that helps only generated input add a retry or special case.
+- **Evidence:** with the guard at line 586 switched off in a scratch copy,
+  the issue's chart (`route-contracts.test.ts:3093`, LR and RL) draws,
+  rolls back `applyRouteContracts:portRate`, certifies with no hard
+  violation, `verify.ok` true, both pipelines byte-identical; the only new
+  warning is `ROUTE_SELF_LOOP_OCCUPANCY`. Over 300 generated charts with a
+  self-loop (the test's generator, seed 4242), with and without the retry: 0
+  crashes, 0 pipeline disagreements, 0 hard violations, 0 verify failures,
+  1 drawing differs. Over the 656 real diagrams the retry is entered 0 times
+  (rerun by the integrator). Without it only the fast-check property fails;
+  its generator is narrowed to where the retry works. Introduced by
+  `80cd775c7`, made redundant for crashes by `a8a438717`.
+- **Suggested change:** revert the retry: delete the `besideCards` branch,
+  `lineCrossings` if nothing else reads it, and the second `allocatedOrder`
+  pass; drop the property test or narrow it to what a real diagram shows.
+  Keep `cardPaint` as a de-duplication, the port-lanes `line.length === 2`
+  fix and the `routeThroughShape` change, which are not retries.
+- **How to confirm:** the 656-diagram digest is unchanged; both #651 charts
+  draw with `verify.ok` true and one `layout-pass` rollback; the example
+  tests at `route-contracts.test.ts:3093` pass; the file shrinks by about 35
+  lines.
+
+Response: fixed in this commit. The `besideCards` branch, `lineCrossings` and
+the second `allocatedOrder` pass are gone; `cardPaint`, the port-lanes fix and
+the `routeThroughShape` change stay. The loop chart (LR, RL) draws the same on
+both pipelines with one `applyRouteContracts:portRate` rollback and `verify.ok`
+true; its test now says so. It is a generated chart: the one issue #651 reports
+has no loop, and draws with no rollback. The property test is dropped. Its
+twin-link example, five plain links, stays as an example test: it is the
+only one in `route-contracts.test.ts` that fails without the port-lanes fix. 2,876 generated charts:
+0 throws, 0 pipeline differences. Digest `4bb43c9418b7690f`, unchanged.
