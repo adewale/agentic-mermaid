@@ -460,7 +460,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   // target's centre and turns one hook past the facet, the Z the route
   // contracts pin it to (diamondSpreadGeometryTargetPortConstraint); else
   // its facet is the first lane it may straighten on.
-  const facetLane = new Map<Segment, number>(), facetDrop = new Map<Segment, number>()
+  const facetLane = new Map<Segment, number>(), facetDrop = new Map<Segment, number>(), vertexPairs: [number, Segment[]][] = []
   const far = (segment: Segment): Item => items[chains.get(segment.edge)![chains.get(segment.edge)!.length - 1]!]!
   const absolute = (item: Item, span: { lo: number; hi: number } | null): [number, number] | undefined => span ? [item.x - item.breadth / 2 + span.lo, item.x - item.breadth / 2 + span.hi] : undefined
   for (const [item, list] of down) {
@@ -469,15 +469,23 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     const sorted = [...list].sort((a, b) => far(a).x - far(b).x || a.edge - b.edge)
     const offsets = sorted.length === 2 ? [-node.breadth / 4, node.breadth / 4] : [-node.breadth / 4, 0, node.breadth / 4]
     sorted.forEach((segment, index) => facetLane.set(segment, node.x + offsets[index]!))
-    if (!sorted.every(segment => far(segment).layer === far(sorted[0]!).layer && items[segment.lower]!.kind === 'node')) continue
+    // A line with captions or dummies before its target runs them on the
+    // target's centre line, so it turns once, below the facet.
+    const inner = (segment: Segment): number[] => chains.get(segment.edge)!.slice(1, -1)
+    const overFace = (segment: Segment, lane: number): boolean => { const face = absolute(far(segment), rules.span(far(segment).node!, 'in', rules.marked(segment.edge, 'end'))); return Math.abs(lane - far(segment).x) <= PORT_TOLERANCE || (!!face && lane >= face[0] - 1e-6 && lane <= face[1] + 1e-6) }
+    if (!sorted.every(segment => far(segment).layer === far(sorted[0]!).layer && inner(segment).every(at => items[at]!.x === far(segment).x || fits(at, far(segment).x)))) {
+      if (sorted.length === 2) vertexPairs.push([item, sorted])
+      continue
+    }
     const own = absolute(node, rules.span(node.node!, 'out', false))
     const straightPair = sorted.length === 2 && !!own && sorted.every(segment => { const span = absolute(far(segment), rules.span(far(segment).node!, 'in', false)); return !!span && Math.min(span[1], own[1]) - Math.max(span[0], own[0]) > 1e-6 })
     if (straightPair) continue
     sorted.forEach((segment, index) => {
-      if (Math.abs(node.x + offsets[index]! - far(segment).x) <= PORT_TOLERANCE) return
+      // A facet over its target's face is a straight lane, tried first.
+      if (overFace(segment, node.x + offsets[index]!)) return
       segment.upperOffset = snapToLayoutGrid(offsets[index]!)
-      segment.lowerOffset = 0
-      fanOf.set(segment, {})
+      for (const at of inner(segment)) items[at]!.x = far(segment).x
+      for (const other of segments) if (other.edge === segment.edge) { if (other !== segment) other.upperOffset = 0; other.lowerOffset = 0; fanOf.set(other, {}) }
       facetDrop.set(segment, offsets[index] === 0 ? 0 : node.depth / 4)
     })
   }
@@ -528,6 +536,17 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     touched.forEach((segment, index) => { [segment.upperOffset, segment.lowerOffset] = saved[index]!; fanOf.set(segment, saved[index]![2]) })
     moved.forEach((item, index) => { items[item]!.x = savedX[index]! })
     taken.clear(); for (const [key, lanes] of savedTaken) taken.set(key, lanes)
+  }
+  // A diamond's two lines to different ranks: once one has straightened,
+  // the other leaves from the vertex, if it is free, and turns one hook
+  // below it (attemptStraighten's emitFromVertex).
+  for (const [item, pair] of vertexPairs) {
+    const node = items[item]!, line = (segment: Segment): number => node.x + segment.upperOffset
+    const done = pair.filter(segment => { const [, last] = ends(segment.edge); return Math.abs(line(segment) - items[last.lower]!.x - last.lowerOffset) < 1e-6 && chains.get(segment.edge)!.slice(1, -1).every(at => items[at]!.x === line(segment)) })
+    if (done.length !== 1) continue
+    const rest = pair.find(segment => segment !== done[0])!
+    if (Math.abs(line(done[0]!) - node.x) < CLEARANCE) continue
+    rest.upperOffset = 0; fanOf.set(rest, {}); facetDrop.set(rest, 0)
   }
   // A segment between a node and a long edge's dummy or caption runs on that
   // item's line: when the line meets the node's face where the port is free,
