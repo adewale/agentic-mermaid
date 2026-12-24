@@ -375,6 +375,11 @@ const unmeasuredTexts = new WeakMap<ScenePaintGeometryInspection, readonly Unmea
 export function unmeasuredPaintText(inspection: ScenePaintGeometryInspection): readonly UnmeasuredPaintText[] {
   return unmeasuredTexts.get(inspection) ?? []
 }
+/** Record the unmeasured text a reader found outside this module's recorders
+ * (Basalt's written-paint read), for withUnmeasuredText. */
+export function retainUnmeasuredPaintText(inspection: ScenePaintGeometryInspection, texts: readonly UnmeasuredPaintText[]): void {
+  if (texts.length) unmeasuredTexts.set(inspection, texts)
+}
 
 function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
   const documentFont = header.colors?.font

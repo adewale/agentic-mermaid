@@ -13,8 +13,9 @@
 
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { identitySample, optionCells } from '../../eval/basalt/option-matrix.ts'
+import { identitySample, optionCells, type OptionCell } from '../../eval/basalt/option-matrix.ts'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
+import type { RenderOptions } from '../types.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
@@ -30,38 +31,38 @@ const sample = GRAPH_KIT.flatMap(family => real.filter(d => d.family === family)
 // render reads the certificate's viewport into its viewBox (review R7-1).
 // An emoji label is unmeasured text, so the certificate carries an issue a
 // caller can write to (review round 11).
-const sources = [...sample.map(d => d.source), 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', 'flowchart LR\n  A[Deploy 🚀] --> B[Done]']
-const names = [...sample.map(d => d.id), 'viewport repaired by a thick stroke', 'certificate issue from an emoji label']
+interface Input { name: string; source: string; options: RenderOptions }
+const inputs: Input[] = [
+  ...sample.map(d => ({ name: d.id, source: d.source, options: {} })),
+  { name: 'viewport repaired by a thick stroke', source: 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', options: {} },
+  { name: 'certificate issue from an emoji label', source: 'flowchart LR\n  A[Deploy 🚀] --> B[Done]', options: {} },
+]
 
 const ORDERS = ['svg', 'layout', 'verify', 'png', 'other', 'writes'] as const
 type Output = 'svg' | 'layout'
 /** One child process: its inputs, and the outputs whose first occurrence in it is an input's cold reference. */
-interface Run { order: typeof ORDERS[number]; names: string[]; sources: string[]; cold: readonly Output[]; preload?: string }
-const identity = await identitySample(), optionInputs = join(import.meta.dir, '..', '..', 'eval', 'basalt', 'option-inputs.preload.ts')
-const cells = optionCells().map(cell => ({
-  names: identity.map(d => `${d.id} [${cell.id}]`),
-  sources: identity.map((d, at) => JSON.stringify({ source: d.source, options: cell.options(at) })),
-}))
-const bySource = <T,>(lists: T[][]) => identity.flatMap((_, at) => lists.map(list => list[at]!))
+interface Run { order: typeof ORDERS[number]; inputs: Input[]; cold: readonly Output[] }
+const identity = await identitySample(), cells = optionCells()
+const cellInput = (cell: OptionCell, at: number): Input => ({ name: `${identity[at]!.id} [${cell.id}]`, source: identity[at]!.source, options: cell.options(at) })
 const RUNS: Run[] = [
-  ...ORDERS.map((order): Run => ({ order, names, sources, cold: order === 'svg' || order === 'layout' ? [order] : [] })),
-  ...cells.map((cell): Run => ({ order: 'writes', ...cell, cold: ['svg', 'layout'], preload: optionInputs })),
-  ...ORDERS.filter(order => order !== 'svg').map((order): Run => ({ order, names: bySource(cells.map(c => c.names)), sources: bySource(cells.map(c => c.sources)), cold: [], preload: optionInputs })),
+  ...ORDERS.map((order): Run => ({ order, inputs, cold: order === 'svg' || order === 'layout' ? [order] : [] })),
+  ...cells.map((cell): Run => ({ order: 'writes', inputs: identity.map((_, at) => cellInput(cell, at)), cold: ['svg', 'layout'] })),
+  ...ORDERS.filter(order => order !== 'svg').map((order): Run => ({ order, inputs: identity.flatMap((_, at) => cells.map(cell => cellInput(cell, at))), cold: [] })),
 ]
 /** Children at once: each loads the whole renderer. */
 const AT_ONCE = 6
 type Row = { source: number; step: string; output: Output; hash: string; error: boolean }
 
-test.each(['current', 'basalt', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
-  const start = ({ order, sources, preload }: Run) => run(process.execPath, [...preload ? ['--preload', preload] : [], child, pipeline, order, temp.file('sources.json', JSON.stringify(sources))], options)
+test.each(['current', 'flowchart-state', 'kit', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
+  const start = ({ order, inputs }: Run) => run(process.execPath, [child, pipeline, order, temp.file('inputs.json', JSON.stringify(inputs))], options)
   const results: Awaited<ReturnType<typeof run>>[] = []
   for (let at = 0; at < RUNS.length; at += AT_ONCE) results.push(...await Promise.all(RUNS.slice(at, at + AT_ONCE).map(start)))
   const cold = new Map<string, string>(), rows: Array<Row & { at: number; name: string }> = []
   for (const [at, result] of results.entries()) {
-    const { order, names, cold: references } = RUNS[at]!
+    const { order, inputs, cold: references } = RUNS[at]!
     expect({ order, status: result.status, stderr: result.stderr }).toEqual({ order, status: 0, stderr: '' })
     for (const row of JSON.parse(result.stdout) as Row[]) {
-      const name = names[row.source]!, key = `${row.output} ${name}`
+      const { name } = inputs[row.source]!, key = `${row.output} ${name}`
       rows.push({ ...row, at, name })
       if (references.includes(row.output) && !cold.has(key)) cold.set(key, row.hash)
     }

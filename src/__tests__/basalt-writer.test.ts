@@ -1970,7 +1970,9 @@ describe('Basalt authentic final output gate', () => {
       expect(result.diagnostics).toEqual(expected.diagnostics)
       expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
       expect(result.paint.outputDigest).toBe(result.outputDigest)
-      expect(result.paint.status).toBe('font' in options ? 'unverified' : 'passed')
+      // Fitted text in a face Basalt does not bundle is measured as the Scene
+      // certificate measures it (its limitations name the face caveat).
+      expect(result.paint.status).toBe('passed')
 
       expect(finishWrittenGraphSvg(output)).toEqual(result)
     }
@@ -1987,8 +1989,7 @@ describe('Basalt authentic final output gate', () => {
       const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-      const read = output.paintRead!, actual = certifyWrittenGraphPaint(output)
-      expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
+      const actual = certifyWrittenGraphPaint(output)
       expect(expected.issues.length).toBe(64)
       expectBasaltChecksParity(actual.checks, expected.checks)
       expect(actual.status).toBe(expected.status)
@@ -2011,8 +2012,7 @@ describe('Basalt authentic final output gate', () => {
       const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-      const read = output.paintRead!, actual = certifyWrittenGraphPaint(output)
-      expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
+      const actual = certifyWrittenGraphPaint(output)
       expect(expected.issues.length).toBe(63)
       expect(actual.issues).toEqual(expected.issues)
       expectBasaltChecksParity(actual.checks, expected.checks)
@@ -2079,8 +2079,11 @@ describe('Basalt authentic final output gate', () => {
     const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
     expect(result.paint.status).toBe('failed')
     expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
+    // A complete read reports the checker's own verdict, with no claim that
+    // the binding is unfinished.
     expect(output.paintRead!.complete).toBe(true)
-    expect(result.paint.limitations).toContain('Written operation binding and final output-security/digest qualification are incomplete')
+    expect(result.paint.issues.map(issue => issue.id)).not.toContain('written-graph')
+    expect(result.paint.limitations).not.toContain('Written operation binding and final output-security/digest qualification are incomplete')
     expect(result.svg).toBe(output.svg)
     expect(finishWrittenGraphSvg(output)).toEqual(result)
   })

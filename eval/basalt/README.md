@@ -266,9 +266,12 @@ scripts under `probe/` retain their original narrower claims.
 `kit-oracle.ts` is the identity proof for moving the graph kit to Basalt
 (decision 14). It renders every real diagram of the ten graph-kit families
 (flowchart, state, agentflow, usecase, swimlane, c4, block, er, class,
-architecture: 370 of `realDiagrams`) through arm A, the current public path,
-and arm B, Basalt where Basalt serves the request (the synchronous staging
-scope, or the lazy async one for `svg-lazy:default`). Output kinds: SVG with
+architecture: 370 of `realDiagrams`) through arm A, the public call with the
+graph-kit switch at `'current'` (the current pipeline; Basalt has been the
+default for Flowchart and State since their cutover), and arm B, the switch at
+`'kit'`: Basalt where Basalt serves the request (the synchronous staging scope,
+or the lazy async one for `svg-lazy:default`). `probe/cold.mjs` and
+`probe/profile.mjs` likewise time their `public` arm on the current pipeline. Output kinds: SVG with
 the default style, `look:tufte`, the three sketch looks and
 `layoutSafety: 'strict'`, lazy async SVG, PNG, the resolved Scene, layout
 JSON and `verify`. Every SVG kind also compares the certificate's verdicts

@@ -1,12 +1,12 @@
 // The Basalt run of the unit suites on the graph-kit files (CI job
 // unit-basalt): `bun run test:basalt:graph-kit [-- bun test options]`.
 //
-// AM_TEST_BACKEND=basalt turns the graph-kit switch on
+// AM_TEST_BACKEND=basalt sets the graph-kit switch to 'kit'
 // (src/__tests__/basalt-backend.preload.ts). The files are the unit files that
 // render a source of a family Basalt serves today (the graph kit: Flowchart,
 // State, Swimlane, Class, ER, Architecture, C4, Agentflow, Use Case, Block)
-// through a public entry; the rest of the suite does not reach Basalt and
-// runs in the default unit job.
+// through a public entry. Flowchart and State take Basalt in the default unit
+// job too since their cutover; the rest of the suite does not reach Basalt.
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { assertWebsiteFixture, prepareWebsiteFixture } from '../site/prepare-website-fixture.ts'

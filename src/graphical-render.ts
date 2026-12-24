@@ -49,7 +49,7 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { basaltGraphKitSelected, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { basaltGraphKitSelection, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -322,7 +322,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
   // The pipeline is part of the key: its producers' receipts may differ.
-  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()])
+  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelection()])
   const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
   if (cached) return graphicalOutputArtifact(request, cached)
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
