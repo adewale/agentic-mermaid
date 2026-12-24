@@ -446,7 +446,7 @@ gone from code and current docs. Dated documents may keep old words.
   both, then specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
+- [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
   Flowchart and State cutover: every entry that draws or positions them

@@ -1,6 +1,6 @@
 import type { MermaidGraph } from '../../../types.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
-import type { RouteProductionOptions } from '../../graph/produce.ts'
+import type { RouteProductionOptions } from '../../graph/resolved-produce.ts'
 import { withFamilyPlacement } from '../../graph/place-families.ts'
 import type { ArchitectureLayout } from './positioned.ts'
 

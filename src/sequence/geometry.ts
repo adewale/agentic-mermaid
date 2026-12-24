@@ -258,6 +258,10 @@ export function sequenceCreatedContactInset(type: Actor['type'], spec: Pick<Sequ
   return sequenceCreatedOutline(type, spec, outlineWidth, side, band) + (central ? CENTRAL_CIRCLE_OUTER : sequenceHeadOverreach(style, head, position))
 }
 
+/** The icon on an actor with links: three middle dots, which the bundled Inter
+ * face draws. It has no glyph for U+22EF, so a viewer's fallback face drew it. */
+export const ACTOR_MENU_TEXT = '···'
+
 /** Half-size of the X cross ending a destroyed lifeline. */
 export const SEQUENCE_DESTROY_CROSS_RADIUS = 8
 
@@ -388,7 +392,7 @@ export function measureSequenceActorSpec(actor: Actor, style: ResolvedRenderStyl
     paddingY,
     displayLabel,
     block,
-    ...(actor.links ? { menuBlock: preparePixelText('⋯', { display: 'literal', fontSize: 10, fontWeight: 400 }) } : {}),
+    ...(actor.links ? { menuBlock: preparePixelText(ACTOR_MENU_TEXT, { display: 'literal', fontSize: 10, fontWeight: 400 }) } : {}),
     labelMetrics,
     width,
     height,
