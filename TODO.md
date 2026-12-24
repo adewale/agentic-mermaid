@@ -472,8 +472,8 @@ gone from code and current docs. Dated documents may keep old words.
     `pipeline-self-identity.test.ts` and `onOriginalPath`. Delete them with
     that selection. A descriptor must still have a `layout`, because
     `familyLayoutPolicy` and the public projection checks require one.
-  - `layoutGraphSync`: also held by Agentflow
-    (`src/svg-family-hooks/agentflow.ts`) and by the tests listed below.
+  - `layoutGraphSync`: held by the same selection and by the tests listed
+    below.
   - `layoutElkGraphPlacementSync`: held by Architecture
     (`src/architecture/layout.ts`) and Swimlane
     (`src/swimlane/positioned-access.ts`).
