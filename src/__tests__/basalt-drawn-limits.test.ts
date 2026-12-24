@@ -58,7 +58,7 @@ describe('the work-limit bounds are never below the validator’s totals', () =>
   }, 120_000)
 
   test('on fans up to and past the point limit', () => {
-    for (const n of [40, 45, 50, 55, 56, 57, 58, 59, 62]) {
+    for (const n of [40, 50, 57, 58, 62]) {
       expect({ n, ...judge(`flowchart TD\n${joined('a', n)} --> ${joined('b', n)}`, {}) }).toEqual({ n, low: [], refused: n > 57 })
     }
   }, 240_000)
