@@ -53,3 +53,33 @@ if (rawRuns !== undefined) {
   }
   fc.configureGlobal({ ...fc.readConfigureGlobal(), numRuns })
 }
+
+// AM_CERTIFICATE_RERENDERS=fail: a test that reads a receipt's certificate
+// after a render that did not ask for it, so that the render is drawn again
+// (plan decision 45), fails. Our own consumers ask up front; a test of the
+// lazy read itself observes it in its own withPerformanceObserver scope,
+// which this observer does not see. Diagnostic: unset, nothing is installed.
+// A child process that imports this preload outside the test runner inherits
+// the variable but has no test to fail, so it installs nothing either.
+const rerenders = process.env.AM_CERTIFICATE_RERENDERS
+if (rerenders !== undefined) {
+  if (rerenders !== 'fail') throw new Error(`AM_CERTIFICATE_RERENDERS must be 'fail' or unset, got: ${JSON.stringify(rerenders)}`)
+  const { afterEach } = await import('bun:test')
+  let drawnAgain = 0
+  let underRunner = true
+  try {
+    afterEach(() => {
+      const count = drawnAgain
+      drawnAgain = 0
+      if (count) throw new Error(`${count} render(s) drawn again to answer a late certificate read; ask up front (withCertificationAsked, certify: true, --certificates)`)
+    })
+  } catch {
+    underRunner = false
+  }
+  if (underRunner) {
+    Object.defineProperty(globalThis, Symbol.for('agentic-mermaid.performance-observer.v1'), {
+      value: (event: { kind: string; owner: string; units?: number }) => { if (event.kind === 'work' && event.owner === 'certificate-rerender') drawnAgain += event.units ?? 0 },
+      writable: true, configurable: true,
+    })
+  }
+}

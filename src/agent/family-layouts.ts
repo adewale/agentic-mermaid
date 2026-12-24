@@ -145,6 +145,8 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
     } else {
       validatePositionedDrawing(request, result)
       const scope = captureStagingScope(), layoutScope = captureStagedGraphLayoutScope()
+      // The drawing validated above is kept with the layout, so a read
+      // certifies it without drawing again.
       retainRenderedPaintCertification(rendered, () => scope(() => layoutScope(() => withCertificationAsked('report', () => positionedPaintCertification(request, result)))))
     }
   }

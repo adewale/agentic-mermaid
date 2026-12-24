@@ -47,7 +47,7 @@ import type { SceneDoc } from './scene/ir.ts'
 import { sceneHasOnlyPreparedText } from './scene/serialization.ts'
 import { withTextMeasurementExecution } from './text-measurement-profile.ts'
 import { measureRenderStage } from './render-stages.ts'
-import { observeGraphicalExecution } from './performance-observations.ts'
+import { observeGraphicalExecution, observeWork } from './performance-observations.ts'
 import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
@@ -378,6 +378,7 @@ function certificateOnRequest(request: ResolvedRenderRequest, svg: string, stage
     const key = graphicalRequestKey(request, staged, consumeLayout)
     const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
     if (cached?.layoutCertification) return cached.layoutCertification
+    observeWork('certificate-rerender', 1)
     const securityDiagnostics: OutputSecurityDiagnostic[] = []
     const rendered = consumeLayout
       ? renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), securityDiagnostics)

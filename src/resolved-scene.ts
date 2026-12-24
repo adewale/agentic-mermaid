@@ -6,7 +6,7 @@ import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf, type R
 import { positionFamilyForDirectRender } from './positioning.ts'
 import { graphicalSvgArtifact, renderPositionedMermaidSVG, type GraphicalSvgArtifact } from './graphical-render.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { observeGraphicalExecution } from './performance-observations.ts'
+import { observeGraphicalExecution, observeWork } from './performance-observations.ts'
 import { withRequestLocalCaches } from './shared/request-local.ts'
 import { createScenePartCapture } from './scene/part-capture.ts'
 import { resolveSvgScene } from './scene/resolve-svg.ts'
@@ -71,6 +71,7 @@ export function executeResolvedScene(
     // asking, on this same path (plan decision 45).
     const scope = captureStagingScope(), layoutScope = captureStagedGraphLayoutScope()
     const certificate = () => scope(() => layoutScope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+      observeWork('certificate-rerender', 1)
       const again = draw().rendered
       if (again.svg !== svg) throw new Error('A render asked for its certificate drew different output; rendering is not deterministic')
       return again.layoutCertification

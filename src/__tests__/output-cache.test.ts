@@ -161,10 +161,13 @@ test('requests whose hooks or inputs a key cannot vouch for render uncached', ()
 // certificate a fresh ask gives, read inside or outside the render's
 // pipeline. The answer is written into the entry, so a later hit pays nothing.
 test('a cache entry holds a certificate only once a caller asks, and an ask on a hit equals a fresh ask', () => {
-  const certificates = (run: () => unknown): [unknown, number] => {
-    let checked = 0
-    const value = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units }, run)
-    return [value, checked]
+  const certificates = (run: () => unknown): [unknown, number, number] => {
+    let checked = 0, drawnAgain = 0
+    const value = withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units
+      if (event.kind === 'work' && event.owner === 'certificate-rerender') drawnAgain += event.units
+    }, run)
+    return [value, checked, drawnAgain]
   }
   for (const id of ['flowchart', 'state', 'er', 'block', 'swimlane']) for (const name of Object.keys(pipelines)) {
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% ask ${name}`, label = `${id} on ${name}`
@@ -173,8 +176,9 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
       const [unread, none] = certificates(() => pipeline(() => renderMermaidSVGWithReceipt(unique)))
       expect({ label, checked: none }).toEqual({ label, checked: 0 })
       // Asked on a hit, outside the pipeline's scope: one check, then stored.
-      const [asked, once] = certificates(() => JSON.stringify((unread as ReturnType<typeof renderMermaidSVGWithReceipt>).receipt.layoutCertification))
-      expect({ label, checked: once, asked }).toEqual({ label, checked: 1, asked: fresh })
+      // The late read draws the render again, and says so.
+      const [asked, once, drawnAgain] = certificates(() => JSON.stringify((unread as ReturnType<typeof renderMermaidSVGWithReceipt>).receipt.layoutCertification))
+      expect({ label, checked: once, drawnAgain, asked }).toEqual({ label, checked: 1, drawnAgain: 1, asked: fresh })
       const [stored, again] = certificates(() => JSON.stringify(pipeline(() => renderMermaidSVGWithReceipt(unique)).receipt.layoutCertification))
       expect({ label, checked: again, stored }).toEqual({ label, checked: 0, stored: fresh })
     })
