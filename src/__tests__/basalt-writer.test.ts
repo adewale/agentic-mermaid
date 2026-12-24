@@ -9,6 +9,7 @@ import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
 import { prepareRenderInput } from '../agent/render-input.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { describe, expect, test } from 'bun:test'
+import { fileURLToPath } from 'node:url'
 import { SaxesParser } from 'saxes'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
@@ -50,6 +51,9 @@ import { createTextMeasurementExecution, withTextMeasurementExecution } from '..
 import { PERFORMANCE_EXPERIMENTS, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
+import { useTestChildren } from './helpers/test-child.ts'
+
+const runTestChild = useTestChildren(30_000)
 
 /** The write and finish steps a public render runs on its selected rows. */
 const writeRequest = (value: ReturnType<typeof nativeRouteRequest>) => withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => write())
@@ -275,19 +279,13 @@ describe('Basalt actual graph connector and marker writer', () => {
     expect(kinds).toEqual(new Set(['polygon', 'circle', 'line']))
     expect(roundedRefs).toBeGreaterThan(0)
   })
-  test('earlier renders release their recorded drawings, whatever idPrefix each used', async () => {
-    const draw = (idPrefix: string): WeakRef<object> => {
-      const recorded = recordSourceGraph('flowchart LR\nA --> B\nB <--> C')
-      writeFinalGraphSvg(recorded, { idPrefix })
-      return new WeakRef(recorded)
-    }
-    const drawings = Array.from({ length: 8 }, (_, at) => draw(`released-${at}-`))
-    // A WeakRef holds its target until the current turn ends.
-    await Bun.sleep(0)
-    Bun.gc(true)
-    // The newest drawing can outlive this collection in Bun; the next render frees it.
-    expect(drawings.slice(0, -1).filter(drawing => drawing.deref() !== undefined).length).toBe(0)
-  })
+  test('finished renders release their recorded drawings, whatever idPrefix each used', async () => {
+    // Concurrent compilation is off in the child: a compilation in progress can
+    // hold a finished drawing through many collections, which is not a leak.
+    const child = await runTestChild(process.execPath, [fileURLToPath(new URL('./children/basalt/released-drawings.ts', import.meta.url))],
+      { env: { ...process.env, BUN_JSC_useConcurrentJIT: '0' } })
+    expect(child).toMatchObject({ status: 0, stdout: '[]\n' })
+  }, 35_000)
   test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
     const sources = [
       'flowchart TD\nA{Decision} x--x B((Circle))\nA o--o C([Stadium])\nB o--x C',
