@@ -153,6 +153,18 @@ describe('--timeout deadline', () => {
     expect(result.elapsed).toBeLessThan(5_000)
   }, 30_000)
 
+  test('one deadline covers every input, and a stopped render leaves its output file as it was', () => {
+    const chain = temp.file('long.mmd', `flowchart TD\n${Array.from({ length: 3_999 }, (_, index) => `n${index} --> n${index + 1}`).join('\n')}\n`)
+    const small = temp.file('small.mmd', 'flowchart TD\nA --> B\n'), output = temp.file('kept.svg', 'the previous drawing')
+    const one = am(['render', chain, '--output', output, '--timeout', '1'])
+    expect({ status: one.status, stdout: one.stdout, file: readFileSync(output, 'utf8') }).toEqual({ status: 124, stdout: '', file: 'the previous drawing' })
+    // Not a limit per input: the finished first result is not reported, and the
+    // per-input error handling does not turn the stop into a result either.
+    const several = am(['render', small, chain, chain, chain, '--timeout', '1'])
+    expect({ status: several.status, stdout: several.stdout }).toEqual({ status: 124, stdout: '' })
+    expect(several.elapsed).toBeLessThan(5_000)
+  }, 30_000)
+
   // A blocked native read cannot be interrupted, so these runs need a process to kill.
   test.each(['a named pipe', 'stdin'])('a render waiting on %s that never delivers is stopped at the deadline', async input => {
     const pipe = join(temp.dir(), 'never.mmd')
