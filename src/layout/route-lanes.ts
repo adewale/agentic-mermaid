@@ -1,3 +1,4 @@
+import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import type { PortLaneRead } from './passes/port-access.ts'
 import type { TerminalAssignment } from './terminal-assignment.ts'
 import type { RouteClass } from '../types.ts'
@@ -598,19 +599,18 @@ export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRe
 }
 
 /**
- * Conservative check that a route passes through some non-incident node's
- * bbox interior — the signature of a stale path after a later pass moved a
- * node into an already-routed corridor (issue #25 rule 9). Used only to
- * TRIGGER a proof-gated repair; the repair's own checks are shape-exact.
+ * Whether a route passes through some non-incident node: the signature of a
+ * stale path after a later pass moved a node into an already-routed corridor
+ * (issue #25 rule 9). It triggers a proof-gated repair.
  */
-export function routeThroughNodeBBox(edge: PositionedEdge, ctx: LaneContext): boolean {
+export function routeThroughNode(edge: PositionedEdge, ctx: LaneContext): boolean {
   return routeThroughNodeGeometry(positionedLaneProofRead(ctx), edge)
 }
 
 export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
   for (const node of read.nodes) {
     if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
-    if (routeEntersNodeBox(read.points(edge), read.shape(node))) return true
+    if (routeThroughShape(read.points(edge), read.shape(node))) return true
   }
   return false
 }
@@ -1009,6 +1009,16 @@ export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Ed
 export function routeAddsCrossings(points: readonly Point[], edge: PositionedEdge, ctx: LaneContext): boolean {
   const prior = countRouteCrossings(edge.points, edge, ctx)
   return countRouteCrossings(points, edge, ctx, prior) > prior
+}
+
+/**
+ * Whether a route runs through a node as drawn: the rubric's edgeThroughNode,
+ * so what a pass repairs and an audit reports is what the certificate counts.
+ * A route over the empty corner of a diamond's box runs through nothing. Use
+ * routeEntersNodeBox to keep a new route clear of the whole box.
+ */
+export function routeThroughShape(points: readonly Point[], node: ShapeRoutingInput): boolean {
+  return points.some((point, index) => index > 0 && segmentThroughShape(points[index - 1]!, point, node))
 }
 
 export function routeEntersNodeBox(points: readonly Point[], node: ShapeRoutingInput): boolean {

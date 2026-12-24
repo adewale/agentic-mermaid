@@ -2659,6 +2659,17 @@ describe('route audit tripwires fire on post-certification corruption', () => {
     expect(findings.some(f => f.code === 'ROUTE_STALE_AFTER_NODE_MOVE' && 'node' in f && f.node === 'A')).toBe(true)
   })
 
+  // The facet from (120, 100) to (100, 120) leaves the box's corner empty.
+  it.each([
+    { over: 'the empty corner', x: 105, y: 105, codes: [] },
+    { over: 'the body', x: 112, y: 116, codes: ['ROUTE_STALE_AFTER_NODE_MOVE'] },
+  ])('ROUTE_STALE_AFTER_NODE_MOVE: a route over $over of a diamond\'s box', ({ x, y, codes }) => {
+    const graph = parseMermaid('flowchart LR\nA-->B')
+    const node: PositionedNode = { id: 'C', label: 'C', shape: 'diamond', x: 100, y: 100, width: 40, height: 40 }
+    const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 60, y }, { x, y }, { x, y: 60 }] }
+    expect(auditRouteContracts({ nodes: [node], edges: [edge], groups: [] }, graph).map(finding => finding.code)).toEqual([...codes])
+  })
+
   it('ROUTE_STALE_AFTER_NODE_MOVE: a non-incident node moved onto a certified route', () => {
     const graph = parseMermaid('flowchart LR\n  A --> B\n  C')
     const positioned = editableLayout(graph)
@@ -3095,6 +3106,21 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
     const positioned = layoutGraphSync(graph)
     expect(positioned.edges.find(edge => edge.target === 'i1')!.points).toHaveLength(2)
     expect(countEdgeCrossings(positioned.edges)).toBe(0)
+    expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+  })
+
+  // d0 -> o0 turns above the empty corner of i2's box. Taking that for a route
+  // through i2, the pass moved the line off its port to repair nothing.
+  it.each(['TB', 'BT'])('%s: a line over the empty corner of a decision\'s box keeps its port', direction => {
+    const graph = parseMermaid(`flowchart ${direction}
+  d0{Go}
+  i2{"Did the<br/>index build?"}
+  d0 -->|no| i0
+  d0 -->|a longer branch label| o0
+  d0 -->|no| i0
+  i2 --> i2`)
+    const positioned = layoutGraphSync(graph)
+    expect(positioned.edges.find(edge => edge.target === 'o0')!.routeCertificate?.sourcePort).toBeDefined()
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
   })
 
