@@ -25,9 +25,9 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { graphicalOutputColors, graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
+import { graphicalOutputColors, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
-import type { OutputSecurityDiagnostic } from './output-security.ts'
+import { applyOutputSecurityPolicy, type OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
@@ -209,7 +209,6 @@ export function finishBackendGraphicalDrawing(
   const accessibility = request.source.accessibility
   const fallbackName = family.id === 'c4' ? 'C4 architecture diagram' : undefined
   const outputSecurity = graphicalOutputSecurityMode(request)
-  const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
   const carried = trustedProducer ? xmlCarriableText(rawSvg) : rawSvg
   let svg = written ? carried : inlineResolvedColors(carried, colors)
   const repaired = !!layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default'
@@ -244,7 +243,7 @@ export function finishBackendGraphicalDrawing(
   // fetching reference from a conditional host backend.
   // Our own direct drawing is walked too: strict must refuse, and default
   // report, an external reference whatever let it into the bytes.
-  const secured = measureRenderStage('svg-security', () => securityPolicy(svg, outputSecurity))
+  const secured = measureRenderStage('svg-security', () => applyOutputSecurityPolicy(svg, outputSecurity))
   securityDiagnostics.push(...secured.diagnostics)
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')

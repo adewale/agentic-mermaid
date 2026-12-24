@@ -1,14 +1,6 @@
-import { isOriginalEnrolledDefaultBackend } from '../scene/backend.ts'
-import { isOwnedFamily } from '../experimental/owned-family.ts'
-import { applyOutputSecurityPolicy, applyWrittenOutputSecurityPolicy } from '../output-security.ts'
 import { canonicalTextDigest, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../render-contract.ts'
 import { paintFailureIsDrawable, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from '../scene/scene-validation-core.ts'
-
-/** Original output-only security selection. Preserve the policy function identity. */
-export function graphicalOutputSecurityPolicy(family: object, backend: unknown): typeof applyOutputSecurityPolicy {
-  return isOwnedFamily(family) && isOriginalEnrolledDefaultBackend(backend) ? applyWrittenOutputSecurityPolicy : applyOutputSecurityPolicy
-}
 
 export function graphicalOutputSecurityMode(request: ResolvedRenderRequest): ResolvedRenderRequest['renderOptions']['security'] {
   return request.output === 'png' ? 'strict' : request.renderOptions.security
