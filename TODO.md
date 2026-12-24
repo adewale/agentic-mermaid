@@ -416,22 +416,16 @@ gone from code and current docs. Dated documents may keep old words.
   specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-19 — Larger lazy downloads after the graph-kit cutover**
-  (`todo`). Five families' lazy downloads grew past the 2% pull-request gate:
-  Swimlane +14.5%, Agentflow +14.7%, Use Case +7.2%, Architecture +6.8% and
-  Requirement +2.4% (gzip, `payload-delta.ts`, 634853a87 against 9ebcdf2bb;
-  all under their ceilings). The owner accepted this for the cutover on
-  24 December 2026 (Basalt plan, decision 46), so its pull request needs the
-  `payload-growth-approved` label. The target is one drawing path per family.
-  - Swimlane and Agentflow load Basalt's SVG writer (`src/basalt/svg/`) beside
-    `src/renderer.ts`, which Scene, sketch looks and strict still need. This
-    ends when those draw from Basalt's records and `renderer.ts` leaves both
-    downloads.
-  - Use Case and Architecture load neither. They grew by Basalt's shared
-    router and placement (`src/basalt/graph/`), less Architecture's old layout.
-  - Requirement has no Basalt layout. The ELK chunk now also fetches a shared
-    chunk of route and shape helpers (15 kB raw), as it does for every family
-    that uses ELK.
+- [ ] **TRANS-19 — Two graph writers in Swimlane's and Agentflow's downloads**
+  (`todo`). Both families load Basalt's SVG writer (`src/basalt/svg/`) beside
+  `src/renderer.ts`, which Scene, sketch looks and strict still need. The
+  target is one drawing path per family; this ends when those three draw from
+  Basalt's records and `renderer.ts` leaves both downloads. The owner accepted
+  the growth on 24 December 2026 (Basalt plan, decision 46): Swimlane +14.5%
+  and Agentflow +14.7% (gzip, `payload-delta.ts`, 634853a87 against 9ebcdf2bb).
+  Use Case +7.2%, Architecture +6.8% and Requirement +2.4% also pass the 2%
+  gate, for other reasons, so the cutover's pull request needs the
+  `payload-growth-approved` label for all five.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
