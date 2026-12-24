@@ -39,8 +39,8 @@ const cases: Array<[string, RenderOptions]> = scenario === 'registered' || scena
   ]
 
 if (scenario === 'conservative') {
-  // Official flowchart.md#2: the viewer-shaped Unicode advance remains unknown.
-  const input = 'flowchart LR\n    id["This ❤ Unicode"]'
+  // Inter draws ↔ wider than layout's reserve, so its viewer-shaped advance stays unknown.
+  const input = 'flowchart LR\n    id["both ↔ ways"]'
   let first: ReturnType<typeof renderer.renderMermaidSVGWithReceipt> | undefined
   let finishedHits = 0
   for (let repeat = 0; repeat < 3; repeat++) {

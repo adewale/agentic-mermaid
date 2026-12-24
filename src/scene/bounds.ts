@@ -10,6 +10,7 @@ import { measureFittedTextWidth, measureMonospaceTextWidth } from '../text-metri
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { joinMayMiter } from './stroke-joins.ts'
 import { RequestLocalMap } from '../shared/request-local.ts'
+import { INTER_SYMBOLS } from '../inter-symbols.ts'
 
 export function pointEnvelopeBounds(points: readonly Readonly<{ x: number; y: number }>[]): Rectangle | undefined {
   if (points.length === 0) return undefined
@@ -710,22 +711,31 @@ function drawnUnfitted(line: PixelTextLine, text: string, written: boolean, shap
   return !written || !asciiText(text) || (shaped && !line.fragments)
 }
 
-/** The code points the `natural` ink of TEXT_INK_OVERHANG was measured on:
- * printable ASCII, Latin-1 and Latin Extended-A. */
+/** The code points the `natural` ink of TEXT_INK_OVERHANG was measured on in
+ * every bundled face: printable ASCII, Latin-1 and Latin Extended-A. */
 const NATURAL_INK_DOMAIN = /^[\x20-\x7e\u00a0-\u017f]*$/u
+/** In Inter, also the symbols it draws inside the reserve layout keeps for
+ * every non-ASCII glyph. A wider glyph (`↔`) must stay out rather than widen
+ * the band: nothing checks that a label's ink stays inside its node. */
+const INTER_INK_DOMAIN = new RegExp(`^[\\x20-\\x7e\\u00a0-\\u017f${INTER_SYMBOLS}]*$`, 'u')
 
 /** Why text drawn without a fitted advance is not measured, or undefined
- * when it is. Such text is measured only when every code point is in the
- * natural ink table's domain and the stack resolves to a bundled face
- * (undefined: the default face, Inter). Otherwise its band holds only the
- * class estimate's advance, which says nothing about where the viewer's
- * glyphs, or a fallback face's, end: a row of 24 U+2030 ends 1.67em past it.
+ * when it is. Such text is measured only when the stack resolves to a bundled
+ * face (undefined: the default face, Inter) and every code point is in the
+ * domain measured in that face. Otherwise its band holds only the class
+ * estimate's advance, which says nothing about where the viewer's glyphs, or a
+ * fallback face's, end: a row of 24 U+2030 ends 1.67em past it.
+ * `monospace` text names no face of its own here, but the page's `mono` class
+ * draws it in a monospace family, so Inter's symbols do not describe it.
  * Both the Scene and the written-SVG certificates apply this one rule. */
-export function unmeasuredUnfittedText(text: string, fontFamily: string | undefined): string | undefined {
+export function unmeasuredUnfittedText(text: string, fontFamily: string | undefined, monospace = false): string | undefined {
   if (fontFamily !== undefined && !hasBundledTextInkFont(fontFamily)) return `is set in ${fontFamily.split(',')[0]!.trim()}, not a bundled face`
   if (NATURAL_INK_DOMAIN.test(text)) return undefined
-  const outside = [...text].find(char => !NATURAL_INK_DOMAIN.test(char))!
-  return `holds U+${outside.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')} '${outside}', outside the printable ASCII, Latin-1 and Latin Extended-A characters whose ink was measured`
+  const inter = !monospace && bundledTextFace(fontFamily) === TEXT_INK_OVERHANG.inter
+  if (inter && INTER_INK_DOMAIN.test(text)) return undefined
+  const domain = inter ? INTER_INK_DOMAIN : NATURAL_INK_DOMAIN
+  const outside = [...text].find(char => !domain.test(char))!
+  return `holds U+${outside.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')} '${outside}', outside the ${inter ? 'characters whose ink was measured in Inter' : 'printable ASCII, Latin-1 and Latin Extended-A characters whose ink was measured'}`
 }
 
 /** The first displayed line of a text node that the writer draws without a
@@ -736,7 +746,7 @@ export function unmeasuredTextLine(node: Extract<SceneNode, { kind: 'text' }>, d
   const written = node.measurement === 'prepared' && node.block !== undefined, shaped = viewerShapedBlock(block), font = block.fontFamily ?? documentFont
   for (const line of block.lineBlocks) {
     const text = preparedLineText(line)
-    const reason = text.trim() && drawnUnfitted(line, text, written, shaped) ? unmeasuredUnfittedText(text, font) : undefined
+    const reason = text.trim() && drawnUnfitted(line, text, written, shaped) ? unmeasuredUnfittedText(text, font, block.monospace) : undefined
     if (reason) return { text, reason }
   }
   return undefined

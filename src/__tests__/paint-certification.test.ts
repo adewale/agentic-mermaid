@@ -548,16 +548,13 @@ const realPaintSource = (id: string) => REAL_PAINT_SOURCES.get(id) ?? readFileSy
 test.each([
   ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
     'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8', 'wardley:wardley.md#18',
-    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => [`official/${id}`, 'passed'] as const),
+    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => `official/${id}`),
   ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd',
-    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd'].map(id => [id, 'passed'] as const),
-  // Its em-dash captions are drawn without a fitted advance: the proof holds
-  // every other check and names only that text.
-  ['xmiksay-mermaid-396-c4.mmd', 'unverified'],
-] as const)('real diagram %s certifies its actual paint as %s', (id, status) => {
+    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd', 'xmiksay-mermaid-396-c4.mmd'],
+])('real diagram %s certifies its actual paint', id => {
   const proof = renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification!
-  expect(proof.status).toBe(status)
-  expect(proof.issues.map(issue => issue.code)).toEqual(status === 'passed' ? [] : ['OUTPUT_SCOPE'])
+  expect(proof.status).toBe('passed')
+  expect(proof.issues).toEqual([])
 })
 
 test('final paint order catches fully hidden text, including artwork with the same owner', () => {
@@ -683,28 +680,39 @@ test('missing preparation, opaque content and conditional output remain unverifi
 })
 
 // Text drawn without a fitted advance (viewer-shaped, non-ASCII) is
-// measured only inside the natural ink table's domain and in a bundled face.
-// 60 U+2194 overflow their node, cross the edge and leave the canvas while
-// the class estimate says the band fits: neither pipeline may pass them.
+// measured only inside the ink domain of the bundled face it is set in. Inter
+// adds the symbols it draws inside layout's reserve; a wider one stays out:
+// 60 U+2194 are wider than their node, which nothing else checks.
 const unfittedTextChild = useTestChildren(30_000)
 test('both pipelines certify text drawn without a fitted advance only when its ink was measured', async () => {
+  const node = (label: string) => `flowchart LR\nA["${label}"] --> B[x]`
   const cases = [
-    [`flowchart LR\nB["${'↔'.repeat(60)}"] --> C[x]`, {}, 'node-label:B', "U+2194 '↔'"],
-    ['flowchart LR\nA["连接所有行并返回"] --> B[x]', {}, 'node-label:A', "U+8FDE '连'"],
-    ['flowchart LR\nA["Café"] --> B[x]', { font: 'Comic Sans MS' }, 'node-label:A', 'Comic Sans MS, not a bundled face'],
-    ['flowchart LR\nA["Hello World"] --> B[x]', {}, undefined, undefined],
-    ['flowchart LR\nA["Café Ångström přímo"] --> B[x]', {}, undefined, undefined],
+    [node('↔'.repeat(60)), {}, 'node-label:A', "U+2194 '↔'"],
+    [node('5 ‰'), {}, 'node-label:A', "U+2030 '‰'"],
+    [node('🚀 launch'), {}, 'node-label:A', "U+1F680 '🚀'"],
+    [node('连接所有行并返回'), {}, 'node-label:A', "U+8FDE '连'"],
+    [node('Café'), { font: 'Comic Sans MS' }, 'node-label:A', 'Comic Sans MS, not a bundled face'],
+    [node('a — b'), { font: 'Arial' }, 'node-label:A', 'Arial, not a bundled face'],
+    [node('a — b'), { font: 'EB Garamond' }, 'node-label:A', "U+2014 '—'"],
+    // The page's mono class draws class members, whatever the document font.
+    ['classDiagram\nclass A {\n +a — b\n}', {}, 'member:A:— b', "U+2014 '—'"],
+    [node('Hello World'), {}, undefined, undefined],
+    [node('Café Ångström přímo'), {}, undefined, undefined],
+    [node('Café'), { font: 'EB Garamond' }, undefined, undefined],
+    [node('—'.repeat(60)), {}, undefined, undefined],
+    [node('This ❤ Unicode → Δ ≥ ∞'), {}, undefined, undefined],
   ] as const
   const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
-    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
+    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; issues: Array<{ code: string; id?: string; message: string }> }>>
+  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
   for (const [at, [source, , id, reason]] of cases.entries()) {
     const { current, basalt } = results[at]!
     expect(basalt.svg, source).toBe(current.svg)
     for (const proof of [current, basalt]) {
       expect(proof.status, source).toBe(id ? 'unverified' : 'passed')
       expect(proof.issues.map(issue => issue.code), source).toEqual(id ? ['OUTPUT_SCOPE'] : [])
+      expect(proof.strict, source).toBe(id ? 'refused' : 'accepted')
     }
     if (id) expect(current.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
   }
