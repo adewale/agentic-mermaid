@@ -1799,8 +1799,17 @@ if a family's Basalt path is not faster than its current one.
       `5366d869e` with `basalt/kit-speed` for Class: Usecase 0.968,
       Agentflow 0.968, Architecture, C4 and Class pass. ER (1.03), Block
       (1.03) and Swimlane (1.03–1.04, one diagram at 1.38) do not, and
-      still have to reach level. A family that cannot is brought to the
-      owner as its own question.
+      still have to reach level.
+    - **A family that gets close and stalls** (owner, 24 December 2026:
+      "If a family gets close to level but can't find a small boost to get
+      to level then we should start looking for bigger wins"). When the
+      small same-output fixes are spent and the family is still above
+      level, the lane stops shaving and looks for a larger gain: work the
+      family does that it need not do at all, or a cost every family
+      shares (the fixed cost of a small render, placement preparation,
+      drawing). It does not add machinery for 1%, and the family does not
+      cut over slower. A larger gain that would change a drawing or a
+      guarantee is brought to the owner before it is built.
 
 ## 11. Sources
 
