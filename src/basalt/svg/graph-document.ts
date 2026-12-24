@@ -426,8 +426,6 @@ export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout
     output.admitPrecompact?.()
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
     const secured = secureFinalGraphicalSvg(request, output.svg)
-    return ({ output, svg: secured.svg, paint,
-      diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),
-    })
+    return { output, svg: secured.svg, paint, diagnostics: secured.diagnostics }
   })
 }
