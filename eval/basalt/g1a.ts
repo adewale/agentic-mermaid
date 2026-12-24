@@ -28,21 +28,21 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { classifyMermaidFamilyFromFirstLine } from '../../src/family-detection.ts'
+import { detectRegisteredFamilyFromFirstLine } from '../../src/agent/families.ts'
 import type { RenderOptions } from '../../src/types.ts'
 import { mermaidFirstLine } from '../../src/mermaid-source-wrapper.ts'
-import { detectCompatibilityGraphFamilyFromFirstLine } from '../../src/shared/family-router.ts'
 
 type Api = typeof import('../../src/agent/index.ts')
 type ParsedDiagram = Extract<ReturnType<Api['parseRegisteredMermaid']>, { ok: true }>['value']
 type Body = ParsedDiagram['body']
 
-/** A real diagram's family: its recorded family, else the one its first line names. */
-export function familyOf(diagram: { family?: string; source: string }): string {
-  if (diagram.family) return diagram.family
-  const first = mermaidFirstLine(diagram.source)
-  try { const found = classifyMermaidFamilyFromFirstLine(first) as { family?: string } | undefined; if (found?.family) return found.family } catch { /* undetected */ }
-  return detectCompatibilityGraphFamilyFromFirstLine(first) ?? '?'
+/** A real diagram's family: its recorded family, else the registered family
+ * its own header names. A header no family reads throws: a diagram without a
+ * family would drop out of every selection by family unseen. */
+export function familyOf(diagram: { id: string; family?: string; source: string }): string {
+  const family = diagram.family ?? detectRegisteredFamilyFromFirstLine(mermaidFirstLine(diagram.source))
+  if (!family) throw new Error(`${diagram.id}: no registered family reads its header`)
+  return family
 }
 
 /** What the model says must be drawn: identities and relations. */
