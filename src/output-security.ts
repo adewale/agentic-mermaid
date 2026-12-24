@@ -450,21 +450,15 @@ export function isSafeActionHref(value: string): boolean {
 function unsafeCssReferences(value: string): string[] {
   const scan = normalizeCssObfuscation(decodeXmlReferences(value))
   const refs: string[] = []
-  if (/@import\b/i.test(scan)) appendCssImportReference(refs)
+  if (/@import\b/i.test(scan)) refs.push('@import')
   for (const match of scan.matchAll(/url\s*\(\s*(["']?)([\s\S]*?)\1\s*\)/gi)) {
-    appendCssUrlReference(match[2]!, refs)
+    const reference = normalizedReference(match[2]!)
+    if (reference !== '' && !reference.startsWith('#')) refs.push(`url(${match[2]!.trim()})`)
   }
   for (const match of scan.matchAll(/(?:-webkit-)?(?:image-set|cross-fade)\s*\(/gi)) {
     refs.push(`${match[0].slice(0, -1).trim()}()`)
   }
   return refs
-}
-
-/** Shared reference decisions for parsed CSS and the closed stylesheet writer. */
-export function appendCssImportReference(refs: string[]): void { refs.push('@import') }
-export function appendCssUrlReference(value: string, refs: string[]): void {
-  const reference = normalizedReference(value)
-  if (reference !== '' && !reference.startsWith('#')) refs.push(`url(${value.trim()})`)
 }
 
 function unsafeActiveCss(value: string): boolean {
