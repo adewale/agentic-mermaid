@@ -318,16 +318,17 @@ read **Breaking changes** before upgrading.
 ### Changed
 
 - Flowchart and State render through Basalt, the new rendering pipeline, in
-  every entry: SVG and its receipt, the default-look PNG, the synchronous and
-  lazy browser bundles, the CLI and the MCP server. SVG is byte-identical on
-  the 656 real diagrams of the docs corpus and user-issue fixtures. The
-  default-look PNG now rasterises the SVG Basalt writes rather than drawing a
-  second time. Sketch looks, `layoutSafety: 'strict'`, `verify`, layout JSON
-  (with or without debug certificates) and the resolved-Scene API take
-  Basalt's layout through a Scene adapter.
-  The other diagram families are unchanged. The synchronous `agentic-mermaid`,
-  `/svg` and `/ascii` entries and the browser bundle grow by about 91–101 KB
-  gzip. The lazy browser entry fetches Basalt only with a Flowchart or State
+  every entry that draws or positions them: SVG and its receipt, the
+  default-look PNG, the synchronous and lazy browser bundles, the CLI and the
+  MCP server. SVG is byte-identical on the 656 real diagrams of the docs corpus
+  and user-issue fixtures. The default-look PNG now rasterises the SVG Basalt
+  writes rather than drawing a second time. Sketch looks, `layoutSafety:
+  'strict'`, `verify`, layout JSON (with or without debug certificates) and the
+  resolved-Scene API take Basalt's layout through a Scene adapter. The other
+  diagram families are unchanged. The synchronous `agentic-mermaid` and `/svg`
+  entries and the browser bundle grow by about 84–88 KB gzip. `/ascii` does not
+  grow: a terminal drawing computes no pixel layout, so it does not load
+  Basalt. The lazy browser entry fetches Basalt only with a Flowchart or State
   diagram, whatever its look or safety setting: a strict or sketch render of a
   small one downloads about 75–76 KB more gzip, in four or five more requests,
   than it did through the previous layout.

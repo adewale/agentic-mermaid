@@ -1,6 +1,8 @@
-// Basalt for Flowchart and State in the synchronous entries (src/svg.ts, and
-// through src/agent/families.ts every entry that installs the built-in
-// families: index, ascii, agent, the CLI and the MCP server). Since the
+// Basalt for Flowchart and State in the entries that draw or position them:
+// src/index.ts, src/svg.ts and src/agent/core.ts (with it the agent barrel, the
+// CLI and the MCP servers). src/ascii.ts does not load it: a terminal drawing
+// computes no pixel layout. The preview worker (browser-preview-worker.ts)
+// and the hosted PNG adapter (website/src/png-wasm.ts) load it themselves. Since the
 // Flowchart and State cutover (Basalt plan decision 26, W4.1) the graph-kit
 // switch (render-options-snapshot.ts) selects these by default: the staged
 // SVG writer for SVG and default-look PNG, and the Scene adapter for the

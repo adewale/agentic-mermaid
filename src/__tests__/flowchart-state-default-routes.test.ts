@@ -8,7 +8,7 @@ import { useTestChildren } from './helpers/test-child.ts'
 // them fails here, whichever suite selection (AM_TEST_BACKEND) runs.
 const run = useTestChildren(60_000), root = join(import.meta.dir, '..', '..'), children = join(import.meta.dir, 'children', 'basalt')
 
-for (const entry of ['index', 'svg', 'agent', 'agent-core', 'mcp', 'preview worker', 'lazy']) test(`${entry}: no Flowchart or State request reaches the old layout`, async () => {
+for (const entry of ['index', 'svg', 'ascii', 'agent', 'agent-core', 'mcp', 'preview worker', 'lazy']) test(`${entry}: no Flowchart or State request reaches the old layout`, async () => {
   const child = await run(process.execPath, [join(children, 'default-routes.ts'), entry], { cwd: root })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual([])

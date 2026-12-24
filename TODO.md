@@ -449,8 +449,9 @@ gone from code and current docs. Dated documents may keep old words.
 - [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
-  Flowchart and State cutover: every entry installs Basalt's Flowchart and
-  State writer and Scene adapter (`src/basalt/flowchart-state.ts`). `'kit'`
+  Flowchart and State cutover: every entry that draws or positions them
+  installs Basalt's Flowchart and State writer and Scene adapter
+  (`src/basalt/flowchart-state.ts`); `/ascii` does neither. `'kit'`
   adds Swimlane, Agentflow, Use Case and Block (staged SVG producers) and
   Class, ER, Architecture and C4 (hook-level kits), installed only by
   `src/basalt/graph-kit.ts` for the Basalt unit run and the kit oracle;

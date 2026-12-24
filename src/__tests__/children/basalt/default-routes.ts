@@ -5,6 +5,8 @@
 //
 //   bun default-routes.ts <entry>
 import './refuse-old-graph-layout.preload.ts'
+import { stagedGraphLayout } from '../../../basalt/scene/selection.ts'
+import { stagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 
 const SOURCES = ['flowchart LR\n  A[Start] -->|go| B{Ready?}\n  B --> C', 'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy: go']
 const STRICT = { layoutSafety: 'strict' } as const, SKETCH = { style: 'hand-drawn' } as const
@@ -18,6 +20,14 @@ const ENTRIES: Record<string, () => Promise<Record<string, Request>>> = {
   svg: async () => {
     const { renderMermaidSVG } = await import('../../../svg.ts')
     return { svg: s => renderMermaidSVG(s), strict: s => renderMermaidSVG(s, STRICT) }
+  },
+  // A terminal drawing computes no pixel layout, so /ascii carries no Basalt.
+  ascii: async () => {
+    const { renderMermaidASCIIWithReceipt } = await import('../../../ascii.ts')
+    return {
+      ascii: s => renderMermaidASCIIWithReceipt(s).receipt,
+      'without Basalt': () => { if (stagedGraphicalRenderer() || stagedGraphLayout()) throw new Error('/ascii installed Basalt') },
+    }
   },
   agent: async () => {
     const { layoutMermaid, renderMermaidPNG, verifyMermaid, parseRegisteredMermaid } = await import('../../../agent/index.ts')
