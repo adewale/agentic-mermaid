@@ -556,7 +556,7 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. Each pipeline gives identical bytes and receipts with itself: repeated renders, cold and warm caches; different call orders, including layout, `verify` and PNG before SVG; and after a caller writes to returned values (decision 25). |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). Decisions 34 and 43 amend (a): no diagram may be confirmed slower than 1.15 after re-timing, and for the eight families of decision 41 the 95% interval must include or lie below 1.00 (level is enough); Flowchart and State keep the interval wholly below 1.00. |
 | G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
@@ -1776,6 +1776,31 @@ if a family's Basalt path is not faster than its current one.
       certification (kept by the owner when decision 8 was made). Changing
       either changes drawings or what is guaranteed, which is Phase B and
       not open (decision 38).
+
+43. For the eight families of decision 41, level is enough (owner decision,
+    24 December 2026: "Level is enough"). This amends G7(a) for Class, ER,
+    Architecture, C4, Block, Agentflow, Usecase and Swimlane.
+    - **The rule.** A family may cut over when new renders on Basalt are
+      no slower than the current pipeline: in each of two runs the 95%
+      interval of Basalt ÷ current includes 1.00 or lies below it, and no
+      diagram is confirmed slower than 1.15 after re-timing (decision 34).
+      G7(b), repeat renders no slower, is unchanged, and so is every other
+      gate.
+    - **Flowchart and State** keep the rule they already pass: the
+      interval wholly below 1.00.
+    - **Why.** For these families the cutover buys one pipeline in place
+      of two, every surface reading one layout, and the old layout code
+      deleted. With both pipelines present the svg bundle is 67.7 KB over
+      its ceiling, and old code can be deleted only for a family that has
+      cut over. Three families were level with no known cause left to fix
+      (Class 0.995 and 0.997 after its fix, C4 1.003 and 0.987,
+      Architecture 0.996 and 0.984).
+    - **Standing on 24 December 03:20 UTC**, on `basalt/kit-cutover`
+      `5366d869e` with `basalt/kit-speed` for Class: Usecase 0.968,
+      Agentflow 0.968, Architecture, C4 and Class pass. ER (1.03), Block
+      (1.03) and Swimlane (1.03–1.04, one diagram at 1.38) do not, and
+      still have to reach level. A family that cannot is brought to the
+      owner as its own question.
 
 ## 11. Sources
 
