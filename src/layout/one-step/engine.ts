@@ -1,4 +1,4 @@
-// The direct layout engine (Basalt plan decision 50, Phase B prototype).
+// the one-step layout engine (Basalt plan decision 50, Phase B prototype).
 //
 // For a connected acyclic graph of a few nodes it decides ranks, order within
 // each rank, ports, orthogonal routes and caption lanes in one step, instead
@@ -29,7 +29,7 @@ import type { DensePlacementTopology } from '../../basalt/graph/place/topology.t
 import type { PlacementEmission, PlacementEmissionEvent } from '../../basalt/graph/place/direct.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../shared/layout-grid.ts'
 
-export type DirectEngineResult = { readonly emission: PlacementEmission } | { readonly refused: string }
+export type OneStepEngineResult = { readonly emission: PlacementEmission } | { readonly refused: string }
 
 type Direction = 'DOWN' | 'UP' | 'RIGHT' | 'LEFT'
 const OUT_SIDE: Record<Direction, string> = { DOWN: 'SOUTH', UP: 'NORTH', RIGHT: 'EAST', LEFT: 'WEST' }
@@ -76,9 +76,9 @@ function readPadding(value: string | undefined): { top: number; left: number; bo
 }
 
 /** Place the graph directly, or say why not. `topology` is the prepared ELK
- * input of a graph that passed `directScopeRefusal`, under the route rules
+ * input of a graph that passed `oneStepScopeRefusal`, under the route rules
  * the drawing's contracts hold it to. */
-export interface DirectEngineRules {
+export interface OneStepEngineRules {
   /** The terminal assignment's rule: whether two edge ends may meet at one terminal. */
   shares(a: number, b: number, end: 'start' | 'end'): boolean
   /** Where on a node's face toward (`out`) or from (`in`) the flow a straight
@@ -88,7 +88,7 @@ export interface DirectEngineRules {
   marked(edge: number, end: 'start' | 'end'): boolean
 }
 
-export function placeDirectly(topology: DensePlacementTopology, rules: DirectEngineRules): DirectEngineResult {
+export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepEngineRules): OneStepEngineResult {
   const { shares } = rules
   const root = topology.root, rootRow = topology.nodes[root]!
   const options = rootRow.input.layoutOptions ?? {}
@@ -151,7 +151,7 @@ export function placeDirectly(topology: DensePlacementTopology, rules: DirectEng
   const rankOf = (handle: number, seen = new Set<number>()): number => {
     const known = rank.get(handle)
     if (known !== undefined) return known
-    if (seen.has(handle)) throw new Error('Direct layout scope admitted a cycle')
+    if (seen.has(handle)) throw new Error('One-step layout scope admitted a cycle')
     seen.add(handle)
     const value = Math.max(0, ...incoming.get(handle)!.map(at => rankOf(source.get(at)!, seen) + 1))
     rank.set(handle, value)
@@ -606,14 +606,14 @@ export function placeDirectly(topology: DensePlacementTopology, rules: DirectEng
   }
   topology.ports.forEach((port, index) => {
     const handle = nodeCount + index, frame = frames.get(port.node)
-    if (!frame) throw new Error('Direct layout port without a placed node')
+    if (!frame) throw new Error('One-step layout port without a placed node')
     const point = endPoint.get(handle)
     // A port no edge uses keeps the face centre on the flow side.
     const at = point ?? { x: frame.x, y: frame.y }
     const input = topology.nodes[port.node]!.input.ports![port.index]!
     const portLabels: number[] = []
     for (const label of input.labels ?? []) { portLabels.push(labels.length); labels.push({ id: label.id, text: label.text, frame: port.node, node: port.node, port: true }) }
-    if (portLabels.length) throw new Error('Direct layout does not place port labels')
+    if (portLabels.length) throw new Error('One-step layout does not place port labels')
     ports[index] = { id: input.id, node: port.node, labels: portLabels }
     ;(nodePorts[port.node] ??= []).push(index)
     events.push({ kind: 'port', at: index, scope: root, x: at.x - frame.x, y: at.y - frame.y, width: 0, height: 0 })

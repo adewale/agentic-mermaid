@@ -12,7 +12,7 @@ import type { GraphLayoutDecision } from './layout/backend.ts'
 import type { LayoutOptimizationEvidence } from './layout/optimization-budget.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { observeCache } from './performance-observations.ts'
-import { directLayoutSelected } from './layout/direct/selector.ts'
+import { oneStepLayoutSelected } from './layout/one-step/selector.ts'
 import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
@@ -52,8 +52,8 @@ function identityOf(value: object | null | undefined): number {
  * are pure, and requests whose inputs a key cannot hold. */
 export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | boolean | string | undefined)[]): string | undefined {
   if (!performanceExperimentEnabled('output-cache')) return bypass('disabled')
-  // The direct layout prototype draws other geometry: never serve or keep it.
-  if (directLayoutSelected()) return bypass('direct-layout')
+  // The one-step layout prototype draws other geometry: never serve or keep it.
+  if (oneStepLayoutSelected()) return bypass('one-step-layout')
   const plan = resolvedRenderExecutionPlanOf(request)
   if (plan.family.id.startsWith('family:')) return bypass('external-family')
   if (plan.backend && !isBuiltInBackend(plan.backend.backend)) return bypass('host-backend')

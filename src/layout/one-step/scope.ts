@@ -1,18 +1,18 @@
 import type { MermaidGraph } from '../../types.ts'
 
-/** The direct engine's scope, set by the real corpus: of the 217 real
+/** The one-step engine's scope, set by the real corpus: of the 217 real
  * Flowchart and State diagrams, 65 are connected acyclic graphs of 2 to 16
  * nodes with no subgraph, self-loop, note, invisible edge, long link or
  * repeated edge (36 paths, 10 trees, 19 small DAGs). */
-export const DIRECT_MAX_NODES = 16
-export const DIRECT_MAX_EDGES = 24
+export const ONE_STEP_MAX_NODES = 16
+export const ONE_STEP_MAX_EDGES = 24
 
-/** Why the graph is outside the direct engine's scope, or undefined when it is inside. */
-export function directScopeRefusal(graph: Readonly<MermaidGraph>): string | undefined {
+/** Why the graph is outside the one-step engine's scope, or undefined when it is inside. */
+export function oneStepScopeRefusal(graph: Readonly<MermaidGraph>): string | undefined {
   const nodes = graph.nodes.size, edges = graph.edges
   if (nodes < 2) return 'fewer than two nodes'
-  if (nodes > DIRECT_MAX_NODES) return 'too many nodes'
-  if (edges.length > DIRECT_MAX_EDGES) return 'too many edges'
+  if (nodes > ONE_STEP_MAX_NODES) return 'too many nodes'
+  if (edges.length > ONE_STEP_MAX_EDGES) return 'too many edges'
   if (graph.subgraphs.length) return 'subgraphs'
   if (graph.stateNotes?.length || graph.floatingStateNotes?.length) return 'notes'
   const pairs = new Set<string>(), next = new Map<string, string[]>()

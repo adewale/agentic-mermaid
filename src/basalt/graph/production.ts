@@ -17,7 +17,7 @@ import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions, RouteGraphProducer } from './resolved-produce.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { nodeRole } from './node-role.ts'
-import { placeDirectRoutes } from '../../layout/direct/production.ts'
+import { placeOneStepRoutes } from '../../layout/one-step/production.ts'
 
 export interface ProducedRouteGeometry {
   readonly state: RouteStorage
@@ -104,12 +104,12 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       if (contraction) (routes).publishJunctionExpansion()
       return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style: setup.style }
     },
-    /** The direct layout prototype's candidate (src/layout/direct), or
+    /** The one-step layout prototype's candidate (src/layout/one-step), or
      * undefined when it refuses. Only asked while its selector is on. */
-    produceDirect(candidateOptions: RouteProductionOptions = base) {
+    produceOneStep(candidateOptions: RouteProductionOptions = base) {
       const { identities, root, edges } = createOwners()
       let prepared: ReturnType<typeof prepareGraphPlacement<number, number>> | undefined
-      const placed = placeDirectRoutes({ graph: working, options: candidateOptions, contracted: !!contraction, owners: { identities, root, edges },
+      const placed = placeOneStepRoutes({ graph: working, options: candidateOptions, contracted: !!contraction, owners: { identities, root, edges },
         prepare() {
           const { target, topology } = createPlacementTopology()
           prepared = prepareGraphPlacement(working, candidateOptions, target)

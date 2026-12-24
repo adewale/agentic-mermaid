@@ -11,11 +11,11 @@ import { attachSpan, axisFor } from '../route-geometry.ts'
 import { resolveNodeInlineStyle } from '../../color-resolver.ts'
 import { fitSizeToLayoutGrid } from '../../shared/layout-grid.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
-import { placeDirectly } from './engine.ts'
-import { directScopeRefusal } from './scope.ts'
-import { directLayoutObserved, observeDirectLayout } from './selector.ts'
+import { placeInOneStep } from './engine.ts'
+import { oneStepScopeRefusal } from './scope.ts'
+import { oneStepLayoutObserved, observeOneStepLayout } from './selector.ts'
 
-export interface DirectRouteInput {
+export interface OneStepRouteInput {
   readonly graph: MermaidGraph
   readonly options: { readonly graphLayout?: unknown }
   /** Whether junction contraction rewrote the graph for placement. */
@@ -26,13 +26,13 @@ export interface DirectRouteInput {
   readonly setup: () => RoutingSetup
 }
 
-/** The direct placement for a graph in scope, or undefined (observed as a
- * refusal) for any graph the direct engine does not draw. */
-export function placeDirectRoutes(input: DirectRouteInput): { state: RouteStorage; dense: DensePlacementTopology } | undefined {
-  const refuse = (reason: string): undefined => { observeDirectLayout({ kind: 'refused', reason }); return undefined }
+/** The one-step placement for a graph in scope, or undefined (observed as a
+ * refusal) for any graph the one-step engine does not draw. */
+export function placeOneStepRoutes(input: OneStepRouteInput): { state: RouteStorage; dense: DensePlacementTopology } | undefined {
+  const refuse = (reason: string): undefined => { observeOneStepLayout({ kind: 'refused', reason }); return undefined }
   if (input.options.graphLayout) return refuse('graph layout options')
   if (input.contracted) return refuse('junction contraction')
-  const outside = directScopeRefusal(input.graph)
+  const outside = oneStepScopeRefusal(input.graph)
   if (outside) return refuse(outside)
   const { dense, singleNode } = input.prepare()
   if (singleNode) return refuse('single node')
@@ -52,7 +52,7 @@ export function placeDirectRoutes(input: DirectRouteInput): { state: RouteStorag
     shapes.set(handle, shape)
     return shape
   }
-  const result = measureRenderStage('elk', () => placeDirectly(dense, {
+  const result = measureRenderStage('elk', () => placeInOneStep(dense, {
     shares: (a, b, end) => terminals.shares(presentation(a), presentation(b), end),
     span: (node, face, marked) => attachSpan(shapeOf(node), axis, face === 'out' ? 1 : -1, marked),
     marked: (at, end) => end === 'start' ? presentation(at).hasArrowStart : presentation(at).hasArrowEnd,
@@ -60,26 +60,26 @@ export function placeDirectRoutes(input: DirectRouteInput): { state: RouteStorag
   if ('refused' in result) return refuse(result.refused)
   const placement: DirectPlacement = materializePlacement(dense, input.owners, result.emission)
   const { state } = extractDirectRoutes(placement, dense, input.graph, setup)
-  runDirectRouteStages(state)
+  runOneStepRouteStages(state)
   return { state, dense }
 }
 
 const routeKey = (state: RouteStorage): string => JSON.stringify(state.captureRoutes().map(route => [route.points, route.label]))
 
-/** The stages a direct drawing still needs: endpoints clipped to curved and
+/** The stages a one-step drawing still needs: endpoints clipped to curved and
  * slanted outlines, the unchanged route-contract producer and its closing
  * certificates, and the origin translation. The corrective passes (layer and
  * port alignment, peers, bundling, fan-out, lanes, arrivals, reroutes,
  * caption settling) do not run: the engine has already decided what they
  * would correct. A contract stage that still changes a route is counted as
  * an engine defect, not repaired by another pass. */
-function runDirectRouteStages(state: RouteStorage): void {
+function runOneStepRouteStages(state: RouteStorage): void {
   const { edges } = state.features
   if (edges) clipRouteShapes(state)
   observeRouteStage('clipEdgeToShape', state, edges)
   const parallel = routeParallelLanes(state)
   observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
-  const evidence = edges && directLayoutObserved()
+  const evidence = edges && oneStepLayoutObserved()
   const before = evidence ? routeKey(state) : ''
   if (edges) runRouteContractStage(state, parallel)
   observeRouteStage('applyRouteContracts', state, edges)
@@ -88,7 +88,7 @@ function runDirectRouteStages(state: RouteStorage): void {
   observeRouteStage('closeRouteContracts', state, edges)
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
-  observeDirectLayout({ kind: 'produced', contractsChanged: changed })
+  observeOneStepLayout({ kind: 'produced', contractsChanged: changed })
 }
 
 function routeChanges(before: string, state: RouteStorage): number {

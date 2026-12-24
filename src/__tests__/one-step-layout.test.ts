@@ -1,18 +1,18 @@
-// The direct layout prototype (Basalt plan decision 50): an internal
+// The one-step layout prototype (Basalt plan decision 50): an internal
 // selector, off by default, under which small acyclic Flowchart and State
 // graphs are placed and routed in one step and still pass the ordinary
 // certification, while every other graph is refused and drawn as before.
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
-import { directLayoutSelected, withDirectLayout, type DirectLayoutEvent } from '../layout/direct/selector.ts'
+import { oneStepLayoutSelected, withOneStepLayout, type OneStepLayoutEvent } from '../layout/one-step/selector.ts'
 
 // The current pipeline (AM_TEST_BACKEND=current) draws Flowchart and State
-// without Basalt's candidate producer, so it never asks the direct engine.
+// without Basalt's candidate producer, so it never asks the one-step engine.
 const basaltServes = process.env.AM_TEST_BACKEND !== 'current'
 
-const direct = (source: string) => {
-  const events: DirectLayoutEvent[] = []
-  const rendered = withDirectLayout(() => renderMermaidSVGWithReceipt(source, { embedFontImport: false }), event => events.push(event))
+const oneStep = (source: string) => {
+  const events: OneStepLayoutEvent[] = []
+  const rendered = withOneStepLayout(() => renderMermaidSVGWithReceipt(source, { embedFontImport: false }), event => events.push(event))
   return { ...rendered, events }
 }
 
@@ -26,15 +26,15 @@ const IN_SCOPE: Array<[string, string, readonly string[]]> = [
   ['captions spanning ranks, RL', 'flowchart RL\n  a -->|yes| b --> c\n  a -->|no| c', ['yes', 'no']],
 ]
 
-describe('direct layout prototype', () => {
+describe('one-step layout prototype', () => {
   test('is off unless a caller selects it', () => {
-    expect(directLayoutSelected()).toBe(false)
-    expect(withDirectLayout(directLayoutSelected)).toBe(true)
-    expect(directLayoutSelected()).toBe(false)
+    expect(oneStepLayoutSelected()).toBe(false)
+    expect(withOneStepLayout(oneStepLayoutSelected)).toBe(true)
+    expect(oneStepLayoutSelected()).toBe(false)
   })
 
   test.if(basaltServes).each(IN_SCOPE)('draws %s directly, certified, with its content, deterministically', (_name, source, texts) => {
-    const first = direct(source), second = direct(source)
+    const first = oneStep(source), second = oneStep(source)
     expect(first.events.map(event => event.kind)).toEqual(['produced', 'certified'])
     expect(first.receipt.layoutCertification?.status).toBe('passed')
     for (const text of texts) expect(first.svg).toContain(text)
@@ -49,19 +49,19 @@ describe('direct layout prototype', () => {
     ['a long link', 'flowchart TD\n  A ---> B', 'long link'],
     ['a single node', 'flowchart TD\n  A', 'fewer than two nodes'],
   ])('refuses %s, which the existing engine draws unchanged', (_name, source, reason) => {
-    const { svg, events } = direct(source)
+    const { svg, events } = oneStep(source)
     if (basaltServes) expect(events).toEqual([{ kind: 'refused', reason }])
     expect(svg).toBe(renderMermaidSVG(source, { embedFontImport: false }))
   })
 
   // The output cache answers a repeated request without laying it out: a
-  // direct drawing must never be kept for, or served to, an ordinary render.
+  // one-step drawing must never be kept for, or served to, an ordinary render.
   test('never shares cached output with ordinary renders', () => {
     const source = 'flowchart TD\n  A[Cache] --> B{Choice}\n  B -->|one| C\n  B -->|two| D'
     const ordinary = renderMermaidSVG(source, { embedFontImport: false })
-    const drawn = direct(source)
+    const drawn = oneStep(source)
     if (basaltServes) expect(drawn.events.map(event => event.kind)).toEqual(['produced', 'certified'])
     expect(renderMermaidSVG(source, { embedFontImport: false })).toBe(ordinary)
-    expect(direct(source).svg).toBe(drawn.svg)
+    expect(oneStep(source).svg).toBe(drawn.svg)
   })
 })

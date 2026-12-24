@@ -16,7 +16,7 @@ import { type RouteStorage } from './route/model.ts'
 import { authoredWidthsWritable } from './authored-widths.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
 import { projectRouteGraphTitle, type RouteTitleProjection, type RouteTitle } from './route/title.ts'
-import { directLayoutSelected, observeDirectLayout } from '../../layout/direct/selector.ts'
+import { oneStepLayoutSelected, observeOneStepLayout } from '../../layout/one-step/selector.ts'
 
 export interface CertifiedRouteRead {
   readonly state: RouteStorage
@@ -53,8 +53,8 @@ type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, consume: SelectedConsumer<T>): T {
   const { facts, authority } = createRouteCandidateRead(producer)
   const selectUntitled = (): RouteProduction => {
-    const direct = directLayoutSelected() ? certifiedDirectCandidate(producer, authority) : undefined
-    if (direct) return direct
+    const oneStep = oneStepLayoutSelected() ? certifiedOneStepCandidate(producer, authority) : undefined
+    if (oneStep) return oneStep
     const plan = prepareColdRouteCandidates(producer)
     let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
@@ -233,19 +233,19 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
   })
 }
 
-/** The direct layout prototype's drawing, kept only when the ordinary
+/** The one-step layout prototype's drawing, kept only when the ordinary
  * certification passes it alone; otherwise the existing candidates run. */
-function certifiedDirectCandidate(producer: RouteGraphProducer, authority: FinalCandidateAuthority<RouteProduction>): RouteProduction | undefined {
-  if (!('produceDirect' in producer) || typeof producer.produceDirect !== 'function') return undefined
-  const produced = (producer.produceDirect as () => RouteProduction | undefined)()
+function certifiedOneStepCandidate(producer: RouteGraphProducer, authority: FinalCandidateAuthority<RouteProduction>): RouteProduction | undefined {
+  if (!('produceOneStep' in producer) || typeof producer.produceOneStep !== 'function') return undefined
+  const produced = (producer.produceOneStep as () => RouteProduction | undefined)()
   if (!produced) return undefined
   try {
-    const selected = certifyLayoutCandidateValues(authority, [{ strategy: 'direct', produce: () => produced }])
-    observeDirectLayout({ kind: 'certified' })
+    const selected = certifyLayoutCandidateValues(authority, [{ strategy: 'one-step', produce: () => produced }])
+    observeOneStepLayout({ kind: 'certified' })
     return selected
   } catch (error) {
     if (!(error instanceof LayoutCertificationError)) throw error
-    observeDirectLayout({ kind: 'uncertified', reason: error.message.split('\n')[0]!.slice(0, 160) })
+    observeOneStepLayout({ kind: 'uncertified', reason: error.message.split('\n')[0]!.slice(0, 160) })
     return undefined
   }
 }
