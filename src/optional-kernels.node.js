@@ -7,3 +7,6 @@ export function interMetricsKernel() {
 export function layoutOptimizationKernel() {
   return typeof require === 'function' ? require('./layout-optimization.cjs') : createRequire(import.meta.url)('./layout-optimization.cjs')
 }
+export function mermaidYamlRuntime() {
+  return typeof require === 'function' ? require('./mermaid-yaml-runtime.cjs') : createRequire(import.meta.url)('./mermaid-yaml-runtime.cjs')
+}

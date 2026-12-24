@@ -22,6 +22,8 @@ export default defineConfig({
     'builtin-font-metrics.node': 'src/builtin-font-metrics.node.ts',
     'layout-optimization': 'src/layout/optimization-context.ts',
     'layout-optimization.node': 'src/layout/optimization-context.node.ts',
+    'mermaid-yaml': 'src/shared/mermaid-yaml.ts',
+    'mermaid-yaml.node': 'src/shared/mermaid-yaml.node.ts',
   },
   format: ['esm'],
   // Type declarations only for importable library entries, not CLI bins.
@@ -52,8 +54,8 @@ export default defineConfig({
   onSuccess: async () => {
     copyFileSync('src/elk-solver.node.cjs', 'dist/elk-solver.node.cjs')
     copyFileSync('src/optional-kernels.node.js', 'dist/optional-kernels.node.js')
-    for (const [entry, output] of [['src/elk-solver.ts', 'elk-solver'], ['src/inter-metrics-kernel.ts', 'inter-metrics-kernel'], ['src/layout/optimization-runtime.ts', 'layout-optimization']]) {
-      await build({ entryPoints: [entry!], outfile: `dist/${output}.cjs`, bundle: true, platform: 'node', format: 'cjs', target: 'es2022', minify: true })
+    for (const [entry, output] of [['src/elk-solver.ts', 'elk-solver'], ['src/inter-metrics-kernel.ts', 'inter-metrics-kernel'], ['src/layout/optimization-runtime.ts', 'layout-optimization'], ['src/shared/mermaid-yaml-runtime.ts', 'mermaid-yaml-runtime']]) {
+      await build({ entryPoints: [entry!], outfile: `dist/${output}.cjs`, bundle: true, platform: 'node', format: 'cjs', target: 'es2022', minify: true, external: ['yaml', 'yaml/util'] })
     }
   },
   esbuildPlugins: [{
@@ -68,6 +70,8 @@ export default defineConfig({
         args.kind === 'entry-point' ? undefined : { path: '#builtin-font-metrics', external: true })
       build.onResolve({ filter: /\/optimization-context\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#layout-optimization', external: true })
+      build.onResolve({ filter: /\/mermaid-yaml\.ts$/ }, args =>
+        args.kind === 'entry-point' ? undefined : { path: '#mermaid-yaml', external: true })
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#elk-solver', external: true })
     },

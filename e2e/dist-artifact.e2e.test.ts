@@ -52,12 +52,16 @@ describe('built artifact bundler and deferred dependency contracts', () => {
     expect({ status: rendered.status, stdout: rendered.stdout.trim(), stderr: rendered.stderr }).toEqual({ status: 0, stdout: 'true', stderr: '' })
   }, BUILD_TIMEOUT_MS + RUN_TIMEOUT_MS)
 
-  test('Node loads solver and optional kernels only on demand', () => {
+  test('Node loads solver, optional kernels and YAML only on demand', () => {
     const run = spawnSync(NODE, [join(CHILDREN, 'kernels-load-on-demand.mjs'), DIST_CORE], { cwd: REPO, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
     expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
     // Import and sequence stay solver-free; the first graph loads ELK.
     // Labelled graphs retain it; metrics and quality kernels load when requested.
-    expect(JSON.parse(run.stdout)).toEqual([[false, false, false], [false, false, false], [true, false, false], [true, false, false], [true, true, false], [true, true, true]])
+    // YAML loads with the first frontmatter.
+    expect(JSON.parse(run.stdout)).toEqual([
+      [false, false, false, false], [false, false, false, false], [true, false, false, false], [true, false, false, false],
+      [true, true, false, false], [true, true, true, false], [true, true, true, true],
+    ])
   }, RUN_TIMEOUT_MS)
 
   test('a Node bundle of the agent entry carries ELK and needs no node_modules', () => {

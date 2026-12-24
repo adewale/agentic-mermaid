@@ -2,7 +2,7 @@
 // Plain Node, against the built agent-core entry. argv: its path.
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
-const loaded = () => { const files = Object.keys(require.cache); return [files.some(path => path.endsWith('/elk-solver.cjs')), files.some(path => path.endsWith('/inter-metrics-kernel.cjs')), files.some(path => path.endsWith('/layout-optimization.cjs'))] }
+const loaded = () => { const files = Object.keys(require.cache); return [files.some(path => path.endsWith('/elk-solver.cjs')), files.some(path => path.endsWith('/inter-metrics-kernel.cjs')), files.some(path => path.endsWith('/layout-optimization.cjs')), files.some(path => path.includes('/node_modules/yaml/'))] }
 /** @type {typeof import('../../../agent/core.ts')} */
 const { renderMermaidSVG } = await import(String(process.argv[2]))
 const states = [loaded()]
@@ -15,5 +15,7 @@ states.push(loaded())
 renderMermaidSVG('flowchart TD\n A --> B', { fontMetrics: 'bundled-inter' })
 states.push(loaded())
 renderMermaidSVG('flowchart TD\n A --> B', { graphLayout: { quality: 'balanced' } })
+states.push(loaded())
+renderMermaidSVG('---\ntitle: T\n---\nflowchart TD\n A --> B')
 states.push(loaded())
 console.log(JSON.stringify(states))

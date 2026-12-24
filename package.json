@@ -67,6 +67,10 @@
       "node": "./dist/layout-optimization.node.js",
       "default": "./dist/layout-optimization.js"
     },
+    "#mermaid-yaml": {
+      "node": "./dist/mermaid-yaml.node.js",
+      "default": "./dist/mermaid-yaml.js"
+    },
     "#optional-kernels": "./dist/optional-kernels.node.js"
   },
   "bin": {
