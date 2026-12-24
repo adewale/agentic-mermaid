@@ -1934,9 +1934,15 @@ if a family's Basalt path is not faster than its current one.
     - **Lazy download growth above the 2% pull-request gate** for Swimlane
       (+14.5%), Agentflow (+14.7%), Use Case (+7.2%), Architecture (+6.8%)
       and Requirement (+2.4%) is accepted for the seven-family cutover, all
-      under their ceilings. It is an open transition: these families load
-      Basalt's writer beside the old renderer, which Scene, sketch and
-      strict still need. The target is one drawing path per family.
+      under their ceilings. Correction from the module lists of the two
+      builds: only Swimlane and Agentflow load Basalt's writer beside the old
+      renderer, which Scene, sketch and strict still need; that is an open
+      transition (TRANS-19) whose end is one drawing path per family. Use
+      Case and Architecture grew by Basalt's shared router and placement,
+      which they now use: the cost of the cutover, not a transition.
+      Requirement uses no Basalt layout; its ELK chunk now also fetches a
+      shared chunk of route and shape helpers (about 15 kB raw), which a
+      different chunk division may remove.
     - **The built-in backend's conformance run moves to build and test
       time.** Host-registered backends keep it at registration. This
       settles review finding R15-5.
