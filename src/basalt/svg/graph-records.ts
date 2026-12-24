@@ -48,7 +48,7 @@ export type BoundGraphLeaf = Readonly<{ owner: number; id: string; role: Identit
   (Readonly<{ kind: 'rect'; box: number; rx: number; ry: number }> | Readonly<{ kind: 'prepared-text'; point: number; block: PixelTextBlock; anchor: 'start' | 'middle' | 'end'; edgeReference?: number }>)
 
 
-export interface NoteLeader { readonly owner: number; readonly identity: number; readonly path: number; readonly sourceBox: number; readonly id: string; readonly from: string; readonly to: string; readonly paint: GraphStateNoteLeaderRecipe['paint'] }
+export interface NoteLeader { readonly owner: number; readonly identity: number; readonly path: number; readonly id: string; readonly from: string; readonly to: string; readonly paint: GraphStateNoteLeaderRecipe['paint'] }
 
 export type PendingSemanticPath = Readonly<{ kind: 'path'; program: SemanticNodePathProgram<Readonly<{ x: number; y: number }>> }>
 
@@ -83,7 +83,7 @@ export type PendingGraphItem = Readonly<{ sourceCapture?: boolean; sourceContext
   | { kind: 'bound-semantic-path'; owner: number; box: number; fields: PendingSemanticFields }
   | { kind: 'connector'; metadata: GraphConnectorRecipe }
   | { kind: 'bound-connector'; token: ConnectorToken; reference: number }
-  | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children' | 'labelChild' | 'frameChild'>; children: readonly ChildHandle[]; labelChild?: GraphHandle; frameChild?: GraphHandle }
+  | { kind: 'node-group'; metadata: Omit<GraphNodeGroupRecipe<never>, 'children' | 'labelChild' | 'frameChild' | 'labelObligation'>; children: readonly ChildHandle[] }
   | { kind: 'subgraph-group'; metadata: Omit<GraphSubgraphGroupRecipe<never>, 'children'>; children: readonly ChildHandle[] }
   | { kind: 'edge-label-group'; metadata: Omit<GraphEdgeLabelGroupRecipe<never>, 'children' | 'connector'>; connector: GraphHandle; children: readonly ChildHandle[] }
   | { kind: 'header' } | { kind: 'defs' } | { kind: 'close' }
@@ -92,7 +92,7 @@ export type PendingGraphItem = Readonly<{ sourceCapture?: boolean; sourceContext
 export type GraphWrapper = Readonly<{
   kind: 'node' | 'note' | 'subgraph' | 'concurrency-region' | 'edge-label' | 'image' | 'icon'; owner: number; diagnosticId: string; publicId?: string;
   icon?: Readonly<{ source: string; box: number }>;
-  image?: Readonly<{ source: string; width: number; height: number; pos: 't' | 'b'; constraint: 'on' | 'off' }>; className?: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; target?: string; side?: 'left' | 'right'; sourceChannels?: Readonly<{ status: 'start' | 'end' }>
+  image?: Readonly<{ source: string; width: number; height: number; pos: 't' | 'b'; constraint: 'on' | 'off' }>; className?: string; label?: string; shape?: string; semanticShape?: string; href?: string; floatingNoteId?: string; parentId?: string; from?: string; to?: string; target?: string; side?: 'left' | 'right'
 }>
 
 export interface DocumentNodePathRefs {
@@ -106,24 +106,15 @@ export interface DocumentNodePathRefs {
   readonly leftShoulder: number
 }
 
-export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string; sourceBox?: number; diagnosticIdentity?: Readonly<{ id: string; role: string }>; sourceSolidFill?: true; compound?: Readonly<{ childIndex: number; childCount: GraphCompoundChildCount }> }> &
+export type GraphSurface = Readonly<{ owner: number; identity?: number; paint: LeafPaint; className?: string }> &
   (Readonly<{ kind: 'group-lane-path'; program: GroupLanePathProgram<number> }> | Readonly<{ kind: 'curated-icon'; program: CuratedIconPath; pose: number }> | Readonly<{ kind: 'image-landscape'; vertices: readonly [number, number, number, number, number] }> | Readonly<{ kind: 'semantic-path'; program: SemanticNodePathProgram<number> }> | DocumentNodePathRefs | Readonly<{ kind: 'line'; start: number; end: number }> | Readonly<{ kind: 'top-band'; box: number; radius: number }> | Readonly<{ kind: 'circle' | 'ellipse'; ellipse: number }> | Readonly<{ kind: 'polygon'; path: number }>)
 
 export type GraphGeometrySignatureField = 'kind' | 'd' | 'points' | PaintBoundsScalar
 
-export interface GraphCompoundOccurrence { readonly sourceGeometryFields: readonly GraphGeometrySignatureField[]; readonly sourceChildPaints?: readonly LeafPaint[]; readonly diagnosticIdentity: Readonly<{ id: string; role: string }>; readonly childIndex: number; readonly childCount: GraphCompoundChildCount; /** Original whole-shape policy paint; never an emitted child-paint claim. */ readonly sourcePaint: LeafPaint }
+/** One child of a compound shape: the fields its source geometry signs, and the original whole-shape policy paint, never an emitted child-paint claim. */
+export interface GraphCompoundOccurrence { readonly sourceGeometryFields: readonly GraphGeometrySignatureField[]; readonly sourcePaint: LeafPaint }
 
-export interface GraphLabelObligation {
-  readonly id: string
-  readonly frame: 'node'
-  /** Raw semantic declaration and primary placement, distinct from written geometry. */
-  readonly declaredAvailable: Readonly<{ x: number; y: number; width: number; height: number }>
-  readonly declaredPlacement: Readonly<{ x: number; y: number }>
-  /** Same leaf observation/slab as the text; absent for an unproved frame. */
-  readonly availableOperation?: number
-}
-
-export type GraphEvent = Readonly<{ indent: number; inline?: true; noteLeader?: true; sourceBox?: number; sourceSolidFill?: true; compound?: GraphCompoundOccurrence; labelObligation?: GraphLabelObligation }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
+export type GraphEvent = Readonly<{ indent: number; inline?: true; noteLeader?: true; compound?: GraphCompoundOccurrence }> & (Readonly<{ kind: 'open'; wrapper: GraphWrapper }> | Readonly<{ kind: 'close' }> | Readonly<{ kind: 'defs' }> | Readonly<{ kind: 'leaf' | 'surface' | 'connector'; index: number }>)
 
 export interface RecordedGraphDocument extends RecordedGraphConnectors {
   paint: { work: GraphCreationPaintWork; program: GraphSourcePaintProgram }

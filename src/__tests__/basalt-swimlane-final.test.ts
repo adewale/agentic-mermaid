@@ -31,12 +31,6 @@ test('source-filled lane groups use the original path and turned-title programme
     expect(result.svg).toBe(expected.svg)
     expect(result.receipt.layoutCertification!.status).toBe(expected.receipt.layoutCertification!.status)
     const recorded = (result.output).inputs.recorded
-    for (const surface of recorded.surfaces) if (surface.kind === 'group-lane-path') {
-      // The genuine programme declares these paint operands derived, even
-      // when an outline's numbers coincide with its semantic source frame.
-      expect(surface.program.frame).not.toBe(surface.sourceBox)
-      if (surface.program.kind === 'pool-lane-outline') expect(surface.program.band).not.toBe(surface.sourceBox)
-    }
     for (const surface of result.output.surfaces.filter(surface => surface.geometry.kind === 'group-lane-path')) {
       if (surface.geometry.kind !== 'group-lane-path') throw new Error('Expected actual lane programme operands')
       expect(result.output.emission.surfaceGeometry.boxes.owner[surface.geometry.program.frame]).toBe(surface.declaredOwner)

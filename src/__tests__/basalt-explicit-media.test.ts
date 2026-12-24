@@ -14,7 +14,7 @@ test('actual explicit source bodies compose with known artwork, fallback text an
     expect(svg).toBe(onOriginal(() => renderMermaidSVG(source)))
     expect(binding.creation.complete).toBe(false)
     expect(binding.creation.uncertain).toBe(false)
-    const recordedBody = binding.recorded.surfaces.findIndex(surface => surface.diagnosticIdentity?.id === 'node-shape:A')
+    const recordedBody = binding.recorded.surfaces.findIndex(surface => surface.identity !== undefined && binding.recorded.identities[surface.identity]!.id === 'node-shape:A')
     const body = output.surfaces.find(surface => surface.sourceIndex === recordedBody)
     expect(body?.geometry.kind).toBe(kind)
     expect(output.svg).toContain(`data-semantic-shape="${semanticShape}"`)

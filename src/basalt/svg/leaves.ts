@@ -19,7 +19,7 @@ import { xmlCarriableText } from '../../shared/text-controls.ts'
 
 export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string; readonly strokeDasharray?: string }
 export type WrittenIdentity = Readonly<Pick<IdentityEntry, 'id' | 'role'>>
-interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint; readonly diagnosticIdentity?: WrittenIdentity }
+interface LeafBase { readonly owner: number; readonly identity?: number; readonly className?: string; readonly paint: LeafPaint }
 export interface RectangleOperation extends LeafBase {
   readonly kind: 'rect'
   readonly primitive: Readonly<{ kind: 'box'; index: number }>

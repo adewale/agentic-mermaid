@@ -159,7 +159,6 @@ describe('Basalt graph occupied text cover', () => {
     expect(textFaults(checked)).toContainEqual({ id: caption, by: card })
     expect(textFaults(oldCheck(ctx))).toContainEqual({ id: caption, by: card })
     expect(checked.status).toBe('failed')
-    expect(output.inputs.recorded.events.find(event => event.kind === 'leaf' && output.inputs.recorded.labelList.operations[event.index]?.diagnosticIdentity?.id === caption)?.labelObligation).toBeUndefined()
   })
 
   test('partial and translucent covers remain unverified, and rounded envelopes are not opaque interiors', () => {
@@ -303,9 +302,6 @@ describe('Basalt genuine primary node label containment', () => {
       expect(labelFaults(oldCheck(ctx, true)).includes('Start')).toBe(overflow > 0.5)
       expect(labelFaults(receipt).includes('Start')).toBe(overflow > 0.5)
       expect(receipt.checks.labels).toBe(2)
-      const event = output.inputs.recorded.events.find(event => event.labelObligation?.id === 'Start')!
-      expect(event.labelObligation!.availableOperation).toBeDefined()
-      expect(event.labelObligation!.declaredAvailable.width).toBe(ctx.positioned.nodes[0]!.width)
       expectOriginalVerdict(receipt, ctx)
     }
   })
@@ -334,8 +330,7 @@ describe('Basalt genuine primary node label containment', () => {
       else node.shape = shape
       const at = ctx.state.nodes.findIndex(node => node.source.id === 'Start'), row = ctx.state.nodes[at]!
       ctx.state.nodes[at] = { ...row, source: { ...row.source, ...(shape === 'doc' ? { semanticShape: shape } : { shape }) } }; ctx.state.refreshInputs()
-      const output = write(ctx, officialMarker.source), event = output.inputs.recorded.events.find(event => event.labelObligation?.id === 'Start')!
-      expect(event.labelObligation!.availableOperation).toBeUndefined()
+      const output = write(ctx, officialMarker.source)
       expect(labelFaults(oldCheck(ctx, true))).toContain('Start')
       expectOriginalVerdict(certifyWrittenGraphPaint(output), ctx)
     }

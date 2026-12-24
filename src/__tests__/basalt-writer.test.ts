@@ -495,7 +495,7 @@ describe('Basalt complete closed graph document', () => {
     }
     const stateSource = 'stateDiagram-v2\n[*] --> Idle\nIdle --> [*]', state = graphContext(stateSource), result = writeFinalGraphSvg(recordSourceGraph(stateSource, (state).request.renderOptions))
     expect(result.svg).toBe(renderMermaidSVG(stateSource))
-    const pair = result.surfaces.filter(surface => result.inputs.recorded.surfaces[surface.sourceIndex]!.compound)
+    const pair = result.inputs.recorded.events.flatMap(event => event.kind === 'surface' && event.compound ? [result.surfaces.find(surface => surface.sourceIndex === event.index)!] : [])
     expect(pair.length).toBe(2)
     expect(pair[0]!.declaredOwner).toBe(pair[1]!.declaredOwner)
     expect(pair[0]!.paint.fill).toBe('none'); expect(pair[0]!.paint.strokeWidth).toBe('1.5')
@@ -924,7 +924,7 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
       for (const primitive of read.inspection.primitives) {
         const shape = paintPrimitiveReadSource(primitive)
         if (shape?.kind !== 'shape' || shape.geometry.kind !== 'compound') continue
-        const pieces = recorded.events.filter(event => (event.kind === 'leaf' || event.kind === 'surface') && event.compound?.diagnosticIdentity.id === primitive.id)
+        const pieces = recorded.events.filter(event => (event.kind === 'leaf' || event.kind === 'surface') && event.compound && recorded.identities[(event.kind === 'leaf' ? recorded.labelList.operations : recorded.surfaces)[event.index]!.owner]!.id === primitive.owner?.id)
         expect(shape.childPaints?.length).toBe(pieces.length)
         for (const [at, event] of pieces.entries()) {
           if (event.kind !== 'leaf' && event.kind !== 'surface') throw new Error('Expected an emitted child')
@@ -1228,7 +1228,6 @@ describe('Basalt same-slab ordinary Flowchart diamond writer', () => {
     const checkpoint = value.state.checkpoint(), pointCount = value.state.geometry.points.length, pathCount = value.state.geometry.paths.length
     const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request), surface = recorded.surfaces.find(surface => surface.kind === 'polygon' && surface.owner === node.owner)
     if (!surface || surface.kind !== 'polygon') throw new Error('Missing actual diamond polygon')
-    expect(surface.sourceBox).toBe(node.box)
     expect(recorded.geometry.boxes.x).toBe(value.state.geometry.boxes.x)
     expect(value.state.box(node.box)).toEqual(body)
     const start = recorded.geometry.paths.pointStart[surface.path]!, count = recorded.geometry.paths.pointCount[surface.path]!
@@ -1385,9 +1384,6 @@ describe('Basalt same-slab classic numeric node cohort', () => {
           if (!text || text.kind !== 'prepared-text') throw new Error('Missing current prepared label')
           expect(recorded.labelList.texts[text.text]).toBe(node.labelBlock)
         }
-        if (node.source.shape === 'state-fork' || node.source.shape === 'state-join') {
-          expect(recorded.events.some(event => event.kind === 'leaf' && event.sourceBox === node.box && event.sourceSolidFill)).toBe(true)
-        }
       }
       const parser = new SaxesParser({ xmlns: false }), shapes: Array<Record<string, string>> = []
       parser.on('opentag', tag => { if (['rect', 'circle', 'ellipse', 'polygon', 'line'].includes(tag.name)) shapes.push({ ...tag.attributes }) })
@@ -1406,12 +1402,10 @@ describe('Basalt same-slab classic numeric node cohort', () => {
     expect(recorded.geometry.boxes.y[body.primitive.index]).toBe(frame.y)
     expect(recorded.geometry.boxes.height[body.primitive.index]).toBe(frame.height)
     expect(body.primitive.index).not.toBe(cylinder.box)
-    expect(recorded.events.find(event => event.kind === 'leaf' && event.index === recorded.labelList.operations.indexOf(body))?.sourceBox).toBe(cylinder.box)
     expect(recorded.labelList.operations.some(op => op.kind === 'rect' && op.owner === subroutine.owner && op.primitive.index === subroutine.box)).toBe(true)
     const rules = recorded.surfaces.filter(surface => surface.kind === 'line' && surface.owner === subroutine.owner)
     expect(rules).toHaveLength(2)
     for (const rule of rules) if (rule.kind === 'line') {
-      expect(rule.sourceBox).toBe(subroutine.box)
       expect(recorded.geometry.points.role[rule.start]).toBe('shape-vertex')
       expect(recorded.geometry.points.role[rule.end]).toBe('shape-vertex')
     }
@@ -1489,7 +1483,6 @@ describe('Basalt same-slab ordinary graph groups', () => {
         const label = leaves.find(op => op.kind === 'prepared-text')
         if (!label || label.kind !== 'prepared-text') throw new Error('Missing original header block')
         expect(recorded.labelList.texts[label.text]).toBe(group.labelBlock)
-        expect(recorded.events.some(event => event.kind === 'leaf' && event.sourceBox === group.box)).toBe(true)
       }
     }
   })
@@ -1574,7 +1567,6 @@ describe('Basalt original attached State-note drawing', () => {
         expect(recorded.labelList.texts[label.text]).toBe(note.textBlock)
         const shape = recorded.surfaces.find(op => op.owner === note.owner && op.kind === 'polygon')
         if (!shape || shape.kind !== 'polygon') throw new Error('Missing folded polygon')
-        expect(shape.sourceBox).toBe(note.box)
         expect(recorded.geometry.paths.pointCount[shape.path]).toBe(5)
         const leader = recorded.noteLeaders.find(op => op.owner === note.owner)
         expect(leader?.path).toBe(note.leader)
@@ -1632,7 +1624,6 @@ describe('Basalt closed numeric semantic and partial-border programs', () => {
       for (const op of boxes) {
         expect(op.primitive.index).not.toBe(node.box)
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(recorded.geometry.boxes[key][op.primitive.index]).toBe(recorded.geometry.boxes[key][node.box])
-        expect(recorded.events.find(event => event.kind === 'leaf' && event.index === recorded.labelList.operations.indexOf(op))?.sourceBox).toBe(node.box)
       }
     }
     // This huge seed proves raw provenance only; original backend admission is
@@ -1715,7 +1706,6 @@ describe('Basalt closed semantic path source programs', () => {
         if (surface.kind !== 'semantic-path') continue
         const row = value.state.nodes.find(node => node.owner === surface.owner), fact = written.surfaces[at]
         if (!row || !fact || fact.geometry.kind !== 'semantic-path') throw new Error('Missing source/written path association')
-        expect(surface.sourceBox).toBe(row.box)
         expect(recorded.labelList.texts).toContain(row.labelBlock!)
         const check = (index: number, role: 'shape-vertex' | 'curve-control') => {
           expect(recorded.geometry.points.owner[index]).toBe(row.owner); expect(recorded.geometry.points.role[index]).toBe(role); expect(recorded.geometry.points.active[index]).toBe(1)
@@ -1782,7 +1772,7 @@ describe('Basalt whole ordinary image placeholder program', () => {
         expect(wrapper.presentation.image?.source).toBe(node.source.image)
         const children = rows.filter(row => row.ancestors?.wrapper === wrapper && ['leaf', 'surface'].includes(row.event.kind))
         expect(children.map(child => child.event.kind)).toEqual(['leaf', 'surface', 'surface'])
-        for (const child of children) { expect(child.event.sourceBox).toBe(node.box); expect(child.ancestors?.parent?.wrapper.presentation.kind).toBe('node') }
+        for (const child of children) expect(child.ancestors?.parent?.wrapper.presentation.kind).toBe('node')
         const first = children[0]?.event
         if (!first || first.kind !== 'leaf') throw new Error('Missing placeholder frame')
         const frame = recorded.labelList.operations[first.index]
