@@ -1672,6 +1672,31 @@ if a family's Basalt path is not faster than its current one.
       still has the bug. Commits on this branch refer to it and do not
       close it.
 
+41. The remaining scope is built as stacked candidates (owner decision, 24
+    December 2026). This amends decisions 26 and 38.
+    - **Stacking.** A candidate may be built on one that has not merged
+      yet, and gets its CI run, review round and timing while the one below
+      finishes. If the lower one changes, the upper one takes the change by
+      merge. Nothing merges to `basalt-backend` out of order, and each
+      layer still has its own CI run and review round.
+    - **The stack.**
+      1. `basalt/cutover-a2`: Flowchart and State on Basalt by default.
+      2. `basalt/stack-b4`: batch 4 (`r9-4b`, `small-fixes`,
+         `route-savings`, `matrix`, the fix for issue #651) and decision
+         39's two commits, on top of 1.
+      3. `basalt/kit-cutover`: the other eight graph-kit families on Basalt
+         by default, on top of 2.
+    - **One flip for the eight families.** Class, ER, Architecture, C4,
+      Block, Agentflow, Usecase and Swimlane cut over in one change, and
+      their old layout code is deleted in that change (plan §4.4). The
+      comparison gates run on the commit that changes the default, before
+      the commit that deletes. Gates are reported per family, and a family
+      that fails one is taken out of the change without holding the others.
+    - **Assembly.** A dedicated integration session merges lanes into a
+      candidate, resolves conflicts and publishes the candidate branch.
+      The integrator decides what goes in, checks the merges and makes the
+      merge to `basalt-backend`.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
