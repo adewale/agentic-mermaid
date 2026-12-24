@@ -1918,7 +1918,7 @@ SVG. Memory: no leak.
 Cross-examination confirmed all seven, with one holder refuted in the
 dead-code list. Five are logged. The two minor ones are fixed in the same
 lane and not logged: the family-ownership assertions moved to a test mode
-that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-15 does
+that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-18 does
 not list what the cutover leaves dead (the adapter does not need
 `positioned-views/graph.ts`, contrary to the first list).
 
@@ -2001,7 +2001,7 @@ makes the old hooks throw.
   deletion of comparison tests.
 - **Origin:** the default changing; the calls are older.
 - **Suggested change:** the tracker and the visual rubric take the layout
-  from the public path; the remaining callers are listed in TRANS-15.
+  from the public path; the remaining callers are listed in TRANS-18.
 - **How to confirm:** scores unchanged on the head; the mutation changes
   the tracker's output.
 
@@ -2009,7 +2009,7 @@ Response: Fixed on `basalt/cutover-a2` in 9a0566a8b. The tracker and the visual
 rubric take the layout from the public path; the scores of 112 tracked
 examples and 122 rubric fixtures are unchanged. Removing any of 11 pairs of
 route stages now changes the scores; before, none did. For the pair named here
-the tracker's output changes but its test still passes. TRANS-15 lists the remaining callers and names
+the tracker's output changes but its test still passes. TRANS-18 lists the remaining callers and names
 `layout-equivalence.test.ts` as the catcher that survives.
 
 ### R13-4 (important, 0 real diagrams): large fans draw on the default while every other surface refuses them
