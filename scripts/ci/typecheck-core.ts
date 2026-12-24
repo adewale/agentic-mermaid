@@ -86,5 +86,5 @@ const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.
 const diagnostics = ts.sortAndDeduplicateDiagnostics([...ts.getPreEmitDiagnostics(program), ...handleTruthiness(program)])
 if (diagnostics.length) {
   process.stdout.write(process.stdout.isTTY ? ts.formatDiagnosticsWithColorAndContext(diagnostics, host) : ts.formatDiagnostics(diagnostics, host))
-  process.exit(1)
+  process.exit(2) // as tsc does
 }
