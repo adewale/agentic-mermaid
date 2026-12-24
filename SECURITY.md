@@ -98,15 +98,16 @@ development branch (one x86-64 core), all well inside the budgets:
 
 ### Time bounds
 
-A synchronous render cannot be interrupted in its own thread. Each surface
-that accepts source from someone else therefore runs layout where it can stop
-it, and a deadline only aborts: it never changes the geometry of a render that
+A synchronous render cannot interrupt itself. Each surface that accepts source
+from someone else therefore runs layout where it can be stopped: under the
+runtime's own script timeout, or in a process or worker that is terminated. In
+either case the code gets no chance to catch it, and a deadline only aborts: it never changes the geometry of a render that
 finishes.
 
 | Surface | Bound | On expiry |
 |---|---|---|
 | Library `renderMermaid*`, `verifyMermaid`, `layoutMermaid*` | none in-process | Run them in a worker you terminate ([Node and Bun](./docs/api.md#untrusted-input-and-deadlines), [browser](./docs/browser.md#untrusted-input-in-a-worker)). |
-| `am render`, `verify`, `mutate`, `describe`, `preview`, `render-markdown` | 120 s wall clock by default (`--timeout <s>`; `0` = none) in a child process | Exit 124, `RENDER_TIMEOUT`. `--watch` and `batch` take no deadline. |
+| `am render`, `verify`, `mutate`, `describe`, `preview`, `render-markdown` | 120 s wall clock by default (`--timeout <s>`; `0` = none). `render` (except PNG), `verify` and `describe` of regular files stop under the runtime's script timeout; every other run, native rasterizing and stdin included, is a child process that is killed | Exit 124, `RENDER_TIMEOUT`. `--watch` and `batch` take no deadline. |
 | Local MCP tools that lay out (`render_svg`, `render_ascii`, `render_png`, `verify`, `describe`, `mutate`, `build`) | 15 s wall clock per call, including queue and start-up, in a supervised subprocess; 32 queued calls; sampled 512 MiB RSS | `RENDER_TIMEOUT`; the subprocess is terminated. |
 | Local MCP `execute` | 5 s default, capped by `--max-sandbox-timeout-ms` (30 s) | `EXECUTE_TIMEOUT` |
 | Hosted MCP tools that lay out | Heavy diagrams (by pre-layout cost estimate): 10 s CPU per call in a Dynamic Worker. Others: inline, within the Worker's 30 s per-request CPU limit. One request's calls share 30 s | `RENDER_TIMEOUT` |

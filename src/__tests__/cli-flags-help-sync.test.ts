@@ -153,6 +153,16 @@ describe('--timeout deadline', () => {
     expect(result.elapsed).toBeLessThan(5_000)
   }, 30_000)
 
+  // A blocked native read cannot be interrupted, so these runs need a process to kill.
+  test.each(['a named pipe', 'stdin'])('a render waiting on %s that never delivers is stopped at the deadline', async input => {
+    const pipe = join(temp.dir(), 'never.mmd')
+    expect(spawnSync('mkfifo', [pipe]).status).toBe(0)
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, '..', '..', 'bin', 'am.ts'), 'render', input === 'stdin' ? '-' : pipe, '--timeout', '1'], { stdin: 'pipe', stdout: 'ignore', stderr: 'pipe' })
+    const status = await Promise.race([child.exited, Bun.sleep(8_000).then(() => 'still running')])
+    child.kill('SIGKILL')
+    expect({ status, stderr: await new Response(child.stderr).text() }).toEqual({ status: 124, stderr: expect.stringContaining('RENDER_TIMEOUT') })
+  }, 30_000)
+
   test('the supervised command reads piped stdin and keeps its own exit status', () => {
     const ok = am(['verify', '--timeout', '30'], 'flowchart TD\nA --> B\n')
     expect({ status: ok.status, stdout: JSON.parse(ok.stdout) }).toMatchObject({ status: 0, stdout: { ok: true, family: 'flowchart' } })
