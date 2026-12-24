@@ -487,11 +487,18 @@ gone from code and current docs. Dated documents may keep old words.
     `stateNoteRoomFromFrames`, `estimateNodeSize`, `translateGraphGeometryY`,
     and the re-exports of TRANS-9) and error classes from `layout/pass.ts`;
     move those first.
-  - Not dead: `lowerGraphScene` (`src/renderer.ts`) and
-    `projectGraphPositioned` (`src/positioned-views/graph.ts`). Strict and
-    sketch renders, `verify` and the resolved-Scene API lower the positioned
-    result that Basalt's Scene adapter returns, and debug layout JSON projects
-    it.
+  - `projectGraphPositioned` (`src/positioned-views/graph.ts`): Basalt's Scene
+    adapter does not use it (it projects through `projectGraphFields`). On the
+    default path only debug layout JSON (`layoutMermaid` with `debug: true`)
+    reaches it, through the Flowchart and State hooks' `projectPositioned`. Its
+    importers are those two hooks, the Swimlane and Agentflow hooks and
+    `src/agent/family-layouts.ts`: it goes when those two families cut over
+    and the debug projection has another source.
+  - Not dead: `lowerGraphScene` (`src/renderer.ts`). Strict and sketch renders,
+    `verify` and the resolved-Scene API lower the positioned result that the
+    Scene adapter returns. `src/layout/flowchart-viewport.ts` and
+    `src/flowchart/layout-input.ts` stay too: Basalt's own producer
+    (`src/basalt/graph/resolved-produce.ts`) imports both.
 
   **Before the parity tests or the old engine go: tests that still read it.**
   Since the cutover `layoutGraphSync` lays out no shipped Flowchart or State
@@ -500,6 +507,14 @@ gone from code and current docs. Dated documents may keep old words.
   (`eval/shared/public-graph-layout.ts`, or the public API) before its
   old-engine arm is deleted. `heuristic-tracker.test.ts`, `bun run track` and
   the visual rubric already read the public layout.
+  - `layout-equivalence` is the catcher that survives. With two route stages
+    removed (`alignRouteLayers` and `centerRoutePeers`), G1a and the tracker
+    test pass and nine tests in seven files fail: this one, which compares the
+    public layout with a committed baseline, and six that compare with the old
+    engine and go with it (`basalt-certified-candidate`,
+    `basalt-balanced-candidate`, `basalt-produce`, `basalt-agentflow-family`,
+    `basalt-usecase-family`, `basalt-architecture`). Keep it when W4.6 deletes
+    the comparisons.
   - 21 `basalt-*` test files compare Basalt with the engine: W4.6 deletes the
     comparison, and any rule only they check on Basalt joins this list.
   - Hard metrics and route contracts over a corpus or generator. The tracker
