@@ -5,6 +5,7 @@ import { ResolvedSceneError } from '../scene/resolved-error.ts'
 // wrapping. Must stay free of node:* imports so it bundles for workerd.
 
 import type { Node as AcornNode } from 'acorn'
+import { parse as parseJavaScript } from 'acorn'
 import { verifyMutationResult } from '../agent/apply.ts'
 import { publishedEdit } from '../agent/mutate.ts'
 import * as mermaid from '../agent/core.ts'
@@ -13,7 +14,6 @@ import type { DiagramKind } from '../agent/types.ts'
 import { ParsedDiagramFamilyMismatchError, RenderCapabilityError } from '../render-contract.ts'
 import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { CodeModeHostPolicy } from '../render-host-policy.ts'
-import { javaScriptParser } from './acorn.ts'
 
 export type ExecutionTraceCall =
   | { verb: 'parse'; diagram?: number; source?: string }
@@ -782,7 +782,6 @@ export function codeModeExpressionPayload(code: string): string {
 /** [start, end) of the final meaningful top-level expression statement, with
  * its terminating semicolon excluded, or undefined when there is none. */
 function finalExpressionStatement(code: string): { start: number; end: number } | undefined {
-  const parseJavaScript = javaScriptParser()
   try {
     // Parse in the function context we execute: new.target and return are
     // legal here, while strict-mode syntax restrictions apply in both hosts.
@@ -863,7 +862,6 @@ export function firstStackFrame(stack: unknown, fileName: string): { line: numbe
  * coordinates. A failure past the agent's last line (an unterminated block or
  * literal) is reported at the end of the code. */
 function codeModeSyntaxLocation(code: string): CodeModeLocation | undefined {
-  const parseJavaScript = javaScriptParser()
   try {
     parseJavaScript(`${STATEMENT_PARSE_PREFIX}${code}\n}`, { ecmaVersion: 'latest', sourceType: 'script', locations: true })
     return undefined
@@ -922,7 +920,6 @@ export function codeModeStatementWrap(code: string): readonly [open: string, clo
 /** Whether a top-level function declaration shares its name with another
  *  function declaration or with a `var` anywhere in the function body. */
 function blockRejectsDeclarations(code: string): boolean {
-  const parseJavaScript = javaScriptParser()
   let ast: AcornNode
   try { ast = parseJavaScript(`${STATEMENT_PARSE_PREFIX}${code}\n}`, { ecmaVersion: 'latest', sourceType: 'script' }) } catch { return false }
   const body = ((ast as unknown as { body: Array<{ body: { body: Array<AcornNode & Record<string, unknown>> } }> }).body[0]!.body.body)
@@ -1000,9 +997,6 @@ const REALM_UNSUPPORTED_IDENTIFIERS = new Set(['Atomics', 'SharedArrayBuffer', '
  * distinguish regex literals from division safely and previously created both
  * false positives and a dynamic-import screening bypass. */
 function parseCodeModeAst(code: string): AcornNode | undefined {
-  // Outside the try: a parser that fails to load must not read as code that
-  // does not parse, which would skip the screen.
-  const parseJavaScript = javaScriptParser()
   const stripped = codeModeExpressionPayload(code)
   const candidates = [
     `function __agent_code__(){"use strict"; return (\n${stripped}\n)}`,

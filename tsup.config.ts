@@ -28,8 +28,6 @@ export default defineConfig({
     'd3-sankey.node': 'src/sankey/d3-sankey.node.ts',
     entities: 'src/entities.ts',
     'entities.node': 'src/entities.node.ts',
-    acorn: 'src/mcp/acorn.ts',
-    'acorn.node': 'src/mcp/acorn.node.ts',
   },
   format: ['esm'],
   // Type declarations only for importable library entries, not CLI bins.
@@ -83,8 +81,6 @@ export default defineConfig({
         args.kind === 'entry-point' ? undefined : { path: '#d3-sankey', external: true })
       build.onResolve({ filter: /^entities(?:\/decode)?$/ }, args =>
         ({ path: /[\\/]src[\\/]entities\.ts$/.test(args.importer) ? args.path : '#entities', external: true }))
-      build.onResolve({ filter: /\/acorn\.ts$/ }, args =>
-        args.kind === 'entry-point' ? undefined : { path: '#acorn', external: true })
       build.onResolve({ filter: /\/elk-solver\.ts$/ }, args =>
         args.kind === 'entry-point' ? undefined : { path: '#elk-solver', external: true })
     },

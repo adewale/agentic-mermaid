@@ -79,10 +79,6 @@
       "node": "./dist/entities.node.js",
       "default": "./dist/entities.js"
     },
-    "#acorn": {
-      "node": "./dist/acorn.node.js",
-      "default": "./dist/acorn.js"
-    },
     "#optional-kernels": "./dist/optional-kernels.node.js"
   },
   "bin": {
