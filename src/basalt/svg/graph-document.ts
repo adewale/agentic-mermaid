@@ -8,7 +8,7 @@ import { decodeXML } from 'entities'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { escapeAttr, renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
-import { isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
+import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../render-contract.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
@@ -524,7 +524,8 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
     shape: fields => shape(fields as ShapeFields),
     text: fields => text(fields),
     graphNodeGroup(r, source) {
-      if (r.href && !isSafeActionHref(r.href)) throw new TypeError('Graph node interaction must be a safe inert href')
+      // The parser's own rule for a link; a control character in one is escaped.
+      if (r.href && !/^(?:https?:|mailto:)/i.test(r.href)) throw new TypeError('Graph node interaction must be a safe inert href')
       return group(`<g class="${esc(r.className)}" data-id="${esc(r.publicId)}" data-label="${esc(sanitizeDisplayLines(r.label))}" data-shape="${esc(r.shape)}"${r.semanticShape ? ` data-semantic-shape="${esc(r.semanticShape)}"` : ''}${r.href ? ` data-href="${esc(r.href)}" role="link" tabindex="0"` : ''}${r.floatingNoteId !== undefined ? ` data-floating-note-id="${esc(r.floatingNoteId)}"` : ''} data-role="${r.role}">`,
         r.publicId, r.id, 'node', r.children, source)
     },
