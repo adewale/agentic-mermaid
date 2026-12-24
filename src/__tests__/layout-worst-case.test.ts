@@ -94,7 +94,7 @@ describe('worst-case layout inputs finish within a bounded time', () => {
 
 // The largest fan inside the Scene's 50,000 points is 57 x 57. Each surface
 // draws or positions it, and each refuses the next size with the same error.
-describe('every surface gives one answer on a fan at the Scene point limit', () => {
+describe('every surface gives one answer at the Scene work limits', () => {
   const refusal = 'DIAGRAM_WORK_LIMIT: the drawn diagram needs more than 50000 scene points, the host limit; split the diagram or reduce its nodes and relationships'
   const parsed = (source: string) => { const result = parseRegisteredMermaid(source); if (!result.ok) throw new Error('fan did not parse'); return result.value }
   const drawn = (svg: string): string => svg.startsWith('<svg') ? 'accepted' : 'not svg'
@@ -120,6 +120,14 @@ describe('every surface gives one answer on a fan at the Scene point limit', () 
   for (const [surface, run] of Object.entries(SURFACES)) test(surface, () => {
     const outcome = (n: number): string => { try { return run(fan(n)) } catch (error) { return (error as Error).message } }
     expect([57, 58, 60].map(outcome)).toEqual(['accepted', refusal, refusal])
+  }, BOUND_MS * 4)
+
+  // A label is written twice, as text and as data-label, so its node's group
+  // passes the 5,000,000 bytes allowed one serialization before any one mark does.
+  for (const [surface, run] of Object.entries(SURFACES)) test(`${surface}, on a group's composed bytes`, () => {
+    const labelled = (lines: number) => `flowchart LR\nA["${Array.from({ length: lines }, () => '&'.repeat(1000)).join('<br/>')}"] --> B`
+    const outcome = (lines: number): string => { try { return run(labelled(lines)) } catch (error) { return (error as Error).message } }
+    expect([450, 520].map(outcome)).toEqual(['accepted', expect.stringMatching(/^Scene validation failed: scene\.\S+: has an oversized SVG serialization$/)])
   }, BOUND_MS * 4)
 
   // The SVG's other two aggregate limits, on both pipelines. The unit run's

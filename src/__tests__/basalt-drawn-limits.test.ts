@@ -1,17 +1,15 @@
 // The work-limit walk over a Basalt drawing is skipped when an upper bound on
-// each total rules a refusal out, so the bounds must never be below what the
+// each figure rules a refusal out, so the bounds must never be below what the
 // validator charges: one that is would let an oversized drawing through.
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 import '../index.ts'
-import { assertDrawnGraphLimits, boundDrawnGraph, chargeDrawnGraph } from '../basalt/graph/drawn-limits.ts'
+import { assertDrawnGraphLimits, boundDrawnGraph, chargeDrawnGraph, type DrawnGraphCharges } from '../basalt/graph/drawn-limits.ts'
 import { withResolvedCertifiedRouteGraph } from '../basalt/graph/resolved-candidate.ts'
 import { originalGraphicalStagingEligible } from '../graphical-staging-eligibility.ts'
 import { detectDiagramType } from '../mermaid-source.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
-import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
-import type { SceneCharges } from '../scene/scene-validation-core.ts'
 import type { RenderOptions } from '../types.ts'
 import { STRUCTURAL_FAMILY_ARBS } from './helpers/family-structural-arbs.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
@@ -24,9 +22,9 @@ const OPTIONS: Record<string, RenderOptions> = {
   'a dark look, transparent': { style: 'dracula', transparent: true },
   'a look with its own corners': { style: { roles: { node: { cornerRadius: 7 }, edge: { bendRadius: 9 } } } },
 }
-const TOTALS = ['points', 'nodes', 'textBytes', 'serializationBytes'] as const
+const FIGURES = ['points', 'nodes', 'textBytes', 'serializationBytes', 'largestBytes'] as const
 
-/** Each total whose bound is too low, and whether the drawing was refused;
+/** Each figure whose bound is too low, and whether the drawing was refused;
  * undefined when Basalt does not write the request. */
 function judge(source: string, options: RenderOptions): { low: string[]; refused: boolean } | undefined {
   const request = resolveRenderRequestForExecution(source, options, 'svg')
@@ -34,14 +32,18 @@ function judge(source: string, options: RenderOptions): { low: string[]; refused
   return withResolvedCertifiedRouteGraph(request, value => {
     const { output } = value.write(), bound = boundDrawnGraph(output)
     const refusal = (run: () => unknown): string | undefined => {
-      try { run(); return undefined } catch (error) { if (error instanceof DiagramWorkLimitError) return (error as Error).message; throw error }
+      try { run(); return undefined } catch (error) {
+        const { code, message } = error as Error & { code?: string }
+        if (code === 'DIAGRAM_WORK_LIMIT' || code === 'SCENE_VALIDATION_FAILED') return message
+        throw error
+      }
     }
-    let charged: SceneCharges | undefined
+    let charged: DrawnGraphCharges | undefined
     const walked = refusal(() => { charged = chargeDrawnGraph(output) })
     expect(refusal(() => assertDrawnGraphLimits(output))).toBe(walked)
     if (!charged) return { low: [], refused: true }
     const exact = charged
-    return { low: TOTALS.filter(total => bound[total] < exact[total]).map(total => `${total}: bound ${bound[total]}, charged ${exact[total]}`), refused: false }
+    return { low: FIGURES.filter(figure => bound[figure] < exact[figure]).map(figure => `${figure}: bound ${bound[figure]}, charged ${exact[figure]}`), refused: false }
   })
 }
 
@@ -55,10 +57,23 @@ describe('the work-limit bounds are never below the validator’s totals', () =>
 
   test('on fans up to and past the point limit', () => {
     const names = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => prefix + index).join(' & ')
-    for (let n = 40; n <= 62; n++) {
+    for (const n of [40, 45, 50, 55, 56, 57, 58, 59, 62]) {
       expect({ n, ...judge(`flowchart TD\n${names('a', n)} --> ${names('b', n)}`, {}) }).toEqual({ n, low: [], refused: n > 57 })
     }
   }, 240_000)
+
+  // The composed group reaches 5,000,000 bytes at 493,044 ampersands, where
+  // the current pipeline's direct writer refuses the next one too.
+  test.each([
+    ['a node', (label: string) => `flowchart LR\nA["${label}"] --> B`],
+    ['a nested node', (label: string) => `flowchart LR\nsubgraph P[Outer]\nsubgraph S[In 界]\nA["${label}"]\nend\nend`],
+    ['a State', (label: string) => `stateDiagram-v2\nstate "${label}" as A\nA --> B`],
+  ])('on a group at the byte limit of one serialization: %s', (_name, source) => {
+    const judged = [493_000, 493_044, 493_045, 520_000].map(count =>
+      judge(source((`${'&'.repeat(1000)}<br/>`).repeat(Math.floor(count / 1000)) + '&'.repeat(count % 1000)), {}))
+    expect(judged.map(result => result?.refused)).toEqual([false, false, true, true])
+    expect(judged.flatMap(result => result?.low)).toEqual([])
+  }, 120_000)
 
   // Shapes with polygons and compounds, every end marker, curves (sampled
   // points), wide and escaped text, invisible links and custom marker paint.
