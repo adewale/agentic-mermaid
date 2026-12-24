@@ -3,13 +3,17 @@
 // Every real diagram (eval/quality/real-diagrams.ts) of the graph-kit families
 // goes through two arms: A, the public call with the graph-kit switch at
 // 'current' (selectBasaltGraphKit in src/render-options-snapshot.ts), the
-// current pipeline, and B, the same call at 'kit', so Basalt serves every
-// request it can. For each output kind it compares the bytes the
+// current pipeline, and B, the same call on Basalt (--pipeline). A family whose
+// old layout is deleted has no arm A: it is named and left out of the
+// comparison; compare it through g1b.ts captures from a checkout that still
+// has the layout. For each output kind it compares the bytes the
 // two arms produce and reports, per kind, facet and family, how many are
 // identical, different, or declined by Basalt (B fell back to the public path).
 //
 //   bun eval/basalt/kit-oracle.ts [options]
 //     --families a,b    only these graph-kit families (default: all ten)
+//     --pipeline P      arm B: `basalt`, all ten families on Basalt (the default here), or
+//                       `default`, what ships (pipelines.ts)
 //     --quick           every eighth diagram per family plus the landmark diagrams below
 //     --ids a,b         only these diagram ids
 //     --kinds a,b       only these output kinds (see KINDS; default: all)
@@ -47,11 +51,14 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RenderOptions } from '../../src/types.ts'
+import { GRAPH_KIT, pipelineNamed, PipelineError, pipelinesOf } from './pipelines.ts'
 
 const argv = process.argv.slice(2)
 const flag = (name: string) => argv.includes(name)
 const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
 const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
+const pipeline = pipelineNamed(flag('--pipeline') ? value('--pipeline') ?? '' : 'basalt')
+if (pipeline === 'current') throw new PipelineError('Arm A is the current pipeline; for a comparison with itself use --aa')
 const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
@@ -61,12 +68,11 @@ const { renderMermaidPNG, layoutMermaid, layoutMermaidWithReceipt, parseRegister
 const { renderMermaidASCIIWithReceipt } = await import('../../src/ascii.ts')
 const { prepareRenderInput } = await import('../../src/agent/render-input.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
-const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
+const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
-// No entry loads the families that have not cut over.
-await import('../../src/basalt/graph-kit-pending.ts')
+const pipelines = await pipelinesOf(join(import.meta.dir, '..', '..'), pipeline === 'basalt')
 const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -89,7 +95,6 @@ interface Kind {
   scope: 'sync' | 'lazy'
 }
 
-const GRAPH_KIT = ['flowchart', 'state', 'agentflow', 'usecase', 'swimlane', 'c4', 'block', 'er', 'class', 'architecture']
 // The five slowest real Flow/State diagrams of 22 December and the eleven whose
 // certificate Basalt downgrades (OUTPUT_SCOPE); --quick always keeps them.
 const LANDMARKS = new Set(['mermaid-3856', 'xmiksay-mermaid-397', 'pele-100', 'mermaid-4813', 'frankenmermaid-14',
@@ -159,20 +164,22 @@ function declineReason(request: ResolvedRenderRequest): string {
 
 // Arm A: the default selection is Basalt, so the oracle selects the current
 // pipeline outright.
-selectBasaltGraphKit('current')
+pipelines.select('current')
 
-/** Arm B: the public call with the graph-kit switch at 'kit'. The switch is
+/** Arm B: the public call on the pipeline --pipeline names. The switch is
  * global, so it stays set across the lazy entry's awaits. Positioned
  * consumers get the Scene adapter for the synchronous part. */
 async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
-  selectBasaltGraphKit('kit')
-  try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit('current') }
+  pipelines.select(pipeline)
+  try { return await withBasaltGraphLayout(run) } finally { pipelines.select('current') }
 }
 
 // The eight families whose own `layout` hook takes Basalt: count its layouts.
 let hookLayouts = 0
 for (const id of ['agentflow', 'architecture', 'block', 'c4', 'class', 'er', 'swimlane', 'usecase'] as const) {
-  const family = basaltFamily(id)
+  // Under `default`, no entry installs a family that has not cut over.
+  let family: ReturnType<typeof basaltFamily>
+  try { family = basaltFamily(id) } catch { continue }
   installBasaltFamily(id, { ...family, layout: ctx => { const positioned = family.layout(ctx); hookLayouts++; return positioned } })
 }
 
@@ -244,10 +251,32 @@ const ids = list('--ids'), quick = flag('--quick'), aa = flag('--aa')
 const timeIds = value('--time') === 'none' ? [] : (list('--time') ?? ['svg:default']).filter(id => kinds.some(kind => kind.id === id))
 const rounds = Number(value('--rounds') ?? 5)
 const seen = new Map<string, number>()
-const diagrams = (await realDiagrams()).map(diagram => ({ ...diagram, family: familyOf(diagram) }))
+const selected = (await realDiagrams()).map(diagram => ({ ...diagram, family: familyOf(diagram) }))
   .filter(diagram => families.includes(diagram.family))
   .filter(diagram => { const index = seen.get(diagram.family) ?? 0; seen.set(diagram.family, index + 1); return !quick || index % 8 === 0 || LANDMARKS.has(diagram.id) })
   .filter(diagram => !ids || ids.includes(diagram.id))
+
+// Which arms each family has: the switch's name does not say, so render one of
+// its diagrams on each and see which pipeline drew it.
+const noCurrent: string[] = [], noBasalt: string[] = []
+if (!aa) {
+  const svg = KINDS[0]!
+  for (const family of families) {
+    const own = selected.filter(diagram => diagram.family === family)
+    if (!own.length) continue
+    const [{ source }] = own as [typeof own[number]]
+    if (pipelines.servedByBasalt(() => svg.public(source))) noCurrent.push(family)
+    let served = false
+    for (const diagram of own) if ((served = (await observedBasalt(svg, diagram.source)).service.served)) break
+    if (served) continue
+    if (pipeline === 'basalt') throw new PipelineError(`${family}: both arms ran the same pipeline (current)`)
+    noBasalt.push(family)
+  }
+  if (noCurrent.length) console.error(`no current pipeline here: ${noCurrent.join(', ')}. ${flag('--g1a') ? 'Checked on Basalt alone, with no baseline certificate' : 'NOT COMPARED: compare g1b.ts captures with a checkout that still has the old layout'}`)
+  if (noBasalt.length) console.error(`not on Basalt by default: ${noBasalt.join(', ')}. ${flag('--g1a') ? 'Checked on the current pipeline alone' : 'NOT COMPARED'}`)
+}
+const diagrams = flag('--g1a') ? selected : selected.filter(diagram => !noCurrent.includes(diagram.family) && !noBasalt.includes(diagram.family))
+if (!diagrams.length) throw new PipelineError('Nothing to compare: no selected family has both pipelines here')
 
 // ---------------------------------------------------------------- G1a arm
 if (flag('--g1a')) process.exit(await runG1a())
@@ -274,7 +303,7 @@ async function runG1a(): Promise<number> {
   }
   // Current pipeline: the Flowchart and State geometry the family's layout
   // hook places for this request. Basalt: the geometry its Scene adapter served.
-  const pipelines = (family: string): Array<import('./g1a.ts').Pipeline> => [
+  const armsOf = (family: string) => ([
     { name: 'current', within: async run => run(), render,
       layout: (source, options) => ({ layout: layoutMermaidWithReceipt(source, options).layout, positioned: ROUTED.has(family) ? positionedOf(source, options) : undefined }) },
     { name: 'basalt', within: run => basaltOn(run), render,
@@ -289,7 +318,7 @@ async function runG1a(): Promise<number> {
         if (ROUTED.has(family) && positioned === undefined) throw new Error('Basalt served no Flowchart/State layout')
         return { layout: artifact.layout, positioned }
       } },
-  ]
+  ] satisfies Array<import('./g1a.ts').Pipeline>).filter(({ name }) => !(name === 'current' ? noCurrent : noBasalt).includes(family))
   const allowed = g1a.loadAllowList()
   type Row = { id: string; cell: string; family: string; pipeline: string; status: string; baseline?: string; findings: string[]; worse: boolean; allowed?: string; ms: number }
   const rows: Row[] = [], skipped: Array<{ id: string; reason: string }> = []
@@ -301,7 +330,7 @@ async function runG1a(): Promise<number> {
     for (const source of built.sources) {
       const id = cell === 'default' ? source.id : `${source.id} [${cell}]`
       let baseline: string | undefined
-      for (const pipeline of pipelines(diagram.family)) {
+      for (const pipeline of armsOf(diagram.family)) {
         const seen = await g1a.observe(pipeline, rubrics, source, options)
         const worse = baseline !== undefined && g1a.worseStatus(seen.status, baseline as typeof seen.status)
         const allow = worse ? allowed.find(a => a.id === id && a.pipeline === pipeline.name)?.reason : undefined
@@ -480,7 +509,7 @@ let cacheLeak: Record<string, unknown> | undefined
 if (flag('--cache')) {
   const dir = mkdtempSync(join(tmpdir(), 'kit-oracle-')), refFile = join(dir, 'cold.json')
   writeFileSync(refFile, JSON.stringify(coldRef))
-  const passthrough = ['--families', '--ids', '--kinds'].flatMap(name => value(name) ? [name, value(name)!] : []).concat(quick ? ['--quick'] : [], aa ? ['--aa'] : [])
+  const passthrough = ['--pipeline', '--families', '--ids', '--kinds'].flatMap(name => value(name) ? [name, value(name)!] : []).concat(quick ? ['--quick'] : [], aa ? ['--aa'] : [])
   const env = { ...process.env }
   delete env.AGENTIC_MERMAID_ELK_CACHE; delete env.AGENTIC_MERMAID_EXPERIMENTS
   cacheLeak = {}
@@ -506,7 +535,8 @@ if (flag('--cache')) {
 }
 
 const report = {
-  arms: aa ? 'A/A: public vs public' : 'A: public, B: Basalt where it serves',
+  arms: aa ? 'A/A: public vs public' : `A: current, B: ${pipeline}`,
+  notCompared: { noCurrentPipeline: noCurrent, notOnBasalt: noBasalt },
   caches: 'off (AGENTIC_MERMAID_ELK_CACHE=0, output-cache experiment off)',
   diagrams: diagrams.length, perFamily: Object.fromEntries(GRAPH_KIT.map(f => [f, diagrams.filter(d => d.family === f).length]).filter(([, n]) => n)),
   seconds: +((performance.now() - started) / 1000).toFixed(1),
@@ -518,6 +548,7 @@ if (flag('--json')) { console.log(JSON.stringify(report, null, 1)); process.exit
 
 // ---------------------------------------------------------------- text report
 const pad = (s: string | number, n: number) => String(s).padEnd(n)
+if (noCurrent.length || noBasalt.length) console.log(`NOT COMPARED: ${[...noCurrent.map(f => `${f} (no current pipeline here)`), ...noBasalt.map(f => `${f} (not on Basalt by default)`)].join(', ')}`)
 console.log(`kit-oracle: ${report.arms}; caches ${flag('--cache') ? 'off, plus the cache-leak check' : 'off'}; ${diagrams.length} diagrams (${Object.entries(report.perFamily).map(([f, n]) => `${f} ${n}`).join(', ')}); ${report.seconds} s`)
 if (Object.keys(cacheHits).length) console.log(`cross-request cache hits (elk-layout, positioned-layout, direct-drawing): ${JSON.stringify(cacheHits)}`)
 console.log('\nidentical / different / B-declined per output and family (declined that still differ in brackets)')

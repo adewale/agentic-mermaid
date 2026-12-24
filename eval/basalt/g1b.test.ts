@@ -88,3 +88,21 @@ test('classify: a non-numeric difference between bare SVG files, with no capture
   expect(result.code, result.err).toBe(1)
   expect(Object.fromEntries((JSON.parse(result.out).differences as Array<{ id: string; class: string }>).map(d => [d.id, d.class]))).toEqual({ 'a.svg': 'unclassified', 'b.svg': 'numeric' })
 })
+
+// Both of these pipelines draw a Flowchart with Basalt, so a comparison of
+// them would find nothing whatever Basalt drew.
+test('classify: two pipelines of one checkout that drew every render the same way compare nothing, and fail', () => {
+  const sources = temp.file('one.json', JSON.stringify([{ id: 'one', family: 'flowchart', source: SOURCE }]))
+  const [a, b] = [temp.dir(), temp.dir()]
+  for (const [out, pipeline] of [[a, 'default'], [b, 'basalt']] as const) expect(cli('capture', '--out', out, '--pipeline', pipeline, '--sources', sources).code).toBe(0)
+  const result = cli('classify', a, b, '--json')
+  expect(JSON.parse(result.out)).toMatchObject({ compared: 0, notCompared: { flowchart: { basalt: 1 } }, failing: [] })
+  expect(result.code).toBe(1)
+  expect(result.err).toContain('both arms ran the same pipeline')
+}, 60_000)
+
+test('capture: a pipeline name that is not one of the three is refused', () => {
+  const result = cli('capture', '--out', temp.dir(), '--pipeline', 'flowchart-state')
+  expect(result.code).not.toBe(0)
+  expect(result.err).toContain('current, default, basalt')
+})

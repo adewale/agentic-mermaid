@@ -416,7 +416,7 @@ gone from code and current docs. Dated documents may keep old words.
   Architecture, C4, Block, Use Case, Agentflow and Swimlane have no other layout. `'current'`
   selects the current pipeline for the other three, and the direct drawing of
   Agentflow and Swimlane, for comparisons (`AM_TEST_BACKEND=current`;
-  `AM_TEST_BACKEND=kit` puts ER on Basalt).
+  `AM_TEST_BACKEND=basalt` puts ER on Basalt).
   The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When

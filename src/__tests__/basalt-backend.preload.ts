@@ -1,8 +1,8 @@
 // The unit run's graph-kit selection (render-options-snapshot.ts), loaded by
 // fc-seed.preload.ts in every run:
-//   default                  Basalt serves the families the shipped entries
+//   AM_TEST_BACKEND=default  (or unset) Basalt serves the families the shipped entries
 //                            load (basalt/graph-kit.ts).
-//   AM_TEST_BACKEND=kit      Basalt serves those not cut over too
+//   AM_TEST_BACKEND=basalt   Basalt serves those not cut over too
 //                            (basalt/graph-kit-pending.ts; the unit-basalt job).
 //   AM_TEST_BACKEND=current  the current pipeline serves every family, for
 //                            comparing a failure with it.
@@ -26,7 +26,7 @@ else {
   // preload adds no render modules to a test's graph. Loading
   // basalt/graph-kit.ts installs the real family layouts and Scene adapter in
   // place of these, and its staged writers after this one, which declines.
-  const pending = process.env.AM_TEST_BACKEND === 'kit', require = createRequire(import.meta.url)
+  const pending = process.env.AM_TEST_BACKEND === 'basalt', require = createRequire(import.meta.url)
   const load = () => { require('../basalt/graph-kit.ts'); if (pending) require('../basalt/graph-kit-pending.ts') }
   installStagedGraphicalRenderer(() => { load(); return undefined })
   installStagedGraphLayout((request, source) => { load(); return stagedGraphLayout()!(request, source) }, basaltGraphKitSelected)

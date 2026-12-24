@@ -1,7 +1,7 @@
 // G1b (plan §6, decision 25): classify every byte difference between two SVG
 // sets, a baseline and a candidate (two pipelines, or two revisions).
 //
-//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|flowchart-state|basalt]
+//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|default|basalt]
 //                                  [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]
 //   bun eval/basalt/g1b.ts classify <baseline-dir> <candidate-dir> [--approvals <file>] [--json]
 //
@@ -15,9 +15,10 @@
 // cell. It writes one `<n>.svg` per entry and `index.json` with each entry's
 // id, source, certificate (without its work count, which decision 28 never
 // compares between pipelines), public layout and painting, which the quality
-// scorer reads. `--pipeline` sets the graph-kit switch: `current` (the
-// default here), `flowchart-state` (what ships) or `basalt` (the whole kit).
-// Run it twice to get the two sets.
+// scorer reads, and which pipeline drew it. `--pipeline` is `current` (the
+// value when it is left out), `default` (what ships) or `basalt` (all ten
+// families on Basalt); see pipelines.ts. Run it twice to get the two sets. A
+// `basalt` capture fails when a family in it never ran on Basalt.
 //
 // `classify` pairs the sets by diagram id (a directory of bare `.svg` files
 // pairs by file name) and puts each byte difference in one class:
@@ -37,8 +38,12 @@
 //                 set without captured layouts for a non-numeric difference,
 //                 a certificate that says something else with the same
 //                 status, a diagram present on one side only.
-// It exits 1 when a difference is geometric, worse or unclassified without an
-// approval entry for that diagram and class; numeric differences never fail.
+// When the sets are two pipelines of one checkout, a render both of them drew
+// with the same one is counted as not compared, by family: a family whose old
+// layout is deleted needs its baseline from another checkout (--root).
+// It exits 1 when no render was compared, or when a difference is geometric,
+// worse or unclassified without an approval entry for that diagram and class;
+// numeric differences never fail.
 // Approval entries: [{ "id": "<diagram id>", "class": "geometric", "reason": "..." }].
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -46,6 +51,7 @@ import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 import type { Painting } from '../shared/painted-text.ts'
+import { GRAPH_KIT, PIPELINES, pipelineNamed, PipelineError, pipelinesOf } from './pipelines.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 // Read at module load by the renderer (src/elk-instance.ts, src/experimental-performance.ts):
@@ -56,8 +62,8 @@ const { drawnContent, familyOf } = await import('./g1a.ts')
 const { matrixInputs, optionCells } = await import('./option-matrix.ts')
 export const NUMERIC_TOLERANCE = 1e-6
 
-interface Entry { id: string; cell?: string; family?: string; source?: string; svg?: string; error?: string; status?: string; certificate?: string; layout?: RenderedLayout; painting?: Painting }
-interface SvgSet { label: string; entries: Map<string, Entry> }
+interface Entry { id: string; cell?: string; family?: string; source?: string; svg?: string; error?: string; status?: string; certificate?: string; layout?: RenderedLayout; painting?: Painting; drawnBy?: 'current' | 'basalt' }
+interface SvgSet { label: string; pipeline?: string; root?: string; entries: Map<string, Entry> }
 
 // ---------------------------------------------------------------- reading sets
 
@@ -66,9 +72,9 @@ const safeName = (id: string, index: number) => `${String(index).padStart(4, '0'
 function readSet(dir: string): SvgSet {
   const index = join(dir, 'index.json'), entries = new Map<string, Entry>()
   if (existsSync(index)) {
-    const recorded = JSON.parse(readFileSync(index, 'utf8')) as { label: string; entries: Array<Entry & { file?: string }> }
+    const recorded = JSON.parse(readFileSync(index, 'utf8')) as { label: string; pipeline?: string; root?: string; entries: Array<Entry & { file?: string }> }
     for (const { file, ...entry } of recorded.entries) entries.set(entry.id, { ...entry, ...file ? { svg: readFileSync(join(dir, file), 'utf8') } : {} })
-    return { label: recorded.label, entries }
+    return { label: recorded.label, pipeline: recorded.pipeline, root: recorded.root, entries }
   }
   for (const file of readdirSync(dir).filter(name => name.endsWith('.svg')).sort()) entries.set(file, { id: file, svg: readFileSync(join(dir, file), 'utf8') })
   return { label: dir, entries }
@@ -193,10 +199,19 @@ export async function classify(baselineDir: string, candidateDir: string, approv
   const differences: Difference[] = []
   // Per cell, what was compared too: a cell that never ran must not read as clean.
   const cells: Record<string, { compared: number; differ: number; failing: number }> = {}
+  // Two pipelines of one checkout compare only where each drew its own.
+  const notCompared: Record<string, { current: number; basalt: number }> = {}, across = base.pipeline !== cand.pipeline && base.root === cand.root
+  let compared = 0
   for (const id of ids) {
-    const cell = (base.entries.get(id) ?? cand.entries.get(id))!.cell ?? 'default', tally = cells[cell] ??= { compared: 0, differ: 0, failing: 0 }
+    const [a, b] = [base.entries.get(id), cand.entries.get(id)]
+    if (across && a?.drawnBy && a.drawnBy === b?.drawnBy) {
+      (notCompared[a.family ?? 'unknown'] ??= { current: 0, basalt: 0 })[a.drawnBy]++
+      continue
+    }
+    compared++
+    const cell = (a ?? b)!.cell ?? 'default', tally = cells[cell] ??= { compared: 0, differ: 0, failing: 0 }
     tally.compared++
-    const found = classifyOne(id, base.entries.get(id), cand.entries.get(id), quality)
+    const found = classifyOne(id, a, b, quality)
     if (!found) continue
     const approval = approvals.find(a => a.id === id && a.class === found.class)
     tally.differ++
@@ -204,7 +219,7 @@ export async function classify(baselineDir: string, candidateDir: string, approv
     differences.push({ ...found, cell, ...approval ? { approved: approval.reason } : {} })
   }
   const failing = differences.filter(d => d.class !== 'numeric' && !d.approved)
-  return { baseline: base.label, candidate: cand.label, compared: ids.length, cells, differences, failing }
+  return { baseline: base.label, candidate: cand.label, compared, notCompared, cells, differences, failing }
 }
 
 // ---------------------------------------------------------------- capture
@@ -212,26 +227,10 @@ export async function classify(baselineDir: string, candidateDir: string, approv
 async function capture(argv: string[]) {
   const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
   const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
-  const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = value('--pipeline') ?? 'current'
-  if (!out || !['current', 'flowchart-state', 'basalt'].includes(pipeline)) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|flowchart-state|basalt] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]'); process.exit(2) }
-  let within = <T>(run: () => T): T => run()
-  if (pipeline === 'basalt') {
-    await import(`${root}/src/basalt/graph-kit.ts`)
-    // The families that have not cut over, where the checkout has any.
-    if (existsSync(`${root}/src/basalt/graph-kit-pending.ts`)) await import(`${root}/src/basalt/graph-kit-pending.ts`)
-    const { selectBasaltGraphKit } = await import(`${root}/src/render-options-snapshot.ts`)
-    const { withBasaltGraphLayout } = await import(`${root}/src/basalt/scene/layout.ts`)
-    selectBasaltGraphKit('kit')
-    within = run => withBasaltGraphLayout(run)
-  } else if (pipeline === 'flowchart-state') {
-    // The synchronous entry installs Basalt for these two, Scene adapter included.
-    await import(`${root}/src/index.ts`)
-    ;(await import(`${root}/src/render-options-snapshot.ts`)).selectBasaltGraphKit('flowchart-state')
-  } else {
-    // Since the Flowchart and State cutover the default is Basalt for those two.
-    const snapshot = await import(`${root}/src/render-options-snapshot.ts`)
-    if (snapshot.basaltGraphKitSelection) snapshot.selectBasaltGraphKit('current')
-  }
+  const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = pipelineNamed(value('--pipeline') ?? 'current')
+  if (!out) { console.error(`usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline ${PIPELINES.join('|')}] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]`); process.exit(2) }
+  const pipelines = await pipelinesOf(root, pipeline === 'basalt')
+  pipelines.select(pipeline)
   const index = await import(`${root}/src/index.ts`), agent = await import(`${root}/src/agent/index.ts`)
   const paint = await (await import('../shared/painted-text.ts')).paintedTextApi(root)
   const sourcesFile = value('--sources')
@@ -247,10 +246,12 @@ async function capture(argv: string[]) {
   const revision = Bun.spawnSync(['git', 'rev-parse', '--short=12', 'HEAD'], { cwd: root }).stdout.toString().trim()
   mkdirSync(out, { recursive: true })
   const message = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)
-  const entries = inputs.map(({ id, cell, diagram: d, options }, at) => within(() => {
+  const entries = inputs.map(({ id, cell, diagram: d, options }, at) => {
     const entry: Entry & { file?: string } = { id, cell, family: d.family, source: d.source }
     try {
-      const { svg, receipt } = index.renderMermaidSVGWithReceipt(d.source, options)
+      let rendered!: ReturnType<typeof index.renderMermaidSVGWithReceipt>
+      entry.drawnBy = pipelines.servedByBasalt(() => { rendered = index.renderMermaidSVGWithReceipt(d.source, options) }) ? 'basalt' : 'current'
+      const { svg, receipt } = rendered
       const file = safeName(id, at)
       writeFileSync(join(out, file), svg)
       entry.file = file
@@ -261,9 +262,14 @@ async function capture(argv: string[]) {
     try { entry.layout = agent.layoutMermaidWithReceipt(d.source, options).layout } catch { /* the SVG's error is the finding */ }
     try { entry.painting = paint(d.source, { render: options }).painting } catch { /* as above */ }
     return entry
-  }))
-  writeFileSync(join(out, 'index.json'), JSON.stringify({ label: `${pipeline} at ${revision || root}`, entries }))
+  })
+  writeFileSync(join(out, 'index.json'), JSON.stringify({ label: `${pipeline} at ${revision || root}`, pipeline, root, entries }))
   console.log(`g1b capture: ${diagrams.length} diagrams, ${entries.length} renders over ${new Set(entries.map(e => e.cell)).size} option cells, ${entries.filter(e => e.error).length} render errors, ${pipeline} pipeline at ${revision || root} → ${out}`)
+  const own = pipeline === 'current' ? 'current' : 'basalt', drew = Map.groupBy(entries.filter(e => e.drawnBy && GRAPH_KIT.includes(e.family ?? '')), e => e.family ?? 'unknown')
+  const never = [...drew].filter(([, set]) => !set.some(e => e.drawnBy === own)).map(([family]) => family)
+  if (!never.length) return
+  if (pipeline === 'basalt') throw new PipelineError(`The basalt capture drew ${never.join(', ')} on the current pipeline`)
+  console.log(pipeline === 'current' ? `  no current pipeline here: Basalt drew ${never.join(', ')}` : `  not on Basalt by default: ${never.join(', ')}`)
 }
 
 // ---------------------------------------------------------------- CLI
@@ -282,9 +288,11 @@ if (import.meta.main) {
       const tally = (c: Class) => report.differences.filter(d => d.class === c).length
       console.log(`G1b: ${report.compared} renders, ${report.differences.length} differ (${report.baseline} → ${report.candidate})`)
       console.log(`  numeric ${tally('numeric')}, geometric ${tally('geometric')}, worse ${tally('worse')}, unclassified ${tally('unclassified')}; approved ${report.differences.filter(d => d.approved).length}; failing ${report.failing.length}`)
+      for (const [family, n] of Object.entries(report.notCompared)) console.log(`  NOT COMPARED ${family}: ${n.basalt ? `${n.basalt} renders are Basalt's in both sets` : ''}${n.basalt && n.current ? '; ' : ''}${n.current ? `${n.current} renders are the current pipeline's in both sets` : ''}`)
       for (const [cell, n] of Object.entries(report.cells)) console.log(`  cell ${cell.padEnd(17)} ${String(n.compared).padStart(4)} renders ${String(n.differ).padStart(4)} differ ${String(n.failing).padStart(4)} failing`)
       for (const d of report.differences) console.log(`  ${d.class.padEnd(12)} ${d.approved ? 'approved' : d.class === 'numeric' ? 'passes  ' : 'FAILS   '} ${d.id}: ${d.why}${d.approved ? ` (${d.approved})` : ''}`)
     }
-    process.exit(report.failing.length ? 1 : 0)
+    if (!report.compared) console.error('G1b: both arms ran the same pipeline for every render; nothing was compared')
+    process.exit(report.failing.length || !report.compared ? 1 : 0)
   } else { console.error('usage: g1b.ts capture --out <dir> [...] | classify <baseline-dir> <candidate-dir> [--approvals <file>] [--json]'); process.exit(2) }
 }

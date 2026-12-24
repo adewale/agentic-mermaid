@@ -17,7 +17,10 @@ CI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${CI_OUT:-/tmp/am-ci-local}; PAR=${CI_TEST_PARALLEL:-2}; BASE=${LANE_BASE:-origin/basalt-backend}
 tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
 FROZEN=4bb43c9418b7690f
-wt=$(realpath "$1"); outputChange=0; [ "${2:-}" = --output-change ] && outputChange=1
+wt=$(realpath "$1"); outputChange=0
+case "${2:-}" in '') ;; --output-change) outputChange=1;; *) echo "lane-check: unknown option $2" >&2; exit 2;; esac
+# The run sets each pipeline itself; one inherited from the shell would replace the default one.
+[ -z "${AM_TEST_BACKEND:-}" ] || { echo "lane-check: unset AM_TEST_BACKEND ($AM_TEST_BACKEND)" >&2; exit 2; }
 cd "$wt" || exit 2
 sha=$(git rev-parse --short=9 HEAD); dirty=$(git status --porcelain --untracked-files=no | grep -q . && echo +dirty)
 out=$OUT/lanes/$(basename "$(dirname "$wt")")-$(basename "$wt")-$sha$dirty; rm -rf "$out"; mkdir -p "$out"
@@ -38,7 +41,7 @@ if [ -n "$lintable" ]; then
   note "$([ $rc -eq 0 ] && echo PASS || echo FAIL) biome lint ($(echo "$lintable" | wc -l) files)"
 else note "SKIP biome lint (no changed lintable files)"; fi
 
-dg=$(bun "$CI/digest.ts" "$wt" 2>&1 | tail -1)
+dg=$(bun "$CI/digest.ts" "$wt" default 2>&1 | tail -1)
 if echo "$dg" | grep -q "errors 0 digest $FROZEN\$"; then note "PASS digest: $dg"
 elif [ $outputChange = 1 ]; then note "INFO digest (output change declared): $dg"
 else note "FAIL digest (want errors 0 digest $FROZEN): $dg"; fi
@@ -60,7 +63,7 @@ printf '%s\n' "$related" > "$out/tests.txt"
 
 if [ -n "$related" ]; then
   for mode in default current; do
-    env=(); [ $mode = current ] && env=(AM_TEST_BACKEND=current)
+    env=(AM_TEST_BACKEND=default); [ $mode = current ] && env=(AM_TEST_BACKEND=current)
     rc=0; env "${env[@]}" bun test --timeout 120000 --parallel=$PAR $related --reporter=junit --reporter-outfile="$out/tests-$mode.xml" > "$out/tests-$mode.log" 2>&1 || rc=$?
     counts=$(bun "$CI/junit-failures.ts" "$out/tests-$mode.xml" "$out/tests-$mode.log" "$out/tests-$mode")
     note "$([ $rc -eq 0 ] && echo PASS || echo FAIL) tests ($mode, $(echo "$related" | wc -l) files): $counts"
