@@ -73,27 +73,9 @@ export const ER_STYLE_DEFAULTS: RenderStyleDefaults = {
   groupLineWidth: STROKE_WIDTHS.outerBox,
 }
 
-/**
- * Fold the typed `er` frontmatter config section into the layout inputs
- * (wire-or-warn, P4): layoutDirection + nodeSpacing/rankSpacing are the wired
- * keys. Precedence: an in-body `direction` statement > er.layoutDirection >
- * the LR default; explicit RenderOptions spacing > er.nodeSpacing/rankSpacing.
- * The documented-but-unwired keys are named by verify's INEFFECTIVE_CONFIG
- * lint (the family's config.noopKeys in src/agent/families.ts).
- */
-export function applyErFrontmatterConfig(
-  diagram: ErDiagram,
-  frontmatter: MermaidFrontmatterMap | undefined,
-  options: RenderOptions,
-): { diagram: ErDiagram; options: RenderOptions } {
-  return {
-    diagram: applyErFrontmatterDirection(diagram, frontmatter),
-    options: resolveErRenderOptions(frontmatter, options),
-  }
-}
-
-/** Resolve only the source-owned direction. Request-boundary option
- * normalization is intentionally separate so layout never rewrites options. */
+/** Resolve only the source-owned direction: an in-body `direction` statement >
+ * er.layoutDirection > the LR default. Request-boundary option normalization
+ * is intentionally separate so layout never rewrites options. */
 export function applyErFrontmatterDirection(
   diagram: ErDiagram,
   frontmatter: MermaidFrontmatterMap | undefined,
@@ -108,7 +90,8 @@ export function applyErFrontmatterDirection(
     : diagram
 }
 
-/** Fold ER spacing into the canonical request once. */
+/** Fold ER spacing into the canonical request once: explicit RenderOptions
+ * spacing > er.nodeSpacing/rankSpacing. */
 export function resolveErRenderOptions(
   frontmatter: MermaidFrontmatterMap | undefined,
   options: RenderOptions,

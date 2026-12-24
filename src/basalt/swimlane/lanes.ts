@@ -647,18 +647,19 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
         }
       }
       if (chosen?.caption) reserved.set(edge, routerBox(chosen.caption))
-      access.route(edge, (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y })), source.subject, target.subject)
+      const points = (route ?? fail(`${edge.source} -> ${edge.target} has no clear route`)).map(point => ({ x: point.x, y: point.y }))
       // Aligned ports can differ by rounding; a run between them stays
       // exactly straight.
-      for (let index = 1; index < access.points(edge).length; index++) {
-        const previous = access.points(edge)[index - 1]!, point = access.points(edge)[index]!
-        if (Math.abs(point.x - previous.x) < 1e-6) access.vertex(edge, index, 'x', previous.x)
-        if (Math.abs(point.y - previous.y) < 1e-6) access.vertex(edge, index, 'y', previous.y)
+      for (let index = 1; index < points.length; index++) {
+        const previous = points[index - 1]!, point = points[index]!
+        if (Math.abs(point.x - previous.x) < 1e-6) point.x = previous.x
+        if (Math.abs(point.y - previous.y) < 1e-6) point.y = previous.y
+        drawn.push([previous, point]); drawnBy.push(edge); drawnAt.push(index - 1)
       }
-      for (let index = 1; index < access.points(edge).length; index++) { drawn.push([access.points(edge)[index - 1]!, access.points(edge)[index]!]); drawnBy.push(edge); drawnAt.push(index - 1) }
+      access.route(edge, points, source.subject, target.subject)
       if (seat) { access.setLabel(edge, seat); seated.set(edge, paintedCaption(edge, seat, style)) }
       else if (!channel && edge.label) {
-        const segment = longestSegment(access.points(edge))
+        const segment = longestSegment(points)
         if (segment) access.setLabel(edge, { x: (segment[0].x + segment[1].x) / 2, y: (segment[0].y + segment[1].y) / 2 })
       }
     }
@@ -706,10 +707,10 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
         if (!gaps.kept.has(k - 1) && !captions.some(box => across(box)[0]! < end && across(box)[1]! > at)) drop.push(k - 1)
         continue
       }
-      const misused = captions.some(box => across(box)[0]! < at && at < across(box)[1]!) || edges.some(edge => access.points(edge).slice(1).some((point, index) => {
-        const previous = access.points(edge)[index]!
-        return horizontal ? point.y === previous.y && Math.abs(point.y - at) < frameClearance && along(previous.x, point.x)
-          : point.x === previous.x && Math.abs(point.x - at) < frameClearance && along(previous.y, point.y)
+      const misused = captions.some(box => across(box)[0]! < at && at < across(box)[1]!) || edges.some(edge => access.points(edge).some((point, index, points) => {
+        const previous = points[index - 1]
+        return previous && (horizontal ? point.y === previous.y && Math.abs(point.y - at) < frameClearance && along(previous.x, point.x)
+          : point.x === previous.x && Math.abs(point.x - at) < frameClearance && along(previous.y, point.y))
       }))
       if (misused) reopen.push(k - 1)
     }

@@ -6,8 +6,7 @@ import { layoutClassDiagram, resolveClassRenderOptions } from '../class/layout.t
 import { classStatementEnds, expandInlineNamespaceStatement, parseClassDiagram } from '../class/parser.ts'
 import { lowerClassDrawing } from '../class/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
-import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
+import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedClassDiagram } from '../class/types.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -27,7 +26,7 @@ export const CLASS_SVG_HOOKS = {
     renderOptions: resolveClassRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedClassDiagram>('class', ctx))
+    if (basaltServes('class')) return layoutResult(basaltLayout<PositionedClassDiagram>('class', ctx))
     const diagram = withFrontmatterTitle(withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines.flatMap(expandInlineNamespaceStatement), () => parseClassDiagram(
       ctx.source.familyLines,
       ctx.source.authoredFamilyLines ?? ctx.source.familyLines,

@@ -1,7 +1,7 @@
 // Every kind of request one shipped entry serves, for a diagram of each
 // graph-kit family, in a process where only that entry installed anything and
 // the old layouts throw (refuse-old-graph-layout.preload.ts). Prints the
-// requests that failed.
+// failures, `<request> <diagram>: <message>`.
 //
 //   bun default-routes.ts <entry>
 import './refuse-old-graph-layout.preload.ts'

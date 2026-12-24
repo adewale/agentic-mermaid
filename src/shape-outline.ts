@@ -50,7 +50,8 @@ export interface ShapeRoutingProfile {
 }
 
 interface CachedShapeRoutingProfile {
-  revision: RecordRevision
+  /** Absent for a fixed shape: the object is the check. */
+  revision?: RecordRevision
   profile: ShapeRoutingProfile
 }
 
@@ -58,6 +59,12 @@ interface CachedShapeRoutingProfile {
  * move during layout, so identity alone is not a safe cache key: retain a weak
  * per-node entry and reuse it only while every field of the node is unchanged. */
 const ROUTING_PROFILE_CACHE = new WeakMap<ShapeRoutingInput, CachedShapeRoutingProfile>()
+
+/** Shapes whose owner makes a new object when a field changes and never
+ * writes to one it has handed out. */
+const FIXED_SHAPES = new WeakSet<object>()
+/** Declare `shape` fixed before its first read, so it holds its profile. */
+export function fixedShape<Shape extends object>(shape: Shape): Shape { FIXED_SHAPES.add(shape); return shape }
 
 interface Paint { fill: string; stroke: string; strokeWidth: string; strokeDasharray?: string }
 
@@ -345,7 +352,7 @@ function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?:
  */
 export function shapeRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
-  if (cached && sameRevision(cached.revision, node)) return cached.profile
+  if (cached && (!cached.revision || sameRevision(cached.revision, node))) return cached.profile
   // A node revised in a field the outline does not read (a label, a route
   // hint) or a copy of a node keeps the same outline: share its profile, and
   // with it the flattened ink and the ink queries remembered on it.
@@ -358,7 +365,7 @@ export function shapeRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfil
       PROFILE_BY_OUTLINE.set(key, profile)
     }
   }
-  ROUTING_PROFILE_CACHE.set(node, { revision: recordRevision(node), profile })
+  ROUTING_PROFILE_CACHE.set(node, FIXED_SHAPES.has(node) ? { profile } : { revision: recordRevision(node), profile })
   return profile
 }
 

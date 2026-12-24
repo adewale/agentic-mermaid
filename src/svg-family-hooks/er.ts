@@ -6,8 +6,7 @@ import { applyErFrontmatterDirection, layoutErDiagram, resolveErRenderOptions } 
 import { parseErDiagram } from '../er/parser.ts'
 import { lowerErDrawing } from '../er/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
-import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
+import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -29,7 +28,7 @@ export const ER_SVG_HOOKS = {
   // rankSpacing fold into the parsed diagram/options (statement + explicit
   // options win over frontmatter).
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedErDiagram>('er', ctx))
+    if (basaltServes('er')) return layoutResult(basaltLayout<PositionedErDiagram>('er', ctx))
     const diagram = withFrontmatterTitle(applyErFrontmatterDirection(
       withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines, () => parseErDiagram(ctx.source.familyLines)), ctx.source.accessibility),
       ctx.source.frontmatter,

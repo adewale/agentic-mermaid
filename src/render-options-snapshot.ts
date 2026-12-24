@@ -97,8 +97,9 @@ export interface CapturedGraphicalSelection {
 }
 let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefined }
 
-// The graph-kit switch (Basalt plan decision 14). Basalt serves the ten
-// graph-kit families ('kit', the default since decision 41's cutover).
+// The graph-kit switch (Basalt plan decision 14). Under 'kit', the default
+// since decision 41's cutover, Basalt serves the graph-kit families the entry
+// loads (basalt/graph-kit.ts).
 // 'current' keeps them on the current pipeline, for comparisons with it (G1b,
 // G7). Every other family has only the current pipeline. It is not a render
 // option.

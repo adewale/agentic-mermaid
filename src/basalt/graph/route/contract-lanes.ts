@@ -49,7 +49,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   const measureSideUse = () => routeGeometrySideUse({ nodes, edges, id, shape, edge: data, points }, input.direction, classes!, bundleExempt, axis)
   // A write-free audit reads side use only for a hitch candidate, so it is
   // measured on first read, from the geometry and claims it was created over.
-  const sideUse = !classes ? undefined : mode === 'audit' && !producer ? deferredSideUse(input, measureSideUse) : measureSideUse()
+  const sideUse = !classes ? undefined : mode === 'audit' && !producer ? deferredSideUse(measureSideUse) : measureSideUse()
   const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
   const boxesAscend = nodes.every(at => at === 0 || input.nodes[at]!.box > input.nodes[at - 1]!.box)
   const pathsAscend = edges.every(at => at === 0 || input.edges[at]!.path > input.edges[at - 1]!.path)
@@ -201,17 +201,11 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     },
   }
 }
-/** Side use measured when first read. The audit that defers it never writes;
- * a write between creation and first read would change the measure, so it is
- * refused rather than answered from the later geometry. */
-function deferredSideUse(input: RouteLaneInputs, measure: () => Map<string, number>): ReadonlyMap<string, number> {
-  const revision = input.geometry.revision, rows = input.edges.slice()
+/** Side use measured when first read. The audit that defers it has no
+ * producer, so the geometry it measures is the geometry it was created over. */
+function deferredSideUse(measure: () => Map<string, number>): ReadonlyMap<string, number> {
   let value: Map<string, number> | undefined
-  const map = (): Map<string, number> => {
-    if (value) return value
-    if (input.geometry.revision !== revision || rows.some((row, at) => input.edges[at] !== row)) throw new Error('Audit side use read after a route write')
-    return value = measure()
-  }
+  const map = () => value ??= measure()
   return {
     get: key => map().get(key), has: key => map().has(key), get size() { return map().size },
     forEach: (run, self) => map().forEach(run, self), entries: () => map().entries(), keys: () => map().keys(), values: () => map().values(),

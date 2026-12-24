@@ -446,20 +446,20 @@ gone from code and current docs. Dated documents may keep old words.
   both, then specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
+- [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
-  Flowchart and State cutover: every entry that draws or positions them
-  installs Basalt's Flowchart and State writer and Scene adapter
-  (`src/basalt/flowchart-state.ts`); `/ascii` does neither. `'kit'`
-  adds Swimlane, Agentflow, Use Case and Block (staged SVG producers) and
-  Class, ER, Architecture and C4 (hook-level kits), installed only by
-  `src/basalt/graph-kit.ts` for the Basalt unit run and the kit oracle;
-  `'current'` selects the current pipeline for comparisons
-  (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
+  `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
+  cutover: every entry that draws or positions a diagram installs Basalt for
+  the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
+  `install.ts` in the lazy entry). Block, ER and Swimlane have not: no entry
+  imports their `install.ts`, so they stay on the current pipeline
+  (`src/basalt/graph-kit-pending.ts`, for tests and gates). `'current'`
+  selects the current pipeline for all ten, for comparisons
+  (`AM_TEST_BACKEND=current`; `AM_TEST_BACKEND=kit` puts the three on Basalt).
+  The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
-  the per-family staging predicates and their hook-identity checks. When the
-  rest of the kit cuts over and the current graph-kit path is deleted (W4.6),
+  the per-family staging predicates and their hook-identity checks. When
+  the current graph-kit path is deleted (W4.6),
   delete the scopes and the switch with them, and point the tests that open a
   scope at the default path.
 

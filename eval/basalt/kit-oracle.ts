@@ -24,7 +24,10 @@
 //                       pipeline, over the selected diagrams and one-step variants of each,
 //                       no render error, content conserved, hard rubric metrics zero, and
 //                       a certificate no worse than the current pipeline's (allow list:
-//                       g1a-allow.json); exits 1 on any failure; reports time per pipeline
+//                       g1a-allow.json); then the option matrix's sample under each other
+//                       option cell (option-matrix.ts); exits 1 on any failure; reports
+//                       time per pipeline
+//     --cells a,b       with --g1a, only these option cells (default: all)
 //
 // Caches are off by default (the ELK cache and the output-cache experiment,
 // as eval/basalt/probe/cold.mjs does): with them on, whichever pipeline renders
@@ -43,6 +46,7 @@
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { RenderOptions } from '../../src/types.ts'
 
 const argv = process.argv.slice(2)
 const flag = (name: string) => argv.includes(name)
@@ -53,17 +57,21 @@ const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
 
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
-const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidPNG, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidASCIIWithReceipt } = await import('../../src/ascii.ts')
+const { prepareRenderInput } = await import('../../src/agent/render-input.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
 const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
-const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
+// No entry loads the families that have not cut over.
+await import('../../src/basalt/graph-kit-pending.ts')
+const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/agentflow.ts')]
+  await import('../../src/browser-lazy/families/agentflow.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -127,6 +135,13 @@ const KINDS: Kind[] = [
   { id: 'png', facets: ['png'], scope: 'sync', public: source => guarded(['png'], () => ({ png: renderMermaidPNG(source) })) },
   { id: 'scene', facets: ['scene'], scope: 'sync', public: source => guarded(['scene'], () => ({ scene: JSON.stringify(renderResolvedScene(source)) })) },
   { id: 'layout', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => ({ layout: JSON.stringify(layoutMermaidWithReceipt(source)) })) },
+  { id: 'layout-debug', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('unparsed')
+    return { layout: JSON.stringify(layoutMermaid(parsed.value, { debug: true })) }
+  }) },
+  // Architecture's cells project the placement.
+  { id: 'ascii', facets: ['ascii'], scope: 'sync', public: source => guarded(['ascii'], () => ({ ascii: JSON.stringify(renderMermaidASCIIWithReceipt(source)) })) },
   { id: 'verify', facets: ['verify'], scope: 'sync', public: source => guarded(['verify'], () => ({ verify: JSON.stringify(verifyMermaid(source)) })) },
 ]
 
@@ -242,7 +257,8 @@ async function runG1a(): Promise<number> {
   const api = await import('../../src/agent/index.ts')
   const { assessRenderedLayout, familyHardViolations } = await import('../../src/family-rubric.ts')
   const { assessLayout, hardViolations } = await import('../../src/layout-rubric.ts')
-  const { layoutGraphSync } = await import('../../src/layout-engine.ts')
+  const { positionFamilyForDirectRender } = await import('../../src/positioning.ts')
+  const { matrixInputs, optionCells } = await import('./option-matrix.ts')
   const { parseMermaid } = await import('../../src/parser.ts')
   const { normalizeMermaidSource } = await import('../../src/mermaid-source.ts')
   const graphOf = (source: string) => parseMermaid(normalizeMermaidSource(source).familyText)
@@ -251,43 +267,49 @@ async function runG1a(): Promise<number> {
     familyHard: (layout: unknown) => familyHardViolations(assessRenderedLayout(layout as Parameters<typeof assessRenderedLayout>[0])).map(v => `${v.metric} ${JSON.stringify(v.targets ?? v.detail ?? '')}`),
     routeHard: (source: string, positioned: unknown) => hardViolations(assessLayout(graphOf(source), positioned as Parameters<typeof assessLayout>[1])).map(v => `${v.metric} ${JSON.stringify(v.targets ?? v.detail ?? '')}`),
   }
-  const render = (source: string) => renderMermaidSVGWithReceipt(source)
-  // Current pipeline: Flowchart and State geometry from the layout engine the
-  // family's layout hook runs. Basalt: the geometry its Scene adapter served.
+  const render = (source: string, options: RenderOptions) => renderMermaidSVGWithReceipt(source, options)
+  const positionedOf = (source: string, options: RenderOptions) => {
+    const input = prepareRenderInput(source)
+    return positionFamilyForDirectRender(resolveRenderRequestForExecution(input.source, options, 'svg', undefined, input.resolutionOptions)).positioned
+  }
+  // Current pipeline: the Flowchart and State geometry the family's layout
+  // hook places for this request. Basalt: the geometry its Scene adapter served.
   const pipelines = (family: string): Array<import('./g1a.ts').Pipeline> => [
     { name: 'current', within: async run => run(), render,
-      layout: source => ({ layout: layoutMermaidWithReceipt(source).layout, positioned: ROUTED.has(family) ? layoutGraphSync(graphOf(source)) : undefined }) },
+      layout: (source, options) => ({ layout: layoutMermaidWithReceipt(source, options).layout, positioned: ROUTED.has(family) ? positionedOf(source, options) : undefined }) },
     { name: 'basalt', within: run => basaltOn(run), render,
-      layout: source => {
+      layout: (source, options) => {
         let positioned: unknown
         const inner = stagedGraphLayout()
         const artifact = inner ? withStagedGraphLayout((request, layoutSource) => {
           const value = inner(request, layoutSource)
           if (value) positioned = value.result.positioned
           return value
-        }, () => layoutMermaidWithReceipt(source)) : layoutMermaidWithReceipt(source)
+        }, () => layoutMermaidWithReceipt(source, options)) : layoutMermaidWithReceipt(source, options)
         if (ROUTED.has(family) && positioned === undefined) throw new Error('Basalt served no Flowchart/State layout')
         return { layout: artifact.layout, positioned }
       } },
   ]
   const allowed = g1a.loadAllowList()
-  type Row = { id: string; family: string; pipeline: string; status: string; baseline?: string; findings: string[]; worse: boolean; allowed?: string; ms: number }
+  type Row = { id: string; cell: string; family: string; pipeline: string; status: string; baseline?: string; findings: string[]; worse: boolean; allowed?: string; ms: number }
   const rows: Row[] = [], skipped: Array<{ id: string; reason: string }> = []
   const started = performance.now()
-  for (const [index, diagram] of diagrams.entries()) {
+  const inputs = await matrixInputs(diagrams, optionCells(list('--cells')))
+  for (const [index, { cell, diagram, options }] of inputs.entries()) {
     const built = g1a.g1aSources(api, diagram)
-    skipped.push(...built.skipped)
+    if (cell === 'default') skipped.push(...built.skipped)
     for (const source of built.sources) {
+      const id = cell === 'default' ? source.id : `${source.id} [${cell}]`
       let baseline: string | undefined
       for (const pipeline of pipelines(diagram.family)) {
-        const seen = await g1a.observe(pipeline, rubrics, source)
+        const seen = await g1a.observe(pipeline, rubrics, source, options)
         const worse = baseline !== undefined && g1a.worseStatus(seen.status, baseline as typeof seen.status)
-        const allow = worse ? allowed.find(a => a.id === source.id && a.pipeline === pipeline.name)?.reason : undefined
-        rows.push({ id: source.id, family: source.family, pipeline: pipeline.name, status: seen.status, baseline, findings: seen.findings, worse, allowed: allow, ms: seen.ms })
+        const allow = worse ? allowed.find(a => a.id === id && a.pipeline === pipeline.name)?.reason : undefined
+        rows.push({ id, cell, family: source.family, pipeline: pipeline.name, status: seen.status, baseline, findings: seen.findings, worse, allowed: allow, ms: seen.ms })
         baseline ??= seen.status
       }
     }
-    if ((index + 1) % 25 === 0) console.error(`g1a: ${index + 1}/${diagrams.length} diagrams, ${((performance.now() - started) / 1000).toFixed(0)} s`)
+    if ((index + 1) % 25 === 0) console.error(`g1a: ${index + 1}/${inputs.length} inputs, ${((performance.now() - started) / 1000).toFixed(0)} s`)
   }
   const failing = rows.filter(r => r.findings.length || (r.worse && !r.allowed))
   const summary = Object.fromEntries(['current', 'basalt'].map(name => {
@@ -295,16 +317,17 @@ async function runG1a(): Promise<number> {
     const tally = (set: Row[]) => ({ sources: set.length, failing: set.filter(r => failing.includes(r)).length, seconds: +(set.reduce((s, r) => s + r.ms, 0) / 1000).toFixed(1) })
     const byFamily: Record<string, ReturnType<typeof tally>> = {}
     for (const family of GRAPH_KIT) { const set = own.filter(r => r.family === family); if (set.length) byFamily[family] = tally(set) }
-    return [name, { ...tally(own), byFamily }] as const
+    const byCell = Object.fromEntries([...new Set(own.map(r => r.cell))].map(cell => [cell, tally(own.filter(r => r.cell === cell))]))
+    return [name, { ...tally(own), byFamily, byCell }] as const
   }))
   const report = { gate: 'G1a', diagrams: diagrams.length, seconds: +((performance.now() - started) / 1000).toFixed(1), summary, failing, skipped,
     allowedWorse: rows.filter(r => r.worse && r.allowed) }
   if (flag('--json')) console.log(JSON.stringify(report, null, 1))
   else {
-    console.log(`G1a: ${diagrams.length} real diagrams and their one-step variants; caches off; ${report.seconds} s`)
+    console.log(`G1a: ${diagrams.length} real diagrams and their one-step variants, and the option sample per option cell; caches off; ${report.seconds} s`)
     for (const [name, s] of Object.entries(summary)) {
-      console.log(`  ${name.padEnd(8)} ${s.sources} sources, ${s.failing} failing, ${s.seconds} s rendering`)
-      for (const [family, f] of Object.entries(s.byFamily)) console.log(`    ${family.padEnd(13)} ${String(f.sources).padStart(4)} sources ${String(f.failing).padStart(3)} failing ${String(f.seconds).padStart(7)} s`)
+      console.log(`  ${name.padEnd(15)} ${s.sources} sources, ${s.failing} failing, ${s.seconds} s rendering`)
+      for (const [name, f] of [...Object.entries(s.byFamily), ...Object.entries(s.byCell).map(([cell, f]) => [`[${cell}]`, f] as const)]) console.log(`    ${name.padEnd(19)} ${String(f.sources).padStart(4)} sources ${String(f.failing).padStart(3)} failing ${String(f.seconds).padStart(7)} s`)
     }
     if (skipped.length) console.log(`\nvariants not constructed (${skipped.length}): ${skipped.slice(0, 10).map(s => `${s.id}: ${s.reason}`).join('; ')}`)
     for (const r of report.allowedWorse) console.log(`allowed: ${r.pipeline} ${r.id} ${r.status} (baseline ${r.baseline}): ${r.allowed}`)

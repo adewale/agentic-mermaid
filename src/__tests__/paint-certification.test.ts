@@ -21,6 +21,13 @@ import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
+import '../basalt/graph-kit.ts'
+import '../basalt/graph-kit-pending.ts'
+import * as basaltEr from '../basalt/families/er/index.ts'
+import { setRouteOf } from '../basalt/families/er/positioned.ts'
+import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
@@ -152,8 +159,8 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 
-// Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
-// makes no direct drawing, unless the run selects the current pipeline.
+// Flowchart, State and Agentflow are drawn by Basalt's writer, which makes
+// no direct drawing, unless the run selects the current pipeline.
 test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
   const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -186,7 +193,7 @@ test('a cold public render draws every built-in family once, with its own produc
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
+  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow'].includes(name) ? 'basalt writer' : 'direct drawing miss'
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
@@ -562,16 +569,13 @@ const realPaintSource = (id: string) => REAL_PAINT_SOURCES.get(id) ?? readFileSy
 test.each([
   ...['flowchart:flowchart.md#89', 'flowchart:flowchart.md#90', 'flowchart:flowchart.md#91', 'flowchart:flowchart.md#106', 'flowchart:flowchart.md#107',
     'c4:c4.md#0', 'c4:c4.md#1', 'c4:c4.md#2', 'timeline:timeline.md#5', 'wardley:wardley.md#8', 'wardley:wardley.md#18',
-    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => [`official/${id}`, 'passed'] as const),
+    'usecase:usecase.md#11', 'usecase:usecase.md#13', 'usecase:usecase.md#14', 'agentflow:agentflow.md#4'].map(id => `official/${id}`),
   ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd',
-    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd'].map(id => [id, 'passed'] as const),
-  // Its em-dash captions are drawn without a fitted advance: the proof holds
-  // every other check and names only that text.
-  ['xmiksay-mermaid-396-c4.mmd', 'unverified'],
-] as const)('real diagram %s certifies its actual paint as %s', (id, status) => {
+    'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd', 'xmiksay-mermaid-396-c4.mmd'],
+])('real diagram %s certifies its actual paint', id => {
   const proof = renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification!
-  expect(proof.status).toBe(status)
-  expect(proof.issues.map(issue => issue.code)).toEqual(status === 'passed' ? [] : ['OUTPUT_SCOPE'])
+  expect(proof.status).toBe('passed')
+  expect(proof.issues).toEqual([])
 })
 
 test('final paint order catches fully hidden text, including artwork with the same owner', () => {
@@ -697,28 +701,39 @@ test('missing preparation, opaque content and conditional output remain unverifi
 })
 
 // Text drawn without a fitted advance (viewer-shaped, non-ASCII) is
-// measured only inside the natural ink table's domain and in a bundled face.
-// 60 U+2194 overflow their node, cross the edge and leave the canvas while
-// the class estimate says the band fits: neither pipeline may pass them.
+// measured only inside the ink domain of the bundled face it is set in. Inter
+// adds the symbols it draws inside layout's reserve; a wider one stays out:
+// 60 U+2194 are wider than their node, which nothing else checks.
 const unfittedTextChild = useTestChildren(30_000)
 test('both pipelines certify text drawn without a fitted advance only when its ink was measured', async () => {
+  const node = (label: string) => `flowchart LR\nA["${label}"] --> B[x]`
   const cases = [
-    [`flowchart LR\nB["${'↔'.repeat(60)}"] --> C[x]`, {}, 'node-label:B', "U+2194 '↔'"],
-    ['flowchart LR\nA["连接所有行并返回"] --> B[x]', {}, 'node-label:A', "U+8FDE '连'"],
-    ['flowchart LR\nA["Café"] --> B[x]', { font: 'Comic Sans MS' }, 'node-label:A', 'Comic Sans MS, not a bundled face'],
-    ['flowchart LR\nA["Hello World"] --> B[x]', {}, undefined, undefined],
-    ['flowchart LR\nA["Café Ångström přímo"] --> B[x]', {}, undefined, undefined],
+    [node('↔'.repeat(60)), {}, 'node-label:A', "U+2194 '↔'"],
+    [node('5 ‰'), {}, 'node-label:A', "U+2030 '‰'"],
+    [node('🚀 launch'), {}, 'node-label:A', "U+1F680 '🚀'"],
+    [node('连接所有行并返回'), {}, 'node-label:A', "U+8FDE '连'"],
+    [node('Café'), { font: 'Comic Sans MS' }, 'node-label:A', 'Comic Sans MS, not a bundled face'],
+    [node('a — b'), { font: 'Arial' }, 'node-label:A', 'Arial, not a bundled face'],
+    [node('a — b'), { font: 'EB Garamond' }, 'node-label:A', "U+2014 '—'"],
+    // The page's mono class draws class members, whatever the document font.
+    ['classDiagram\nclass A {\n +a — b\n}', {}, 'member:A:— b', "U+2014 '—'"],
+    [node('Hello World'), {}, undefined, undefined],
+    [node('Café Ångström přímo'), {}, undefined, undefined],
+    [node('Café'), { font: 'EB Garamond' }, undefined, undefined],
+    [node('—'.repeat(60)), {}, undefined, undefined],
+    [node('This ❤ Unicode → Δ ≥ ∞'), {}, undefined, undefined],
   ] as const
   const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
-    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } })
+    { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; issues: Array<{ code: string; id?: string; message: string }> }>>
+  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
   for (const [at, [source, , id, reason]] of cases.entries()) {
     const { current, basalt } = results[at]!
     expect(basalt.svg, source).toBe(current.svg)
     for (const proof of [current, basalt]) {
       expect(proof.status, source).toBe(id ? 'unverified' : 'passed')
       expect(proof.issues.map(issue => issue.code), source).toEqual(id ? ['OUTPUT_SCOPE'] : [])
+      expect(proof.strict, source).toBe(id ? 'refused' : 'accepted')
     }
     if (id) expect(current.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
   }
@@ -1480,31 +1495,51 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
   expect(certifyScenePaint(scene([frame, attached, card])).status).toBe('passed')
 })
 
-test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
+test.each(['current', 'basalt'] as const)('final ER certification rejects a group route corrupted through a same-named sibling entity after layout (%s pipeline)', pipeline => {
   const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
   const family = getFamily('er')!
+  const throughCard = (positioned: PositionedErDiagram) => {
+    const card = positioned.entities.find(entity => entity.id === 'q')!, points = positioned.relationships[0]!.points
+    const first = points[0]!, last = points.at(-1)!
+    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
+    return [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+  }
   const restore = replaceFamilyForTest('er', { ...family, lowerScene(context) {
     const value = context.positioned
     const positioned = ('positioned' in value ? value.positioned : value) as PositionedErDiagram
-    const card = positioned.entities.find(entity => entity.id === 'q')!
     const relationship = positioned.relationships[0]!
-    const first = relationship.points[0]!, last = relationship.points.at(-1)!
-    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
-    relationship.points = [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+    if (pipeline === 'current') relationship.points = throughCard(positioned)
+    const { points } = relationship
     const lowered = family.lowerScene!(context)
     const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
     const connector = scenePrimitiveSource(primitive)!
     if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
     // The drawn connector holds its route as written.
     const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
-    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(first), owner: { id: 'p', role: 'group' } }, end: { point: written(last), owner: { id: 'q', role: 'group' } } })
+    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(points[0]!), owner: { id: 'p', role: 'group' } }, end: { point: written(points.at(-1)!), owner: { id: 'q', role: 'group' } } })
     return lowered
   } })
-  try {
+  const reject = () => {
     expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final connector shaft crosses')
     const verified = verifyMermaid(source)
     expect(verified.layoutCertification?.status).toBe('failed')
     expect(verified.layoutCertification?.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', by: expect.stringContaining('q') }))
+  }
+  try {
+    if (pipeline === 'current') onOriginalPath(reject)
+    else {
+      // Basalt draws its layout's slab, not the positioned view, so the defect
+      // goes into the slab's route before the drawing reads it.
+      const installed = basaltFamily<PositionedErDiagram>('er')
+      installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
+        const made = basaltEr.layoutBasaltEr(context)
+        setRouteOf(made.layout, 0, throughCard(made.positioned))
+        return basaltEr.positionedErView(made.layout)
+      } })
+      const selected = basaltGraphKitSelection()
+      selectBasaltGraphKit('kit')
+      try { reject() } finally { selectBasaltGraphKit(selected); installBasaltFamily('er', installed) }
+    }
   } finally { restore() }
 })
 

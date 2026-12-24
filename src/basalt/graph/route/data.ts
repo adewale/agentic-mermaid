@@ -1,4 +1,4 @@
-import type { ShapeRoutingInput } from '../../../shape-outline.ts'
+import { fixedShape, type ShapeRoutingInput } from '../../../shape-outline.ts'
 import type { RouteEdge, RouteLayoutNode } from './model.ts'
 
 export type RouteEdgeData = Readonly<RouteEdge['presentation']> & { readonly labelBlock: RouteEdge['labelBlock'] }
@@ -21,18 +21,17 @@ export function routeNodeShape(node: Pick<RouteLayoutNode, 'source' | 'inlineSty
 type LiveBoxes = { readonly boxRevision: number; readonly boxes: { readonly [Key in keyof Frame]: ArrayLike<number> } }
 /** Views of a roster's rows at their live boxes. Route stages read the same
  * frames thousands of times between box writes, so a view is checked only
- * after one, and rebuilt only when its own row or box changed. Until then it
- * is the same object, and values keyed by it (`shapeRoutingProfile`) hold.
- * Readers never write to a view. */
+ * after one, and rebuilt only when its own box changed. A roster only grows,
+ * so a row never changes. Until then the view is the same object, and values
+ * keyed by it (`shapeRoutingProfile`) hold. Readers never write to a view. */
 export function liveBoxViews<Row extends { readonly box: number }, View extends Frame>(geometry: LiveBoxes, rows: readonly Row[], build: (row: Row, frame: Frame) => View): (at: number) => View {
-  const views: View[] = [], built: Row[] = [], checked: number[] = []
+  const views: View[] = [], checked: number[] = []
   return at => {
     const revision = geometry.boxRevision
     if (checked[at] === revision) return views[at]!
     checked[at] = revision
     const row = rows[at]!, { boxes } = geometry, x = boxes.x[row.box]!, y = boxes.y[row.box]!, width = boxes.width[row.box]!, height = boxes.height[row.box]!, last = views[at]
-    if (last && built[at] === row && Object.is(last.x, x) && Object.is(last.y, y) && Object.is(last.width, width) && Object.is(last.height, height)) return last
-    built[at] = row
-    return views[at] = build(row, { x, y, width, height })
+    if (last && Object.is(last.x, x) && Object.is(last.y, y) && Object.is(last.width, width) && Object.is(last.height, height)) return last
+    return views[at] = fixedShape(build(row, { x, y, width, height }))
   }
 }

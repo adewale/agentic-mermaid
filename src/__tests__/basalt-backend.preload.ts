@@ -1,7 +1,9 @@
 // The unit run's graph-kit selection (render-options-snapshot.ts), loaded by
 // fc-seed.preload.ts in every run:
-//   default                  Basalt serves the ten graph-kit families, as in
-//                            every shipped entry (Basalt plan decision 41).
+//   default                  Basalt serves the families the shipped entries
+//                            load (basalt/graph-kit.ts).
+//   AM_TEST_BACKEND=kit      Basalt serves those not cut over too
+//                            (basalt/graph-kit-pending.ts; the unit-basalt job).
 //   AM_TEST_BACKEND=current  the current pipeline serves every family, for
 //                            comparing a failure with it.
 // A request Basalt declines takes the current pipeline, as do the other
@@ -24,10 +26,11 @@ else {
   // preload adds no render modules to a test's graph. Loading
   // basalt/graph-kit.ts installs the real family layouts and Scene adapter in
   // place of these, and its staged writers after this one, which declines.
-  const require = createRequire(import.meta.url), load = () => { require('../basalt/graph-kit.ts') }
+  const pending = process.env.AM_TEST_BACKEND === 'kit', require = createRequire(import.meta.url)
+  const load = () => { require('../basalt/graph-kit.ts'); if (pending) require('../basalt/graph-kit-pending.ts') }
   installStagedGraphicalRenderer(() => { load(); return undefined })
   installStagedGraphLayout((request, source) => { load(); return stagedGraphLayout()!(request, source) }, basaltGraphKitSelected)
-  for (const id of ['agentflow', 'architecture', 'block', 'c4', 'class', 'er', 'swimlane', 'usecase'] as const) {
+  for (const id of ['agentflow', 'architecture', 'c4', 'class', 'usecase', ...(pending ? ['block', 'er', 'swimlane'] as const : [])] as const) {
     installBasaltFamily(id, { layout: ctx => { load(); return basaltFamily(id).layout(ctx) } })
   }
 }

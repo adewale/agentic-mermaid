@@ -49,7 +49,6 @@ export const positionedSwimlaneAccess = /* @__PURE__ */ Object.freeze<SwimlaneAc
   copy: (edge, points) => ({ ...edge, points }),
   points: edge => edge.points,
   route(edge, points) { edge.points = points },
-  vertex(edge, index, field, value) { edge.points[index]![field] = value },
   label: edge => edge.labelPosition,
   setLabel(edge, point) { edge.labelPosition = point },
   deleteLabel(edge) { delete edge.labelPosition },

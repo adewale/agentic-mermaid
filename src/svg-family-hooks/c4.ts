@@ -5,8 +5,7 @@ import { layoutC4Diagram } from '../c4/layout.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { lowerC4Drawing } from '../c4/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
-import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
+import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedC4Diagram } from '../c4/layout.ts'
 import type { C4Body } from '../c4/types.ts'
@@ -44,7 +43,7 @@ export const C4_SVG_HOOKS = {
     }
   }),
   layout: ctx => {
-    if (basaltGraphKitSelected()) return layoutResult(basaltLayout<PositionedC4Diagram>('c4', ctx))
+    if (basaltServes('c4')) return layoutResult(basaltLayout<PositionedC4Diagram>('c4', ctx))
     const config = ctx.familyConfig as {
       model: C4Body
       c4: Record<string, unknown>
