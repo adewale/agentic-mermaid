@@ -2769,3 +2769,64 @@ elements by regex. The freeze, the diagnostic copy and the `styleStart` test
 are deleted, and `normalizeCssObfuscation` and `hasOnlyXmlCharacters`, which
 also had no outside reader, are no longer exported. The three named test files
 pass.
+
+## Round 19, 24 December 2026, 19:35–20:05 UTC
+
+Target: batch 5, `basalt/batch-5` at `b3e86127a` against `basalt-backend` at
+`94aed9bbe`: the round-15 fixes, the backend self-test moved to build and
+test time, the route savings and the retention test, the marker read-back
+and `getFamily` change, the fixes for issue #651 and the check against
+truth-reads of numeric handles.
+
+**Correctness reviewer: no findings.** 5,248 real-diagram renders (two
+pipelines, four option sets) and a further 3,604 (hand-drawn, tufte, strict
+layout safety, bundled Inter, unmerged edges, transparent, the kit pipeline,
+ASCII) are byte-identical; only a receipt work count falls. On 51 real
+flowcharts, 269 forced rollbacks of six budgeted passes each equal running
+without that pass, and all 42 forced rollbacks of the route-contract pass
+certify with no hard violation: no certificate passes a wrong drawing after
+a rollback. Overwriting every writable field of the published layouts
+changes no later render.
+
+**Design reviewer: one minor finding,** confirmed in cross-examination and
+by the integrator's rerun of the real-diagram count. `src/basalt` is −145
+lines net in this range.
+
+### R19-1 (minor): the self-loop "shallower arc" retry outlived the crash it was added for
+
+- **Where:** `src/layout/route-self-loops.ts` at `b3e86127a`: `cardPaint`
+  (274-279), `captionFitDepth(side, besideCards)` (375-395), the
+  `besideCards` parameter of `candidateFor` (408-409), `lineCrossings` (544),
+  the second pass over `allocatedOrder` (581-602); the property test
+  "charts of decisions, twin links and a loop draw without undoing a pass"
+  in `src/__tests__/route-contracts.test.ts:3128`.
+- **Claim:** `80cd775c7` added a second pass that retries a self-loop's seat
+  with a shallower arc held short of the cards, as the fix for the
+  `applyRouteContracts worsened portRate` crash of issue #651. Two commits
+  later `a8a438717` rolls back any pass that worsens its own metric, which
+  removes that crash for every input. What remains is a retry in the router
+  both pipelines share that changes placement only on generated charts. The
+  project rule (CLAUDE.md, "Real input decides what we build") does not let a
+  fix that helps only generated input add a retry or special case.
+- **Evidence:** with the guard at line 586 switched off in a scratch copy,
+  the issue's chart (`route-contracts.test.ts:3093`, LR and RL) draws,
+  rolls back `applyRouteContracts:portRate`, certifies with no hard
+  violation, `verify.ok` true, both pipelines byte-identical; the only new
+  warning is `ROUTE_SELF_LOOP_OCCUPANCY`. Over 300 generated charts with a
+  self-loop (the test's generator, seed 4242), with and without the retry: 0
+  crashes, 0 pipeline disagreements, 0 hard violations, 0 verify failures,
+  1 drawing differs. Over the 656 real diagrams the retry is entered 0 times
+  (rerun by the integrator). Without it only the fast-check property fails;
+  its generator is narrowed to where the retry works. Introduced by
+  `80cd775c7`, made redundant for crashes by `a8a438717`.
+- **Suggested change:** revert the retry: delete the `besideCards` branch,
+  `lineCrossings` if nothing else reads it, and the second `allocatedOrder`
+  pass; drop the property test or narrow it to what a real diagram shows.
+  Keep `cardPaint` as a de-duplication, the port-lanes `line.length === 2`
+  fix and the `routeThroughShape` change, which are not retries.
+- **How to confirm:** the 656-diagram digest is unchanged; both #651 charts
+  draw with `verify.ok` true and one `layout-pass` rollback; the example
+  tests at `route-contracts.test.ts:3093` pass; the file shrinks by about 35
+  lines.
+
+Response:
