@@ -224,8 +224,9 @@ Live cache eligibility uses the same execution, effective-style identity and
 current custom-profile authority as default layout; it does not survive scope
 escape or a nested execution.
 
-Arrival trials execute the genuine route-contract producer inside a fresh,
-unregistered points-only copy lifetime. The constructor journal restores source
+Arrival trials execute the genuine route-contract producer inside a fresh
+points-only copy lifetime, with the input eligibility the stage itself has; the
+default layout's trials run on an unregistered roster. The constructor journal restores source
 references, claims, construction and geometry on return or failure; the original
 label reference is retained while point arrays and vertices are fresh. Closing
 keeps the original required straight/bends allowance. The sequential runner uses
