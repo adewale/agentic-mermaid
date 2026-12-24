@@ -17,10 +17,11 @@ import fc from 'fast-check'
 
 // AM_TEST_BACKEND selects the graph-kit pipeline (basalt-backend.preload.ts):
 // unset, the shipped default (Basalt for the families basalt/graph-kit.ts loads);
+// `kit` (the unit-basalt job), Basalt for the families not cut over too;
 // `current` (`bun run test:current`), the current pipeline for every family.
 const backend = process.env.AM_TEST_BACKEND
-if (backend !== undefined && backend !== 'current') {
-  throw new Error(`AM_TEST_BACKEND must be 'current' or unset, got: ${JSON.stringify(backend)}`)
+if (backend !== undefined && backend !== 'current' && backend !== 'kit') {
+  throw new Error(`AM_TEST_BACKEND must be 'current', 'kit' or unset, got: ${JSON.stringify(backend)}`)
 }
 
 // Built-in Scene cross-checks (src/scene/assertions.ts) run in every unit
