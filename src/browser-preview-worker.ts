@@ -26,6 +26,10 @@ async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtif
   const { source, options } = request
   const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, options.mermaidConfig ?? {}).firstLine)
   if (family) await loadDependency(VERIFIED_FAMILY_LOADERS[family])
+  // Basalt renders Flowchart and State (Basalt plan decision 26). The worker
+  // renders synchronously, so it installs Basalt before the first render
+  // rather than when a later mutation happens to load the family registry.
+  if (family === 'flowchart' || family === 'state') await loadDependency(() => import('./basalt/flowchart-state.ts'))
   const graphicalOptions = request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options
   if (capturedRenderBackend(captureRenderOptions(graphicalOptions)) !== 'default') await loadDependency(() => import('./scene/builtin-backends.ts'))
   const loaded = new Set<() => Promise<void>>()

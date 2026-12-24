@@ -21,6 +21,12 @@ import { drawDirect } from '../scene/direct-drawing.ts'
 import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
+import '../basalt/graph-kit.ts'
+import * as basaltEr from '../basalt/families/er/index.ts'
+import { setRouteOf } from '../basalt/families/er/positioned.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { installBasaltErKit } from '../svg-family-hooks/er.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import type { PositionedIshikawa } from '../ishikawa/types.ts'
@@ -152,20 +158,32 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 
-test('public cold direct drawing certifies every built-in family and the document context it emits', () => {
+// Flowchart and State are drawn by Basalt's writer, which makes no direct
+// drawing, unless the run selects the current pipeline.
+test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
+  const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
   const probe = paintTemp.file('direct-drawing-contexts.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')};
     import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
+    import {installBasaltFlowchartState, selectBasaltGraphKit} from ${entry('../render-options-snapshot.ts')};
+    import {renderStagedGraph} from ${entry('../basalt/flowchart-state.ts')};
+    let drawn = [];
+    installBasaltFlowchartState((request, diagnostics) => {
+      const written = renderStagedGraph(request, diagnostics);
+      if (written) drawn.push('basalt writer');
+      return written;
+    });
+    if (${current}) selectBasaltGraphKit('current');
     const rows = [...knownBuiltinFamilies().map(family => [family, getFamily(family).example]), ...${JSON.stringify(DIRECT_DRAWING_CONTEXTS)}];
     const proof = certification => ({status: certification?.status, issues: (certification?.issues ?? []).map(issue => issue.code + ': ' + issue.message)});
     console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
-      const events = [];
-      const svg = withPerformanceObserver(event => events.push(event), () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
-      const drawing = events.filter(event => event.kind === 'cache' && event.owner === 'direct-drawing').map(event => event.outcome);
-      return {name, drawing, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
+      drawn = [];
+      const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
+      const svg = withPerformanceObserver(observe, () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
+      return {name, drawn, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
     })));
   `)
   const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
@@ -173,8 +191,9 @@ test('public cold direct drawing certifies every built-in family and the documen
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  // One list names every row whose direct drawing or proof differs.
-  expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawing: ['miss'], svg: passed, layout: passed }))).toEqual([])
+  const producer = (name: string) => !current && (name === 'flowchart' || name === 'state') ? 'basalt writer' : 'direct drawing miss'
+  // One list names every row whose producer or proof differs.
+  expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
 
 test('the public ER custody boundary selects immutable Scene proof before direct-drawing capture', () => {
@@ -1474,32 +1493,51 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
   expect(certifyScenePaint(scene([frame, attached, card])).status).toBe('passed')
 })
 
-test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
+test.each(['current', 'basalt'] as const)('final ER certification rejects a group route corrupted through a same-named sibling entity after layout (%s pipeline)', pipeline => {
   const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
   const family = getFamily('er')!
+  const throughCard = (positioned: PositionedErDiagram) => {
+    const card = positioned.entities.find(entity => entity.id === 'q')!, points = positioned.relationships[0]!.points
+    const first = points[0]!, last = points.at(-1)!
+    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
+    return [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+  }
   const restore = replaceFamilyForTest('er', { ...family, lowerScene(context) {
     const value = context.positioned
     const positioned = ('positioned' in value ? value.positioned : value) as PositionedErDiagram
-    const card = positioned.entities.find(entity => entity.id === 'q')!
     const relationship = positioned.relationships[0]!
-    const first = relationship.points[0]!, last = relationship.points.at(-1)!
-    const cy = card.y + card.height / 2, left = card.x - 10, right = card.x + card.width + 10
-    relationship.points = [first, { x: first.x, y: first.y - 20 }, { x: left, y: first.y - 20 }, { x: left, y: cy }, { x: right, y: cy }, { x: right, y: last.y + 20 }, { x: last.x, y: last.y + 20 }, last]
+    if (pipeline === 'current') relationship.points = throughCard(positioned)
+    const { points } = relationship
     const lowered = family.lowerScene!(context)
     const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
     const connector = scenePrimitiveSource(primitive)!
     if (connector.kind !== 'connector') throw new Error('Expected the built-in ER relationship')
     // The drawn connector holds its route as written.
     const written = (point: { x: number; y: number }) => ({ x: Number(formatSvgNumber(point.x)), y: Number(formatSvgNumber(point.y)) })
-    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(first), owner: { id: 'p', role: 'group' } }, end: { point: written(last), owner: { id: 'q', role: 'group' } } })
+    expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(points[0]!), owner: { id: 'p', role: 'group' } }, end: { point: written(points.at(-1)!), owner: { id: 'q', role: 'group' } } })
     return lowered
   } })
-  try {
+  const reject = () => {
     expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final connector shaft crosses')
     const verified = verifyMermaid(source)
     expect(verified.layoutCertification?.status).toBe('failed')
     expect(verified.layoutCertification?.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', by: expect.stringContaining('q') }))
-  } finally { restore() }
+  }
+  try {
+    if (pipeline === 'current') onOriginalPath(reject)
+    else {
+      // Basalt draws its layout's slab, not the positioned view, so the defect
+      // goes into the slab's route before the drawing reads it.
+      installBasaltErKit({ ...basaltEr, layoutBasaltEr(context) {
+        const made = basaltEr.layoutBasaltEr(context)
+        setRouteOf(made.layout, 0, throughCard(made.positioned))
+        return { ...made, positioned: basaltEr.positionedErView(made.layout) }
+      } })
+      const selected = basaltGraphKitSelection()
+      selectBasaltGraphKit('kit')
+      try { reject() } finally { selectBasaltGraphKit(selected) }
+    }
+  } finally { installBasaltErKit(basaltEr); restore() }
 })
 
 test.each(['solid', 'dashed'] as const)('an open two-point %s polyline has the same join-free clearance as a line', lineStyle => {

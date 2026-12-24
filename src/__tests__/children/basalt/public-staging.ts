@@ -14,6 +14,10 @@ import { withRenderStageObserver } from '../../../render-stages.ts'
 import { registerImmutableTextMeasurement } from '../../../text-measurement-profile.ts'
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
 
+// The private scopes are measured against the current pipeline, which is no
+// longer the default for Flowchart and State (Basalt plan decision 26).
+selectBasaltGraphKit('current')
+
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
 const writes = spyOn(documentWriter, 'writeFinalGraphSvg'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
 const queries: unknown[] = []
@@ -66,7 +70,6 @@ if (scenario === 'conservative') {
     () => renderer.renderMermaidSVGWithReceipt(source(0), { embedFontImport: false, layoutSafety: 'strict' }),
     () => executeGraphicalRequest(source(1), { embedFontImport: false, style: 'look:hand-drawn' }, 'png'),
     () => executeGraphicalRequest(source(2), { embedFontImport: false }, 'svg', undefined, {}, { validate() {}, consume(_, layout) { assert.ok(layout.positioned.width > 0) } }),
-    ...(scenario === 'assertions' ? [() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false })] : []),
   ]
   for (const run of values) {
     let stages = 0
@@ -75,12 +78,16 @@ if (scenario === 'conservative') {
     assert.ok(stages > 0, 'the Scene adapter lays the request out on the route slab')
     assert.equal(writes.mock.calls.length, before, 'the Basalt SVG writer declines the request')
   }
-  console.log(JSON.stringify({ bypasses: values.length }))
+  // Process-wide Scene assertions check the Scenes that are lowered; the
+  // writer lowers none, so they do not turn a plain request away from it.
+  const before = writes.mock.calls.length
+  withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false }))
+  console.log(JSON.stringify({ bypasses: values.length, plainWritten: writes.mock.calls.length > before }))
 } else if (scenario === 'kit-png') {
   // Basalt plan decision 19 through the graph-kit switch and the public PNG
   // API: a default-look PNG rasterises the SVG Basalt writes, the SVG
   // renderMermaidSVG returns; a sketch look or strict safety lowers a Scene.
-  selectBasaltGraphKit(true)
+  selectBasaltGraphKit('kit')
   const lowered = spyOn(positionedScene, 'retainedPositionedScene')
   const png = (source: string, options: RenderOptions) => {
     const before = { writes: writes.mock.calls.length, scenes: lowered.mock.calls.length }

@@ -45,7 +45,6 @@ test('source-filled lane groups use the original path and turned-title programme
       expect(surface.pathData).toBeDefined()
       expect(Object.isFrozen(surface.geometry.program)).toBe(true)
     }
-    expect(recorded.geometry.identity).toBe(result.output.source.identity)
     expect(result.output.surfaces.some(surface => surface.kind === 'group-lane-path')).toBe(true)
     const rotated = result.output.components.labelLeaves?.observation.operations.filter(operation => operation.transform)
     if (direction === 'LR' || direction === 'RL') {

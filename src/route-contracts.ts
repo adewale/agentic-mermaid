@@ -40,6 +40,14 @@ function hasDiagonalSegment(points: readonly Point[]): boolean {
   return points.some((point, index) => index > 0 && Math.abs(point.x - points[index - 1]!.x) > EPS && Math.abs(point.y - points[index - 1]!.y) > EPS)
 }
 
+function samePoint(a: Point | undefined, b: Point | undefined): boolean {
+  return a === b || a !== undefined && b !== undefined && Object.is(a.x, b.x) && Object.is(a.y, b.y)
+}
+
+function sameRoute(a: readonly Point[], b: readonly Point[]): boolean {
+  return a === b || a.length === b.length && a.every((point, index) => samePoint(point, b[index]))
+}
+
 function markStraightDraft(cert: DraftRouteCertificate, mutated = false): void {
   cert.invariant = 'straight'
   cert.bendCount = 0
@@ -173,6 +181,7 @@ export interface RouteContractGeometry<Node, Edge, Probe = Edge> {
 export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContractGeometry<Node, Edge, Probe>, options?: { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }): RouteCertificate[] {
   const axis = read.axis
   const drafts: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
+  const arrivedStraight = new Set<Edge>()
 
   // Attempt one proof-carrying straightening; updates geometry + certificate.
   // `applied` means the route is straight; `mutated` means geometry moved this
@@ -195,16 +204,18 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       cert.invariant = read.feedbackKind(edge, cert.routeClass, source, target, read.axis) ?? 'unverified-shape'
       return { applied: false, mutated: false }
     }
+    const clearStraight = (): boolean => {
+      if (read.points(edge).length !== 2) return false
+      const start = read.points(edge)[0]!, end = read.points(edge)[1]!, main = axis.main, cross = axis.cross
+      return start[cross] === end[cross] && read.invalid(edge, source!, target!) === 0
+        && !read.blocked(edge, start[cross], Math.min(start[main], end[main]), Math.max(start[main], end[main]), edgeAxis)
+    }
     // A valid contact, as produced, need not move to a preferred diamond vertex.
     // Preserve its straight lane only after checking current obstacles and
     // actual endpoint approaches; blocked or invalid routes still need repair.
-    if (options?.preserveStraightRoutes && read.points(edge).length === 2) {
-      const start = read.points(edge)[0]!, end = read.points(edge)[1]!, main = axis.main, cross = axis.cross
-      if (start[cross] === end[cross] && read.invalid(edge, source!, target!) === 0
-        && !read.blocked(edge, start[cross], Math.min(start[main], end[main]), Math.max(start[main], end[main]), edgeAxis)) {
-        markStraightDraft(cert)
-        return { applied: true, mutated: false }
-      }
+    if (options?.preserveStraightRoutes && clearStraight()) {
+      markStraightDraft(cert)
+      return { applied: true, mutated: false }
     }
     // Port ranking, hard case: a diamond side carrying exactly ONE line
     // always emits from its vertex (the user-facing convention dot and
@@ -224,8 +235,11 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       }
       // Next-best after the straight vertex lane: the 1-bend hook into the
       // target's facing cross-side port; the 2-bend Z into the flow-side
-      // port only when no hook exists.
-      if (tryVertexHook(edge, source!, target!, edgeAxis) || tryZRoute(edge, source!, target!, edgeAxis, true)) {
+      // port only when no hook exists. Neither may bend a route that arrived
+      // straight and is still clear: a preferred port alone does not pay for a
+      // lost straight route (ROUTE_CONTRACT_METRIC_BUDGETS). Such a route takes
+      // a straight lane below, its own at worst.
+      if (!(arrivedStraight.has(edge) && clearStraight()) && (tryVertexHook(edge, source!, target!, edgeAxis) || tryZRoute(edge, source!, target!, edgeAxis, true))) {
         cert.invariant = 'explained-detour'
         cert.directLaneClear = false
         cert.directLaneBlockedBy = dedupeBlockers(direct.blockers)
@@ -792,6 +806,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     if (source !== undefined) normalized = trimOccludedShapeEndpoint(normalized, read.shape(source), true)
     if (target !== undefined) normalized = trimOccludedShapeEndpoint(normalized, read.shape(target), false)
     if (!read.marker(edge, normalized)) read.setPoints(edge, normalized)
+    if (read.points(edge).length === 2) arrivedStraight.add(edge)
     read.retainBundle(edge, bundle)
 
     const edgeIndex = read.edge(edge).edgeIndex ?? -1
@@ -902,19 +917,23 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   }
 
   // Fixed point: each round re-proves edges that failed OR landed on a
-  // non-preferred lane (upgradeable), and only keeps iterating while some
-  // geometry actually moved — re-proving an unchanged lane is idempotent, so
-  // the loop terminates as soon as a round is a no-op; 4 rounds cover practice.
+  // non-preferred lane (upgradeable), for at most 4 rounds. An attempt writes
+  // only its own edge and decides from the routes and captions, which nothing
+  // else writes here. So a round that leaves them all as they were met the
+  // same drawing at every attempt, and the next would repeat it. `mutated`
+  // alone does not show that: a repair reports it on re-proving the same Z.
   for (let round = 0; round < 4 && retry.length > 0; round++) {
     const still: typeof retry = []
-    let changed = false
+    let changed = false, moved = false
     for (const item of retry) {
       if (item.cert.invariant === 'unverified-shape') continue
+      const points = read.points(item.edge), label = read.label(item.edge)
       const r = attemptStraighten(item.edge, item.cert)
       if (r.mutated) changed = true
+      moved ||= !sameRoute(points, read.points(item.edge)) || !samePoint(label, read.label(item.edge))
       if (!r.applied || r.upgradeable) still.push(item)
     }
-    if (!changed) break
+    if (!changed || !moved) break
     retry.length = 0
     retry.push(...still)
   }

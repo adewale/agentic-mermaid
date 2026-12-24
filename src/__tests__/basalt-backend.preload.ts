@@ -1,44 +1,48 @@
-// Basalt run of the unit suites (`bun run test:basalt`, or AM_TEST_BACKEND=basalt
-// with any `bun test` command). fc-seed.preload.ts loads this module only in
-// that run; the default suite never selects Basalt.
+// The unit run's graph-kit selection (render-options-snapshot.ts), loaded by
+// fc-seed.preload.ts in every run:
+//   default                  Basalt serves Flowchart and State, as in every
+//                            shipped entry since the cutover (Basalt plan
+//                            decision 26, W4.1).
+//   AM_TEST_BACKEND=basalt   Basalt serves the whole graph kit ('kit'): the
+//                            eight families that have not cut over too
+//                            (`bun run test:basalt`, the unit-basalt job).
+//   AM_TEST_BACKEND=current  the current pipeline serves every family, for
+//                            comparing a failure with it.
+// A request Basalt declines takes the current pipeline, as do the other
+// families and ASCII. A scope a test opens itself (`withBasaltPublicSvg`, a
+// probe renderer, the async native selection) still wins, and `onOriginalPath`
+// selects the current pipeline.
 //
-// It turns the graph-kit switch on (render-options-snapshot.ts), as the
-// cutover will: Basalt serves every Flowchart, State, Swimlane and Class
-// request it accepts, through every public entry (a default-look PNG
-// rasterises the SVG Basalt writes), and every positioned consumer (sketch
-// looks, `layoutSafety: 'strict'`, Scene, verify) of a Flowchart or State
-// request Basalt's Scene adapter accepts. A request it declines takes
-// the current pipeline, as do the other families and ASCII. A scope a test
-// opens itself (`withBasaltPublicSvg`, a probe renderer, the async native
-// selection) still wins, and `onOriginalPath` turns the switch off.
-//
-// A process a test spawns selects Basalt too when it loads fc-seed.preload.ts;
-// other child processes (the CLI, MCP servers, examples) keep the default path
-// and run without Scene cross-checks.
-import { mock } from 'bun:test'
+// A process a test spawns makes the same selection when it loads
+// fc-seed.preload.ts; other child processes (the CLI, MCP servers, examples)
+// make the shipped default.
 import { createRequire } from 'node:module'
-import { basaltGraphKitSelected, selectBasaltGraphKit } from '../render-options-snapshot.ts'
-import * as layoutSelection from '../basalt/scene/selection.ts'
-import type { StagedGraphLayout } from '../basalt/scene/selection.ts'
+import { basaltGraphKitSelection, installBasaltFlowchartState, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { installStagedGraphLayout } from '../basalt/scene/selection.ts'
 
 const require = createRequire(import.meta.url)
+const backend = process.env.AM_TEST_BACKEND
 
-// No shipped entry loads Basalt while the switch is off (review R7-2), so the
-// Basalt run installs the graph kit itself before turning the switch on.
-require('../basalt/graph-kit.ts')
-selectBasaltGraphKit(true)
-
-// The positioning seam's selection has no installed default yet (the cutover
-// patch for src/basalt/scene/selection.ts adds one), so this run supplies the
-// Scene adapter behind the same switch.
-const scopedLayout = layoutSelection.stagedGraphLayout
-let adapter: typeof import('../basalt/scene/layout.ts') | undefined
-const basaltLayout: StagedGraphLayout = (request, source) => {
-  adapter ??= require('../basalt/scene/layout.ts') as typeof import('../basalt/scene/layout.ts')
-  return adapter.basaltServesGraphLayout(request, source) ? adapter.basaltGraphFinalSource(request) : undefined
+if (backend === 'current') selectBasaltGraphKit('current')
+else if (backend === 'basalt') {
+  // No shipped entry loads the other families' kits, so this run installs
+  // them before selecting them.
+  require('../basalt/graph-kit.ts')
+  selectBasaltGraphKit('kit')
+} else {
+  // The synchronous entries install Basalt when a test loads them. A test that
+  // renders through a lower module gets the same renderer and Scene adapter,
+  // loaded on first use so the preload adds no render modules to a test's
+  // graph. Loading basalt/flowchart-state.ts installs the real ones in place
+  // of these.
+  const load = () => { require('../basalt/flowchart-state.ts') }
+  installBasaltFlowchartState((request, diagnostics) => {
+    load()
+    return (require('../basalt/graph/public-staging.ts') as typeof import('../basalt/graph/public-staging.ts')).renderStagedGraph(request, diagnostics)
+  })
+  installStagedGraphLayout((request, source) => {
+    load()
+    const adapter = require('../basalt/scene/layout.ts') as typeof import('../basalt/scene/layout.ts')
+    return adapter.basaltServesGraphLayout(request, source) ? adapter.basaltGraphFinalSource(request) : undefined
+  }, () => basaltGraphKitSelection() !== 'current')
 }
-
-mock.module('../basalt/scene/selection.ts', () => ({
-  ...layoutSelection,
-  stagedGraphLayout: () => scopedLayout() ?? (basaltGraphKitSelected() ? basaltLayout : undefined),
-}))

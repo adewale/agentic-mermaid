@@ -127,8 +127,8 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     const produced: GraphLayoutDecision[] = []
     // A staged producer (the Basalt Scene adapter) returns a fresh final result
     // and the projection its own final family check certified, with its
-    // decisions already retained. Its projection carries no debug sidecars.
-    const staged = projectionOptions.debug ? undefined : stagedGraphLayout()?.(request, source)
+    // decisions already retained.
+    const staged = stagedGraphLayout()?.(request, source)
     // A fresh result is the seam's own wrapper: its uncertified receipt must
     // never be written onto a descriptor-owned object.
     const result = staged?.result ?? { ...normalizeFamilyLayoutResult(
@@ -141,7 +141,9 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       }),
     ) }
     for (const decision of produced) retainGraphLayoutDecision(result, decision)
-    if (staged) retainedProjections.set(result, staged.projection)
+    // The certified projection carries no debug sidecars (route certificates),
+    // so a debug consumer reads the same result projected with them.
+    if (staged) retainedProjections.set(result, projectionOptions.debug ? descriptor.projectPositioned!({ positioned: result.positioned, options: projectionOptions }) : staged.projection)
     else if (certifyFinal) {
       // Specialized direct-drawing layouters have one deterministic candidate; do not
       // rerun identical work as a pretend fallback. Graph families already ran

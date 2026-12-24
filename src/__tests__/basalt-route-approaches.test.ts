@@ -34,7 +34,9 @@ test('actual inward source repair retains both3739 attempts, exact local work an
         attempts.push({ name, changed, work })
         const altered = edges.filter((edge, at) => edge.points !== before[at]!.points)
         if (name === 'mermaid-3739') {
-          expect(changed).toBe(1); expect(work).toBe(285)
+          expect(changed).toBe(1)
+          // The attempts order their edges differently, so a refused trial stops at a different peer.
+          expect(work).toBe([197, 203][attempts.filter(row => row.name === name).length - 1]!)
           expect(altered).toHaveLength(1)
           const edge = altered[0]!, at = edges.indexOf(edge), source = nodes.find(n => n.id === edge.source), target = nodes.find(n => n.id === edge.target)
           expect([edge.source, edge.target]).toEqual(['E', 'B'])

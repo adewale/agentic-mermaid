@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { DefaultBackend, isOriginalEnrolledDefaultBackend, registerBackend, registerBuiltInBackend } from '../../../scene/backend.ts'
 
-// argv: the enrollment mode under test.
+// argv: the enrollment mode under test, or `family` for family ownership.
+// The family registry installs Basalt's Flowchart and State renderer, which
+// enrolls the default backend, so family ownership runs in its own process.
 const mode = process.argv[2]
 const fail = () => { throw new Error('backend query touched a proxy') }
+if (mode !== 'family') {
 const proxy = new Proxy(DefaultBackend, { get: fail, getOwnPropertyDescriptor: fail, ownKeys: fail, isExtensible: fail })
 assert.equal(isOriginalEnrolledDefaultBackend(undefined), false)
 assert.equal(isOriginalEnrolledDefaultBackend(DefaultBackend), false)
@@ -23,7 +26,7 @@ if (mode === 'failed-enrollment') {
 assert.equal(isOriginalEnrolledDefaultBackend(undefined), false)
 assert.equal(isOriginalEnrolledDefaultBackend(proxy), false)
 assert.equal(isOriginalEnrolledDefaultBackend({ ...DefaultBackend }), false)
-if (mode === 'original') {
+} else {
   const { getFamily, replaceFamilyForTest } = await import('../../../agent/families.ts')
   const { createBrowserFamilyDescriptor } = await import('../../../browser-lazy/family.ts')
   const original = getFamily('sequence')!

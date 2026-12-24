@@ -706,7 +706,7 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
 
       if (row.leader === undefined) refuse()
       const identity = identities.find(recipe.id, 'edge')!
-      const operation: NoteLeader = ({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, targetOwner: note.targetOwner, targetKind: note.targetKind, id: recipe.id, from: recipe.from, to: recipe.to, paint: ({ ...recipe.paint }) })
+      const operation: NoteLeader = ({ owner: note.owner, identity, path: row.leader, sourceBox: note.box, id: recipe.id, from: recipe.from, to: recipe.to, paint: ({ ...recipe.paint }) })
       accountSourceConnector(operation, (visit, reverse = false) => {
         if (reverse) { for (let at = recipe.points.length - 1; at >= 0; at--) if (!visit(writtenPoint(recipe.points[at]!))) return false }
         else for (const point of recipe.points) if (!visit(writtenPoint(point))) return false

@@ -1709,15 +1709,19 @@ before it merges.
 - **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
   unchanged; the seeded-defect tests still fail on their defects.
 
-Response: Fixed in `candidate-read.ts` by "Keep one record per production in
-the candidate read" on `basalt/r11`; `deferredSideUse` is still open. One
-map holds each production's retained record and final read, made on the first
-`facts(handle)`, with no identity or length comparison. With the stale
-branch replaced by a throw there were 0 hits over the 656 real diagrams
-under three option sets, and the candidate and seeded-defect tests passed.
-`deferredSideUse` in `contract-lanes.ts` was left alone because another lane
-owns `src/basalt/graph/route/`; its revision and row check still has to be
-removed.
+Response: Fixed. In `candidate-read.ts`, by "Keep one record per production
+in the candidate read" on `basalt/r11`: one map holds each production's
+retained record and final read, made on the first `facts(handle)`, with no
+identity or length comparison. With the stale branch replaced by a throw
+there were 0 hits over the 656 real diagrams under three option sets, and
+the candidate and seeded-defect tests passed. In `contract-lanes.ts`, by
+"Drop the staleness check from the audit's deferred side use" on
+`basalt/small-fixes`: `deferredSideUse` still measures on first read and no
+longer compares the revision and edge rows. With that check replaced by a
+counted throw there were 0 hits in 305 measurements over the 370 real
+graph-kit diagrams, default and `look:tufte`, and 0 in 1,479 over the
+`basalt-*`, candidate, certification and route-contract tests in default and
+Basalt modes. Basalt's SVG and receipts are unchanged on those 740 renders.
 
 ## Round 12, 23 December 2026, 22:45–23:07 UTC
 
@@ -1777,7 +1781,17 @@ Cross-examination confirmed all four findings.
 - **How to confirm:** digest unchanged; `sameRevision` calls per render
   fall by about 80 times; paired CPU below 1.00.
 
-Response:
+Response: Fixed on `basalt/route-savings` by "Give a routing shape one
+validity rule". `finalRead` uses `nodeShape`; a live view is declared a fixed
+shape when it is built, so `shapeRoutingProfile` returns the profile it holds;
+`built` is gone. Other callers keep `sameRevision`. Per render over the 217
+real Flowchart and State diagrams, on one render of each: `sameRevision`
+walks 660.6 to 3.2, shapes built by `finalRead` 213.1 to 0. Over the 656 real
+diagrams and 1,311 generated graphs, 5.1 million held profiles were compared
+with rebuilt ones and 643,000 `finalRead` shapes with `nodeShape`: 0 differ.
+Thread CPU over the 147 diagrams with edges: 0.973 [0.968, 0.978] against
+controls of 1.003 [0.999, 1.008] and 0.999 [0.996, 1.003]. SVG and receipts
+are unchanged on both pipelines.
 
 ### R12-2 (minor): the writer stamps slab identity and revision that only tests read
 
@@ -1808,8 +1822,28 @@ Response:
 - **How to confirm:** typecheck; digest unchanged; no `revision` outside
   the slab, the geometry store and the marker refresh.
 
-Response: The `graph/resolved-candidate.ts` part is done by "Drop the slab
-stamp from selected layout evidence".
+Response: Fixed on `basalt/small-fixes` by "Delete the writer stamps and
+evidence types only tests read", except in
+`graph/resolved-candidate.ts`, which another lane is editing. Deleted:
+`source` and `limitations` on the written document, connectors and leaves;
+the emission's `identity`, `source`, `leafGeometry` and `connectorGeometry`;
+`source` and `observed` on tape events; `source` on the viewport policy;
+the connector observation's `declaredOwner`, `publicIdentity`, `sourceKind`,
+`targetOwner`, `targetKind` and `numericWidth`; the marker's
+`coordinateSpace`; `targetOwner` and `targetKind` on the recorded note
+leader, which only fed those; the unused evidence types with their glossary
+row; and `clearGraphicalOutputCache`. The `declaredOwner` of surfaces, leaves
+and wrappers stays. With the deleted observation fields replaced by counted
+throwing getters there were 0 reads and 0 output differences over the 370
+real graph-kit diagrams with the kit on, across SVG (three option sets, and
+`look:tufte` in the Basalt layout scope), layout JSON, verify, resolved
+Scene, ASCII, the source-level lazy entry and 40 PNGs. After the deletion the
+same 3,370 outputs are unchanged, and the corpus digest is
+`5c26de4c5e29c74a`. The `graph/resolved-candidate.ts` part is
+done by "Drop the slab stamp from selected layout evidence" on
+`basalt/r9-4b`. **Remaining:** the `source` that `writeFinalRouteDrawing`
+(`graph-connectors.ts`) returns, which `families/swimlane/svg.ts` copies into
+its layout evidence and `basalt-swimlane-cold.test.ts` asserts.
 
 ### R12-3 (minor): candidate comparison caches single lookups
 
@@ -1854,7 +1888,12 @@ unchanged with a balanced quality search and with an 800×600 viewport.
   wording in `src/layout/positioned-metadata.ts:6` and two test headers.
 - **How to confirm:** read the rows against the code.
 
-Response:
+Response: Fixed by "Describe the request-local and output caches as the code
+has them" on `basalt/small-fixes`. Both rows now follow
+`shared/request-local.ts`, `output-cache.ts` and every
+`withRequestLocalCaches` call site. The stale "position cache" wording is
+gone from `positioned-metadata.ts`, `property-output-cache-soundness.test.ts`
+and `basalt-scene-adapter.test.ts`.
 
 ## Round 13, 23–24 December 2026, 23:33–00:02 UTC
 
@@ -1879,7 +1918,7 @@ SVG. Memory: no leak.
 Cross-examination confirmed all seven, with one holder refuted in the
 dead-code list. Five are logged. The two minor ones are fixed in the same
 lane and not logged: the family-ownership assertions moved to a test mode
-that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-15 does
+that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-18 does
 not list what the cutover leaves dead (the adapter does not need
 `positioned-views/graph.ts`, contrary to the first list).
 
@@ -1907,7 +1946,13 @@ not list what the cutover leaves dead (the adapter does not need
 - **How to confirm:** the receipt equals the current pipeline's under each
   option, work counts aside, in the three modes.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` by "Give font-import and shadow
+drawings the current pipeline's receipt" (37209b920). The paint read no longer depends on the styling options;
+a shadow stays unverified through `outputSupported`. Over the 217 real
+diagrams the receipts equal the current pipeline's under font import, shadow,
+both, both with another font, and shadow with merged edges, work counts aside,
+on both Basalt selections. `basalt-lane-paint.test.ts` compares the receipts
+and fails without the change.
 
 ### R13-2 (important): two default routes still run the old Flowchart and State layout
 
@@ -1930,7 +1975,13 @@ Response:
 - **How to confirm:** with both old hooks throwing, every default entry
   still works.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 1af383440. Debug layout JSON projects
+the adapter's result, and the lazy browser entry loads the module that
+installs Basalt for strict and sketch renders. The old hooks run 0 times on
+the default over the 217 diagrams, down from 217 per route. Cost: a lazy
+strict or sketch render of Flowchart or State fetches four or five more
+requests and about 75 KB more gzip. `flowchart-state-default-routes.test.ts`
+makes the old hooks throw.
 
 ### R13-3 (important): the quality tracker judges a pipeline no default render uses
 
@@ -1950,11 +2001,16 @@ Response:
   deletion of comparison tests.
 - **Origin:** the default changing; the calls are older.
 - **Suggested change:** the tracker and the visual rubric take the layout
-  from the public path; the remaining callers are listed in TRANS-15.
+  from the public path; the remaining callers are listed in TRANS-18.
 - **How to confirm:** scores unchanged on the head; the mutation changes
   the tracker's output.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 9a0566a8b. The tracker and the visual
+rubric take the layout from the public path; the scores of 112 tracked
+examples and 122 rubric fixtures are unchanged. Removing any of 11 pairs of
+route stages now changes the scores; before, none did. For the pair named here
+the tracker's output changes but its test still passes. TRANS-18 lists the remaining callers and names
+`layout-equivalence.test.ts` as the catcher that survives.
 
 ### R13-4 (important, 0 real diagrams): large fans draw on the default while every other surface refuses them
 
@@ -1978,7 +2034,18 @@ Response:
 - **How to confirm:** every surface gives the same refusal at n = 58 and
   n = 60 and the same success at n = 57, in the three modes.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` by "Refuse an oversized Flowchart or
+State SVG as the current pipeline does" (c6e096b1f). Basalt describes each recorded node to
+the direct writer's validator, which charges all four limits after the SVG text
+is assembled and before certification or output. The totals equal the current
+pipeline's on the 217 real diagrams and 177 generated ones. Every surface
+succeeds at n = 57 and refuses at 58 and 60 with one message, in the three
+modes. The largest real diagrams need 616 of 50,000 points, 457 of 100,000
+nodes, 2,818 of 2,000,000 text bytes and 88,985 of 16,000,000 serialized bytes.
+Remaining, and the same on the current pipeline before the cutover: strict
+layout safety, sketch, `verify` and `renderAndVerifyMermaid` do not apply the
+text and serialized-byte limits that the default SVG, layout JSON and resolved
+Scene do.
 
 ### R13-5 (important): the `/ascii` entry gained 90 KB gzip it never runs
 
@@ -1998,5 +2065,137 @@ Response:
   agent/core and the MCP server, so each must keep it.
 - **How to confirm:** ascii returns to its earlier size; each other entry
   still selects Basalt for Flowchart and State.
+
+Response: Fixed on `basalt/cutover-a2` in c508e4c24. The entries that draw or
+position install Basalt; `families.ts` does not. `/ascii` went from 1,305,350 B
+to 1,215,206 B gzip, and 1,312 terminal renders are identical. Index, agent,
+agent/core and the MCP server still select Basalt for Flowchart and State.
+
+## Round 14, 24 December 2026, 01:20–02:09 UTC
+
+Target: the cutover after its fixes, `basalt/cutover-a2` at `00bf896c9`
+against `basalt/cutover-a1` at `1f849b2f2`. A focused re-review: does each
+fix close its failure class, and is what it added the right shape.
+
+**Correctness reviewer: two findings.** The fixes for R13-1, R13-2, R13-3
+and R13-5 hold. Work-limit totals equal the current pipeline's in 3,454
+comparisons (real, generated and edge sources under 11 option sets), and at
+every boundary tried the default and the current pipeline accept or refuse
+alike on every surface. Receipts under options not varied before (font
+metrics, spacing, wrapping width, themes, theme variables, seeds,
+CSS-variable colours) have 0 differences in every completed batch. With
+the old layout hooks throwing, 8,510 calls across the index, agent and
+lazy entries, the CLI, both MCP servers and the preview worker reach it 0
+times.
+
+**Performance and simplicity reviewer: two findings.** The work-limit
+counts are exact; the `eventSvg` map is not retained; the import move
+leaves one copy of Basalt per entry and none in ascii; 4.9 KB of svg bundle
+growth is mostly chunk splitting.
+
+Cross-examination confirmed all four. The correctness reviewer withdrew
+its "no measurable cost" for R14-1 after repeating the measurement with a
+toggle in one process, and the timing machine measured the same cost
+independently.
+
+### R14-1 (important): the work-limit pass costs about 3.5% of every default Flowchart and State render
+
+- **Where:** `src/basalt/graph/drawn-limits.ts`, called at
+  `src/basalt/graph/public-staging.ts:38` (c6e096b, the fix for R13-4).
+- **Claim:** the pass describes every recorded node to the Scene validator
+  on every render, for limits the largest real diagram uses 1.2% of. The
+  cost is mostly fixed, so small diagrams pay most.
+- **Evidence (three independent runs):** one checkout with the pass
+  toggled, arms on/off/on/off, thread CPU, 109 real diagrams: off ÷ on
+  0.967 [0.962, 0.972] and 0.965 [0.959, 0.970], control 0.999. The other
+  reviewer's toggle: 0.968 and 0.972. The timing machine, with and without
+  the call, interleaved: 1.032 [1.029, 1.036] and 1.037 [1.034, 1.039];
+  the gate moved from 0.942–0.946 to 0.980 and 0.978. About 87 µs a
+  render on small diagrams; allocation +1.8%.
+- **Origin:** introduced by c6e096b.
+- **Suggested change:** keep the validator as the only judge and call it
+  only when a cheap bound cannot rule a refusal out. The bound must be a
+  true upper bound for each limit. Cross-examination named four ways it can
+  be unsound: string length is not bytes (a fan with CJK labels is refused
+  at 2,000,000 text bytes while its SVG has 1,845,667 characters), and edge
+  labels are charged twice; the finished SVG is not an upper bound on
+  serialized bytes (header and definitions are charged before colours
+  resolve, and compact output shrinks: 1,647 charged against 1,202 final);
+  path command counts do not bound adaptively sampled curve points; and the
+  5,000,000 cap applies to single nodes as well as groups.
+- **How to confirm:** the toggle run reads within its control; a property
+  test holds bound ≥ exact total for all limits over real diagrams, fans
+  around each limit, compact output and non-ASCII text; each of the four
+  cases above is an explicit example.
+
+Response:
+
+### R14-2 (important, 0 real diagrams): the per-group serialization cap is not charged on Basalt's path
+
+- **Where:** `src/basalt/graph/drawn-limits.ts`
+  (`assertDrawnGraphLimits`); the current direct writer's
+  `validator.serialization(svg)` on each composed group,
+  `src/scene/direct-drawing.ts:350` (`maxSerializationBytesPerNode`).
+- **Claim:** Basalt charges a wrapper only as its opening tag plus
+  `</g>`, so a composed group is never checked. A label is written twice
+  (`data-label` and text), so a group passes 5,000,000 bytes while each
+  single node stays under it. The default then draws what every other
+  surface refuses, as in R13-4.
+- **Evidence (run by both reviewers):** `flowchart LR` with a node label
+  of 520 lines of 1,000 `&` joined by `<br/>`: `'current'` throws
+  `SCENE_VALIDATION_FAILED` (oversized SVG serialization); the default
+  draws 5,275,416 bytes, while its own strict and sketch refuse. At 450
+  lines both draw 4,565,618. The same split occurs for a State description
+  and a subgraph title at 600 lines, and for PNG.
+- **Origin:** present at `1f849b2f2`; the R13-4 fix left it.
+- **Suggested change:** when a wrapper closes, pass its composed bytes to
+  the validator, as the direct writer does. When a bound fails, check
+  group by group: passing the whole SVG would refuse drawings between 5
+  and 8 MB whose groups are all small. The cap is in UTF-8 bytes and the
+  current pipeline measures groups before compaction.
+- **How to confirm:** the 520-line case gives the same refusal on every
+  surface in the three modes; 450 lines still draws.
+
+Response:
+
+### R14-3 (minor): the import move missed the hosted-PNG check
+
+- **Where:** `scripts/verify-hosted-png-e2e.ts:4`, run by
+  `website/e2e-mcp.sh:119`.
+- **Claim:** it imports `agent/families.ts` for "the complete synchronous
+  runtime" and then `png-graphical.ts`, so since c508e4c it draws with the
+  old layout. Receipts are byte-identical today; with the old hooks made
+  to throw it fails, so it breaks when the old layout is deleted.
+- **Evidence (run by both reviewers):** the throw reproduces; importing
+  `src/basalt/flowchart-state.ts` fixes it. An import-closure scan of
+  `bin`, `website`, `eval`, `scripts`, `src/mcp` and `src/cli` finds no
+  other program outside tests that draws pixels without Basalt.
+- **Origin:** introduced by c508e4c.
+- **Suggested change:** add the import.
+- **How to confirm:** the script runs with the old hooks throwing.
+
+Response:
+
+### R14-4 (minor): the quality tracker's committed baseline is stale
+
+- **Where:** `eval/heuristic-tracker/baseline.json`; the portability note
+  at the top of `src/__tests__/heuristic-tracker.test.ts`.
+- **Claim:** the unmodified head already reports 17 regressions and 19
+  improvements against the baseline, and 17 of 112 rows have none, so the
+  tracker cannot flag a new Flowchart regression among them. 9a0566a
+  presents the tracker as the gate on the shipped layout.
+- **Evidence (run by both reviewers):** with two route stages removed the
+  tracker still reports 17 regressions; against the head's own scores the
+  same mutation shows 6. `layout-equivalence.test.ts` reads the public
+  layout and fails on the mutation. 62 of 76 graph rows match the baseline
+  on the four integer columns; whether those columns are identical across
+  machines is not established.
+- **Origin:** predates the cutover; the same counts appear at `9dd3e47`.
+- **Suggested change:** refresh the baseline and extend the existing
+  "family rows do not regress" assertion to the integer Flowchart columns
+  if they are portable; otherwise keep `layout-equivalence` as the gate
+  and say so in the note. Refreshing the baseline is an owner decision.
+- **How to confirm:** the mutation fails the tracker test, or the note
+  names the test that does.
 
 Response:

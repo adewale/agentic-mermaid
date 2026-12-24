@@ -66,20 +66,10 @@ export function withSelectedDefect<T>(plant: (state: RouteStorage, canvas: numbe
 }
 
 /** Basalt draws the original's bytes with the original's receipt, apart from
- * the checker's own work count, which the pipelines do not share. Text whose
- * ink is only estimated gets one `written-graph` scope finding on Basalt, in
- * place of the original's finding per text, and is never `passed`. */
+ * the checker's own work count, which the pipelines do not share. */
 export function expectOriginalRender(source: string, options: RenderOptions = {}, render: typeof renderMermaidSVGWithReceipt = renderMermaidSVGWithReceipt) {
   const expected = onOriginal(() => render(source, options)), actual = onBasalt(() => render(source, options))
   expect(actual.svg).toBe(expected.svg)
-  const paint = actual.receipt.layoutCertification, original = expected.receipt.layoutCertification
-  const unbound = paint?.unit === 'px' ? paint.issues.find(issue => issue.id === 'written-graph') : undefined
-  if (paint?.unit !== 'px' || original?.unit !== 'px' || !unbound) {
-    expect(withoutCertificationOperations(actual.receipt)).toEqual(withoutCertificationOperations(expected.receipt))
-    return actual
-  }
-  expect(paint.status).toBe(original.status === 'passed' ? 'unverified' : original.status)
-  const inScope = (value: PaintLayoutCertification) => ({ ...value, status: original.status, issues: value.issues.filter(issue => issue.code !== 'OUTPUT_SCOPE'), limitations: value.limitations.filter(text => text !== unbound.message) })
-  expect(withoutCertificationOperations({ ...actual.receipt, layoutCertification: inScope(paint) })).toEqual(withoutCertificationOperations({ ...expected.receipt, layoutCertification: inScope(original) }))
+  expect(withoutCertificationOperations(actual.receipt)).toEqual(withoutCertificationOperations(expected.receipt))
   return actual
 }

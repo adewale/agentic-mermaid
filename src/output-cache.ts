@@ -49,14 +49,14 @@ function identityOf(value: object | null | undefined): number {
  * that will serve it and the graph-kit switch), or undefined when the request renders uncached: an
  * extension family or host backend, whose hooks this package cannot vouch
  * are pure, and requests whose inputs a key cannot hold. */
-export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | boolean | undefined)[]): string | undefined {
+export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | boolean | string | undefined)[]): string | undefined {
   if (!performanceExperimentEnabled('output-cache')) return bypass('disabled')
   const plan = resolvedRenderExecutionPlanOf(request)
   if (plan.family.id.startsWith('family:')) return bypass('external-family')
   if (plan.backend && !isBuiltInBackend(plan.backend.backend)) return bypass('host-backend')
   const resolved = resolvedRequestKey(request)
   if ('bypass' in resolved) return bypass(resolved.bypass)
-  const parts = [...pipeline.map(part => typeof part === 'boolean' ? Number(part) : identityOf(part)), identityOf(plan.family),
+  const parts = [...pipeline.map(part => typeof part === 'boolean' ? Number(part) : typeof part === 'string' ? part : identityOf(part)), identityOf(plan.family),
     identityOf(plan.backend?.backend), request.output, sceneAssertionsEnabled(request) ? 1 : 0]
   return `${parts.join('|')}|${resolved.key}`
 }
@@ -89,6 +89,3 @@ function evidenceCopy(value: unknown): unknown {
   const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
   return Object.isFrozen(value) ? Object.freeze(copy) : copy
 }
-
-/** Test and benchmark seam: forget every cached output. */
-export function clearGraphicalOutputCache(): void { outputs.clear() }

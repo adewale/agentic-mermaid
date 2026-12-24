@@ -10,10 +10,7 @@ import { createScenePartCapture } from '../scene/part-capture.ts'
 import { withoutCertificationOperations } from './helpers/certification-operations.ts'
 
 describe('renderResolvedScene', () => {
-  // Open Basalt bug: for these host-bound options Basalt's SVG receipt carries
-  // an OUTPUT_SCOPE issue (and its own operation count) that the Scene
-  // adapter's receipt for the same request does not.
-  test.todoIf(process.env.AM_TEST_BACKEND === 'basalt')('host-bound scenes use the snapshotted font metrics for source and parsed inputs', () => {
+  test('host-bound scenes use the snapshotted font metrics for source and parsed inputs', () => {
     const source = 'flowchart LR\nA[Hello world]'
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('Expected a flowchart')
@@ -28,7 +25,8 @@ describe('renderResolvedScene', () => {
         const { scene, receipt } = renderer.renderResolvedSceneWithReceipt(input, options)
         const svg = renderer.renderMermaidSVGWithReceipt(input, options)
         expect(scene.svg).toBe(svg.svg)
-        expect(receipt).toEqual(svg.receipt)
+        // Each surface counts its own certification work (plan decision 28).
+        expect(withoutCertificationOperations(receipt)).toEqual(withoutCertificationOperations(svg.receipt))
         expect(renderer.renderResolvedScene(input, options)).toEqual(scene)
         expect(scene.parts.flatMap(part => part.primitives)).toContainEqual(expect.objectContaining({ kind: 'text', text: 'Hello world', textLength: 110 }))
         expect(receipt.textMeasurement).toEqual({ id: 'test:resolved-font', version: '1.0.0' })
