@@ -1,9 +1,10 @@
-// Basalt cold-path time and memory against the current public render, in this checkout.
+// Basalt cold-path time and memory against the current pipeline's public render, in this checkout.
 //   bun eval/basalt/probe/cold.mjs check [quick|corpus]     both paths, then compare (one command)
 //   bun eval/basalt/probe/cold.mjs <public|basalt> <fixtures|quick|corpus> > out.json
 //   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
 //   bun eval/basalt/probe/cold.mjs paired <cold|warm> [quick|corpus]   time only, see below
 //   bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>  G7(a)'s two-run count
+//   bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]   retained heap, see below; exits 1 on a failure
 // `basalt` is the synchronous public SVG API under the internal native scope. The ELK
 // and position caches are off so repeated renders time the work. Fixtures get a
 // never-seen label per call; real Flow/State diagrams take the minimum of three
@@ -43,6 +44,14 @@
 // `paired-both` intersects two runs' outputs, for Basalt / public and for the
 // self-against-self ratios, which must count none.
 // Memory is not measured here because both paths share the process: use `check`.
+//
+// `heap` (decision 35) renders one large real diagram `renders` times (default
+// 80) with a fresh `idPrefix` each, the current pipeline (`public`) and the
+// shipped default (`basalt`) in a process each with every cache at its shipped
+// default, and reads the heap after four full collections at five points.
+// `text-spans` turns the output cache off in both arms, so what still grows is
+// kept elsewhere. It fails when Basalt's heap grows from render 20
+// to the last by over 10 MB more than public's: something keeps whole renders.
 import { readFileSync } from 'node:fs'
 
 const [path, mode, third] = process.argv.slice(2)
@@ -137,6 +146,51 @@ if (path === 'paired-both') {
   }, null, 1))
   process.exit(0)
 }
+if (path === 'heap' && ['public', 'basalt'].includes(third)) {
+  // One arm, in its own process: the current pipeline, or the shipped default.
+  const { heapStats } = await import('bun:jsc')
+  const { LARGE_DIAGRAM, optionCells } = await import('../option-matrix.ts')
+  const { realDiagrams } = await import('../../quality/real-diagrams.ts')
+  const { renderMermaidSVG } = await import('../../../src/index.ts')
+  const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  const { source } = (await realDiagrams()).find(diagram => diagram.id === LARGE_DIAGRAM), [cell] = optionCells(['id-prefix'])
+  const render = at => renderMermaidSVG(source, cell.options(at))
+  if (third === 'public') selectBasaltGraphKit('current')
+  else {
+    // Two arms on one pipeline would always agree: Basalt must serve this diagram.
+    const selected = stagedGraphicalRenderer()
+    let served = false
+    withStagedGraphicalRenderer((request, diagnostics) => { const output = selected?.(request, diagnostics); served = output !== undefined; return output }, () => render(0))
+    if (!served) throw Error(`Basalt did not serve ${LARGE_DIAGRAM} by default`)
+  }
+  const last = Number(mode), points = [1, ...[0, 1, 2, 3].map(k => 20 + Math.round(k * (last - 20) / 3))], heap = {}
+  for (let at = 1; at <= last; at++) {
+    render(at)
+    if (!points.includes(at)) continue
+    for (let i = 0; i < 4; i++) Bun.gc(true)
+    heap[at] = heapStats().heapSize / 1048576
+  }
+  console.log(JSON.stringify({ id: LARGE_DIAGRAM, heap }))
+  process.exit(0)
+}
+if (path === 'heap') {
+  const last = Number(mode ?? 80), limit = 10, env = { ...process.env }
+  // Both arms run the shipped defaults, whatever the caller's shell sets.
+  delete env.AGENTIC_MERMAID_ELK_CACHE
+  delete env.AGENTIC_MERMAID_EXPERIMENTS
+  if (third) env.AGENTIC_MERMAID_EXPERIMENTS = third
+  if (!Number.isInteger(last) || last < 23 || ![undefined, 'text-spans'].includes(third)) { console.error('Usage: cold.mjs heap [renders, at least 23] [text-spans]'); process.exit(2) }
+  const arm = which => {
+    const child = Bun.spawnSync([process.execPath, import.meta.path, 'heap', String(last), which], { stderr: 'inherit', env })
+    if (child.exitCode !== 0) throw Error(`heap ${which} run exited ${child.exitCode}`)
+    const { id, heap } = JSON.parse(child.stdout.toString()), growth = heap[last] - heap[20]
+    console.log(`heap ${which.padEnd(6)} ${id}: ${Object.entries(heap).map(([at, mb]) => `${mb.toFixed(1)} MB at ${at}`).join(', ')}; grows ${growth.toFixed(1)} MB from render 20 to ${last}`)
+    return growth
+  }
+  const publicGrowth = arm('public'), excess = arm('basalt') - publicGrowth, passed = excess <= limit
+  console.log(`${passed ? 'PASS' : 'FAIL'} heap (${third ? 'output cache off' : 'shipped defaults'}): Basalt grows ${excess.toFixed(1)} MB more than public (limit ${limit} MB)`)
+  process.exit(passed ? 0 : 1)
+}
 if (path === 'paired') {
   if (!['cold', 'warm'].includes(mode) || !['quick', 'corpus', undefined].includes(third)) {
     console.error('Usage: cold.mjs paired <cold|warm> [quick|corpus]')
@@ -145,7 +199,10 @@ if (path === 'paired') {
   if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
   const { renderMermaidSVG } = await import('../../../src/index.ts')
   const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  // The public arm is the current pipeline: Basalt is the default for
+  // Flowchart and State since the cutover (Basalt plan decision 26).
+  selectBasaltGraphKit('current')
   const basalt = source => withBasaltPublicSvg(() => renderMermaidSVG(source))
   // Verify actual native selection outside the timed arms; equal output alone
   // could otherwise measure an ineligible request's legacy fallback.
@@ -256,6 +313,8 @@ if (!['public', 'basalt'].includes(path) || !['fixtures', 'quick', 'corpus'].inc
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 const { renderMermaidSVG } = await import('../../../src/index.ts')
+// `public` is the current pipeline (Basalt is the default since the cutover).
+;(await import('../../../src/render-options-snapshot.ts')).selectBasaltGraphKit('current')
 const render = path === 'public' ? renderMermaidSVG
   : (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
 const out = {}

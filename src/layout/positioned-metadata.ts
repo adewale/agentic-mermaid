@@ -1,9 +1,8 @@
 // Authored metadata and root assembly of a finished positioned graph, in the
 // original producer's field order. Source projections own every authored
 // object they carry: immutable text may be shared, while mutable label
-// wrappers remain the author's. Only graph producers load these; the finished
-// graph's ownership record stays in positioned-values.ts, which every family's
-// position cache reads.
+// wrappers remain the author's. Only graph producers load these; finishing a
+// graph, after which it is immutable, is in positioned-values.ts.
 
 import type { PositionedGraph, PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph, StateNoteSpec } from '../types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'

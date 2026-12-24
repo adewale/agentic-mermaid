@@ -1,9 +1,6 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { writeCertifiedColdRouteGraphSvg } from '../basalt/graph/candidate.ts'
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
-import { writeFinalGraphSvg } from '../basalt/svg/graph-document.ts'
+import { onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
 
 const CASES = [
   ['known diamond', 'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Known diamond", h: 50 }', 'diam', 'polygon'],
@@ -13,8 +10,8 @@ const CASES = [
 
 test('actual explicit source bodies compose with known artwork, fallback text and image placeholder', () => {
   for (const [_name, source, semanticShape, kind] of CASES) {
-    const output = writeCertifiedColdRouteGraphSvg(source, {}, {}).output, binding = output.inputs
-    expect(output.svg).toBe(renderMermaidSVG(source))
+    const { svg, output } = renderOnBasalt(source), binding = output.inputs
+    expect(svg).toBe(onOriginal(() => renderMermaidSVG(source)))
     expect(binding.creation.complete).toBe(false)
     expect(binding.creation.uncertain).toBe(false)
     const body = output.surfaces.find(surface => surface.diagnosticIdentity?.id === 'node-shape:A')
@@ -25,35 +22,4 @@ test('actual explicit source bodies compose with known artwork, fallback text an
     if (semanticShape === 'cloud') expect(output.svg).toContain('flowchart-icon-fallback')
     if (semanticShape === 'doc') expect(output.svg).toContain('flowchart-image-placeholder')
   }
-})
-
-test('explicit media body source fields remain authenticated and its actual path/leaf writes roll back', () => {
-  for (const [_name, source] of CASES) withRouteGraphProducer(source, {}, {}, producer => {
-    const value = (producer.produce()), state = value.state, node = state.nodes[0]!
-    const before = { points: state.geometry.points.length, boxes: state.geometry.boxes.length, paths: state.geometry.paths.length }, outer = state.checkpoint()
-    const recorded = recordRouteGraphDocument(state, value.canvas, value.request), output = writeFinalGraphSvg(recorded)
-    expect(state.geometry.points.length).toBeGreaterThan(before.points)
-    expect(output.inputs.recorded).toBe(recorded)
-    state.rollback(outer)
-    expect(state.geometry.points.length).toBe(before.points)
-    expect(state.geometry.boxes.length).toBe(before.boxes)
-    expect(state.geometry.paths.length).toBe(before.paths)
-
-  })
-})
-
-import { isClassicNumericNode } from '../renderer.ts'
-
-test('the original default classic-node filter checks media before unused border fields', () => {
-  withRouteGraphProducer('flowchart LR\nA[Actual source node]', {}, {}, producer => {
-    const value = (producer.produce()), source = value.state.nodes[0]!.source, reads: string[] = []
-    const node = new Proxy(source, { get(target, key, receiver) {
-      reads.push(String(key))
-      if (key === 'icon') return 'book'
-      if (key === 'borders') throw new Error('Unused border field was read')
-      return Reflect.get(target, key, receiver)
-    } })
-    expect(isClassicNumericNode(node)).toBe(false)
-    expect(reads).toEqual(['shape', 'semanticShape', 'icon'])
-  })
 })

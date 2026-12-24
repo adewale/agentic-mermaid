@@ -4,7 +4,6 @@ import type { RenderOptions, TextTransform } from '../types.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
-import { PAINT_MARGIN } from '../scene/paint-margin.ts'
 
 // Deterministic spacing defaults, shared with layout.ts so the
 // idealEdgeLengthMultiplier mapping and the layout fallback cannot drift.
@@ -282,31 +281,6 @@ function resolveIdealEdgeLength(architecture: MermaidFrontmatterMap | undefined)
   const multiplier = getNumber(architecture, 'idealEdgeLengthMultiplier')
   if (multiplier === undefined || !Number.isFinite(multiplier) || multiplier <= 0) return undefined
   return clamp(Math.round(ARCHITECTURE_DEFAULT_LAYER_SPACING * multiplier / IDEAL_EDGE_LENGTH_BASELINE), 8, 512)
-}
-
-/**
- * Fold the wired architecture.* frontmatter keys (padding, nodeSeparation,
- * idealEdgeLengthMultiplier) into RenderOptions — explicit RenderOptions
- * always win (the class/er resolveClassRenderOptions idiom). Consumed by the
- * SVG render hook AND verify's layout adapter so verify.layout stays truthful
- * under config.
- */
-export function resolveArchitectureRenderOptions(
-  frontmatter: MermaidFrontmatterMap | undefined,
-  options: RenderOptions,
-): RenderOptions {
-  const architecture = frontmatter ? getMap(frontmatter, 'architecture') : undefined
-  if (!architecture) return options
-  const padding = getNonNegativeNumber(architecture, 'padding')
-  const nodeSpacing = resolveNodeSeparation(architecture)
-  const layerSpacing = resolveIdealEdgeLength(architecture)
-  if (padding === undefined && nodeSpacing === undefined && layerSpacing === undefined) return options
-  return {
-    ...options,
-    padding: options.padding ?? (padding === undefined ? undefined : Math.max(PAINT_MARGIN, padding)),
-    nodeSpacing: options.nodeSpacing ?? nodeSpacing,
-    layerSpacing: options.layerSpacing ?? layerSpacing,
-  }
 }
 
 export function architectureLayoutMetrics(visual: ArchitectureVisualConfig): ArchitectureLayoutMetrics {

@@ -3,6 +3,8 @@ import { asFlowchart } from '../src/agent/types.ts'
 import { mutate } from '../src/agent/mutate.ts'
 import { serializeMermaid } from '../src/agent/serialize.ts'
 import { renderAndVerifyMermaid } from '../src/agent/verify.ts'
+// The verify adapter alone installs no Basalt; this is the entry that draws the demo's flowchart.
+import '../src/basalt/flowchart-state.ts'
 import { editorStateHref } from '../scripts/site/editor-state-url.ts'
 
 const SOURCE = 'flowchart LR\naccTitle: Review workflow\naccDescr: Draft flows through review to publication.\n  Draft[Draft] --> Review[Review] --> Publish[Publish]'

@@ -15,8 +15,8 @@
 import { describe, test, expect } from 'bun:test'
 import { scoreAll, loadBaseline, compareToBaseline } from '../../eval/heuristic-tracker/run.ts'
 import { trackedExamples } from '../../eval/heuristic-tracker/catalog.ts'
+import { publicGraphLayout } from '../../eval/shared/public-graph-layout.ts'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { auditRouteContracts } from '../route-contracts.ts'
 
 describe('heuristic-tracker ratchet', () => {
@@ -54,13 +54,13 @@ describe('heuristic-tracker ratchet', () => {
   test('no NEW unexplained-bend or label-overlap findings across the tracked corpus (criterion 7)', () => {
     const offenders: string[] = []
     for (const ex of trackedExamples()) {
-      // Route contracts are an ELK-routed-graph audit; family examples are
+      // Route contracts are a routed-graph audit; family examples are
       // scored by the family rubric instead (and gated by totalHard above).
       if (ex.family) continue
       const key = `${ex.group}/${ex.name}`
       try {
         const graph = parseMermaid(ex.source)
-        const positioned = layoutGraphSync(graph)
+        const positioned = publicGraphLayout(ex.source)
         for (const f of auditRouteContracts(positioned, graph)) {
           if (f.code === 'ROUTE_UNEXPLAINED_BEND' || f.code === 'ROUTE_LABEL_ON_SHARED_TRUNK') {
             offenders.push(`${key}: ${f.code} ${f.edge}`)

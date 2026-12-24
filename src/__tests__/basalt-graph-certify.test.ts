@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, projectGraphPositioned } from '../agent/family-layouts.ts'
-import { withRouteGraphProducer, type ProducedRoute } from '../basalt/graph/produce.ts'
+import { withResolvedRouteGraphRequest, type ProducedRoute } from '../basalt/graph/resolved-produce.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import type { GraphSourcePaintOccurrence } from '../basalt/svg/graph-records.ts'
@@ -30,7 +30,7 @@ function context(source: string, renderOptions: RenderOptions = {}): SeedContext
   // Legacy geometry is an expected-only oracle. The writer receives a genuine
   // independently produced route slab, never this positioned result.
   const positioned = { ...original, nodes: original.nodes.map(node => ({ ...node })), edges: original.edges.map(edge => ({ ...edge, points: edge.points.map(point => ({ ...point })) })) }
-  return withRouteGraphProducer(source, renderOptions, {}, producer => ({ ...producer.produce(), positioned, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request) }))
+  return withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, renderOptions, 'svg'), scope => scope.withProducer(producer => ({ ...producer.produce(), positioned, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request) })))
 }
 const record = (ctx: SeedContext) => recordRouteGraphDocument(ctx.state, ctx.canvas, ctx.request)
 const write = (ctx: SeedContext, _source: string) => writeFinalGraphSvg(record(ctx))
@@ -197,7 +197,7 @@ describe('Basalt graph occupied text cover', () => {
     expect(textFaults(oldCheck(same))).toContainEqual({ id: 'node-label:A', by: 'node-shape:A' })
   })
 
-  test('custom execution, backend presentation, resources and spent budgets keep the original verdict or stay unpassed', () => {
+  test('custom execution, backend presentation and resources keep the original verdict or stay unpassed', () => {
     const { ctx, edge } = coveredCaption(), original = ctx.state.edges[0]!.labelBlock!
     expect(hasDefaultPixelTextMeasurement(original)).toBe(true)
     const execution = createTextMeasurementExecution({ id: 'test:graph-custom', version: '1.0.0', measure: () => 20 }, 'Inter')
@@ -207,9 +207,6 @@ describe('Basalt graph occupied text cover', () => {
     edge.labelBlock = custom
     ctx.state.edges[0] = { ...ctx.state.edges[0]!, labelBlock: custom }; ctx.state.refreshInputs()
     expectOriginalVerdict(certifyWrittenGraphPaint(write(ctx, source)), ctx)
-    const genuine = write(coveredCaption().ctx, source)
-    expect(certifyWrittenGraphPaint(genuine, { maxOperations: 0 }).issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
-    expect(certifyWrittenGraphPaint(genuine, { maxOcclusionPairs: 0 }).issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
     const covered = coveredCaption().ctx, backend = writeGraphDocument(record(covered))
     expect(textFaults(certifyWrittenGraphPaint(backend))).toEqual(textFaults(oldCheck(covered)))
     for (const options of [{ shadow: true }, { font: 'IBM Plex Sans', embedFontImport: true }] satisfies RenderOptions[]) {
@@ -230,10 +227,6 @@ describe('Basalt actual emitted marker cover', () => {
     expect(markerFaults(oldCheck(covered.ctx))).toContainEqual(fault)
     expect(markerFaults(checked)).toContainEqual(fault)
     expect(checked.status).toBe('failed')
-    const limited = certifyWrittenGraphPaint(output, { maxOcclusionPairs: 0 })
-    expect(markerFaults(limited)).toEqual([])
-    expect(limited.issues.some(issue => issue.code === 'CHECK_BUDGET')).toBe(true)
-    expect(limited.status).toBe('unverified')
     const binding = output.components.observation.operations[0]!.markerEndBinding!
     expect(output.components.observation.markerDefinitions[binding.definition]!.id).toBe(binding.id)
   })
@@ -485,21 +478,35 @@ describe('Seeded defects in Basalt\'s written graph, through the shared paint ce
     expect(receipt.status).not.toBe('passed')
     if (DRAWABLE_PAINT_FAILURES.has(code)) expect(receipt.status).toBe('failed')
   })
-  // Decision 15: Basalt's writer counts the checker's own work. Where its work
-  // or pair allowance runs out, a check that did not complete is never
-  // certified: every smaller allowance either completes with the whole
-  // certificate or reports CHECK_BUDGET unpassed.
-  test.each([['passed', () => write(context(source), source)], ['failed', () => write(coveredCaption().ctx, source)]] as const)('a spent budget never certifies an incomplete check (%s)', (status, build) => {
-    const output = build(), full = certifyWrittenGraphPaint(output)
-    expect(full.status).toBe(status)
-    for (const [key, total] of [['maxOperations', full.checks.operations], ['maxOcclusionPairs', full.checks.occlusionPairs]] as const) {
-      for (let allowance = 0; allowance <= total; allowance++) {
-        const receipt = certifyWrittenGraphPaint(output, { [key]: allowance })
-        if (receipt.issues.some(issue => issue.code === 'CHECK_BUDGET')) expect(receipt.status).not.toBe('passed')
-        else expect({ ...receipt, checks: undefined }).toEqual({ ...full, checks: undefined })
-      }
-      const spent = certifyWrittenGraphPaint(output, { [key]: total - 1 })
+  // Decision 15: where the checker's work or pair limit runs out, a check that
+  // did not complete is never certified. The producer stacks unlabelled copies
+  // of the first card under it, which every later card is searched against (the
+  // work limit), and zigzags the route over them, which pairs each segment with
+  // each copy (the pair limit). None of it is a finding, so the drawing keeps
+  // its verdict until a limit stops the check; the arrowhead defect is checked last.
+  const crowded = (cards: number, zigzags: number, covered: boolean) => written('flowchart LR\nStart --> Stop\nBlank[" "]', ctx => {
+    const blank = ctx.state.nodes.find(node => node.source.id === 'Blank')!, first = ctx.state.nodes[0]!, frame = nodeFrame(ctx, 'Start')
+    seedRoute(ctx, 0, (points, node) => [
+      ...Array.from({ length: zigzags }, (_, at) => ({ x: node('Start').x + node('Start').width - 1 - at % 2 * 8, y: points[0]!.y })),
+      ...points.slice(0, -1), covered ? { x: Math.round(node('Stop').x + node('Stop').width / 2), y: points.at(-1)!.y } : points.at(-1)!,
+    ])
+    ctx.state.nodes.unshift(...Array.from({ length: cards }, () => ({ ...first, source: { ...first.source, label: blank.source.label }, labelBlock: blank.labelBlock,
+      box: ctx.state.geometry.appendBox({ owner: first.owner, role: 'node', ...rectangleFromSize(frame.x, frame.y, frame.width, frame.height) }) })))
+    ctx.state.refreshInputs()
+  })
+  test.each<{ limit: 'work' | 'pair'; within: [number, number]; beyond: [number, number] }>([
+    { limit: 'work', within: [700, 0], beyond: [800, 0] },
+    { limit: 'pair', within: [300, 300], beyond: [300, 340] },
+  ])('a spent $limit limit never certifies an incomplete check', ({ limit, within, beyond }) => {
+    for (const covered of [false, true]) {
+      const complete = certifyWrittenGraphPaint(crowded(...within, covered)), spent = certifyWrittenGraphPaint(crowded(...beyond, covered))
+      expect(complete.issues.map(issue => issue.code)).not.toContain('CHECK_BUDGET')
+      expect(complete.status).toBe(covered ? 'failed' : 'passed')
+      expect(markerFaults(complete)).toHaveLength(covered ? 1 : 0)
+      expect(spent.checks[limit === 'work' ? 'operations' : 'occlusionPairs']).toBe(spent.checks[limit === 'work' ? 'maxOperations' : 'maxOcclusionPairs'])
       expect(spent.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+      expect(markerFaults(spent)).toEqual([])
+      expect(spent.status).toBe('unverified')
     }
-  }, 60000)
+  })
 })

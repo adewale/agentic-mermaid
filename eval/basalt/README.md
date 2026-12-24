@@ -266,9 +266,12 @@ scripts under `probe/` retain their original narrower claims.
 `kit-oracle.ts` is the identity proof for moving the graph kit to Basalt
 (decision 14). It renders every real diagram of the ten graph-kit families
 (flowchart, state, agentflow, usecase, swimlane, c4, block, er, class,
-architecture: 370 of `realDiagrams`) through arm A, the current public path,
-and arm B, Basalt where Basalt serves the request (the synchronous staging
-scope, or the lazy async one for `svg-lazy:default`). Output kinds: SVG with
+architecture: 370 of `realDiagrams`) through arm A, the public call with the
+graph-kit switch at `'current'` (the current pipeline; Basalt has been the
+default for Flowchart and State since their cutover), and arm B, the switch at
+`'kit'`: Basalt where Basalt serves the request (the synchronous staging scope,
+or the lazy async one for `svg-lazy:default`). `probe/cold.mjs` and
+`probe/profile.mjs` likewise time their `public` arm on the current pipeline. Output kinds: SVG with
 the default style, `look:tufte`, the three sketch looks and
 `layoutSafety: 'strict'`, lazy async SVG, PNG, the resolved Scene, layout
 JSON and `verify`. Every SVG kind also compares the certificate's verdicts
@@ -309,21 +312,33 @@ per package.
 `kit-oracle.ts --g1a` is G1a (plan §6): over the selected real graph-kit
 diagrams and two one-step variants of each (an edge added between the first
 and last top-level node, an isolated node added), written by the typed
-editing surface, each pipeline (switch off, switch on) must render without
+editing surface, the current pipeline and the one compared with it (the whole
+graph kit, or `--pipeline flowchart-state` for what ships) must render without
 error, draw every node, container and relation of the parsed model exactly
 once (`g1a.ts` reads `data-id`, `data-from` and `data-to`), have no hard
 rubric violation, and give a certificate no worse than the current
 pipeline's unless `g1a-allow.json` lists the source with a reason. It exits
-1 on any failure and reports time per pipeline. All 370 diagrams take about
-3.5 minutes; Flowchart and State, which `quality:check` gates, about 2.3.
+1 on any failure and reports time per pipeline and option cell. On a quiet 4-vCPU machine the ten
+families take about 1.5 minutes.
 
 `g1b.ts` is G1b: `capture` writes one SVG set (per diagram the SVG, and in
-`index.json` the certificate status, public layout and painting), for a
+`index.json` the certificate, public layout and painting), for a
 pipeline (`--pipeline`) and a checkout (`--root`); `classify` puts each byte
 difference between two sets in numeric (within 1e-6, passes), geometric
 (invariants and `quality:impact` metrics unchanged), worse, or unclassified,
 and fails on any of the last three without an entry in
-`g1b-approvals.json` naming the diagram and class.
+`g1b-approvals.json` naming the diagram and class. Two certificates agree when
+everything in them does but the work count (`checks.operations`, decision 28).
+
+Both gates also run a fixed option matrix (`option-matrix.ts`, decision 35):
+a sample of real diagrams again under each of `font: 'Arial'`, a fresh
+`idPrefix`, `compact`, `security: 'strict'`, `graphLayout: { quality:
+'balanced' }`, `embedFontImport`, `shadow`, `look:tufte` and `look:hand-drawn`. A finding's id carries its
+cell, `fixture/pele-100.mmd [font-arial]`, and so does the approval that would
+pass it. `--cells a,b` narrows the cells; `--families` and `--ids` narrow the
+sample too, so the sample's other families run only without `--families`.
+G4 (`src/__tests__/pipeline-self-identity.test.ts`) and the memory check
+(`probe/cold.mjs heap`) read the same module.
 
 ```sh
 bun eval/basalt/kit-oracle.ts --g1a --families flowchart,state

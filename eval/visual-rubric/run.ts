@@ -14,9 +14,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseMermaid } from '../../src/parser.ts'
-import { layoutGraphSync } from '../../src/layout-engine.ts'
 import { renderMermaidSVG } from '../../src/index.ts'
 import { assessLayout, hardViolations, type RubricResult } from '../../src/layout-rubric.ts'
+import { publicGraphLayout } from '../shared/public-graph-layout.ts'
 import { complicatedFixtures, simpleFixtures, type RubricFixture } from './fixtures.ts'
 
 interface ScoredFixture {
@@ -28,7 +28,7 @@ interface ScoredFixture {
 
 export function scoreFixture(fixture: RubricFixture): Omit<ScoredFixture, 'svg'> {
   const graph = parseMermaid(fixture.source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = publicGraphLayout(fixture.source)
   const result = assessLayout(graph, positioned)
   const failures: string[] = hardViolations(result).map(v => `[hard] ${v.metric}: ${v.detail}`)
   const m = result.metrics

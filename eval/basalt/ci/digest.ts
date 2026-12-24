@@ -2,7 +2,8 @@
 // then warm) through the public SVG API of the checkout given.
 // Usage: bun eval/basalt/ci/digest.ts <checkout>
 // A change meant to keep output unchanged must print the digest its base prints
-// (5c26de4c5e29c74a over 1,312 renders since 9dd3e47), with errors 0.
+// (4bb43c9418b7690f over 1,312 renders since the Sequence actor-menu icon changed
+// two diagrams, plan decision 39; 5c26de4c5e29c74a before that), with errors 0.
 import { resolve } from 'node:path'
 
 const root = resolve(process.argv[2] ?? '.')

@@ -317,6 +317,21 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- Flowchart and State render through Basalt, the new rendering pipeline, in
+  every entry that draws or positions them: SVG and its receipt, the
+  default-look PNG, the synchronous and lazy browser bundles, the CLI and the
+  MCP server. SVG is byte-identical on the 656 real diagrams of the docs corpus
+  and user-issue fixtures. The default-look PNG now rasterises the SVG Basalt
+  writes rather than drawing a second time. Sketch looks, `layoutSafety:
+  'strict'`, `verify`, layout JSON (with or without debug certificates) and the
+  resolved-Scene API take Basalt's layout through a Scene adapter. The other
+  diagram families are unchanged. The synchronous `agentic-mermaid` and `/svg`
+  entries and the browser bundle grow by about 84–88 KB gzip. `/ascii` does not
+  grow: a terminal drawing computes no pixel layout, so it does not load
+  Basalt. The lazy browser entry fetches Basalt only with a Flowchart or State
+  diagram, whatever its look or safety setting: a strict or sketch render of a
+  small one downloads about 75–76 KB more gzip, in four or five more requests,
+  than it did through the previous layout.
 - SVG (State and Flowchart): self-loops on a box card take one free face
   each (a face no other transition uses); where a free face would take a
   second loop, those loops nest on it, each enclosing the one before, with
@@ -517,6 +532,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **A decision with one arrow inside its group and one leaving it renders.**
+  In a left-to-right or right-to-left Flowchart,
+  `subgraph Search / Decide{"Release search?"} / Index / end` with
+  `Decide --> Index` and `Decide --> Report` failed with `INTERNAL_ERROR:
+  Layout pass 'applyRouteContracts' worsened straight from 2 to 1`. The arrow
+  that stays in the group was straight, and the pass bent it to start at the
+  diamond's point, which its own metric budget refuses. It now keeps the
+  straight arrow. No real diagram in the quality corpus was affected.
+
 - A Sankey flow above 1,000,000 now renders on every path. The Scene
   checked a mark's data value (`channels.value`) against the 1,000,000-unit
   bound for coordinates, but a flow value is authored data, not a length, and
@@ -568,10 +592,12 @@ read **Breaking changes** before upgrading.
   CSS paint: it contains U+000B, which SVG (XML) cannot carry`).
 - Certificates for labels with unmeasured characters are now `unverified`.
   Text the writer draws without a fitted advance (a label holding non-ASCII
-  text, which the viewer shapes) counts as measured only when every character
-  is printable ASCII, Latin-1 or Latin Extended-A and its face is bundled: the
-  glyph ink was measured only there. Other text, such as arrows (`↔`), symbols
-  (`‰`, `❤`), emoji or CJK, has only an estimated band, so its certificate
+  text, which the viewer shapes) counts as measured only when its face is
+  bundled and every character's glyph ink was measured in it: printable ASCII,
+  Latin-1 and Latin Extended-A in every bundled face, and in Inter also 249
+  symbols, such as `—`, `→`, `≥`, `Δ` and `❤`, that Inter draws inside the
+  1.2em layout reserves for them. Other text, such as `↔` and `‰` (wider than
+  the reserve), emoji or CJK, has only an estimated band, so its certificate
   was `passed` even when the label overflowed its node or the canvas (60 `↔`
   in one node did both). Such a certificate now carries an `OUTPUT_SCOPE`
   issue naming the first such label and its first unmeasured character; a
@@ -579,6 +605,11 @@ read **Breaking changes** before upgrading.
   `layoutSafety: 'strict'` now refuses these diagrams, as it refuses every
   certificate that did not pass. Basalt reaches the same verdicts: it no
   longer reports measured Latin-1 and Latin Extended-A text as unverified.
+- The menu icon on a Sequence actor with links is drawn as three middle dots
+  (`···`) instead of `⋯`. The bundled Inter face has no glyph for `⋯`, so a
+  viewer's fallback face drew it and its certificate was `unverified`; these
+  diagrams now certify as `passed`. Nothing moves, and terminal output is
+  unchanged.
 - Graph-family geometry leaves ELK on a 1/128 px layout grid. Sizes handed
   to ELK (cards, captions, ports) round up to a multiple of 1/64 px, never
   narrower than their measured text; every coordinate ELK returns snaps to the

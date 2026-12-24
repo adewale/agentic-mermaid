@@ -185,9 +185,9 @@ jobs:
     if: needs.scope.outputs.full == 'true'
     name: Unit tests on Basalt (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # The graph-kit files with the Basalt graph-kit switch on
-    # (scripts/ci/run-basalt-unit-tests.ts); the unit job runs them on the
-    # current pipeline.
+    # The graph-kit files with the Basalt graph-kit switch at 'kit'
+    # (scripts/ci/run-basalt-unit-tests.ts); the unit job runs them with
+    # Basalt for Flowchart and State only, the shipped default.
     timeout-minutes: 20
     strategy:
       fail-fast: false
