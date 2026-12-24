@@ -1844,8 +1844,12 @@ if a family's Basalt path is not faster than its current one.
     feature.
     - **Evidence it rests on.** On the 217 real Flowchart and State
       diagrams the paint checker and certificate are 9.0–9.4% of a render
-      and the final family check 1.5–2.2%; on the 162 with at most 5 nodes,
-      paint read plus paint certification is 14.2%. A plain SVG render
+      and the final family check 1.5–2.2% (toggle, two runs); the checker is
+      9.2% on the 162 with at most 5 nodes. A separate profile of those 162
+      puts paint read plus paint certification at 14.2%, which includes the
+      paint read that must still run. On the drawing path the other 31
+      families use, the checker is 11.3–11.6% over 439 real diagrams. A
+      plain SVG render
       returns a string that holds none of it. Over 818 real inputs and
       7,334 generated or hostile ones, no string caller received a refusal
       from either check, and switching them off changed no SVG.
@@ -1863,6 +1867,27 @@ if a family's Basalt path is not faster than its current one.
       of candidate geometry (with it off, 6 generated SVGs change), the
       paint read's envelopes (they size the viewBox), route proofs, the
       writer's escaping, and the work limits.
+    - **Study result, 24 December 04:27 UTC.** No consumer acts on a
+      default render's certificate: nothing retries or chooses another
+      layout, the editor and website never read it, and agents are told to
+      call `verify`, a separate call. At run time it is useful to callers
+      who ask and can refuse: `verify`, the edit gate in `mutate` and
+      `build`, and strict. Its record of catching defects is at
+      development time (property runs, corpus gates, review). The
+      run-time incidents on record are self-checks refusing valid
+      diagrams: issue #641 (a Class diagram with two plain links at one
+      class fails "No certified layout"; reproduced on this branch) and
+      issue #651 (a pass's metric budget). Other work of the same kind,
+      with the technique that applies: certificate-only capture inside
+      drawing and work counting for receipts (on request); the built-in
+      backend's conformance run and pass metric budgets (build and test
+      time; both wait for the owner); markers read back and re-serialised,
+      style scoping that re-finds what the writer wrote, the security scan
+      of bytes the writer wrote, group tags parsed back, and freezes
+      between our own stages (by construction); per-mark validation of
+      our own producers (a proven bound). Kept: the rubric's metrics, the
+      header-band rule, paint envelopes for the viewBox, admission, work
+      limits, and every guard on outside input.
     - **Whether it is useful at run time, and what else is like it.** A
       read-only study answers both: who reads a certificate in practice
       and what it has caught, and which other work is computed on every
