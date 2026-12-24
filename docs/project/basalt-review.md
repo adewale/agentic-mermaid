@@ -2661,3 +2661,82 @@ bounds fail a limit test or `basalt-writer.test.ts` (the path length). The
 fifteenth, the bound on one mark's bytes cut to a third, has no visible
 effect: the document's total or the text bound sends any drawing that large
 to the walk first.
+
+## Round 18, 24 December 2026, 16:35–17:00 UTC
+
+Target: the fixes to the first layer on `basalt/cutover-a2` at `5a80220f1`
+against `basalt-backend` at `227461d8a`: the answers to R17-1, R17-2 and
+R17-4, the work-limit surfaces run one limit at a time, the final SVG scan
+walked by position (`basalt/scan-speed`), and one function securing both
+graphical finishes (R17-3).
+
+**Correctness reviewer: no findings.** The new scanner and both base policies
+agree on 180,000 generated hostile documents (default and strict, about 40%
+accepted) and 46 hand-written edge cases, in verdict, diagnostics and order.
+Stroke widths decided before layout give byte-identical SVG and errors on 207
+probes under three selections. The 5,248 real-diagram renders (two
+selections, four option sets, warm caches) have identical SVG, receipts and
+diagnostics. Every refusal of the drawn-graph limits is unchanged.
+
+**Design reviewer: two minor findings,** both confirmed in cross-examination
+as maintainability findings with no present output defect. The scan now costs
+about 1.2% of a Flowchart/State render, half the base's; nothing from this
+range is in the top 30 of a `flowchart-50` profile.
+
+### R18-1 (minor): the scan's attribute prefilter is a hand-written copy of the security rule's attribute list
+
+- **Where:** `src/output-security.ts:200-222` (`mayNeedInspection`) against
+  the `switch` in `inspectAttributeSecurity` (about lines 576-590) and
+  `CSS_SECURITY_DELIMITERS`.
+- **Claim:** the walk reads an attribute's value only when the prefilter, keyed
+  on the name's length and first letter, says so; it repeats the delimiter set
+  as raw character codes. Nothing derives one list from the other, and the
+  test `written-svg-security.test.ts` keeps a third copy of the names. A name
+  added to the rule but not the prefilter is never inspected in a final SVG,
+  while `verifyNoExternalRefs` (which calls the rule directly) still reports
+  it.
+- **Evidence:** a scratch copy adding `case 'begin':` to the switch's CSS cases
+  makes `verifyNoExternalRefs` report `begin=url(//e.test/a)` on
+  `<svg xmlns="http://www.w3.org/2000/svg"><g begin="url(//e.test/a)"/></svg>`
+  while `applyOutputSecurityPolicy` reports nothing, and
+  `written-svg-security.test.ts` still passes against that copy (11/0). Today
+  the two lists agree (180,000 differential runs, 0 differences). The
+  prefilter earns its place: 15.6 ms per pass over the 217 against 25.1 ms
+  with it forced on. Introduced by `92531d003`.
+- **Suggested change:** one module table of reference and CSS attribute names;
+  the switch becomes set lookups; build the prefilter's (length, first letter)
+  bitmap from the same tables at load; one shared `isCssSecurityDelimiter`.
+- **How to confirm:** add `begin` to the table only; both APIs then report the
+  demonstration input. Walk time on the 217 stays within noise of 15.6 ms.
+
+Response:
+
+### R18-2 (minor): the single scan kept the hand-over points of the two-walk design
+
+- **Where:** `src/output-security.ts:616-656` (`inspectFinalDocument`'s
+  `false` sentinel, the exported `applyOutputSecurityFindings` and
+  `SecurityFindings`); `inspectSecurityTail(…, knownElements?)` at about line
+  581 and its `Object.freeze` at about 608;
+  `src/__tests__/written-svg-security.test.ts:23-30`;
+  `src/basalt/svg/graph-document.ts:430`.
+- **Claim:** `applyOutputSecurityFindings` and `SecurityFindings` have no
+  reader outside the file; the optional `knownElements` is a mode switch for
+  the regex scanner behind `verifyNoExternalRefs`; findings that live for one
+  call are frozen; the Basalt finish copies each diagnostic and the positioned
+  finish does not. New in this range: the `styleStart` test plants an
+  `Object.prototype` getter for a field of `XmlElementFrame`, which `92531d003`
+  deleted, so it would pass with no guard at all; its case is covered by
+  "style element children cannot hide outer CSS".
+- **Evidence:** `git grep applyOutputSecurityFindings 5a80220f1` finds only
+  `output-security.ts`; the same at `227461d8a`. The export, the mode switch
+  (`useWritten` at base), the freeze and the diagnostic copy predate the
+  range; the dead test is introduced by it.
+- **Suggested change:** fold the decision into `applyOutputSecurityPolicy` and
+  stop exporting `SecurityFindings`; split the tail into a style-body scan
+  (both callers) and the regex element scan (`verifyNoExternalRefs` only);
+  drop the freeze and the copy; delete the `styleStart` test.
+- **How to confirm:** no export of `output-security.ts` lacks an outside
+  reader; `written-svg-security`, `renderer-security` and `svg-inspection`
+  tests pass; SVG and diagnostics unchanged on the 217.
+
+Response:
