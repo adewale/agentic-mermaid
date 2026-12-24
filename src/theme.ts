@@ -323,15 +323,12 @@ function inlineFontVarInCss(svg: string): string {
   }
 }
 
-export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boolean, embedFontImport: boolean = false, imported?: (url: string) => void): string {
+export function buildStyleBlock(font: string, hasMonoFont: boolean, shadow?: boolean, embedFontImport: boolean = false): string {
   font = requireSafeCssFontFamily(font)
   // Font imports are opt-in. The family import is additionally suppressed for
   // var() references and multi-family
   // stacks — URL-encoding those yields a nonsense Google Fonts request.
-  const fontImport = (url: string): string => {
-    imported?.(url)
-    return `@import url('${escapeXml(url, undefined, 'text')}');`
-  }
+  const fontImport = (url: string): string => `@import url('${escapeXml(url, undefined, 'text')}');`
   const fontImports = embedFontImport
     ? [
         ...(isPlainFontFamily(font)

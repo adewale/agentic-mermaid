@@ -5,7 +5,6 @@ import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidate
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
-import { nonRegressingAlternativeRead } from '../../layout/non-regressing-alternative.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import type { ProducedRouteGeometry, RouteGeometryProducer } from './production.ts'
@@ -46,13 +45,13 @@ export function selectRouteCandidateProduction<T, Produced extends ProducedRoute
     const plan = prepareColdRouteCandidates(producer)
     let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
-    handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => nonRegressingAlternativeRead<Produced, PreparedMember, number>(first, other, {
+    handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => layoutOptimization()?.nonRegressingAlternativeRead<Produced, PreparedMember, number>(first, other, {
       width: value => facts(value).read.width(), height: value => facts(value).read.height(),
       edges: value => facts(value).read.edges, style: (value, edge) => facts(value).read.edge(edge).style,
       points: (value, edge) => facts(value).read.points(edge),
       members: value => { const { nodes, edges } = facts(value).read; return [...nodes.map(at => ({ kind: 'node' as const, at })), ...edges.map(at => ({ kind: 'edge' as const, at }))] },
       block: (value, member) => member.kind === 'node' ? facts(value).read.nodeBlock(member.at) : facts(value).read.edgeBlock(member.at),
-    }))
+    }) ?? false)
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
     return handle
   }

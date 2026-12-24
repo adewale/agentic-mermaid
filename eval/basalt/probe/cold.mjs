@@ -57,6 +57,11 @@ import { resolve } from 'node:path'
 import { assertArm, pipelinesOf } from '../pipelines.ts'
 
 const [path, mode, third] = process.argv.slice(2), ROOT = resolve(import.meta.dir, '../../..')
+// These cloud environments set BUN_OPTIONS=--smol (Bun's small-heap mode, which collects far more
+// often). Users do not run that way, so a number taken in it is not the gate's: say so on every run.
+if (/(^|\s)--smol(\s|$)/.test(process.env.BUN_OPTIONS ?? '')) {
+  console.error('cold.mjs: BUN_OPTIONS has --smol (small-heap mode). Gate numbers are read in normal mode: env -u BUN_OPTIONS bun eval/basalt/probe/cold.mjs ...')
+}
 // Real Flow/State diagrams; `quick` keeps the five slowest of 22 December and every tenth.
 async function selectDiagrams(set) {
   const { realDiagrams } = await import('../../quality/real-diagrams.ts')

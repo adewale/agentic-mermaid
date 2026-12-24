@@ -5,7 +5,6 @@ import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.
 import { withRouteGraphSvgTitleCheck, writeProjectedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
 import type { WrittenGraphDocument } from '../svg/graph-document.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
-import { nonRegressingAlternativeRead } from '../../layout/non-regressing-alternative.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
@@ -43,14 +42,14 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
     nodes: handle => facts(handle).trial.nodes,
     labelWidth: (handle, at) => facts(handle).input.nodes[at]!.labelBlock?.width,
     label: (handle, at) => facts(handle).input.nodes[at]!.source.label,
-    nonRegressing: (first, other) => nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+    nonRegressing: (first, other) => layoutOptimization()?.nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
       width, height,
       edges: handle => facts(handle).input.edges.map((_, at) => at),
       style: (handle, at) => facts(handle).input.edges[at]!.presentation.style,
       points: (handle, at) => { const { input } = facts(handle); return input.pathPoints(input.edges[at]!.path) },
       members: handle => { const { input } = facts(handle); return [...input.nodes.map((_, at) => ({ kind: 'node' as const, at })), ...input.edges.map((_, at) => ({ kind: 'edge' as const, at }))] },
       block: (handle, member) => { const { input } = facts(handle); return (member.kind === 'node' ? input.nodes : input.edges)[member.at]!.labelBlock },
-    }),
+    }) ?? false,
   }
   return {
     place(producer: RouteGraphProducer): RouteProduction {

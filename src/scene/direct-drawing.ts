@@ -213,9 +213,9 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
  *
  * The output contract of the shared direct writer (owner decision 17). A
  * drawing written here for an enrolled family's original producer is safe and
- * well formed as written; Scene validation and the output-security walk are
- * kept only for drawings this code did not write (extensions, borrowed or
- * replaced producers, external backends and passed-through markup).
+ * well formed as written, so most of Scene validation is kept only for
+ * drawings this code did not write (extensions, borrowed or replaced
+ * producers, external backends and passed-through markup).
  * - Well-formed markup: every element and attribute name is a literal of the
  *   mark constructors (marks.ts) and SvgWriter (svg-writer.ts); a group's
  *   opening is checked inert by assertInertGroup when the mark is built.
@@ -225,9 +225,11 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
  * - XML-legal characters: finishBackendGraphicalDrawing makes trusted
  *   producers' text carriable (xmlCarriableText) before anything reads it.
  * - No script, event handler or fetched URL: the writer has no element or
- *   attribute that can carry one; paint, fonts and options are admitted as
- *   inert CSS before drawing. The one reference it may write is the font
- *   @import in its own stylesheet, which the finish still reports.
+ *   attribute that can carry one except a paint. Families admit authored
+ *   paint, fonts and options as inert CSS before drawing, but one that forgets
+ *   to would write a fetching url(): every paint is therefore validated here,
+ *   and the finish walks the final bytes for references. The font @import in
+ *   its own stylesheet is the one reference it may write.
  * - Identity and Scene shape: ids come from the family's admitted model,
  *   resources are de-duplicated by their serializers, and Scene facts come
  *   from the typed constructors that consumers read them from.
@@ -257,7 +259,7 @@ export function drawDirect(
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
   // That producer's drawing is trusted as written (owner decision 17): only
-  // its work limits are kept. A borrowed producer is still validated in full.
+  // its paints and work limits are checked. A borrowed producer is still validated in full.
   const validator = createDirectSceneValidator(header, { trusted: privateGroups })
   const ownedFragments = new WeakSet<object>()
   // A fragment goes back to the producer that drew it. Built-in producers are

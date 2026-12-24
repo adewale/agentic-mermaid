@@ -26,12 +26,16 @@
 #   cli                              cli: e2e cli-smoke, cli, fresh-checkout, single-binary
 #   e2e-dist                         e2e (dist-artifact): dist-artifact.e2e.test.ts
 #   mcp-conformance                  mcp-conformance: eval:mcp-conformance (npx pinned package)
+#   e2e-<file>                       browser, browser-site: the files of e2e/browser-contract-files.ts, one
+#                                    process each, on the installed Chromium (about 5.5 minutes);
+#                                    CI_BROWSER_E2E=0 skips them
 #   layout-gate                      layout-gate: layout:gate --base <base> --balanced --generated-count 64,
 #                                    objective comparison only (no --max-slowdown)
 #   tracked-tree                     the worktree has no tracked-file changes after all steps (docs job's git diff)
 # NOT covered: semantic / test:mermaid-modern (needs the Mermaid reference clone); renderer-platforms
-#   (macOS, Windows); font-subsets (Docker daemon not running); e2e browser, browser-site, payload and
-#   website:payload:check (no Playwright browsers installed); e2e tarball-consumer(-node22) and
+#   (macOS, Windows); font-subsets (Docker daemon not running); Firefox and WebKit rows of the
+#   browser files, the Chromium scene comparison (resolved-scene-corpus and -oracle), payload and
+#   website:payload:check; e2e tarball-consumer(-node22) and
 #   consumer-quickstarts (clean npm installs of the tarball); published-version (npm publish state);
 #   layout-gate's slowdown limit; layout-evidence / layout-quality-evidence (advisory artifacts);
 #   label approvals. The CI CJK font (fonts-wqy-zenhei) is installed locally.
@@ -82,6 +86,30 @@ step agent-doc-artifacts bun run scripts/generate-agent-doc-artifacts.ts --check
 (cd e2e && tstep cli bun test cli-smoke.e2e.test.ts cli.e2e.test.ts fresh-checkout.e2e.test.ts single-binary.e2e.test.ts --timeout 180000)
 (cd e2e && tstep e2e-dist env AM_CI_ARTIFACTS=1 bun test dist-artifact.e2e.test.ts --timeout 400000)
 step mcp-conformance bun run eval:mcp-conformance
+# browser-e2e: the files of e2e/browser-contract-files.ts, one process each, not stopping
+# at the first failure. Needs the build and website-fixture steps above. Every row is a
+# tstep, so diff.sh compares its failures by test name.
+# The repo's Playwright may pin another Chromium than the machine has: map the pinned
+# revision's directories to the installed ones. PW_INSTALLED overrides where those are.
+# Firefox and WebKit rows fail where those browsers are not installed.
+browser_e2e() {
+  local have=${PW_INSTALLED:-${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}} map=$out/pw-browsers kind dir want f name
+  mkdir -p "$map"
+  for kind in chromium chromium-headless-shell; do
+    dir=${kind//-/_}
+    want=$(node -p "require('./node_modules/playwright-core/browsers.json').browsers.find(b => b.name === '$kind').revision")
+    [ -d "$have/$dir-$want" ] && ln -sfn "$have/$dir-$want" "$map/$dir-$want" && continue
+    ln -sfn "$(ls -d "$have/$dir"-[0-9]* | sort -V | tail -1)" "$map/$dir-$want"
+  done
+  # browser.test.ts builds editor.html only when it is missing: a stale one tests old code.
+  rm -f editor.html
+  for f in $(bun -e "import {BROWSER_CONTRACT_FILES as c} from './e2e/browser-contract-files.ts'; console.log(c.map(x => x.file).join('\n'))"); do
+    name=$(basename "$f" .test.ts); name=e2e-${name%.e2e}
+    # AM_BROWSER_TESTS=1 opts in the src/__tests__ files; the e2e files ignore it.
+    (cd e2e && tstep "$name" env AM_BROWSER_TESTS=1 PLAYWRIGHT_BROWSERS_PATH="$map" bun test "$f" --timeout 600000)
+  done
+}
+if [ "${CI_BROWSER_E2E:-1}" = 1 ]; then browser_e2e; else note "SKIP browser-e2e (CI_BROWSER_E2E=0)"; fi
 if [ "$(git rev-parse HEAD)" = "$(git rev-parse "$base^{commit}")" ]; then
   note "SKIP layout-gate (HEAD is the base)"
 else
