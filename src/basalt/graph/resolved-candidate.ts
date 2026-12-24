@@ -207,10 +207,7 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     const observe = (decision: GraphLayoutDecision) => retainRequestGraphLayoutDecision(request, decision, 'primary')
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
       const layout = { uncertifiedLayout: swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout }
-      return use({ layout, write: () => {
-        const written = writeFinalRouteGraphSvg(drawing, request)
-        return { output: written.output, layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }
-      } })
+      return use({ layout, write: () => ({ output: writeFinalRouteGraphSvg(drawing, request), layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
     }))
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
       () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>

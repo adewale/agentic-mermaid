@@ -46,13 +46,13 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         const drawing = swimlaneDrawing(effectiveFamilyLayoutContext(request))
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
-        const value = measureRenderStage('drawing', () => {
+        const output = measureRenderStage('drawing', () => {
           if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
-          const written = writeFinalRouteGraphSvg(drawing, request)
-          assertDrawnGraphLimits(written.output)
-          return written
+          const output = writeFinalRouteGraphSvg(drawing, request)
+          assertDrawnGraphLimits(output)
+          return output
         })
-        return { output: value.output, layout: { source: value.source, uncertifiedLayout } }
+        return { output, layout: { uncertifiedLayout } }
       })))
     const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }
     return withTextMeasurementExecution(plan.textMeasurement, () => withRenderStageContinuation('paint-certification', closePaint => {

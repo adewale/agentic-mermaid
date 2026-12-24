@@ -10,7 +10,7 @@ import { withSwimlanePlacement } from './place.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-metadata.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
-import { labelTouchesGeometryRoutes } from '../../layout/passes/parallel-lanes.ts'
+import { segmentTouchesLabelBox } from '../../layout/passes/parallel-lanes.ts'
 import { translateGraphOriginGeometry } from '../../layout/route-geometry.ts'
 import { translateGraphGeometryY } from '../../layout-engine.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
@@ -188,10 +188,22 @@ class SwimlaneGeometry {
       setGroupContents: (value, children, members) => { this.#write(value, 'children', children); this.#write(value, 'nodeIds', members) }, setNodeIds: (value, members) => this.#write(value, 'nodeIds', members),
       copy: (edge, points) => { const value = { ...edge }, original = this.#edge(edge); this.#fields.set(value, [...this.#fields.get(edge)!]); this.#edges.set(value, { index: original.index, labelPresent: original.labelPresent, pendingLabel: this.label(edge), scratch: points, construction: {} }); return value },
       points: edge => this.points(edge), route: (edge, points, source, target) => this.route(edge, points, source, target),
-      vertex: (edge, index, field, coordinate) => { const row = this.#edge(edge); const at = this.geometry.paths.pointStart[row.path!]! + index, point = this.point(at); this.geometry.setPoint(at, { owner: row.owner!, role: 'route', x: field === 'x' ? coordinate : point.x, y: field === 'y' ? coordinate : point.y }) },
       label: edge => this.label(edge), setLabel: (edge, point) => this.#setLabel(edge, point), deleteLabel: edge => { const row = this.#edge(edge); row.labelPresent = false; row.label = undefined; row.pendingLabel = undefined; this.#fields.set(edge, this.#fields.get(edge)!.filter(key => key !== 'labelPosition')) },
       candidates: (edge, points, nodes, direction, style, admit) => bundledLabelCandidatesGeometry(edge, points, nodes, node => this.frame(node), direction, style, admit),
-      neighbor: (edge, box, peers) => labelTouchesGeometryRoutes(edge, box, peers, value => this.points(value)),
+      neighbor: (edge, box, peers) => {
+        const { points: { x, y }, paths: { pointStart, pointCount } } = this.geometry
+        for (const other of peers) {
+          if (other === edge) continue
+          const { path, scratch } = this.#edge(other)
+          // A route still to be drawn keeps the points it is expected to take.
+          if (path === undefined) {
+            if (scratch?.some((point, at) => at > 0 && segmentTouchesLabelBox(scratch[at - 1]!.x, scratch[at - 1]!.y, point.x, point.y, box))) return true
+            continue
+          }
+          for (let at = pointStart[path]! + 1, end = at + pointCount[path]! - 1; at < end; at++) if (segmentTouchesLabelBox(x[at - 1]!, y[at - 1]!, x[at]!, y[at]!, box)) return true
+        }
+        return false
+      },
       origin: (nodes, edges, groups, padding, style, halo) => translateGraphOriginGeometry(nodes, edges, groups, padding, style, halo, {
         coordinate: (subject, field) => this.frame(subject)[field], children: group => group.children, points: edge => this.points(edge), block: edge => edge.labelBlock, label: edge => this.label(edge),
         pill: (edge, actualStyle) => labelRectangle({ ...edge, labelPosition: this.label(edge) }, actualStyle), move: (subject, field, delta) => this.setFrame(subject, field, this.frame(subject)[field] + delta), translate: (edge, dx, dy) => this.#translate(edge, dx, dy),

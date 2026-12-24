@@ -30,15 +30,16 @@ export function hasParallelGeometryPair<Edge>(edges: readonly Edge[], data: (edg
   return false
 }
 
-export function segmentIntersectsLabelBox(a: Point, b: Point, box: { x: number; y: number; w: number; h: number }, pad = 2): boolean {
+/** Whether a level or upright segment meets a label box grown by `pad`. */
+export function segmentTouchesLabelBox(ax: number, ay: number, bx: number, by: number, box: { x: number; y: number; w: number; h: number }, pad = 2): boolean {
   const x1 = box.x - pad, x2 = box.x + box.w + pad, y1 = box.y - pad, y2 = box.y + box.h + pad
-  if (Math.abs(a.x - b.x) < 0.01) {
-    const lo = Math.min(a.y, b.y), hi = Math.max(a.y, b.y)
-    return a.x >= x1 && a.x <= x2 && hi >= y1 && lo <= y2
+  if (Math.abs(ax - bx) < 0.01) {
+    const lo = Math.min(ay, by), hi = Math.max(ay, by)
+    return ax >= x1 && ax <= x2 && hi >= y1 && lo <= y2
   }
-  if (Math.abs(a.y - b.y) < 0.01) {
-    const lo = Math.min(a.x, b.x), hi = Math.max(a.x, b.x)
-    return a.y >= y1 && a.y <= y2 && hi >= x1 && lo <= x2
+  if (Math.abs(ay - by) < 0.01) {
+    const lo = Math.min(ax, bx), hi = Math.max(ax, bx)
+    return ay >= y1 && ay <= y2 && hi >= x1 && lo <= x2
   }
   return false
 }
@@ -50,9 +51,8 @@ export function labelTouchesNeighborRoute(edge: PositionedEdge, labelBox: { x: n
 export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: number; y: number; w: number; h: number }, edges: Iterable<Edge>, points: (edge: Edge) => readonly Point[]): boolean {
   for (const other of edges) {
     if (other === member) continue
-    for (let i = 1; i < points(other).length; i++) {
-      if (segmentIntersectsLabelBox(points(other)[i - 1]!, points(other)[i]!, labelBox)) return true
-    }
+    const route = points(other)
+    for (let i = 1; i < route.length; i++) if (segmentTouchesLabelBox(route[i - 1]!.x, route[i - 1]!.y, route[i]!.x, route[i]!.y, labelBox)) return true
   }
   return false
 }
