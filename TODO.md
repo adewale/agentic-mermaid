@@ -416,11 +416,13 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
   (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
-  controller and access contract beside it) is Basalt's. The Swimlane family
-  and flowcharts with `layout: swimlane` still draw through the original
-  path, `swimlane/layout.ts`, which runs that controller on positioned
-  records (`swimlane/positioned-access.ts`). At the Swimlane cutover delete
-  both, then specialize the controller to Basalt's slab and drop the generic
+  controller and access contract beside it) is Basalt's, and so is the
+  Swimlane family's layout. The original path, `swimlane/layout.ts`, which
+  runs that controller on positioned records
+  (`swimlane/positioned-access.ts`), is held only by flowcharts with
+  `layout: swimlane` under the `'current'` selection
+  (`swimlane/flowchart-lanes.ts`). Delete both with that selection, then
+  specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
@@ -428,13 +430,13 @@ gone from code and current docs. Dated documents may keep old words.
   `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
   cutover: every entry that draws or positions a diagram installs Basalt for
   the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
-  `install.ts` in the lazy entry). Block, ER and Swimlane have not: no entry
+  `install.ts` in the lazy entry). Block and ER have not: no entry
   imports their `install.ts`, so they stay on the current pipeline
   (`src/basalt/graph-kit-pending.ts`, for tests and gates). Class,
-  Architecture, C4, Use Case and Agentflow have no other layout. `'current'`
-  selects the current pipeline for the other five, and Agentflow's direct
-  drawing, for comparisons (`AM_TEST_BACKEND=current`;
-  `AM_TEST_BACKEND=kit` puts the three on Basalt).
+  Architecture, C4, Use Case, Agentflow and Swimlane have no other layout. `'current'`
+  selects the current pipeline for the other four, and the direct drawing of
+  Agentflow and Swimlane, for comparisons (`AM_TEST_BACKEND=current`;
+  `AM_TEST_BACKEND=kit` puts the two on Basalt).
   The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When

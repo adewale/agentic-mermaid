@@ -317,14 +317,14 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
-- Seven diagram families render through Basalt, the new rendering pipeline:
-  Flowchart, State, Class, Architecture, C4, Use Case and Agentflow. Every
+- Eight diagram families render through Basalt, the new rendering pipeline:
+  Flowchart, State, Class, Architecture, C4, Use Case, Agentflow and Swimlane. Every
   entry that draws or positions them uses it: SVG and its receipt, PNG, sketch
   looks, `layoutSafety: 'strict'`, `verify`, layout JSON (with or without debug
   certificates), the resolved-Scene API, the synchronous and lazy browser
   bundles, the CLI and the MCP server. Default SVG is byte-identical on the 656
   real diagrams of the docs corpus and user-issue fixtures. For Flowchart,
-  State and Agentflow the receipt's certificate reports different work counts
+  State, Agentflow and Swimlane the receipt's certificate reports different work counts
   (`operations`); its verdicts do not change, and their default-look PNG
   rasterises the SVG Basalt writes rather than drawing a second time. The other
   families are unchanged.
