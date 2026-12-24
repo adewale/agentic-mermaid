@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { createFinalSvgByteBudget, assertFinalSvgByteBudget, SCENE_VALIDATION_LIMITS } from '../scene/scene-validation-core.ts'
-import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
-import { recordRouteGraphDocument } from '../basalt/svg/graph-connectors.ts'
-import { finishWrittenGraphSvg, writeFinalGraphSvg } from '../basalt/svg/graph-document.ts'
+import { renderMermaidSVG } from '../index.ts'
+import type { RecordedGraphDocument } from '../basalt/svg/graph-connectors.ts'
+import * as graphDocument from '../basalt/svg/graph-document.ts'
 import { writeSvgDocument } from '../basalt/svg/document.ts'
+import { onBasalt } from './helpers/basalt-public.ts'
 
 test('style-scoped admission counts actual shell and body bytes across UTF-16 chunk joins', () => {
   const limit = SCENE_VALIDATION_LIMITS.maxFinalSvgBytes, stage = 'style-scoped SVG output'
@@ -22,20 +23,19 @@ test('style-scoped admission counts actual shell and body bytes across UTF-16 ch
   }
 })
 
-test.each([false, true])('an oversized emitted precompact programme keeps paint-first refusal with shadow=%s', shadow => {
-  withRouteGraphProducer('flowchart LR\nA[Actual target]', { embedFontImport: false, shadow, layoutSafety: shadow ? 'strict' : 'report' }, {}, producer => {
-    const produced = producer.produce(), recorded = recordRouteGraphDocument(produced.state, produced.canvas, produced.request)
-    // Seed excessive structural indentation in the genuine recorded programme.
-    // Both outputs still consume its real rows/owners/blocks and actual emitter.
+test('a compact public render refuses a drawing whose size before compaction is over the limit', () => {
+  const write = graphDocument.writeFinalGraphSvg, stage = 'style-scoped SVG output'
+  let enlarged: RecordedGraphDocument | undefined
+  // Enlarge one structural indent in the recorded programme; the writer still
+  // reads its real rows, owners and blocks.
+  const seam = spyOn(graphDocument, 'writeFinalGraphSvg').mockImplementation((recorded, options) => {
     const first = recorded.events.findIndex((event, at) => !event.inline && recorded.events[at - 1]?.kind === 'open')
-    expect(first).toBeGreaterThanOrEqual(0)
-    const enlarged = { ...recorded, events: recorded.events.map((event, at) => at === first ? { ...event, indent: SCENE_VALIDATION_LIMITS.maxFinalSvgBytes } : event) }
-    const original = writeFinalGraphSvg(enlarged), compact = writeFinalGraphSvg(enlarged, { compact: true })
-    const stage = 'style-scoped SVG output'
-    expect(compact.backendSvg).toBeUndefined()
-    expect(() => assertFinalSvgByteBudget(compact.svg, 'compacted SVG output')).not.toThrow()
-    expect(() => assertFinalSvgByteBudget(original.svg, stage)).toThrow(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
-    expect(() => finishWrittenGraphSvg(compact)).toThrow(shadow ? 'Final paint certification failed' : `${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
-    expect(compact.completion).toBeUndefined()
+    enlarged = { ...recorded, events: recorded.events.map((event, at) => at === first ? { ...event, indent: SCENE_VALIDATION_LIMITS.maxFinalSvgBytes } : event) }
+    return write(enlarged, options)
   })
+  try {
+    expect(() => onBasalt(() => renderMermaidSVG('flowchart LR\nA[Actual target]', { embedFontImport: false, compact: true }))).toThrow(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
+  } finally { seam.mockRestore() }
+  if (!enlarged) throw new Error('Expected the public render to write the enlarged programme')
+  expect(() => assertFinalSvgByteBudget(write(enlarged!, { compact: true }).svg, 'compacted SVG output')).not.toThrow()
 })

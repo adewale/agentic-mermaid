@@ -14,7 +14,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { assessLayout, countParallelRouteOverlaps, portEndpointRate, hardViolations, onShapeOutline, measureRouteReadability } from '../layout-rubric.ts'
+import { assessLayout, countParallelRouteOverlaps, nodeBodyInsideGroup, portEndpointRate, hardViolations, onShapeOutline, measureRouteReadability } from '../layout-rubric.ts'
 import { routeClearanceFindings, type ClearanceBox } from '../route-clearance.ts'
 import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { measureQuality } from '../agent/quality.ts'
@@ -95,6 +95,12 @@ it('peer topology preserves direction and cycles across reused traversal storage
 // node I's top border reads as E->I (mermaid-4458), and Cluster->Y arriving
 // through a 0.8px shaft lies its arrowhead along Log's border
 // (zombie-mermaid-2110). Clearance is measured from final geometry.
+it('a peer group holds a node body that overhangs it by up to half a pixel', () => {
+  const group = { x: 10, y: 10, width: 20, height: 20 }
+  expect(nodeBodyInsideGroup({ x: 9.5, y: 9.5, width: 21, height: 21 }, group)).toBe(true)
+  expect(nodeBodyInsideGroup({ x: 9.499, y: 9.5, width: 21, height: 21 }, group)).toBe(false)
+})
+
 describe('route clearance from borders, faces and corners', () => {
   // A at the left, B at the right, I between them; G frames I.
   const boxes: ClearanceBox[] = [

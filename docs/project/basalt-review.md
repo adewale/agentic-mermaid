@@ -1374,7 +1374,26 @@ cases whose cached receipts must repeat that verdict.
   `graph/produce.ts`; the repointed tests pass in both modes; corpus digest
   unchanged; G3 seeded defects still fail.
 
-Response:
+Response: Fixed by "Delete Basalt's test-only second entry". `candidate.ts`,
+the entry functions of `produce.ts`, the three `...ForScope` entries of
+`resolved-candidate.ts` and the finishing helpers only they called are gone;
+no production path reached any of them. `ownWork` no longer carries limits:
+the checker always uses the shared 400,000-operation and 100,000-pair limits.
+The tests assert on the public render (SVG, receipt, certificate) through
+`helpers/basalt-public.ts`, with the output cache off, against the original
+pipeline. Geometry defects are planted in the producer's rows, before layout
+certification or after selection and before recording (decision 23); the
+CHECK_BUDGET cases draw 800 stacked cards or a 340-turn route, which exceed
+the shared limits. The profiler's `basalt-direct` arm is deleted.
+Two things differ from the suggestion. `basalt-writer.test.ts` and
+`basalt-graph-certify.test.ts` test the writer and certifier stages on planted
+rows, so they enter through the shipped `withResolvedRouteGraphRequest`, not
+the public render. `certifyWrittenGraphPaint` keeps its now empty
+`allowance` parameter, because `paint-read.ts` belongs to another lane.
+`produce.ts` itself is gone too. Red checks: with the budget finding, the final
+family check, the pre-compaction byte check or the label-field condition
+removed, the tests for each fail. Corpus digest `5c26de4c5e29c74a`, 1,312
+renders, 0 errors; 217 of 217 real Flow/State outputs identical.
 
 ## Round 10, 23 December 2026, 17:00–17:40 UTC
 
@@ -1789,7 +1808,8 @@ Response:
 - **How to confirm:** typecheck; digest unchanged; no `revision` outside
   the slab, the geometry store and the marker refresh.
 
-Response:
+Response: The `graph/resolved-candidate.ts` part is done by "Drop the slab
+stamp from selected layout evidence".
 
 ### R12-3 (minor): candidate comparison caches single lookups
 
@@ -1809,7 +1829,11 @@ Response:
 - **How to confirm:** digest unchanged; the candidate, final-field and
   viewport tests pass.
 
-Response:
+Response: Fixed by "Read candidate comparisons straight from their records".
+Both readers call `facts(handle)` directly, and the viewport reader shares
+its `width` and `height` with the comparison. Corpus digest
+`5c26de4c5e29c74a`; SVG and receipt digests over the 656 real diagrams are
+unchanged with a balanced quality search and with an 800×600 viewport.
 
 ### R12-4 (minor): the glossary defines the two cache terms by removed behaviour
 
