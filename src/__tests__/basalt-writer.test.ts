@@ -197,7 +197,6 @@ describe('Basalt actual graph connector and marker writer', () => {
         }
       }
       expect(written.observation.geometry.paths.length).toBe(0)
-      expect(written.source).toEqual({ identity: recorded.geometry.identity, revision: recorded.geometry.revision })
       count += oracle.connectors.length
     }
     expect(count).toBeGreaterThan(20)
@@ -241,7 +240,6 @@ describe('Basalt actual graph connector and marker writer', () => {
         expect({ width: Number(attrs.markerWidth), height: Number(attrs.markerHeight), refX: Number(attrs.refX), refY: Number(attrs.refY) }).toEqual({ width: row.width, height: row.height, refX: row.refX, refY: row.refY })
         expect(attrs.orient).toBe(row.orient)
         expect(attrs.markerUnits).toBe(row.units.attribute)
-        expect(row.coordinateSpace).toBe('marker-local')
         expect(attrs.markerUnits ?? 'strokeWidth').toBe(row.units.effective)
         if (row.units.attribute === undefined) defaults++; else if (row.units.attribute === 'userSpaceOnUse') fixed++
         expect(recorded.markers[index]!.ref).toBeDefined()
@@ -305,7 +303,7 @@ describe('Basalt actual graph connector and marker writer', () => {
       expect(written.definitions).toBe(oracle.definitions)
       expect(written.connectors.filter(Boolean)).toEqual(oracle.connectors)
       for (const op of written.observation.operations) {
-        if (!op.written) { expect(op.publicIdentity).toBeUndefined(); expect(op.route).toBeUndefined(); invisible++; continue }
+        if (!op.written) { expect(op.route).toBeUndefined(); invisible++; continue }
         if (op.markerStart) expect(written.observation.resourceIds).toContain(op.markerStart)
         if (op.markerEnd) expect(written.observation.resourceIds).toContain(op.markerEnd)
         if (op.route?.kind === 'path') for (const command of op.route.commands) if (command.kind === 'cubic') {
@@ -343,7 +341,6 @@ describe('Basalt actual companion edge labels', () => {
       expect(actual.labels).toEqual(oracle.labels)
       expect(actual.connectors).toEqual(oracle.connectors)
       expect(actual.definitions).toBe(oracle.definitions)
-      expect(written.components.labelLeaves!.source).toEqual(written.source)
       const groups = written.emission.tape.filter(event => event.kind === 'open' && event.wrapper.presentation.kind === 'edge-label')
       const labeled = recorded.operations.filter(operation => operation.metadata.label)
       expect(groups.length).toBe(labeled.length)
@@ -432,7 +429,6 @@ describe('Basalt complete closed graph document', () => {
       for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(rootAttributes[name]).toBeUndefined()
       expect(recorded.labelList.geometry).toBe(recorded.geometry)
       expect(recorded.labelList.identities).toBe(recorded.identities)
-      expect(final.components.source.identity).toBe(recorded.geometry.identity)
 
       const before = final.svg
       expect(writeFinalGraphSvg(recorded, { pageBackdrop: Boolean(backendContext.style), idPrefix: options.idPrefix, compact: options.compact, title: accessibility.title, description: accessibility.descr }).svg).toBe(before)
@@ -457,13 +453,11 @@ describe('Basalt complete closed graph document', () => {
     for (const [index, event] of emitted.entries()) {
       if (event.kind !== 'leaf' && event.kind !== 'connector' && event.kind !== 'surface') throw new Error('Expected an emitted paint event')
       expect(event.order).toBeGreaterThan(lastOrder); lastOrder = event.order
-      expect(event.source).toBe(written.source)
       const actual = paints[index]!, ancestors: Array<{ className: string; id?: string; role?: string }> = []
       for (let current = event.ancestors; current; current = current.parent) ancestors.unshift({ className: current.wrapper.presentation.className, ...(current.wrapper.publicIdentity ? { id: current.wrapper.publicIdentity.id, role: current.wrapper.publicIdentity.role } : {}) })
       expect(ancestors).toEqual(actual.ancestors)
       if (event.kind === 'surface') {
         const fact = written.surfaces[event.operationIndex]!
-        expect(event.observed).toEqual({ identity: written.emission.surfaceGeometry.identity, revision: written.emission.surfaceGeometry.revision })
         if (fact.geometry.kind === 'line') {
           expect(actual.name).toBe('line')
           for (const key of ['x1', 'y1', 'x2', 'y2'] as const) expect(fact.geometry[key]).toBe(Number(actual.attributes[key]))
@@ -495,16 +489,12 @@ describe('Basalt complete closed graph document', () => {
         surfaces++
       } else if (event.kind === 'leaf') {
         const op = written.components.labelLeaves!.observation.operations[event.operationIndex]!
-        expect(event.observed).toBe(written.emission.leafGeometry)
         expect(op.ownAttributes).toEqual({ transform: 'absent', opacity: 'absent', display: 'absent', visibility: 'absent', paintOrder: 'absent' })
         for (const name of ['transform', 'opacity', 'display', 'visibility', 'paint-order']) expect(actual.attributes[name]).toBeUndefined()
         for (const [key, number] of Object.entries(op.numbers)) if (actual.attributes[key] !== undefined) expect(number).toBe(Number.parseFloat(actual.attributes[key]!))
-      } else expect(event.observed).toBe(written.emission.connectorGeometry)
+      }
     }
     expect(surfaces).toBeGreaterThan(1)
-    const otherSource = 'flowchart TD\nX --> Y', other = writeFinalGraphSvg(recordSourceGraph(otherSource, (graphContext(otherSource)).request.renderOptions))
-
-    expect(other.source.identity).not.toBe(written.source.identity)
     expect(written.boundary).toBe('final')
     const fractionalInput = nativeRouteRequest(source), frame = fractionalInput.state.box(fractionalInput.canvas)
     fractionalInput.state.geometry.setBox(fractionalInput.canvas, { owner: fractionalInput.state.geometry.boxes.owner[fractionalInput.canvas]!, role: 'region', ...rectangleFromSize(frame.x, frame.y, 321.123456789012345, 234.987654321098765) })
@@ -662,10 +652,7 @@ describe('Basalt complete closed graph document', () => {
       }
       expect(written.emission.surfaceGeometry.paths.length).toBe(0)
       expect(attributes['stroke-dasharray']).toBe(fact.paint.strokeDasharray)
-      const event = written.emission.tape.find(event => event.kind === 'surface' && event.operationIndex === index)!
-      expect(event.source.identity).toBe(recorded.geometry.identity)
-      if (event.kind !== 'surface') throw new Error('Missing actual path occurrence')
-      expect(event.observed.identity).toBe(written.emission.surfaceGeometry.identity)
+      expect(written.emission.tape.some(event => event.kind === 'surface' && event.operationIndex === index)).toBe(true)
       expect(written.viewport.status).toBe('unverified')
     }
     const source = sources[0]!, { recorded, moved } = recordNodeAt(source, {}, { x: -29.876543210987656, y: 140.78, width: 153.1234567890123, height: 47.9876543210987 }), node = moved.positioned.nodes[0]!, ctx = moved
@@ -811,8 +798,6 @@ describe('Basalt authentic same-slab rectangle documents', () => {
         for (const kind of ['flowchart-icon"', 'flowchart-icon-fallback', 'flowchart-image-placeholder']) expect(captured.backendSvg).toContain(kind)
       }
       expect(captured.svg).toBe(ordinary.svg)
-      expect(captured.source.identity).toBe(recorded.geometry.identity)
-      expect(captured.source.revision).toBe(revision)
       expect(recorded.geometry.revision).toBe(revision)
       expect(captured.inputs.sourceEmission).toEqual(ordinary.inputs.sourceEmission)
       expect(captured.components.observation.operations).toEqual(ordinary.components.observation.operations)
@@ -820,7 +805,6 @@ describe('Basalt authentic same-slab rectangle documents', () => {
       expect(certifyWrittenGraphPaint(captured)).toEqual(certifyWrittenGraphPaint(ordinary))
       const fresh = nativeRouteRequest(source, selected), written = writeRequest(fresh)
       expect(written.svg).toBe(renderMermaidSVG(source, selected))
-      expect(written.source.identity).toBe(fresh.state.geometry.identity)
       expect(written.viewport.status).toBe('unverified')
       expect(written.emission.document?.styling.kind).toBe('common-graph')
       const parser = new SaxesParser({ xmlns: false }), rectangles: Array<Record<string, string>> = []
@@ -1397,8 +1381,6 @@ describe('Basalt bounded source viewport policy', () => {
       expect(writeGraphDocument(recorded, { pageBackdrop: value.request.appearance.styled }).svg).toBe(backend.svg)
       for (const key of ['x', 'y', 'width', 'height', 'right', 'bottom'] as const) expect(Array.from(value.state.geometry.boxes[key].subarray(0, value.state.geometry.boxes.length))).toEqual(Array.from(snapshot.boxes[key].subarray(0, snapshot.boxes.length)))
       for (const key of ['x', 'y', 'owner', 'active'] as const) expect(Array.from(value.state.geometry.points[key].subarray(0, value.state.geometry.points.length))).toEqual(Array.from(snapshot.points[key].subarray(0, snapshot.points.length)))
-      expect(written.viewport.sourcePolicy?.source.identity).toBe(recorded.geometry.identity)
-      expect(written.viewport.sourcePolicy?.source.revision).toBe(revision)
     }
     const custom = { id: 'viewport-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
     const source = '---\ntitle: Genuine custom title\n---\nflowchart TD\nA["First<br/>Second"]\nstyle A stroke-width:128px'
@@ -1676,9 +1658,9 @@ describe('Basalt original attached State-note drawing', () => {
         expect(leader?.path).toBe(note.leader)
         if (leader) {
           expect(leader.from).toBe(note.source.target); expect(leader.to).toBe(`state-note:${note.source.id}`)
-          const fact = written.components.observation.operations.find(op => op.sourceKind === 'state-note-leader' && op.declaredOwner === note.owner)
-          expect(fact?.targetOwner).toBe(note.targetOwner); expect(fact?.targetKind).toBe(note.targetKind)
-          expect(fact?.publicIdentity?.id).toBe(`state-note:${note.source.id}:connector`)
+          const fact = written.components.observation.operations.find(op => op.diagnosticId === leader.id)
+          expect(leader.id).toBe(`state-note:${note.source.id}:connector`)
+          expect(fact?.sourcePath).toBe(note.leader)
           expect(recorded.identities[note.owner]?.role).toBe('note')
         }
       }

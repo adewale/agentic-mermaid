@@ -48,7 +48,7 @@ export type BoundGraphLeaf = Readonly<{ owner: number; id: string; role: Identit
   (Readonly<{ kind: 'rect'; box: number; rx: number; ry: number }> | Readonly<{ kind: 'prepared-text'; point: number; block: PixelTextBlock; anchor: 'start' | 'middle' | 'end'; edgeReference?: number }>)
 
 
-export interface NoteLeader { readonly owner: number; readonly identity: number; readonly path: number; readonly sourceBox: number; readonly targetOwner: number; readonly targetKind: 'node' | 'group'; readonly id: string; readonly from: string; readonly to: string; readonly paint: GraphStateNoteLeaderRecipe['paint'] }
+export interface NoteLeader { readonly owner: number; readonly identity: number; readonly path: number; readonly sourceBox: number; readonly id: string; readonly from: string; readonly to: string; readonly paint: GraphStateNoteLeaderRecipe['paint'] }
 
 export type PendingSemanticPath = Readonly<{ kind: 'path'; program: SemanticNodePathProgram<Readonly<{ x: number; y: number }>> }>
 
@@ -186,7 +186,6 @@ export interface WrittenMarkerDefinition {
   readonly refX: number
   readonly refY: number
   readonly orient: 'auto'
-  readonly coordinateSpace: 'marker-local'
   /** Omission is retained separately from the SVG markerUnits default. */
   readonly units: Readonly<{ attribute?: 'strokeWidth' | 'userSpaceOnUse'; effective: 'strokeWidth' | 'userSpaceOnUse' }>
   readonly ownAttributes: typeof MARKER_CONTAINER_ABSENCE
@@ -204,15 +203,13 @@ export interface WrittenGraphConnectors {
   readonly labels: readonly string[]
   readonly labelLeaves?: WrittenLeaves
   readonly labelGroups: readonly LabelGroup[]
-  readonly source: Readonly<{ identity: symbol; revision: number }>
   readonly observation: Readonly<{
     geometry: GeometryView<'raw-pixel'>
-    operations: readonly Readonly<{ diagnosticId: string; declaredOwner: number; sourceKind?: 'state-note-leader'; pathData?: string; targetOwner?: number; targetKind?: 'node' | 'group'; written: boolean; sourcePath?: number; className?: string; fill?: 'none'; ownAttributes?: typeof CONNECTOR_OWN_ABSENCE; markerStartBinding?: WrittenMarkerBinding; markerEndBinding?: WrittenMarkerBinding; publicIdentity?: Readonly<{ id: string; role: 'edge'; from: string; to: string }>; route?: Route; stroke?: Readonly<{ color: string; width: string; numericWidth: number; dash?: string }>; markerStart?: string; markerEnd?: string }>[]
+    operations: readonly Readonly<{ diagnosticId: string; pathData?: string; written: boolean; sourcePath?: number; className?: string; fill?: 'none'; ownAttributes?: typeof CONNECTOR_OWN_ABSENCE; markerStartBinding?: WrittenMarkerBinding; markerEndBinding?: WrittenMarkerBinding; route?: Route; stroke?: Readonly<{ color: string; width: string; dash?: string }>; markerStart?: string; markerEnd?: string }>[]
     resourceIds: readonly string[]
     boundary: 'backend' | 'final'
     markerDefinitions: readonly WrittenMarkerDefinition[]
   }>
-  readonly limitations: readonly string[]
 }
 
 export type GraphSourceConnectorRead = Readonly<Pick<ConnectorMark, 'lineStyle' | 'endpoints' | 'stroke' | 'markers' | 'labels'>> & Readonly<{ route: Readonly<{ closed: boolean; contours: readonly Readonly<Pick<ConnectorContourSemantics, 'closed' | 'startTangent' | 'endTangent'>>[] }> }>

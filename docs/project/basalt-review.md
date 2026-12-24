@@ -1709,15 +1709,19 @@ before it merges.
 - **How to confirm:** one map in `createRouteCandidateRead`; corpus digest
   unchanged; the seeded-defect tests still fail on their defects.
 
-Response: Fixed in `candidate-read.ts` by "Keep one record per production in
-the candidate read" on `basalt/r11`; `deferredSideUse` is still open. One
-map holds each production's retained record and final read, made on the first
-`facts(handle)`, with no identity or length comparison. With the stale
-branch replaced by a throw there were 0 hits over the 656 real diagrams
-under three option sets, and the candidate and seeded-defect tests passed.
-`deferredSideUse` in `contract-lanes.ts` was left alone because another lane
-owns `src/basalt/graph/route/`; its revision and row check still has to be
-removed.
+Response: Fixed. In `candidate-read.ts`, by "Keep one record per production
+in the candidate read" on `basalt/r11`: one map holds each production's
+retained record and final read, made on the first `facts(handle)`, with no
+identity or length comparison. With the stale branch replaced by a throw
+there were 0 hits over the 656 real diagrams under three option sets, and
+the candidate and seeded-defect tests passed. In `contract-lanes.ts`, by
+"Drop the staleness check from the audit's deferred side use" on
+`basalt/small-fixes`: `deferredSideUse` still measures on first read and no
+longer compares the revision and edge rows. With that check replaced by a
+counted throw there were 0 hits in 305 measurements over the 370 real
+graph-kit diagrams, default and `look:tufte`, and 0 in 1,479 over the
+`basalt-*`, candidate, certification and route-contract tests in default and
+Basalt modes. Basalt's SVG and receipts are unchanged on those 740 renders.
 
 ## Round 12, 23 December 2026, 22:45–23:07 UTC
 
@@ -1808,8 +1812,28 @@ Response:
 - **How to confirm:** typecheck; digest unchanged; no `revision` outside
   the slab, the geometry store and the marker refresh.
 
-Response: The `graph/resolved-candidate.ts` part is done by "Drop the slab
-stamp from selected layout evidence".
+Response: Fixed on `basalt/small-fixes` by "Delete the writer stamps and
+evidence types only tests read", except in
+`graph/resolved-candidate.ts`, which another lane is editing. Deleted:
+`source` and `limitations` on the written document, connectors and leaves;
+the emission's `identity`, `source`, `leafGeometry` and `connectorGeometry`;
+`source` and `observed` on tape events; `source` on the viewport policy;
+the connector observation's `declaredOwner`, `publicIdentity`, `sourceKind`,
+`targetOwner`, `targetKind` and `numericWidth`; the marker's
+`coordinateSpace`; `targetOwner` and `targetKind` on the recorded note
+leader, which only fed those; the unused evidence types with their glossary
+row; and `clearGraphicalOutputCache`. The `declaredOwner` of surfaces, leaves
+and wrappers stays. With the deleted observation fields replaced by counted
+throwing getters there were 0 reads and 0 output differences over the 370
+real graph-kit diagrams with the kit on, across SVG (three option sets, and
+`look:tufte` in the Basalt layout scope), layout JSON, verify, resolved
+Scene, ASCII, the source-level lazy entry and 40 PNGs. After the deletion the
+same 3,370 outputs are unchanged, and the corpus digest is
+`5c26de4c5e29c74a`. The `graph/resolved-candidate.ts` part is
+done by "Drop the slab stamp from selected layout evidence" on
+`basalt/r9-4b`. **Remaining:** the `source` that `writeFinalRouteDrawing`
+(`graph-connectors.ts`) returns, which `families/swimlane/svg.ts` copies into
+its layout evidence and `basalt-swimlane-cold.test.ts` asserts.
 
 ### R12-3 (minor): candidate comparison caches single lookups
 
@@ -1854,7 +1878,12 @@ unchanged with a balanced quality search and with an 800×600 viewport.
   wording in `src/layout/positioned-metadata.ts:6` and two test headers.
 - **How to confirm:** read the rows against the code.
 
-Response:
+Response: Fixed by "Describe the request-local and output caches as the code
+has them" on `basalt/small-fixes`. Both rows now follow
+`shared/request-local.ts`, `output-cache.ts` and every
+`withRequestLocalCaches` call site. The stale "position cache" wording is
+gone from `positioned-metadata.ts`, `property-output-cache-soundness.test.ts`
+and `basalt-scene-adapter.test.ts`.
 
 ## Round 13, 23–24 December 2026, 23:33–00:02 UTC
 
