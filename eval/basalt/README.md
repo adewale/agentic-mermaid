@@ -348,6 +348,13 @@ bun eval/basalt/g1b.ts classify /tmp/g1b/current /tmp/g1b/basalt
 bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout   # two revisions
 ```
 
+## One-shot start cost
+
+`bun eval/basalt/probe/oneshot.mjs [checkout] [base-checkout]` prints import and
+first-render time in fresh processes for the packaged Node entry, the CLI and
+the library from source under Bun, with quartiles and the paired change against
+a base. Run `bun run build` in each checkout first. About a minute; no threshold.
+
 ## Local CI (`ci/`)
 
 GitHub CI is not used for the Basalt work (plan decision 26), so these scripts
