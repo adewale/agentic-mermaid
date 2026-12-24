@@ -589,6 +589,10 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     const node = items[item]!, fixed = list.filter(segment => straight.has(segment)).sort((a, b) => near(a) - near(b))
     for (const segment of list) {
       if (straight.has(segment)) continue
+      // An arrival sharing its terminal with a straight one joins it there,
+      // one arrowhead, and turns with the target's fan-in.
+      const joint = face === 'in' && items[segment.upper]!.kind === 'node' ? fixed.find(other => shares(other.edge, segment.edge, 'end')) : undefined
+      if (joint) { set(segment, near(joint)); if (fanOf.get(segment)!.upper === undefined) fanOf.set(segment, { lower: item }); continue }
       const before = fixed.filter(other => far(other) < far(segment)), after = fixed.filter(other => far(other) > far(segment))
       const low = before.length ? near(before[before.length - 1]!) + edgeEdge : -Infinity, high = after.length ? near(after[0]!) - edgeEdge : Infinity
       if (low > high) continue
