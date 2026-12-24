@@ -33,7 +33,7 @@ import { isPlainRecord } from '../shared/plain-data.ts'
 import { knownStyleDescriptors } from '../scene/style-registry.ts'
 import { validateJsonSchema, type SchemaPath, type JsonSchema } from '../shared/schema-validation.ts'
 import { inspectPngDimensions } from '../output-color-profile.ts'
-import { mcpRenderReceiptProperty } from './receipt-summary.ts'
+import { mcpCertifyProperty, mcpRenderReceiptProperty } from './receipt-summary.ts'
 
 export interface McpToolDefinition {
   name: string
@@ -641,9 +641,9 @@ export const MCP_COMPACT_RESULTS_NOTE = 'Render tools return a summary receipt a
  * add roughly 55-100% CPU to each uncached render (measured locally on 10-60
  * node flowcharts, xychart, sequence and class diagrams), so the warnings
  * stay partial and the tools say where the full findings come from. */
-export const RENDER_WARNINGS_NOTE = `warnings lists source/config warnings only (capabilities.json codes); it is not a verification.
-Layout and content-loss findings (e.g. LABELS_HIDDEN, ROUTE_SELF_LOOP_OCCUPANCY, LAYOUT_UNCERTIFIED) come from
-verify: call it before trusting the drawing. receipt.layoutCertification.geometry marks a drawing that failed layout certification.`
+export const RENDER_WARNINGS_NOTE = `warnings lists source/config warnings and LAYOUT_UNCERTIFIED for an uncertified layout; it is
+not a verification. Other layout and content-loss findings (e.g. LABELS_HIDDEN, CONTENT_OCCLUDED) come from
+verify: call it before trusting the drawing. certify: true returns the paint certificate in receipt.layoutCertification.`
 
 /**
  * render_png output=image: the PNG travels as an MCP image content block, which
@@ -692,6 +692,7 @@ Agentic Mermaid outputs SVG, PNG, ASCII, Unicode, and JSON layout. For non-PNG o
         ? { type: 'string', enum: [...HOSTED_MCP_PNG_OUTPUT_MODES], description: 'image (default): an MCP image content block beside the JSON, or base64: a png_base64 JSON field.' }
         : { type: 'string', enum: [...MCP_PNG_OUTPUT_MODES], description: 'PNG return mode (default image: an MCP image content block beside the JSON); base64 returns a png_base64 JSON field.' },
       receipt: mcpRenderReceiptProperty(),
+      certify: mcpCertifyProperty(),
     }),
     annotations: hosted ? PURE_COMPUTE_ANNOTATIONS : MANAGED_ARTIFACT_ANNOTATIONS,
   }

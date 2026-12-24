@@ -260,8 +260,8 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
     })
     try { await run() } finally { restore() }
   }
-  const hostedPayload = async (tool: string): Promise<any> => {
-    const response = await handleHostedRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: { source } } }, {
+  const hostedPayload = async (tool: string, extra: Record<string, unknown> = {}): Promise<any> => {
+    const response = await handleHostedRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: { source, ...extra } } }, {
       async execute() { return { ok: true, value: null, logs: [] } },
       async renderPng(input, opts) { return { ...renderMermaidPNGWithReceipt(input, opts), warnings: [] } },
     })
@@ -287,9 +287,18 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
       expect(cli.code).toBe(3)
       expect(JSON.parse(cli.out).warnings, 'cli verify').toEqual(library.warnings)
 
+      // A render tool asked to certify returns the certificate; without the
+      // ask it computes none, yet warns of the uncertified layout it drew
+      // (plan decision 45), with verify's geometry warning. Verify's paint
+      // findings need the certificate.
+      const uncertified = library.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'nodeOverlaps')
+      expect(uncertified).toHaveLength(1)
       for (const tool of ['render_svg', 'render_png']) {
-        const payload = await hostedPayload(tool)
-        expect({ tool, ok: payload.ok, geometry: payload.receipt.layoutCertification.geometry }).toEqual({ tool, ok: true, geometry })
+        const asked = await hostedPayload(tool, { certify: true })
+        expect({ tool, ok: asked.ok, geometry: asked.receipt.layoutCertification.geometry }).toEqual({ tool, ok: true, geometry })
+        const plain = await hostedPayload(tool)
+        expect({ tool, ok: plain.ok, certificate: plain.receipt.layoutCertification, warnings: plain.warnings.filter((warning: { code: string }) => warning.code === 'LAYOUT_UNCERTIFIED') })
+          .toEqual({ tool, ok: true, certificate: undefined, warnings: uncertified })
       }
       const hosted = await hostedPayload('verify')
       expect({ ok: hosted.ok, warnings: hosted.warnings }, 'hosted verify').toEqual({ ok: false, warnings: library.warnings })

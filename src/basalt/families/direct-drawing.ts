@@ -1,6 +1,6 @@
 import type { FamilyPositionedView } from '../../agent/families.ts'
 import { assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
-import { finishBackendGraphicalDrawing, type ResolvedGraphicalExecution } from '../../graphical-render.ts'
+import { finishBackendGraphicalDrawing, withDrawnLayout, type ResolvedGraphicalExecution } from '../../graphical-render.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { finalFamilyReceipt, withFinalFamilyCheck } from '../../layout/final-family-policy.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
@@ -61,6 +61,6 @@ export function writeFamilyDrawing<P extends PositionedDiagram>(request: Resolve
     const drawn = certification ? undefined : paintViewport(drawing.header.width, drawing.header.height, drawing.paint)
     const viewport = certification ? certification.repairs.length ? certification.viewport : undefined : drawn!.repaired ? drawn!.viewport : undefined
     assertFinalSvgByteBudget(drawing.svg, 'backend/family SVG output')
-    return finishBackendGraphicalDrawing(request, drawing.svg, drawing.preparedText, certification, viewport, colors, true, diagnostics).rendered
+    return withDrawnLayout(finishBackendGraphicalDrawing(request, drawing.svg, drawing.preparedText, certification, viewport, colors, true, diagnostics).rendered, checked.uncertifiedLayout)
   })
 }

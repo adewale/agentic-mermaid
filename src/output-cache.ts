@@ -6,6 +6,7 @@
 // Nothing else is cached across requests: layout JSON, verify and terminal
 // output lay out afresh, and they share no geometry with graphical renders.
 
+import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { performanceExperimentEnabled } from './experimental-performance.ts'
 import type { GraphLayoutDecision } from './layout/backend.ts'
@@ -25,6 +26,9 @@ export interface GraphicalOutput {
   readonly svg: string
   readonly securityDiagnostics: readonly OutputSecurityDiagnostic[]
   readonly layoutCertification?: PaintLayoutCertification
+  /** The drawn layout's uncertified receipt, kept whether or not a
+   * certificate was asked for (`ResolvedGraphicalExecution.uncertifiedLayout`). */
+  readonly uncertifiedLayout?: UncertifiedLayoutReceipt
   readonly layoutDecisions: readonly GraphLayoutDecision[]
   readonly layoutOptimization?: LayoutOptimizationEvidence
 }

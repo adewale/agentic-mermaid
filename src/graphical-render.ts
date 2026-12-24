@@ -34,7 +34,8 @@ import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
 import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
-import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
+import { retainDrawnUncertifiedLayout, withLazyReceiptCertification } from './shared/receipt-certification.ts'
+import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { capturePerformanceExperimentScope } from './experimental-performance.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, retainGraphicalOutput, type GraphicalOutput } from './output-cache.ts'
 import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
@@ -62,6 +63,10 @@ export interface ResolvedGraphicalExecution {
   /** The viewport the drawing was widened to, when its paint reached past
    * the canvas; computed on every render, certified or not. */
   readonly repairedViewport?: PaintViewport
+  /** The drawn layout's uncertified receipt (candidate selection and the
+   * final family check), computed on every render; an asked certificate
+   * carries it as `geometry`. */
+  readonly uncertifiedLayout?: UncertifiedLayoutReceipt
 }
 
 /** Private receipt-bearing artifact consumed by public SVG and PNG adapters. */
@@ -198,7 +203,12 @@ function renderPositionedWithTextMeasurement(
     rawSvg = measureRenderStage('backend', () => family.renderSvg!(context))
   }
   assertFinalSvgByteBudget(rawSvg, 'backend/family SVG output')
-  return finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, viewport, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered
+  return withDrawnLayout(finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, viewport, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered, layout.uncertifiedLayout)
+}
+
+/** `rendered` with the drawn layout's uncertified receipt beside it. */
+export function withDrawnLayout(rendered: ResolvedGraphicalExecution, uncertifiedLayout: UncertifiedLayoutReceipt | undefined): ResolvedGraphicalExecution {
+  return uncertifiedLayout ? Object.freeze({ ...rendered, uncertifiedLayout }) : rendered
 }
 
 /** The same original finishing body consumes new or cached backend bytes.
@@ -360,6 +370,7 @@ function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rende
   const output: GraphicalOutput = {
     svg: rendered.svg, securityDiagnostics, layoutDecisions: graphLayoutDecisionsOf(request),
     ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
+    ...(rendered.uncertifiedLayout ? { uncertifiedLayout: rendered.uncertifiedLayout } : {}),
   }
   retainGraphicalOutput(key, output)
   return output
@@ -404,7 +415,7 @@ export function graphicalSvgArtifact(
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
   const certificate = layoutCertification ? () => layoutCertification
     : 'certificate' in via ? via.certificate : certificateOnRequest(request, rendered.svg, via.staged, via.consumeLayout)
-  return lazyGraphicalArtifact(rendered.svg, () => graphicalReceipt(receiptOf(request, securityDiagnostics), rendered.svg, rendered.executionDecision, certificate))
+  return lazyGraphicalArtifact(rendered.svg, () => graphicalReceipt(receiptOf(request, securityDiagnostics), rendered.svg, rendered.executionDecision, certificate, rendered.uncertifiedLayout))
 }
 
 /** A request answered from a finished output: the receipt's request fields
@@ -418,19 +429,19 @@ function graphicalOutputArtifact(request: ResolvedRenderRequest, output: Graphic
       ...receipt,
       ...(output.layoutOptimization ? { layoutOptimization: output.layoutOptimization } : {}),
       ...(output.layoutDecisions.length ? { layoutDecisions: output.layoutDecisions } : {}),
-    }, output.svg, resolvedRenderExecutionPlanOf(request).executionDecision!, certificate)
+    }, output.svg, resolvedRenderExecutionPlanOf(request).executionDecision!, certificate, output.uncertifiedLayout)
   })
 }
 
 /** The receipt; its `layoutCertification`, when the drawing has one, is read
  * from `certificate` on first access (plan decision 45). */
-function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionDecision: RenderExecutionDecision, certificate: (() => PaintLayoutCertification | undefined) | undefined): RenderRequestReceipt {
+function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionDecision: RenderExecutionDecision, certificate: (() => PaintLayoutCertification | undefined) | undefined, uncertifiedLayout: UncertifiedLayoutReceipt | undefined): RenderRequestReceipt {
   const outputDigest = renderedSvgDigest(svg)
-  const base: RenderRequestReceipt = Object.freeze({
+  const base: RenderRequestReceipt = retainDrawnUncertifiedLayout(Object.freeze({
     ...receipt,
     graphicalProjectionDigest: outputDigest,
     executionDecision,
-  })
+  }), uncertifiedLayout)
   if (!certificate) return base
   return withLazyReceiptCertification(base, () => {
     const layoutCertification = certificate()

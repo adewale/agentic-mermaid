@@ -188,6 +188,7 @@ describe('Section A transport and backend parity receipts', () => {
         source: SOURCE,
         useAscii,
         receipt: 'full',
+        certify: true,
         options: OPTIONS,
       }), hostedContext()))
       expect(hosted.receipt).toEqual(library.receipt)
@@ -257,6 +258,7 @@ architecture-beta
       options: OPTIONS,
       output: 'base64',
       receipt: 'full',
+      certify: true,
     }
     const local = payloadOf(await handleRequest(call('render_png', pngArgs)))
     const hosted = payloadOf(await handleHostedRequest(call('render_png', pngArgs), hostedContext()))
@@ -286,6 +288,7 @@ architecture-beta
       scale: 0.1,
       fitTo: { width: 64 },
       receipt: 'full',
+      certify: true,
       options: { style },
     }), hostedContext()))
     const dir = temp.dir('am-section-a-png-')
