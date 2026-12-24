@@ -161,7 +161,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
       const subject: Subject = { owner: at, points: [], label: label(at), metadata: copyMetadata(at, true) }
       return directLaneGeometryBlockers(read, subject, coordinate, lo, hi, axis)
     },
-    sharedTrunk: (at: number) => Boolean(sharedTrunkGeometryConflict<Member>(at, edges, data, points, input.style, label(at))),
+    sharedTrunk: (at: number) => sharedTrunkGeometryConflict<Member>(at, edges, data, points, input.style, label(at)) !== null,
     pill: (at: number) => labelRectangle({ ...data(at), labelPosition: label(at) }, input.style),
     crossings: (at: number, proposed: readonly Point[], limit?: number) => countGeometryRouteCrossings(read, proposed, at, limit),
     addsCrossings(at: number, proposed: readonly Point[]) { const prior = countGeometryRouteCrossings(read, points(at), at); return countGeometryRouteCrossings(read, proposed, at, prior) > prior },

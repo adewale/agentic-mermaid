@@ -247,7 +247,7 @@ export function joinAtJunction(collector: readonly Point[], distributor: readonl
  * junction nodes are removed and every authored edge, in authored order,
  * carries its own identity on its joined route.
  */
-export interface JunctionExpansionRead<Edge> {
+export interface JunctionExpansionRead<Edge extends object> {
   readonly edges: readonly Edge[]
   index(edge: Edge): number | undefined
   points(edge: Edge): readonly Point[]
@@ -260,8 +260,9 @@ export interface JunctionExpansionRead<Edge> {
 }
 
 /** The source expansion order and join/claim arithmetic over actual routes.
- * Publication belongs to each producer; no graph-shaped geometry is built. */
-export function expandJunctionRoutes<Edge>(contraction: JunctionContraction, read: JunctionExpansionRead<Edge>): Edge[] {
+ * Publication belongs to each producer; no graph-shaped geometry is built.
+ * Edges are objects: a missing one reads as false, as a handle 0 would. */
+export function expandJunctionRoutes<Edge extends object>(contraction: JunctionContraction, read: JunctionExpansionRead<Edge>): Edge[] {
   const produced = new Map<number, Edge>()
   for (const edge of read.edges) if (read.index(edge) !== undefined) produced.set(read.index(edge)!, edge)
   const edges: Edge[] = []
