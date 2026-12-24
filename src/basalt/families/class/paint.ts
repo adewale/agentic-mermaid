@@ -198,7 +198,6 @@ function drawNote<T>(marks: DrawingFactory<T>, placement: ClassPlacement, index:
   const stroke = style.groupBorderColor ?? 'var(--_node-stroke)', children: Child<T>[] = []
   if (target) {
     children.push({
-      indent: 2,
       node: marks.connector({
         id: `class-note:${index}:connector`, role: 'relationship',
         geometry: { kind: 'line', x1: target.x, y1: target.y, x2: anchor?.x ?? b.x, y2: anchor?.y ?? b.y + b.height / 2 },
@@ -206,10 +205,11 @@ function drawNote<T>(marks: DrawingFactory<T>, placement: ClassPlacement, index:
         ...(note.for ? { endpoints: { from: note.for, to: `class-note:${index}`, start: { owner: { id: note.for, role: 'class-box' } }, end: { owner: { id: `class-note:${index}`, role: 'note' } } } } : {}),
         attributes: { className: 'class-note-connector' },
       }),
+      indent: 2,
     })
   }
-  children.push({ indent: 2, node: marks.shape({ id: `class-note:${index}:box`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(b.x, b.y, b.width, b.height) }, paint: { fill: style.groupFillColor ?? 'var(--_group-hdr)', stroke, strokeWidth: '1' } }) })
-  children.push({ indent: 2, node: marks.text({ id: `class-note:${index}:label`, role: 'label', text: note.text, block: placement.model.noteText[place.note]!, x: b.x + b.width / 2, y: b.y + b.height / 2, fontSize: 12, anchor: 'middle', paint: { fill: style.groupTextColor ?? 'var(--_text)' } }) })
+  children.push({ node: marks.shape({ id: `class-note:${index}:box`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(b.x, b.y, b.width, b.height) }, paint: { fill: style.groupFillColor ?? 'var(--_group-hdr)', stroke, strokeWidth: '1' } }), indent: 2 })
+  children.push({ node: marks.text({ id: `class-note:${index}:label`, role: 'label', text: note.text, block: placement.model.noteText[place.note]!, x: b.x + b.width / 2, y: b.y + b.height / 2, fontSize: 12, anchor: 'middle', paint: { fill: style.groupTextColor ?? 'var(--_text)' } }), indent: 2 })
   return marks.group({ id: `class-note:${index}`, role: 'note', open: `<g class="class-note" data-note-index="${index}"${note.for ? ` data-for="${escapeAttr(note.for)}"` : ''}>`, close: '</g>', children })
 }
 
