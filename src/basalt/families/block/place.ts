@@ -54,15 +54,17 @@ export function placeBlocks(model: BlockModel): BlockPlacement {
     blockMarkerTerminal(blockMarkers[`${edge.arrowTypeEnd}:end`]?.id, style.lineWidth, 'end'))
   const gap = Math.max(terminalLead ? 2 * (terminalLead + style.edgeBendRadius) : 0, typeof config.padding === 'number' && config.padding >= 0 ? Math.min(config.padding, 200) : 20, ...edgeLabels.filter(b => b.text).map(b => b.width + 40))
   const classes = new Map(body.classDefs.map(d => [d.id, d]))
+  // The grid's root and a space draw no text, so they share one empty block.
+  const blank = preparePixelText('', { fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight })
   const make = (block: Block): View => {
-    const composite = block.type === 'composite'
+    const composite = block.type === 'composite', root = block === body.root, space = block.type === 'space'
     const declarations = [...(classes.get('default')?.styles ?? []), ...(block.classes ?? []).flatMap(name => classes.get(name)?.styles ?? []), ...(block.styles ?? [])]
     const props = checkedAuthoredStyle(parseStyleProps(declarations.join(',')), `style ${block.id}`),
       fontSize = Number.parseFloat(props['font-size'] ?? '') || (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
     const authoredWeight = props['font-weight']?.trim().toLowerCase(),
       fontWeight = authoredWeight === undefined ? (composite ? style.groupHeaderFontWeight : style.nodeLabelFontWeight) : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
     if (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000) throw new Error(`style ${block.id}: font-weight must be normal, bold, or a number from 1 to 1000`)
-    const label = preparePixelText(blockTextPlan(block.label ?? (composite ? '' : block.id)), {
+    const label = root || space ? blank : preparePixelText(blockTextPlan(block.label ?? (composite ? '' : block.id)), {
       fontSize, fontWeight, maxWidth: 320,
       transform: composite ? style.groupTextTransform : style.nodeTextTransform,
       letterSpacing: composite ? style.groupLetterSpacing : style.nodeLetterSpacing,
@@ -74,11 +76,10 @@ export function placeBlocks(model: BlockModel): BlockPlacement {
     if (ROUND.includes(block.type ?? '')) nw = nh = Math.max(nw, nh)
     if (block.type === 'cylinder') nh += 24
     if (block.type === 'block_arrow') { const s = arrowSize(arrowMask(block.directions), label.width, label.height); nw = s.w; nh = s.h }
-    if (block.type === 'space') { nw = 40; nh = 24 }
-    const head = block.type === 'composite' && label.text ? label.height + 16 : 0
-    const root = block === body.root
+    if (space) { nw = 40; nh = 24 }
+    const head = composite && label.text ? label.height + 16 : 0
     return {
-      block, label, style: props, children: [], columns: block.columns ?? -1, span: block.widthInColumns ?? 1, space: block.type === 'space', head,
+      block, label, style: props, children: [], columns: block.columns ?? -1, span: block.widthInColumns ?? 1, space, head,
       insetX: face?.group?.paddingX, insetY: face?.group?.paddingY, nw: root ? 0 : nw, nh: root ? 0 : nh,
       col: 0, row: 0, cols: 0, heights: [], x: 0, y: 0, w: 0, h: 0,
     }

@@ -36,7 +36,7 @@ export function createPlacedLayout(identities: IdentityTable, canvasId: string, 
 
 /** Append a placed box; returns its index in `layout.boxes`. */
 export function placeBox(layout: PlacedLayout, owner: number, role: BoxRole, x: number, y: number, width: number, height: number): number {
-  layout.boxes.push(layout.slab.appendBox({ owner, role, ...rectangleFromSize(x, y, width, height) }))
+  layout.boxes.push(layout.slab.appendBox({ owner, role, x, y, width, height, right: x + width, bottom: y + height }))
   return layout.boxes.length - 1
 }
 
