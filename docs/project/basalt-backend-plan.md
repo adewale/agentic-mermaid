@@ -1740,6 +1740,21 @@ if a family's Basalt path is not faster than its current one.
       class is fixed at its one owner, with a test driven by the owner's
       own table (the entries; the validator's limits) so that a new member
       cannot be missed.
+    - **Correction, 24 December 02:51 UTC.** The growth study refutes the
+      first cost above. Real Flowchart and State diagrams are small
+      (median 3 nodes, 95th percentile 14, largest 91) and total cost
+      grows about linearly with size (slope 1.10, interval 0.86–1.37).
+      The 7-node and 50-node figures differ mostly because the 50-node
+      diagram is placed and routed twice: 73 of its 157 ms is the second
+      attempt. Pruning three passes kept output identical and saved
+      nothing measurable on the corpus (1.004, control 0.982–1.017), so it
+      is not built and growth is not a recurring measure. The study names
+      two larger costs, and `basalt/route-savings` and `basalt/r9-4b` are
+      reassigned to them: second attempts are 14% of all CPU on 8 real
+      diagrams (the question is whether the losing attempt can stop early
+      on a proven bound, with the winner unchanged), and work outside
+      placement, routing and candidate checks is 38% of all CPU and 54% on
+      diagrams of up to 5 nodes, which are three quarters of the corpus.
     - **Not assigned.** Work that is itself the decision stays as it is:
       the second placement (11% of mean CPU on 8 diagrams; defaulting to
       the usual winner redraws 33 real diagrams, 16 of them worse) and
