@@ -11,7 +11,6 @@ import { serializeMarkerResources } from '../../scene/marker-resources.ts'
 import { createDirectSceneValidator, LONG_PATH_DATA, SCENE_VALIDATION_LIMITS as LIMITS, sceneAdmissionError } from '../../scene/scene-validation-core.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
-import { boundedUtf8ByteLength } from '../../shared/utf8.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { buildShadowDefs } from '../../theme.ts'
 import { visitGraphConnectorPathLiteral } from '../svg/connector-literal.ts'
@@ -24,15 +23,15 @@ const POINT = { x: 0, y: 0 } as const
 const UNCHARGED: Geometry = { kind: 'rect', x: 0, y: 0, width: 0, height: 0 }
 const points = (length: number): { x: number; y: number }[] => new Array(length)
 
-/** The validator's limits table with each limit replaced by what a drawing
- * comes to: a node or point count, bytes, or the largest single item. */
-export type DrawnGraphCharges = Readonly<Record<keyof typeof LIMITS, number>>
+/** The validator's limits table with each limit replaced by the most a drawing
+ * can come to: a node or point count, bytes, or the largest single item. */
+type DrawnGraphBounds = Readonly<Record<keyof typeof LIMITS, number>>
 
 /** Refuse an oversized drawing as the other surfaces do, before its paint is
  * certified and before any byte is returned or cached. A limit with no bound
  * is never ruled out, so the exact walk decides it. */
 export function assertDrawnGraphLimits(output: WrittenGraphDocument): void {
-  const bound: Partial<DrawnGraphCharges> = boundDrawnGraph(output)
+  const bound: Partial<DrawnGraphBounds> = boundDrawnGraph(output)
   for (const limit of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
     if (!(bound[limit]! <= LIMITS[limit])) { chargeDrawnGraph(output); return }
   }
@@ -49,10 +48,10 @@ const CONTOUR_POINTS = 4
 // characters, and their separators.
 const COMMAND_CHARACTERS = 160
 
-/** An upper bound on each figure `chargeDrawnGraph` reaches. Every quantity
+/** An upper bound on what `chargeDrawnGraph` charges against each limit. Every quantity
  * below is charged at most once per event, connector or marker resource, except
  * that a point list charged once may be counted at each use. */
-export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharges {
+export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphBounds {
   const { recorded } = output.inputs
   let points = 0, textCharacters = 0, depth = 0, deepest = 0, longestPath = 0
   for (const marker of recorded.data.resources.values()) points += markerPointCount(marker)
@@ -99,15 +98,12 @@ export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharges
 }
 
 /** Describe every drawn node to the validator, which refuses the first that
- * crosses a limit, and return what they cost. The order is the direct Scene
- * writer's, so both name the same node: a group follows its children, and its
- * composed bytes follow it. */
-export function chargeDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharges {
+ * crosses a limit. The order is the direct Scene writer's, so both name the
+ * same node: a group follows its children, and its composed bytes follow it. */
+export function chargeDrawnGraph(output: WrittenGraphDocument): void {
   const { recorded } = output.inputs, { components } = output, drawing = recorded.drawing!, eventSvg = writtenGraphEventSvg(output)
   const validator = createDirectSceneValidator(recorded.data.finalHeader!, { trusted: true, costsOnly: true })
-  let largestBytes = 0, deepest = 0, longestPath = 0
-  const serialized = (svg: string): void => { largestBytes = Math.max(largestBytes, boundedUtf8ByteLength(svg, LIMITS.maxSerializationBytesPerNode)) }
-  const charge = (node: object, svg: string): void => { validator.node(node as SceneNode, 0, svg); serialized(svg) }
+  const charge = (node: object, svg: string): void => { validator.node(node as SceneNode, 0, svg) }
   const written = (event: GraphEvent): string => event.kind === 'leaf' ? components.labelLeaves!.leaves[event.index]!
     : event.kind === 'connector' ? connectorSvg(output, event.noteLeader ? recorded.operations.length + event.index : event.index)
       : eventSvg.get(event)!
@@ -117,15 +113,12 @@ export function chargeDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharge
     const join = open.wrapper.kind === 'image' || open.wrapper.kind === 'icon' ? '' : '\n'
     charge({ kind: 'group', children: [] }, `${written(open)}${join}</g>`)
     validator.depth(depth)
-    deepest = Math.max(deepest, depth)
     let svg = written(open)
     for (const event of recorded.events.slice(start + 1, end)) {
       const indent = event.indent - open.indent
       svg += `${event.inline ? '' : `\n${' '.repeat(indent)}`}${indentLines(event.kind === 'close' ? '</g>' : written(event), indent).slice(indent)}`
     }
-    svg += `${join}</g>`
-    validator.serialization(svg)
-    serialized(svg)
+    validator.serialization(`${svg}${join}</g>`)
   }
   const chargeOccurrence = (occurrence: GraphSourcePaintOccurrence): void => {
     const events = recorded.events.slice(occurrence.eventStart, occurrence.eventEnd), first = events[0]
@@ -149,7 +142,6 @@ export function chargeDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharge
       // One list for the route and its hit area: the validator charges it once.
       const list = points('route' in operation ? routePointCount(recorded, operation.route) : recorded.geometry.paths.pointCount[operation.path]!)
       const d = 'route' in operation && operation.route.kind === 'path' ? pathData(recorded, operation.route) : undefined
-      longestPath = Math.max(longestPath, d?.length ?? 0)
       const geometry = d === undefined ? { kind: 'polyline', points: list } : { kind: 'path', d, points: list }
       const contours = read.route.contours.map(contour => ({ ...contour, start: POINT, end: POINT }))
       const anchored = !first.noteLeader && drawing.source.edges[drawing.occurrences[first.index]!.reference]!.label !== undefined
@@ -173,12 +165,6 @@ export function chargeDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharge
   while (next < occurrences.length) chargeOccurrence(occurrences[next++]!)
   const result = validator.finish()
   if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
-  const { points: maxPoints, nodes: maxNodes, textBytes: maxTextBytes, serializationBytes: maxAggregateSerializationBytes } = validator.charged()
-  const { width, height } = recorded.data.finalHeader!
-  return {
-    maxPoints, maxNodes, maxTextBytes, maxAggregateSerializationBytes, maxSerializationBytesPerNode: largestBytes,
-    maxFinalSvgBytes: boundedUtf8ByteLength(output.svg, LIMITS.maxFinalSvgBytes), maxDepth: deepest, maxTextLength: longestPath, maxExtent: Math.max(width, height),
-  }
 }
 
 /** A marker is charged its reference point and its geometry's points. */

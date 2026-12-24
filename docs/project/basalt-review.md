@@ -2543,7 +2543,19 @@ other's findings.
 - **How to confirm:** make `verifyMermaid` drop the `DIAGRAM_WORK_LIMIT`
   warning on both pipelines: the current test passes, the amended one fails.
 
-Response:
+Response: fixed in `9476e7119`. Each limit now names the code the default
+SVG gives past it and the surfaces that answer otherwise, and every surface
+must accept the smaller source. Nine surfaces are held past a limit on both
+pipelines and eight under it on the default one; PNG is left out there, since
+such drawings stop at its raster budget. Exceptions exist at three limits:
+strict safety, hand-drawn, verify and render-and-verify are not charged the
+text or serialized bytes of the default SVG's own drawing (they accept, or
+meet the final SVG limit), and the hand-drawn SVG passes the final SVG limit
+earlier. With verify's scene-point refusal dropped on both pipelines the old
+test passes and this one fails. `f0ba6aea5` runs the limits in turn, because
+eight child processes at once starved `layout-worst-case.test.ts`. In
+three full default suites on 4 vCPUs its "chain 150" test then took 7.2, 6.6
+and 6.5 s of its 15 s limit, and this file 230, 241 and 237 s.
 
 ### R17-2 (minor): an authored stroke width Basalt cannot write lays the diagram out twice
 
@@ -2569,7 +2581,15 @@ Response:
   source, counted; the SVG still equals the current pipeline's in the
   authored-style table test; `UnwrittenStrokeWidth` is gone from `src`.
 
-Response:
+Response: fixed in `1fdee3363`. `authoredWidthsWritable` reads every
+`classDef`, `style` and `linkStyle` width once the source is prepared, and an
+unwritable one sends the source to the positioned path before any layout; the
+exception and the catch are gone. It also covers lanes, Swimlane and
+Agentflow. The reported source now makes one route layout where it made two,
+not zero: Basalt's writer makes none, and the one left is the positioned
+path's, which also lays Flowchart and State out with Basalt. 50 edges with
+`var(--w)`: 49.7 ms before, 29.7 ms after. The authored-style table still finds
+one answer on all three selections.
 
 ### R17-3 (minor): the final security step is written in two finishes
 
@@ -2593,7 +2613,16 @@ Response:
   from that function; the eight planted-reference tests of `52c8ae245` and
   the final-walk case of `cb80e407a` still pass.
 
-Response:
+Response: fixed in `5a80220f1`. Both finishes call `secureFinalGraphicalSvg`
+in `src/shared/graphical-output.ts`, which picks the mode, times the stage,
+applies the policy and holds the result to the final byte limit. It was built
+on `basalt/scan-speed`, which leaves one scanner: `applyWrittenOutputSecurityPolicy`
+and `graphicalOutputSecurityPolicy` no longer exist, so there is no policy
+choice left to preserve. The planted-reference and final-walk tests pass on
+both backends. In-process A/B, 2026-12-24, shuffled arms, new/old: 216 real
+Flowchart and State diagrams 1.004 [0.989, 1.012] on the default (control
+1.000) and 1.002 [0.987, 1.017] on the current pipeline (control 0.996);
+seven other families 0.996 to 1.006 (controls 0.998 to 1.009).
 
 ### R17-4 (minor): the exact work-limit walk computes figures only a test reads
 
@@ -2623,7 +2652,15 @@ Response:
   only reader; both limit test files pass and still fail when a bound is
   weakened.
 
-Response:
+Response: fixed in `c151ee5c9`. The walk returns nothing, and the recounts,
+the two maxima and `charged()` are gone; the path data is still built. The
+test repeats a drawing as often as the point bound allows and requires the
+exact walk to accept it, over the real and the generated diagrams; the other
+limits keep authored sources on either side. Fourteen of fifteen weakened
+bounds fail a limit test or `basalt-writer.test.ts` (the path length). The
+fifteenth, the bound on one mark's bytes cut to a third, has no visible
+effect: the document's total or the text bound sends any drawing that large
+to the walk first.
 
 ## Round 18, 24 December 2026, 16:35–17:00 UTC
 
@@ -2672,7 +2709,13 @@ range is in the top 30 of a `flowchart-50` profile.
 - **How to confirm:** add `begin` to the table only; both APIs then report the
   demonstration input. Walk time on the 217 stays within noise of 15.6 ms.
 
-Response:
+Response: fixed in `225db20fa`. `REFERENCE_ATTRIBUTES` and `CSS_ATTRIBUTES` are the
+only lists of names; the rule looks a name up in them, and the prefilter's
+length and first-letter table is built from them at load. Both read delimiters
+with `hasCssSecurityDelimiter`. With `begin` added to the table only, both APIs
+report the demonstration input. The walk over 217 real SVGs takes 8.19 ms
+against 8.40 before (control 8.38, this machine). 300,000 generated documents
+and 1312 real renders give the same verdicts and diagnostics.
 
 ### R18-2 (minor): the single scan kept the hand-over points of the two-walk design
 
@@ -2702,4 +2745,10 @@ Response:
   reader; `written-svg-security`, `renderer-security` and `svg-inspection`
   tests pass; SVG and diagnostics unchanged on the 217.
 
-Response:
+Response: fixed in `225db20fa`. The decision is inside
+`applyOutputSecurityPolicy`, the findings type is gone, `inspectStyles` and
+`reportElements` serve both APIs and only `verifyNoExternalRefs` looks for
+elements by regex. The freeze, the diagnostic copy and the `styleStart` test
+are deleted, and `normalizeCssObfuscation` and `hasOnlyXmlCharacters`, which
+also had no outside reader, are no longer exported. The three named test files
+pass.

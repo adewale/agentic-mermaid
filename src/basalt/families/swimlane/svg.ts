@@ -18,6 +18,7 @@ import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
+import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
@@ -39,8 +40,8 @@ export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics
 /** One cold Swimlane render of an eligible request: the family's own source
  * preparation, Basalt's lane storage, the final family check under the
  * family's own strategy, the single writer and its paint certification. No
- * cache is read or written. */
-export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
+ * cache is read or written. Undefined for a source the writer cannot write. */
+export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
   const strategy = familyLayoutPolicy('swimlane', request, true).strategy
   return withRenderStageContinuation('layout', closeLayout => {
@@ -49,6 +50,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         const context = effectiveFamilyLayoutContext(request)
         const graph = parseSwimlaneRenderSource(context.source.authoredFamilyBody ?? context.source.familyBody, context.source.familyBody)
         checkAllGraphAuthoredStyles(graph)
+        if (!authoredWidthsWritable(graph)) return undefined
         applyFlowchartLabelWrapping(graph, context.renderOptions, context.styleFace)
         const drawing = createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
@@ -60,6 +62,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         })
         return { output: value.output, layout: { source: value.source, uncertifiedLayout } }
       })))
+    if (!written) return undefined
     const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }
     return withTextMeasurementExecution(plan.textMeasurement, () => withRenderStageContinuation('paint-certification', closePaint => {
       observeCache('paint-certification', 'miss', undefined, 'direct')

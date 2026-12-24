@@ -1638,9 +1638,6 @@ export function sceneValidationMode(value: unknown, options: SceneValidationOpti
   return family?.kind === 'family' ? 'external' : 'internal'
 }
 
-/** A drawing's totals against the aggregate budgets. */
-export type SceneCharges = Readonly<Record<'points' | 'nodes' | 'textBytes' | 'serializationBytes', number>>
-
 /** Incremental admission for built-in lowerings. No submitted mark is retained.
  * Groups are shallow headers; submit each child separately, in any order.
  * The caller reports final nesting depth and actual semantic enclosures while
@@ -1657,8 +1654,6 @@ export interface DirectSceneValidator {
   enclosure(artworkId: string, owner: SceneOwner): void
   /** Checks the full composed group limit without recounting its child bytes. */
   serialization(svg: string): void
-  /** What the nodes so far cost each aggregate budget. */
-  charged(): SceneCharges
   finish(): SceneValidationResult
 }
 
@@ -1741,7 +1736,6 @@ export function createDirectSceneValidator(
         throw sceneAdmissionError(diagnostics, true)
       }
     },
-    charged: () => ({ points: state.budget.points, nodes: state.nodeCount, textBytes: state.budget.textBytes, serializationBytes: state.budget.serializationBytes }),
     finish() {
       if (result) return result
       if (trusted) {
