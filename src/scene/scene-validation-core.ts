@@ -842,6 +842,8 @@ export interface ValidationState {
   readonly external: boolean
   /** A built-in producer's own drawing: charged, not checked (owner decision 17). */
   readonly trusted: boolean
+  /** False only for a drawing described by its costs, which holds no paint. */
+  readonly paints: boolean
   readonly aggregateBudgets: boolean
   readonly direct?: {
     readonly artwork: Array<{ id: string; owner: SceneOwner; path: string }>
@@ -925,7 +927,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     return
   }
   const kind = value.kind
-  const trusted = state.trusted
+  const { trusted, paints } = state
   if (!trusted) localPaintResourceReferences(value, path, state.paintReferences)
   if (!['shape', 'connector', 'text', 'group', 'document'].includes(kind)) {
     add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.kind`, `unknown Scene node kind "${kind}"`)
@@ -1029,6 +1031,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
     }
     validateGeometry(value.geometry, `${path}.geometry`, state.diagnostics, false, 0, state.budget, state.external, trusted)
+    if (!paints) return
     if (state.external && record(value.geometry) && (value.geometry.kind === 'path' || value.geometry.kind === 'compound')) {
       add(state.diagnostics, 'SCENE_BOUNDS', `${path}.geometry`, 'external shapes must use a directly bounded structured geometry')
     }
@@ -1093,7 +1096,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
         }
       }
     }
-    validatePaint(value.paint, `${path}.paint`, state.diagnostics, state.external)
+    if (paints) validatePaint(value.paint, `${path}.paint`, state.diagnostics, state.external)
     return
   }
   if (kind === 'group') {
@@ -1350,7 +1353,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
         numericCss(value.stroke.dash.offset, path, '.stroke.dash.offset', state.diagnostics)
       }
     }
-  } else add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke`, 'must be a typed connector stroke')
+  } else if (paints) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke`, 'must be a typed connector stroke')
   if (record(value.hit)) {
     validateGeometry(value.hit.geometry, `${path}.hit.geometry`, state.diagnostics, false, 0, state.budget, state.external, trusted)
     if (!trusted) {
@@ -1671,7 +1674,7 @@ export function validateDirectSceneHeader(header: Omit<SceneDoc, 'parts'>): Scen
 
 export function createDirectSceneValidator(
   header: Omit<SceneDoc, 'parts'>,
-  options: { readonly crossChecks?: boolean; readonly trusted?: boolean } = {},
+  options: { readonly crossChecks?: boolean; readonly trusted?: boolean; readonly costsOnly?: boolean } = {},
 ): DirectSceneValidator {
   // A drawing written by a built-in family's own producer is trusted as built
   // (owner decision 17, extending decision 8 to the shared direct writer):
@@ -1680,11 +1683,12 @@ export function createDirectSceneValidator(
   // keeping the count and path-data bounds as full validation does, so both
   // modes refuse an oversized drawing alike, and checking every paint: an
   // authored value a family forgot to admit must not reach the SVG. Only the
-  // other shape checks are skipped.
+  // other shape checks are skipped. `costsOnly` marks a trusted drawing that
+  // is described by its costs alone, after its own writer checked its paints.
   const trusted = options.trusted === true && options.crossChecks !== true
   const diagnostics = validateDirectSceneHeader(header)
   const direct = { artwork: [] as Array<{ id: string; owner: SceneOwner; path: string }>, enclosures: new Map<string, SceneOwner>() }
-  const state = { ...createValidationState(diagnostics, false, options.crossChecks ?? false, true), direct, trusted }
+  const state = { ...createValidationState(diagnostics, false, options.crossChecks ?? false, true), direct, trusted, paints: !(trusted && options.costsOnly) }
   let result: SceneValidationResult | undefined
   const open = (): void => {
     if (result) throw new Error('Direct Scene validation has already finished')
@@ -1776,6 +1780,7 @@ function createValidationState(diagnostics: MutableDiagnostic[], external: boole
     diagnostics,
     external,
     trusted: false,
+    paints: true,
     aggregateBudgets,
     paintReferences: [],
     ids: new Map(),

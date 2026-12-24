@@ -104,7 +104,7 @@ export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharges
  * composed bytes follow it. */
 export function chargeDrawnGraph(output: WrittenGraphDocument): DrawnGraphCharges {
   const { recorded } = output.inputs, { components } = output, drawing = recorded.drawing!, eventSvg = writtenGraphEventSvg(output)
-  const validator = createDirectSceneValidator(recorded.data.finalHeader!, { trusted: true })
+  const validator = createDirectSceneValidator(recorded.data.finalHeader!, { trusted: true, costsOnly: true })
   let largestBytes = 0, deepest = 0, longestPath = 0
   const serialized = (svg: string): void => { largestBytes = Math.max(largestBytes, boundedUtf8ByteLength(svg, LIMITS.maxSerializationBytesPerNode)) }
   const charge = (node: object, svg: string): void => { validator.node(node as SceneNode, 0, svg); serialized(svg) }
