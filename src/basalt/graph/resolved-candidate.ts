@@ -202,6 +202,12 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
   const request = scope.request, plan = resolvedRenderExecutionPlanOf(request)
   if (plan.family.id !== 'flowchart' && plan.family.id !== 'state') throw new TypeError('Certified graph staging requires the enrolled graph family')
   const strategy = familyLayoutPolicy(plan.family.id, request).strategy
+  // The selected layout's one check after its title: the final family check
+  // of the slab, whose findings replace the selection's certification.
+  const finalLayout = (checked: CertifiedRouteLayoutEvidence, read: CertifiedRouteRead) => {
+    const uncertifiedLayout = routeFinalCheck(read, request, strategy).uncertifiedLayout
+    return { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
+  }
   return withRequestLayoutOptimization(request, () => {
     const observe = (decision: GraphLayoutDecision) => retainRequestGraphLayoutDecision(request, decision, 'primary')
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
@@ -214,14 +220,11 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
       () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
         withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
-          const checked = checkTitle(title)
-          const uncertifiedLayout = routeFinalCheck(selected().read(), request, strategy).uncertifiedLayout
-          const layout = { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
+          const layout = finalLayout(checkTitle(title), selected().read())
           return use({ layout, write: () => ({ output: write(), layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
         }))))
     const search = viewportCandidateBindings(trial => {
-      const uncertifiedLayout = routeFinalCheck(trial.selected().read(), request, strategy).uncertifiedLayout
-      const layout = { ...trial.layout, certification: uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout }
+      const layout = finalLayout(trial.layout, trial.selected().read())
       return use({ layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request),
         layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
     })

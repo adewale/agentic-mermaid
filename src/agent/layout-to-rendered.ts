@@ -86,6 +86,15 @@ export function projectedNodeLabelPoint<Node>(read: Pick<GraphProjectionRead<Nod
     : (read.image(node) || read.icon(node)) && read.imageFrame(node) ? { x: read.nodeFrame(node).x + read.nodeFrame(node).width / 2, y: flowchartImagePlacement(read.nodeFrame(node), read.imageFrame(node)!, read.nodeBlock(node)!).labelCenterY }
       : shapeLabelCenter(read.nodeFrame(node), read.nodeBlock(node)!)
 }
+/** A projected group's members: its authored membership in node order, or,
+ * without one, the nodes its frame holds and no child's frame does. */
+export function projectedGroupMembers<Node, Group>(read: Pick<GraphProjectionRead<Node, never, Group>, 'nodeId' | 'nodeFrame' | 'groupFrame' | 'children' | 'members'>, group: Group, nodes: readonly Node[]): string[] {
+  const containsNode = (group: Group, node: Node): boolean => read.nodeFrame(node).x >= read.groupFrame(group).x - .5 && read.nodeFrame(node).y >= read.groupFrame(group).y - .5
+    && read.nodeFrame(node).x + read.nodeFrame(node).width <= read.groupFrame(group).x + read.groupFrame(group).width + .5
+    && read.nodeFrame(node).y + read.nodeFrame(node).height <= read.groupFrame(group).y + read.groupFrame(group).height + .5
+  const authoredMembers = read.members(group) ? new Set(read.members(group)) : undefined
+  return nodes.filter(node => authoredMembers ? authoredMembers.has(read.nodeId(node)) : containsNode(group, node) && !read.children(group).some(child => containsNode(child, node))).map(read.nodeId)
+}
 /** Exact original normalized graph projection. The direct consumer supplies
  * actual handle/scalar readers and a flat sink, without a legacy graph/view. */
 export function projectGraphFields<Node, Edge, Group, Value>(read: GraphProjectionRead<Node, Edge, Group>, sink: GraphProjectionSink<Value>, opts: { debug?: boolean } = {}): Value {
@@ -126,12 +135,8 @@ export function projectGraphFields<Node, Edge, Group, Value>(read: GraphProjecti
   }
   const renderedGroups = (roots: readonly Group[], nodes: readonly Node[]): Value[] => {
     const out: Value[] = []
-    const containsNode = (group: Group, node: Node): boolean => read.nodeFrame(node).x >= read.groupFrame(group).x - .5 && read.nodeFrame(node).y >= read.groupFrame(group).y - .5
-      && read.nodeFrame(node).x + read.nodeFrame(node).width <= read.groupFrame(group).x + read.groupFrame(group).width + .5
-      && read.nodeFrame(node).y + read.nodeFrame(node).height <= read.groupFrame(group).y + read.groupFrame(group).height + .5
     const visit = (group: Group, parentId?: string): void => {
-      const authoredMembers = read.members(group) ? new Set(read.members(group)) : undefined
-      const members = nodes.filter(node => authoredMembers ? authoredMembers.has(read.nodeId(node)) : containsNode(group, node) && !read.children(group).some(child => containsNode(child, node))).map(read.nodeId)
+      const members = projectedGroupMembers(read, group, nodes)
       const fields: Array<readonly [string, Value]> = [
         ['id', sink.value(read.groupId(group))], ['x', sink.value(toFinite(read.groupFrame(group).x))], ['y', sink.value(toFinite(read.groupFrame(group).y))],
         ['w', sink.value(toFinite(read.groupFrame(group).width))], ['h', sink.value(toFinite(read.groupFrame(group).height))], ['members', sink.list(members.map(member => sink.value(member)))], ['label', sink.value(read.groupLabel(group))],

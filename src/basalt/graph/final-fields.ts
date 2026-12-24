@@ -3,23 +3,24 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import type { CertifiedRouteRead } from './resolved-candidate.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-metadata.ts'
 import { routeProjectionRead } from './route/projection.ts'
-import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
+import { projectGraphFields, projectedGroupMembers, projectedNodeLabelPoint } from '../../agent/layout-to-rendered.ts'
+import { toFinite } from '../../agent/types.ts'
+import { calculatePathMidpoint } from '../../layout/geometry.ts'
 import type { FinalSourceValue } from '../../layout/positioned-values.ts'
 import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../../agent/families.ts'
-import { assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
+import { assessFamilyLayoutRead, isBox, type FamilyHardRead } from '../../family-rubric.ts'
 import { projectionFromEntries } from '../../positioned-views/label-geometry.ts'
-import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
+import { isImmutablePixelTextPart, type PixelTextBlock } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 
-// The Basalt Scene adapter's final fields: the final family check over the
-// projection of the selected slab, and the layout result every positioned
-// consumer reads, written from the slab once.
+// The final family check of the selected slab, and the Basalt Scene adapter's
+// final fields: the layout result every positioned consumer reads, written
+// from the slab once, and the projection it keeps.
 
-/** A checked projection: the view the final family check read, and its
- * receipt. The view is the one the layout result keeps. */
-export interface FinalCheck { readonly projection: FamilyPositionedView; readonly uncertifiedLayout: UncertifiedLayoutReceipt | undefined }
+/** The final family check's receipt. */
+export interface FinalCheck { readonly uncertifiedLayout: UncertifiedLayoutReceipt | undefined }
 
 type Fields = Array<readonly [string, unknown]>
 
@@ -57,21 +58,65 @@ function field(target: Record<string, unknown>, key: string, value: unknown): vo
 
 const objectSink: GraphProjectionSink<unknown> = { value: value => value, record: fields => projectionFromEntries(fields), list: values => values }
 
-/** The original final family check over the normalized projection of the
- * selected rows (`projectGraphFields`). A non-finite value throws the
- * projection's own error before any assessment. */
-function finalCheck<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): FinalCheck {
-  const kind = resolvedRenderExecutionPlanOf(request).family.id as 'flowchart' | 'state' | 'swimlane'
-  return withFinalFamilyCheck(strategy, () => {
-    const projection = projectGraphFields(read, objectSink) as FamilyPositionedView
-    return { projection, uncertifiedLayout: finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projection, kind }), () => {}, previous) }
-  })
+type Rect = { x: number; y: number; w: number; h: number }
+
+/** The hard fold's read of the selected rows: the numbers the normalized
+ * projection (`projectGraphFields`) gives, each read once in its order, so a
+ * non-finite value throws the projection's own error before any assessment.
+ * No record is made; an edge id is the projection's, made only when a finding
+ * names it. */
+function graphHardRead<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, kind: string): FamilyHardRead<number, number, number, never> {
+  const rect = (x: number, y: number, w: number, h: number): Rect => ({ x: toFinite(x), y: toFinite(y), w: toFinite(w), h: toFinite(h) })
+  const label = (block: PixelTextBlock | undefined, at: { x: number; y: number }) => block && rect(at.x - block.width / 2, at.y - block.height / 2, block.width, block.height)
+  const nodes = read.nodes(), edges = read.edges()
+  const nodeRects: Rect[] = [], nodeLabels: (Rect | undefined)[] = [], paths: (readonly number[])[][] = [], edgeLabels: (Rect | undefined)[] = []
+  for (const node of nodes) {
+    const at = projectedNodeLabelPoint(read, node), frame = read.nodeFrame(node)
+    nodeRects.push(rect(frame.x, frame.y, frame.width, frame.height))
+    nodeLabels.push(label(read.nodeBlock(node), at))
+  }
+  for (const edge of edges) {
+    const points = read.points(edge), at = read.edge(edge).label ? (read.anchor(edge) ?? calculatePathMidpoint(points)) : undefined
+    paths.push(points.map(point => [toFinite(point.x), toFinite(point.y)]))
+    edgeLabels.push(at && label(read.edgeBlock(edge), { x: toFinite(at.x), y: toFinite(at.y) }))
+  }
+  const groups: Group[] = [], parents: (string | undefined)[] = [], members: string[][] = [], groupRects: Rect[] = []
+  const visit = (group: Group, parent?: string): void => {
+    const frame = read.groupFrame(group), header = read.headerHeight(group)
+    groups.push(group); parents.push(parent); members.push(projectedGroupMembers(read, group, nodes))
+    groupRects.push(rect(frame.x, frame.y, frame.width, frame.height))
+    if (!read.concurrency(group) && header !== undefined && header > 0) toFinite(header)
+    for (const child of read.children(group)) visit(child, read.groupId(group))
+  }
+  for (const group of read.groups()) visit(group)
+  const width = toFinite(read.width()), height = toFinite(read.height())
+  const indices = (length: number) => Array.from({ length }, (_, at) => at)
+  const nodeIndices = indices(nodes.length), edgeIndices = indices(edges.length), groupIndices = indices(groups.length)
+  let edgeIds: string[] | undefined
+  return {
+    nodes: () => nodeIndices, edges: () => edgeIndices, groups: () => groupIndices, labels: () => [],
+    width: () => width, height: () => height, kind: () => kind,
+    nodeId: at => read.nodeId(nodes[at]!), nodeRect: at => nodeRects[at]!, nodeLabelBounds: at => nodeLabels[at], nodeLabelVisibility: () => undefined,
+    nodeIsBox: at => isBox({ shape: read.nodeShape(nodes[at]!) }),
+    edgeId: at => (edgeIds ??= (projectGraphFields(read, objectSink) as FamilyPositionedView).edges.map(edge => edge.id))[at]!,
+    edgeLabelBounds: at => edgeLabels[at], points: at => paths[at]!,
+    labelId: at => at, labelBounds: () => undefined, labelVisibility: () => undefined,
+    groupId: at => read.groupId(groups[at]!), groupRect: at => groupRects[at]!, parent: at => parents[at], members: at => members[at]!,
+  }
 }
 
-function finalResult(records: ReturnType<typeof finalRecords>, positioned: unknown, check: FinalCheck): Required<FinalSourceValue> {
+/** The original final family check over the selected rows. */
+function finalCheck<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): FinalCheck {
+  const kind = resolvedRenderExecutionPlanOf(request).family.id
+  return { uncertifiedLayout: withFinalFamilyCheck(strategy, () =>
+    finalFamilyReceipt(request, strategy, assessFamilyLayoutRead(graphHardRead(read, kind)).violations, () => {}, previous)) }
+}
+
+/** A checked layout's result and its normalized projection. */
+function finalResult<Node, Edge, Group>(records: ReturnType<typeof finalRecords>, positioned: unknown, check: FinalCheck, read: GraphProjectionRead<Node, Edge, Group>): Required<FinalSourceValue> {
   const result: Fields = [['positioned', positioned]]
   if (check.uncertifiedLayout) result.push(['uncertifiedLayout', records.value(check.uncertifiedLayout)])
-  return { result: records.record(result) as unknown as FamilyLayoutResult, projection: check.projection }
+  return { result: records.record(result) as unknown as FamilyLayoutResult, projection: projectGraphFields(read, objectSink) as FamilyPositionedView }
 }
 
 /** The final family check of the selected route slab. */
@@ -128,7 +173,7 @@ export function routeFinalResult(read: CertifiedRouteRead, metadata: readonly (r
       rootFields.push(['title', { text: title.text, x: geometry.points.x[at]!, y: geometry.points.y[at]!, block: records.value(title.block) }])
     } else rootFields.push([key, records.value(value)])
   }
-  return finalResult(records, records.record(rootFields), check)
+  return finalResult(records, records.record(rootFields), check, routeProjectionRead(read.state, read.canvas, read.membership))
 }
 
 /** The final family check of a Swimlane drawing. */
@@ -159,7 +204,7 @@ export function swimlaneFinalResult(read: ReturnType<typeof createSwimlaneStorag
             : key === 'title' ? records.record(read.titleFields!.filter((field): field is string => typeof field === 'string').map(field => [field, field === 'x' || field === 'y' ? geometry.points[field][read.title!.anchor]! : records.value(read.title![field as 'text' | 'block'])]))
               : records.value(read.uncertifiedLayout),
   ]))
-  return finalResult(records, root, check)
+  return finalResult(records, root, check, swimlaneProjectionRead(read))
 }
 
 function swimlaneProjectionRead(read: ReturnType<typeof createSwimlaneStorage>): GraphProjectionRead<typeof read.nodes[number], typeof read.edges[number], typeof read.groups[number]> {
