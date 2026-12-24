@@ -416,13 +416,16 @@ gone from code and current docs. Dated documents may keep old words.
   specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-19 — Two graph writers in Swimlane's and Agentflow's downloads**
-  (`todo`). Both families load Basalt's SVG writer (`src/basalt/svg/`) beside
-  `src/renderer.ts`, which Scene, sketch looks and strict still need. The
-  target is one drawing path per family; this ends when those three draw from
-  Basalt's records and `renderer.ts` leaves both downloads. The owner accepted
-  the growth on 24 December 2026 (Basalt plan, decision 46): Swimlane +14.5%
-  and Agentflow +14.7% (gzip, `payload-delta.ts`, 634853a87 against 9ebcdf2bb).
+- [ ] **TRANS-19 — Two graph writers behind Swimlane and Agentflow**
+  (`todo`). Default drawings use Basalt's SVG writer (`src/basalt/svg/`);
+  Scene, sketch looks, strict layout safety, layout JSON and `verify` still
+  use `src/renderer.ts`. The target is one drawing path per family and less
+  code; this ends when those surfaces draw from Basalt's records and
+  `renderer.ts` is gone from both families (owner, Basalt plan decision 51).
+  The download saving is small: about 1.5% (gzip) of each family's lazy
+  payload, measured by building with `renderer.ts` stubbed out. The growth the
+  owner accepted in decision 46 (Swimlane +14.5%, Agentflow +14.7%) is almost
+  all Basalt's own layout, writer and paint code, which a default drawing runs.
   Use Case +7.2% and Architecture +6.8% also pass the 2% gate, for other
   reasons, so the cutover's pull request needs the `payload-growth-approved`
   label for all four.
