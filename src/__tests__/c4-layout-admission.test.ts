@@ -1,12 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { parseC4Diagram } from '../c4/parser.ts'
-import { layoutC4Diagram } from '../c4/layout.ts'
+import { layoutC4OnBasalt } from '../basalt/families/c4/layout.ts'
 import { renderC4Terminal } from '../ascii/c4.ts'
 import * as pixelText from '../shared/prepared-text.ts'
 import * as cellText from '../ascii/prepared-text.ts'
 import type { C4Body } from '../c4/types.ts'
 import { assertC4DiagramWork } from '../shared/family-work-limits.ts'
-import * as routing from '../c4/routing.ts'
+import * as routing from '../basalt/families/c4/route.ts'
 
 const SOURCE = 'C4Deployment\nNode(parent,"Production","Linux") {\nContainer(api,"API","Go")\n}\nRel(api,parent,"Reports")'
 
@@ -48,7 +48,7 @@ describe('C4 authored work admission', () => {
     const cell = spyOn(cellText, 'prepareCellText').mockImplementation(() => { throw new Error('cell sizing before work admission') })
     try {
       for (const [model, resource] of [[aggregate, 'nodes'], [relationships, 'edges'], [hints, 'edges'], [deep, 'nesting']] as const) {
-        expect(() => layoutC4Diagram(model)).toThrow(new RegExp(`DIAGRAM_WORK_LIMIT.*${resource}`))
+        expect(() => layoutC4OnBasalt(model)).toThrow(new RegExp(`DIAGRAM_WORK_LIMIT.*${resource}`))
         expect(() => renderC4Terminal(model, { useAscii: true } as never)).toThrow(new RegExp(`DIAGRAM_WORK_LIMIT.*${resource}`))
       }
       expect(pixel).not.toHaveBeenCalled()
@@ -69,9 +69,9 @@ describe('C4 authored work admission', () => {
     }
     const pixel = spyOn(pixelText, 'preparePixelText').mockImplementation(() => { throw new Error('pixel sizing') })
     try {
-      expect(() => layoutC4Diagram(counted(151))).toThrow(/^C4_ROUTE_WORK_LIMIT: 151 relationships exceed the 150 a C4 layout routes/)
+      expect(() => layoutC4OnBasalt(counted(151))).toThrow(/^C4_ROUTE_WORK_LIMIT: 151 relationships exceed the 150 a C4 layout routes/)
       expect(pixel).not.toHaveBeenCalled()
-      expect(() => layoutC4Diagram(counted(150))).toThrow('pixel sizing')
+      expect(() => layoutC4OnBasalt(counted(150))).toThrow('pixel sizing')
     } finally {
       pixel.mockRestore()
     }
@@ -86,7 +86,7 @@ describe('C4 authored work admission', () => {
     const source = ['C4Container', ...Array.from({ length: 6 }, (_, b) => `System_Boundary(b${b},"B${b}") {\n${Array.from({ length: 4 }, (_, i) => `Container(c${b}_${i},"C ${b} ${i}","T")`).join('\n')}\n}`), ...Array.from({ length: 60 }, (_, j) => `Rel(c${j % 6}_${j % 4},c${(j * 7 + 1) % 6}_${(j + 1) % 4},"R${j}")`)].join('\n')
     const drawings = spyOn(routing, 'routeC4Pixels')
     try {
-      expect(() => layoutC4Diagram(parseC4Diagram(source))).not.toThrow()
+      expect(() => layoutC4OnBasalt(parseC4Diagram(source))).not.toThrow()
       expect(drawings).toHaveBeenCalledTimes(1)
     } finally {
       drawings.mockRestore()
@@ -100,7 +100,7 @@ describe('C4 authored work admission', () => {
     const pixel = spyOn(pixelText, 'preparePixelText').mockImplementation(() => { throw new Error('pixel sizing before hierarchy admission') })
     const cell = spyOn(cellText, 'prepareCellText').mockImplementation(() => { throw new Error('cell sizing before hierarchy admission') })
     try {
-      expect(() => layoutC4Diagram(cyclic)).toThrow(/acyclic/)
+      expect(() => layoutC4OnBasalt(cyclic)).toThrow(/acyclic/)
       expect(() => renderC4Terminal(cyclic, { useAscii: true } as never)).toThrow(/acyclic/)
       expect(pixel).not.toHaveBeenCalled()
       expect(cell).not.toHaveBeenCalled()

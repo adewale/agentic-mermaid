@@ -11,12 +11,12 @@ const ROUTE_TO_CARD = 12, ROUTE_TO_ROUTE = 16, OWN_RUNS = 12, ROUTE_TO_FRAME = 1
 const SEAT_STEP = 4
 /** Pair admission and the allowance used to set relaxation rounds.
  * The critical-caption sweep uses the same round bound separately. */
-export const C4_COMPACTION_PAIRS = 8_000_000, C4_COMPACTION_WORK = 40_000_000
+const C4_COMPACTION_PAIRS = 8_000_000, C4_COMPACTION_WORK = 40_000_000
 /** The most caption seats the compacted drawing tries (proposeC4Compaction),
  * each with one more pass over each axis. xmiksay-396 tries 5. */
-export const C4_RESEAT_TRIALS = 16
+const C4_RESEAT_TRIALS = 16
 
-export interface C4CompactionRules {
+interface C4CompactionRules {
   /** The floor between two sibling cards or frames on each axis. */
   gap: Record<Axis, number>
   /** Between a frame and what it holds. */
@@ -42,7 +42,7 @@ export interface C4CompactionRules {
    * frame. Read the supplied card and frame in this proposal. */
   face: (id: string, side: C4Side, card: PositionedNode) => { range: readonly [number, number]; at: (along: number) => Point } | undefined
 }
-export type C4Side = 'T' | 'R' | 'B' | 'L'
+type C4Side = 'T' | 'R' | 'B' | 'L'
 type Kind = 'card' | 'wall' | 'band' | 'title' | 'run' | 'caption' | 'head'
 /** A drawn item on one axis: from `lo + loOff` to `hi + hiOff` (positions of
  * two variables), spanning `c0..c1` on the other axis. */

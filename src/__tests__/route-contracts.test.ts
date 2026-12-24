@@ -46,7 +46,7 @@ import { separateFixedLabelPills } from '../route-finishing.ts'
 import { denseLabelSeats, fixedLabelSeats } from '../layout/label-seat-search.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
-import { layoutC4Diagram } from '../c4/layout.ts'
+import { layoutC4OnBasalt } from '../basalt/families/c4/layout.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 
 // A finished layout is immutable. Tests that corrupt one edit a private copy,
@@ -788,7 +788,7 @@ describe('dense label seat search', () => {
     }
   })
   it.each([['complete 9', 'their midpoints', systems(9)], ['complete 9', 'one point', systems(9)], ['nested boundaries', 'one point', nested]] as const)('%s with labels piled at %s', (_, pile, source) => {
-    const laid = layoutC4Diagram(parseC4Diagram(source)), style = resolveRenderStyle()
+    const laid = layoutC4OnBasalt(parseC4Diagram(source)), style = resolveRenderStyle()
     const first = calculatePathMidpoint(laid.edges[0]!.points)
     for (const edge of laid.edges) edge.labelPosition = pile === 'their midpoints' ? calculatePathMidpoint(edge.points) : { ...first }
     const seat = (seats?: typeof denseLabelSeats | 'fixed') => {

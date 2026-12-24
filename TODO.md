@@ -374,18 +374,6 @@ gone from code and current docs. Dated documents may keep old words.
   (`src/block/renderer.ts`) is still the original's, drawing the view read
   from the slab.
 
-- [ ] **TRANS-13 — Basalt c4 kit beside the positioned c4 pipeline**
-  (`todo`). `src/basalt/families/c4/**` holds moved copies of the c4
-  family's pixel stages until the graph-kit cutover (decision 14) deletes
-  `src/c4/layout.ts`, `routing.ts`, `compaction.ts`, `pixel-labels.ts` and
-  `renderer.ts`. `paint.ts` repeats the part of `lowerGraphDrawing`
-  (`src/renderer.ts`) that C4 reaches: header, marker definitions, title and
-  routed connectors. `PositionedC4Diagram` is declared in both layouts, and
-  `positioned-views/c4.ts` reads `c4BoundaryTitleAnchor` from the original
-  `routing.ts`. The stages still compute on the positioned graph shape, not
-  slab rows. The semantic modules (parser, config, projection, identity,
-  legend, placement) stay shared with ASCII and the agent surfaces.
-
 - [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
   (`todo`). `src/basalt/families/er/**` holds moved copies of the er
   family's stages until the graph-kit cutover (decision 14) deletes
