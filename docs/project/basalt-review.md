@@ -2168,3 +2168,132 @@ expected image still draws, and without the import it does not.
   names the test that does.
 
 Response:
+
+## Round 15, 24 December 2026, 02:10–03:52 UTC
+
+Target: the second layer of the stack, `basalt/stack-b4` at `4913d2714`
+against `basalt/cutover-a2` at `00bf896c9`: the fourth batch (`r9-4b`,
+`small-fixes`, `route-savings`, `matrix`), the fix for issue #651, and
+decision 39's two commits.
+
+**Correctness reviewer: one finding and one observation.** Nothing the layer
+introduced is broken. With and without the four route savings, SVG and
+receipts match in 60,984 comparisons (11,808 real, 7,776 charts, 41,400
+generated) under the three switch settings. The symbol list reproduces from
+its generator byte for byte; all 249 symbols shaped in 10 contexts at four
+weights stay inside the 1.2em reserve (widest 1.182em); over 43 font routes,
+text drawn in a face other than Inter stays uncertified. Of 29 behaviours
+whose tests `r9-4b` deleted or moved, 12 are still caught, 11 were not
+caught before the layer either, 5 were caught before and are not now (two
+the lane's table admits, two that guard a field nothing reads, one made
+redundant by an earlier check), and 1 has no site on the base.
+
+**Performance and simplicity reviewer: two findings.** Each route saving
+clears its control by toggle (0.977, 0.988, 0.989, 0.994; together 0.949
+[0.940, 0.958]) and none is a forbidden cache or special case. The symbol
+rule costs 816 bytes and about 4 ns a character. The #651 fix costs nothing
+(1.000) and changes no real Flowchart or State diagram.
+
+Cross-examination confirmed R15-3 and R15-4 on `'current'`, the default
+and `origin/main`. R15-1 and R15-2 were fixed with fuller evidence than the
+findings before cross-examination finished.
+
+### R15-1 (minor): the writer records fields that nothing in `src` reads
+
+- **Where:** `src/basalt/svg/graph-document.ts`, `leaves.ts`,
+  `connector-writer.ts`.
+- **Claim:** R12-2 removed the stamps it named; the same kind of data
+  remained: `ownAttributes`, `sourcePrimitive`, `publicIdentity`,
+  `declaredOwner` on leaves and wrappers, six fields on tape events, and
+  two on the viewport.
+- **Evidence:** counting getters over 1,968 real SVG renders: 0 reads.
+  From the tape, `paint-read.ts` needs only `kind` and `ancestors`.
+- **Origin:** predates the layer.
+- **Suggested change:** reduce tape events to `kind` and `ancestors` and
+  delete the rest with the assertions that only read them.
+- **How to confirm:** the counting run over every surface, digest
+  unchanged.
+
+Response:
+
+### R15-2 (minor): `cold.mjs heap` passes leaks it should catch
+
+- **Where:** `eval/basalt/probe/cold.mjs` (`limit = 10`, one source, only
+  `idPrefix` varied).
+- **Claim:** a limit of 10 MB over 60 renders allows about 170 KB a
+  render, and a store keyed by source or label cannot grow when only the
+  prefix varies.
+- **Evidence:** planted in `public-staging.ts`: every output SVG kept
+  (3.1 MB), every tape kept (1.8 MB), one written document per distinct
+  source (0.7 MB): all pass.
+- **Origin:** introduced by the layer (the `matrix` lane).
+- **Suggested change:** vary the source per render and take the limit
+  from measured clean-run spread.
+- **How to confirm:** the three plants fail and repeated clean runs pass.
+
+Response:
+
+### R15-3 (low, 0 real diagrams): the fix for issue #651 leaves two generated crashes
+
+- **Where:** `src/route-contracts.ts`
+  (`ROUTE_CONTRACT_METRIC_BUDGETS.portRate`) with the self-loop router;
+  the pass `alignPortLanes`.
+- **Claim:** two generated Flowcharts still throw
+  `LAYOUT_METRIC_BUDGET_EXCEEDED` on a pass's own budget, and `verify`
+  returns `INTERNAL_ERROR`. In the first, a self-loop takes the diamond
+  vertex another route was leaving from, so one port attachment is lost
+  with nothing gained ("applyRouteContracts worsened portRate from 0.4166
+  to 0.3333"). The second ("alignPortLanes worsened bends from 19 to 20")
+  is not traced. BT is affected by the original class as well as LR and
+  RL.
+- **Evidence (run by both reviewers):** both throw on `'current'`, the
+  default and `origin/main`. Of 10,000 generated decision charts 398
+  threw before the fix and 2 after; of 1,296 wider charts 198 before and
+  0 after; no chart that rendered before throws now.
+- **Origin:** predates the fix.
+- **Suggested change:** repair the self-loop router's choice of vertex;
+  for the second, have the pass decline the proposal with the rollback
+  it already has in place of throwing. Whether a budget should throw on
+  a user's render at all is a separate question for the owner.
+- **How to confirm:** both charts draw and verify; no chart that rendered
+  before throws or scores worse.
+
+Response:
+
+### R15-4 (important, count pending): a generic font family is certified as if Inter drew it
+
+- **Where:** the rule that generic families resolve to Inter
+  (`src/scene/bounds.ts` and the text-measurement path); decision 39's
+  symbol rule now follows it.
+- **Claim:** for `A["go → ★ now"]` with `style A font-family:serif` the
+  written text carries `font-family="serif"` with no Inter, and the
+  certificate is `passed`. Our rasterisers draw Inter there; a browser
+  draws its own serif. Georgia and EB Garamond give `unverified`.
+- **Evidence (run by both reviewers):** the written attribute and the
+  certificate, on that source.
+- **Origin:** the rule predates Basalt for Latin text; `a7ce821ba`
+  extends it to symbols.
+- **Suggested change:** either write Inter first for a generic family or
+  certify a generic family as unverified. Both change what users see;
+  the count of affected real diagrams is being taken first.
+- **How to confirm:** a certified text's written `font-family` names the
+  face that was measured.
+
+Response:
+
+### R15-5 (minor): the backend conformance check runs twice before each write
+
+- **Where:** `src/basalt/graph/public-staging.ts:36`,
+  `families/swimlane/svg.ts:57`, `families/agentflow/svg.ts:70`, then
+  `graph-connectors.ts:1133`, `1161` and `1177`.
+- **Claim:** each caller checks just before calling the writer, which
+  checks again.
+- **Evidence:** by reading (performance reviewer); the correctness
+  reviewer found the writer's check redundant on the public path by
+  mutation.
+- **Origin:** predates the layer.
+- **Suggested change:** keep one. The owner is deciding separately
+  whether built-ins need this check at run time at all.
+- **How to confirm:** one call per write, counted on a render.
+
+Response:
