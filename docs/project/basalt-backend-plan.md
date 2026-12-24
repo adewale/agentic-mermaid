@@ -1888,6 +1888,11 @@ if a family's Basalt path is not faster than its current one.
       our own producers (a proven bound). Kept: the rubric's metrics, the
       header-band rule, paint envelopes for the viewBox, admission, work
       limits, and every guard on outside input.
+    - **Dropped after measurement:** per-mark validation by a proven bound.
+      It costs 2–7 µs a diagram, under 0.2% of a render.
+    - **Closed after measurement:** the paint check of our own drawings. It
+      costs 7–28 µs a diagram, 0.4–1.4% of a render, below the 2% that
+      would justify replacing it.
     - **Whether it is useful at run time, and what else is like it.** A
       read-only study answers both: who reads a certificate in practice
       and what it has caught, and which other work is computed on every
