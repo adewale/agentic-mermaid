@@ -1,12 +1,11 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { decodeXML } from 'entities'
-import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
-import { applyWrittenOutputSecurityPolicy, isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
+import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
+import { isSafeActionHref, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint, readWrittenGraphPaint, type WrittenGraphPaintRead } from './paint-read.ts'
 import { PaintLayoutCertificationError, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
-import { measureRenderStage } from '../../render-stages.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { iconPathLiteral, type CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { collectNodePathLiteral, documentPathLiteral, squareHeaderPathLiteral, roundedHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
@@ -366,12 +365,7 @@ export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout
     if (output.boundary === 'backend') assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
     output.admitPrecompact?.()
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
-    // The written bytes are walked, not the writer's own account of them:
-    // strict must refuse, and default report, whatever reached them.
-    const secured = measureRenderStage('svg-security', () => applyWrittenOutputSecurityPolicy(output.svg, graphicalOutputSecurityMode(request) ?? 'default'))
-    assertFinalSvgByteBudget(secured.svg, 'final SVG output')
-    return ({ output, svg: secured.svg, paint,
-      diagnostics: (secured.diagnostics.map(diagnostic => ({ ...diagnostic }))),
-    })
+    const secured = secureFinalGraphicalSvg(request, output.svg)
+    return { output, svg: secured.svg, paint, diagnostics: secured.diagnostics }
   })
 }

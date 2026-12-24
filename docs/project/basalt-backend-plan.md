@@ -1978,6 +1978,21 @@ if a family's Basalt path is not faster than its current one.
     without a gate; a standard lint rule; the custom rule (about 30 lines,
     0 exemptions after rewriting 24 sites). The comparison is recorded with
     the commit.
+49. Owner decisions of 24 December 2026, about 19:20 UTC: "I accept layer
+    3's memory as \"no worse than today\"" and "I allow the integration
+    machine to push to the new branch basalt/batch-5". The first answers
+    whether layer 3 (`basalt/kit-cutover`, seven families on Basalt with
+    their old layouts deleted) meets the memory rule. Measured against
+    `227461d8a` in normal mode at shipped defaults: a process that also
+    draws Flowchart and State holds less (Swimlane -5.7 MB heap, Agentflow
+    -6.3, Use Case -2.8, Architecture -2.0 over 400 renders; every family's
+    1,312 real renders -2.4 MB heap, -4.1 MB peak RSS). A long-lived process
+    that draws only Swimlane, Agentflow or Use Case holds 1 to 3 MB more
+    heap and 5 to 11 MB more peak RSS: a fixed cost of Basalt's code
+    compiled on first use, flat from render 80 to 1,600, not a leak, and not
+    removed by finishing TRANS-19. A single render or CLI run uses the same
+    as before. Layer 3 still merges only after its review round checks that
+    the behaviour of the 184 tests it removed or renamed is still covered.
 
 ## 11. Sources
 

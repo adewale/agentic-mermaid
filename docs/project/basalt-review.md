@@ -2560,7 +2560,19 @@ other's findings.
 - **How to confirm:** make `verifyMermaid` drop the `DIAGRAM_WORK_LIMIT`
   warning on both pipelines: the current test passes, the amended one fails.
 
-Response:
+Response: fixed in `9476e7119`. Each limit now names the code the default
+SVG gives past it and the surfaces that answer otherwise, and every surface
+must accept the smaller source. Nine surfaces are held past a limit on both
+pipelines and eight under it on the default one; PNG is left out there, since
+such drawings stop at its raster budget. Exceptions exist at three limits:
+strict safety, hand-drawn, verify and render-and-verify are not charged the
+text or serialized bytes of the default SVG's own drawing (they accept, or
+meet the final SVG limit), and the hand-drawn SVG passes the final SVG limit
+earlier. With verify's scene-point refusal dropped on both pipelines the old
+test passes and this one fails. `f0ba6aea5` runs the limits in turn, because
+eight child processes at once starved `layout-worst-case.test.ts`. In
+three full default suites on 4 vCPUs its "chain 150" test then took 7.2, 6.6
+and 6.5 s of its 15 s limit, and this file 230, 241 and 237 s.
 
 ### R17-2 (minor): an authored stroke width Basalt cannot write lays the diagram out twice
 
@@ -2586,7 +2598,15 @@ Response:
   source, counted; the SVG still equals the current pipeline's in the
   authored-style table test; `UnwrittenStrokeWidth` is gone from `src`.
 
-Response:
+Response: fixed in `1fdee3363`. `authoredWidthsWritable` reads every
+`classDef`, `style` and `linkStyle` width once the source is prepared, and an
+unwritable one sends the source to the positioned path before any layout; the
+exception and the catch are gone. It also covers lanes, Swimlane and
+Agentflow. The reported source now makes one route layout where it made two,
+not zero: Basalt's writer makes none, and the one left is the positioned
+path's, which also lays Flowchart and State out with Basalt. 50 edges with
+`var(--w)`: 49.7 ms before, 29.7 ms after. The authored-style table still finds
+one answer on all three selections.
 
 ### R17-3 (minor): the final security step is written in two finishes
 
@@ -2610,7 +2630,16 @@ Response:
   from that function; the eight planted-reference tests of `52c8ae245` and
   the final-walk case of `cb80e407a` still pass.
 
-Response:
+Response: fixed in `5a80220f1`. Both finishes call `secureFinalGraphicalSvg`
+in `src/shared/graphical-output.ts`, which picks the mode, times the stage,
+applies the policy and holds the result to the final byte limit. It was built
+on `basalt/scan-speed`, which leaves one scanner: `applyWrittenOutputSecurityPolicy`
+and `graphicalOutputSecurityPolicy` no longer exist, so there is no policy
+choice left to preserve. The planted-reference and final-walk tests pass on
+both backends. In-process A/B, 2026-12-24, shuffled arms, new/old: 216 real
+Flowchart and State diagrams 1.004 [0.989, 1.012] on the default (control
+1.000) and 1.002 [0.987, 1.017] on the current pipeline (control 0.996);
+seven other families 0.996 to 1.006 (controls 0.998 to 1.009).
 
 ### R17-4 (minor): the exact work-limit walk computes figures only a test reads
 
@@ -2640,4 +2669,103 @@ Response:
   only reader; both limit test files pass and still fail when a bound is
   weakened.
 
-Response:
+Response: fixed in `c151ee5c9`. The walk returns nothing, and the recounts,
+the two maxima and `charged()` are gone; the path data is still built. The
+test repeats a drawing as often as the point bound allows and requires the
+exact walk to accept it, over the real and the generated diagrams; the other
+limits keep authored sources on either side. Fourteen of fifteen weakened
+bounds fail a limit test or `basalt-writer.test.ts` (the path length). The
+fifteenth, the bound on one mark's bytes cut to a third, has no visible
+effect: the document's total or the text bound sends any drawing that large
+to the walk first.
+
+## Round 18, 24 December 2026, 16:35–17:00 UTC
+
+Target: the fixes to the first layer on `basalt/cutover-a2` at `5a80220f1`
+against `basalt-backend` at `227461d8a`: the answers to R17-1, R17-2 and
+R17-4, the work-limit surfaces run one limit at a time, the final SVG scan
+walked by position (`basalt/scan-speed`), and one function securing both
+graphical finishes (R17-3).
+
+**Correctness reviewer: no findings.** The new scanner and both base policies
+agree on 180,000 generated hostile documents (default and strict, about 40%
+accepted) and 46 hand-written edge cases, in verdict, diagnostics and order.
+Stroke widths decided before layout give byte-identical SVG and errors on 207
+probes under three selections. The 5,248 real-diagram renders (two
+selections, four option sets, warm caches) have identical SVG, receipts and
+diagnostics. Every refusal of the drawn-graph limits is unchanged.
+
+**Design reviewer: two minor findings,** both confirmed in cross-examination
+as maintainability findings with no present output defect. The scan now costs
+about 1.2% of a Flowchart/State render, half the base's; nothing from this
+range is in the top 30 of a `flowchart-50` profile.
+
+### R18-1 (minor): the scan's attribute prefilter is a hand-written copy of the security rule's attribute list
+
+- **Where:** `src/output-security.ts:200-222` (`mayNeedInspection`) against
+  the `switch` in `inspectAttributeSecurity` (about lines 576-590) and
+  `CSS_SECURITY_DELIMITERS`.
+- **Claim:** the walk reads an attribute's value only when the prefilter, keyed
+  on the name's length and first letter, says so; it repeats the delimiter set
+  as raw character codes. Nothing derives one list from the other, and the
+  test `written-svg-security.test.ts` keeps a third copy of the names. A name
+  added to the rule but not the prefilter is never inspected in a final SVG,
+  while `verifyNoExternalRefs` (which calls the rule directly) still reports
+  it.
+- **Evidence:** a scratch copy adding `case 'begin':` to the switch's CSS cases
+  makes `verifyNoExternalRefs` report `begin=url(//e.test/a)` on
+  `<svg xmlns="http://www.w3.org/2000/svg"><g begin="url(//e.test/a)"/></svg>`
+  while `applyOutputSecurityPolicy` reports nothing, and
+  `written-svg-security.test.ts` still passes against that copy (11/0). Today
+  the two lists agree (180,000 differential runs, 0 differences). The
+  prefilter earns its place: 15.6 ms per pass over the 217 against 25.1 ms
+  with it forced on. Introduced by `92531d003`.
+- **Suggested change:** one module table of reference and CSS attribute names;
+  the switch becomes set lookups; build the prefilter's (length, first letter)
+  bitmap from the same tables at load; one shared `isCssSecurityDelimiter`.
+- **How to confirm:** add `begin` to the table only; both APIs then report the
+  demonstration input. Walk time on the 217 stays within noise of 15.6 ms.
+
+Response: fixed in `225db20fa`. `REFERENCE_ATTRIBUTES` and `CSS_ATTRIBUTES` are the
+only lists of names; the rule looks a name up in them, and the prefilter's
+length and first-letter table is built from them at load. Both read delimiters
+with `hasCssSecurityDelimiter`. With `begin` added to the table only, both APIs
+report the demonstration input. The walk over 217 real SVGs takes 8.19 ms
+against 8.40 before (control 8.38, this machine). 300,000 generated documents
+and 1312 real renders give the same verdicts and diagnostics.
+
+### R18-2 (minor): the single scan kept the hand-over points of the two-walk design
+
+- **Where:** `src/output-security.ts:616-656` (`inspectFinalDocument`'s
+  `false` sentinel, the exported `applyOutputSecurityFindings` and
+  `SecurityFindings`); `inspectSecurityTail(…, knownElements?)` at about line
+  581 and its `Object.freeze` at about 608;
+  `src/__tests__/written-svg-security.test.ts:23-30`;
+  `src/basalt/svg/graph-document.ts:430`.
+- **Claim:** `applyOutputSecurityFindings` and `SecurityFindings` have no
+  reader outside the file; the optional `knownElements` is a mode switch for
+  the regex scanner behind `verifyNoExternalRefs`; findings that live for one
+  call are frozen; the Basalt finish copies each diagnostic and the positioned
+  finish does not. New in this range: the `styleStart` test plants an
+  `Object.prototype` getter for a field of `XmlElementFrame`, which `92531d003`
+  deleted, so it would pass with no guard at all; its case is covered by
+  "style element children cannot hide outer CSS".
+- **Evidence:** `git grep applyOutputSecurityFindings 5a80220f1` finds only
+  `output-security.ts`; the same at `227461d8a`. The export, the mode switch
+  (`useWritten` at base), the freeze and the diagnostic copy predate the
+  range; the dead test is introduced by it.
+- **Suggested change:** fold the decision into `applyOutputSecurityPolicy` and
+  stop exporting `SecurityFindings`; split the tail into a style-body scan
+  (both callers) and the regex element scan (`verifyNoExternalRefs` only);
+  drop the freeze and the copy; delete the `styleStart` test.
+- **How to confirm:** no export of `output-security.ts` lacks an outside
+  reader; `written-svg-security`, `renderer-security` and `svg-inspection`
+  tests pass; SVG and diagnostics unchanged on the 217.
+
+Response: fixed in `225db20fa`. The decision is inside
+`applyOutputSecurityPolicy`, the findings type is gone, `inspectStyles` and
+`reportElements` serve both APIs and only `verifyNoExternalRefs` looks for
+elements by regex. The freeze, the diagnostic copy and the `styleStart` test
+are deleted, and `normalizeCssObfuscation` and `hasOnlyXmlCharacters`, which
+also had no outside reader, are no longer exported. The three named test files
+pass.

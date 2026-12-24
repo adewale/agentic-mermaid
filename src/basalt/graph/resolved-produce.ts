@@ -45,6 +45,8 @@ export interface RouteGraphRequest {
   readonly layoutKind: 'ordinary' | 'swimlane'
   withSwimlane<T>(use: (drawing: ReturnType<typeof createSwimlaneStorage>) => T): T
   readonly request: ResolvedRenderRequest
+  /** The prepared source graph, parsed once for the scope. */
+  source(): MermaidGraph
   withProducer<T>(use: (producer: RouteGraphProducer) => T): T
   withViewportCandidateSearch<T>(place: (producer: RouteGraphProducer) => RouteProduction, read: ViewportSearchRead<RouteProduction, number>, use: (selected: RouteProduction) => T): T
 }
@@ -89,20 +91,20 @@ export function routeGraphRequest(request: ResolvedRenderRequest, consumer: 'svg
   if (!flowchart && plan.family.id !== 'state') unsupported()
   const context = effectiveFamilyLayoutContext(request), swimlane = flowchart && flowchartUsesSwimlaneLayout(context.source.config)
   type UseProducer = <Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, use: (producer: RouteGraphProducer) => Value) => Value
+  let prepared: MermaidGraph | undefined
+  const source = (): MermaidGraph => prepared ??= withTextMeasurementExecution(plan.textMeasurement, () => flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context))
   const withSources = <T>(use: (source: MermaidGraph, produce: UseProducer) => T): T => {
     if (swimlane) unsupported()
     return withTextMeasurementExecution(plan.textMeasurement, () => {
-      const source = flowchart ? prepareFlowchartLayoutGraph(context) : prepareStateLayoutGraph(context)
       const withProducer: UseProducer = (source, familyOptions, use) => withPreparedRouteProducer(source, familyOptions, request, use)
-      return use(source, withProducer)
+      return use(source(), withProducer)
     })
   }
-  return { request, layoutKind: swimlane ? 'swimlane' : 'ordinary',
+  return { request, source, layoutKind: swimlane ? 'swimlane' : 'ordinary',
     withSwimlane<T>(use: (drawing: ReturnType<typeof createSwimlaneStorage>) => T): T {
       if (!swimlane) unsupported()
       return withTextMeasurementExecution(plan.textMeasurement, () => {
-        const graph = prepareFlowchartLayoutGraph(context)
-        return use(createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText))
+        return use(createSwimlaneStorage(source(), { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText))
       })
     },
     withProducer<T>(use: (producer: RouteGraphProducer) => T): T {

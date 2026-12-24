@@ -25,7 +25,6 @@ import type { PositionedNode } from '../../types.ts'
 import { refuse } from '../svg/graph-presentation.ts'
 import type { BasaltMarks } from './marks.ts'
 import { nodeRole } from '../graph/node-role.ts'
-import { writerStrokeWidth } from '../../shared/css-pixel-length.ts'
 
 /** A node's source declarations, without coordinates: the frame is the writer's. */
 export type NodePaintSource = Pick<PositionedNode, 'id' | 'label' | 'labelContent' | 'labelBlock' | 'shape' | 'semanticShape' | 'borders' | 'inlineStyle' | 'href' | 'floatingNoteId' | 'icon' | 'iconFallbackBlock' | 'image' | 'imageFrame'> & { readonly classNames?: readonly string[] }
@@ -129,7 +128,7 @@ export function nodeChildIds(id: string): { shape: string; label: string } {
 function nodeShapePaint(inlineStyle: NodePaintSource['inlineStyle'], style: ResolvedRenderStyle) {
   const fill = inlineStyle?.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const stroke = inlineStyle?.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
-  const strokeWidth = writerStrokeWidth(inlineStyle?.['stroke-width']) ?? String(style.nodeLineWidth)
+  const strokeWidth = inlineStyle?.['stroke-width'] ?? String(style.nodeLineWidth)
   return { fill, stroke, strokeWidth, strokeDasharray: authoredStrokeDasharray(inlineStyle?.['stroke-dasharray']) ?? undefined }
 }
 function selectedSurfacePaint(inlineStyle: NodePaintSource['inlineStyle'], style: ResolvedRenderStyle): MarkPaint {
