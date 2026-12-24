@@ -8,7 +8,7 @@ import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { assertRequirementDiagramWork } from '../shared/family-work-limits.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { layoutTextRows } from '../shared/text-rows.ts'
-import { checkedAuthoredStyle, checkedStyleDeclarations } from '../shared/style-props.ts'
+import { authoredFontSize, checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
 import type { RenderOptions } from '../types.ts'
 import type { PositionedRequirementDiagram, RequirementBody, RequirementCard } from './types.ts'
@@ -35,13 +35,14 @@ export function layoutRequirementDiagram(model: RequirementBody, options: Render
     ['rect_border_size', 'stroke-width'],
   ])
     if (typeof config[key!] === 'string' || (key === 'rect_border_size' && typeof config[key!] === 'number' && Number.isFinite(config[key!]))) configuredStyle[property!] = String(config[key!])
-  const configured = checkedAuthoredStyle(configuredStyle, 'requirement config')
+  checkedAuthoredStyle(configuredStyle, 'requirement config')
   const nodes: RequirementCard[] = [...model.requirements.map(requirement => ({ requirement, element: undefined })), ...model.elements.map(element => ({ requirement: undefined, element }))].map(({ requirement, element }) => {
     const record = requirement ?? element!,
-      props: Record<string, string> = { ...configured, ...checkedStyleDeclarations(record.cssStyles.join(','), `style ${record.name}`) }
-    const fontSize = Number.parseFloat(props['font-size'] ?? '') || metric('fontSize', style.nodeLabelFontSize, 1)
-    const authoredWeight = props['font-weight'],
+      props = checkedAuthoredStyle({ ...configuredStyle, ...parseStyleProps(record.cssStyles.join(',')) }, `style ${record.name}`)
+    const fontSize = authoredFontSize(props, `style ${record.name}`) ?? metric('fontSize', style.nodeLabelFontSize, 1)
+    const authoredWeight = props['font-weight']?.trim().toLowerCase(),
       fontWeight = authoredWeight === undefined ? undefined : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
+    if (fontWeight !== undefined && (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000)) throw new Error(`style ${record.name}: font-weight must be normal, bold, or a number from 1 to 1000`)
     const header = preparePixelText(`<<${requirement?.type ?? 'Element'}>>\n${requirementDisplayText(record.name)}`, { fontSize, fontWeight: fontWeight ?? style.nodeLabelFontWeight, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
     const fields = requirement
       ? [

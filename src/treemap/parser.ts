@@ -28,8 +28,7 @@ export function parseTreemapDiagram(input: string | readonly string[]): TreemapB
     }
     const cls = /^classDef\s+([A-Za-z_]\w*)\s+(.+?);?$/.exec(line)
     if (cls) {
-      const style = parseStyleProps(cls[2]!)
-      checkedAuthoredStyle(style, `classDef ${cls[1]}`)
+      const style = checkedAuthoredStyle(parseStyleProps(cls[2]!), `classDef ${cls[1]}`)
       body.classDefs[cls[1]!] = { ...(body.classDefs[cls[1]!] ?? {}), ...style }
       observeParserMutation('treemap', 'define-class', { name: cls[1], style })
       continue

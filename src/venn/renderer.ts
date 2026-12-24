@@ -8,8 +8,8 @@ import type { PositionedVenn } from './types.ts'
 export function lowerVennDrawing<T>(marks: DrawingFactory<T>, { positioned: chart, colors, resolved }: RenderContext<PositionedVenn>): DrawingDocument<T> {
   const style = resolveRenderStyle(resolved.renderOptions, FLOWCHART_STYLE_DEFAULTS, resolved.styleFace),
     parts: T[] = [drawingDocumentOpen(marks, chart, colors, resolved.renderOptions.transparent ?? false)]
-  const styles = chart.body.styles.map(({ targets, styles }) => ({ targets, styles: checkedAuthoredStyle(styles, `style ${targets.join(',')}`) }))
-  const authored = (targets: string[]): Record<string, string> => Object.assign({}, ...styles.filter(style => style.targets.length === targets.length && style.targets.every(id => targets.includes(id))).map(style => style.styles))
+  for (const { targets, styles } of chart.body.styles) checkedAuthoredStyle(styles, `style ${targets.join(',')}`)
+  const authored = (targets: string[]): Record<string, string> => Object.assign({}, ...chart.body.styles.filter(style => style.targets.length === targets.length && style.targets.every(id => targets.includes(id))).map(style => style.styles))
   const subjects = new Map<string, T[]>()
   const append = (id: string, part: T) => {
     const children = subjects.get(id) ?? []
