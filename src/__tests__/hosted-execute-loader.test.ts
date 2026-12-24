@@ -4,6 +4,8 @@
 // and failure mapping. The loader binding is a purpose-built fake recording
 // every isolate request; real loader behavior is covered by website/e2e-mcp.sh.
 
+import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { createLoaderExecute, createLoaderToolRunner, deployTag, DYNAMIC_WORKER_COMPAT_DATE, MAX_RESULT_BYTES, MAX_TOOL_RESULT_BYTES, readCapped, type WorkerLoaderBinding } from '../../website/src/execute-loader.ts'
@@ -392,7 +394,12 @@ describe('hosted direct-tool isolate', () => {
     const { loader, requests } = toolLoader()
     expect(await callTool({ execute, renderPng, runTool: createLoaderToolRunner(loader, 'H') }, 'render_png', { source, output: 'base64' })).toMatchObject({ ok: true, png_base64: 'iVBORw==' })
     expect(requests.map(request => request.body.name)).toEqual(['png_projection'])
-    expect(JSON.parse(JSON.stringify(projections[0]))).toEqual(JSON.parse(JSON.stringify(renderPortablePngGraphicalProjection(source, HOSTED_RENDER_OPTIONS, { scale: 2 }))))
+    // A caller who did not ask gets no certificate across the boundary (plan decision 45).
+    const local = withCertificationAsked('report', () => renderPortablePngGraphicalProjection(source, HOSTED_RENDER_OPTIONS, { scale: 2 }))
+    expect(JSON.parse(JSON.stringify(projections[0]))).toEqual(JSON.parse(JSON.stringify({ ...local, receipt: receiptWithoutCertification(local.receipt) })))
+    // With certify: true the isolate certifies in its render and returns it.
+    const certified = await callTool({ execute, renderPng, runTool: createLoaderToolRunner(toolLoader().loader, 'H') }, 'render_png', { source, output: 'base64', certify: true, receipt: 'full' }) as { receipt: { layoutCertification?: unknown } }
+    expect(JSON.parse(JSON.stringify(certified.receipt.layoutCertification))).toEqual(JSON.parse(JSON.stringify(local.receipt.layoutCertification)))
     const timedOut = toolLoader(() => new Error('Worker exceeded CPU time limit.'))
     expect(await callTool({ execute, renderPng, runTool: createLoaderToolRunner(timedOut.loader, 'H') }, 'render_png', { source }))
       .toEqual({ ok: false, error: { code: 'RENDER_TIMEOUT', message: `Operation exceeded its ${HOSTED_TOOL_CPU_MS}ms CPU budget` } })
