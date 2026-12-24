@@ -30,6 +30,7 @@ const COVERED: ReadonlyArray<readonly [string, string, RenderOptions]> = [
   ['a shadow, a font import and a transparent page', GROUPS, { shadow: true, embedFontImport: true, transparent: true }],
   ['a state diagram with concurrency regions', STATE, {}],
   ['compound outlines', OUTLINES, {}],
+  ['semantic paths, a document stack included', 'flowchart TD\n  A@{ shape: docs, label: "Docs" } --> B@{ shape: cloud, label: "Cloud" } --> C@{ shape: delay, label: "Delay" } --> D@{ shape: braces, label: "Both" }\n  style A stroke:#f00,stroke-width:3px', {}],
   ['text outside the fitted characters', 'flowchart LR\n  A["界面"] -->|"👩‍👩‍👧‍👦 家族"| B["e\u0301"]', { font: 'Arial' }],
   ['an authored stroke width the writer refuses', 'flowchart LR\n  A --> B\n  style A stroke-width:calc(1px + 1em)', {}],
   ['an authored link width the writer refuses', 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:2em', {}],

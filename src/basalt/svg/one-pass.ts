@@ -21,7 +21,7 @@ import { sceneAssertionsEnabled } from '../../scene/assertions.ts'
 import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds } from '../../scene/bounds.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { captureDirectPaintDefinitions, createPaintWork, MAX_OCCLUSION_OPERATIONS, readDirectPaintHeader, reserveDirectPaintGroup, reserveDirectPaintOccurrence, retainDirectPaintMarkerReferences, retainDirectPaintReadEmission, verifyDirectPaintMarkerResources } from '../../scene/direct-paint-emission.ts'
-import { drawingHeaderFields, type CommonDocumentRecipe, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphStateNoteDrawingFactory } from '../../scene/drawing.ts'
+import { drawingHeaderFields, type CommonDocumentRecipe, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphGroupFieldProgram, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteDrawingFactory } from '../../scene/drawing.ts'
 import { writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { retainUnmeasuredPaintText, shapePaints, textPaints, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
@@ -36,6 +36,7 @@ import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../sh
 import { paintEnvelopeExtrema, paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, validateDirectSceneHeader, type SceneCharges } from '../../scene/scene-validation-core.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
+import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { cssPixelLength } from '../../shared/css-pixel-length.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
@@ -56,6 +57,7 @@ import { writtenMarkerDescriptor } from './marker-definition.ts'
 import { writeMarkerDefinitions, type WrittenMarkerDefinitions } from './marker-definitions.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
+import { visitSemanticPathRefs } from './semantic-path.ts'
 import { lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 /** Thrown, before anything is changed, for a drawing only known while writing
@@ -63,7 +65,7 @@ import { lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-
 export const UNCOVERED = Object.freeze({ uncovered: true })
 const uncovered = (): never => { throw UNCOVERED }
 
-const COVERED_BODIES: ReadonlySet<string | undefined> = new Set(['rectangle', 'diamond', 'classic-numeric', 'numeric-semantic', 'floating-note'])
+const COVERED_BODIES: ReadonlySet<string | undefined> = new Set(['rectangle', 'diamond', 'classic-numeric', 'numeric-semantic', 'floating-note', 'semantic-path'])
 /** Whether every mark of this drawing is one the one-pass writer writes. */
 export function onePassCovers(drawing: RouteRectangleDrawing): boolean {
   return drawing.notes.length === 0
@@ -110,6 +112,8 @@ interface Group {
 }
 type Token = Mark | Group
 
+/** The fields a path geometry declares (visitPathGeometryFields). */
+const PATH_FIELDS = ['kind', 'd'] as const
 const DOCUMENT: DirectPaintReadSource = { kind: 'document' }
 const NO_ANCESTORS: readonly SceneOwner[] = []
 const WORLD: SceneTransform = { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
@@ -240,6 +244,15 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: only.svg, elements: 1, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'shape', geometry: only.geometry, paint: only.paint, ...(hidden ? {} : { pieceEnvelopes: [bounds] }) } }
   }
+  /** A source compound as one mark. `fields` are each piece's declared
+   * geometry fields, which its signature spells in that order. */
+  const compoundMark = (id: string, role: SceneRole, owner: SceneOwner | undefined, pieces: readonly Piece[], fields: readonly (readonly string[])[], summary: MarkPaint): Mark => {
+    const paints = pieces.map(each => each.paint), hidden = [summary, ...paints].every(paint => !shapePaints(paint))
+    const read = compoundRead(pieces.map(each => each.geometry), fields, paints)
+    const bounds = hidden ? undefined : read.paintedBounds(summary, undefined)
+    return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: pieces.map(each => each.svg).join('\n'), elements: pieces.length, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+      reads: { kind: 'shape', geometry: read, paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: pieces.map(each => each.geometry.paintedBounds(each.paint, WORLD)) }) } }
+  }
   type ShapeFields = Readonly<{ id: string; role: SceneRole; owner?: SceneOwner; geometry: Geometry; paint: MarkPaint; childPaints?: readonly MarkPaint[]; attributes?: Readonly<{ className?: string }>; transform?: unknown }>
   /** A shape as one mark. A source compound stays one mark, even with one
    * child: its summary paint is the source's, and each piece keeps its own. */
@@ -248,11 +261,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     const { id, role, owner, geometry } = fields, className = fields.attributes?.className
     if (geometry.kind !== 'compound') return shapeMark(id, role, owner, geometryPiece(geometry, fields.paint, id, role, className, box))
     const pieces = geometry.children.map((child, at) => geometryPiece(child, fields.childPaints?.[at] ?? fields.paint, at ? undefined : id, role, at ? undefined : className, at ? undefined : box))
-    const summary = fields.paint, paints = pieces.map(each => each.paint), hidden = [summary, ...paints].every(paint => !shapePaints(paint))
-    const read = compoundRead(pieces.map(each => each.geometry), geometry.children.map(child => Object.keys(child)), paints)
-    const bounds = hidden ? undefined : read.paintedBounds(summary, undefined)
-    return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: pieces.map(each => each.svg).join('\n'), elements: pieces.length, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
-      reads: { kind: 'shape', geometry: read, paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: pieces.map(each => each.geometry.paintedBounds(each.paint, WORLD)) }) } }
+    return compoundMark(id, role, owner, pieces, geometry.children.map(child => Object.keys(child)), fields.paint)
   }
   type TextFields = Parameters<DrawingFactory<Token>['text']>[0]
   const text = (fields: TextFields): Mark => {
@@ -296,14 +305,29 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     return { group: true, open, own: { id: captured ? publicId ?? diagnosticId : diagnosticId, role }, captured, children }
   }
 
+  /** A path of one closed literal programme: its tokens are both the written
+   * `d` and what the checker replays. */
+  const pathPiece = (literal: (write: NodePathLiteralWrite) => void, paint: LeafPaint, id: string | undefined, role: SceneRole): Piece => {
+    const tokens: string[] = [], kinds: PieceKind[] = []
+    literal((part, kind) => { tokens.push(part); kinds.push(kind) })
+    const d = formatSvgNumericAttribute('d', tokens.join(''))
+    return piece('path', ` d="${esc(d)}"`, pathRead(d, tokens, kinds), paint, id, role)
+  }
+  const writtenVertex = (point: Point): Point => ({ x: n(point.x), y: n(point.y) })
+  const semanticPiece = (program: SemanticNodePathProgram<Point>, paint: LeafPaint, id: string | undefined): Piece =>
+    pathPiece(write => visitSemanticPathRefs(program, writtenVertex, formatSvgNumber, write), paint, id, 'node')
+  const semanticPath = (fields: GraphSemanticPathNodeRecipe): Mark => {
+    const { id, geometry, paint, childPaints } = fields
+    if (geometry.kind !== 'document-stack-paths') return shapeMark(id, 'node', undefined, semanticPiece(geometry, paint, id))
+    if (childPaints?.length !== 3) return refuse()
+    return compoundMark(id, 'node', undefined, geometry.sheets.map((sheet, at) => semanticPiece(sheet, childPaints[at]!, at ? undefined : id)), geometry.sheets.map(() => PATH_FIELDS), paint)
+  }
+
   const band = (band: GraphHeaderBandRecipe): Mark => {
     if (band.side !== undefined) uncovered()
     const p = topRoundedRectOperands(band.x, band.y, band.width, band.height, band.radius), x = n(p.x), y = n(p.y), right = n(p.right), bottom = n(p.bottom)
-    const tokens: string[] = [], kinds: PieceKind[] = [], write: NodePathLiteralWrite = (part, kind) => { tokens.push(part); kinds.push(kind) }
-    if (p.r === 0) squareHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom)
-    else roundedHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom, n(p.r), n(p.topStart), n(p.topEnd), n(p.shoulderY))
-    const d = formatSvgNumericAttribute('d', tokens.join(''))
-    return shapeMark(band.id, 'group-header', undefined, piece('path', ` d="${esc(d)}"`, pathRead(d, tokens, kinds), band.paint, band.id, 'group-header'))
+    return shapeMark(band.id, 'group-header', undefined, pathPiece(write => p.r === 0 ? squareHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom)
+      : roundedHeaderPathLiteral(write, formatSvgNumber, x, y, right, bottom, n(p.r), n(p.topStart), n(p.topEnd), n(p.shoulderY)), band.paint, band.id, 'group-header'))
   }
 
   const descriptor = (marker: MarkerDescriptor | undefined): { id: string; value: MarkerDescriptor | undefined } | undefined => {
@@ -445,6 +469,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
   const rectangles: GraphRectangleNodeFactory<Token, number> = { frame, rectangle: (_marks, at, fields) => shapeMark(fields.id, fields.role, undefined, rectPiece(boxes.x[at]!, boxes.y[at]!, boxes.width[at]!, boxes.height[at]!, fields.rx, fields.ry, fields.paint, fields.id, fields.role)) }
   const diamonds: GraphDiamondNodeFactory<Token, number> = { frame, diamond: (_marks, _at, fields) => { if (fields.vertices.length !== 4) refuse(); return shapeMark(fields.id, 'node', undefined, polygonPiece(fields.vertices, fields.paint, fields.id, 'node')) } }
   const numerics: GraphNumericNodeFactory<Token, number> = { frame, outline: (_marks, at, fields, sourceBody) => shape(fields, sourceBody === 'full-frame' ? at : undefined) }
+  const paths: GraphSemanticPathNodeFactory<Token, number> = { frame, path: (_marks, _at, fields) => semanticPath(fields) }
   const unwritten = { frame, path: uncovered, body: uncovered, placeholder: uncovered, artwork: uncovered, fallback: uncovered }
   const row = (reference: number) => native.groups[reference] ?? refuse()
   const groups: GraphGroupDrawingFactory<Token, number> = {
@@ -468,7 +493,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label),
     text: (_marks, _reference, fields) => text(fields),
   }
-  const lowered = lowerRouteRectangleDrawing<Token>(marks, rectangles, diamonds, numerics, unwritten as unknown as GraphSemanticPathNodeFactory<Token, number>, unwritten as unknown as GraphImageNodeFactory<Token, number>,
+  const lowered = lowerRouteRectangleDrawing<Token>(marks, rectangles, diamonds, numerics, paths, unwritten as unknown as GraphImageNodeFactory<Token, number>,
     unwritten as unknown as GraphIconFallbackNodeFactory<Token, number>, unwritten as unknown as GraphKnownIconNodeFactory<Token, number>, groups, notes, edges, (_title, fields) => text(fields), native)
   slots(lowered.parts.length)
   if (!definitions) return refuse()
