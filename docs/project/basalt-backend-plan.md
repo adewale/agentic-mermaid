@@ -1563,6 +1563,99 @@ if a family's Basalt path is not faster than its current one.
       batch. The integrator starts a lane only when it can take the result,
       and keeps lanes on disjoint files.
 
+37. G5 for the Flowchart and State cutover (owner decision, 23 December
+    2026).
+    - **Result.** Trident's three counts equal the baseline for the cutover
+      candidate (`basalt/flip2` at `9ff012790`), for `basalt-backend` and
+      for a rebuilt `9dd3e47`:
+
+      | Measure | All | Flowchart | State |
+      | --- | --- | --- | --- |
+      | Completions (3 runs each of Node SVG, Chromium SVG, Chromium PNG, terminal) | 1,334 / 1,342 | 285 / 287 | 52 / 52 |
+      | Drawing Correctness, SVG | 125 / 127 | 71 / 72 | 8 / 8 |
+      | Drawing Correctness, terminal | 126 / 127 | 71 / 72 | 8 / 8 |
+      | Fidelity, re-scored: passed / failed / unsupported / blocked | 3,024 / 137 / 597 / 1,086 | 901 / 27 / 91 / 22 | 98 / 4 / 20 / 2 |
+
+      No diagram's result differs. SVG and terminal output are
+      byte-identical for all 1,342 documentation inputs, and every Flowchart
+      and State input that renders went through Basalt.
+    - **Fidelity is accepted on the re-scored evidence.** Trident scores
+      Fidelity only for archives on its reviewed list, which names the
+      original package, so officially the candidate reads 0 passed and
+      4,844 blocked. Re-totalled with Trident's own code without that block,
+      all 6,439 test rows and 6,344 audit rows equal the recorded baseline.
+      Fidelity runs Mermaid's parser tests and does not reach the renderer.
+      The owner accepts this as sufficient; Trident is not changed to admit
+      the candidate's archive.
+    - **Not part of the three counts.** `layout:observe` differs from the
+      record in one row on identical bytes, under a newer Chromium (158
+      against 154).
+
+38. The order of work after the Flowchart and State cutover (owner
+    decision, 23 December 2026). This replaces §9's stage A2 as written.
+    - **Evidence.**
+      - Routing is 46% of a Basalt render and 48% of the current
+        pipeline's. The route-pass table found about 6% of same-output
+        savings and no large one; three are taken on the `route-savings`
+        lane (about 5% together on diagrams with edges), and two were
+        refused because they change output on constructed graphs.
+      - The second placement costs 11% of render time on 8 real diagrams.
+        A study over all 656 real diagrams and 4,000 generated ones found
+        no predictor of the winner that holds outside the six real
+        comparisons, and making the usual winner the default redraws 33
+        real diagrams, 16 of them worse. The comparison stays.
+      - Mermaid 13 renders the corpus in about a twentieth of the time. It
+        routes inside the layered layout and has no counterpart to the lane
+        proofs, arrival trials, caption seating or placement comparison.
+      - W5.12 (one measured-text table per request) closed with no change:
+        repeats cost 0.4% of a Flowchart or State render.
+    - **Order.**
+      1. Cut over the eight families already on Basalt: Class, ER,
+         Architecture, C4, Block, Agentflow, Usecase and Swimlane. This is
+         gates, receipts and packaging, and deletes the old layout code of
+         those families.
+      2. Measure symbols and emoji, so that `layoutSafety: 'strict'` no
+         longer refuses the 22 real diagrams (3%) whose labels hold
+         characters outside the measured set. This brings forward part of
+         what decision 29 deferred.
+      3. Hold the port of the other 23 families and their four new kits.
+         Their cost is not in what Basalt rebuilt. It is reconsidered when
+         steps 1 and 2 are done.
+    - **Not opened.** No geometry-changing work (Phase B) starts from this
+      decision.
+
+39. Symbols Inter draws within the reserve are certified (owner decision,
+    24 December 2026). This is step 2 of decision 38 and amends decision
+    29.
+    - **Evidence.** 22 of the 656 real diagrams are `unverified`, and
+      refused by `layoutSafety: 'strict'`, because a label holds a
+      character outside the measured set. The layout already reserves
+      1.2em for every non-ASCII glyph, and Inter draws most of these
+      symbols narrower than that. In Chromium, 7,832 strings of 249 such
+      symbols (singles, runs of 30, mixes with Latin text) had no ink past
+      the certified band with Inter loaded.
+    - **The rule.** A character counts as measured when Inter has a glyph
+      for it in all four weights, its advance is at most the 1.2em reserve
+      and its ink fits the existing overhang, and the text's face resolves
+      to Inter. The list is generated from the font files, and the
+      condition is stated beside the reserve so that changing the reserve
+      breaks the check. A wider glyph is never admitted by widening the
+      band: nothing checks that a label's ink stays inside its node, so a
+      pass is honest only because the reserve sizes the node (a node of 60
+      "↔" passed in a trial that widened the band, with ink wider than the
+      node).
+    - **Effect.** 13 of the 22 move to `passed` with no layout change and
+      no SVG byte change; about 0.45 KB gzip per bundle.
+    - **The Sequence actor-menu icon** is drawn as three middle dots
+      (U+00B7) in place of "⋯" (U+22EF), which Inter lacks. This changes
+      the SVG of the two real Sequence diagrams that show it
+      (`sequenceDiagram.md#36` and `#37`); the owner approves that
+      difference by name (decision 25), and both then certify.
+    - **Left unverified:** "↔" (1.34em), emoji and CJK. They need fitted
+      text (`textLength`), which bounds ink in Chromium and in the PNG
+      path but is untested in Firefox and Safari. That waits for a check
+      in those browsers and a separate proposal.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
