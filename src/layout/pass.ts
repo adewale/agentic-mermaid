@@ -175,6 +175,9 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
   if (passObserver) observePass('initial', ctx)
   const ran = new Set<string>()
   let frozen = ctx.frozen
+  // Routes that undoing the certifying pass left without a certificate. Only
+  // these have none to go stale when a later pass rewrites them.
+  const uncertified = new Set<object>()
   // Under assertions, routes are values between passes: an in-place edit of a
   // published points array or caption position throws where it happens.
   const valueAssertions = sceneAssertionsEnabled()
@@ -277,8 +280,7 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
               if (!unchanged || Boolean(prior.labelPosition) !== Boolean(edge.labelPosition) || (prior.labelPosition && !shifted(prior.labelPosition, edge.labelPosition!))) {
                 throw new LayoutPassContractError(pass.id, 'freeze', `LayoutPass freeze: '${pass.id}' did not translate all frozen routes and labels uniformly`)
               }
-            } else if (!unchanged && (!pass.mutates.includes('edges') || prior.certificate !== undefined && (edge.routeCertificate === undefined || edge.routeCertificate === prior.certificate))) {
-              // A route the contract pass gave up on has no certificate to go stale.
+            } else if (!unchanged && (!pass.mutates.includes('edges') || !(prior.certificate === undefined && uncertified.has(edge)) && (edge.routeCertificate === undefined || edge.routeCertificate === prior.certificate))) {
               throw new LayoutPassContractError(pass.id, 'certificate', `LayoutPass certificate: '${pass.id}' rewrote edge geometry after the route-contract freeze without re-issuing routeCertificate`)
             }
           }
@@ -298,6 +300,7 @@ export function runPipeline<C extends PassContextBase>(ctx: C, passes: ReadonlyA
     checkFrozenGeometry()
     if (metricFailure && restore) {
       restore()
+      if (pass.freezesNodes) for (const edge of ctx.edges ?? []) if (edge.routeCertificate === undefined) uncertified.add(edge)
       observePassRollback(metricFailure)
     } else if (metricFailure) {
       if (!rollback) throw metricFailure
