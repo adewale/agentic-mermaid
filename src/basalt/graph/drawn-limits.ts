@@ -6,13 +6,16 @@
 // bound for every limit in the validator's table already rules a refusal out.
 import { visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
+import type { PaintGeometryRead } from '../../scene/inspection.ts'
 import type { Geometry, MarkerDescriptor, SceneNode } from '../../scene/ir.ts'
 import { serializeMarkerResources } from '../../scene/marker-resources.ts'
 import { createDirectSceneValidator, LONG_PATH_DATA, SCENE_VALIDATION_LIMITS as LIMITS, sceneAdmissionError } from '../../scene/scene-validation-core.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
-import { buildShadowDefs } from '../../theme.ts'
+import { buildShadowDefs, type DiagramColors } from '../../theme.ts'
+import type { CompiledCommonHeader } from '../svg/common-header.ts'
+import type { Token } from '../svg/one-pass.ts'
 import { visitGraphConnectorPathLiteral } from '../svg/connector-literal.ts'
 import { writtenGraphEventSvg, type WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { DrawnGraphDocument } from '../svg/graph-connectors.ts'
@@ -26,13 +29,63 @@ const points = (length: number): { x: number; y: number }[] => new Array(length)
 
 /** The validator's limits table with each limit replaced by the most a drawing
  * can come to: a node or point count, bytes, or the largest single item. */
-type DrawnGraphBounds = Readonly<Record<keyof typeof LIMITS, number>>
+export type DrawnGraphBounds = Readonly<Record<keyof typeof LIMITS, number>>
 
 /** Refuse an oversized drawing as the other surfaces do, before its paint is
  * certified and before any byte is returned or cached. A limit with no bound
  * is never ruled out, so the exact walk decides it. */
+/** Whether these bounds rule every refusal out. */
+export function withinDrawnGraphLimits(bound: DrawnGraphBounds): boolean {
+  return (Object.keys(LIMITS) as (keyof typeof LIMITS)[]).every(limit => bound[limit] <= LIMITS[limit])
+}
+/** `chargeDrawnGraph` over the one-pass writer's own marks, in the same order:
+ * a group follows its children, and its composed bytes follow it. */
+export function chargeOnePassGraph(parts: readonly Token[], drawing: Readonly<{ header: CompiledCommonHeader; finalHeader: Parameters<typeof createDirectSceneValidator>[0]; resources: ReadonlyMap<string, MarkerDescriptor>; colors: DiagramColors; markerId(source: string): string }>): void {
+  const validator = createDirectSceneValidator(drawing.finalHeader, { trusted: true, costsOnly: true })
+  const charge = (node: object, svg: string): void => { validator.node(node as SceneNode, 0, svg) }
+  const visit = (node: Token): { svg: string; depth: number } => {
+    if (node.group) {
+      const join = node.inline ? '' : '\n'
+      let svg = node.open, depth = 1
+      for (const child of node.children) {
+        const written = visit(child.node)
+        depth = Math.max(depth, written.depth + 1)
+        svg += node.inline ? written.svg : `\n${indentLines(written.svg, child.indent)}`
+      }
+      charge({ kind: 'group', children: [] }, `${node.open}${join}</g>`)
+      validator.depth(depth)
+      validator.serialization(svg += `${join}</g>`)
+      return { svg, depth }
+    }
+    const { reads, costs, svg } = node
+    if (node.kind === 'document') {
+      if (node.definitions) charge({ kind: 'document', markerResources: [...drawing.resources.values()] }, definitionsSvg(drawing.resources, drawing.colors))
+      else charge({ kind: 'document' }, node.role === 'prelude' ? headerSvg(drawing.header) : '</svg>')
+    } else if (node.kind === 'text') charge({ kind: 'text', text: costs!.text }, svg)
+    else if (reads.kind === 'shape') {
+      const uncharged = (read: PaintGeometryRead): Geometry => read.kind === 'polygon' ? { kind: 'polygon', points: points(read.points().length) } : UNCHARGED
+      charge({ kind: 'shape', geometry: reads.geometry.kind === 'compound' && reads.geometry.children.length > 1 ? { kind: 'compound', children: reads.geometry.children.map(uncharged) }
+        : uncharged(reads.geometry.kind === 'compound' ? reads.geometry.children[0]! : reads.geometry) }, svg)
+    } else if (reads.kind === 'connector') {
+      // One list for the route and its hit area: the validator charges it once.
+      const list = points(costs!.samples!), route = reads.route.geometry, geometry = route.kind === 'path' ? { kind: 'path', d: route.outline()[1], points: list } : { kind: 'polyline', points: list }
+      const contours = costs!.contours!.map(contour => ({ ...contour, closed: false, start: POINT, end: POINT }))
+      let written = svg
+      for (const marker of [node.markerStart, node.markerEnd]) if (marker) written = written.replace(`="url(#${drawing.markerId(marker.id)})"`, `="url(#${marker.id})"`)
+      charge({ kind: 'connector', endpoints: { start: { point: POINT }, end: { point: POINT } },
+        route: { geometry, contours, startTangent: contours[0]?.startTangent, endTangent: contours.at(-1)?.endTangent, labelAnchors: points(costs!.anchored ? 1 : 0) },
+        hit: { geometry }, markers: { start: node.markerStart, mid: [], end: node.markerEnd },
+        labels: costs!.text ? [{ text: sanitizeDisplayLines(costs!.text), anchor: POINT }] : [] }, written)
+    }
+    return { svg, depth: 0 }
+  }
+  for (const part of parts) visit(part)
+  const result = validator.finish()
+  if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
+}
+
 export function assertDrawnGraphLimits(output: DrawnGraphDocument): void {
-  // The one-pass writer hands over only a drawing its own bounds clear.
+  // The one-pass writer settles its limits while its marks are at hand.
   if ('onePass' in output) return
   const bound: Partial<DrawnGraphBounds> = boundDrawnGraph(output)
   for (const limit of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
@@ -79,7 +132,7 @@ export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphBounds 
   }
   // The body holds every node but the header and definitions, which are
   // charged as recorded; a compound shape joins its parts with line breaks.
-  const serializationBytes = ((output.characters ?? Infinity) + recorded.events.length + headerSvg(recorded).length + output.components.emission.definitions.characters) * BYTES_PER_CHARACTER
+  const serializationBytes = ((output.characters ?? Infinity) + recorded.events.length + headerSvg(recorded.paint.program.header).length + output.components.emission.definitions.characters) * BYTES_PER_CHARACTER
   const { width, height } = recorded.data.finalHeader!
   return {
     maxPoints: points,
@@ -126,8 +179,8 @@ export function chargeDrawnGraph(output: WrittenGraphDocument): void {
   const chargeOccurrence = (occurrence: GraphSourcePaintOccurrence): void => {
     const events = recorded.events.slice(occurrence.eventStart, occurrence.eventEnd), first = events[0]
     if (occurrence.kind === 'document') {
-      if (occurrence.element === 'definitions') charge({ kind: 'document', markerResources: [...recorded.data.resources.values()] }, definitionsSvg(recorded))
-      else charge({ kind: 'document' }, occurrence.element === 'open' ? headerSvg(recorded) : '</svg>')
+      if (occurrence.element === 'definitions') charge({ kind: 'document', markerResources: [...recorded.data.resources.values()] }, definitionsSvg(recorded.data.resources, recorded.colors))
+      else charge({ kind: 'document' }, occurrence.element === 'open' ? headerSvg(recorded.paint.program.header) : '</svg>')
     } else if (occurrence.kind === 'text') {
       const operation = first?.kind === 'leaf' ? recorded.labelList.operations[first.index] : undefined
       if (operation?.kind !== 'prepared-text') throw new TypeError('Drawn text lost its recorded block')
@@ -200,16 +253,15 @@ function pathData(recorded: RecordedGraphDocument, route: Extract<RecordedGraphD
 
 // The Scene charges its header and definitions before colours are resolved,
 // and marker references before the request's id prefix.
-function headerSvg(recorded: RecordedGraphDocument): string {
-  const { root, style } = recorded.paint.program.header
+function headerSvg({ root, style }: CompiledCommonHeader): string {
   let svg = ''
   root(part => { svg += part })
   return `${svg}\n${style}`
 }
-function definitionsSvg(recorded: RecordedGraphDocument): string {
+function definitionsSvg(resources: ReadonlyMap<string, MarkerDescriptor>, colors: DiagramColors): string {
   let svg = ''
   const write = (part: string): void => { svg += part }
-  visitGraphMarkerDefinitionsParts(serializeMarkerResources([...recorded.data.resources.values()]), buildShadowDefs(recorded.colors) || undefined, write, write, write)
+  visitGraphMarkerDefinitionsParts(serializeMarkerResources([...resources.values()]), buildShadowDefs(colors) || undefined, write, write, write)
   return svg
 }
 function connectorSvg({ inputs: { recorded }, components }: WrittenGraphDocument, index: number): string {

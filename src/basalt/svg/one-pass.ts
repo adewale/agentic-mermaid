@@ -5,10 +5,6 @@
 // its children. One walk then appends the strings in draw order and gives each
 // mark its key, owner and ancestors. The viewBox is the union of the marks'
 // painted envelopes, so the root tag is written last.
-//
-// A drawing whose work-limit bounds do not clear it is left to today's
-// writer, which charges it exactly: writeOnePass throws UNCOVERED, having
-// changed nothing.
 import { decodeXML } from 'entities'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
@@ -32,7 +28,7 @@ import { certifyPaintReads, MAX_ISSUES, PaintLayoutCertificationError, type Pain
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
 import { withUnmeasuredText } from '../../scene/positioned.ts'
 import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
-import { paintEnvelopeExtrema, paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
+import { paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, LONG_PATH_DATA, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
@@ -45,6 +41,7 @@ import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-num
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { serializeTransform, transformMatrix, type AffineMatrix } from '../../scene/transforms.ts'
+import { chargeOnePassGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from '../graph/drawn-limits.ts'
 import type { ConnectorSource } from '../paint/connectors.ts'
 import type { BasaltMarks } from '../paint/marks.ts'
 import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
@@ -61,15 +58,10 @@ import { compoundRead, connectorRead, iconPathRead, pathRead, pointsRead, scalar
 import { visitSemanticPathRefs } from './semantic-path.ts'
 import { lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
 
-/** Thrown, before anything is changed, for a drawing only known while writing
- * to need today's writer. */
-export const UNCOVERED = Object.freeze({ uncovered: true })
-const uncovered = (): never => { throw UNCOVERED }
-
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
 /** A written mark: its bytes, and what the walk needs to record its paint. */
-interface Mark {
+export interface Mark {
   readonly group: false
   readonly kind: 'shape' | 'text' | 'connector' | 'document'
   readonly id: string
@@ -98,8 +90,11 @@ interface Mark {
   readonly markerStart?: MarkerDescriptor
   readonly markerEnd?: MarkerDescriptor
   readonly definitions?: WrittenMarkerDefinitions
+  /** What the Scene validator charges that the bytes and reads do not say: a
+   * text, or a connector's label, and its route as the source declares it. */
+  readonly costs?: Readonly<{ text?: string; samples?: number; contours?: readonly Pick<ConnectorContourSemantics, 'startTangent' | 'endTangent'>[]; anchored?: boolean }>
 }
-interface Group {
+export interface Group {
   readonly group: true
   readonly open: string
   /** The ancestor its children's paint names. */
@@ -109,7 +104,7 @@ interface Group {
   readonly inline: boolean
   readonly children: readonly { readonly node: Token; readonly indent: number }[]
 }
-type Token = Mark | Group
+export type Token = Mark | Group
 
 /** The fields a path geometry declares (visitPathGeometryFields). */
 const PATH_FIELDS = ['kind', 'd'] as const
@@ -151,9 +146,6 @@ function zeroLengthDirection(contours: readonly ConnectorContourSemantics[], at:
   return at.every(point => point.x === at[0]!.x && point.y === at[0]!.y) ? contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } })) : contours
 }
 
-/** The Scene validator's limits table with each limit replaced by the most
- * this drawing can come to (drawn-limits.ts). */
-export type GraphLimitBounds = Readonly<Record<keyof typeof LIMITS, number>>
 export interface OnePassGraphDocument {
   readonly onePass: true
   readonly svg: string
@@ -171,7 +163,7 @@ export interface OnePassGraphDocument {
   readonly labels: PaintLabelVisitor
   /** Whether the theme's shadow, which the checker does not describe, is drawn. */
   readonly shadow: boolean
-  readonly bound: GraphLimitBounds
+  readonly bound: DrawnGraphBounds
 }
 
 export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalOptions): OnePassGraphDocument {
@@ -309,7 +301,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     }
     textCharacters += block.text.length
     return { group: false, kind: 'text', id: fields.id, role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
-      reads: { kind: 'text', paint }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}),
+      reads: { kind: 'text', paint }, costs: { text: block.text }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}),
       ...(matrix ? { matrix, ...(ownBounds ? { ownBounds } : {}) } : {}) }
   }
   const document = (id: string, role: SceneRole): Mark => ({ group: false, kind: 'document', id, role, svg: '', elements: 0, text: false, captured: capture(), hidden: true, reads: DOCUMENT })
@@ -395,7 +387,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     if (!descriptors.has(definition)) descriptors.set(definition, writtenMarkerDescriptor(definition))
     return { id: binding.id, value: descriptors.get(definition) }
   }
-  type Connector = Readonly<Pick<Mark, 'id' | 'identity' | 'svg' | 'captured' | 'hidden' | 'gaps' | 'labels' | 'markerStart' | 'markerEnd'>> & Readonly<{
+  type Connector = Readonly<Pick<Mark, 'id' | 'costs' | 'identity' | 'svg' | 'captured' | 'hidden' | 'gaps' | 'labels' | 'markerStart' | 'markerEnd'>> & Readonly<{
     lineStyle: ConnectorPaintRead['lineStyle']; endpoints: ConnectorPaintRead['endpoints']; stroke: ConnectorStroke; markers: ConnectorPaintRead['markers']
     route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; contours: readonly ConnectorContourSemantics[]; oriented: boolean; singleCubic?: () => Rectangle | undefined }>
   /** A written connector as one mark: its marker regions and envelope, from
@@ -408,7 +400,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     return { ...mark, group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
       reads: connectorRead(lineStyle, endpoints, stroke, markers, { geometry: route, closed: false }, joins, regions) }
   }
-  const connector = (r: GraphConnectorRecipe, label: string | undefined): Mark => {
+  const connector = (r: GraphConnectorRecipe, label: string | undefined, anchored: boolean): Mark => {
     const { geometry, stroke: authored, markers: resources } = r, invisible = r.style === 'invisible'
     if (authored) {
       if (safeCssPaint(authored.color) === undefined || cssPixelLength(authored.width) === undefined || cssPixelLength(authored.width)! < 0) refuse()
@@ -439,7 +431,6 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
       const tokens: string[] = [], kinds: PieceKind[] = [], write: NodePathLiteralWrite = (part, kind) => { tokens.push(part); kinds.push(kind) }
       visitGraphConnectorPathLiteral(path, (index, delimiter) => { write(formatSvgNumber(at[index]!.x), 'number'); write(delimiter, 'separator'); write(formatSvgNumber(at[index]!.y), 'number') }, write)
       value = formatSvgNumericAttribute('d', tokens.join(''))
-      if (value.length > LIMITS.maxTextLength) uncovered()
       read = pathRead(value, tokens, kinds)
       const segments = path.commands.map((command): ConnectorPathProjectionSegment => command.kind === 'line' ? { kind: 'line', end: at[command.end]! }
         : command.kind === 'quadratic' ? { kind: 'quadratic', control: at[command.control]!, end: at[command.end]! }
@@ -484,7 +475,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
         + ` data-relationship="flowchart-edge" data-direction="${esc(r.direction)}" data-id="${esc(r.publicId)}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
         + ` role="${esc(accessibility.role)}" aria-roledescription="${esc(accessibility.roleDescription)}" aria-label="${esc(accessibility.label)}" />`
     }
-    return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, svg, captured, hidden: invisible, ...(gaps.length ? { gaps } : {}), labels,
+    return connectorMark({ id: r.id, identity: { id: r.publicId, role: 'edge' }, svg, captured, hidden: invisible, ...(gaps.length ? { gaps } : {}), labels, costs: { ...(label ? { text: label } : {}), samples, contours: declared, anchored },
       ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}),
       lineStyle: lineStyle(r.style), endpoints, stroke, markers, route: read, at, contours, oriented: !unknownOrientation,
       singleCubic() {
@@ -502,7 +493,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     points += CONNECTOR_POINTS + (contour ? CONTOUR_POINTS : 0) + at.length
     const paint = colour(r.paint.stroke), width = formatSvgNumericAttribute('stroke-width', r.paint.strokeWidth), dash = r.paint.strokeDasharray
     const accessibility = relationAccessibility({ id: r.id, role: 'edge', from: r.from, to: r.to })!
-    return connectorMark({ id: r.id, captured, hidden: false, lineStyle: 'dashed',
+    return connectorMark({ id: r.id, captured, hidden: false, lineStyle: 'dashed', costs: { samples: at.length, contours: contour ? [contour] : [] },
       svg: `<polyline class="state-note-connector" points="${esc(formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' ')))}" fill="${colour('none').attr}" stroke="${paint.attr}" stroke-width="${esc(width)}" stroke-dasharray="${dash}"`
         + ` data-relationship="edge" data-direction="${r.from === r.to ? 'self' : 'undirected'}" data-id="${esc(r.id)}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
         + ` role="${esc(accessibility.role)}" aria-roledescription="${esc(accessibility.roleDescription)}" aria-label="${esc(accessibility.label)}" />`,
@@ -577,7 +568,7 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
     sourcePoint() {},
     anchor: reference => { const label = native.source.edges[reference]!.label; return label === undefined ? undefined : native.source.point(label) },
     block: reference => native.source.edges[reference]?.labelBlock,
-    connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label),
+    connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label, native.source.edges[reference]!.label !== undefined),
     text: (_marks, _reference, fields) => text(fields),
   }
   const lowered = lowerRouteRectangleDrawing<Token>(marks, rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, (_title, fields) => text(fields), native)
@@ -598,6 +589,8 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
   const references: MarkerDescriptor[] = [], resources = new Map<string, SourceMarkerLiteral | undefined>(), observed = new WeakSet<ScenePaintGeometry>()
   if (!initialHeaderCaptured) gaps.push({ id: 'source-context', message: 'Original creation/header accounting was not captured' })
   let plain = '', elements = 0, occurrences = 0, depth = 0, deepest = 0
+  // The canvas joined with every unconditional painted envelope.
+  let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height, enclosed = true
   const visit = (node: Token, key: string, indent: number, ancestors: readonly SceneOwner[], conditional: boolean, inline = false): void => {
     const pad = inline ? '' : '\n' + ' '.repeat(indent)
     if (node.group) {
@@ -627,6 +620,10 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
       ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}), ...(conditional || !seen ? { visibility: 'conditional' as const } : {}),
       ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
     if (seen) observed.add(primitive)
+    if (!conditional && seen) {
+      if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
+      else if (!node.hidden) enclosed = false
+    }
     if (node.elements === 0) return
     const svg = indent && node.svg.includes('\n') ? node.svg.replace(/\n/g, pad) : node.svg
     if (node.text && compact) { chunks.push({ kind: 'plain', value: plain + pad }, { kind: 'text', value: svg }); plain = '' } else plain += pad + svg
@@ -648,11 +645,8 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
 
   // The viewBox: the canvas joined with every painted envelope, unless some
   // unconditional paint is unmeasured.
-  let policy: OnePassGraphDocument['viewport'] | undefined
-  if (!inspection.primitives.some(primitive => primitive.visibility !== 'conditional' && primitive.coverage === 'unmeasured')) {
-    const extrema = paintEnvelopeExtrema(header.width, header.height, inspection.primitives), decision = paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
-    policy = { expanded: decision.repaired, viewport: decision.viewport }
-  }
+  const decision = enclosed ? paintViewportFromExtrema(header.width, header.height, x0, y0, x1, y1) : undefined
+  const policy: OnePassGraphDocument['viewport'] | undefined = decision && { expanded: decision.repaired, viewport: decision.viewport }
   const attribute = (name: string): string => compiled.source.attributes.find(each => each.name === name)!.value
   const sourceStyle = attribute('style'), sourceCss = compiled.style.slice(7, -8)
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : attribute('viewBox')
@@ -673,11 +667,10 @@ export function writeOnePass(native: RouteRectangleDrawing, options: GraphFinalO
   const serializationBytes = (characters + elements + compiled.source.characters + defs.source.characters) * BYTES_PER_CHARACTER
   // The body holds every group less its own indent, and text is not measured
   // in a trusted drawing, only path data long enough for its reader.
-  const bound: GraphLimitBounds = { maxPoints: points, maxNodes: elements + occurrences, maxTextBytes: textCharacters * BYTES_PER_CHARACTER,
+  const bound: DrawnGraphBounds = { maxPoints: points, maxNodes: elements + occurrences, maxTextBytes: textCharacters * BYTES_PER_CHARACTER,
     maxAggregateSerializationBytes: serializationBytes, maxSerializationBytesPerNode: serializationBytes, maxFinalSvgBytes: serializationBytes,
     maxDepth: deepest, maxTextLength: longestPath < LONG_PATH_DATA ? longestPath : Infinity, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
-  // A drawing these bounds cannot clear is charged exactly, by today's writer.
-  for (const limit of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) if (!(bound[limit] <= LIMITS[limit])) uncovered()
+  if (!withinDrawnGraphLimits(bound)) chargeOnePassGraph(lowered.parts, { header: compiled, finalHeader, resources: originals, colors: recipe.colors, markerId: id => defs.markerBindings.get(id)!.id })
   return { onePass: true, svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, header,
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
     inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow, bound }

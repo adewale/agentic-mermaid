@@ -43,7 +43,7 @@ import type { IdentityTable } from '../core/tables.ts'
 import { writeFinalGraphSvg, type WrittenGraphDocument } from './graph-document.ts'
 import type { IdentityEntry } from '../core/tables.ts'
 import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
-import { writeOnePass, UNCOVERED, type OnePassGraphDocument } from './one-pass.ts'
+import { writeOnePass, type OnePassGraphDocument } from './one-pass.ts'
 import { basaltGraphWriterRuns, basaltGraphWriterSelection } from '../../render-options-snapshot.ts'
 const isOrdinaryImageNode = (node: GraphNodeDrawingMetadata): boolean => nodePaintProgram(node) === 'image'
 const isUnknownIconNode = (node: GraphNodeDrawingMetadata): boolean => nodePaintProgram(node) === 'unknown-icon'
@@ -1118,17 +1118,15 @@ export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: numb
   }
 }
 /** A drawn Flowchart or State document: today's writer's, or the one-pass
- * writer's when the internal selector names it and its limit bounds clear the drawing. */
+ * writer's when the internal selector names it. */
 export type DrawnGraphDocument = WrittenGraphDocument | OnePassGraphDocument
 const finishing = (request: ResolvedRenderRequest) => ({ idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
 function drawRouteGraph(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, title: RouteTitle | undefined): DrawnGraphDocument {
   if (basaltGraphWriterSelection() === 'one-pass') {
     const drawing: RouteRectangleDrawing = ({ ...prepared, ...(title ? { title } : {}) })
-    try {
-      const drawn = writeOnePass(drawing, finishing(request))
-      basaltGraphWriterRuns['one-pass']++
-      return drawn
-    } catch (error) { if (error !== UNCOVERED) throw error }
+    const drawn = writeOnePass(drawing, finishing(request))
+    basaltGraphWriterRuns['one-pass']++
+    return drawn
   }
   basaltGraphWriterRuns.recorded++
   return finishRouteGraphDrawing(prepared, request, 'final', title)

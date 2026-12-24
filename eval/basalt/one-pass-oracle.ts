@@ -14,7 +14,7 @@
 // the constructed set below. A counter shows which writer drew each input;
 // an input the one-pass writer left to today's is listed, not compared.
 //
-//   bun eval/basalt/one-pass-oracle.ts [--quick] [--ids a,b] [--set real|constructed] [--list-uncovered] [--errors] [--verbose]
+//   bun eval/basalt/one-pass-oracle.ts [--quick] [--ids a,b] [--set real|constructed|limits] [--list-uncovered] [--errors] [--verbose]
 //   bun eval/basalt/one-pass-oracle.ts --digest    the G1 corpus digest under each selection (output cache off)
 // Exits 1 when any covered input differs.
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
@@ -59,7 +59,6 @@ if (flag('--digest')) {
 const canonical = (input: unknown): string => JSON.stringify(input, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item as object).filter(([, each]) => each !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item)
 
-// biome-ignore lint/suspicious/noExplicitAny: the checker's read records are read structurally here
 type Any = any
 function geometry(read: Any): unknown {
   const common = { kind: read.kind, outline: read.outline(), bounds: read.bounds() }
@@ -171,6 +170,19 @@ const CONSTRUCTED_OPTIONS: ReadonlyArray<readonly [string, RenderOptions]> = [
   ['font-arial', { font: 'Arial' }], ['shadow', { shadow: true }], ['transparent', { transparent: true }], ['look-tufte', { style: 'look:tufte' }], ['bad-prefix', { idPrefix: 'a b"<' }],
 ]
 
+// One source on either side of the Scene's work limits (scene-work-limits.test.ts):
+// past a limit the one-pass writer charges its own marks exactly, and must
+// refuse the same drawings in the same words. Default options only.
+const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, at) => `${prefix}${at}`)
+const grid = (count: number, id = '') => `flowchart TD\n${ids(`a${id}`, count).join(' & ')} --> ${ids(`b${id}`, count).join(' & ')}`
+const lines = (characters: number) => Array.from({ length: Math.ceil(characters / 1000) }, (_, line) => '&'.repeat(Math.min(1000, characters - line * 1000))).join('<br/>')
+const captioned = (count: number) => ['flowchart LR', ...ids('n', 12).map((id, at) => `${id} -->|"${`${'界'.repeat(500)}<br/>`.repeat(count)}"| n${at + 1}`)].join('\n')
+const nested = (depth: number) => `flowchart LR\n${ids('subgraph s', depth).join('\n')}\nA\n${'end\n'.repeat(depth)}`
+const LIMITS: ReadonlyArray<readonly [string, string]> = [['points-under', grid(57)], ['points-over', grid(58)], ['text-under', captioned(52)], ['text-over', captioned(58)],
+  ['group-bytes-under', `flowchart LR\nA["${lines(485_000)}"] --> B`], ['group-bytes-over', `flowchart LR\nA["${lines(500_000)}"] --> B`],
+  ['total-bytes-under', grid(24, 'x'.repeat(2000))], ['total-bytes-over', grid(24, 'x'.repeat(5000))], ['extent-over', `flowchart LR\nA["${'M'.repeat(90_000)}"]`],
+  ['depth-64', nested(64)], ['depth-65', nested(65)], ['final-bytes-over', `flowchart LR\nA -->|"${lines(400_000)}"| B`]]
+
 interface Input { id: string; source: string; options: RenderOptions }
 const inputs: Input[] = []
 const set = value('--set'), only = value('--ids')?.split(',')
@@ -180,6 +192,8 @@ if (set !== 'constructed') {
   for (const input of matrix) inputs.push({ id: input.id, source: input.diagram.source, options: input.options })
 }
 if (set !== 'real') for (const [name, source] of CONSTRUCTED) for (const [cell, options] of CONSTRUCTED_OPTIONS) inputs.push({ id: `constructed/${name} [${cell}]`, source, options })
+
+if (set === 'limits') { inputs.length = 0; for (const [name, source] of LIMITS) inputs.push({ id: `limits/${name}`, source, options: {} }) }
 
 const totals = { inputs: 0, onePass: 0, leftToRecorded: 0, notBasalt: 0, errors: 0 }
 const different: Record<typeof FACETS[number], string[]> = { svg: [], receipt: [], checker: [], bound: [] }
