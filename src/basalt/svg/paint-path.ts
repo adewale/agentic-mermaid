@@ -5,6 +5,7 @@ import type { Rectangle } from '../../shared/rectangle.ts'
 import type { PaintPathRead } from '../../scene/inspection.ts'
 import { documentPathLiteral, type NodePathLiteralWrite, roundedHeaderPathLiteral, squareHeaderPathLiteral, imageLandscapePathLiteral } from '../../scene/node-path-literals.ts'
 import type { PaintPathRingSegments } from '../../scene/paint-certification.ts'
+import type { CuratedIconPath } from '../../shared/curated-icon-programs.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 import type { WrittenGraphBody } from './graph-document.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
@@ -18,44 +19,7 @@ export function readWrittenGraphPath(output: WrittenGraphBody, surfaceIndex: num
   const surface = output.surfaces[surfaceIndex]
   if (!surface || surface.pathData === undefined) throw new TypeError('Written occurrence has no closed path program')
   const geometry = surface.geometry, view = output.emission.surfaceGeometry, signature = surface.pathData
-  if (geometry.kind === 'curated-icon') {
-    const program = geometry.program
-    const moveCount = program.events.filter(event => event.command.toUpperCase() === 'M').length
-    const segments = (visit: (part: TypedPathSegment, arc?: readonly [number, number, number, number, number, number, number]) => boolean, work: () => boolean, selected?: number, measured?: (bounds: Rectangle | undefined) => void): boolean => {
-      let command = '', args: readonly number[] = [], chunk = -1
-      const reader = createPathBoundsRead(part => visit(part, command === 'A' ? [args[0]!, args[1]!, args[2]!, args[3]!, args[4]!, args[5]!, args[6]!] : undefined))
-      for (const event of program.events) {
-        if (event.command === 'M') chunk++
-        if (selected !== undefined && selected !== chunk) continue
-        if (!consumePathCharacters(event.literal.length, work)) return false
-        command = event.command; args = event.args
-        if (!reader.command(command, args)) return false
-      }
-      if ((selected === undefined || selected === chunk) && !consumePathCharacters(program.tail.length, work)) return false
-      measured?.(reader.bounds)
-      return reader.bounds !== undefined
-    }
-    return ({ kind: 'owned', signature, moveCount,
-      bounds() { let bounds: Rectangle | undefined; segments(() => true, () => true, undefined, value => { bounds = value }); return bounds },
-      segments(visit, work) { const result = segments(visit, work); return result },
-      subpaths(visit, work) {
-
-        // The original ring reader declines relative syntax before charging.
-        if (moveCount > 16 || program.events.some(event => event.command !== event.command.toUpperCase())) return false
-        let chunk = -1
-        for (const [at, event] of program.events.entries()) {
-          if (event.command !== 'M') continue
-          chunk++
-          const next = program.events.findIndex((part, index) => index > at && part.command === 'M'), last = program.events[(next < 0 ? program.events.length : next) - 1]
-          const x = event.args[0], y = event.args[1]
-          if (x === undefined || y === undefined) return false
-          const selected = chunk, read: PaintPathRingSegments = (part, pay) => segments(part, pay, selected)
-          if (!visit({ x, y }, last?.command === 'Z', read)) { return false }
-        }
-        return true
-      },
-    })
-  }
+  if (geometry.kind === 'curated-icon') return curatedIconPathRead(signature, geometry.program)
   const point = (index: number) => ({ x: view.points.x[index]!, y: view.points.y[index]! })
   const literal = (write: NodePathLiteralWrite): void => {
     if (geometry.kind === 'group-lane-path') {
@@ -81,6 +45,46 @@ export function readWrittenGraphPath(output: WrittenGraphBody, surfaceIndex: num
     } else throw new TypeError('Written occurrence has no shared closed path literal program')
   }
   return ownedLiteralPathRead(signature, literal)
+}
+
+/** The checker's read of one curated icon path over its own command events:
+ * shared source data, never a request's. */
+export function curatedIconPathRead(signature: string, program: CuratedIconPath): Extract<PaintPathRead, { kind: 'owned' }> {
+  const moveCount = program.events.filter(event => event.command.toUpperCase() === 'M').length
+  const segments = (visit: (part: TypedPathSegment, arc?: readonly [number, number, number, number, number, number, number]) => boolean, work: () => boolean, selected?: number, measured?: (bounds: Rectangle | undefined) => void): boolean => {
+    let command = '', args: readonly number[] = [], chunk = -1
+    const reader = createPathBoundsRead(part => visit(part, command === 'A' ? [args[0]!, args[1]!, args[2]!, args[3]!, args[4]!, args[5]!, args[6]!] : undefined))
+    for (const event of program.events) {
+      if (event.command === 'M') chunk++
+      if (selected !== undefined && selected !== chunk) continue
+      if (!consumePathCharacters(event.literal.length, work)) return false
+      command = event.command; args = event.args
+      if (!reader.command(command, args)) return false
+    }
+    if ((selected === undefined || selected === chunk) && !consumePathCharacters(program.tail.length, work)) return false
+    measured?.(reader.bounds)
+    return reader.bounds !== undefined
+  }
+  return ({ kind: 'owned', signature, moveCount,
+    bounds() { let bounds: Rectangle | undefined; segments(() => true, () => true, undefined, value => { bounds = value }); return bounds },
+    segments(visit, work) { const result = segments(visit, work); return result },
+    subpaths(visit, work) {
+
+      // The original ring reader declines relative syntax before charging.
+      if (moveCount > 16 || program.events.some(event => event.command !== event.command.toUpperCase())) return false
+      let chunk = -1
+      for (const [at, event] of program.events.entries()) {
+        if (event.command !== 'M') continue
+        chunk++
+        const next = program.events.findIndex((part, index) => index > at && part.command === 'M'), last = program.events[(next < 0 ? program.events.length : next) - 1]
+        const x = event.args[0], y = event.args[1]
+        if (x === undefined || y === undefined) return false
+        const selected = chunk, read: PaintPathRingSegments = (part, pay) => segments(part, pay, selected)
+        if (!visit({ x, y }, last?.command === 'Z', read)) { return false }
+      }
+      return true
+    },
+  })
 }
 
 /** Original closed literal reader shared by genuine path occurrences. */

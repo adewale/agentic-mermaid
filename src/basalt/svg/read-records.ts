@@ -8,7 +8,8 @@ import { lineStrokeReadBounds, paintedBox, pointEnvelopeBounds, primitivePaintBo
 import type { MarkPaint, SceneTransform } from '../../scene/ir.ts'
 import type { NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import type { Rectangle } from '../../shared/rectangle.ts'
-import { ownedLiteralPathRead } from './paint-path.ts'
+import type { CuratedIconPath } from '../../shared/curated-icon-programs.ts'
+import { curatedIconPathRead, ownedLiteralPathRead } from './paint-path.ts'
 
 type ScalarKind = 'rect' | 'circle' | 'ellipse' | 'line'
 type Scalars = Readonly<Partial<Record<PaintBoundsScalar, number>>>
@@ -60,11 +61,10 @@ export function pointsRead<K extends 'polygon' | 'polyline'>(kind: K, values: re
 function replay(tokens: readonly string[], kinds: readonly ('command' | 'number' | 'separator')[]): (write: NodePathLiteralWrite) => void {
   return write => { for (let at = 0; at < tokens.length; at++) write(tokens[at]!, kinds[at]!) }
 }
-/** A path by the tokens of the `d` it was written with. */
+/** A written path, by the reader of the operands it was written from. */
 class PathRead {
   readonly kind = 'path'
-  private readonly value: Extract<PaintPathRead, { kind: 'owned' }>
-  constructor(d: string, tokens: readonly string[], kinds: readonly ('command' | 'number' | 'separator')[]) { this.value = ownedLiteralPathRead(d, replay(tokens, kinds)) }
+  constructor(private readonly value: Extract<PaintPathRead, { kind: 'owned' }>) {}
   path(): PaintPathRead { return this.value }
   bounds(): Rectangle | undefined { return this.value.bounds() }
   outline(): readonly string[] { return ['path', this.value.signature] }
@@ -72,7 +72,9 @@ class PathRead {
     return shapePaintReadBounds({ kind: () => 'path', bounds: () => this.bounds(), stroke: boxStroke }, paint, undefined, undefined, transform)
   }
 }
-export function pathRead(d: string, tokens: readonly string[], kinds: readonly ('command' | 'number' | 'separator')[]): Extract<PaintGeometryRead, { kind: 'path' }> { return new PathRead(d, tokens, kinds) as unknown as Extract<PaintGeometryRead, { kind: 'path' }> }
+type PathGeometryRead = Extract<PaintGeometryRead, { kind: 'path' }>
+export function pathRead(d: string, tokens: readonly string[], kinds: readonly ('command' | 'number' | 'separator')[]): PathGeometryRead { return new PathRead(ownedLiteralPathRead(d, replay(tokens, kinds))) as unknown as PathGeometryRead }
+export function iconPathRead(d: string, program: CuratedIconPath): PathGeometryRead { return new PathRead(curatedIconPathRead(d, program)) as unknown as PathGeometryRead }
 
 /** A source compound: its written pieces, the field names each piece's source
  * geometry declared (its signature spells those, in that order) and each
