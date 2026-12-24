@@ -1994,6 +1994,19 @@ if a family's Basalt path is not faster than its current one.
     as before. Layer 3 still merges only after its review round checks that
     the behaviour of the 184 tests it removed or renamed is still covered.
 
+50. Owner decision of 24 December 2026, about 20:25 UTC: "I authorise the
+    Phase B prototype." It answers the integrator's question on the owner's
+    idea 5: a direct layout engine for simple paths and small acyclic graphs
+    that assigns ranks, ports, routes and caption lanes together instead of
+    general placement followed by corrective passes, and falls back to the
+    existing engine when its constraints cannot be satisfied. The
+    authorisation covers a prototype only, behind an internal selector that
+    is off by default; it changes no drawing that ships and does not become
+    the default without a further owner decision. Its drawings are judged on
+    real diagrams by `docs/contributing/diagram-quality.md`, and validation
+    and certification apply to it as to every drawing. The rest of Phase B
+    stays unauthorised.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
