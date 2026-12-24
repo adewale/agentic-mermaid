@@ -348,14 +348,6 @@ bun eval/basalt/g1b.ts classify /tmp/g1b/current /tmp/g1b/basalt
 bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout   # two revisions
 ```
 
-## Growth with size (`probe/scale.mjs`)
-
-`bun eval/basalt/probe/scale.mjs [checkout]` prints, as JSON in about two minutes, thread CPU against size for the
-real Flow/State diagrams and five generated families (chain, fan, grid, labelled DAG, nested groups; 10 to 200 nodes),
-the growth exponent of every pass with a 95% interval, and the CPU share of the heaviest 10% of real diagrams.
-Inputs are fixed, so two checkouts are measured on the same sources; real exponents still move by about 0.1 between runs. It is a
-reported measure without a threshold. Real diagrams decide: growth seen only in a generated family is not a reason to change a pass.
-
 ## Local CI (`ci/`)
 
 GitHub CI is not used for the Basalt work (plan decision 26), so these scripts
