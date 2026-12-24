@@ -86,6 +86,9 @@ export interface OneStepEngineRules {
   span(node: number, face: 'out' | 'in', marked: boolean): { lo: number; hi: number } | null
   /** Whether the edge draws a marker at its start or its end. */
   marked(edge: number, end: 'start' | 'end'): boolean
+  /** The straight shaft an end keeps before its route turns: the route
+   * contracts' terminal hook (terminalHookLength). */
+  hook(edge: number, end: 'start' | 'end'): number
 }
 
 export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepEngineRules): OneStepEngineResult {
@@ -392,14 +395,17 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     return (before === undefined || x - items[before]!.x >= separation(items[before]!, items[item]!) - 1e-6)
       && (after === undefined || items[after]!.x - x >= separation(items[item]!, items[after]!) - 1e-6)
   }
-  // A long edge's last dummy or caption takes its target port's line where
-  // its layer leaves room, so the edge arrives without a jog; a fan-in's
-  // arrivals keep their joint junction.
-  for (const segment of segments) {
-    const upper = items[segment.upper]!, lower = items[segment.lower]!
-    if (upper.kind === 'node' || lower.kind !== 'node' || fanOf.get(segment)!.lower !== undefined) continue
-    const port = lower.x + segment.lowerOffset
-    if (upper.x !== port && fits(segment.upper, port)) upper.x = port
+  // A long edge's dummies and caption run on one line where every layer they
+  // pass leaves room: its target port's line first, so the edge arrives
+  // without a jog, else the line of one of its own items, last first. A
+  // fan-in's arrivals keep their joint junction.
+  for (let round = 0; round < 2; round++) for (const at of edges) {
+    const chain = chains.get(at)!, run = chain.filter(item => items[item]!.kind !== 'node')
+    if (!run.length) continue
+    const last = segments.find(segment => segment.edge === at && segment.lower === chain[chain.length - 1])!
+    const lines = [...(fanOf.get(last)!.lower === undefined ? [items[last.lower]!.x + last.lowerOffset] : []), ...run.map(item => items[item]!.x).reverse()]
+    const line = lines.find(value => run.every(item => items[item]!.x === value || fits(item, value)))
+    if (line !== undefined) for (const item of run) items[item]!.x = line
   }
   for (let pass = 0, moved = true; moved && pass < 4; pass++) {
     moved = false
@@ -430,22 +436,39 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     // Ports still drawn at their spread or fan positions on this face.
     return list.every(segment => segment === except || Math.abs((face === 'out' ? items[segment.upper]!.x + segment.upperOffset : items[segment.lower]!.x + segment.lowerOffset) - lane) >= edgeEdge)
   }
-  for (const segment of segments) {
+  const straighten = (segment: Segment): boolean => {
     const upper = items[segment.upper]!, lower = items[segment.lower]!
-    if (upper.kind !== 'node' || lower.kind !== 'node') continue
-    // A fan-in keeps its joint arrowhead: a member drawn straight would make
-    // the others join its exit from its own source, a shared run.
-    if (fanOf.get(segment)!.lower !== undefined) continue
     const from = faceSpan(upper, 'out', rules.marked(segment.edge, 'start')), to = faceSpan(lower, 'in', rules.marked(segment.edge, 'end'))
-    if (!from || !to) continue
+    if (!from || !to) return false
     const low = Math.max(from[0], to[0]), high = Math.min(from[1], to[1])
-    if (low > high) continue
-    const lane = [lower.x, upper.x, (low + high) / 2].find(value => value >= low - 1e-6 && value <= high + 1e-6 && free(segment.upper, 'out', value, segment) && free(segment.lower, 'in', value, segment))
-    if (lane === undefined) continue
+    if (low > high) return false
+    // The route contracts' lane order (laneSearchGeometry): the ports'
+    // centres, the route's own ends and extremes, the overlap's middle, then
+    // its quartiles.
+    const own = [upper.x + segment.upperOffset, lower.x + segment.lowerOffset], middle = (low + high) / 2
+    const lanes = [lower.x, upper.x, own[1]!, own[0]!, Math.min(...own), Math.max(...own), middle, (low + middle) / 2, (middle + high) / 2]
+    const lane = lanes.find(value => value >= low - 1e-6 && value <= high + 1e-6 && free(segment.upper, 'out', value, segment) && free(segment.lower, 'in', value, segment))
+    if (lane === undefined) return false
     segment.upperOffset = snapToLayoutGrid(lane - upper.x)
     segment.lowerOffset = snapToLayoutGrid(lane - lower.x)
     fanOf.set(segment, {})
     claim(segment.upper, 'out', lane); claim(segment.lower, 'in', lane)
+    return true
+  }
+  // A fan-in straightens whole or not at all: a member left joining at the
+  // target's centre would cross its straightened siblings' lanes.
+  const groups = new Map<string, Segment[]>()
+  segments.forEach((segment, index) => {
+    if (items[segment.upper]!.kind !== 'node' || items[segment.lower]!.kind !== 'node' || busOf.has(segment)) return
+    const key = fanOf.get(segment)!.lower !== undefined ? `l${fanOf.get(segment)!.lower}` : `s${index}`
+    groups.set(key, [...(groups.get(key) ?? []), segment])
+  })
+  for (const group of groups.values()) {
+    const saved = group.map(segment => [segment.upperOffset, segment.lowerOffset, fanOf.get(segment)!] as const), savedTaken = new Map([...taken].map(([key, lanes]) => [key, [...lanes]]))
+    const all = group.map(straighten).every(Boolean)
+    if (all || group.length === 1) continue
+    group.forEach((segment, index) => { [segment.upperOffset, segment.lowerOffset] = saved[index]!; fanOf.set(segment, saved[index]![2]) })
+    taken.clear(); for (const [key, lanes] of savedTaken) taken.set(key, lanes)
   }
   // A segment between a node and a long edge's dummy or caption runs on that
   // item's line: when the line meets the node's face where the port is free,
@@ -461,6 +484,36 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     if (face === 'out') segment.upperOffset = snapToLayoutGrid(line - upper.x)
     else segment.lowerOffset = snapToLayoutGrid(line - lower.x)
     claim(at, face, line)
+  }
+
+  // Ends that stayed bent keep the order of their far ends among the straight
+  // lanes on their face (a long edge's dummy run arriving on its own line
+  // counts as straight): each is moved, as one fan where it is one, between
+  // its straight neighbours, an edge spacing clear, so no exit crosses a
+  // sibling's straight lane.
+  const straight = new Set<Segment>()
+  for (const segment of segments) {
+    const upper = items[segment.upper]!, lower = items[segment.lower]!
+    if ((upper.kind === 'node' || lower.kind === 'node') && Math.abs(upper.x + segment.upperOffset - lower.x - segment.lowerOffset) < 1e-6) straight.add(segment)
+  }
+  for (const [item, face] of items.flatMap((_, index) => [[index, 'out'], [index, 'in']] as const)) {
+    if (items[item]!.kind !== 'node') continue
+    const list = face === 'out' ? down.get(item)! : up.get(item)!
+    if (list.length < 2 || !list.some(segment => straight.has(segment))) continue
+    const far = (segment: Segment): number => face === 'out' ? items[segment.lower]!.x + segment.lowerOffset : items[segment.upper]!.x + segment.upperOffset
+    const near = (segment: Segment): number => face === 'out' ? segment.upperOffset : segment.lowerOffset
+    const set = (segment: Segment, offset: number): void => { if (face === 'out') segment.upperOffset = offset; else segment.lowerOffset = offset }
+    const node = items[item]!, fixed = list.filter(segment => straight.has(segment)).sort((a, b) => near(a) - near(b))
+    for (const segment of list) {
+      if (straight.has(segment)) continue
+      const before = fixed.filter(other => far(other) < far(segment)), after = fixed.filter(other => far(other) > far(segment))
+      const low = before.length ? near(before[before.length - 1]!) + edgeEdge : -Infinity, high = after.length ? near(after[0]!) - edgeEdge : Infinity
+      if (low > high) continue
+      const span = faceSpan(node, face, rules.marked(segment.edge, face === 'out' ? 'start' : 'end'))
+      const clamped = Math.min(high, Math.max(low, near(segment)))
+      if (span && (node.x + clamped < span[0] - 1e-6 || node.x + clamped > span[1] + 1e-6)) continue
+      set(segment, snapToLayoutGrid(clamped))
+    }
   }
 
   // ---- Channel tracks and rank coordinates --------------------------------------------------
@@ -521,7 +574,9 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     // must hold the arrowhead (a thick edge's included) clear of the
     // caption's halo. Above a lane, routes only leave and turn.
     const nearest = isLane[layer + 1] ? LANE_TO_NODE_GAP : betweenLayers
-    gapDepth[layer] = Math.max(nearest, tracks ? 2 * stub + (tracks - 1) * edgeEdge : 0)
+    const topHook = Math.max(0, ...bent.filter(segment => trackOf.get(segment)! >= 0).map(segment => rules.hook(segment.edge, 'start')))
+    const bottomHook = Math.max(0, ...bent.filter(segment => trackOf.get(segment)! < 0).map(segment => rules.hook(segment.edge, 'end')))
+    gapDepth[layer] = Math.max(nearest, tracks ? (upperLevels ? topHook : stub) + (lowerUnits.length ? bottomHook : stub) + (tracks - 1) * edgeEdge : 0)
   }
   const layerTop: number[] = []
   let cursor = 0
@@ -532,8 +587,12 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     // Tracks start one stub past the upper layer: a route turns as soon as
     // it has cleared its source, the jog the route contracts prefer.
     // Fan-in tracks (negative) count up from the bottom of the gap.
+    // The first turns one terminal hook past the layer's deepest face, where
+    // the route contracts' Z puts the jog from a source of that depth; a
+    // shallower source keeps that line, clear of its deeper neighbours.
     const track = trackOf.get(segment)!
-    return snapToLayoutGrid(track >= 0 ? gapTop + stub + track * edgeEdge : gapTop + gapDepth[layer]! - stub + (track + 1) * edgeEdge)
+    if (track >= 0) return snapToLayoutGrid(gapTop + rules.hook(segment.edge, 'start') + track * edgeEdge)
+    return snapToLayoutGrid(gapTop + gapDepth[layer]! - rules.hook(segment.edge, 'end') + (track + 1) * edgeEdge)
   }
   const itemTop = (item: Item): number => layerTop[item.layer]! + (layerDepth[item.layer]! - item.depth) / 2
 
@@ -633,7 +692,19 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     const box = caption.get(at), input = topology.edges[at]!.input.labels?.[0]
     if (!box || !input) continue
     const item = items[chains.get(at)!.find(value => items[value]!.kind === 'label')!]!
-    const placed = mapBox(item.x, itemTop(item), item.breadth, item.depth)
+    // The caption sits at the middle of its route's longest run along the
+    // flow (the first of equals), the seat the route contracts' label slot
+    // search takes, when that run passes its own lane; its lane reserved
+    // the room either way.
+    const points = routes.get(at)!
+    let run: { c: number; r0: number; r1: number } | undefined
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!, b = points[i]!
+      if (Math.abs(a.c - b.c) > 1e-9) continue
+      if (!run || Math.abs(b.r - a.r) > run.r1 - run.r0 + 1e-9) run = { c: a.c, r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r) }
+    }
+    const top = run && Math.abs(run.c - item.x) < 1e-6 ? snapToLayoutGrid((run.r0 + run.r1) / 2 - item.depth / 2) : itemTop(item)
+    const placed = mapBox(item.x, top, item.breadth, item.depth)
     const label = labels.length
     labels.push({ id: input.id, text: input.text, frame: root, edge: at, port: false })
     edgeLabels[at]!.push(label)

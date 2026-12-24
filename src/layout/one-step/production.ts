@@ -7,7 +7,7 @@ import type { RouteStorage, RoutingSetup } from '../../basalt/graph/route/model.
 import { measureRenderStage } from '../../render-stages.ts'
 import { graphEdgePresentation } from '../passes/elk-edges.ts'
 import { assignTerminalRoster } from '../terminal-assignment.ts'
-import { attachSpan, axisFor } from '../route-geometry.ts'
+import { attachSpan, axisFor, terminalHookLength } from '../route-geometry.ts'
 import { resolveNodeInlineStyle } from '../../color-resolver.ts'
 import { fitSizeToLayoutGrid } from '../../shared/layout-grid.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
@@ -56,6 +56,7 @@ export function placeOneStepRoutes(input: OneStepRouteInput): { state: RouteStor
     shares: (a, b, end) => terminals.shares(presentation(a), presentation(b), end),
     span: (node, face, marked) => attachSpan(shapeOf(node), axis, face === 'out' ? 1 : -1, marked),
     marked: (at, end) => end === 'start' ? presentation(at).hasArrowStart : presentation(at).hasArrowEnd,
+    hook: (at, end) => terminalHookLength(setup.style, presentation(at), end),
   }))
   if ('refused' in result) return refuse(result.refused)
   const placement: DirectPlacement = materializePlacement(dense, input.owners, result.emission)
