@@ -99,11 +99,11 @@ describe('am render --format ascii vs unicode', () => {
 describe('am render --certificates asks for certification', () => {
   const certified = (run: () => unknown): [unknown, number] => {
     let checked = 0
-    const value = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units }, run)
+    const value = withPerformanceObserver(event => { if (event.kind === 'work' && (event.owner === 'paint-certification' || event.owner === 'terminal-certification')) checked += event.units }, run)
     return [value, checked]
   }
   const receiptOf = (out: string) => (JSON.parse(out) as { receipt: { layoutCertification?: { status: string } } }).receipt
-  for (const format of ['svg', 'layout', 'png'] as const) for (const asked of [false, true]) test(`${format}${asked ? ' --certificates' : ''}`, () => {
+  for (const format of ['svg', 'layout', 'png', 'unicode'] as const) for (const asked of [false, true]) test(`${format}${asked ? ' --certificates' : ''}`, () => {
     // A source of its own, so no earlier render's cache entry answers.
     const f = tmpFile(`flowchart LR\n  Cert${format}${asked} --> B\n`)
     const args = ['render', '--format', format, '--json', ...format === 'png' ? ['--output', temp.file(`${format}-${asked}.png`, '')] : [], ...asked ? ['--certificates'] : [], f]

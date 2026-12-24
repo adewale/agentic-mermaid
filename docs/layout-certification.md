@@ -105,7 +105,10 @@ ANSI/HTML output is compared with the same retained cells. A renderer returning
 text without a cell document is unverified.
 
 Receipt evaluation remains lazy under `report`: text-only callers do not pay
-for a certificate. Strict callers require it before receiving output. The scan
+for a certificate, and a receipt computes it only when its
+`layoutCertification` is read, as for graphical receipts (`am render
+--certificates`, MCP `certify: true` and verify ask). Strict callers require it
+before receiving output. The scan
 has explicit operation, output-size and issue limits. Terminal representation
 choices, such as replacing a continuous curve with cells, are reported
 separately from cell-layout correctness. Unrelated edge shafts may share cells

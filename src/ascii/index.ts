@@ -60,6 +60,8 @@ import { pieFamilyLines } from '../pie/source-title.ts'
 import { safePieTerminalText } from './pie.ts'
 import { retainTerminalDocument, TerminalDocument } from './terminal-document.ts'
 import { certifyTerminalLayout } from './terminal-certification.ts'
+import { certificationAsked } from '../shared/certification-ask.ts'
+import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 import { directTerminalArtifact } from './terminal-artifact.ts'
 import { terminalInputModel, type TerminalInputModel } from './terminal-model.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
@@ -390,9 +392,13 @@ function renderWithinWidth(
     let certification: ReturnType<typeof certifyTerminalLayout> | undefined
     const certificate = () => certification ??= certifyTerminalLayout(drawing, text, colorMode)
     if (request.renderOptions.layoutSafety === 'strict' && certificate().status !== 'passed') throw new Error(`Strict terminal layout safety failed: ${certificate().issues.map(issue => issue.message).join('; ')}`)
+    // Certification is opt-in (plan decision 45): a render that asks certifies
+    // now; otherwise the receipt's field certifies the retained cell document
+    // when it is first read.
+    if (certificationAsked(request)) certificate()
     const result = {
       text,
-      get receipt() { return receipt ??= Object.freeze({ ...receiptOf(request, terminalStyle().diagnostics), layoutCertification: certificate() }) },
+      get receipt() { return receipt ??= withLazyReceiptCertification(receiptOf(request, terminalStyle().diagnostics), certificate) },
       get terminalStyle() { return terminalStyle() },
       outputPolicy,
     }

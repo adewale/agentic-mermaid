@@ -533,12 +533,13 @@ describe('render process message and generation boundaries', () => {
 describe('MCP render tools certify only when asked', () => {
   const certified = (run: () => unknown): [Record<string, any>, number] => {
     let checked = 0
-    const value = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units }, run)
+    const value = withPerformanceObserver(event => { if (event.kind === 'work' && (event.owner === 'paint-certification' || event.owner === 'terminal-certification')) checked += event.units }, run)
     return [JSON.parse(JSON.stringify(value)), checked]
   }
   const tools = {
     render_svg: (args: Record<string, unknown>) => runSourceTool('render_svg', args),
     render_png: (args: Record<string, unknown>) => runLocalPngTool(args),
+    render_ascii: (args: Record<string, unknown>) => runSourceTool('render_ascii', args),
   }
   for (const [tool, run] of Object.entries(tools)) for (const receipt of ['summary', 'full']) for (const certify of [false, true]) test(`${tool} receipt ${receipt}${certify ? ' certify' : ''}`, () => {
     // A source of its own, so no earlier render's cache entry answers.

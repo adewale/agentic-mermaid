@@ -13,9 +13,11 @@ export type PerformanceObservation =
    * machine: terminal owner fields snapshotted and revalidated on import,
    * operations charged to one Class layout's admission ledger, cells popped
    * by the terminal A* route search, cells C4 terminal styling visits, and
-   * paint certificates checked (one unit each, whichever drawing path). */
+   * paint and terminal certificates checked (one unit each, whichever
+   * drawing path). */
   | { readonly version: 1; readonly kind: 'work'; readonly owner: PerformanceWorkOwner; readonly units: number }
 export type PerformanceWorkOwner = 'terminal-owner-import' | 'class-layout-admission' | 'terminal-route-search' | 'terminal-c4-style' | 'paint-certification'
+  | 'terminal-certification'
 type Observer = (event: PerformanceObservation) => void
 const OBSERVER = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as typeof globalThis & { [OBSERVER]?: Observer }
