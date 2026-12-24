@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { renderResolvedScene } from '../index.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { layoutClassModel } from '../basalt/families/class/index.ts'
@@ -35,5 +37,18 @@ test.each([
     const work = createClassWork()
     work.operations = MAX_OCCLUSION_OPERATIONS - remaining
     expect(assertClassMarkerInk(placement, palette, work)).toBe('unverified')
+  }
+})
+
+// The resolved Scene is public JSON, so its field order is output that SVG
+// bytes do not show.
+test('a note\'s resolved Scene children carry their mark before their indent', async () => {
+  const { source } = (await realDiagrams()).find(row => row.id.endsWith('classDiagram.md#28'))!
+  const parts = JSON.parse(JSON.stringify(renderResolvedScene(source))).parts as Array<{ node: { role?: string; children?: object[] } }>
+  const notes = parts.filter(({ node }) => node.role === 'note')
+  expect(notes.length).toBeGreaterThan(0)
+  for (const { node } of notes) {
+    expect(node.children!.length).toBeGreaterThan(1)
+    for (const child of node.children!) expect(Object.keys(child)).toEqual(['node', 'indent'])
   }
 })
