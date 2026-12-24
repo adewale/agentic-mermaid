@@ -876,3 +876,31 @@ test('ELK preserves the public Animal inheritance example and both notes', () =>
  expect(result.svg.match(/class="class-relationship"/g)).toHaveLength(3)
  for (const text of ['Animal', 'Duck', 'Fish', 'Zebra', 'From Duck till Zebra', 'can help in debugging']) expect(result.svg).toContain(text)
 })
+
+// Refs #641. A plain (`--`) or dotted (`..`) end paints no marker, and with
+// no marker anywhere in the diagram the lead between a card and a route's
+// first bend was 0: the second link at a class ran along the card's outline
+// and the layout was refused. Every end keeps a stem out of its card.
+const links = (kind: string, count: number, inward: boolean, decorate = (statement: string): string => statement): string =>
+  ['B', 'C', 'D'].slice(0, count).map(other => decorate(inward ? `${other} ${kind} A` : `A ${kind} ${other}`)).join('\n')
+const PLAIN_LINKS: Array<{ name: string; body: string; look?: string }> = [
+  ...['--', '..'].flatMap(kind => [2, 3].flatMap(count => [false, true].map(inward => ({ name: `${count} of ${kind} ${inward ? 'into' : 'out of'} one class`, body: links(kind, count, inward) })))),
+  { name: 'captions', body: links('--', 2, false, statement => `${statement} : uses`) },
+  { name: 'multiplicities and captions', body: 'A "1" -- "*" B : uses\nA "1" -- "*" C : owns' },
+  { name: 'a plain and a dotted link', body: 'A -- B\nA .. C' },
+  { name: 'left to right', body: `direction LR\n${links('--', 2, false)}` },
+  { name: 'rounded bends', body: links('--', 3, false), look: 'status-dashboard' },
+]
+test.each(PLAIN_LINKS)('markerless links leave and enter their cards by a stem: $name', ({ body, look }) => {
+  const { classes, relationships } = positionedClass(`classDiagram\n${body}`, look ? { style: look } : {})
+  const cards = classes.map(({ x, y, width, height }) => ({ x, y, right: x + width, bottom: y + height }))
+  type Point = { x: number; y: number }
+  const onOutline = ({ x, y }: Point): boolean => cards.some(card => x >= card.x && x <= card.right && y >= card.y && y <= card.bottom && (x === card.x || x === card.right || y === card.y || y === card.bottom))
+  const outside = ({ x, y }: Point): boolean => cards.every(card => x < card.x || x > card.right || y < card.y || y > card.bottom)
+  expect(relationships).toHaveLength(body.split('\n').filter(line => /--|\.\./.test(line)).length)
+  for (const { points } of relationships) for (const [contact, next] of [[points[0]!, points[1]!], [points.at(-1)!, points.at(-2)!]] as const) {
+    expect(onOutline(contact)).toBe(true)
+    expect(outside(next) || points.length === 2).toBe(true)
+    expect(Math.abs(next.x - contact.x) + Math.abs(next.y - contact.y)).toBeGreaterThanOrEqual(10)
+  }
+})

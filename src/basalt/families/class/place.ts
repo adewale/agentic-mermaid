@@ -1,5 +1,5 @@
 import type { ClassNamespace } from '../../../class/types.ts'
-import { classEndpointTextCandidates, classRelationshipTerminalClearance, RELATION_LABEL_HALO_WIDTH } from '../../../class/relationship-paint.ts'
+import { CLASS_PLAIN_TERMINAL_LEAD, classEndpointTextCandidates, classRelationshipTerminalClearance, RELATION_LABEL_HALO_WIDTH } from '../../../class/relationship-paint.ts'
 import { ClassLayoutWorkLimitError } from '../../../class/errors.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { directionToElk } from '../../../layout/backend.ts'
@@ -113,12 +113,12 @@ function namespaceHeaderHeight(model: ClassModel, title: string | undefined): nu
 }
 
 function terminalLead(model: ClassModel): number {
-  let lead = 0
+  let lead = CLASS_PLAIN_TERMINAL_LEAD
   for (const rel of model.diagram.relationships) {
     const terminal = classRelationshipTerminalClearance(rel, model.style)
     lead = Math.max(lead, terminal.start, terminal.end)
   }
-  return lead ? lead + model.style.edgeBendRadius : 0
+  return lead + model.style.edgeBendRadius
 }
 
 function hierarchyFan(model: ClassModel): boolean {

@@ -53,6 +53,12 @@ export function classMarkerResources(style: Pick<ResolvedRenderStyle, 'edgeStrok
 }
 
 const markerTerminal = prepareMarkerTerminals(classMarkerResources({}))
+/** The stem every relationship end keeps before its first bend, marker or
+ * not: ELK's own edge-to-node spacing. A plain (`--`) or dotted (`..`) end
+ * paints no marker, but a route that bends on the card's face lies along its
+ * outline. */
+export const CLASS_PLAIN_TERMINAL_LEAD = 10
+
 export function classRelationshipTerminalClearance(rel: Pick<PositionedClassRelationship, 'markerAt' | 'fromType' | 'toType' | 'type'>, style: Pick<ResolvedRenderStyle, 'lineWidth'>) {
   return {
     start: markerTerminal(rel.markerAt === 'from' || rel.markerAt === 'both' ? getMarkerDefId(rel.fromType ?? rel.type) ?? undefined : undefined, style.lineWidth, 'start'),
