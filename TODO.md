@@ -363,17 +363,6 @@ gone from code and current docs. Dated documents may keep old words.
   `swimlane/storage.ts` and `basalt-swimlane-placement.test.ts`. Point
   those at `withFamilyPlacement`, then delete `swimlane/place.ts`.
 
-- [ ] **TRANS-14 — Basalt Block placement beside the positioned Block layout**
-  (`todo`). `src/basalt/families/block/{place,route}.ts` hold moved copies
-  of `layoutBlockDiagram`'s sizing, routing and fitting steps
-  (`src/block/layout.ts`) on the placed-graph kit's slab
-  (`src/basalt/kits/placed/**`), until the graph-kit cutover (decision 14)
-  switches Block's hook and deletes them from `layout.ts`; `BLOCK_SHAPES`
-  and `blockShapeNode` stay shared with ASCII and the renderer.
-  `basalt-block.test.ts` fails if the copies diverge. Block's paint
-  (`src/block/renderer.ts`) is still the original's, drawing the view read
-  from the slab.
-
 - [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
   (`todo`). `src/basalt/families/er/**` holds moved copies of the er
   family's stages until the graph-kit cutover (decision 14) deletes
@@ -430,13 +419,13 @@ gone from code and current docs. Dated documents may keep old words.
   `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
   cutover: every entry that draws or positions a diagram installs Basalt for
   the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
-  `install.ts` in the lazy entry). Block and ER have not: no entry
-  imports their `install.ts`, so they stay on the current pipeline
+  `install.ts` in the lazy entry). ER has not: no entry
+  imports its `install.ts`, so it stays on the current pipeline
   (`src/basalt/graph-kit-pending.ts`, for tests and gates). Class,
-  Architecture, C4, Use Case, Agentflow and Swimlane have no other layout. `'current'`
-  selects the current pipeline for the other four, and the direct drawing of
+  Architecture, C4, Block, Use Case, Agentflow and Swimlane have no other layout. `'current'`
+  selects the current pipeline for the other three, and the direct drawing of
   Agentflow and Swimlane, for comparisons (`AM_TEST_BACKEND=current`;
-  `AM_TEST_BACKEND=kit` puts the two on Basalt).
+  `AM_TEST_BACKEND=kit` puts ER on Basalt).
   The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When

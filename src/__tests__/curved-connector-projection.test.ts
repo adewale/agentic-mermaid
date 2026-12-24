@@ -4,7 +4,7 @@ import { lowerArchitectureOnBasalt } from '../basalt/families/architecture/paint
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
-import { layoutBlockDiagram } from '../block/layout.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
@@ -328,7 +328,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('block rounded edges retain the same normal joins at offset %s', offset => {
-    const positioned = layoutBlockDiagram(parseBlockDiagram('block-beta\nA-->B'))
+    const positioned = layoutBlockOnBasalt(parseBlockDiagram('block-beta\nA-->B'))
     assertRoundedProjection(onlyConnector(lowerBlockScene({
       positioned: {
         ...positioned,

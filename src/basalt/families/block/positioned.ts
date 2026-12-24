@@ -46,8 +46,7 @@ export function positionedBlockView({ model, placement, layout }: BlockLayout): 
   }
 }
 
-/** The Block layout of a parsed body, as `layoutBlockDiagram` takes one; the
- * drift test compares the two. */
+/** The Block layout of a parsed body: the family hook's and the tests' entry. */
 export function layoutBlockOnBasalt(body: BlockModel['body'], options?: BlockModel['options'], face?: BlockModel['styleFace'], config?: BlockModel['config']): PositionedBlockDiagram {
   return positionedBlockView(layoutBlockModel(blockModel(body, options, '', face, config)))
 }

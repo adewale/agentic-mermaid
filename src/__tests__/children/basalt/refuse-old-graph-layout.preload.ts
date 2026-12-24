@@ -9,4 +9,3 @@ const refuse = <M extends object>(module: M, name: keyof M & string) =>
 refuse(await import('../../../layout-engine.ts'), 'layoutGraphSync')
 refuse(await import('../../../swimlane/layout.ts'), 'layoutSwimlane')
 refuse(await import('../../../er/layout.ts'), 'layoutErDiagram')
-refuse(await import('../../../block/layout.ts'), 'layoutBlockDiagram')

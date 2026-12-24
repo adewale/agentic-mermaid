@@ -2,8 +2,7 @@
  * cell sized for its shape, the authored grid and spans laid out by the
  * shared grid kernel (`block/grid.ts`, which ASCII also reads), and each
  * placed cell written to the slab as a node or frame box owned by its
- * identity. Moved from src/block/layout.ts (layoutBlockDiagram's sizing and
- * grid steps). */
+ * identity. */
 import { arrowMask, arrowSize } from '../../../block/arrows.ts'
 import { type Cell, layout as layoutGrid } from '../../../block/grid.ts'
 import { blockMarkers, blockMarkerTerminal } from '../../../block/markers.ts'
