@@ -17,9 +17,8 @@ export function isPrintableAsciiText(text: string): boolean {
 }
 
 /** Split text without separating ZWJ emoji, modifiers, or combining marks. */
-export function graphemes(text: string, sourceArrayFrom: (<T, U>(source: () => Iterable<T>, mapValue: (value: T, index: number) => U) => U[]) | undefined = undefined): string[] {
+export function graphemes(text: string): string[] {
   if (PRINTABLE_ASCII.test(text)) return text.split('')
-  if (typeof text === 'string' && sourceArrayFrom) return sourceArrayFrom(() => segment(text), cluster => cluster.segment)
   return Array.from(segment(text), cluster => cluster.segment)
 }
 
