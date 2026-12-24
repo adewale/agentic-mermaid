@@ -68,7 +68,8 @@ async function svgArtifacts(source: string, options: RenderOptions = OPTIONS): P
   return {
     library: renderMermaidSVGWithReceipt(source, options),
     cli: (() => {
-      const rendered = renderSourceToFormatWithReceipt(source, 'svg', options)
+      // The CLI receipt carries the certificate when asked (plan decision 45).
+      const rendered = renderSourceToFormatWithReceipt(source, 'svg', { ...options, certificates: true })
       return { svg: rendered.output as string, receipt: rendered.receipt }
     })(),
     browserEditor: BROWSER_EDITOR_ADAPTER.renderMermaidSVGWithReceipt(source, options),

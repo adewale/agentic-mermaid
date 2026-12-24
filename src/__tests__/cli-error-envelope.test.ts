@@ -51,7 +51,6 @@ describe('M1 CLI structured error envelope', () => {
       [['render', input, '--style', 'no-such-style'], '--style'],
       [['render', input, '--options', '{not json'], '--options'],
       [['render', input, '--seed', 'abc'], '--seed'],
-      [['render', input, '--certificates'], '--certificates'],
       [['verify', input, '--suppress', 'NOT_A_CODE'], '--suppress'],
       [['verify', input, '--label-cap', '0'], '--label-cap'],
       [['describe', input, '--format', 'nope'], '--format'],
@@ -279,7 +278,7 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
 
       const input = tmp(source)
       for (const format of ['svg', 'png', 'layout']) {
-        const args = ['render', input, '--format', format, '--json', ...(format === 'png' ? ['--output', `${input}.png`] : [])]
+        const args = ['render', input, '--format', format, '--json', '--certificates', ...(format === 'png' ? ['--output', `${input}.png`] : [])]
         const result = capture(() => runCli(args))
         expect({ format, code: result.code }).toEqual({ format, code: 0 })
         expect(JSON.parse(result.out).receipt.layoutCertification.geometry, `cli ${format}`).toEqual(geometry)

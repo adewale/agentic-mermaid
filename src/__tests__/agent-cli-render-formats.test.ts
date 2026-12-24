@@ -4,7 +4,8 @@ import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { layoutMermaid, parseRegisteredMermaid } from '../agent/index.ts'
-import { runCli } from '../cli/index.ts'
+import { runBatchLine, runCli } from '../cli/index.ts'
+import { withPerformanceObserver } from '../performance-observations.ts'
 import { captureCli as capture } from './helpers/cli-capture.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
@@ -88,5 +89,40 @@ describe('am render --format ascii vs unicode', () => {
       if (format === 'svg') expect(file.startsWith('<svg')).toBe(true)
       expect(JSON.parse(written.out), format).toEqual({ ok: true, path: output, bytes: Buffer.byteLength(file), receipt: wrapped.receipt, warnings: [] })
     }
+  })
+})
+
+// Certification is opt-in (plan decision 45): a default `am render --json`
+// and a batch render line compute no paint certificate and their receipts
+// carry none, so serializing the receipt cannot compute one; --certificates
+// (batch: "certificates": true) asks on every format that has a drawing.
+describe('am render --certificates asks for certification', () => {
+  const certified = (run: () => unknown): [unknown, number] => {
+    let checked = 0
+    const value = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'paint-certification') checked += event.units }, run)
+    return [value, checked]
+  }
+  const receiptOf = (out: string) => (JSON.parse(out) as { receipt: { layoutCertification?: { status: string } } }).receipt
+  for (const format of ['svg', 'layout', 'png'] as const) for (const asked of [false, true]) test(`${format}${asked ? ' --certificates' : ''}`, () => {
+    // A source of its own, so no earlier render's cache entry answers.
+    const f = tmpFile(`flowchart LR\n  Cert${format}${asked} --> B\n`)
+    const args = ['render', '--format', format, '--json', ...format === 'png' ? ['--output', temp.file(`${format}-${asked}.png`, '')] : [], ...asked ? ['--certificates'] : [], f]
+    const [{ code, out }, checked] = certified(() => capture(() => runCli(args))) as [{ code: number; out: string }, number]
+    expect(code).toBe(0)
+    const receipt = receiptOf(out)
+    if (asked) {
+      expect(checked).toBeGreaterThan(0)
+      expect(receipt.layoutCertification?.status).toBe('passed')
+    } else {
+      expect(checked).toBe(0)
+      expect(Object.hasOwn(receipt, 'layoutCertification')).toBe(false)
+    }
+  })
+  for (const asked of [false, true]) test(`batch render${asked ? ' with certificates' : ''}`, () => {
+    const line = JSON.stringify({ op: 'render', source: `flowchart LR\n  CertBatch${asked} --> B`, options: { format: 'svg', ...asked ? { certificates: true } : {} } })
+    const [result, checked] = certified(() => JSON.parse(JSON.stringify(runBatchLine(line)))) as [{ ok: boolean; data: { receipt: { layoutCertification?: { status: string } } } }, number]
+    expect(result.ok).toBe(true)
+    expect(checked > 0).toBe(asked)
+    expect(result.data.receipt.layoutCertification?.status).toBe(asked ? 'passed' : undefined)
   })
 })
