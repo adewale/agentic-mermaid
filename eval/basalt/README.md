@@ -333,7 +333,7 @@ everything in them does but the work count (`checks.operations`, decision 28).
 Both gates also run a fixed option matrix (`option-matrix.ts`, decision 35):
 a sample of real diagrams again under each of `font: 'Arial'`, a fresh
 `idPrefix`, `compact`, `security: 'strict'`, `graphLayout: { quality:
-'balanced' }`, `look:tufte` and `look:hand-drawn`. A finding's id carries its
+'balanced' }`, `embedFontImport`, `shadow`, `look:tufte` and `look:hand-drawn`. A finding's id carries its
 cell, `fixture/pele-100.mmd [font-arial]`, and so does the approval that would
 pass it. `--cells a,b` narrows the cells; `--families` and `--ids` narrow the
 sample too, so the sample's other families run only without `--families`.

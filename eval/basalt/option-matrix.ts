@@ -25,6 +25,8 @@ export const OPTION_CELLS: readonly OptionCell[] = [
   { id: 'compact', options: () => ({ compact: true }) },
   { id: 'security-strict', options: () => ({ security: 'strict' }) },
   { id: 'quality-balanced', options: () => ({ graphLayout: { quality: 'balanced' } }) },
+  { id: 'font-import', options: () => ({ embedFontImport: true }) },
+  { id: 'shadow', options: () => ({ shadow: true }) },
   { id: 'look-tufte', options: () => ({ style: 'look:tufte' }) },
   { id: 'look-hand-drawn', options: () => ({ style: 'look:hand-drawn' }) },
 ]
