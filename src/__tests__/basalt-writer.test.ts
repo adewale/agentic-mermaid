@@ -1,4 +1,7 @@
 import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
+import type { UndigestedWrittenGraphSvg } from '../basalt/svg/graph-document.ts'
+import type { PaintLayoutCertification } from '../scene/paint-certification.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
 import { placeRouteStateNotes, refreshRouteStateNoteDrawing } from '../basalt/graph/route/notes.ts'
@@ -53,7 +56,8 @@ import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
 
 /** The write and finish steps a public render runs on its selected rows. */
 const writeRequest = (value: ReturnType<typeof nativeRouteRequest>) => withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => write())
-const finishRequest = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (_paint, secure) => secure())
+// Asks for certification, as verify does (plan decision 45).
+const finishRequest = (output: WrittenGraphDocument) => withCertificationAsked('refuse', () => withWrittenGraphSvgPaint(output, undefined, (_paint, secure) => secure())) as UndigestedWrittenGraphSvg & { readonly paint: PaintLayoutCertification }
 
 /** A built-in producer's own direct drawing carries the colours and numbers
  * finishing writes for backend bytes (W5.14). */

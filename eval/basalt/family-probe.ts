@@ -31,6 +31,8 @@ export async function probeFamily(family: string, load: () => Promise<Entry>): P
   const { realDiagrams } = await import('../quality/real-diagrams.ts')
   const { renderMermaidSVG, renderMermaidSVGWithReceipt } = await import('../../src/index.ts')
   const { withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
+  // Certification is opt-in (plan decision 45): the probe asks for it.
+  const { withCertificationAsked } = await import('../../src/shared/certification-ask.ts')
   const entry = await load()
   const diagrams = (await realDiagrams()).filter(d => d.family === family).filter(d => !ids || ids.includes(d.id))
   let served = false
@@ -61,7 +63,7 @@ export async function probeFamily(family: string, load: () => Promise<Entry>): P
   const status = (cert: unknown) => cert === undefined || cert === null ? 'none' : (cert as { status?: string }).status ?? 'unknown'
   const run = (f: () => ReturnType<typeof renderMermaidSVGWithReceipt>) => {
     try {
-      const r = f(), cert = r.receipt?.layoutCertification
+      const r = withCertificationAsked('refuse', f), cert = r.receipt?.layoutCertification
       return { svg: r.svg, status: status(cert), cert: JSON.stringify(cert ?? null).replace(/"operations":\d+/g, ""), receipt: JSON.stringify(r.receipt).replace(/"operations":\d+/g, '') }
     } catch (error) { return { svg: `ERROR ${String((error as Error)?.message ?? error)}`, status: 'error', cert: '', receipt: '' } }
   }

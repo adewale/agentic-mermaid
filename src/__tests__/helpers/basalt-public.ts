@@ -10,6 +10,7 @@ import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceE
 import * as assertions from '../../scene/assertions.ts'
 import type { PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import type { RenderOptions } from '../../types.ts'
+import { withCertificationAsked } from '../../shared/certification-ask.ts'
 import { withoutCertificationOperations } from './certification-operations.ts'
 import { onOriginalPath } from './original-path.ts'
 
@@ -23,11 +24,12 @@ function directly<T>(run: () => T): T {
   try { return uncached(run) } finally { crossChecks.mockRestore() }
 }
 
-/** Public renders on Basalt's pipeline. */
-export function onBasalt<T>(run: () => T): T { return directly(() => withBasaltPublicSvg(run)) }
+/** Public renders on Basalt's pipeline. They ask for certification (plan
+ * decision 45), as these helpers compare and read certificates. */
+export function onBasalt<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => withBasaltPublicSvg(run))) }
 
 /** The same renders on the original pipeline. */
-export function onOriginal<T>(run: () => T): T { return directly(() => onOriginalPath(run)) }
+export function onOriginal<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => onOriginalPath(run))) }
 
 export interface BasaltRender extends ReturnType<typeof renderMermaidSVGWithReceipt> {
   /** The drawing this render's one paint certification read, and its result. */

@@ -4,6 +4,7 @@ import { writtenMarkerDescriptor } from './marker-definition.ts'
 import { readConnectorContour, connectorPathContours, readConnectorEndpointAnchors } from '../../scene/connector-geometry.ts'
 import { retainUnmeasuredPaintText, shapePaints, textPaints, type UnmeasuredPaintText, type PaintGeometryRead, type ScenePaintGeometry, type ScenePaintGeometryInspection, type DirectPaintReadSource, type ConnectorPaintRead } from '../../scene/inspection.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
+import { retainUnobservedPaint } from '../../scene/paint-viewport.ts'
 import { composedTransform, paintedBox, lineStrokeReadBounds, primitivePaintBounds, pointEnvelopeBounds, shapePaintReadBounds, unionSceneBounds, transformedBounds, paintedStrokeExtent, connectorPaintReadBounds, connectorMarkerReadRegions, readConnectorStrokeHasJoins, ribbonCubicPointBounds, type PaintBoundsScalar } from '../../scene/bounds.ts'
 import { certifyPaintReads, MAX_ISSUES, type PaintCertificationOptions, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { directPaintOccurrenceMatrix, directPaintParentTransform } from '../../scene/inspection.ts'
@@ -35,6 +36,7 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
   const source = readRecordedGraphEmissionWork(recorded, output.components), program = recorded.paint.program
   if (source.outsideOriginalLimits.length) return undefined
   const header = source.header, recorder = createReadPaintRecorder(header), gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
+  const unobserved = new Set<string>()
   const leafObservations = output.components.labelLeaves?.observation
   if (!leafObservations) throw new TypeError('Written graph lost its actual leaf observations')
   const surfaceIndices = new Map(output.surfaces.map((surface, at) => [surface.sourceIndex, at]))
@@ -294,6 +296,7 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
     }
     const status = hidden ? 'non-painting' : measured(bounds) ? 'measured' : 'unmeasured'
     const observation = source.observations[entry.order]
+    if (!entry.context.conditional && Number.isFinite(groupOpacity) && observation?.observed !== true) unobserved.add(entry.key)
     const primitive: Omit<ScenePaintGeometry, 'order'> = ({ key: entry.key, id: entry.id, role: entry.role, kind: entry.kind, owner: entry.owner, ancestors: entry.ancestors, coverage: status,
       ...(measured(bounds) && !hidden ? { bounds: (bounds) } : {}), ...(!hidden && !measured(bounds) ? { reason: 'missing-paint-geometry' } : {}),
       ...(entry.context.conditional || !Number.isFinite(groupOpacity) || observation?.observed !== true ? { visibility: 'conditional' as const } : {}), ...(groupOpacity < 1 ? { groupOpacity } : {}), ...(entry.kind === 'text' ? { text: ({ measurement: measurement ?? 'unavailable' }) } : {}),
@@ -304,6 +307,7 @@ export function readWrittenGraphPaint(recorded: RecordedGraphDocument, output: W
   const inspection = recorder.finish()
   retainUnmeasuredPaintText(inspection, unmeasured)
   retainDirectPaintReadEmission(inspection, { operations: source.operations, exhausted: source.exhausted, uncertain: source.uncertain, header, workModel: program.workModel }, primitive => source.observations[primitive.order]?.observed === true)
+  retainUnobservedPaint(inspection, unobserved)
   return ({ inspection, complete: gaps.length === 0, gaps: (gaps) })
 }
 

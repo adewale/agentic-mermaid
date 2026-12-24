@@ -32,11 +32,14 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { replaceSvgRootStartTag, svgAttribute, svgRootStartTag } from './svg-structure.ts'
 import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
-import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
+import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
+import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
+import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
+import { capturePerformanceExperimentScope } from './experimental-performance.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, retainGraphicalOutput, type GraphicalOutput } from './output-cache.ts'
 import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
-import { stagedGraphLayout } from './basalt/scene/selection.ts'
+import { captureStagedGraphLayoutScope, stagedGraphLayout } from './basalt/scene/selection.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
@@ -49,13 +52,16 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { basaltGraphKitSelection, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { basaltGraphKitSelection, captureStagingScope, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
   readonly executionDecision: RenderExecutionDecision
   readonly layoutCertification?: PaintLayoutCertification
+  /** The viewport the drawing was widened to, when its paint reached past
+   * the canvas; computed on every render, certified or not. */
+  readonly repairedViewport?: PaintViewport
 }
 
 /** Private receipt-bearing artifact consumed by public SVG and PNG adapters. */
@@ -163,6 +169,7 @@ function renderPositionedWithTextMeasurement(
   let rawSvg: string
   let preparedText = false
   let layoutCertification: PaintLayoutCertification | undefined
+  let viewport: PaintViewport | undefined
   let drawing: ReturnType<typeof retainedDirectDrawing>
   if (executionPlan.mode === 'scene') {
     drawing = capture ? undefined : measureRenderStage('drawing', () => retainedDirectDrawing(request, layout))
@@ -170,8 +177,15 @@ function renderPositionedWithTextMeasurement(
     // A sketch is drawn before its certificate, which reads what it painted;
     // the output reuses that drawing. A captured render draws its own copy.
     const sketch = drawing || capture ? undefined : measureRenderStage('backend', () => retainedSketchRender(request, layout))
-    layoutCertification = measureRenderStage('paint-certification', () => positionedPaintCertification(request, layout))
-    if (paintCertificationRefuses(request, layoutCertification)) throw new PaintLayoutCertificationError(layoutCertification)
+    // Certification is computed for a caller who asks (plan decision 45); the
+    // drawn viewport comes from the paint envelopes on every render.
+    if (certificationAsked(request)) {
+      layoutCertification = measureRenderStage('paint-certification', () => positionedPaintCertification(request, layout))
+      if (paintCertificationRefuses(request, layoutCertification)) throw new PaintLayoutCertificationError(layoutCertification)
+    }
+    viewport = executionPlan.backend?.inputName !== 'default' ? undefined
+      : layoutCertification ? layoutCertification.repairs.length ? layoutCertification.viewport : undefined
+        : positionedPaintRepair(request, layout)
     rawSvg = drawing?.svg ?? sketch?.svg ?? measureRenderStage('backend', () => {
       const backendContext = sceneBackendContext(request)
       capture?.begin(backendContext, scene!)
@@ -184,7 +198,7 @@ function renderPositionedWithTextMeasurement(
     rawSvg = measureRenderStage('backend', () => family.renderSvg!(context))
   }
   assertFinalSvgByteBudget(rawSvg, 'backend/family SVG output')
-  return finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered
+  return finishBackendGraphicalDrawing(request, rawSvg, preparedText, layoutCertification, viewport, context.colors, layout.injectAccessibility ?? true, securityDiagnostics, capture, drawing?.written === true).rendered
 }
 
 /** The same original finishing body consumes new or cached backend bytes.
@@ -194,7 +208,7 @@ function renderPositionedWithTextMeasurement(
  * written (W5.14). */
 export function finishBackendGraphicalDrawing(
   request: ResolvedRenderRequest, rawSvg: string, preparedText: boolean,
-  layoutCertification: PaintLayoutCertification | undefined, colors: DiagramColors,
+  layoutCertification: PaintLayoutCertification | undefined, viewport: PaintViewport | undefined, colors: DiagramColors,
   injectAccessibilityEnabled: boolean, securityDiagnostics: OutputSecurityDiagnostic[], capture?: ScenePartCapture,
   written = false,
 ): { rendered: ResolvedGraphicalExecution; diagnostics: readonly OutputSecurityDiagnostic[] } {
@@ -213,8 +227,10 @@ export function finishBackendGraphicalDrawing(
   const securityPolicy = graphicalOutputSecurityPolicy(family, executionPlan.backend?.backend)
   const carried = trustedProducer ? xmlCarriableText(rawSvg) : rawSvg
   let svg = written ? carried : inlineResolvedColors(carried, colors)
-  const repaired = !!layoutCertification?.repairs.length && executionPlan.backend?.inputName === 'default'
-  if (repaired) svg = expandSvgViewport(svg, layoutCertification!.viewport)
+  // The repaired viewport, decided from the paint envelopes as the drawing
+  // was inspected, whether or not a certificate was asked for.
+  const repaired = viewport !== undefined && executionPlan.backend?.inputName === 'default'
+  if (repaired) svg = expandSvgViewport(svg, viewport!)
   assertFinalSvgByteBudget(svg, 'color-resolved SVG output')
   if (!preparedText) svg = fitUncalibratedSvgText(svg, request.appearance.font)
   assertFinalSvgByteBudget(svg, 'font-geometry-fitted SVG output')
@@ -253,7 +269,7 @@ export function finishBackendGraphicalDrawing(
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')
   return { rendered: Object.freeze({ svg, executionDecision: executionPlan.executionDecision!,
-    ...(layoutCertification ? { layoutCertification } : {}),
+    ...(layoutCertification ? { layoutCertification } : {}), ...(repaired ? { repairedViewport: viewport } : {}),
   }), diagnostics: secured.diagnostics }
 }
 
@@ -321,13 +337,24 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   emitResolvedConfigDiagnostics(request)
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
-  // The pipeline is part of the key: its producers' receipts may differ.
-  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelection()])
+  const key = graphicalRequestKey(request, staged, consumeLayout)
   const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
-  if (cached) return graphicalOutputArtifact(request, cached)
+  // A hit answers a caller who asks only when it holds a certificate; an
+  // answer rendered without one is rendered again, asking (decision 45).
+  if (cached && (cached.layoutCertification || !certificationAsked(request))) return graphicalOutputArtifact(request, cached, staged, consumeLayout)
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
   const rendered = renderResolvedMermaidSVG(request, staged, securityDiagnostics, consumeLayout)
-  if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics)
+  if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics, { staged, consumeLayout })
+  return graphicalOutputArtifact(request, retainRenderedOutput(request, key, rendered, securityDiagnostics), staged, consumeLayout)
+}
+
+/** The output cache key: the pipeline is part of it, as its producers'
+ * receipts may differ. A layout consumer's render is never cached. */
+function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): string | undefined {
+  return consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelection()])
+}
+
+function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
   const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
   const output: GraphicalOutput = {
@@ -335,7 +362,34 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
     ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
   }
   retainGraphicalOutput(key, output)
-  return graphicalOutputArtifact(request, output)
+  return output
+}
+
+/** A render already positioned by its caller (verify, a layout consumer) is
+ * certified again on the positioned path, never a staged writer's. */
+const positionedRender: GraphicalLayoutConsumer = { validate() {}, consume() {} }
+
+/** The certificate of a render that did not ask, for its receipt's first
+ * read: the same request rendered again, asking, under the selection the
+ * render saw. Determinism makes the drawing the same, which is checked; the
+ * certificate is written into the output cache for later hits. Holding the
+ * drawing instead would keep about 20 times a receipt's memory alive. */
+function certificateOnRequest(request: ResolvedRenderRequest, svg: string, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): (() => PaintLayoutCertification | undefined) | undefined {
+  // Only a Scene render has a certificate; a family's own SVG has none.
+  if (resolvedRenderExecutionPlanOf(request).mode !== 'scene') return undefined
+  const scope = captureStagingScope(), layoutScope = captureStagedGraphLayoutScope(), experiments = capturePerformanceExperimentScope()
+  return () => scope(() => layoutScope(() => experiments(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+    const key = graphicalRequestKey(request, staged, consumeLayout)
+    const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
+    if (cached?.layoutCertification) return cached.layoutCertification
+    const securityDiagnostics: OutputSecurityDiagnostic[] = []
+    const rendered = consumeLayout
+      ? renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), securityDiagnostics)
+      : renderResolvedMermaidSVG(request, staged, securityDiagnostics)
+    if (rendered.svg !== svg) throw new Error('A render asked for its certificate drew different output; rendering is not deterministic')
+    if (key !== undefined) retainRenderedOutput(request, key, rendered, securityDiagnostics)
+    return rendered.layoutCertification
+  })))))
 }
 
 /** Complete an already-rendered private request without positioning again. */
@@ -343,31 +397,44 @@ export function graphicalSvgArtifact(
   request: ResolvedRenderRequest,
   rendered: ResolvedGraphicalExecution,
   securityDiagnostics: OutputSecurityDiagnostic[],
+  // How it was rendered; by default positioned by its caller (verify, the
+  // resolved Scene), and certified again on that path.
+  via: { readonly staged: StagedGraphicalRenderer | undefined; readonly consumeLayout: GraphicalLayoutConsumer | undefined } | { readonly certificate: () => PaintLayoutCertification | undefined } = { staged: undefined, consumeLayout: positionedRender },
 ): GraphicalSvgArtifact {
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
-  return lazyGraphicalArtifact(rendered.svg, () => graphicalReceipt(receiptOf(request, securityDiagnostics), rendered.svg, rendered.executionDecision, layoutCertification))
+  const certificate = layoutCertification ? () => layoutCertification
+    : 'certificate' in via ? via.certificate : certificateOnRequest(request, rendered.svg, via.staged, via.consumeLayout)
+  return lazyGraphicalArtifact(rendered.svg, () => graphicalReceipt(receiptOf(request, securityDiagnostics), rendered.svg, rendered.executionDecision, certificate))
 }
 
 /** A request answered from a finished output: the receipt's request fields
  * are this request's own, its render evidence is the output's. */
-function graphicalOutputArtifact(request: ResolvedRenderRequest, output: GraphicalOutput): GraphicalSvgArtifact {
+function graphicalOutputArtifact(request: ResolvedRenderRequest, output: GraphicalOutput, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): GraphicalSvgArtifact {
+  const layoutCertification = output.layoutCertification
+  const certificate = layoutCertification ? () => layoutCertification : certificateOnRequest(request, output.svg, staged, consumeLayout)
   return lazyGraphicalArtifact(output.svg, () => {
     const receipt = receiptOf(request, output.securityDiagnostics)
     return graphicalReceipt({
       ...receipt,
       ...(output.layoutOptimization ? { layoutOptimization: output.layoutOptimization } : {}),
       ...(output.layoutDecisions.length ? { layoutDecisions: output.layoutDecisions } : {}),
-    }, output.svg, resolvedRenderExecutionPlanOf(request).executionDecision!, output.layoutCertification)
+    }, output.svg, resolvedRenderExecutionPlanOf(request).executionDecision!, certificate)
   })
 }
 
-function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionDecision: RenderExecutionDecision, layoutCertification: PaintLayoutCertification | undefined): RenderRequestReceipt {
+/** The receipt; its `layoutCertification`, when the drawing has one, is read
+ * from `certificate` on first access (plan decision 45). */
+function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionDecision: RenderExecutionDecision, certificate: (() => PaintLayoutCertification | undefined) | undefined): RenderRequestReceipt {
   const outputDigest = renderedSvgDigest(svg)
-  return Object.freeze({
+  const base: RenderRequestReceipt = Object.freeze({
     ...receipt,
     graphicalProjectionDigest: outputDigest,
     executionDecision,
-    ...(layoutCertification ? { layoutCertification: Object.freeze({ ...layoutCertification, outputDigest }) } : {}),
+  })
+  if (!certificate) return base
+  return withLazyReceiptCertification(base, () => {
+    const layoutCertification = certificate()
+    return layoutCertification ? Object.freeze({ ...layoutCertification, outputDigest }) : undefined
   })
 }
 

@@ -2,7 +2,8 @@ export { ResolvedSceneError, type ResolvedSceneFeature } from '../scene/resolved
 export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResolvedScene } from '../resolved-scene.ts'
 export { RESOLVED_SCENE_VERSION, type ResolvedScene } from '../scene/resolved-types.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
-import { renderedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { hasRenderedPaintCertification, renderedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 // ============================================================================
 // agentic-mermaid — runtime-neutral agent surface (v4).
 // Everything here is pure JS/TS (elkjs bundled build included) and safe to
@@ -495,7 +496,10 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   if (!familyLayout) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
-    receipt: { ..._receiptOf(request), ...(renderedPaintCertification(familyLayout) ? { layoutCertification: renderedPaintCertification(familyLayout) } : {}) },
+    // The certificate is read when the receipt's field is (plan decision 45).
+    receipt: hasRenderedPaintCertification(familyLayout)
+      ? withLazyReceiptCertification(_receiptOf(request), () => renderedPaintCertification(familyLayout))
+      : _receiptOf(request),
   }
 }
 
@@ -515,8 +519,7 @@ function enrichRenderedLayout(d: ParsedDiagram, layout: RenderedLayout, opts: La
     const renderedIds = new Set<string>([...layout.nodes, ...layout.groups, ...layout.edges].map(element => element.id))
     next.actions = (d.body.kind === 'extension' || d.body.kind === 'preserved' ? [] : collectRenderedActionRecords(d as ValidDiagram)).filter(a => renderedIds.has(a.target)).map(a => ({ ...a, regionId: a.regionId ?? `node:${a.target}` }))
   }
-  const certification = renderedPaintCertification(layout)
-  if (certification) retainRenderedPaintCertification(next, certification)
+  if (hasRenderedPaintCertification(layout)) retainRenderedPaintCertification(next, () => renderedPaintCertification(layout)!)
   return next
 }
 

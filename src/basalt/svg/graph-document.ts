@@ -1,6 +1,7 @@
 import { groupLanePathData, mapGroupLanePathProgram, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { decodeXML } from 'entities'
 import { graphicalOutputSecurityMode, paintCertificationRefuses } from '../../shared/graphical-output.ts'
+import { certificationAsked } from '../../shared/certification-ask.ts'
 import { applyOutputSecurityFindings, isSafeActionHref, type SecurityFindings, type OutputSecurityDiagnostic } from '../../output-security.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { certifyWrittenGraphPaint, readWrittenGraphPaint, type WrittenGraphPaintRead } from './paint-read.ts'
@@ -127,7 +128,7 @@ export interface ConstructedGraphPaintInputs {
 export interface UndigestedWrittenGraphSvg {
   readonly output: WrittenGraphDocument
   readonly svg: string
-  readonly paint: PaintLayoutCertification
+  readonly paint?: PaintLayoutCertification
   readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[]
 }
 type GraphLayoutPaint = Readonly<{
@@ -415,15 +416,24 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   return result(recorded, written.svg, output, read, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert, characters)
 }
 
-/** The actual checked paint is available at the original backend-cache
- * publication point, before refusal/security. Only secure continues finishing;
- * public request receipts retain their original lazy digest. */
-export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification, secure: () => UndigestedWrittenGraphSvg) => T): T {
+/** A written drawing's certificate: computed once, on the first ask, from the
+ * paint read the writer recorded, and the same answer on every later ask.
+ * Whichever writer produced the drawing, this is the one way to certify it. */
+export function writtenGraphCertificate(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
+  let certificate: PaintLayoutCertification | undefined
+  return () => certificate ??= composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
+}
+
+/** The checked paint, for a caller who asked (plan decision 45), at the
+ * original backend-cache publication point, before refusal/security. Only
+ * secure continues finishing; public request receipts retain their original
+ * lazy digest. */
+export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined, use: (paint: PaintLayoutCertification | undefined, secure: () => UndigestedWrittenGraphSvg) => T): T {
   const input = output.inputs, request = input.recorded.drawing!.request
   validateDirectSceneHeader(input.recorded.data.finalHeader!)
-  const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
+  const paint = certificationAsked(request) ? writtenGraphCertificate(output, layout)() : undefined
   return use(paint, () => {
-    if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+    if (paint && paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
     if (output.boundary === 'backend') assertFinalSvgByteBudget(output.svg, 'constructed final SVG output')
     output.admitPrecompact?.()
     if (output.finishing?.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')

@@ -26,3 +26,18 @@ export function withPerformanceExperiments<T>(names: readonly PerformanceExperim
     scoped = previous
   }
 }
+
+/** The diagnostic experiment scope now in force, to restore around a later
+ * render of the same request. */
+export function capturePerformanceExperimentScope(): <T>(run: () => T) => T {
+  const captured = scoped
+  return run => {
+    const previous = scoped
+    scoped = captured
+    try {
+      return run()
+    } finally {
+      scoped = previous
+    }
+  }
+}

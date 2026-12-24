@@ -1,6 +1,7 @@
 import { isOriginalEnrolledDefaultBackend } from '../scene/backend.ts'
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { applyOutputSecurityPolicy, applyWrittenOutputSecurityPolicy } from '../output-security.ts'
+import { certificationMayRefuse } from './certification-ask.ts'
 import { canonicalTextDigest, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../render-contract.ts'
 import { paintFailureIsDrawable, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from '../scene/scene-validation-core.ts'
@@ -29,12 +30,14 @@ export function renderedSvgDigest(value: unknown): string {
 }
 
 /** The one render decision on a final paint proof. Strict layout safety needs
- * a passed proof. Report safety refuses a failed default-backend proof only
+ * a passed proof. Under report safety only a caller who asked with `refuse`
+ * (verify, the edit gate, an explicit CLI or MCP ask) is refused a failed
+ * default-backend proof, and only
  * when paint may be clipped; other failures (covered text or markers, a
  * connector across a card, text past its region) render and verify reports
  * them (see `reportedPaintFailure`), as rough backends already rendered. */
 export function paintCertificationRefuses(request: ResolvedRenderRequest, certification: PaintLayoutCertification): boolean {
   if (request.renderOptions.layoutSafety === 'strict') return certification.status !== 'passed'
-  return certification.status === 'failed' && resolvedRenderExecutionPlanOf(request).backend?.inputName === 'default' && !paintFailureIsDrawable(certification)
+  return certificationMayRefuse() && certification.status === 'failed' && resolvedRenderExecutionPlanOf(request).backend?.inputName === 'default' && !paintFailureIsDrawable(certification)
 }
 

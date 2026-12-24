@@ -52,3 +52,37 @@ test('viewport wrapping preserves an actual host failure and restores the surrou
     expect(onBasalt(() => renderMermaidSVG(normal, options))).toBe(onOriginal(() => renderMermaidSVG(normal, options)))
   }
 })
+
+// The drawn viewport holds every painted stroke, whatever the paint work
+// allowance observed: the allowance belongs to the certificate (plan
+// decision 45). One hundred edge colours each write a marker definition,
+// whose characters exhaust the allowance; before the fix the stroke of A left
+// the viewBox once they did. Scene assertions lift the allowance, so this
+// runs as a public render runs, with them off.
+test('the viewBox holds a stroke past the canvas, before and after the paint allowance is spent', () => {
+  const stroked = 'flowchart LR\nA((x)) --> B\nstyle A stroke-width:200px,stroke:#f00'
+  const exhausting = [stroked, ...Array.from({ length: 100 }, (_, i) => `B --> C${i}`),
+    ...Array.from({ length: 100 }, (_, i) => `linkStyle ${i + 1} stroke:#${(0x100000 + i * 4099).toString(16).slice(-6)}`)].join('\n')
+  const probe = `
+    const { renderMermaidSVG, renderMermaidSVGWithReceipt } = await import(${JSON.stringify(new URL('../index.ts', import.meta.url).href)});
+    console.log(JSON.stringify(${JSON.stringify([stroked, exhausting])}.map(source => {
+      const plain = renderMermaidSVG(source), asked = renderMermaidSVGWithReceipt(source), certificate = asked.receipt.layoutCertification;
+      return { plain, asked: asked.svg, repairs: certificate.repairs, viewport: certificate.viewport, codes: certificate.issues.map(issue => issue.code) };
+    })));
+  `
+  const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+  expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
+  const [shown, spent] = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<{ plain: string; asked: string; repairs: string[]; viewport: object; codes: string[] }>
+  expect(spent!.codes).toContain('CHECK_BUDGET')
+  expect(shown!.codes).not.toContain('CHECK_BUDGET')
+  for (const row of [shown!, spent!]) {
+    expect(row.asked).toBe(row.plain)
+    const [x, y, width, height] = /<svg[^>]*\bviewBox="([^"]+)"/.exec(row.plain)![1]!.split(' ').map(Number) as [number, number, number, number]
+    const [cx, cy, r, stroke] = /<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"[^>]*stroke-width="([^"]+)px"[^>]*data-id="node-shape:A"/.exec(row.plain)!.slice(1).map(Number) as [number, number, number, number]
+    const reach = r + stroke / 2
+    expect([cx - reach >= x, cy - reach >= y, cx + reach <= x + width, cy + reach <= y + height]).toEqual([true, true, true, true])
+    // The certificate a caller asks for reports the viewport that was drawn.
+    expect(row.repairs).toEqual(['expand-viewport'])
+    expect(row.viewport).toEqual({ x, y, width, height })
+  }
+}, 30000)

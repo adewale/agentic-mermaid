@@ -145,6 +145,23 @@ export function installBasaltFlowchartState(renderer: StagedGraphicalRenderer): 
 /** The other graph-kit families' renderers; each declines what it does not serve. */
 export function installBasaltGraphKit(renderers: readonly StagedGraphicalRenderer[]): void { kitRenderers = renderers }
 
+/** The staging selection now in force, to restore around a later render of
+ * the same request (a receipt's certificate, plan decision 45). */
+export function captureStagingScope(): <T>(run: () => T) => T {
+  const captured = selection, kit = basaltGraphKit
+  return run => {
+    const previous = selection, previousKit = basaltGraphKit
+    selection = captured
+    basaltGraphKit = kit
+    try {
+      return run()
+    } finally {
+      selection = previous
+      basaltGraphKit = previousKit
+    }
+  }
+}
+
 export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
   return selection.render ?? (basaltGraphKit !== 'current' && flowchartStateRenderer ? graphKitRenderer : undefined)
 }
