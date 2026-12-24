@@ -1624,6 +1624,38 @@ if a family's Basalt path is not faster than its current one.
     - **Not opened.** No geometry-changing work (Phase B) starts from this
       decision.
 
+39. Symbols Inter draws within the reserve are certified (owner decision,
+    24 December 2026). This is step 2 of decision 38 and amends decision
+    29.
+    - **Evidence.** 22 of the 656 real diagrams are `unverified`, and
+      refused by `layoutSafety: 'strict'`, because a label holds a
+      character outside the measured set. The layout already reserves
+      1.2em for every non-ASCII glyph, and Inter draws most of these
+      symbols narrower than that. In Chromium, 7,832 strings of 249 such
+      symbols (singles, runs of 30, mixes with Latin text) had no ink past
+      the certified band with Inter loaded.
+    - **The rule.** A character counts as measured when Inter has a glyph
+      for it in all four weights, its advance is at most the 1.2em reserve
+      and its ink fits the existing overhang, and the text's face resolves
+      to Inter. The list is generated from the font files, and the
+      condition is stated beside the reserve so that changing the reserve
+      breaks the check. A wider glyph is never admitted by widening the
+      band: nothing checks that a label's ink stays inside its node, so a
+      pass is honest only because the reserve sizes the node (a node of 60
+      "↔" passed in a trial that widened the band, with ink wider than the
+      node).
+    - **Effect.** 13 of the 22 move to `passed` with no layout change and
+      no SVG byte change; about 0.45 KB gzip per bundle.
+    - **The Sequence actor-menu icon** is drawn as three middle dots
+      (U+00B7) in place of "⋯" (U+22EF), which Inter lacks. This changes
+      the SVG of the two real Sequence diagrams that show it
+      (`sequenceDiagram.md#36` and `#37`); the owner approves that
+      difference by name (decision 25), and both then certify.
+    - **Left unverified:** "↔" (1.34em), emoji and CJK. They need fitted
+      text (`textLength`), which bounds ink in Chromium and in the PNG
+      path but is untested in Firefox and Safari. That waits for a check
+      in those browsers and a separate proposal.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

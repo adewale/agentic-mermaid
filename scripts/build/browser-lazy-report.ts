@@ -161,7 +161,7 @@ if (yamlOutputs.some(path => !yamlFiles.includes(path))) throw new Error('YAML p
 // flowchart with `layout: swimlane`, a stateDiagram's comments (the State
 // family chunk), a parser error's positions, `layoutOptimization`,
 // `fontMetrics: 'bundled-inter'`, a non-default backend, and ELK (budgeted
-// below for every family whose path reaches its solver seam). A new dynamic
+// below for every family whose render imports its solver seam). A new dynamic
 // chunk therefore counts against the ceiling until it is named here.
 const INPUT_DEMANDS: readonly RegExp[] = [
   /^src\/shared\/mermaid-yaml-runtime\.ts$/,
@@ -201,45 +201,48 @@ function outputFor(input: string): string {
   if (!output) throw new Error(`Metafile has no output for dynamic import ${input}`)
   return output
 }
-/** Static closure of the roots, extended through every dynamic import that
- * is neither an input-conditional demand nor the graph-kit switch's edge. */
-function renderClosure(roots: readonly string[]): string[] {
-  const seen = new Set<string>()
-  const visit = (path: string) => {
-    if (seen.has(path)) return
-    const output = metafile.outputs[path]
-    if (!output) throw new Error(`Metafile references missing output: ${path}`)
-    seen.add(path)
-    for (const imported of output.imports) if (imported.kind !== 'dynamic-import') visit(imported.path)
-    for (const input of Object.keys(output.inputs)) {
-      if (switchModules.has(input)) continue
-      for (const target of dynamicTargets(input)) if (!INPUT_DEMANDS.some(pattern => pattern.test(target))) visit(outputFor(target))
+/** What a render from these source modules imports, and the files it fetches.
+ * Follows source imports, not chunks: a chunk also holds modules that other
+ * families need, and their dynamic imports are not this render's. A dynamic
+ * import counts unless it is an input-conditional demand or the graph-kit
+ * switch's edge; each fetched module brings its chunk's static closure. */
+function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; files: string[] } {
+  const modules = new Set<string>(), fetched = new Set(roots.map(outputFor))
+  const visit = (input: string) => {
+    if (modules.has(input)) return
+    modules.add(input)
+    for (const imported of metafile.inputs[input]?.imports ?? []) {
+      if (imported.kind === 'dynamic-import') {
+        if (switchModules.has(input) || INPUT_DEMANDS.some(pattern => pattern.test(imported.path))) continue
+        fetched.add(outputFor(imported.path))
+      }
+      visit(imported.path)
     }
   }
   for (const root of roots) visit(root)
-  return [...seen].sort()
+  return { modules, files: staticClosure([...fetched]) }
 }
 
 // A family can still demand ELK after its initial download. Preserve that
-// transfer in the ceilings, deriving consumers from the emitted solver seam on
-// the family's render path rather than maintaining a second family roster.
-// The older non-lazy provider also identifies consumers when measuring a
-// baseline.
-const elkConstructorOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => /^src\/elk-solver(?:\.lazy)?\.ts$/.test(input) || (MEASURE_ONLY && /^src\/elk-constructor(?:\.lazy)?\.ts$/.test(input))))
-if (elkConstructorOutputs.length === 0) throw new Error('ELK implementation has no emitted solver seam')
+// transfer in the ceilings, deriving consumers from the solver seam among the
+// modules a family's render imports rather than maintaining a second family
+// roster. The older non-lazy provider also identifies consumers when
+// measuring a baseline.
+const isElkSeam = (input: string) => /^src\/elk-solver(?:\.lazy)?\.ts$/.test(input) || (MEASURE_ONLY && /^src\/elk-constructor(?:\.lazy)?\.ts$/.test(input))
+if (![...outputOfInput.keys()].some(isElkSeam)) throw new Error('ELK implementation has no emitted solver seam')
 type SwitchSetting = 'off' | 'on'
 interface RenderPath {
-  /** Static closure plus the dynamic chunks the render path takes; ELK when it reaches the solver seam. */
+  /** Static closure plus the dynamic chunks the render path takes; ELK when it imports the solver seam. */
   files: string[]
   /** `files` plus the complete YAML transfer: what the ceilings judge. */
   budgeted: string[]
   elk: boolean
 }
 function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderPath {
-  const roots = [entry, renderCore, familyOutputs[id], ...(setting === 'on' ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))).map(outputFor) : [])]
-  const reached = renderClosure(roots)
-  const elk = elkConstructorOutputs.some(path => reached.includes(path))
-  const files = elk ? staticClosure([...reached, elkOutput]) : reached
+  const roots = [metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...(setting === 'on' ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : [])]
+  const render = renderGraph(roots)
+  const elk = [...render.modules].some(isElkSeam)
+  const files = elk ? staticClosure([...render.files, elkOutput]) : render.files
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
 }
 // The ceilings judge the path a default render takes: the switch setting of
