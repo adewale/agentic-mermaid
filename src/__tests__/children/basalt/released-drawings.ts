@@ -1,22 +1,31 @@
-// Prints which of eight recorded drawings one collection leaves alive. Run it
+// Prints which of eight finished layouts one collection leaves alive. Run it
 // with concurrent compilation off (see basalt-writer.test.ts): a compilation
-// under way in the background keeps the values it read, a drawing among them,
+// under way in the background keeps the values it read, a layout among them,
 // for as long as it runs, which under load is seconds.
 import '../../../index.ts'
 import { withResolvedRouteGraphRequest } from '../../../basalt/graph/resolved-produce.ts'
-import { writeFinalGraphSvg } from '../../../basalt/svg/graph-document.ts'
-import { recordRouteGraphDocument } from '../../../basalt/svg/graph-connectors.ts'
+import type { WrittenGraphDocument } from '../../../basalt/svg/graph-document.ts'
+import { withRouteGraphSvgTitleCheck, writeFinalRouteGraphSvg } from '../../../basalt/svg/graph-connectors.ts'
 import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
 
-const draw = (idPrefix: string): WeakRef<object> => {
-  const request = resolveRenderRequestForExecution('flowchart LR\nA --> B\nB <--> C', {}, 'svg')
-  const value = withResolvedRouteGraphRequest(request, scope => scope.withProducer(producer => producer.produce()))
-  const recorded = recordRouteGraphDocument(value.state, value.canvas, value.request)
-  writeFinalGraphSvg(recorded, { idPrefix })
-  return new WeakRef(recorded)
+const SOURCES = ['flowchart LR\nA --> B\nB <--> C', 'flowchart TD\nsubgraph S[Group]\nA@{ icon: "book", label: "Known" } -->|label| B@{ shape: docs, label: "Docs" }\nend\nB --> C[(Data)]',
+  'stateDiagram-v2\n[*] --> A\nA --> B\nnote right of A : attached', '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[First]\nA\nend\nsubgraph Two[Second]\nB\nend\nA --> B']
+// What a certificate computed later would need; holding it must hold no layout.
+const records: unknown[] = []
+const draw = (source: string, idPrefix: string): WeakRef<object>[] => {
+  const request = resolveRenderRequestForExecution(source, { idPrefix }, 'svg'), refs = [new WeakRef<object>(request)]
+  const keep = ({ header, inspection, gaps, labels, viewport, shadow }: WrittenGraphDocument) => { records.push({ header, inspection, gaps, labels, viewport, shadow }) }
+  withResolvedRouteGraphRequest(request, scope => {
+    if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => { refs.push(new WeakRef(drawing.drawing.geometry)); keep(writeFinalRouteGraphSvg(drawing, request).output) })
+    const value = scope.withProducer(producer => producer.produce())
+    refs.push(new WeakRef(value.state.geometry))
+    withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => keep(write()))
+  })
+  return refs
 }
-const drawings = Array.from({ length: 8 }, (_, at) => draw(`released-${at}-`))
+const drawings = Array.from({ length: 8 }, (_, at) => draw(SOURCES[at % SOURCES.length]!, `released-${at}-`))
 // A WeakRef holds its target until the current turn ends.
 await Bun.sleep(0)
 Bun.gc(true)
-console.log(JSON.stringify(drawings.flatMap((drawing, at) => drawing.deref() === undefined ? [] : [at])))
+if (records.length !== drawings.length) throw new Error('Expected one record set per drawing')
+console.log(JSON.stringify(drawings.flatMap((refs, at) => refs.some(ref => ref.deref() !== undefined) ? [at] : [])))

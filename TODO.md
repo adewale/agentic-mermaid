@@ -337,13 +337,6 @@ gone from code and current docs. Dated documents may keep old words.
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 
-- [ ] **TRANS-16 — Backend-SVG capture in the Basalt SVG writer** (`todo`).
-  The drawing cache that replayed a captured `backendSvg` is gone; the output
-  cache (`src/output-cache.ts`) stores the finished SVG instead. The writers in
-  `src/basalt/svg/` (`writeFinalGraphSvg`, `writeGraphConnectors`,
-  `writeLeaves` and the route writers in `graph-connectors.ts`) still take a
-  `captureBackend` flag that no production caller sets; only tests pass it.
-  Remove the flag, `backendSvg` and the tests that read it.
 - [ ] **TRANS-17 — The `AGENTIC_MERMAID_ELK_CACHE` switch in benchmark harnesses** (`todo`).
   The ELK layout cache is gone, so the switch does nothing in the current
   source. Harnesses that also load older revisions (`eval/quality/impact.ts`,
@@ -446,13 +439,6 @@ gone from code and current docs. Dated documents may keep old words.
   both, then specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-20 — Two Flowchart and State SVG writers on Basalt**
-  (`owner-decision`). `src/basalt/svg/one-pass.ts` writes and records each mark
-  in one pass, behind the internal `selectBasaltGraphWriter` (default
-  `'recorded'`, today's writer, which also draws the marks the new one does not
-  cover). If the owner approves the replacement, finish its coverage, flip the
-  default, and delete the recording writer, the selector, `one-pass-oracle.ts`
-  and `one-pass-ab.ts`; if not, delete the one-pass writer and the selector.
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the

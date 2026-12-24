@@ -1,12 +1,13 @@
 // The work-limit walk over a Basalt drawing is skipped when an upper bound on
 // what each limit is charged rules a refusal out, so a bound must never be
 // below the charge: one that is would let an oversized drawing through.
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import fc from 'fast-check'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 import '../index.ts'
-import { assertDrawnGraphLimits, boundDrawnGraph, chargeDrawnGraph } from '../basalt/graph/drawn-limits.ts'
-import type { WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
+import * as limits from '../basalt/graph/drawn-limits.ts'
+import type { Geometry } from '../scene/ir.ts'
+import type { Token } from '../basalt/svg/graph-document.ts'
 import { withResolvedCertifiedRouteGraph } from '../basalt/graph/resolved-candidate.ts'
 import { originalGraphicalStagingEligible } from '../graphical-staging-eligibility.ts'
 import { detectDiagramType } from '../mermaid-source.ts'
@@ -22,9 +23,18 @@ const OPTIONS: Record<string, RenderOptions> = {
   'a look with its own corners': { style: { roles: { node: { cornerRadius: 7 }, edge: { bendRadius: 9 } } } },
 }
 
-function withDrawing<T>(source: string, options: RenderOptions, use: (output: WrittenGraphDocument) => T): T | undefined {
+type Charged = Parameters<typeof limits.chargeDrawnGraph>
+/** Write one drawing; `walked` makes its bounds ask for the exact walk. Gives
+ * the refusal, if any, with the bounds and the marks they were judged on;
+ * undefined when Basalt does not write the request. */
+function draw(source: string, options: RenderOptions, walked = false): { refusal?: string; bound?: limits.DrawnGraphBounds; charged?: Charged } | undefined {
   const request = resolveRenderRequestForExecution(source, options, 'svg')
-  return originalGraphicalStagingEligible(request) ? withResolvedCertifiedRouteGraph(request, value => use(value.write().output)) : undefined
+  if (!originalGraphicalStagingEligible(request)) return undefined
+  const within = limits.withinDrawnGraphLimits, charge = limits.chargeDrawnGraph
+  let bound: limits.DrawnGraphBounds | undefined, charged: Charged | undefined
+  const judged = spyOn(limits, 'withinDrawnGraphLimits').mockImplementation(value => { bound = value; return !walked && within(value) })
+  const walk = spyOn(limits, 'chargeDrawnGraph').mockImplementation((...marks) => { charged = marks; charge(...marks) })
+  try { return { refusal: refusal(() => { withResolvedCertifiedRouteGraph(request, value => value.write()) }), bound, charged } } finally { judged.mockRestore(); walk.mockRestore() }
 }
 function refusal(run: () => void): string | undefined {
   try { run(); return undefined } catch (error) {
@@ -36,35 +46,29 @@ function refusal(run: () => void): string | undefined {
 
 /** Whether a drawing is refused, asked with and without the bounds;
  * undefined when Basalt does not write the request. */
-const refused = (source: string, options: RenderOptions): boolean | undefined => withDrawing(source, options, output => {
-  const walked = refusal(() => chargeDrawnGraph(output))
-  expect(refusal(() => assertDrawnGraphLimits(output))).toBe(walked)
-  return walked !== undefined
-})
-
-/** The drawing's nodes `count` times over, without their bytes, so that the
- * point limit is reached before the serialized ones. */
-function copies(output: WrittenGraphDocument, count: number): WrittenGraphDocument {
-  const { recorded } = output.inputs, { events, paint } = recorded, { components } = output
-  const times = <T>(copy: (at: number) => readonly T[]): T[] => Array.from({ length: count }, (_, at) => copy(at)).flat()
-  const backdrop = output.emission.tape[0]?.kind === 'backdrop' ? 1 : 0
-  const blank = output.chunks.map(chunk => ({ ...chunk, value: '' })), body = blank.slice(backdrop, backdrop + events.length + events.filter(event => !event.inline).length)
-  const occurrences = times(at => paint.program.occurrences.filter(({ kind }) => at === 0 || kind !== 'document')
-    .map(occurrence => ({ ...occurrence, eventStart: occurrence.eventStart + at * events.length, eventEnd: occurrence.eventEnd + at * events.length })))
-  return { ...output, chunks: [...blank.slice(0, backdrop), ...times(() => body)],
-    components: { ...components, connectors: components.connectors.map(() => ''), labelLeaves: components.labelLeaves && { ...components.labelLeaves, leaves: components.labelLeaves.leaves.map(() => '') } },
-    inputs: { ...output.inputs, recorded: { ...recorded, events: times(() => events), paint: { ...paint, program: { ...paint.program, occurrences } } } } }
+const refused = (source: string, options: RenderOptions): boolean | undefined => {
+  const plain = draw(source, options)
+  if (!plain) return undefined
+  expect(plain.refusal).toBe(draw(source, options, true)!.refusal)
+  return plain.refusal !== undefined
 }
 
-/** Whether the walk accepts the most copies of a drawing that the point bound
+/** A mark without its bytes, so that the point limit is reached before the
+ * serialized ones. */
+const blank = (mark: Token): Token => mark.group ? { ...mark, open: '', children: mark.children.map(child => ({ ...child, node: blank(child.node) })) } : { ...mark, svg: '' }
+/** Whether the walk accepts the most copies of a drawing that its point bound
  * allows. Points are the one figure whose bound is close to the charge. */
-const pointsBounded = (source: string, options: RenderOptions): boolean | undefined => withDrawing(source, options, output => {
-  const one = boundDrawnGraph(output).maxPoints, two = boundDrawnGraph(copies(output, 2)).maxPoints
-  if (two === one) return true
-  const most = copies(output, 1 + Math.floor((SCENE_VALIDATION_LIMITS.maxPoints - one) / (two - one)))
-  expect(boundDrawnGraph(most).maxPoints).toBeLessThanOrEqual(SCENE_VALIDATION_LIMITS.maxPoints)
-  return !refusal(() => chargeDrawnGraph(most))?.includes('scene points')
-})
+const pointsBounded = (source: string, options: RenderOptions): boolean | undefined => {
+  const drawn = draw(source, options, true)
+  if (!drawn?.charged || !drawn.bound?.maxPoints) return drawn && true
+  // The definitions are drawn once; every other mark is there in each copy.
+  const [parts, drawing] = drawn.charged, documents = parts.filter(mark => !mark.group && mark.kind === 'document'), marks = parts.filter(mark => !documents.includes(mark)).map(blank)
+  const count = (geometry: Geometry | undefined): number => geometry?.kind === 'compound' ? geometry.children.reduce((sum, child) => sum + count(child), 0) : geometry?.kind === 'polygon' ? geometry.points.length : 0
+  const definitions = [...drawing.resources.values()].reduce((sum, marker) => sum + 1 + count(marker.geometry), 0), each = drawn.bound.maxPoints - definitions
+  if (!each) return true
+  const most = [...documents, ...Array.from({ length: Math.floor((SCENE_VALIDATION_LIMITS.maxPoints - definitions) / each) }, () => marks).flat()]
+  return !refusal(() => { limits.chargeDrawnGraph(most, drawing) })?.includes('scene points')
+}
 
 describe('the work-limit bounds are never below what the validator charges', () => {
   const joined = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => prefix + index).join(' & ')

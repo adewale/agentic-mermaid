@@ -1,16 +1,39 @@
 import { decodeXML } from 'entities'
-import type { Marker, WrittenMarkerElement, WrittenMarkerDefinition, WrittenMarkerBinding, SourceMarkerLiteral, SourceDefinitionsLiteral } from './graph-records.ts'
 import { visitMarkerResource, visitMarkerTagParts, visitMarkerCloseParts, visitMarkerResourceRosterParts } from '../../scene/marker-resources.ts'
 import { scanSvgStartTags } from '../../svg-structure.ts'
 import { escapeAttr } from '../../multiline-utils.ts'
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
 import type { DirectPaintDefinitionTag } from '../../scene/direct-paint-emission.ts'
-import type { MarkerDescriptor } from '../../scene/ir.ts'
-import { escapeWrittenAttr } from './leaves.ts'
+import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
+import { escapeWrittenAttr } from './written-attributes.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import { refuse } from './graph-presentation.ts'
+
+export type Marker = MarkerDescriptor & Readonly<{ shape: 'arrow' | 'circle' | 'cross' }>
+export type WrittenMarkerPaint = Readonly<Pick<MarkPaint, 'fill' | 'stroke' | 'strokeWidth' | 'strokeLinecap' | 'strokeLinejoin'>>
+export interface WrittenMarkerElement {
+  readonly geometry: Readonly<{ kind: 'polygon'; points: readonly Readonly<{ x: number; y: number }>[] }> | Readonly<{ kind: 'circle'; cx: number; cy: number; r: number }> | Readonly<{ kind: 'line'; x1: number; y1: number; x2: number; y2: number }>
+  readonly paint: WrittenMarkerPaint
+}
+export interface WrittenMarkerDefinition {
+  readonly id: string
+  /** Source semantic selector only; actual geometry and paint are below. */
+  readonly declaredShape: 'arrow' | 'circle' | 'cross'
+  /** Actual serialized numeric operands in the resource's local frame. */
+  readonly width: number
+  readonly height: number
+  readonly refX: number
+  readonly refY: number
+  readonly orient: 'auto'
+  /** Omission is retained separately from the SVG markerUnits default. */
+  readonly units: Readonly<{ attribute?: 'strokeWidth' | 'userSpaceOnUse'; effective: 'strokeWidth' | 'userSpaceOnUse' }>
+  readonly elements: readonly WrittenMarkerElement[]
+}
+export interface WrittenMarkerBinding { readonly definition: number; readonly id: string }
+export interface SourceMarkerLiteral { readonly id: string; readonly characters: number; readonly trimmedCharacters: number; readonly tags: readonly DirectPaintDefinitionTag<SourceMarkerLiteral>[] }
+export interface SourceDefinitionsLiteral { readonly characters: number; tags(): Iterable<DirectPaintDefinitionTag<SourceMarkerLiteral>> }
 
 /** One marker resource as the writer emits it: bytes, source accounting and
  * written facts. Requests with equal inputs share one build, so it holds plain
@@ -163,4 +186,26 @@ export function writeMarkerDefinitions(markers: readonly Marker[], originals: Re
     if (sourceShadow) for (const tag of scanSvgStartTags(sourceShadow)) yield ({ name: tag.name, attributeCount: tag.attributes.length, marker: refuse })
   } })
   return { svg: definitions, source: sourceDefinitions, markerDefinitions, markerBindings, markerLiterals, ...(shadow ? { shadowId: resourceId('bm-shadow') } : {}) }
+}
+
+/** Existing marker math consumes the actual resource-local emitted operands. */
+export function writtenMarkerDescriptor(definition: WrittenMarkerDefinition): MarkerDescriptor | undefined {
+  const first = definition.elements[0]
+  if (!first) return undefined
+  let geometry: Geometry
+  if (definition.elements.length === 1 && first.geometry.kind === 'polygon' && definition.declaredShape === 'arrow') {
+    geometry = { kind: 'polygon', points: first.geometry.points.map(point => ({ x: point.x, y: point.y })) }
+  } else if (definition.elements.length === 1 && first.geometry.kind === 'circle' && definition.declaredShape === 'circle') {
+    geometry = { ...first.geometry }
+  } else if (definition.elements.length === 2 && definition.declaredShape === 'cross') {
+    const children: Geometry[] = []
+    for (const element of definition.elements) {
+      if (element.geometry.kind !== 'line') return undefined
+      for (const key of ['fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin'] as const) if (element.paint[key] !== first.paint[key]) return undefined
+      children.push({ ...element.geometry })
+    }
+    geometry = { kind: 'compound', children }
+  } else return undefined
+  return { id: definition.id, shape: definition.declaredShape, size: { width: definition.width, height: definition.height },
+    ref: { x: definition.refX, y: definition.refY }, units: definition.units.effective, orient: definition.orient, geometry, paint: first.paint }
 }

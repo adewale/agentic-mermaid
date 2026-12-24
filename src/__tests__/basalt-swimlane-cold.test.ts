@@ -86,7 +86,7 @@ test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane
     const title = produced.title!, before = produced.geometry.revision, point = produced.drawing.point(title.anchor)
     const written = writeFinalRouteGraphSvg(produced, request)
     expect(produced.drawing.point(title.anchor)).toEqual(point)
-    expect(produced.geometry.revision).toBeGreaterThan(before)
+    expect(produced.geometry.revision).toBe(before)
     return written.output.svg
   })
   expect(actual).toBe(expected)

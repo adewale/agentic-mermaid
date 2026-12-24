@@ -19,7 +19,7 @@ import { executeGraphicalRequest } from '../../../graphical-render.ts'
 selectBasaltGraphKit('current')
 
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
-const writes = spyOn(documentWriter, 'writeFinalGraphSvg'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
+const writes = spyOn(documentWriter, 'writeGraphDocument'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
 const queries: unknown[] = []
 const outputHit = (event: PerformanceObservation) => event.kind === 'cache' && event.owner === 'graphical-output' && event.outcome === 'hit'
 let policies = 0

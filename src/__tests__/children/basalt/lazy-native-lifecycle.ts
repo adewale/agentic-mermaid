@@ -15,7 +15,7 @@ selectBasaltGraphKit('current')
 const source = 'flowchart LR\nLazyAlpha -->|caption| LazyBeta', options = { embedFontImport: false }
 const failure = new Error('actual native dependency acquisition failed')
 const load = spyOn(native, 'loadNativeGraphicalRenderer').mockRejectedValue(failure)
-const writes = spyOn(writer, 'writeFinalGraphSvg'), resolutions = spyOn(contract, 'resolveRenderRequestForExecution')
+const writes = spyOn(writer, 'writeGraphDocument'), resolutions = spyOn(contract, 'resolveRenderRequestForExecution')
 {
   const input = 'pie\n "One": 1', expected = await renderMermaidSVGWithReceiptAsync(input, options)
   assert.deepEqual(await withBasaltAsyncPublicSvg(() => renderMermaidSVGWithReceiptAsync(input, options)), expected)
