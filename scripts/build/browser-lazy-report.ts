@@ -286,10 +286,20 @@ if (!MEASURE_ONLY) {
   }
   // A flowchart reaches the Swimlane layout (Basalt's lane controller) only
   // with `layout: swimlane`, so the Flowchart family's static download leaves
-  // it out (the Swimlane family still carries it).
+  // it out. The Swimlane family always needs it, so its own download carries
+  // it: on demand, every first render would fetch it and start over.
   const swimlaneLayoutOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/basalt/swimlane/lanes.ts'))
-  if (swimlaneLayoutOutputs.length !== 1 || initialFiles.includes(swimlaneLayoutOutputs[0]!) || staticFamilyFiles.flowchart.includes(swimlaneLayoutOutputs[0]!)) {
-    throw new Error('The Swimlane layout must load with the Swimlane family or on demand, never with the initial download or the Flowchart family')
+  if (swimlaneLayoutOutputs.length !== 1 || initialFiles.includes(swimlaneLayoutOutputs[0]!) || staticFamilyFiles.flowchart.includes(swimlaneLayoutOutputs[0]!) || !staticFamilyFiles.swimlane.includes(swimlaneLayoutOutputs[0]!)) {
+    throw new Error('The Swimlane layout must load with the Swimlane family, and for a flowchart on demand, never with the initial download or the Flowchart family')
+  }
+  // Basalt's graph SVG writer serves the families whose module resolves a
+  // native renderer. Any other family draws its own marks, and a helper it
+  // shares with the graph families must not bring the writer with it: the
+  // ceilings' slack would hide that.
+  const graphWriterOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/basalt/svg/graph-connectors.ts'))
+  for (const id of BROWSER_BUILTIN_FAMILY_IDS) {
+    if ('resolveNativeGraphicalRenderer' in await import(`../../${familyModules[id]}`)) continue
+    if (graphWriterOutputs.some(path => staticFamilyFiles[id].includes(path))) throw new Error(`${id} downloads the graph SVG writer, which it never uses`)
   }
   // The indexed crossing counter is its own chunk, demanded by the first
   // count of at least 256 route segments (or a graph announcing that many

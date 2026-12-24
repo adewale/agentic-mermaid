@@ -1,6 +1,6 @@
 import { finalFamilyReceipt, withFinalFamilyCheck } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
-import type { CertifiedRouteRead } from './resolved-candidate.ts'
+import type { CertifiedRouteRead } from './candidate-selection.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-metadata.ts'
 import { routeProjectionRead } from './route/projection.ts'
 import { projectGraphFields } from '../../agent/layout-to-rendered.ts'

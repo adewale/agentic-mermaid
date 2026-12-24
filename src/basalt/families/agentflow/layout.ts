@@ -7,7 +7,7 @@ import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import type { MermaidGraph, PositionedGraph } from '../../../types.ts'
 import { layoutFamilyGraph } from '../../graph/family-graph.ts'
-import type { RouteProductionOptions } from '../../graph/resolved-produce.ts'
+import type { RouteProductionOptions } from '../../graph/prepared-producer.ts'
 
 /** The family's source graph and options: the owned parse model or a fresh
  * parse projected to a flowchart graph, the authored-style check and label

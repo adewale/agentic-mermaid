@@ -2,8 +2,8 @@ import type { MermaidGraph, PositionedGraph } from '../../types.ts'
 import { finishPositionedGraph } from '../../layout/positioned-values.ts'
 import { DEFAULTS } from '../../layout/geometry.ts'
 import { routePositionedGraph } from './final-fields.ts'
-import { withSelectedColdRoute } from './resolved-candidate.ts'
-import { withPreparedRouteProducer, type RouteProductionOptions } from './resolved-produce.ts'
+import { withSelectedColdRoute } from './candidate-selection.ts'
+import { withPreparedRouteProducer, type RouteProductionOptions } from './prepared-producer.ts'
 import { projectRouteTitle } from './route/title.ts'
 
 /** The positioned graph of a family that lays out through the ordinary graph
