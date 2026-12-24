@@ -401,7 +401,8 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   // a jog on a clear lane. The upstream item moves first, so the run keeps
   // the line it enters its target on.
   // With `lane`, a straight edge's bare dummy keeps only the lane proof's
-  // clearance from a node or caption beside it (collectLaneGeometryBlockers).
+  // clearance from a node, caption or route beside it
+  // (collectLaneGeometryBlockers).
   // With `join`, a dummy may run on one line with a dummy already there of
   // an edge sharing its target terminal: the two arrive as one shaft.
   const fits = (item: number, x: number, lane = false, join = false): boolean => {
@@ -411,7 +412,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     while (low >= 0 && merges(roster[low]!)) low--
     while (high < roster.length && merges(roster[high]!)) high++
     const before = roster[low], after = roster[high]
-    const apart = (a: Item, b: Item): number => lane && (a.kind === 'dummy') !== (b.kind === 'dummy') ? (a.breadth + b.breadth) / 2 + CLEARANCE + 1e-3 : separation(a, b)
+    const apart = (a: Item, b: Item): number => lane && (a.kind === 'dummy' || b.kind === 'dummy') ? (a.breadth + b.breadth) / 2 + CLEARANCE + 1e-3 : separation(a, b)
     return (before === undefined || x - items[before]!.x >= apart(items[before]!, items[item]!) - 1e-6)
       && (after === undefined || items[after]!.x - x >= apart(items[item]!, items[after]!) - 1e-6)
   }
