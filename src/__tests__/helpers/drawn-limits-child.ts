@@ -4,7 +4,8 @@
 import type { RenderOptions } from '../../types.ts'
 
 export type DrawnLimitsRequest = { source: string } & (
-  /** Does the validator accept Basalt's drawing with each limit at its bound? */
+  /** Does the validator accept Basalt's drawing with each limit at its bound,
+   * and an ASCII drawing with each byte limit at a third of it? */
   | { ask: 'bounds'; options: RenderOptions }
   /** What does each pipeline answer with one limit changed? */
   | { ask: 'pipelines'; limit: string; value: number })
@@ -50,7 +51,9 @@ function answer(asked: DrawnLimitsRequest): DrawnLimitsAnswer {
   if (!originalGraphicalStagingEligible(request)) return null
   return withResolvedCertifiedRouteGraph(request, value => {
     const { output } = value.write()
-    return answerWith(boundDrawnGraph(output), () => chargeDrawnGraph(output))
+    // The bound allows three bytes a character; ASCII text takes one.
+    const bound = boundDrawnGraph(output), bytes = output.chunks.every(chunk => /^[\0-\x7f]*$/.test(chunk.value)) ? 1 / 3 : 1
+    return answerWith({ ...bound, maxAggregateSerializationBytes: bound.maxAggregateSerializationBytes * bytes, maxSerializationBytesPerNode: bound.maxSerializationBytesPerNode * bytes }, () => chargeDrawnGraph(output))
   }) ?? null
 }
 
