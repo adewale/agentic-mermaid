@@ -123,7 +123,8 @@ export function mutateTreemap(body: TreemapBody, op: TreemapMutationOp): Result<
       case 'define_class':
         if (!/^[A-Za-z_]\w*$/.test(op.name) || /[\r\n]/.test(op.style)) throw new Error('Class name and style must be valid single-line Mermaid')
         {
-          const props = checkedAuthoredStyle(parseStyleProps(op.style), `classDef ${op.name}`)
+          const props = parseStyleProps(op.style)
+          checkedAuthoredStyle(props, `classDef ${op.name}`)
           // Mermaid's CLASS_DEF token ends the style text at `;`, and the
           // writer joins declarations with `,`: a declaration holding either
           // has no spelling.

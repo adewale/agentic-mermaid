@@ -10,6 +10,7 @@ import { hierarchyChildren } from '../shared/hierarchy-model.ts'
 import { drawingDocument, drawingDocumentOpen } from '../shared/scene-document.ts'
 import { diagramTitleFields, FLOWCHART_STYLE_DEFAULTS, resolveRenderStyle } from '../styles.ts'
 import type { RenderContext } from '../types.ts'
+import { checkedAuthoredStyle } from '../shared/style-props.ts'
 import { resolvedColorValue } from '../theme.ts'
 import type { PositionedTreemap } from './types.ts'
 
@@ -117,7 +118,7 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
     const section = cell.node.value === undefined,
       channels = { value: total > 0 ? cell.total / total : 0, category: String(cell.category) },
       roleStyle = resolveRoleStyle(resolved.styleFace, 'bar', channels, { includeFallback: false })
-    const authored = cell.node.className ? chart.body.classDefs[cell.node.className] : undefined
+    const authored = cell.node.className ? checkedAuthoredStyle(chart.body.classDefs[cell.node.className], `classDef ${cell.node.className}`) : undefined
     const roleFill = section ? style.groupFillColor : style.nodeFillColor,
       roleInk = section ? style.groupTextColor : style.nodeTextColor,
       explicitInk = authored?.color ?? roleInk,

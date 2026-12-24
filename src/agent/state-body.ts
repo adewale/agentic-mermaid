@@ -908,7 +908,7 @@ function stateWriteProblem(body: StateBody): string | undefined {
 // projection — the exact graph the renderer would lay out.
 
 import { parseMermaid as parseLegacy, parseStyleProps } from '../parser.ts'
-import { compactStyleDeclarations, ownStyleDeclarations, parseMutableStyleProps, parseStyleDeclarations, projectStyleDeclarations, retainedStyleDeclarations, serializeStyleProps, unsafeStylePaintError, type StyleDeclaration } from '../shared/style-props.ts'
+import { compactStyleDeclarations, ownStyleDeclarations, parseMutableStyleProps, parseStyleDeclarations, projectStyleDeclarations, retainedStyleDeclarations, serializeStyleProps, undrawnStrokeWidth, unsafeStylePaintError, type StyleDeclaration } from '../shared/style-props.ts'
 import { classLikeStyleHasValueCommas, classLikeStyleStatement, parseClassLikeStyleDeclarations, parseClassLikeStyleProps, portableClassLikeStyleProps } from '../shared/class-like-style.ts'
 import type { MermaidGraph } from '../types.ts'
 
@@ -1898,6 +1898,8 @@ function stateReadOtherwiseWarnings(statements: readonly StateStatement[], heade
       continue
     }
     noteTextAwaited = false
+    const width = undrawnStrokeWidth(text, source => projectStyleDeclarations(parseClassLikeStyleDeclarations(source)))
+    if (width) warn(statement, 'style_stroke_width', width)
     const classDef = text.match(STATE_CLASS_DEF_RE)
     if (classDef && classDef[1]!.split(',').some(name => !portableClassDefinition(name.trim()))) {
       warn(statement, 'state_class_definition_name', 'The class definition name is preserved in source. Pinned Mermaid accepts only letters, digits, and underscore in definition names except `default`, with no quoted alternative; class references have a different grammar.')

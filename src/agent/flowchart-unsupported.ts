@@ -8,7 +8,7 @@ import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
-import { parseStyleProps } from '../shared/style-props.ts'
+import { parseStyleProps, undrawnStrokeWidth } from '../shared/style-props.ts'
 
 type MetadataEntries = ReadonlyMap<string, unknown>
 
@@ -59,6 +59,8 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
     if (hasMarkdownString(text)) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_markdown_string', message: 'Flowchart markdown strings render with bold/italic styled runs, explicit breaks, and wrapping, but remain source-preserved rather than structurally mutable. The source is preserved verbatim.' })
     }
+    const width = undrawnStrokeWidth(text)
+    if (width) warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'style_stroke_width', message: width })
     const malformed = malformedFlowchartStatement(text)
     if (malformed) {
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: malformed.syntax, message: malformed.message })

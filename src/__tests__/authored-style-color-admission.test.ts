@@ -9,6 +9,7 @@ import { handleHostedRequest } from '../mcp/hosted-server.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 
 const INVALID = [
   'notacolor', 'constructor', '__proto__', 'rgb(x)', 'rgb(1oops,2,3)',
@@ -248,5 +249,78 @@ describe('authored stroke width bound (R8-1)', () => {
       }
       expect(() => renderMermaidSVG(make('1e6px')), directive).not.toThrow()
     }
+  })
+})
+
+// A writer is no place to meet an authored value first: Basalt's threw an
+// internal error for a stroke width the other pipeline wrote out as authored.
+describe('authored style values are settled before any writer', () => {
+  const PLACES = {
+    style: (paint: string) => `flowchart TD\n  A[Box] --> B\n  style A ${paint}`,
+    classDef: (paint: string) => `flowchart TD\n  A[Box]:::c --> B\n  classDef c ${paint}`,
+    linkStyle: (paint: string) => `flowchart TD\n  A[Box] -->|go| B\n  linkStyle 0 ${paint}`,
+    subgraph: (paint: string) => `flowchart TD\n  subgraph G [Group]\n    A[Box] --> B\n  end\n  style G ${paint}`,
+    'state class': (paint: string) => `stateDiagram-v2\n  A --> B\n  classDef c ${paint}\n  class A c`,
+  }
+  const HOSTILE = ['url(#zq)', 'expression(41)', 'calc(41px * 2)', '1e999', '-41px', '41em', '41%', 'zqx', '1px zqx']
+  const surfaces = (source: string): unknown[] => [
+    () => renderMermaidSVG(source), () => renderMermaidSVG(source, { security: 'strict' }), () => renderMermaidSVG(source, { style: 'hand-drawn' }),
+    () => renderMermaidASCII(source), () => JSON.stringify(verifyMermaid(source).layout),
+  ].map(draw => { try { return draw() } catch (error) { return `${(error as { code?: string }).code}: ${(error as Error).message}` } })
+  const onBoth = (source: string): unknown[] => {
+    const selected = basaltGraphKitSelection()
+    try {
+      const [current, basalt] = (['current', 'flowchart-state'] as const).map(kit => { selectBasaltGraphKit(kit); return surfaces(source) })
+      expect(basalt, source).toEqual(current)
+      return basalt!
+    } finally { selectBasaltGraphKit(selected) }
+  }
+  const reported = (source: string, value: string): boolean => verifyMermaid(source).warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.message.includes(value))
+
+  test.each(['fill', 'stroke', 'color'])('%s refuses a hostile value by name on every surface', property => {
+    for (const make of Object.values(PLACES)) for (const value of HOSTILE) {
+      for (const answer of onBoth(make(`${property}:${value}`)).slice(0, 4)) expect(answer).toStartWith('INVALID_STYLE_COLOR: ')
+    }
+  })
+
+  test.each(['stroke-width', 'stroke-dasharray', 'rx', 'opacity', 'font-size', 'font-weight', 'font-style'])('%s draws as if a hostile value were not written', property => {
+    for (const [place, make] of Object.entries(PLACES)) for (const value of HOSTILE) {
+      const source = make(`fill:#f96,${property}:${value}`)
+      expect(onBoth(source), source).toEqual(surfaces(make('fill:#f96')))
+      // An opacity or a font size is not drawn whatever its value, a State
+      // outline takes no dash or radius, and a link no dash.
+      if (property === 'stroke-width' || (property === 'stroke-dasharray' && !['linkStyle', 'state class'].includes(place))) expect(reported(source, value), source).toBe(true)
+    }
+  })
+
+  test('a width whose meaning is clear draws, and an invalid one leaves the class width in place', () => {
+    for (const make of Object.values(PLACES)) {
+      const widths = (value: string): unknown => onBoth(make(`stroke-width:${value}`))
+      for (const value of ['calc(1px + 2px)', 'calc(5px - 1px - 1px)', '3PX', '3.']) expect(widths(value), value).toEqual(widths('3'))
+      expect(widths('3px !important')).toEqual(widths('3px'))
+      for (const value of ['calc(1px + 2)', 'calc(1px+2px)', '0x10', 'calc(1px - 2px)']) expect(widths(value), value).toEqual(widths('zqx'))
+    }
+    const both = 'flowchart TD\n  A[Box]:::c --> B\n  classDef c stroke-width:5px\n  style A stroke-width:zqx'
+    expect(onBoth(both)).toEqual(surfaces('flowchart TD\n  A[Box]:::c --> B\n  classDef c stroke-width:5px'))
+  })
+
+  test('the other families that draw an authored width follow the same rule', () => {
+    for (const [family, make] of Object.entries({
+      class: (paint: string) => `classDiagram\n  class A\n  style A ${paint}`,
+      er: (paint: string) => `erDiagram\n  A ||--o{ B : has\n  style A ${paint}`,
+      requirement: (paint: string) => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nstyle r ${paint}`,
+      block: (paint: string) => `block-beta\n  A B\n  style A ${paint}`,
+      treemap: (paint: string) => `treemap-beta\n"a"\n  "b": 10:::c\nclassDef c ${paint}`,
+      usecase: (paint: string) => `usecase-beta\nactor A\nBrowse("Browse")\nA --> Browse\nstyle Browse ${paint}`,
+      swimlane: (paint: string) => `swimlane-beta\nsubgraph L\nA --> B\nend\nstyle A ${paint}`,
+    })) {
+      const source = make('fill:#f96,stroke-width:zqx')
+      expect(renderMermaidSVG(source), family).toBe(renderMermaidSVG(make('fill:#f96')))
+      expect(reported(source, 'stroke-width:zqx'), family).toBe(true)
+      const parsed = parseRegisteredMermaid(source)
+      expect(parsed.ok && serializeMermaid(parsed.value), family).toContain('stroke-width:zqx')
+    }
+    const today = 'gantt\n  dateFormat YYYY-MM-DD\n  todayMarker stroke-width:zqx\n  section S\n  t :a, 2024-01-01, 3d'
+    expect(verifyMermaid(today).warnings).toContainEqual(expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'todayMarker.stroke-width' }))
   })
 })

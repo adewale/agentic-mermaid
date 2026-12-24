@@ -1,6 +1,6 @@
-import { checkedAuthoredStyle, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
+import { authoredStrokeWidth, checkedAuthoredStyle, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
 
-export { AuthoredStyleColorError, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
+export { AuthoredStyleColorError, authoredStrokeWidth, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
 
 export type StyleDeclaration = [property: string, value: string]
 
@@ -132,4 +132,15 @@ export function parseMutableStyleProps(source: unknown): MutableStyleParseResult
 
 export function serializeStyleProps(style: Record<string, string>): string {
   return Object.entries(style).map(([key, value]) => `${key}:${value}`).join(',')
+}
+
+const STYLE_STATEMENT = /^\s*(?:style|classDef|linkStyle)\s+[^:]*?([\w-]+\s*:.*)$/
+
+/** What verify says of a style statement whose stroke width no surface draws.
+ * `read` is the family's own reading of the properties, entity codes included. */
+export function undrawnStrokeWidth(statement: string, read: (source: string) => Record<string, string> = parseStyleProps): string | undefined {
+  const style = STYLE_STATEMENT.exec(statement)
+  const width = style ? read(style[1]!)['stroke-width'] : undefined
+  return width === undefined || authoredStrokeWidth(width) !== undefined ? undefined
+    : `stroke-width:${width} stays in source and is not drawn; the width of a class or the theme applies. A width is a nonnegative number or px length, or a calc() that only adds and subtracts px lengths.`
 }

@@ -59,6 +59,9 @@ import { flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarn
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
+import { readErStyleText } from '../er/parser.ts'
+import { parseClassLikeStyleDeclarations } from '../shared/class-like-style.ts'
+import { parseStyleProps, projectStyleDeclarations, undrawnStrokeWidth } from '../shared/style-props.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
 import { labelOverflowWarning } from './label-metrics.ts'
@@ -588,6 +591,13 @@ const UPSTREAM_REJECTED_SYNTAX: Partial<Record<ValidDiagram['kind'], (canonicalS
   xychart: xychartUnsupportedSyntaxWarnings,
 }
 
+/** Families whose style statements each stand on their own line. Flowchart and
+ * State read theirs from the statements their own rules split. */
+const STYLED_LINE_FAMILIES: Readonly<Record<string, (source: string) => Record<string, string>>> = {
+  agentflow: parseStyleProps, block: parseStyleProps, requirement: parseStyleProps, swimlane: parseStyleProps, treemap: parseStyleProps, usecase: parseStyleProps,
+  class: source => projectStyleDeclarations(parseClassLikeStyleDeclarations(source)), er: readErStyleText,
+}
+
 function upstreamRejectedSyntaxWarnings(d: ValidDiagram, authored?: string): LayoutWarning[] {
   const rule = UPSTREAM_REJECTED_SYNTAX[d.kind]
   if (!rule) return []
@@ -923,6 +933,11 @@ function verifyStructure(parsed: ParsedDiagram, opts: VerifyOptions, positioned:
   const familySourceWarnings =
     d.kind === 'flowchart' ? dedupedConcat(dedupedConcat(atAuthoredLines(flowchartUnsupportedSyntaxWarnings(d.canonicalSource), line => authoredLineForCanonical(d.source, line)), flowchartShapeSubstitutionWarnings(d)), flowchartSubgraphDirectionWarnings(d)) : d.kind === 'quadrant' ? quadrantInertStyleWarnings(d) : d.kind === 'treemap' ? treemapNumericExtensionWarnings(d) : []
   const sourceWarnings = dedupedConcat(familySourceWarnings, upstreamRejectedSyntaxWarnings(d, authored))
+  const readStyle = STYLED_LINE_FAMILIES[d.kind]
+  if (readStyle) for (const [index, text] of d.canonicalSource.split(/\r?\n/).entries()) {
+    const message = undrawnStrokeWidth(text, readStyle)
+    if (message) sourceWarnings.push({ code: 'UNSUPPORTED_SYNTAX', syntax: 'style_stroke_width', line: authoredLineForCanonical(d.source, index + 1), message })
+  }
   // Grammar comment metadata is absent from canonical grammar lines. Diagnose
   // the semantic portability boundary even after source comment cleanup.
   if (['block', 'sankey', 'mindmap', 'ishikawa'].includes(d.kind)

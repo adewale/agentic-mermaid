@@ -181,7 +181,7 @@ function erStyleEntity(char: string): string | undefined {
 }
 
 /** ER `style`/`classDef` properties, their entity codes read as characters. */
-function readErStyleText(authored: string): Record<string, string> {
+export function readErStyleText(authored: string): Record<string, string> {
   // Classify delimiters before decoding: an escaped comma, semicolon or colon
   // belongs to its field, never to the property-list grammar. The absent
   // prefix makes these opaque tokens collision-free, even for authored text

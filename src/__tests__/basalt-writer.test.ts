@@ -152,9 +152,7 @@ describe('Basalt real graph rectangular node writer', () => {
     if (!wrapper || wrapper.kind !== 'open') throw new Error('Missing actual produced node wrapper')
     Object.assign(wrapper.wrapper, { href: 'javascript:alert(1)' })
     expect(() => writeGraphDocument(recorded)).toThrow('safe inert href')
-    for (const style of ['fill:url(https://evil.invalid/paint)', 'stroke-width:calc(1px + 2px)']) {
-      expect(() => writeGraphDocument(recordSourceGraph(`flowchart TD\nA[Box]\nstyle A ${style}`))).toThrow()
-    }
+    expect(() => writeGraphDocument(recordSourceGraph('flowchart TD\nA[Box]\nstyle A fill:url(https://evil.invalid/paint)'))).toThrow()
   })
 })
 

@@ -42,9 +42,10 @@ export function parseTodayMarkerStyle(payload: string): GanttTodayMarkerStyle {
   // property. Validate that effective paint, not a shadowed declaration.
   const props = parseStyleProps(payload, { caseInsensitive: true })
   const { stroke, 'stroke-width': strokeWidth } = props
-  checkedAuthoredStyle({ ...(stroke === undefined ? {} : { stroke }), ...(strokeWidth === undefined ? {} : { 'stroke-width': strokeWidth }) }, 'todayMarker')
-  for (const [prop, value] of Object.entries(props)) {
-    if (!(GANTT_TODAY_MARKER_STYLE_PROPS as readonly string[]).includes(prop) || (prop !== 'stroke' && !SAFE_VALUE_RE.test(value))) {
+  const drawn = checkedAuthoredStyle<Record<string, string>>({ ...(stroke === undefined ? {} : { stroke }), ...(strokeWidth === undefined ? {} : { 'stroke-width': strokeWidth }) }, 'todayMarker')
+  for (const [prop, authored] of Object.entries(props)) {
+    const value = prop === 'stroke-width' ? drawn[prop] : authored
+    if (value === undefined || !(GANTT_TODAY_MARKER_STYLE_PROPS as readonly string[]).includes(prop) || (prop !== 'stroke' && !SAFE_VALUE_RE.test(value))) {
       ignored.push(prop)
       continue
     }
