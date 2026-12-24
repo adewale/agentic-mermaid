@@ -45,6 +45,7 @@ import {
   portSharpness,
   routeAddsCrossings,
   routeEntersNodeBox,
+  routeThroughShape,
   satisfiesDiamondSpreadTargetPortConstraint,
   sharedTrunkConflict,
   sharedTrunkGeometryConflict,
@@ -1738,7 +1739,7 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
     // obstacles in the middle of a route.
     for (const node of positioned.nodes) {
       if (node.id === edge.source || node.id === edge.target) continue
-      if (routeEntersNodeBox(edge.points, node)) findings.push({ code: 'ROUTE_STALE_AFTER_NODE_MOVE', edge: id, node: node.id })
+      if (routeThroughShape(edge.points, node)) findings.push({ code: 'ROUTE_STALE_AFTER_NODE_MOVE', edge: id, node: node.id })
     }
 
     // ROUTE_LABEL_ON_SHARED_TRUNK: a label pill sitting on a piece of line

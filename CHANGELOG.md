@@ -541,14 +541,20 @@ read **Breaking changes** before upgrading.
   diamond's point, which its own metric budget refuses. It now keeps the
   straight arrow. No real diagram in the quality corpus was affected.
 
-- **Two more Flowchart shapes render instead of failing with
+- **Three more Flowchart shapes render instead of failing with
   `INTERNAL_ERROR`.** A captioned self-loop on a decision whose caption would
   meet the card beside it took the decision's point instead, and bent the
   straight arrow leaving there (`'applyRouteContracts' worsened portRate`); it
   now takes a shallower arc on the first side where it crosses nothing. A pair
   of links between the same two nodes, one of them straight, could be slid
   onto one port and bent apart again (`'alignPortLanes' worsened bends`); the
-  slide is no longer tried. No real diagram in the quality corpus changed.
+  slide is no longer tried. And a line passing over the empty corner of a
+  decision's box was moved off its port as if it ran through the decision. No
+  real diagram in the quality corpus changed.
+
+- **`ROUTE_STALE_AFTER_NODE_MOVE` no longer reports a line that only passes over
+  the empty corner of a node's box.** It now asks whether the line runs through
+  the node as drawn, which is what layout certification already counts.
 
 - A Sankey flow above 1,000,000 now renders on every path. The Scene
   checked a mark's data value (`channels.value`) against the 1,000,000-unit
