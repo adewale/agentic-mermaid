@@ -25,7 +25,6 @@ import {
   type RenderRequestReceipt,
   type ResolvedRenderRequest,
 } from './render-contract.ts'
-import { applyOutputSecurityFindings, applyWrittenOutputSecurityPolicy, writtenStylesheetFindings } from './output-security.ts'
 import { graphicalOutputColors, graphicalOutputSecurityPolicy, graphicalOutputSecurityMode, paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 export { paintCertificationRefuses, renderedSvgDigest } from './shared/graphical-output.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
@@ -189,8 +188,7 @@ function renderPositionedWithTextMeasurement(
 
 /** The same original finishing body consumes new or cached backend bytes.
  * `written` marks bytes the built-in direct writer produced for the enrolled
- * family's original producer; they are not walked again (owner decision 17),
- * and their colours and numbers were resolved and spelled as they were
+ * family's original producer; their colours and numbers were resolved and spelled as they were
  * written (W5.14). */
 export function finishBackendGraphicalDrawing(
   request: ResolvedRenderRequest, rawSvg: string, preparedText: boolean,
@@ -243,12 +241,9 @@ export function finishBackendGraphicalDrawing(
   // output-only projection: the shared request receipt retains authored
   // security intent, while no native/WASM/browser rasterizer can receive a
   // fetching reference from a conditional host backend.
-  // Our own direct drawing is safe as written: the writer escapes every value
-  // and admission refused fetching or active CSS, so its stylesheets alone
-  // can carry a reference. The same decision then applies to those findings.
-  const secured = measureRenderStage('svg-security', () => written && securityPolicy === applyWrittenOutputSecurityPolicy
-    ? applyOutputSecurityFindings(svg, outputSecurity ?? 'default', writtenStylesheetFindings(svg))
-    : securityPolicy(svg, outputSecurity))
+  // Our own direct drawing is walked too: strict must refuse, and default
+  // report, an external reference whatever let it into the bytes.
+  const secured = measureRenderStage('svg-security', () => securityPolicy(svg, outputSecurity))
   securityDiagnostics.push(...secured.diagnostics)
   svg = secured.svg
   assertFinalSvgByteBudget(svg, 'final SVG output')

@@ -630,15 +630,6 @@ export function applyOutputSecurityFindings(svg: string, mode: OutputSecurityMod
   }
 }
 
-/** Findings for a document the built-in direct writer produced (owner
- * decision 17). Its element and attribute names are the writer's own and
- * every value is escaped by it or admitted before drawing, so the only
- * reference it can hold is a font import in its stylesheets; only those
- * stylesheets are read. Output this code did not write keeps the full walk. */
-export function writtenStylesheetFindings(svg: string): SecurityFindings {
-  return inspectSecurityTail(svg.includes('<!--') ? svg.replace(/<!--[\s\S]*?-->/g, '') : svg, [], [], 0)
-}
-
 /** Public boundary always examines arbitrary supplied SVG bytes. */
 export function applyOutputSecurityPolicy(svg: string, mode: OutputSecurityMode = 'default'): OutputSecurityResult {
   return applySecurityPolicy(svg, mode, false)

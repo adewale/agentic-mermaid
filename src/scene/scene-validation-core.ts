@@ -505,8 +505,9 @@ function consumePointBudget(
 }
 
 // `trusted` (owner decision 17): a built-in producer's own drawing is charged
-// to the work budgets and keeps its count and path-data bounds, but its shape
-// is not checked again; the mark constructors and the one writer give it.
+// to the work budgets and keeps its count and path-data bounds, and
+// its paints are checked, but its shape is not checked again; the mark
+// constructors and the one writer give it.
 function validatePoint(
   value: unknown,
   path: string,
@@ -706,6 +707,20 @@ function validateChannels(value: unknown, path: string, diagnostics: MutableDiag
   }
 }
 
+function validateLabelPaint(label: Readonly<Record<string, unknown>>, path: string, state: ValidationState): void {
+  if (label.paint !== undefined) validatePaint(label.paint, `${path}.paint`, state.diagnostics, state.external)
+  if (label.halo !== undefined) {
+    if (!record(label.halo)) add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.halo`, 'must be a halo descriptor')
+    else {
+      if (state.external) rejectUnknownKeys(label.halo, ['color', 'width'], `${path}.halo`, state.diagnostics)
+      finite(label.halo.width, `${path}.halo.width`, '', state.diagnostics, { nonNegative: true })
+      if (label.halo.color !== undefined && safeCssPaint(label.halo.color) === undefined) {
+        add(state.diagnostics, 'SCENE_PAINT', `${path}.halo.color`, 'must be a safe non-fetching CSS paint')
+      }
+    }
+  }
+}
+
 function validateMarker(
   value: unknown,
   path: string,
@@ -740,8 +755,8 @@ function validateMarker(
     finite(value.size.height, path, '.size.height', diagnostics, { positive: true })
   }
   if (record(value.ref)) validatePoint(value.ref, `${path}.ref`, diagnostics, budget, external, trusted)
-  if (trusted) return typeof value.id === 'string'
   if (value.paint !== undefined) validatePaint(value.paint, `${path}.paint`, diagnostics, external)
+  if (trusted) return typeof value.id === 'string'
   if (record(value.viewBox)) {
     if (external) rejectUnknownKeys(value.viewBox, ['x', 'y', 'width', 'height'], `${path}.viewBox`, diagnostics)
     finite(value.viewBox.x, path, '.viewBox.x', diagnostics)
@@ -1014,7 +1029,6 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
     }
     validateGeometry(value.geometry, `${path}.geometry`, state.diagnostics, false, 0, state.budget, state.external, trusted)
-    if (trusted) return
     if (state.external && record(value.geometry) && (value.geometry.kind === 'path' || value.geometry.kind === 'compound')) {
       add(state.diagnostics, 'SCENE_BOUNDS', `${path}.geometry`, 'external shapes must use a directly bounded structured geometry')
     }
@@ -1075,16 +1089,19 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
           if (!record(span)) { add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.spans[${index}]`, 'must be a painted run'); continue }
           if (!trusted) boundedString(span.text, `${path}.spans[${index}].text`, state.diagnostics, { empty: true, max: MAX_TEXT_LENGTH })
           if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', span.text, `${path}.spans[${index}].text`, state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
-          if (!trusted) validatePaint({ fill: span.fill }, `${path}.spans[${index}]`, state.diagnostics, state.external)
+          validatePaint({ fill: span.fill }, `${path}.spans[${index}]`, state.diagnostics, state.external)
         }
       }
     }
-    if (!trusted) validatePaint(value.paint, `${path}.paint`, state.diagnostics, state.external)
+    validatePaint(value.paint, `${path}.paint`, state.diagnostics, state.external)
     return
   }
   if (kind === 'group') {
     // A direct group is a shallow header: its children are submitted, and charged, separately.
-    if (trusted) return
+    if (trusted) {
+      if (value.paint !== undefined) validatePaint(value.paint, `${path}.paint`, state.diagnostics)
+      return
+    }
     if (state.direct && typeof value.role === 'string' && hasDomSvgIdentityRole(value.role as SceneRole)
       && record(value.identity) && typeof value.identity.id === 'string' && value.identity.role === value.role) {
       state.subjects.declare(value.identity.id, value.role, true)
@@ -1308,34 +1325,32 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
     } else add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.route.contours`, 'must be an array')
   } else add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.route`, 'must be a typed connector route')
-  if (!trusted) {
-    if (record(value.stroke)) {
-      if (safeCssPaint(value.stroke.color) === undefined && (state.external || !localPaintResourceId(value.stroke.color))) {
-        add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.color`, 'must be a safe non-fetching CSS paint')
+  if (record(value.stroke)) {
+    if (safeCssPaint(value.stroke.color) === undefined && (state.external || !localPaintResourceId(value.stroke.color))) {
+      add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.color`, 'must be a safe non-fetching CSS paint')
+    }
+    numericCss(value.stroke.width, path, '.stroke.width', state.diagnostics, { nonNegative: true, length: true })
+    numericCss(value.stroke.opacity, path, '.stroke.opacity', state.diagnostics, { unitInterval: true })
+    numericCss(value.stroke.miterLimit, path, '.stroke.miterLimit', state.diagnostics, { nonNegative: true })
+    numericCss(value.stroke.pathLength, path, '.stroke.pathLength', state.diagnostics, { nonNegative: true })
+    if (!['butt', 'round', 'square'].includes(String(value.stroke.lineCap))) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.lineCap`, 'has an unknown line cap')
+    if (!['arcs', 'bevel', 'miter', 'miter-clip', 'round'].includes(String(value.stroke.lineJoin))) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.lineJoin`, 'has an unknown line join')
+    if (value.stroke.mixBlendMode !== undefined && !['normal', 'multiply'].includes(String(value.stroke.mixBlendMode))) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.mixBlendMode`, 'must be normal or multiply')
+    if (typeof value.stroke.nonScaling !== 'boolean') add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.nonScaling`, 'must be boolean')
+    if (value.stroke.encodesValue !== undefined && typeof value.stroke.encodesValue !== 'boolean') add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.encodesValue`, 'must be boolean')
+    if (value.stroke.dash !== undefined) {
+      if (!record(value.stroke.dash)) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.dash`, 'must be a dash descriptor')
+      else {
+        const array = value.stroke.dash.array
+        if (typeof array === 'string') {
+          if (!SAFE_DASH.test(array.trim())) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.dash.array`, 'must be a finite numeric dash list')
+        } else if (Array.isArray(array)) {
+          array.forEach((item, index) => numericCss(item, `${path}.stroke.dash.array[${index}]`, '', state.diagnostics, { nonNegative: true }))
+        } else add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.dash.array`, 'must be a string or numeric array')
+        numericCss(value.stroke.dash.offset, path, '.stroke.dash.offset', state.diagnostics)
       }
-      numericCss(value.stroke.width, path, '.stroke.width', state.diagnostics, { nonNegative: true, length: true })
-      numericCss(value.stroke.opacity, path, '.stroke.opacity', state.diagnostics, { unitInterval: true })
-      numericCss(value.stroke.miterLimit, path, '.stroke.miterLimit', state.diagnostics, { nonNegative: true })
-      numericCss(value.stroke.pathLength, path, '.stroke.pathLength', state.diagnostics, { nonNegative: true })
-      if (!['butt', 'round', 'square'].includes(String(value.stroke.lineCap))) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.lineCap`, 'has an unknown line cap')
-      if (!['arcs', 'bevel', 'miter', 'miter-clip', 'round'].includes(String(value.stroke.lineJoin))) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.lineJoin`, 'has an unknown line join')
-      if (value.stroke.mixBlendMode !== undefined && !['normal', 'multiply'].includes(String(value.stroke.mixBlendMode))) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.mixBlendMode`, 'must be normal or multiply')
-      if (typeof value.stroke.nonScaling !== 'boolean') add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.nonScaling`, 'must be boolean')
-      if (value.stroke.encodesValue !== undefined && typeof value.stroke.encodesValue !== 'boolean') add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.encodesValue`, 'must be boolean')
-      if (value.stroke.dash !== undefined) {
-        if (!record(value.stroke.dash)) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.dash`, 'must be a dash descriptor')
-        else {
-          const array = value.stroke.dash.array
-          if (typeof array === 'string') {
-            if (!SAFE_DASH.test(array.trim())) add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.dash.array`, 'must be a finite numeric dash list')
-          } else if (Array.isArray(array)) {
-            array.forEach((item, index) => numericCss(item, `${path}.stroke.dash.array[${index}]`, '', state.diagnostics, { nonNegative: true }))
-          } else add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke.dash.array`, 'must be a string or numeric array')
-          numericCss(value.stroke.dash.offset, path, '.stroke.dash.offset', state.diagnostics)
-        }
-      }
-    } else add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke`, 'must be a typed connector stroke')
-  }
+    }
+  } else add(state.diagnostics, 'SCENE_PAINT', `${path}.stroke`, 'must be a typed connector stroke')
   if (record(value.hit)) {
     validateGeometry(value.hit.geometry, `${path}.hit.geometry`, state.diagnostics, false, 0, state.budget, state.external, trusted)
     if (!trusted) {
@@ -1365,7 +1380,10 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
       if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', label.text, `${path}.labels[${index}].text`, state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
       if (label.anchor !== undefined) validatePoint(label.anchor, `${path}.labels[${index}].anchor`, state.diagnostics, state.budget, state.external, trusted)
-      if (trusted) continue
+      if (trusted) {
+        validateLabelPaint(label, `${path}.labels[${index}]`, state)
+        continue
+      }
       if (label.bounds !== undefined) {
         if (!record(label.bounds)) {
           add(state.diagnostics, 'SCENE_BOUNDS', `${path}.labels[${index}].bounds`, 'must be a finite ordered box')
@@ -1391,17 +1409,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       if (label.textAnchor !== undefined && !['start', 'middle', 'end'].includes(String(label.textAnchor))) {
         add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.labels[${index}].textAnchor`, 'must be start, middle, or end')
       }
-      if (label.paint !== undefined) validatePaint(label.paint, `${path}.labels[${index}].paint`, state.diagnostics, state.external)
-      if (label.halo !== undefined) {
-        if (!record(label.halo)) add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.labels[${index}].halo`, 'must be a halo descriptor')
-        else {
-          if (state.external) rejectUnknownKeys(label.halo, ['color', 'width'], `${path}.labels[${index}].halo`, state.diagnostics)
-          finite(label.halo.width, `${path}.labels[${index}].halo.width`, '', state.diagnostics, { nonNegative: true })
-          if (label.halo.color !== undefined && safeCssPaint(label.halo.color) === undefined) {
-            add(state.diagnostics, 'SCENE_PAINT', `${path}.labels[${index}].halo.color`, 'must be a safe non-fetching CSS paint')
-          }
-        }
-      }
+      validateLabelPaint(label, `${path}.labels[${index}]`, state)
       if (label.visual !== undefined) {
         if (!record(label.visual) || !['inline', 'companion'].includes(String(label.visual.kind))) {
           add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.labels[${index}].visual`, 'must be inline or companion label ownership')
@@ -1670,7 +1678,9 @@ export function createDirectSceneValidator(
   // the mark constructors and the one SVG writer give it its shape, escaping
   // and identity. validateNode still walks it, charging the work budgets and
   // keeping the count and path-data bounds as full validation does, so both
-  // modes refuse an oversized drawing alike; only the shape checks are skipped.
+  // modes refuse an oversized drawing alike, and checking every paint: an
+  // authored value a family forgot to admit must not reach the SVG. Only the
+  // other shape checks are skipped.
   const trusted = options.trusted === true && options.crossChecks !== true
   const diagnostics = validateDirectSceneHeader(header)
   const direct = { artwork: [] as Array<{ id: string; owner: SceneOwner; path: string }>, enclosures: new Map<string, SceneOwner>() }
