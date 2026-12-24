@@ -2709,7 +2709,13 @@ range is in the top 30 of a `flowchart-50` profile.
 - **How to confirm:** add `begin` to the table only; both APIs then report the
   demonstration input. Walk time on the 217 stays within noise of 15.6 ms.
 
-Response:
+Response: fixed in `225db20fa`. `REFERENCE_ATTRIBUTES` and `CSS_ATTRIBUTES` are the
+only lists of names; the rule looks a name up in them, and the prefilter's
+length and first-letter table is built from them at load. Both read delimiters
+with `hasCssSecurityDelimiter`. With `begin` added to the table only, both APIs
+report the demonstration input. The walk over 217 real SVGs takes 8.19 ms
+against 8.40 before (control 8.38, this machine). 300,000 generated documents
+and 1312 real renders give the same verdicts and diagnostics.
 
 ### R18-2 (minor): the single scan kept the hand-over points of the two-walk design
 
@@ -2739,4 +2745,10 @@ Response:
   reader; `written-svg-security`, `renderer-security` and `svg-inspection`
   tests pass; SVG and diagnostics unchanged on the 217.
 
-Response:
+Response: fixed in `225db20fa`. The decision is inside
+`applyOutputSecurityPolicy`, the findings type is gone, `inspectStyles` and
+`reportElements` serve both APIs and only `verifyNoExternalRefs` looks for
+elements by regex. The freeze, the diagnostic copy and the `styleStart` test
+are deleted, and `normalizeCssObfuscation` and `hasOnlyXmlCharacters`, which
+also had no outside reader, are no longer exported. The three named test files
+pass.
