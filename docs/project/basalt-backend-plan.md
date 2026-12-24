@@ -1811,6 +1811,31 @@ if a family's Basalt path is not faster than its current one.
       cut over slower. A larger gain that would change a drawing or a
       guarantee is brought to the owner before it is built.
 
+44. Watch for defence in depth, and find out what must always run (owner
+    instruction, 24 December 2026: "We should keep an eye out for places
+    where we are using defense in depth but correctness by construction
+    would be more efficient and remove unnecessary code. We should ask
+    someone to figure out if features like certification could be placed
+    behind a flag so that we could figure out if they always need to be
+    on."). This extends decision 8. Certification stays as a feature; the
+    question is whether it, and work like it, has to run on every render.
+    - **Standing watch.** Lanes report, and the design reviewer looks for,
+      any check, walk, copy or freeze that re-proves what an earlier stage
+      guarantees (`docs/project/basalt-lanes.md`). Four were found the
+      hard way before this: the security walk over SVG our own writer had
+      just produced, the validator walking every drawn node on every
+      render, shape views re-checked 176,535 times, and a trial that ran
+      under different eligibility from the pass it predicts.
+    - **The study** (`basalt/checks-study`, read-only). For every piece of
+      checking or evidence-building a render does: what it guarantees,
+      what it costs by toggle, and who consumes its result (the drawing
+      itself, the value a default call returns, only a caller who asks, or
+      nobody). From that, each is classed as must run, could be computed
+      on demand with the same answers, or could sit behind an internal
+      flag, and the corpus is run with each candidate off to see what
+      changes. Nothing is switched off by the study; what to do with its
+      result is the owner's decision.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

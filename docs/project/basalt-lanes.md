@@ -50,6 +50,11 @@ decisions in §10 bind), current state is in
   shuffled, per-thread CPU, a self-against-self control, the family's
   real diagrams. Two checkouts in one process differ by about 4% on their
   own, and two processes cannot resolve 3%.
+- **Construct, do not re-check (decision 44).** When a lane meets a check
+  that re-proves what an earlier stage guarantees, it reports it with the
+  measured cost and what would make the guarantee structural. It removes
+  the check only inside its own files and only with the guarantee made
+  structural in the same commit; otherwise it reports and leaves it.
 - **Close the class (decision 42).** When a finding is the second of its
   kind (an entry that draws without Basalt, a limit one surface enforces
   and another does not), fix it at the one owner and drive the test from
@@ -99,6 +104,12 @@ constructible failure.
   - Memory retained after a render, including with a fresh `idPrefix` per
     render.
   - Code that grew where the change should have deleted it.
+  - Defence in depth where construction would do (decision 44): a check,
+    walk, copy or freeze that re-proves what an earlier stage already
+    guarantees. Name what guarantees it, what re-checks it, the measured
+    cost, and what would make it structural so the check and its code can
+    be deleted. A guard on input from outside (hosts, registered
+    backends, custom measurers, untrusted source) is not a candidate.
 - **Each finding gives:** title and severity (blocker, important, minor);
   where (file and line at the head); the claim in plain sentences; the
   evidence (input, command and actual output, and whether it was run);
