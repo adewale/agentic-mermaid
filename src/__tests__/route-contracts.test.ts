@@ -43,8 +43,7 @@ import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
 import { decodedSvgAttributeValue, scanSvgStartTags } from '../svg-structure.ts'
-import { separateFixedLabelPills } from '../route-finishing.ts'
-import { denseLabelSeats, fixedLabelSeats } from '../layout/label-seat-search.ts'
+import { settleC4Captions } from '../basalt/families/c4/caption-seats.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { parseC4Diagram } from '../c4/parser.ts'
 import { layoutC4OnBasalt } from '../basalt/families/c4/layout.ts'
@@ -729,30 +728,11 @@ describe('dense label seat search', () => {
   const nested = ['C4Container', '  Person(user, "User")', '  System_Boundary(shop, "Shop") {', '    Container(web, "Web", "TS")', '    Container_Boundary(core, "Core") {',
     '      Container(api, "API", "Go")', '      ContainerDb(db, "Orders", "SQL")', '    }', '  }',
     '  Rel(user, web, "Browses")', '  Rel(web, api, "Calls")', '  Rel(api, web, "Notifies")', '  Rel(api, db, "Reads")', '  Rel(api, db, "Writes")', '  Rel(user, api, "Scripts")', '  BiRel(web, db, "Caches")'].join('\n')
-  it('pays for each fixed shaft query and measures staged or caller-edited routes live', () => {
+  it('measures staged or caller-edited routes live', () => {
     const edge: PositionedEdge = { source: 'A', target: 'B', style: 'solid', hasArrowStart: false, hasArrowEnd: true,
       points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], label: 'Calls', labelPosition: { x: 150, y: 0 } }
-    const style = resolveRenderStyle(), paid: number[] = []
-    edge.labelBlock = graphEdgeTextBlock('Calls', style)
-    const view = fixedLabelSeats({ nodes: [], edges: [edge], groups: [] }, style)!
-    const route = view.positioned.edges[0]!
-    let allowed = true
-    const fixed = view.rescue(units => { paid.push(units); return allowed })!.shafts
-    paid.length = 0
-    allowed = false
-    expect(fixed(route)).toBeUndefined()
-    allowed = true
-    const ink = fixed(route)
-    expect(ink?.[0]?.right).toBe(300)
-    view.commit(route, { x: 75, y: 0 })
-    expect(edge.labelPosition).toEqual({ x: 75, y: 0 })
-    expect(fixed(route)).toBe(ink)
-    allowed = false
-    expect(fixed(route)).toBeUndefined()
-    expect(paid).toEqual([48, 48, 48, 48])
-    allowed = true
     const staged = structuredClone(edge.points)
-    const live = labelShafts([edge], style)
+    const live = labelShafts([edge], resolveRenderStyle())
     expect(live(edge, staged)?.[0]?.right).toBe(300)
     staged[1]!.x = 310
     expect(live(edge, staged)?.[0]?.right).toBe(310)
@@ -763,16 +743,6 @@ describe('dense label seat search', () => {
     expect(live(edge)?.[0]?.height).toBe(6)
     edge.style = 'dotted'
     expect(live(edge)).toBeUndefined()
-    expect(route.points[1]!.x).toBe(300)
-    expect(route.inlineStyle).toBeUndefined()
-    expect(route.style).toBe('solid')
-    expect(fixed(route)).toBe(ink)
-    expect(Reflect.set(route.points[0]!, 'x', 10)).toBe(false)
-    expect(Reflect.set(route, 'hasArrowEnd', false)).toBe(false)
-    expect(Reflect.set(route, 'labelPosition', { x: 42, y: 0 })).toBe(false)
-    expect(route.points[0]!.x).toBe(0)
-    expect(route.hasArrowEnd).toBe(true)
-    expect(route.labelPosition).toEqual({ x: 75, y: 0 })
   })
   it('keeps fixed marker footprints through the closing label check', () => {
     const edges: PositionedEdge[] = [0, 100, 200].map(y => ({
@@ -781,7 +751,7 @@ describe('dense label seat search', () => {
     }))
     const markers = spyOn(graphConnectors, 'graphEdgeMarkerPaintRegions')
     try {
-      separateFixedLabelPills(fixedLabelSeats({ nodes: [], edges, groups: [] }, resolveRenderStyle())!)
+      settleC4Captions({ nodes: [], edges, groups: [] }, resolveRenderStyle())
       expect(edges.map(edge => edge.labelPosition)).toEqual([{ x: 150, y: 0 }, { x: 150, y: 100 }, { x: 150, y: 200 }])
       expect(markers.mock.calls.length).toBeLessThanOrEqual(edges.length)
     } finally {
@@ -792,18 +762,17 @@ describe('dense label seat search', () => {
     const laid = layoutC4OnBasalt(parseC4Diagram(source)), style = resolveRenderStyle()
     const first = calculatePathMidpoint(laid.edges[0]!.points)
     for (const edge of laid.edges) edge.labelPosition = pile === 'their midpoints' ? calculatePathMidpoint(edge.points) : { ...first }
-    const seat = (seats?: typeof denseLabelSeats | 'fixed') => {
+    const seat = (c4 = false) => {
       const positioned = structuredClone({ nodes: laid.nodes, edges: laid.edges, groups: laid.groups })
       positioned.edges.forEach((edge, i) => { edge.labelBlock = laid.edges[i]!.labelBlock })
       const graph = parseMermaid('flowchart LR\nA --> B')
-      if (seats === 'fixed') separateFixedLabelPills(fixedLabelSeats(positioned, style)!)
-      else separateEdgeLabelPills(positioned, graph, style, seats && { seats })
+      if (c4) settleC4Captions(positioned, style)
+      else separateEdgeLabelPills(positioned, graph, style)
       return positioned.edges.map(edge => edge.labelPosition)
     }
     const reference = seat()
     expect(reference).not.toEqual(laid.edges.map(edge => edge.labelPosition))
-    expect(seat(denseLabelSeats)).toEqual(reference)
-    expect(seat('fixed')).toEqual(reference)
+    expect(seat(true)).toEqual(reference)
   })
 })
 
@@ -4132,26 +4101,10 @@ describe('unresolved marker-label seats', () => {
 describe('marker-label rescue refusal and custody', () => {
   const style={...resolveRenderStyle(),edgeLabelFontSize:11}, graph=parseMermaid('flowchart TD\nA-->A\nC-->D')
   const loop=():PositionedEdge=>({source:'A',target:'A',style:'solid',hasArrowStart:false,hasArrowEnd:true,label:'repeat seal',points:[{x:130,y:100},{x:130,y:90},{x:170,y:90},{x:170,y:100}],labelPosition:{x:150,y:77.85}})
-  it('reads a borrowed marker again when a search changes it after priming clearance', () => {
-    const edge = loop()
-    edge.hasArrowEnd = false
-    const options: { seats: typeof denseLabelSeats } = {
-      seats(...args) {
-        expect(this).toBe(options)
-        expect(args).toHaveLength(6)
-        const [, , , clear] = args
-        clear(rectangleFromEdges(200, 500, 250, 540), 4, edge)
-        edge.hasArrowEnd = true
-        return { clear: () => false, memo: search => search }
-      },
-    }
-    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge] }, graph, style, options)
-    expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
-  })
   it('preserves a shared edge when a borrowed roster repeats the same object', () => {
     const edge = loop()
     edge.labelBlock = graphEdgeTextBlock(edge.label!, style)
-    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge, edge] }, graph, style, { seats: denseLabelSeats })
+    separateEdgeLabelPills({ nodes: [], groups: [], edges: [edge, edge] }, graph, style)
     expect(edge.labelPosition).toEqual({ x: 150, y: 71.85 })
   })
   it.each(['unknown-ink','no-room','work-exhausted'] as const)('retains the complete original when rescue has %s',mode=>{

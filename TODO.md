@@ -333,7 +333,7 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **PERF-2 — C4 Phase A metadata charge.** The fixed-label rescue keeps
   the former metadata walk's budget units, computed once without validation
-  (`c4MetadataCompatibilityUnits` in `layout/graph-paint-support.ts`). Remove
+  (`c4MetadataCompatibilityUnits` in `basalt/families/c4/caption-seats.ts`). Remove
   this compatibility charge at C4 cutover after the owner reviews the resulting
   G1 geometry difference (Basalt plan, decision 11).
 

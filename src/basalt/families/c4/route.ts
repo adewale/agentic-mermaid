@@ -3,11 +3,12 @@ import { C4RouteWorkLimitError, C4_ROUTE_WORK } from '../../../c4/errors.ts'
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../../../types.ts'
 import type { planC4Identity } from '../../../c4/identity.ts'
 import type { C4Box } from '../../../c4/placement.ts'
-import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, separateFixedLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../../../route-finishing.ts'
+import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../../../route-finishing.ts'
 import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type PortRoute, type RouterDirection, type RouterPort } from '../../../layout/orthogonal-router.ts'
 import { calculatePathMidpoint, orthogonalRunsCross } from '../../../layout/geometry.ts'
 import { allocateGeneratedId } from '../../../shared/generated-identity.ts'
-import { denseLabelSeats, fixedLabelSeats } from '../../../layout/label-seat-search.ts'
+import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
+import { settleC4Captions } from './caption-seats.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 
 type Side = 'T' | 'R' | 'B' | 'L'
@@ -562,9 +563,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const segments = edge.points.slice(1).map((end, index) => ({ start: edge.points[index]!, end })).sort((a, b) => (Math.abs(b.end.x - b.start.x) + Math.abs(b.end.y - b.start.y)) - (Math.abs(a.end.x - a.start.x) + Math.abs(a.end.y - a.start.y)))
     for (const { start, end } of segments) { const slot = findLabelSlot(edge, start, end, ctx); if (slot) { edge.labelPosition = slot; break } }
   }
-  const view = fixedLabelSeats(labelPositioned, style)
-  if (view) separateFixedLabelPills(view)
-  else separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
+  if (customTextMeasurementActive()) separateEdgeLabelPills(labelPositioned, graph, style)
+  else settleC4Captions(labelPositioned, style)
   certifyC4Routes(boxes, edges, graph)
 }
 /** The routes keep rules the graph route passes do not know (boundary
