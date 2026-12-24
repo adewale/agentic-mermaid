@@ -592,10 +592,12 @@ read **Breaking changes** before upgrading.
   CSS paint: it contains U+000B, which SVG (XML) cannot carry`).
 - Certificates for labels with unmeasured characters are now `unverified`.
   Text the writer draws without a fitted advance (a label holding non-ASCII
-  text, which the viewer shapes) counts as measured only when every character
-  is printable ASCII, Latin-1 or Latin Extended-A and its face is bundled: the
-  glyph ink was measured only there. Other text, such as arrows (`↔`), symbols
-  (`‰`, `❤`), emoji or CJK, has only an estimated band, so its certificate
+  text, which the viewer shapes) counts as measured only when its face is
+  bundled and every character's glyph ink was measured in it: printable ASCII,
+  Latin-1 and Latin Extended-A in every bundled face, and in Inter also 249
+  symbols, such as `—`, `→`, `≥`, `Δ` and `❤`, that Inter draws inside the
+  1.2em layout reserves for them. Other text, such as `↔` and `‰` (wider than
+  the reserve), emoji or CJK, has only an estimated band, so its certificate
   was `passed` even when the label overflowed its node or the canvas (60 `↔`
   in one node did both). Such a certificate now carries an `OUTPUT_SCOPE`
   issue naming the first such label and its first unmeasured character; a

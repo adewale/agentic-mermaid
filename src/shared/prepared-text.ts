@@ -110,6 +110,12 @@ function coalesce(runs: readonly DisplayRun[]): DisplayRun[] {
   return result
 }
 
+/** Width, in em, layout reserves for each glyph outside printable ASCII, whose
+ * face it cannot know. Certificates rely on it: a symbol counts as measured
+ * only because Inter draws it no wider than this (src/inter-symbols.ts), so a
+ * new value needs scripts/build/generate-inter-symbols.py run again. */
+export const NON_ASCII_RESERVE_EM = 1.2
+
 function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number {
   if (runs.length === 0) return 0
   const measure = options.safeFont ? measureSystemFontSafeTextWidth : measureTextWidth
@@ -132,9 +138,9 @@ function advance(runs: readonly DisplayRun[], options: PixelTextOptions): number
     // and colour emoji fonts draw it. Zero-width marks stay attached to their
     // base. ASCII sharing this shaping run uses safe metrics.
     const glyphs = (text: string) => EMOJI_SEQUENCE_JOINER.test(text) ? graphemes(text).flatMap(cluster => isEmojiSequenceCluster(cluster) ? [cluster] : [...cluster]) : [...text]
-    const naturalWidth = withTextMeasurementExecution(undefined, () => grouped.reduce((sum, run) => sum + glyphs(run.text).reduce((line, glyph) => line + (isEmojiSequenceCluster(glyph) ? options.fontSize * 1.2 : getCharWidth(glyph) === 0 ? 0 : /[^\x20-\x7e]/u.test(glyph) ? options.fontSize * 1.2 : measureSystemFontSafeTextWidth(glyph, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight)), 0), 0))
+    const naturalWidth = withTextMeasurementExecution(undefined, () => grouped.reduce((sum, run) => sum + glyphs(run.text).reduce((line, glyph) => line + (isEmojiSequenceCluster(glyph) ? options.fontSize * NON_ASCII_RESERVE_EM : getCharWidth(glyph) === 0 ? 0 : /[^\x20-\x7e]/u.test(glyph) ? options.fontSize * NON_ASCII_RESERVE_EM : measureSystemFontSafeTextWidth(glyph, options.fontSize, run.bold ? Math.max(700, options.fontWeight) : options.fontWeight)), 0), 0))
     const orphanMarks = graphemes(text).filter(cluster => /\p{M}/u.test(cluster) && [...cluster].every(char => getCharWidth(char) === 0)).length
-    return Math.max(width, naturalWidth + orphanMarks * options.fontSize * 1.2) + Math.max(0, glyphs(text).length - 1) * Math.abs(options.letterSpacing ?? 0)
+    return Math.max(width, naturalWidth + orphanMarks * options.fontSize * NON_ASCII_RESERVE_EM) + Math.max(0, glyphs(text).length - 1) * Math.abs(options.letterSpacing ?? 0)
   }
   if ((options.letterSpacing ?? 0) < 0) return trackedBounds(grouped, options).width
   const letterSpacing = options.letterSpacing ?? 0
