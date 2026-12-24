@@ -362,8 +362,10 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     emission: ({ identity: Symbol('graph document emission'), source, leafGeometry, connectorGeometry, surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
 function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
-  // Bindings are complete only in Basalt's own final document context.
-  const paintRead = read && { ...read, complete: read.complete && document !== undefined && !document.styling.shadow && !document.styling.fontImport }
+  // Bindings are complete only in Basalt's own final document context. A font
+  // import binds no paint, and a shadow is outside the checked output on every
+  // pipeline (outputSupported in certifyWrittenGraphPaint).
+  const paintRead = read && { ...read, complete: read.complete && document !== undefined }
 
   const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, source: output.components.source, surfaces: output.surfaces, emission: document ? ({ ...output.emission, document }) : output.emission,
     viewport: ({ status: 'unverified' as const,
