@@ -57,18 +57,21 @@ const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
 
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
-const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidPNG, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidASCIIWithReceipt } = await import('../../src/ascii.ts')
 const { prepareRenderInput } = await import('../../src/agent/render-input.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
 const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
+// No entry loads the families that have not cut over.
+await import('../../src/basalt/graph-kit-pending.ts')
 const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/agentflow.ts')]
+  await import('../../src/browser-lazy/families/agentflow.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -132,6 +135,13 @@ const KINDS: Kind[] = [
   { id: 'png', facets: ['png'], scope: 'sync', public: source => guarded(['png'], () => ({ png: renderMermaidPNG(source) })) },
   { id: 'scene', facets: ['scene'], scope: 'sync', public: source => guarded(['scene'], () => ({ scene: JSON.stringify(renderResolvedScene(source)) })) },
   { id: 'layout', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => ({ layout: JSON.stringify(layoutMermaidWithReceipt(source)) })) },
+  { id: 'layout-debug', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('unparsed')
+    return { layout: JSON.stringify(layoutMermaid(parsed.value, { debug: true })) }
+  }) },
+  // Architecture's cells project the placement.
+  { id: 'ascii', facets: ['ascii'], scope: 'sync', public: source => guarded(['ascii'], () => ({ ascii: JSON.stringify(renderMermaidASCIIWithReceipt(source)) })) },
   { id: 'verify', facets: ['verify'], scope: 'sync', public: source => guarded(['verify'], () => ({ verify: JSON.stringify(verifyMermaid(source)) })) },
 ]
 

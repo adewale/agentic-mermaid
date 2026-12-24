@@ -9,5 +9,5 @@ export default createBrowserFamilyDescriptor(descriptorData, AGENTFLOW_SVG_HOOKS
 /** Internal provider, used only by the captured async staging selection:
  * Basalt's Agentflow writer, which declines a request it does not serve. */
 export async function resolveNativeGraphicalRenderer(): Promise<StagedGraphicalRenderer | null> {
-  return basaltGraphKitSelected('agentflow') ? renderStagedAgentflow : null
+  return basaltGraphKitSelected() ? renderStagedAgentflow : null
 }

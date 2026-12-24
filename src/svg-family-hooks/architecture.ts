@@ -7,8 +7,7 @@ import { layoutArchitectureDiagram } from '../architecture/layout.ts'
 import { architectureSourceLines, architectureStatementEnds, parseArchitectureDiagram } from '../architecture/parser.ts'
 import { lowerArchitectureDrawing } from '../architecture/renderer.ts'
 import { type DrawingFactory, sceneLowering } from '../scene/drawing.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
-import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
+import { basaltDrawing, basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 import type { RenderContext } from '../types.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
@@ -37,7 +36,7 @@ export const ARCHITECTURE_SVG_HOOKS = {
     }
   },
   layout: ctx => {
-    if (basaltGraphKitSelected('architecture')) return layoutResult(basaltLayout<PositionedArchitectureDiagram>('architecture', ctx), { injectAccessibility: false })
+    if (basaltServes('architecture')) return layoutResult(basaltLayout<PositionedArchitectureDiagram>('architecture', ctx), { injectAccessibility: false })
     const familyConfig = ctx.familyConfig as {
       layout: ReturnType<typeof resolveArchitectureVisualConfig>['layout']
     } | undefined

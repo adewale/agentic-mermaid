@@ -8,8 +8,7 @@ import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { layoutSwimlane } from '../swimlane/layout.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
 import { diagnoseSwimlaneConfig, swimlaneThemeColors } from '../swimlane/config.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
-import { basaltLayout } from '../basalt/families/installed.ts'
+import { basaltLayout, basaltServes } from '../basalt/families/installed.ts'
 
 export const SWIMLANE_SVG_HOOKS = {
   statementEnds: flowchartStatementEnds,
@@ -19,7 +18,7 @@ export const SWIMLANE_SVG_HOOKS = {
     return { renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions), ...(colors ? { appearance: { colors } } : {}) }
   },
   layout: ctx => {
-    if (basaltGraphKitSelected('swimlane')) return layoutResult(basaltLayout('swimlane', ctx))
+    if (basaltServes('swimlane')) return layoutResult(basaltLayout('swimlane', ctx))
     const graph = parseSwimlaneRenderSource(ctx.source.authoredFamilyBody ?? ctx.source.familyBody, ctx.source.familyBody)
     checkAllGraphAuthoredStyles(graph)
     applyFlowchartLabelWrapping(graph, ctx.renderOptions, ctx.styleFace)

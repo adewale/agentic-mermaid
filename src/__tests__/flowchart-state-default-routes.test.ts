@@ -2,27 +2,22 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { useTestChildren } from './helpers/test-child.ts'
 
-// Basalt serves the ten graph-kit families in every shipped entry (Basalt plan
-// decision 41). Each entry runs in its own process, with the old layouts made
-// to throw: a request that still takes one fails here, whichever suite
-// selection (AM_TEST_BACKEND) runs.
+// Basalt serves the graph-kit families that have cut over in every shipped
+// entry (Basalt plan decision 41). Each entry runs in its own process, with the
+// old layouts made to throw: a request that takes one fails, whichever suite
+// selection (AM_TEST_BACKEND) runs. Block, ER and Swimlane have not cut over
+// (basalt/graph-kit-pending.ts) and must take theirs.
+const PENDING = ['block-beta', 'erDiagram', 'swimlane-beta']
 const run = useTestChildren(60_000), root = join(import.meta.dir, '..', '..'), children = join(import.meta.dir, 'children', 'basalt')
 
-for (const entry of ['index', 'svg', 'ascii', 'agent', 'agent-core', 'png-wasm', 'mcp', 'preview worker', 'lazy']) test(`${entry}: no graph-kit request reaches an old layout`, async () => {
+for (const entry of ['index', 'svg', 'ascii', 'agent', 'agent-core', 'png-wasm', 'mcp', 'preview worker', 'lazy']) test(`${entry}: only the families that have not cut over reach an old layout`, async () => {
   const child = await run(process.execPath, [join(children, 'default-routes.ts'), entry], { cwd: root })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual([])
-}, 60_000)
-
-test('a family left behind is the only one that takes its old layout', async () => {
-  const child = await run(process.execPath, [join(children, 'default-routes.ts'), 'left behind'], { cwd: root })
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  // Each diagram is asked for its SVG and its layout.
-  const twice = (...headers: string[]) => headers.flatMap(header => [header, header])
-  expect(JSON.parse(child.stdout)).toEqual({
-    flowchart: twice('flowchart', '---'), state: twice('stateDiagram-v2'), class: twice('classDiagram'), er: twice('erDiagram'), architecture: twice('architecture-beta'),
-    c4: twice('C4Context'), block: twice('block-beta'), agentflow: twice('agentflow-beta'), usecase: twice('usecase-beta'), swimlane: twice('swimlane-beta'),
-  })
+  const failures = (JSON.parse(child.stdout) as string[]).map(failure => failure.split(': ')[0]!)
+  const requests = [...new Set(failures.map(failure => failure.slice(0, failure.lastIndexOf(' '))))]
+  // A terminal drawing computes no pixel layout.
+  expect(requests.length > 0).toBe(entry !== 'ascii')
+  expect(failures.sort()).toEqual(requests.flatMap(request => PENDING.map(source => `${request} ${source}`)).sort())
 }, 60_000)
 
 test('CLI: layout with certificates and strict SVG do not reach an old layout', async () => {

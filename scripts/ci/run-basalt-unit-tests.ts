@@ -3,8 +3,8 @@
 //
 // The files are the unit files that render a source of a family Basalt serves
 // (the graph kit: Flowchart, State, Swimlane, Class, ER, Architecture, C4,
-// Agentflow, Use Case, Block) through a public entry. All ten families take
-// Basalt by default, so this run repeats what the unit job runs.
+// Agentflow, Use Case, Block) through a public entry. The run puts the
+// families that have not cut over on Basalt too (basalt-backend.preload.ts).
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { assertWebsiteFixture, prepareWebsiteFixture } from '../site/prepare-website-fixture.ts'
@@ -26,7 +26,7 @@ else prepareWebsiteFixture(root)
 
 const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', ...files, ...args], {
   cwd: root,
-  env: { ...process.env, AM_WEBSITE_FIXTURE_ROOT: root },
+  env: { ...process.env, AM_TEST_BACKEND: 'kit', AM_WEBSITE_FIXTURE_ROOT: root },
   stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
 })
 process.exit(await child.exited)

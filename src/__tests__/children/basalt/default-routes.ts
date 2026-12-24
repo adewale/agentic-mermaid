@@ -1,15 +1,12 @@
 // Every kind of request one shipped entry serves, for a diagram of each
 // graph-kit family, in a process where only that entry installed anything and
 // the old layouts throw (refuse-old-graph-layout.preload.ts). Prints the
-// requests that failed.
+// failures, `<request> <diagram>: <message>`.
 //
 //   bun default-routes.ts <entry>
-//
-// `left behind` is the index entry with each family in turn left on the
-// current pipeline: it prints, per family, the diagrams that then fail.
 import './refuse-old-graph-layout.preload.ts'
 import { stagedGraphLayout } from '../../../basalt/scene/selection.ts'
-import { leaveBasaltGraphKitFamilies, stagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
+import { stagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 
 const SOURCES = [
   'flowchart LR\n  A[Start] -->|go| B{Ready?}\n  B --> C',
@@ -88,19 +85,6 @@ const ENTRIES: Record<string, () => Promise<Record<string, Request>>> = {
     const { renderMermaidSVGAsync } = await import('../../../browser-lazy.ts')
     return { strict: s => renderMermaidSVGAsync(s, STRICT), sketch: s => renderMermaidSVGAsync(s, SKETCH), svg: s => renderMermaidSVGAsync(s) }
   },
-}
-
-if (process.argv[2] === 'left behind') {
-  const { renderMermaidSVG } = await import('../../../index.ts'), { layoutMermaidWithReceipt } = await import('../../../agent/index.ts')
-  const refused: Record<string, string[]> = {}
-  for (const family of ['flowchart', 'state', 'class', 'er', 'architecture', 'c4', 'block', 'agentflow', 'usecase', 'swimlane']) {
-    leaveBasaltGraphKitFamilies([family])
-    refused[family] = SOURCES.flatMap(source => [renderMermaidSVG, layoutMermaidWithReceipt].map(request => {
-      try { request(source); return [] } catch { return source.split(/\s/)[0]! }
-    }).flat())
-  }
-  console.log(JSON.stringify(refused))
-  process.exit()
 }
 
 const failures: string[] = []

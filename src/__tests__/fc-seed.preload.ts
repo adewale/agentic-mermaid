@@ -16,7 +16,7 @@
 import fc from 'fast-check'
 
 // AM_TEST_BACKEND selects the graph-kit pipeline (basalt-backend.preload.ts):
-// unset, the shipped default (Basalt for the ten graph-kit families);
+// unset, the shipped default (Basalt for the families basalt/graph-kit.ts loads);
 // `current` (`bun run test:current`), the current pipeline for every family.
 const backend = process.env.AM_TEST_BACKEND
 if (backend !== undefined && backend !== 'current') {

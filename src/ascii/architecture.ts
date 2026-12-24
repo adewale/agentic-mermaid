@@ -85,7 +85,7 @@ export function renderArchitectureTerminal(
   const diagram = parseArchitectureDiagram(lines)
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
-  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => (basaltGraphKitSelected('architecture') ? placeArchitectureOnBasalt : layoutArchitectureDiagram)(diagram, options))
+  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => (basaltGraphKitSelected() ? placeArchitectureOnBasalt : layoutArchitectureDiagram)(diagram, options))
   const terminalBudget = options.targetWidth ?? options.maxWidth ?? config.targetWidth ?? config.maxWidth
   const endpointId = (endpoint: ArchitectureEndpoint): string => endpoint.boundary === 'group' ? diagram.services.find(service => service.id === endpoint.id)?.parentId ?? endpoint.id : endpoint.id
   const faceDemand = countFaceDemand(diagram.edges.flatMap(edge => [edge.source, edge.target].map(endpoint => ({ id: endpointId(endpoint), side: endpoint.side }))))

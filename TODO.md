@@ -449,11 +449,14 @@ gone from code and current docs. Dated documents may keep old words.
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
-  cutover: every entry that draws or positions the ten families installs
-  Basalt for them (`src/basalt/graph-kit.ts`, or a family's `install.ts` in
-  the lazy entry); `/ascii` does not. `leftBehind` beside it names families
-  that stay on the current pipeline (none); `'current'` selects it for all of
-  them, for comparisons (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
+  cutover: every entry that draws or positions a diagram installs Basalt for
+  the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
+  `install.ts` in the lazy entry). Block, ER and Swimlane have not: no entry
+  imports their `install.ts`, so they stay on the current pipeline
+  (`src/basalt/graph-kit-pending.ts`, for tests and gates). `'current'`
+  selects the current pipeline for all ten, for comparisons
+  (`AM_TEST_BACKEND=current`; `AM_TEST_BACKEND=kit` puts the three on Basalt).
+  The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When
   the current graph-kit path is deleted (W4.6),

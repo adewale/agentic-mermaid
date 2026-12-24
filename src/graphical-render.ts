@@ -322,7 +322,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
   // The pipeline is part of the key: its producers' receipts may differ.
-  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected(resolvedRenderExecutionPlanOf(request).family?.id)])
+  const key = consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()])
   const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
   if (cached) return graphicalOutputArtifact(request, cached)
   const securityDiagnostics: OutputSecurityDiagnostic[] = []

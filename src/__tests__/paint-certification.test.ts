@@ -22,6 +22,7 @@ import type { DrawingFactory, DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
+import '../basalt/graph-kit-pending.ts'
 import * as basaltEr from '../basalt/families/er/index.ts'
 import { setRouteOf } from '../basalt/families/er/positioned.ts'
 import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
@@ -158,8 +159,8 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 
-// Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
-// makes no direct drawing, unless the run selects the current pipeline.
+// Flowchart, State and Agentflow are drawn by Basalt's writer, which makes
+// no direct drawing, unless the run selects the current pipeline.
 test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
   const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -192,7 +193,7 @@ test('a cold public render draws every built-in family once, with its own produc
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
+  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow'].includes(name) ? 'basalt writer' : 'direct drawing miss'
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
