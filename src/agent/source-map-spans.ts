@@ -564,9 +564,9 @@ export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: stri
       for (const [key, span] of exact) {
         const row = authoredLines![span.start.line - 1]
         const canonicalLine = row && canonicalAt!.get(row.start)
-        const canonical = canonicalLine && canonicalLines[canonicalLine - 1]
+        const canonical = canonicalLine === undefined ? undefined : canonicalLines[canonicalLine - 1]
         const location = sourceMap[category].get(key)
-        if (canonical && location) sourceMap[category].set(key, { line: canonicalLine, col: location.col + indentationWidth(canonical.text) })
+        if (canonicalLine !== undefined && canonical && location) sourceMap[category].set(key, { line: canonicalLine, col: location.col + indentationWidth(canonical.text) })
         else sourceMap[category].delete(key)
       }
     }
