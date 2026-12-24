@@ -12,8 +12,8 @@ import { checkAllClassLikeAuthoredStyles } from '../../../shared/style-props.ts'
 import { FONT_SIZES, FONT_WEIGHTS, type RenderStyleDefaults, resolveRenderStyle, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
 import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
-import type { IdentityTable, MeasuredTextTable } from '../../core/tables.ts'
-import { type PixelTextBlock, type PixelTextOptions, preparePixelText } from '../../../shared/prepared-text.ts'
+import type { IdentityTable } from '../../core/tables.ts'
+import { type PixelTextBlock, preparePixelText } from '../../../shared/prepared-text.ts'
 
 export { classStatementEnds }
 
@@ -51,8 +51,8 @@ export const CLASS_STYLE: RenderStyleDefaults = {
   groupLineWidth: STROKE_WIDTHS.outerBox,
 }
 
-/** One admitted class request: the typed body, its resolved style, and the
- * request's identity and measured-text tables. Every later stage reads these. */
+/** One admitted class request: the typed body, its resolved style, its
+ * prepared text and the request's identity table. Every later stage reads these. */
 export interface ClassModel {
   diagram: ClassDiagram
   options: RenderOptions
@@ -60,7 +60,12 @@ export interface ClassModel {
   styleFace?: Readonly<InternalStyleFace>
   paintBackendId?: string
   identities: IdentityTable
-  text: MeasuredTextTable<'px'>
+  /** Prepared text of diagram.classes, by diagram index. */
+  classText: ClassCardText[]
+  /** Prepared text of diagram.relationships, by diagram index. */
+  relationText: ClassRelationText[]
+  /** Prepared text of diagram.notes, by diagram index. */
+  noteText: PixelTextBlock[]
   /** Identity rows of diagram.classes, by diagram index. */
   classOwners: number[]
   /** Identity rows of diagram.relationships, by diagram index. */
@@ -82,63 +87,47 @@ export function classModel(diagram: ClassDiagram, options: RenderOptions, source
   const identities = createIdentityTable(source)
   const classOwners = diagram.classes.map(cls => identities.intern({ id: cls.id, role: 'node' }))
   const relationOwners = diagram.relationships.map((rel, index) => identities.intern({ id: `relationship:${index}`, role: 'edge', from: identities.find(rel.from, 'node'), to: identities.find(rel.to, 'node') }))
+  const style = resolveRenderStyle(options, CLASS_STYLE, styleFace)
+  const cardinality = (text: string | undefined, content: Parameters<typeof resolveLabelContent>[1]): PixelTextBlock | undefined => text === undefined ? undefined
+    : preparePixelText(resolveLabelContent(text, content), { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })
   return {
-    diagram, options, styleFace, paintBackendId, identities, classOwners, relationOwners,
-    style: resolveRenderStyle(options, CLASS_STYLE, styleFace),
-    text: ambientTextTable(),
+    diagram, options, styleFace, paintBackendId, identities, classOwners, relationOwners, style,
+    classText: diagram.classes.map(cls => ({
+      label: roleText(style, resolveLabelContent(cls.label, cls.labelContent), 'node'),
+      annotation: cls.annotation === undefined ? undefined : preparePixelText(literal(`<<${cls.annotation}>>`, true), { display: 'literal', fontSize: 10, fontWeight: 500 }),
+      attributes: cls.attributes.map(memberBlock),
+      methods: cls.methods.map(memberBlock),
+    })),
+    relationText: diagram.relationships.map(rel => ({
+      label: rel.label === undefined ? undefined : roleText(style, resolveLabelContent(rel.label, rel.labelContent), 'edge'),
+      from: cardinality(rel.fromCardinality, rel.fromCardinalityContent),
+      to: cardinality(rel.toCardinality, rel.toCardinalityContent),
+    })),
+    noteText: diagram.notes.map(note => preparePixelText(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })),
   }
 }
 
-/** The request's measured-text table. Class text is measured under the
+/** A class card's text. Prepared once when the model is built, under the
  * measurement profile the request installed around layout and drawing (a
- * custom textMeasurement included), so this table measures in that context
- * rather than installing its own. Equal input and options share one entry. */
-function ambientTextTable(): MeasuredTextTable<'px'> {
-  const entries: PixelTextBlock[] = [], index = new Map<string, number>()
-  const field = (value: unknown): unknown => value === undefined ? ['undefined'] : typeof value === 'number' && !Number.isFinite(value) ? ['number', String(value)] : Object.is(value, -0) ? ['number', '-0'] : value
-  return {
-    unit: 'px',
-    entries,
-    measure(input, options: PixelTextOptions) {
-      const key = JSON.stringify([input, ...[options.display, options.transform, options.fontSize, options.fontWeight, options.letterSpacing, options.maxWidth, options.safeFont, options.monospace, options.fontFamily].map(field)])
-      let at = index.get(key)
-      if (at === undefined) { at = entries.push(preparePixelText(input, options)) - 1; index.set(key, at) }
-      return at
-    },
-  }
-}
-
-/** The measured block of a class title, relationship caption or namespace header. */
-export function roleText(model: ClassModel, text: DisplayTextInput, role: 'node' | 'edge' | 'group', maxWidth?: number): PixelTextBlock {
-  const style = model.style
-  const options = role === 'node'
-    ? { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth }
-    : role === 'edge'
-      ? { transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth }
-      : { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth }
-  return model.text.entries[model.text.measure(text, options)]!
-}
+ * custom textMeasurement included); sizing, placement, the positioned view
+ * and drawing read these blocks. */
+export interface ClassCardText { label: PixelTextBlock; annotation?: PixelTextBlock; attributes: PixelTextBlock[]; methods: PixelTextBlock[] }
+/** A relationship's caption and endpoint cardinalities, where authored. */
+export interface ClassRelationText { label?: PixelTextBlock; from?: PixelTextBlock; to?: PixelTextBlock }
 
 function literal(text: string, italic = false): DisplayTextInput {
   const prepared = prepareDisplayText(text, 'literal')
   return italic ? { ...prepared, lines: prepared.lines.map(line => line.map(run => ({ ...run, italic: true }))) } : prepared
 }
+const memberBlock = (member: ClassMember): PixelTextBlock => preparePixelText(literal(memberToString(member), member.isAbstract), { display: 'literal', fontSize: CLASS_METRICS.memberFontSize, fontWeight: 400, monospace: true })
 
-export function memberText(model: ClassModel, member: ClassMember): PixelTextBlock {
-  return model.text.entries[model.text.measure(literal(memberToString(member), member.isAbstract), { display: 'literal', fontSize: CLASS_METRICS.memberFontSize, fontWeight: 400, monospace: true })]!
-}
-
-export function annotationText(model: ClassModel, annotation: string): PixelTextBlock {
-  return model.text.entries[model.text.measure(literal(`<<${annotation}>>`, true), { display: 'literal', fontSize: 10, fontWeight: 500 })]!
-}
-
-export function noteText(model: ClassModel, note: ClassDiagram['notes'][number]): PixelTextBlock {
-  return model.text.entries[model.text.measure(resolveLabelContent(note.text, note.textContent), { fontSize: 12, fontWeight: 400 })]!
-}
-
-export function cardinalityText(model: ClassModel, text: DisplayTextInput): PixelTextBlock {
-  const style = model.style
-  return model.text.entries[model.text.measure(text, { fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing })]!
+/** The measured block of a class title, relationship caption or namespace header. */
+export function roleText(style: ResolvedRenderStyle, text: DisplayTextInput, role: 'node' | 'edge' | 'group', maxWidth?: number): PixelTextBlock {
+  return role === 'node'
+    ? preparePixelText(text, { transform: style.nodeTextTransform, fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, maxWidth })
+    : role === 'edge'
+      ? preparePixelText(text, { transform: style.edgeTextTransform, fontSize: style.edgeLabelFontSize, fontWeight: style.edgeLabelFontWeight, letterSpacing: style.edgeLetterSpacing, maxWidth })
+      : preparePixelText(text, { transform: style.groupTextTransform, fontSize: style.groupHeaderFontSize, fontWeight: style.groupHeaderFontWeight, letterSpacing: style.groupLetterSpacing, fontFamily: style.groupFont, maxWidth })
 }
 
 /** Measured card size: header, attribute and method compartments. */
@@ -146,8 +135,8 @@ export interface CardSize { width: number; height: number; headerHeight: number;
 
 export function measureCards(model: ClassModel): CardSize[] {
   const { diagram, style } = model, M = CLASS_METRICS
-  return diagram.classes.map(cls => {
-    const label = roleText(model, resolveLabelContent(cls.label, cls.labelContent), 'node')
+  return diagram.classes.map((cls, index) => {
+    const text = model.classText[index]!, label = text.label
     if (cls.isInterface) {
       const headerHeight = label.height + 2 * Math.max(16, style.nodePaddingY)
       return { width: label.width + 2 * Math.max(16, style.nodePaddingX), height: headerHeight, headerHeight, attrHeight: 0, methodHeight: 0 }
@@ -156,13 +145,12 @@ export function measureCards(model: ClassModel): CardSize[] {
     const headerHeight = cls.annotation !== undefined ? headerBase + M.annotationHeight : headerBase
     const attrHeight = cls.attributes.length > 0 ? cls.attributes.length * M.memberRowHeight + style.nodePaddingY : M.emptySectionHeight
     const methodHeight = cls.methods.length > 0 ? cls.methods.length * M.memberRowHeight + style.nodePaddingY : M.emptySectionHeight
-    const annotationWidth = cls.annotation === undefined ? 0 : annotationText(model, cls.annotation).width
-    const widest = (members: ClassMember[]): number => {
+    const widest = (blocks: PixelTextBlock[]): number => {
       let width = 0
-      for (const member of members) width = Math.max(width, memberText(model, member).width)
+      for (const block of blocks) width = Math.max(width, block.width)
       return width
     }
-    const width = Math.max(M.minWidth, Math.max(label.width, annotationWidth) + style.nodePaddingX * 2, widest(cls.attributes) + style.nodePaddingX * 2, widest(cls.methods) + style.nodePaddingX * 2)
+    const width = Math.max(M.minWidth, Math.max(label.width, text.annotation?.width ?? 0) + style.nodePaddingX * 2, widest(text.attributes) + style.nodePaddingX * 2, widest(text.methods) + style.nodePaddingX * 2)
     return { width, height: headerHeight + attrHeight + methodHeight, headerHeight, attrHeight, methodHeight }
   })
 }

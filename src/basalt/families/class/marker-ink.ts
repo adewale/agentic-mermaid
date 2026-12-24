@@ -13,12 +13,10 @@ import { sceneGroupOpacity } from '../../../scene/inspection.ts'
 import { connector } from '../../../scene/marks.ts'
 import { MAX_OCCLUSION_PAIRS } from '../../../scene/paint-certification.ts'
 import { type RgbaColor, tryParseCssColor } from '../../../shared/color-math.ts'
-import { resolveLabelContent } from '../../../shared/display-text.ts'
 import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../../shared/svg-number.ts'
 import { createInlineColorAttributeResolver, type DiagramColors } from '../../../theme.ts'
 import type { Point } from '../../../types.ts'
-import { cardinalityText, roleText } from './model.ts'
 import { boxOf, type ClassPlacement, pointOf, routePoints } from './place.ts'
 import { chargeClassWork, type ClassWork } from './surfaces.ts'
 
@@ -180,13 +178,13 @@ export function assertClassMarkerInk(placement: ClassPlacement, colors: DiagramC
     if (points.length < 2) return
     const caption = rel.label ? pointOf(slab, route.label) : undefined
     if (caption && rel.label) {
-      const block = roleText(model, resolveLabelContent(rel.label, rel.labelContent), 'edge')
+      const block = model.relationText[i]!.label!
       if (block.text) later.push(rectangleFromSize(caption.x - block.width / 2 - halo, caption.y - RELATION_LABEL_OFFSET_Y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo))
     }
     for (const side of ['from', 'to'] as const) {
       const text = rel[`${side}Cardinality`]
       if (!text) continue
-      const block = cardinalityText(model, resolveLabelContent(text, rel[`${side}CardinalityContent`])), p = pointOf(slab, route[`${side}Cardinality`])
+      const block = model.relationText[i]![side]!, p = pointOf(slab, route[`${side}Cardinality`])
       if (block.text && p) later.push(rectangleFromSize(p.x - block.width / 2 - halo, p.y - block.height / 2 - halo, block.width + 2 * halo, block.height + 2 * halo))
     }
   })

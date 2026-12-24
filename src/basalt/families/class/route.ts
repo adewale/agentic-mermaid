@@ -11,14 +11,13 @@ import { writtenCoordinateGapLessThan } from '../../../layout/measured-route-saf
 import { simplifyOrthogonal } from '../../../layout/orthogonal-polyline.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
 import { connector } from '../../../scene/marks.ts'
-import { resolveLabelContent } from '../../../shared/display-text.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../../shared/rectangle.ts'
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import { DIAGRAM_TITLE_GAP } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
 import { assertFinalSharpContacts, assertOwnedSurfaces } from './checks.ts'
-import { CLASS_METRICS as M, cardinalityText, roleText } from './model.ts'
+import { CLASS_METRICS as M } from './model.ts'
 import { CLASS_NOTE_ADJACENT, noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, placeClassTitle, pointOf, routePoints, seatCardinalities } from './place.ts'
 import { assertHeaderPeersClear, carrierSupport, HEADER_ESCAPE_GAP, newRoundedCornersClear, repairHeaderRoutes, supportMayMeet } from './header-lanes.ts'
@@ -57,7 +56,7 @@ export interface CardView extends Rectangle { id: string; isInterface: boolean; 
 export function cards(p: ClassPlacement): CardView[] {
   return p.cards.map(card => {
     const cls = p.model.diagram.classes[card.node]!
-    return { ...boxOf(p.slab, card.box), id: cls.id, isInterface: !!cls.isInterface, headerHeight: card.headerHeight, labelBlock: roleText(p.model, resolveLabelContent(cls.label, cls.labelContent), 'node'), ...(card.interfaceBox !== undefined ? { interfaceBox: boxOf(p.slab, card.interfaceBox) } : {}) }
+    return { ...boxOf(p.slab, card.box), id: cls.id, isInterface: !!cls.isInterface, headerHeight: card.headerHeight, labelBlock: p.model.classText[card.node]!.label, ...(card.interfaceBox !== undefined ? { interfaceBox: boxOf(p.slab, card.interfaceBox) } : {}) }
   })
 }
 const cardById = (p: ClassPlacement, id: string): CardView | undefined => cards(p).find(card => card.id === id)
@@ -66,14 +65,8 @@ function noteView(p: ClassPlacement, index: number): NoteView {
   const place = p.notes[index]!, note = p.model.diagram.notes[place.note]!, b = boxOf(p.slab, place.box), t = pointOf(p.slab, place.target), a = pointOf(p.slab, place.anchor)
   return { x: b.x, y: b.y, width: b.width, height: b.height, ...(note.for ? { for: note.for } : {}), ...(t ? { targetX: t.x, targetY: t.y } : {}), ...(a ? { noteX: a.x, noteY: a.y } : {}) }
 }
-export const captionBlock = (p: ClassPlacement, index: number): PixelTextBlock | undefined => {
-  const rel = p.model.diagram.relationships[index]!
-  return rel.label !== undefined ? roleText(p.model, resolveLabelContent(rel.label, rel.labelContent), 'edge') : undefined
-}
-export const cardinalityBlock = (p: ClassPlacement, index: number, side: 'from' | 'to'): PixelTextBlock | undefined => {
-  const rel = p.model.diagram.relationships[index]!, text = rel[`${side}Cardinality`]
-  return text !== undefined ? cardinalityText(p.model, resolveLabelContent(text, rel[`${side}CardinalityContent`])) : undefined
-}
+export const captionBlock = (p: ClassPlacement, index: number): PixelTextBlock | undefined => p.model.relationText[index]!.label
+export const cardinalityBlock = (p: ClassPlacement, index: number, side: 'from' | 'to'): PixelTextBlock | undefined => p.model.relationText[index]![side]
 export function captionAnchor(p: ClassPlacement, index: number, points: readonly Point[]): Point | undefined {
   return p.model.diagram.relationships[index]!.label && points.length >= 2 ? (pointOf(p.slab, p.routes[index]!.label) ?? points[Math.floor(points.length / 2)]) : undefined
 }

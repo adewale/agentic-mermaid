@@ -171,7 +171,7 @@ export function markerPaint(placement: ClassPlacement, charge?: () => void): Mar
 export interface FrameHeader { x: number; y: number; width: number; height: number; headerHeight: number; labelBlock: ReturnType<typeof roleText> }
 export function frameHeader(placement: ClassPlacement, frame: ClassFrame): FrameHeader {
   const box = boxOf(placement.slab, frame.box), style = placement.model.style, ns = frame.namespace
-  return { x: box.x, y: box.y, width: box.width, height: box.height, headerHeight: frame.headerHeight, labelBlock: frame.labelBlock ?? roleText(placement.model, resolveLabelContent(ns.label ?? ns.name, ns.labelContent), 'group', box.width - 2 * style.groupLabelPaddingX) }
+  return { x: box.x, y: box.y, width: box.width, height: box.height, headerHeight: frame.headerHeight, labelBlock: frame.labelBlock ?? roleText(style, resolveLabelContent(ns.label ?? ns.name, ns.labelContent), 'group', box.width - 2 * style.groupLabelPaddingX) }
 }
 /** A route may cross a header band only straight, beside the title. */
 export function headerPermits(header: FrameHeader, points: readonly Point[], a: Point, b: Point, style: object): boolean {
