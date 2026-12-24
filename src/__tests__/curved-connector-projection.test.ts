@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
+import '../basalt/families/architecture/install.ts'
 import { ARCHITECTURE_SVG_HOOKS } from '../svg-family-hooks/architecture.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
