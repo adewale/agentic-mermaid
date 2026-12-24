@@ -268,11 +268,20 @@ describe('Basalt actual graph connector and marker writer', () => {
       return new WeakRef(recorded)
     }
     const drawings = Array.from({ length: 8 }, (_, at) => draw(`released-${at}-`))
-    // A WeakRef holds its target until the current turn ends.
-    await Bun.sleep(0)
-    Bun.gc(true)
-    // The newest drawing can outlive this collection in Bun; the next render frees it.
-    expect(drawings.slice(0, -1).filter(drawing => drawing.deref() !== undefined).length).toBe(0)
+    const held = () => drawings.filter(drawing => drawing.deref() !== undefined).length
+    // Under load, one collection sometimes misses a drawing nothing keeps, so
+    // render again and collect until none is left. A drawing that something
+    // keeps is still there after the last round. The extra renders
+    // share one idPrefix, so they cannot push the eight out of a cache by count.
+    for (let round = 0; round < 20; round++) {
+      draw('later-')
+      // A WeakRef holds its target until the current turn ends.
+      await Bun.sleep(0)
+      Bun.gc(true)
+      if (held() === 0) break
+      await Bun.sleep(0)
+    }
+    expect(held()).toBe(0)
   })
   test('curves, marker kinds, colors, fixed widths, backoffs, namespaces and semantic metadata retain exact bytes', () => {
     const sources = [
