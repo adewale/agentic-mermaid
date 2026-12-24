@@ -50,7 +50,6 @@ import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
 import { basaltGraphKitSelection, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
-import { UnwrittenStrokeWidth } from './shared/css-pixel-length.ts'
 
 export interface ResolvedGraphicalExecution {
   readonly svg: string
@@ -271,12 +270,8 @@ function renderResolvedMermaidSVG(
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
 ): ResolvedGraphicalExecution {
-  try {
-    const result = staged?.(request, securityDiagnostics)
-    if (result) return result
-  } catch (error) {
-    if (!(error instanceof UnwrittenStrokeWidth)) throw error
-  }
+  const result = staged?.(request, securityDiagnostics)
+  if (result) return result
   const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))
   consumeLayout?.consume(request, layout)
   return renderPositionedMermaidSVG(request, layout, securityDiagnostics)
