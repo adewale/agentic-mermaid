@@ -52,12 +52,27 @@ describe('built artifact bundler and deferred dependency contracts', () => {
     expect({ status: rendered.status, stdout: rendered.stdout.trim(), stderr: rendered.stderr }).toEqual({ status: 0, stdout: 'true', stderr: '' })
   }, BUILD_TIMEOUT_MS + RUN_TIMEOUT_MS)
 
-  test('Node loads solver and optional kernels only on demand', () => {
+  test('Node loads solver, optional kernels, YAML, d3-sankey and entities only on demand', () => {
     const run = spawnSync(NODE, [join(CHILDREN, 'kernels-load-on-demand.mjs'), DIST_CORE], { cwd: REPO, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
     expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
     // Import and sequence stay solver-free; the first graph loads ELK.
     // Labelled graphs retain it; metrics and quality kernels load when requested.
-    expect(JSON.parse(run.stdout)).toEqual([[false, false, false], [false, false, false], [true, false, false], [true, false, false], [true, true, false], [true, true, true]])
+    // YAML loads with the first frontmatter, d3-sankey with the first Sankey,
+    // entities with the first text that holds an `&`.
+    expect(JSON.parse(run.stdout)).toEqual([
+      [false, false, false, false, false, false], [false, false, false, false, false, false], [true, false, false, false, false, false],
+      [true, false, false, false, false, false], [true, true, false, false, false, false], [true, true, true, false, false, false],
+      [true, true, true, true, false, false], [true, true, true, true, true, false], [true, true, true, true, true, true],
+    ])
+  }, RUN_TIMEOUT_MS)
+
+  // A render does not run the built-ins' conformance, so the minified build is
+  // proved here, beside the source proof in extension-registries.test.ts.
+  test('the built entries hold conforming built-in backends', () => {
+    const run = spawnSync(NODE, [join(CHILDREN, 'built-in-backends-conform.mjs'), DIST_CORE, join(REPO, 'dist', 'index.js')], { cwd: REPO, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
+    const conforming = JSON.stringify([['default', true, []], ['hybrid', true, []], ['rough', true, []]])
+    expect(run.stdout.trim().split('\n')).toEqual([conforming, conforming])
   }, RUN_TIMEOUT_MS)
 
   // The package carries the optional search as a separate module, so a second

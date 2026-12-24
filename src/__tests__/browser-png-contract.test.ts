@@ -5,6 +5,7 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { PNG_ARTIFACT_BACKGROUND_UNRESOLVED } from '../png-contract.ts'
 import { renderPngGraphicalProjection } from '../png-graphical.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
+import '../scene/backend-conformance-kit.ts'
 import { pngFixture } from './helpers/png-fixture.ts'
 
 const ONE_PIXEL_PNG = pngFixture(1, 1)

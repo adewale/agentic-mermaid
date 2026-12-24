@@ -1156,7 +1156,7 @@ function extractInitDirectives(text: string, base: MermaidFrontmatterMap, family
     // config block that the multi-init sanitizer would discard before remapping.
     let merged = mergeFrontmatterMaps({}, base)
     for (const init of inits) {
-      if (!init || typeof init !== 'object' || Array.isArray(init)) continue
+      if (typeof init !== 'object' || init === null || Array.isArray(init)) continue
       const layer = mergeFrontmatterMaps({}, init)
       if (layer.config !== undefined) {
         if (inits.length === 1) layer[detected === 'flowchart-v2' ? 'flowchart' : detected] = layer.config
@@ -1233,7 +1233,7 @@ function cloneFrontmatterValue(value: MermaidFrontmatterValue | undefined): Merm
 }
 
 function isFrontmatterMap(value: MermaidFrontmatterValue | undefined): value is MermaidFrontmatterMap {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

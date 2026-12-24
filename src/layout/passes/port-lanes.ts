@@ -908,8 +908,10 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     if (Math.abs(d) <= 0.5) continue
     // Primary-forward shape: a monotone staircase along the flow axis (a
     // feedback loop or container route must not be retargeted at a port).
-    if (!isForwardMonotone(e) || simplifyPolyline(points(e)).length > 4) continue
-    // A straight edge is re-anchored onto the target's entry port. When an
+    const line = simplifyPolyline(points(e))
+    if (!isForwardMonotone(e) || line.length > 4) continue
+    // A straight edge is re-anchored onto the target's entry port, whether its
+    // run is stored as two points or still carries a collinear one. When an
     // arrival that may not share its terminal there (a twin, another stroke
     // or marker, a second caption) already ends there, the slide would merge
     // them, and seating them apart again bends the edge the slide was for.
@@ -917,7 +919,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     // seats them all (beautiful-mermaid#133 with Top --> Bot beside the
     // unmarked dotted Top <-.- Bot ending on Bot's port).
     const entry = shapePorts(shape(tgt))[isHorizontal ? (sign > 0 ? 'W' : 'E') : (sign > 0 ? 'N' : 'S')]
-    if (points(e).length === 2 && Math.abs(points(e)[0]![cross] - points(e)[1]![cross]) <= 0.5 && edges.some(o => o !== e && data(o).target === data(e).target
+    if (line.length === 2 && Math.abs(line[0]![cross] - line[1]![cross]) <= 0.5 && edges.some(o => o !== e && data(o).target === data(e).target
       && data(o).source !== data(o).target && data(o).style !== 'invisible' && points(o).length >= 2 && Math.hypot(points(o).at(-1)!.x - entry.x, points(o).at(-1)!.y - entry.y) <= 0.5 && !terminals.shares(e, o, 'end'))) continue
     // A fan-out the symmetric emitter owns stays where it is: sliding its
     // source over one child leaves the other branch carrying the whole

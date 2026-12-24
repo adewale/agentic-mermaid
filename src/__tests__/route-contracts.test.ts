@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
+import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
 import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
@@ -2659,6 +2660,17 @@ describe('route audit tripwires fire on post-certification corruption', () => {
     expect(findings.some(f => f.code === 'ROUTE_STALE_AFTER_NODE_MOVE' && 'node' in f && f.node === 'A')).toBe(true)
   })
 
+  // The facet from (120, 100) to (100, 120) leaves the box's corner empty.
+  it.each([
+    { over: 'the empty corner', x: 105, y: 105, codes: [] },
+    { over: 'the body', x: 112, y: 116, codes: ['ROUTE_STALE_AFTER_NODE_MOVE'] },
+  ])('ROUTE_STALE_AFTER_NODE_MOVE: a route over $over of a diamond\'s box', ({ x, y, codes }) => {
+    const graph = parseMermaid('flowchart LR\nA-->B')
+    const node: PositionedNode = { id: 'C', label: 'C', shape: 'diamond', x: 100, y: 100, width: 40, height: 40 }
+    const edge: PositionedEdge = { ...graph.edges[0]!, edgeIndex: 0, points: [{ x: 60, y }, { x, y }, { x, y: 60 }] }
+    expect(auditRouteContracts({ nodes: [node], edges: [edge], groups: [] }, graph).map(finding => finding.code)).toEqual([...codes])
+  })
+
   it('ROUTE_STALE_AFTER_NODE_MOVE: a non-incident node moved onto a certified route', () => {
     const graph = parseMermaid('flowchart LR\n  A --> B\n  C')
     const positioned = editableLayout(graph)
@@ -3075,6 +3087,63 @@ describe('port ranking — sharp bits win when a side carries one line (issue #2
       expect(verifyMermaid(source).ok).toBe(true)
       expect(renderMermaidSVG(source)).toContain('Report')
     })
+
+  // The loop's caption would meet the card above, so the loop takes the
+  // decision's flow-side point. Moving the line there clear of the loop would
+  // take it off its port, so the pass is undone and the line stays straight.
+  it.each(['LR', 'RL'])('%s: a loop at a decision\'s point leaves the line there straight', direction => {
+    const source = `flowchart ${direction}
+  subgraph G [Search]
+    d0{"Did the<br/>index build?"}
+    i0[Go]
+    i1[Go]
+    i2{Go}
+  end
+  d0 -.->|a longer branch label| i2
+  o2 -->|no| d0
+  o2 --> i2
+  d0 -->|no| d0
+  d0 --> o2
+  d0 -->|no| i1`
+    const graph = parseMermaid(source), { result: positioned, rollbacks } = passRollbacks(() => layoutGraphSync(graph))
+    expect(rollbacks).toEqual(['applyRouteContracts:portRate'])
+    expect(positioned.edges.find(edge => edge.target === 'i1')!.points).toHaveLength(2)
+    expect(countEdgeCrossings(positioned.edges)).toBe(0)
+    expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
+  })
+
+  // d0 -> o0 turns above the empty corner of i2's box. Taking that for a route
+  // through i2, the pass moved the line off its port to repair nothing.
+  it.each(['TB', 'BT'])('%s: a line over the empty corner of a decision\'s box keeps its port', direction => {
+    const graph = parseMermaid(`flowchart ${direction}
+  d0{Go}
+  i2{"Did the<br/>index build?"}
+  d0 -->|no| i0
+  d0 -->|a longer branch label| o0
+  d0 -->|no| i0
+  i2 --> i2`)
+    const positioned = layoutGraphSync(graph)
+    expect(positioned.edges.find(edge => edge.target === 'o0')!.routeCertificate?.sourcePort).toBeDefined()
+    expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+  })
+
+  // n0 --> n1 looks straight but keeps a collinear point. The pass slid n0 for
+  // it although a twin already ends on that port, and the pair was bent apart.
+  it.each(['LR', 'RL'])('%s: twin links beside a straight one draw without undoing a pass', direction => {
+    const source = `flowchart ${direction}
+  subgraph G [Search]
+    n0[Go]
+    n1[Go]
+  end
+  n1 --> n3
+  n0 --> n1
+  n1 --> n0
+  n1 --> n0
+  n2 -.-> n0`
+    expect(passRollbacks(() => renderMermaidSVG(source)).rollbacks).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
+  })
 
   it("a blocked vertex emit hooks into the target's facing cross-side port (1 bend, not a 2-bend Z)", () => {
     // Direct geometry, bypassing the placement repair: the target sits fully

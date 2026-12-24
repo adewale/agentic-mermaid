@@ -1346,7 +1346,7 @@ export const GITGRAPH_SOURCE_HOOKS = {
   parse: ({ source, meta }) => {
     try {
       const merged: Record<string, unknown> = {
-        ...(meta.frontmatter?.gitGraph && typeof meta.frontmatter.gitGraph === 'object' ? meta.frontmatter.gitGraph : {}),
+        ...(typeof meta.frontmatter?.gitGraph === 'object' && meta.frontmatter.gitGraph !== null ? meta.frontmatter.gitGraph : {}),
       }
       const body = parseGitGraphBody(source.familyBody, {
         mainBranchName: typeof merged.mainBranchName === 'string' ? merged.mainBranchName : undefined,

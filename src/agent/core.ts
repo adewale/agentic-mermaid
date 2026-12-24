@@ -16,6 +16,7 @@ import { renderedPaintCertification, retainRenderedPaintCertification } from '..
 // Basalt renders the ten graph-kit families (Basalt plan decision 41). The CLI
 // and the MCP servers draw through this module too.
 import '../basalt/graph-kit.ts'
+import '../scene/backend-conformance-kit.ts'
 export type { LabelContent, PreparedDisplayText, DisplayRun } from '../shared/display-text.ts'
 export type { AsciiRenderOptions, AsciiWidthErrorReason, RenderedAscii } from '../ascii/index.ts'
 export { AsciiWidthError } from '../ascii/index.ts'
@@ -72,7 +73,6 @@ export {
   FAMILY_CONFORMANCE_MAX_EXAMPLE_BYTES,
   FAMILY_CONFORMANCE_VERSION,
   FAMILY_DESCRIPTOR_CONTRACT_VERSION,
-  getFamily,
   getFamilyConformanceReport,
   isBuiltinFamilyId,
   isExternalFamilyId,
@@ -80,6 +80,7 @@ export {
   knownFamilies,
   UNREGISTERED_FAMILY_CAPABILITY_STATES,
 } from './families.ts'
+export { getFamily } from './public-family.ts'
 export { projectPositionedView } from './family-layouts.ts'
 export { FamilyConformanceError, registerFamily } from './family-registration.ts'
 export { edgeIdOf, mutate, mutateChecked, mutatePreservingSource } from './mutate.ts'

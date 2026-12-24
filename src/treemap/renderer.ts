@@ -190,7 +190,7 @@ export function lowerTreemapDrawing<T>(marks: DrawingFactory<T>, { positioned: c
     const children = contents.get(cell.node.id)!
     for (const child of childrenByParent.get(cell.node.id) ?? []) {
       const group = groups.get(child.id)
-      if (group) children.push(group)
+      if (group != null) children.push(group)
     }
     // A label too small to paint still names its quantitative cell. Keep the
     // exact value independent of the author's cosmetic number formatting.

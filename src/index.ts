@@ -21,6 +21,7 @@ export { PaintLayoutCertificationError, type PaintLayoutCertification } from './
 // browser entry intentionally does not import this module.
 import './agent/families.ts'
 import './scene/builtin-backends.ts'
+import './scene/backend-conformance-kit.ts'
 // Basalt renders the ten graph-kit families (Basalt plan decision 41).
 import './basalt/graph-kit.ts'
 

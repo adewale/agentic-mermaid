@@ -3,7 +3,7 @@ import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
-import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
+import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
@@ -52,7 +52,6 @@ export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: 
         (layout, write) => {
           closeLayout()
           const output = measureRenderStage('drawing', () => {
-            if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
             const written = write()
             assertDrawnGraphLimits(written)
             return written

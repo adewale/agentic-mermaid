@@ -499,15 +499,18 @@ it('standalone editor renders and verifies with one persistent Blob worker', asy
       return {
         ascii: ascii.text,
         unicode: unicode.text,
-        asciiDecisions: ascii.receipt.layoutDecisions,
-        unicodeDecisions: unicode.receipt.layoutDecisions,
+        receipts: [ascii.receipt, unicode.receipt],
       }
     })
     expect(text.ascii).toContain('Recovered')
     expect(text.unicode).toContain('Verified')
-    for (const decisions of [text.asciiDecisions, text.unicodeDecisions]) expect(decisions).toEqual([
-      expect.objectContaining({ selected: 'elk', role: 'companion' }),
-    ])
+    // A built-in family's terminal cells follow their own rules, so its receipt
+    // lists no placement (Basalt plan decision 18): graphLayout ran nothing.
+    for (const receipt of text.receipts) {
+      expect(Object.keys(receipt).sort()).toEqual(['appearanceDigest', 'capabilityDecision', 'diagnostics', 'layoutCertification', 'output', 'requestDigest', 'sharedRequestDigest', 'version'])
+      expect(receipt.layoutCertification.scope).toBe('terminal-cells')
+      expect(receipt.diagnostics.map((diagnostic: { code: string; feature: string }) => [diagnostic.code, diagnostic.feature])).toEqual([['TERMINAL_RENDER_OPTION_PROJECTED', 'render-option:graphLayout']])
+    }
     // Exercise the real Canvas/font/export path, which remains on the main thread.
     await standalone.locator('#export-chevron-btn').click()
     const downloaded = standalone.waitForEvent('download')

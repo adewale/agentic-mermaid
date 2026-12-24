@@ -129,12 +129,9 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
       }
 
     }
-    const icons = output.emission.tape.filter(event => event.kind === 'open' && event.wrapper.presentation.kind === 'icon')
+    const icons = [...new Set(output.emission.tape.flatMap(event => event.ancestors?.wrapper.presentation.kind === 'icon' ? [event.ancestors.wrapper] : []))]
     expect(icons.length).toBe(1)
-    const icon = icons[0]!
-    if (icon.kind !== 'open') throw new Error('Expected actual icon wrapper')
-    expect(icon.wrapper.publicIdentity).toBeUndefined()
-    expect(icon.wrapper.presentation.icon?.source).toBe(name)
+    expect(icons[0]!.presentation.icon?.source).toBe(name)
     expect(Object.isFrozen(programs[0]!.events)).toBe(true)
   }
   const source = 'flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unknown fallback" }'
@@ -154,7 +151,7 @@ test('known media keeps original grouped/top-label/transformed text and explicit
     expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
     expect(output.surfaces.filter(surface => surface.geometry.kind === 'curated-icon')).toHaveLength(2)
     expect(output.inputs.creation.uncertain).toBe(false)
-    expect(output.viewport.sourcePolicy).toBeDefined()
+    expect(output.viewport.relation).not.toBe('fixed-unrepaired')
   }
   for (const source of [
     'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',

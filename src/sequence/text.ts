@@ -2,7 +2,7 @@ import { displayText, normalizeBrTags, writeLineBreaks } from '../multiline-util
 import { isCharacterReference } from './family-source.ts'
 import { encodeMermaidAuthoredEntities, encodeMermaidEntities, ENTITY_MARKER_RE, mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
-import { prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
+import { freezeDisplayPlan, prepareDisplayText, replaceDisplayTextTokens, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
 
 const REFUSAL = { subject: 'Sequence text entity', example: 'A->>B: #35;' }
 const DISPLAY_ENTITY = new RegExp(`#\\w+;|${ENTITY_MARKER_RE.source}`, 'g')
@@ -31,7 +31,7 @@ export function readSequenceText(authored: string): { value: string; content?: L
   if (value === authored) return { value }
   const prepared = replaceDisplayTextTokens(prepareDisplayText(normalizeBrTags(authored)), DISPLAY_ENTITY,
     token => decodeMermaidEntities(token, REFUSAL))
-  return { value, content: Object.freeze({ value, authored, prepared }) }
+  return { value, content: Object.freeze({ value, authored, prepared: freezeDisplayPlan(prepared) }) }
 }
 
 /** Parser models retain their normalized label strings for compatibility;
