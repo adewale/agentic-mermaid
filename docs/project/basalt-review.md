@@ -2838,3 +2838,66 @@ has no loop, and draws with no rollback. The property test is dropped. Its
 twin-link example, five plain links, stays as an example test: it is the
 only one in `route-contracts.test.ts` that fails without the port-lanes fix. 2,876 generated charts:
 0 throws, 0 pipeline differences. Digest `4bb43c9418b7690f`, unchanged.
+
+## Round 20, 24 December 2026, 22:35–23:05 UTC
+
+Target: layer 3, `basalt/kit-cutover` at `0989c38ac` against `basalt-backend`
+at `557d8f8ef`: Class, Block, Architecture, C4, Agentflow, Use Case and
+Swimlane drawn through Basalt by default with their old layout and drawing
+paths deleted (+1,877 / -12,652 lines of src). Both reviewers were asked
+whether the contract each of the 184 removed or renamed tests protected is
+still protected.
+
+**Correctness reviewer: no findings.** On the 161 real diagrams of the seven
+families, rendered cold and warm under seven option sets, SVG, layout JSON,
+verify, ASCII and resolved Scene are byte-identical; receipts differ only in
+the work counts of the 37 Swimlane and Agentflow diagrams, as the CHANGELOG
+records. The other 495 real diagrams are identical, receipts included, and so
+are 28 constructed edge cases. Writing to every field of returned values on 42
+diagrams changes no later render. The removed tests either compared Basalt
+with the deleted pipeline (G1b now does that against the base) or tested
+deleted Class internals; the 5,001-class work limit stays covered through
+public source.
+
+**Design reviewer: one finding,** confirmed in cross-examination and by the
+integrator's render. Two branches of Class marker admission that depend on
+an unknown host backend (`place.ts:438`, `route.ts:559`) have no test that
+fails when they change; no real diagram's output depends on them, so this is
+not a finding. Outside `src/basalt` the layer is -9,326 lines net.
+
+### R20-1 (important): the C4 cutover left its compatibility charge and frozen label view in place
+
+- **Where:** at `0989c38ac`, `src/layout/graph-paint-support.ts:229-243`
+  (`c4MetadataCompatibilityUnits`) and `:247-306` (`fixedLabelGeometry`);
+  `src/layout/label-seat-search.ts:43-49` (`fixedLabelSeats`); called only
+  from `src/basalt/families/c4/route.ts:565` since this change deleted
+  `src/c4/routing.ts`. `TODO.md` "PERF-2 — C4 Phase A metadata charge" is
+  still open.
+- **Claim:** plan decision 11 kept the C4 fixed-label rescue's budget walk as
+  one explicit charge and said to delete it at the C4 cutover, bringing the
+  resulting geometry change to the owner. Layer 3 is the C4 cutover
+  (`0c6ddd2a5`) and leaves it. Every C4 render with labelled edges still
+  walks the whole node, edge, group and style graph with
+  `Object.getOwnPropertyNames` and `getOwnPropertySymbols` only to spend
+  budget, twice, and builds a copy of the drawing frozen in 13 places, with a
+  `labelPosition` getter, a writer closure and a revision counter per edge.
+  Their inputs are all Basalt's own records; they guard no caller data.
+- **Evidence:** 1.4% self time on `c4.md#4`; 13 of 14 real C4 diagrams run it
+  every render, 1,126 to 30,590 units each. With the charge at 0, only
+  `fixture/xmiksay-mermaid-396-c4.mmd` changes, on default, hand-drawn,
+  strict and tufte SVG and layout JSON, with the same certification status:
+  the zone-2 boundary widens by 6 px, two containers move right by 6 px and
+  the "Indicator lookups" caption moves off its line. The code predates this
+  range; the cutover should have removed it.
+- **Suggested change:** delete `c4MetadataCompatibilityUnits` and both
+  `pay(compatibilityUnits)` calls once the owner has approved the
+  xmiksay-396 difference; replace `fixedLabelGeometry`'s frozen copy, getter
+  and closures with direct writes to the C4 route's own records, keeping a
+  plain counter for `indexedSearch`'s invalidation; move the C4-only code
+  beside `src/basalt/families/c4/route.ts`; close the PERF-2 entry.
+- **How to confirm:** no `Object.freeze` or `getOwnPropertyNames` reachable
+  from `src/basalt/families/c4`; the C4 rendering, layout-quality and
+  admission tests pass; the corpus digest changes only on xmiksay-396, as
+  approved; the function is gone from a `c4.md#4` profile.
+
+Response:
