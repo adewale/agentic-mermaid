@@ -2480,7 +2480,17 @@ other's findings.
 - **How to confirm:** make `verifyMermaid` drop the `DIAGRAM_WORK_LIMIT`
   warning on both pipelines: the current test passes, the amended one fails.
 
-Response:
+Response: fixed in `9476e7119`. Each limit now names the code the default
+SVG gives past it and the surfaces that answer otherwise, and every surface
+must accept the smaller source. Nine surfaces are held past a limit on both
+pipelines and eight under it on the default one; PNG is left out there, since
+such drawings stop at its raster budget. Exceptions exist at three limits:
+strict safety, hand-drawn, verify and render-and-verify are not charged the
+text or serialized bytes of the default SVG's own drawing (they accept, or
+meet the final SVG limit), and the hand-drawn SVG passes the final SVG limit
+earlier. With verify's scene-point refusal dropped on both pipelines the old
+test passes and this one fails. `f0ba6aea5` runs the limits in turn, because
+eight child processes at once starved `layout-worst-case.test.ts`.
 
 ### R17-2 (minor): an authored stroke width Basalt cannot write lays the diagram out twice
 
@@ -2506,7 +2516,15 @@ Response:
   source, counted; the SVG still equals the current pipeline's in the
   authored-style table test; `UnwrittenStrokeWidth` is gone from `src`.
 
-Response:
+Response: fixed in `1fdee3363`. `authoredWidthsWritable` reads every
+`classDef`, `style` and `linkStyle` width once the source is prepared, and an
+unwritable one sends the source to the positioned path before any layout; the
+exception and the catch are gone. It also covers lanes, Swimlane and
+Agentflow. The reported source now makes one route layout where it made two,
+not zero: Basalt's writer makes none, and the one left is the positioned
+path's, which also lays Flowchart and State out with Basalt. 50 edges with
+`var(--w)`: 49.7 ms before, 29.7 ms after. The authored-style table still finds
+one answer on all three selections.
 
 ### R17-3 (minor): the final security step is written in two finishes
 
@@ -2560,4 +2578,12 @@ Response:
   only reader; both limit test files pass and still fail when a bound is
   weakened.
 
-Response:
+Response: fixed in `c151ee5c9`. The walk returns nothing, and the recounts,
+the two maxima and `charged()` are gone; the path data is still built. The
+test repeats a drawing as often as the point bound allows and requires the
+exact walk to accept it, over the real and the generated diagrams; the other
+limits keep authored sources on either side. Fourteen of fifteen weakened
+bounds fail a limit test or `basalt-writer.test.ts` (the path length). The
+fifteenth, the bound on one mark's bytes cut to a third, has no visible
+effect: the document's total or the text bound sends any drawing that large
+to the walk first.
