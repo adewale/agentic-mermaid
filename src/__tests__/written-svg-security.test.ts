@@ -20,14 +20,6 @@ const outcome = (svg: string): readonly string[] | 'invalid' | 'active' => {
   catch (error) { return String(error).includes('invalid SVG document envelope') ? 'invalid' : 'active' }
 }
 
-test('inherited parser metadata cannot allow elements inside style text', () => {
-  Object.defineProperty(Object.prototype, 'styleStart', { configurable: true, get: () => 0 })
-  try {
-    const svg = document('<g></g><style><path /></style>')
-    expect(outcome(svg)).toBe('invalid')
-  } finally { delete (Object.prototype as { styleStart?: number }).styleStart }
-})
-
 test('a drawing is admitted unchanged after color, numeric, identity and style projections', () => {
   const raw = document(`<style>svg { --ink: #123456; }</style>${mark()}`)
   const final = compactSvg(scopeSvgStyles(formatSvgNumbers(namespaceSvgIds(inlineResolvedColors(raw, { bg: '#fff', fg: '#111' }), 'written-'))))

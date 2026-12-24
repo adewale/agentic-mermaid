@@ -33,9 +33,14 @@ test('every recorded paint envelope contains the ink of what it records', () => 
     for (const backdrop of [...xml.querySelectorAll('[data-backdrop]')]) backdrop.remove()
     const drawn = [...xml.querySelectorAll('*')].filter(element => DRAWN.has(element.localName) && !element.closest('defs, marker') && element.parentElement?.localName !== 'text')
     // The tape's written events and the drawn elements correspond one to one, in order.
-    const elementOf: number[] = []
-    let written = 0
-    for (const event of output.emission.tape) elementOf.push(event.kind !== 'backdrop' && 'written' in event && event.written ? written++ : -1)
+    // Every leaf and surface is drawn; an invisible connector is not.
+    const elementOf: number[] = [], recorded = output.inputs.recorded, connectors = output.components.observation.operations
+    let written = 0, at = 0
+    for (const event of output.emission.tape) {
+      const source = event.kind === 'backdrop' ? undefined : recorded.events[at++]!
+      const drawn = source?.kind === 'leaf' || source?.kind === 'surface' || source?.kind === 'connector' && connectors[source.noteLeader ? recorded.operations.length + source.index : source.index]!.written
+      elementOf.push(drawn ? written++ : -1)
+    }
     expect(written).toBe(drawn.length)
     const draw = (elements: readonly number[], box: Rectangle, lineless = false): Rectangle | undefined => {
       const keep = new Set(elements.map(at => drawn[at]!)), removed: Array<[Element, Node, Node | null]> = []

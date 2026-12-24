@@ -1,6 +1,11 @@
 // Unicode extended-grapheme segmentation shared by pixel and terminal wraps.
 // Intl.Segmenter follows UAX #29 and is deterministic for grapheme boundaries.
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+// Creating it loads ICU's break rules, so the first text that needs it does.
+let graphemeSegmenter: Intl.Segmenter | undefined
+function segment(text: string): Intl.Segments {
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  return graphemeSegmenter.segment(text)
+}
 // Printable ASCII has no Extend, ZWJ, SpacingMark, Prepend or Regional
 // Indicator characters, and UAX #29 joins only CR LF, which it excludes: every
 // code unit is its own cluster. Most labels take this path, and segmenting
@@ -14,7 +19,7 @@ export function isPrintableAsciiText(text: string): boolean {
 /** Split text without separating ZWJ emoji, modifiers, or combining marks. */
 export function graphemes(text: string): string[] {
   if (PRINTABLE_ASCII.test(text)) return text.split('')
-  return Array.from(graphemeSegmenter.segment(text), segment => segment.segment)
+  return Array.from(segment(text), cluster => cluster.segment)
 }
 
 /** Every emoji sequence that draws as one glyph holds one of these after its

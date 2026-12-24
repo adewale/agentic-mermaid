@@ -23,7 +23,7 @@ export interface OutputSecurityResult {
   diagnostics: readonly OutputSecurityDiagnostic[]
 }
 
-export function normalizeCssObfuscation(svg: string): string {
+function normalizeCssObfuscation(svg: string): string {
   if (!svg.includes('\\') && !svg.includes('/*')) return svg
   return svg
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -47,7 +47,11 @@ const ATTRIBUTE = /\s([^\s=<>]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g
 const SECURITY_ELEMENT_TAG = /<(?:([^\s<>/:]+):)?(script|foreignObject|image|object|embed|iframe|animate(?:Motion|Transform)?|set)\b/gi
 const SECURITY_ELEMENT_NAME = /^(script|foreignObject|image|object|embed|iframe|animate(?:Motion|Transform)?|set)\b/i
 const SECURITY_ELEMENT_NAMES = ['script', 'foreignObject', 'image', 'object', 'embed', 'iframe'] as const
-const CSS_SECURITY_DELIMITERS = /[(:@\\&]/
+/** The attributes whose value is a reference, and those whose value is CSS,
+ * each by its local name. */
+const REFERENCE_ATTRIBUTES: ReadonlySet<string> = new Set(['href', 'src', 'data'])
+const CSS_ATTRIBUTES: ReadonlySet<string> = new Set(['clip-path', 'cursor', 'fill', 'filter', 'marker-end', 'marker-mid', 'marker-start', 'mask',
+  'stroke', 'style', 'values', 'from', 'to'])
 const ACTIVE_REFERENCE_SCHEME = /^(?:javascript|vbscript|data|file):/
 const ACTIVE_CSS_SCHEME = /(?:javascript|vbscript|data|file)\s*:/i
 const ACTIVE_CSS_FUNCTION = /(?:expression|behavior)\s*\(/i
@@ -116,7 +120,7 @@ function isAllowedXmlCodePoint(codePoint: number): boolean {
     || (codePoint >= 0x10000 && codePoint <= 0x10ffff)
 }
 
-export function hasOnlyXmlCharacters(source: string): boolean {
+function hasOnlyXmlCharacters(source: string): boolean {
   // Unicode matching consumes valid astral pairs and rejects lone surrogates.
   return !/[\0-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u.test(source)
 }
@@ -179,40 +183,44 @@ function xmlWhitespaceEnd(source: string, start: number): number {
   }
 }
 
+/** For each name length, the first letters of the names that long, as bits. */
+function firstLetters(names: ReadonlySet<string>): Uint32Array {
+  const letters = new Uint32Array(Math.max(...Array.from(names, name => name.length)) + 1)
+  for (const name of names) letters[name.length]! |= 1 << name.charCodeAt(0)
+  return letters
+}
+const REFERENCE_LETTERS = firstLetters(REFERENCE_ATTRIBUTES), CSS_LETTERS = firstLetters(CSS_ATTRIBUTES)
+
+/** Whether a CSS value holds a character without which it can hold no finding. */
+function hasCssSecurityDelimiter(source: string, start: number, end: number): boolean {
+  for (let at = start; at < end; at++) {
+    const code = source.charCodeAt(at)
+    if (code === 40 || code === 58 || code === 64 || code === 92 || code === 38) return true // ( : @ \ &
+  }
+  return false
+}
+
 /** Whether an attribute could need inspectAttributeSecurity, from its length
  * and first letters. It may say yes to a name that function ignores, never no
  * to one it reads. A prefixed name always goes there. */
 function mayNeedInspection(source: string, name: number, nameEnd: number, value: number, valueEnd: number): boolean {
-  const first = source.charCodeAt(name) | 32
-  if (first === 111 && (source.charCodeAt(name + 1) | 32) === 110) return true // on…
-  switch (nameEnd - name) {
-    case 2: if (first !== 116) return false; break // to
-    case 3: return first === 115 // src
-    case 4: // href, data; fill, from, mask
-      if (first === 104 || first === 100) return true
-      if (first !== 102 && first !== 109) return false
-      break
-    case 5: if (first !== 115) return false; break // style
-    case 6: if (first !== 99 && first !== 102 && first !== 115 && first !== 118) return false; break // cursor, filter, stroke, values
-    case 9: if (first !== 99) return false; break // clip-path
-    case 10: case 12: if (first !== 109) return false; break // marker-end, marker-mid, marker-start
-    default: return false
-  }
-  // A CSS value: only one holding a delimiter can hold a finding.
-  for (; value < valueEnd; value++) {
-    const code = source.charCodeAt(value)
-    if (code === 40 || code === 58 || code === 64 || code === 92 || code === 38) return true // CSS_SECURITY_DELIMITERS
-  }
-  return false
+  // A shift counts modulo 32, so a letter has one bit in either case.
+  const first = source.charCodeAt(name), length = nameEnd - name, letter = 1 << first
+  if ((first | 32) === 111 && (source.charCodeAt(name + 1) | 32) === 110) return true // on…
+  if (length < REFERENCE_LETTERS.length && REFERENCE_LETTERS[length]! & letter) return true
+  return length < CSS_LETTERS.length && (CSS_LETTERS[length]! & letter) !== 0 && hasCssSecurityDelimiter(source, value, valueEnd)
+}
+
+/** An unsafe element's bit: its place in SECURITY_ELEMENT_NAMES, or the next one for any animation. */
+function elementKind(name: string): number {
+  const index = SECURITY_ELEMENT_NAMES.findIndex(tag => tag.toLowerCase() === name.toLowerCase())
+  return 1 << (index < 0 ? SECURITY_ELEMENT_NAMES.length : index)
 }
 
 function recordElement(name: string, start: number, document: DocumentInspection): void {
   if (/^style\b/i.test(name)) document.styleStarts.push(start)
   const unsafe = SECURITY_ELEMENT_NAME.exec(name)?.[1]
-  if (unsafe) {
-    const index = SECURITY_ELEMENT_NAMES.findIndex(tag => tag.toLowerCase() === unsafe.toLowerCase())
-    document.elements |= 1 << (index < 0 ? SECURITY_ELEMENT_NAMES.length : index)
-  }
+  if (unsafe) document.elements |= elementKind(unsafe)
 }
 
 /** The walk reads character codes in place and makes a string only for what
@@ -524,11 +532,6 @@ function unsafeActiveCssScan(scan: string): boolean {
   return false
 }
 
-export interface SecurityFindings {
-  readonly active: readonly string[]
-  readonly refs: readonly string[]
-}
-
 function inspectAttributeSecurity(qualified: string, value: string, refs: string[], active: string[]): void {
   const lower = qualified.toLowerCase()
   const colon = lower.lastIndexOf(':')
@@ -538,22 +541,15 @@ function inspectAttributeSecurity(qualified: string, value: string, refs: string
   }
   // XML Base changes even fragment references into external fetches.
   if (lower === 'xml:base') refs.push(`xml:base=${value}`)
-  switch (name) {
-    case 'href': case 'src': case 'data': {
-      const normalized = normalizedReference(value)
-      if (normalized !== '' && !normalized.startsWith('#')) refs.push(normalized.startsWith('javascript:') ? 'javascript-url' : value)
-      if (ACTIVE_REFERENCE_SCHEME.test(normalized)) active.push(`${qualified}=${value}`)
-      return
-    }
-    case 'clip-path': case 'cursor': case 'fill': case 'filter':
-    case 'marker-end': case 'marker-mid': case 'marker-start': case 'mask':
-    case 'stroke': case 'style': case 'values': case 'from': case 'to':
-      break
-    default: return
+  if (REFERENCE_ATTRIBUTES.has(name)) {
+    const normalized = normalizedReference(value)
+    if (normalized !== '' && !normalized.startsWith('#')) refs.push(normalized.startsWith('javascript:') ? 'javascript-url' : value)
+    if (ACTIVE_REFERENCE_SCHEME.test(normalized)) active.push(`${qualified}=${value}`)
+    return
   }
   // Ordinary scalar paint needs no CSS normalization. Encoded/escaped values
   // retain the same complete reference and active-content inspection.
-  if (!CSS_SECURITY_DELIMITERS.test(value)) return
+  if (!CSS_ATTRIBUTES.has(name) || !hasCssSecurityDelimiter(value, 0, value.length)) return
   const scan = normalizeCssObfuscation(decodeXmlReferences(value))
   if (unsafeCssReferences(scan).length > 0
     || ACTIVE_CSS_SCHEME.test(scan)
@@ -561,24 +557,8 @@ function inspectAttributeSecurity(qualified: string, value: string, refs: string
   if (unsafeActiveCssScan(scan)) active.push(`${qualified}=${value}`)
 }
 
-function inspectSecurity(svg: string): SecurityFindings {
-  const markup = svg.replace(/<!--[\s\S]*?-->/g, '')
-  const refs: string[] = []
-  const active: string[] = []
-  for (const tag of startTags(markup)) {
-    for (const match of tag.matchAll(new RegExp(ATTRIBUTE.source, 'g'))) {
-      inspectAttributeSecurity(match[1]!, unquoteAttribute(match[2]!), refs, active)
-    }
-  }
-  // This raw-reference API accepts unvalidated markup. Element-bearing CSS
-  // cannot prove safe references; final admission rejects it at the XML gate.
-  for (const style of markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style[\t\n\r ]*>/gi)) {
-    if (/<[^\s!?/<>]/.test(style[1]!)) { refs.push('style-element-content'); active.push('style-element-content') }
-  }
-  return inspectSecurityTail(markup, refs, active)
-}
-
-function inspectSecurityTail(markup: string, refs: string[], active: string[], knownElements?: number): SecurityFindings {
+/** The references and active content of every style element in the markup. */
+function inspectStyles(markup: string, refs: string[], active: string[]): void {
   // Character references are decoded inside attribute values and CSS, where
   // the XML/CSS consumers interpret them. Do not decode the complete document:
   // escaped label text such as `&lt;script&gt;` remains text in XML and must not
@@ -587,35 +567,48 @@ function inspectSecurityTail(markup: string, refs: string[], active: string[], k
     if (unsafeActiveCss(style[1]!)) active.push('active-css')
     refs.push(...unsafeCssReferences(style[1]!))
   }
-  // Scan the union once, then preserve the established diagnostic order and
-  // one finding per tag kind even when hostile markup repeats an element.
-  let elementKinds = knownElements ?? 0
-  if (knownElements === undefined) for (const match of markup.matchAll(SECURITY_ELEMENT_TAG)) {
-    // The raw-reference API also accepts unvalidated markup. Preserve its
-    // conservative finding for an unsafe namespace prefix as well as the tag.
-    const prefix = match[1] && SECURITY_ELEMENT_NAME.exec(match[1])?.[1]
-    for (const value of [prefix, match[2]]) if (value) {
-      const name = value.toLowerCase()
-      const index = SECURITY_ELEMENT_NAMES.findIndex(tag => tag.toLowerCase() === name)
-      elementKinds |= 1 << (index < 0 ? SECURITY_ELEMENT_NAMES.length : index)
-    }
-  }
-  for (const [index, tag] of SECURITY_ELEMENT_NAMES.entries()) if (elementKinds & (1 << index)) {
+}
+
+/** One finding per kind of unsafe element, in a fixed order, however often
+ * hostile markup repeats it. */
+function reportElements(kinds: number, refs: string[], active: string[]): void {
+  for (const [index, tag] of SECURITY_ELEMENT_NAMES.entries()) if (kinds & (1 << index)) {
     refs.push(`<${tag}>`)
     if (tag !== 'image') active.push(`<${tag}>`)
   }
-  if (elementKinds & (1 << SECURITY_ELEMENT_NAMES.length)) { refs.push('<animation>'); active.push('<animation>') }
-  return Object.freeze({ active: Object.freeze(active), refs: Object.freeze(refs) })
+  if (kinds & (1 << SECURITY_ELEMENT_NAMES.length)) { refs.push('<animation>'); active.push('<animation>') }
 }
 
+/** The references in markup that need not be a valid document. */
 export function verifyNoExternalRefs(svg: string): { ok: boolean; refs: string[] } {
-  const { refs } = inspectSecurity(svg)
-  return { ok: refs.length === 0, refs: [...refs] }
+  const markup = svg.replace(/<!--[\s\S]*?-->/g, '')
+  const refs: string[] = [], active: string[] = []
+  for (const tag of startTags(markup)) {
+    for (const match of tag.matchAll(new RegExp(ATTRIBUTE.source, 'g'))) {
+      inspectAttributeSecurity(match[1]!, unquoteAttribute(match[2]!), refs, active)
+    }
+  }
+  // Element-bearing CSS cannot prove safe references; final admission rejects
+  // it at the XML gate.
+  for (const style of markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style[\t\n\r ]*>/gi)) {
+    if (/<[^\s!?/<>]/.test(style[1]!)) refs.push('style-element-content')
+  }
+  inspectStyles(markup, refs, active)
+  let kinds = 0
+  for (const match of markup.matchAll(SECURITY_ELEMENT_TAG)) {
+    // An unsafe namespace prefix is a finding as well as the tag.
+    const prefix = match[1] && SECURITY_ELEMENT_NAME.exec(match[1])?.[1]
+    for (const value of [prefix, match[2]]) if (value) kinds |= elementKind(value)
+  }
+  reportElements(kinds, refs, active)
+  return { ok: refs.length === 0, refs }
 }
 
-function inspectFinalDocument(svg: string): SecurityFindings | false {
-  const document: DocumentInspection = { refs: [], active: [], failed: false, failure: undefined, elements: 0, styleStarts: [], styleEnds: [] }
-  if (!verifyDocumentEnvelope(svg, document)) return false
+/** Public boundary always examines arbitrary supplied SVG bytes. */
+export function applyOutputSecurityPolicy(svg: string, mode: OutputSecurityMode = 'default'): OutputSecurityResult {
+  const refs: string[] = [], active: string[] = []
+  const document: DocumentInspection = { refs, active, failed: false, failure: undefined, elements: 0, styleStarts: [], styleEnds: [] }
+  if (!verifyDocumentEnvelope(svg, document)) throw new Error('OutputSecurityPolicy rejected an invalid SVG document envelope')
   if (document.failed) throw document.failure
   let end = -1, closing = 0, styles = ''
   for (const start of document.styleStarts) {
@@ -627,31 +620,9 @@ function inspectFinalDocument(svg: string): SecurityFindings | false {
     end = close.end
     styles += svg.slice(start, end)
   }
-  return inspectSecurityTail(styles.replace(/<!--[\s\S]*?-->/g, ''), document.refs, document.active, document.elements)
-}
-
-/** The one decision on what a walk of the final bytes found. */
-export function applyOutputSecurityFindings(svg: string, mode: OutputSecurityMode, inspection: SecurityFindings | false): OutputSecurityResult {
-  if (!inspection) {
-    throw new Error('OutputSecurityPolicy rejected an invalid SVG document envelope')
-  }
-  const { active, refs } = inspection
-  if (active.length > 0) {
-    throw new Error(`OutputSecurityPolicy rejected active content: ${active.join(', ')}`)
-  }
-  if (mode === 'strict' && refs.length) {
-    throw new Error(`OutputSecurityPolicy strict verification failed: ${refs.join(', ')}`)
-  }
-  return {
-    svg,
-    diagnostics: mode === 'strict' ? [] : refs.map(reference => ({
-      code: 'EXTERNAL_REFERENCE' as const,
-      reference,
-    })),
-  }
-}
-
-/** Public boundary always examines arbitrary supplied SVG bytes. */
-export function applyOutputSecurityPolicy(svg: string, mode: OutputSecurityMode = 'default'): OutputSecurityResult {
-  return applyOutputSecurityFindings(svg, mode, inspectFinalDocument(svg))
+  inspectStyles(styles.replace(/<!--[\s\S]*?-->/g, ''), refs, active)
+  reportElements(document.elements, refs, active)
+  if (active.length > 0) throw new Error(`OutputSecurityPolicy rejected active content: ${active.join(', ')}`)
+  if (mode === 'strict' && refs.length) throw new Error(`OutputSecurityPolicy strict verification failed: ${refs.join(', ')}`)
+  return { svg, diagnostics: mode === 'strict' ? [] : refs.map(reference => ({ code: 'EXTERNAL_REFERENCE' as const, reference })) }
 }

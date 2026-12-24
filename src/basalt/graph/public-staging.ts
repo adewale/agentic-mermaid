@@ -8,7 +8,6 @@ import { withResolvedCertifiedRouteGraph, type RouteGraphSvgContinuation } from 
 import { assertDrawnGraphLimits } from './drawn-limits.ts'
 import { withBasaltGraphLayout } from '../scene/layout.ts'
 import { withWrittenGraphSvgPaint } from '../svg/graph-document.ts'
-import { assertBackendConformance } from '../../scene/backend.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../render-stages.ts'
 
@@ -33,7 +32,6 @@ export function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: O
 function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuation, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
   const written = measureRenderStage('drawing', () => {
-    if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
     const written = value.write()
     assertDrawnGraphLimits(written.output)
     return written

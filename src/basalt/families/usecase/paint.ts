@@ -115,7 +115,7 @@ export function drawUsecase<T>(marks: DrawingFactory<T>, { positioned: chart, co
       )
     for (const member of group.nodeIds ?? boundary.members) {
       const mark = nodeMarks.get(member)
-      if (mark) children.push(mark)
+      if (mark != null) children.push(mark)
     }
     return marks.group({ id: group.id, role: 'group', open: '<g>', close: '</g>', children: children.map(node => ({ node, indent: 2 })) })
   }

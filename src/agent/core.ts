@@ -17,6 +17,7 @@ import { withLazyReceiptCertification } from '../shared/receipt-certification.ts
 // Basalt renders Flowchart and State (Basalt plan decision 26, W4.1). The CLI
 // and the MCP servers draw through this module too.
 import '../basalt/flowchart-state.ts'
+import '../scene/backend-conformance-kit.ts'
 export type { LabelContent, PreparedDisplayText, DisplayRun } from '../shared/display-text.ts'
 export type { AsciiRenderOptions, AsciiWidthErrorReason, RenderedAscii } from '../ascii/index.ts'
 export { AsciiWidthError } from '../ascii/index.ts'

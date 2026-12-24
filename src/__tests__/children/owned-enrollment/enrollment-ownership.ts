@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
 import { DefaultBackend, isOriginalEnrolledDefaultBackend, registerBackend, registerBuiltInBackend } from '../../../scene/backend.ts'
+import '../../../scene/backend-conformance-kit.ts'
 
 // argv: the enrollment mode under test, or `family` for family ownership.
 // The family registry installs Basalt's Flowchart and State renderer, which

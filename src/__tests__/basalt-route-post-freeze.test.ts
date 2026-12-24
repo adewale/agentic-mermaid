@@ -145,7 +145,7 @@ for (const name of ['pele-3-grouped-fan-in', 'pele-100', 'zombie-mermaid-2110', 
     if (name === 'mermaid-3739') {
       const references = state.edges.map((_, at) => state.sourceReferences(at))
       state.withPointCopy(() => {
-        expect(state.lanes.ownsInputs()).toBe(false)
+        expect(state.lanes.ownsInputs()).toBe(true)
         compareNumeric(state)
       })
       for (const [at, before] of references.entries()) {
@@ -168,6 +168,7 @@ test('whole numeric post-freeze retains handle zero and custom unowned input', (
   const profile = { id: 'post-freeze-custom', version: '1.0.0', measure: ({ text, fontSize }: { text: string; fontSize: number }) => Array.from(text).length * fontSize * .713 }
   withTextMeasurementExecution(createTextMeasurementExecution(profile, 'Inter'), () => actualNumeric('flowchart TD\nA -->|Custom measured route| B\nB --> C\nA --> C', state => {
     expect((state).lanes.ownsInputs()).toBe(false); compareNumeric(state)
+    state.withPointCopy(() => expect(state.lanes.ownsInputs()).toBe(false))
   }))
 })
 

@@ -805,7 +805,7 @@ export function microCases(): readonly MicroCase[] {
     },
     {
       id: 'startup:backend-conformance',
-      description: 'runBackendConformance over every built-in backend (runs at module import)',
+      description: 'runBackendConformance over every built-in backend (the test suite and a descriptor read run it)',
       async setup() {
         const [{ runBackendConformance }, { BUILTIN_BACKENDS }] = await Promise.all([src.conformance(), src.builtinBackends()])
         return () => BUILTIN_BACKENDS.map(backend => runBackendConformance(backend))

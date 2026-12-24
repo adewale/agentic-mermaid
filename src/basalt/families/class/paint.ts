@@ -105,7 +105,7 @@ export function drawBasaltClass<T>(marks: DrawingFactory<T>, placement: ClassPla
   for (const card of placement.cards) parts.push(drawCard(marks, placement, card, options.security !== 'strict', colors))
   diagram.relationships.forEach((rel, index) => {
     const overlay = drawMarkerOverlay(marks, rel, routePoints(slab, placement.routes[index]!.path), style, index, `rel:${keys[index]}`, resources)
-    if (overlay) parts.push(overlay)
+    if (overlay != null) parts.push(overlay)
   })
   placement.notes.forEach((_, index) => parts.push(drawNote(marks, placement, index)))
   diagram.relationships.forEach((rel, index) => parts.push(...drawRelationshipTexts(marks, placement, rel, placement.routes[index]!, keys[index]!)))

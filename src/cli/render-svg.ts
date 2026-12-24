@@ -1,6 +1,6 @@
 import '../basalt/flowchart-state.ts'
 import { BUILTIN_SOURCE_HOOKS } from '../agent/families-source-hooks.ts'
-import { installBuiltinFamily, knownBuiltinFamilies, type BuiltinFamilyId } from '../agent/family-registry.ts'
+import { installBuiltinFamilies, type BuiltinFamilyId } from '../agent/family-registry.ts'
 import type { BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { AGENTFLOW_SVG_HOOKS } from '../svg-family-hooks/agentflow.ts'
 import { ARCHITECTURE_SVG_HOOKS } from '../svg-family-hooks/architecture.ts'
@@ -78,6 +78,6 @@ const SVG_HOOKS = {
 
 function renderAscii(): never { throw new Error('This process loaded only the SVG renderers') }
 
-for (const id of knownBuiltinFamilies()) installBuiltinFamily(id, { ...BUILTIN_SOURCE_HOOKS[id], ...SVG_HOOKS[id], renderAscii })
+installBuiltinFamilies(id => ({ ...BUILTIN_SOURCE_HOOKS[id], ...SVG_HOOKS[id], renderAscii }))
 
 export { runRenderCommand } from './render.ts'

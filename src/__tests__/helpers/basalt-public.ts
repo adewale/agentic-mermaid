@@ -60,9 +60,9 @@ export function withCandidateDefect<T>(plant: (state: RouteStorage) => void, run
  * and writing. */
 export function withSelectedDefect<T>(plant: (state: RouteStorage, canvas: number) => void, run: () => T): T {
   const write = graphWriter.withRouteGraphSvgTitleCheck
-  const seam = spyOn(graphWriter, 'withRouteGraphSvgTitleCheck').mockImplementation(((state, canvas, request, use, captureBackend) => {
+  const seam = spyOn(graphWriter, 'withRouteGraphSvgTitleCheck').mockImplementation(((state, canvas, request, use) => {
     plant(state, canvas)
-    return write(state, canvas, request, use, captureBackend)
+    return write(state, canvas, request, use)
   }) as typeof write)
   try { return run() } finally { seam.mockRestore() }
 }
