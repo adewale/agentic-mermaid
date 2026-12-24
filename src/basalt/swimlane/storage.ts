@@ -29,10 +29,23 @@ type Node = SwimlaneNodeData
 interface Group extends SwimlaneGroupData<Group> {}
 type Edge = SwimlaneEdgeData & { edgeIndex: number }
 type Body = Node | Group
-type BodyRow = { readonly owner: number; readonly box: number }
+type BodyRow = { readonly owner: number; readonly box: number; frame?: SwimlaneFrame }
 type EdgeRow = { readonly index: number; owner?: number; from?: number; to?: number; path?: number; label?: number; labelPresent: boolean; pendingLabel?: Point; scratch?: Point[]; readonly construction: object }
 const define = Object.defineProperty
 const geometryFields = new Set<PropertyKey>(['x', 'y', 'width', 'height'])
+
+/** A body's box as its slab row holds it now. Lane routing tests a caption
+ * against every node's box, so a body keeps one view rather than a copy per
+ * read. */
+class BodyFrame implements SwimlaneFrame {
+  readonly #boxes: GeometrySlab<'raw-pixel'>['boxes']
+  readonly #at: number
+  constructor(boxes: GeometrySlab<'raw-pixel'>['boxes'], at: number) { this.#boxes = boxes; this.#at = at }
+  get x() { return this.#boxes.x[this.#at]! }
+  get y() { return this.#boxes.y[this.#at]! }
+  get width() { return this.#boxes.width[this.#at]! }
+  get height() { return this.#boxes.height[this.#at]! }
+}
 
 /** A genuine whole source attempt. Metadata has no coordinate properties;
  * every published body, route and anchor lives in this attempt's own slab. */
@@ -63,6 +76,11 @@ class SwimlaneGeometry {
   #body(value: Body): BodyRow { return this.#bodies.get(value)! }
   #edge(value: Edge): EdgeRow { return this.#edges.get(value)! }
   frame(value: Body): SwimlaneFrame {
+    const row = this.#body(value)
+    return row.frame ??= new BodyFrame(this.geometry.boxes, row.box)
+  }
+  /** The box as numbers, for a caller that copies its fields. */
+  #box(value: Body): SwimlaneFrame {
     const at = this.#body(value).box, boxes = this.geometry.boxes
     return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]! }
   }
@@ -70,7 +88,7 @@ class SwimlaneGeometry {
     const row = this.#body(value), frame = this.frame(value)
     this.geometry.setBox(row.box, { owner: row.owner!, role: this.geometry.boxes.role[row.box]!, ...rectangleFromSize(field === 'x' ? coordinate : frame.x, field === 'y' ? coordinate : frame.y, field === 'width' ? coordinate : frame.width, field === 'height' ? coordinate : frame.height) })
   }
-  shape(value: Body): ShapeRoutingInput { return 'shape' in value ? { ...this.frame(value), shape: value.shape, semanticShape: value.semanticShape, borders: value.borders, inlineStyle: value.inlineStyle } : { ...this.frame(value), shape: 'rectangle', inlineStyle: value.inlineStyle } }
+  shape(value: Body): ShapeRoutingInput { return 'shape' in value ? { ...this.#box(value), shape: value.shape, semanticShape: value.semanticShape, borders: value.borders, inlineStyle: value.inlineStyle } : { ...this.frame(value), shape: 'rectangle', inlineStyle: value.inlineStyle } }
   #lanes(lanes: readonly SwimlanePartition[]): void {
     const visit = (values: MermaidGraph['subgraphs'], parent: number): void => { for (const group of values) {
       const owner = this.identities.intern({ id: group.id, role: 'group', parent }); this.#groupOwners.set(group.id, owner)
@@ -178,7 +196,7 @@ class SwimlaneGeometry {
   }
   #header(value: Group) {
     const block = value.labelBlock!
-    return graphGroupHeaderFromBlock({ ...this.frame(value), headerHeight: value.headerHeight, sideHeader: value.sideHeader }, block, this.#style)
+    return graphGroupHeaderFromBlock({ ...this.#box(value), headerHeight: value.headerHeight, sideHeader: value.sideHeader }, block, this.#style)
   }
   access(): SwimlaneAccess<Node, Group, Edge, SwimlaneGeometry> {
     return {
@@ -295,7 +313,7 @@ class SwimlaneGeometry {
       nodes: this.#final!.nodes, groups: this.#final!.groups, edges: this.#final!.edges, drawing: this.drawing(), groupRoots: this.#groupRoots,
       rootFields: this.#rootFields, titleFields: this.#titleFields,
       fields: (value: Body | Edge) => this.#fields.get(value)!,
-      frame: (body: Body) => this.frame(body), points: (edge: Edge) => this.points(edge), label: (edge: Edge) => this.label(edge),
+      frame: (body: Body) => this.#box(body), points: (edge: Edge) => this.points(edge), label: (edge: Edge) => this.label(edge),
     }
   }
 }
