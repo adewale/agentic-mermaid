@@ -1044,6 +1044,25 @@ describe('runPipeline invariant enforcement', () => {
       .toThrow(/invalid-restore.*frozen geometry/)
   })
 
+  // Undoing the pass that certifies routes leaves them without a certificate,
+  // so a later repair has none to re-issue. No other uncertified route may move.
+  test.each([
+    ['the certifying pass was undone, may be rewritten', 'contracts', false],
+    ['the certifying pass ran and left it so, may not', undefined, true],
+    ['an earlier pass was undone, may not', 'align', true],
+  ] as const)('a frozen route without a certificate, because %s', (_name, undone, throws) => {
+    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }] }
+    const budgeted = (id: string) => mkPass({ id, mayChangeMetrics: { bends: 'improve-only' }, freezesNodes: id === 'contracts', run: c => { if (id === undone) moveFirstNode(c) } })
+    const { rollbacks, result } = passRollbacks(() => {
+      try {
+        runPipeline(ctx, [budgeted('align'), budgeted('contracts'), mkPass({ id: 'reroute', run: c => { movePoint(c, 1, 5) } })], { checkpoint, measureMetrics: c => ({ bends: c.nodes[0]!.x }) })
+      } catch (error) { return error }
+    })
+    expect(rollbacks).toEqual(undone ? [`${undone}:bends`] : [])
+    if (throws) expect(result).toMatchObject({ pass: 'reroute', contract: 'certificate' })
+    else expect(result).toBeUndefined()
+  })
+
   test('a cosmetic rollback cannot leave a stale frozen route certificate', () => {
     const ctx: TestCtx = { frozen: true, nodes: [], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], labelPosition: { x: 0.5, y: 0 }, routeCertificate: {} }] }
     const proposal = mkPass({ id: 'invalid-restore', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
