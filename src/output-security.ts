@@ -608,8 +608,7 @@ function applySecurityPolicy(svg: string, mode: OutputSecurityMode, useWritten: 
   return applyOutputSecurityFindings(svg, mode, inspection)
 }
 
-/** One decision for arbitrary-byte inspection and constructive typed emission.
- * The typed writer supplies its actual emission findings, never another scan. */
+/** The one decision on what a walk of the final bytes found. */
 export function applyOutputSecurityFindings(svg: string, mode: OutputSecurityMode, inspection: SecurityFindings | false): OutputSecurityResult {
   if (!inspection) {
     throw new Error('OutputSecurityPolicy rejected an invalid SVG document envelope')
