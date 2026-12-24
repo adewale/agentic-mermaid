@@ -1,4 +1,4 @@
-// Basalt cold-path time and memory against the current public render, in this checkout.
+// Basalt cold-path time and memory against the current pipeline's public render, in this checkout.
 //   bun eval/basalt/probe/cold.mjs check [quick|corpus]     both paths, then compare (one command)
 //   bun eval/basalt/probe/cold.mjs <public|basalt> <fixtures|quick|corpus> > out.json
 //   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
@@ -150,7 +150,10 @@ if (path === 'paired') {
   if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
   const { renderMermaidSVG } = await import('../../../src/index.ts')
   const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  // The public arm is the current pipeline: Basalt is the default for
+  // Flowchart and State since the cutover (Basalt plan decision 26).
+  selectBasaltGraphKit('current')
   const basalt = source => withBasaltPublicSvg(() => renderMermaidSVG(source))
   // Verify actual native selection outside the timed arms; equal output alone
   // could otherwise measure an ineligible request's legacy fallback.
@@ -261,6 +264,8 @@ if (!['public', 'basalt'].includes(path) || !['fixtures', 'quick', 'corpus'].inc
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 const { renderMermaidSVG } = await import('../../../src/index.ts')
+// `public` is the current pipeline (Basalt is the default since the cutover).
+;(await import('../../../src/render-options-snapshot.ts')).selectBasaltGraphKit('current')
 const render = path === 'public' ? renderMermaidSVG
   : (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
 const out = {}

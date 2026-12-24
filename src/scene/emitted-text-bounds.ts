@@ -62,12 +62,13 @@ export interface WrittenPreparedTextPlacement {
 /** Read the actual text cursor, fitted advances and fragment positions. No
  * text is measured again or projected into a replacement prepared block.
  * Viewer shaping keeps only the existing allocation-envelope policy.
- * `unboundAdvance` names text written without a fitted advance whose ink that
- * policy was not measured on (unmeasuredUnfittedText): its band is only an
- * estimate. */
-export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): Readonly<{ occupied: Rectangle; unboundAdvance: boolean }> | undefined {
+ * `unmeasured` names the first line written without a fitted advance whose
+ * ink that policy was not measured on (unmeasuredUnfittedText), with the
+ * reason for the whole line, as the Scene certificate states it: its band is
+ * only an estimate. */
+export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): Readonly<{ occupied: Rectangle; unmeasured?: Readonly<{ text: string; reason: string }> }> | undefined {
   const { block, fontSize, fontWeight, fontFamily } = input
-  let cursor = input.y, occupied: Rectangle | undefined, unboundAdvance = false
+  let cursor = input.y, occupied: Rectangle | undefined, unmeasured: Readonly<{ text: string; reason: string }> | undefined
   let pending: { event: PreparedTextEmission; line: number; baseline: number; children: number; fragments: number } | undefined
   const band = (event: PreparedTextEmission, lineIndex: number, baseline: number, fragment?: PixelTextFragment): boolean => {
     const line = block.lineBlocks[lineIndex]
@@ -81,7 +82,10 @@ export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): 
     const next = emittedTextBand(reserve * scale, block.lineHeight * (fontSize / block.fontSize), event.kind === 'root' ? input.x : Number(event.x), baseline, fontSize, event.anchor, ink)
     if (!next) return false
     occupied = unionSceneBounds(occupied, next.occupied)
-    if (!fitted && event.text.trim() && unmeasuredUnfittedText(event.text, fontFamily)) unboundAdvance = true
+    if (!unmeasured && !fitted && event.text.trim() && unmeasuredUnfittedText(event.text, fontFamily)) {
+      const text = line.runs.map(run => run.text).join('')
+      unmeasured = { text, reason: unmeasuredUnfittedText(text, fontFamily)! }
+    }
     return true
   }
   const flush = (): boolean => {
@@ -109,5 +113,5 @@ export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): 
     }
   }
   if (!flush() || !occupied) return undefined
-  return { occupied, unboundAdvance }
+  return { occupied, ...(unmeasured ? { unmeasured } : {}) }
 }

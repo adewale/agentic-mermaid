@@ -9,7 +9,6 @@ import { finishWrittenGraphSvgWithLayout, type FinishedWrittenGraphSvg, type Wri
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
-import { nonRegressingAlternativeRead } from '../../layout/non-regressing-alternative.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
@@ -94,14 +93,14 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, prepare
         if (!entry) { entry = facts(handle); reads.set(handle, entry) }
         return entry
       }
-      const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+      const result = layoutOptimization()?.nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
         width: value => read(value).read.width(), height: value => read(value).read.height(),
         edges: value => read(value).read.edges, style: (value, edge) => read(value).read.edge(edge).style,
         points: (value, edge) => read(value).read.points(edge),
         members: value => [...read(value).read.nodes.map(at => ({ kind: 'node' as const, at })), ...read(value).read.edges.map(at => ({ kind: 'edge' as const, at }))],
         block: (value, member) => member.kind === 'node' ? read(value).read.nodeBlock(member.at) : read(value).read.edgeBlock(member.at),
       })
-      return result
+      return result ?? false
     })
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
     return handle
@@ -173,7 +172,7 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
         if (!entry) { const value = facts(handle); entry = { value, paths: new Map() }; reads.set(handle, entry) }
         return entry
       }
-      const result = nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+      const result = layoutOptimization()?.nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
         width: handle => { const value = current(handle).value; return value.input.geometry.boxes.width[value.trial.produced.canvas]! },
         height: handle => { const value = current(handle).value; return value.input.geometry.boxes.height[value.trial.produced.canvas]! },
         edges: handle => current(handle).value.input.edges.map((_, at) => at),
@@ -187,7 +186,7 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
         members: handle => { const value = current(handle).value.input; return [...value.nodes.map((_, at) => ({ kind: 'node' as const, at })), ...value.edges.map((_, at) => ({ kind: 'edge' as const, at }))] },
         block: (handle, member) => { const value = current(handle).value.input; return member.kind === 'node' ? value.nodes[member.at]!.labelBlock : value.edges[member.at]!.labelBlock },
       })
-      return result
+      return result ?? false
     },
   }
   return {

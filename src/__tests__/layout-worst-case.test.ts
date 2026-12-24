@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
+import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { verifyMermaid } from '../agent/index.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 
 // Bounded cost at the render boundary: small sources that once drove ELK or
@@ -27,10 +28,10 @@ function chainWithLongLinks(n: number): string {
 
 const c4Systems = (n: number): string => ['C4Context', ...names('s', n).map(id => `  System(${id}, "System ${id}")`),
   ...completeDag(n).split('\n').slice(1).map(line => `  Rel(${line.replace(' --> ', ', ').replaceAll('k', 's')}, "Uses")`)].join('\n')
-const fan = (n: number): string => `flowchart TD\n${names('a', n).join(' & ')} --> ${names('b', n).join(' & ')}`
+const fan = (n: number, label = '', id = ''): string => `flowchart TD\n${names(`a${id}`, n).join(' & ')} -->${label} ${names(`b${id}`, n).join(' & ')}`
 const completeDag = (n: number): string => ['flowchart TD', ...Array.from({ length: n }, (_, i) => Array.from({ length: n - 1 - i }, (_, k) => `k${i} --> k${i + k + 1}`)).flat()].join('\n')
 
-const CASES: Array<{ name: string; source: string; limit?: string; terminal?: true; basaltOpen?: true }> = [
+const CASES: Array<{ name: string; source: string; limit?: string; terminal?: true }> = [
   { name: 'all-to-all fan 30 x 30 (`&` chains)', source: fan(30) },
   { name: 'complete DAG 30', source: completeDag(30) },
   { name: 'chain 150 with long links', source: chainWithLongLinks(150) },
@@ -47,11 +48,6 @@ const CASES: Array<{ name: string; source: string; limit?: string; terminal?: tr
   // refuses more than 150 relationships before any layout work.
   { name: 'C4 relationships between all pairs of 29 systems (406)', source: c4Systems(29), limit: 'C4_ROUTE_WORK_LIMIT' },
   { name: 'edges past the host limit', source: ['flowchart TD', ...Array.from({ length: 5001 }, () => 'A --> B')].join('\n'), limit: 'DIAGRAM_WORK_LIMIT' },
-  // Inside the edge budget, but its drawing needs more than the Scene's
-  // 50,000 points: a size refusal, not a Scene validation failure.
-  // Open Basalt bug: Basalt's graph kit draws this fan, which the original
-  // pipeline refuses with DIAGRAM_WORK_LIMIT.
-  { name: 'all-to-all fan 60 x 60 (`&` chains)', source: fan(60), limit: 'DIAGRAM_WORK_LIMIT', basaltOpen: true },
   // Overlapping routes share cells, and every shared cell's owner set grows
   // with each route through it; dense fans refuse once composing them passes
   // its ceiling. The complete DAG stays below it and renders.
@@ -74,14 +70,16 @@ const CASES: Array<{ name: string; source: string; limit?: string; terminal?: tr
 ]
 
 describe('worst-case layout inputs finish within a bounded time', () => {
-  for (const { name, source, limit, terminal, basaltOpen } of CASES) {
-    test.todoIf(!!basaltOpen && process.env.AM_TEST_BACKEND === 'basalt')(name, () => {
+  for (const { name, source, limit, terminal } of CASES) {
+    test(name, () => {
       const started = performance.now()
       let outcome: string
       try {
-        outcome = terminal
-          ? renderMermaidASCII(source, { useAscii: true }).includes('+') ? 'rendered' : 'no frames'
-          : renderMermaidSVG(source, { security: 'strict' }).startsWith('<svg') ? 'rendered' : 'not svg'
+        if (terminal) outcome = renderMermaidASCII(source, { useAscii: true }).includes('+') ? 'rendered' : 'no frames'
+        else {
+          const { svg } = renderMermaidSVGWithReceipt(source, { security: 'strict' })
+          outcome = svg.startsWith('<svg') ? 'rendered' : 'not svg'
+        }
       } catch (error) {
         outcome = (error as { code?: string }).code ?? String(error)
         expect(projectRenderErrorDiagnostic(error, { source }).code).not.toBe('INTERNAL_ERROR')

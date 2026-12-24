@@ -15,9 +15,9 @@ for (const scenario of ['normal', 'deferred']) test(`family-loaded native select
   expectBasaltReceiptParity(deserialize(Buffer.from(native.stdout.trim(), 'base64')), deserialize(Buffer.from(source.stdout.trim(), 'base64')))
 }, 30_000)
 
-test('initial bypasses do not fetch native code; captured off, inherited fields, acquisition failure and restoration remain exact', async () => {
+test('another family does not fetch native code; captured off, inherited fields, acquisition failure and restoration remain exact', async () => {
   const child = await run(process.execPath, [join(directory, 'lazy-native-lifecycle.ts')], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual({ bypasses: 3, inherited: 0, recovered: true })
+  expect(JSON.parse(child.stdout)).toEqual({ inherited: 0, recovered: true })
 })
 

@@ -25,54 +25,62 @@ import type { PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
-import { expectBasaltChecksParity } from './helpers/certification-operations.ts'
+import { expectBasaltChecksParity, withoutCertificationOperations } from './helpers/certification-operations.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 
 const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
 
 const cases = ['LR', 'RL', 'TD', 'BT'].flatMap(direction => [13.125, 13.141592653589793].map(padding => ({ direction, padding, shadow: false })))
 
-test('finished paint binding is conditional on actual advances, font ink and final presentation', () => {
+test('a finished drawing\'s paint bindings are complete and its receipt equals the current pipeline\'s under every presentation option', () => {
   const ascii = 'flowchart LR\nA[Alpha] --> B[Beta]'
   const profile: TextMeasurementProfile = { id: 'test:bound-fitted-profile', version: '1.0.0', measure: input => input.text.length * input.fontSize * 0.8 }
-  const fixtures: Array<{ source: string; complete: boolean; options?: RenderOptions; profile?: TextMeasurementProfile }> = [
-    { source: ascii, complete: true },
-    { source: 'stateDiagram-v2\nAlpha --> Beta', complete: true },
-    { source: ascii, complete: true, profile },
-    { source: ascii, options: { font: "'Share Tech Mono', monospace" }, complete: true },
-    { source: 'flowchart LR\nA["`plain `code` text`"] --> B[Beta]', complete: true },
-    { source: 'flowchart LR\nA["<b>Bold</b> normal"] --> B[Beta]', complete: true },
-    { source: 'flowchart LR\nA[界] --> B[Beta]', complete: false },
-    { source: ascii, options: { font: 'Arial' }, complete: false },
-    { source: ascii, options: { font: 'Arial, Inter' }, complete: false },
+  const fixtures: Array<{ source: string; options?: RenderOptions; profile?: TextMeasurementProfile }> = [
+    { source: ascii },
+    { source: 'stateDiagram-v2\nAlpha --> Beta' },
+    { source: ascii, profile },
+    { source: ascii, options: { font: "'Share Tech Mono', monospace" } },
+    { source: 'flowchart LR\nA["`plain `code` text`"] --> B[Beta]' },
+    { source: 'flowchart LR\nA["<b>Bold</b> normal"] --> B[Beta]' },
+    // Unfitted text outside the measured ink domain is the original's own
+    // unverified issue, not an unfinished binding.
+    { source: 'flowchart LR\nA[界] --> B[Beta]' },
+    // Fitted text in another face, or in italics, is measured as the Scene
+    // certificate measures it; its limitations name what the allowance omits.
+    { source: ascii, options: { font: 'Arial' } },
+    { source: ascii, options: { font: 'Arial, Inter' } },
     // Real fixture mermaid-6138. Both resvg rasterizers draw an unquoted
     // generic family in their default family, bundled Inter; a quoted name is
     // a family lookup, and a later bundled face would change the allowance.
-    { source: "%%{init: {'fontFamily': 'monospace'}}%%\n" + ascii, complete: true },
-    { source: ascii, options: { font: "'monospace'" }, complete: false },
-    { source: ascii, options: { font: 'monospace, Caveat' }, complete: false },
-    { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]', complete: false },
-    { source: ascii, options: { shadow: true }, complete: false },
-    { source: ascii, options: { embedFontImport: true }, complete: false },
+    { source: "%%{init: {'fontFamily': 'monospace'}}%%\n" + ascii },
+    { source: ascii, options: { font: "'monospace'" } },
+    { source: ascii, options: { font: 'monospace, Caveat' } },
+    { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]' },
+    // Neither option leaves a binding open: a font import paints nothing, and a
+    // shadow is the original's own unverified output, not Basalt's extra gap.
+    { source: ascii, options: { embedFontImport: true } },
+    { source: ascii, options: { shadow: true } },
+    { source: ascii, options: { shadow: true, embedFontImport: true } },
   ]
   for (const fixture of fixtures) {
     const options = { embedFontImport: false, ...fixture.options }, resolution = fixture.profile ? { textMeasurement: fixture.profile } : {}
     const value = writeCertifiedColdRouteGraphSvg(fixture.source, options, resolution), read = value.output.paintRead!, result = finishWrittenGraphSvg(value.output)
-    const expected = fixture.profile ? createMermaidRenderer({ textMeasurement: fixture.profile }).renderMermaidSVGWithReceipt(fixture.source, options) : renderMermaidSVGWithReceipt(fixture.source, options)
+    const render = () => fixture.profile ? createMermaidRenderer({ textMeasurement: fixture.profile }).renderMermaidSVGWithReceipt(fixture.source, options) : renderMermaidSVGWithReceipt(fixture.source, options)
+    const expected = onOriginalPath(render), selected = render()
     const expectedPaint = expected.receipt.layoutCertification
     if (!expectedPaint || expectedPaint.scope !== 'builtin-scene') throw new Error('Expected original graphical paint certification')
     expect(value.output.svg).toBe(expected.svg)
-    expect(read.complete).toBe(fixture.complete)
-    expect(result.paint.status).toBe(fixture.complete ? expectedPaint.status : 'unverified')
-    expect(result.paint.issues.some(issue => issue.id === 'written-graph')).toBe(!fixture.complete)
+    expect(selected.svg).toBe(expected.svg)
+    expect(withoutCertificationOperations(selected.receipt)).toEqual(withoutCertificationOperations(expected.receipt))
+    expect(read.complete).toBe(true)
+    expect(result.paint.status).toBe(expectedPaint.status)
     expect(result.svg).toBe(value.output.svg)
     expect(result.outputDigest).toBeTruthy()
-    if (fixture.complete) {
-      expect(result.paint.issues).toEqual(expectedPaint.issues)
-      expect(result.paint.viewport).toEqual(expectedPaint.viewport)
-      expect(result.paint.coverage).toEqual(expectedPaint.coverage)
-    }
-    if (fixture.source.includes('界')) expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(true)
+    expect(result.paint.issues).toEqual(expectedPaint.issues)
+    expect(result.paint.limitations).toEqual(expectedPaint.limitations)
+    expect(result.paint.viewport).toEqual(expectedPaint.viewport)
+    expect(result.paint.coverage).toEqual(expectedPaint.coverage)
+    if (fixture.source.includes('界')) expect(result.paint.issues).toEqual([expect.objectContaining({ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+754C '界'") })])
   }
   const output = writeCertifiedColdRouteGraphSvg(ascii, { embedFontImport: false }, {}).output
   expect(writeGraphDocument(output.inputs.recorded).paintRead!.complete).toBe(false)

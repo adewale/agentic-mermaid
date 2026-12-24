@@ -1883,7 +1883,13 @@ not list what the cutover leaves dead (the adapter does not need
 - **How to confirm:** the receipt equals the current pipeline's under each
   option, work counts aside, in the three modes.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` by "Give font-import and shadow
+drawings the current pipeline's receipt" (37209b920). The paint read no longer depends on the styling options;
+a shadow stays unverified through `outputSupported`. Over the 217 real
+diagrams the receipts equal the current pipeline's under font import, shadow,
+both, both with another font, and shadow with merged edges, work counts aside,
+on both Basalt selections. `basalt-lane-paint.test.ts` compares the receipts
+and fails without the change.
 
 ### R13-2 (important): two default routes still run the old Flowchart and State layout
 
@@ -1906,7 +1912,13 @@ Response:
 - **How to confirm:** with both old hooks throwing, every default entry
   still works.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 1af383440. Debug layout JSON projects
+the adapter's result, and the lazy browser entry loads the module that
+installs Basalt for strict and sketch renders. The old hooks run 0 times on
+the default over the 217 diagrams, down from 217 per route. Cost: a lazy
+strict or sketch render of Flowchart or State fetches four or five more
+requests and about 75 KB more gzip. `flowchart-state-default-routes.test.ts`
+makes the old hooks throw.
 
 ### R13-3 (important): the quality tracker judges a pipeline no default render uses
 
@@ -1930,7 +1942,12 @@ Response:
 - **How to confirm:** scores unchanged on the head; the mutation changes
   the tracker's output.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 9a0566a8b. The tracker and the visual
+rubric take the layout from the public path; the scores of 112 tracked
+examples and 122 rubric fixtures are unchanged. Removing any of 11 pairs of
+route stages now changes the scores; before, none did. For the pair named here
+the tracker's output changes but its test still passes. TRANS-15 lists the remaining callers and names
+`layout-equivalence.test.ts` as the catcher that survives.
 
 ### R13-4 (important, 0 real diagrams): large fans draw on the default while every other surface refuses them
 
@@ -1954,7 +1971,18 @@ Response:
 - **How to confirm:** every surface gives the same refusal at n = 58 and
   n = 60 and the same success at n = 57, in the three modes.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` by "Refuse an oversized Flowchart or
+State SVG as the current pipeline does" (c6e096b1f). Basalt describes each recorded node to
+the direct writer's validator, which charges all four limits after the SVG text
+is assembled and before certification or output. The totals equal the current
+pipeline's on the 217 real diagrams and 177 generated ones. Every surface
+succeeds at n = 57 and refuses at 58 and 60 with one message, in the three
+modes. The largest real diagrams need 616 of 50,000 points, 457 of 100,000
+nodes, 2,818 of 2,000,000 text bytes and 88,985 of 16,000,000 serialized bytes.
+Remaining, and the same on the current pipeline before the cutover: strict
+layout safety, sketch, `verify` and `renderAndVerifyMermaid` do not apply the
+text and serialized-byte limits that the default SVG, layout JSON and resolved
+Scene do.
 
 ### R13-5 (important): the `/ascii` entry gained 90 KB gzip it never runs
 
@@ -1975,7 +2003,10 @@ Response:
 - **How to confirm:** ascii returns to its earlier size; each other entry
   still selects Basalt for Flowchart and State.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in c508e4c24. The entries that draw or
+position install Basalt; `families.ts` does not. `/ascii` went from 1,305,350 B
+to 1,215,206 B gzip, and 1,312 terminal renders are identical. Index, agent,
+agent/core and the MCP server still select Basalt for Flowchart and State.
 
 ## Round 14, 24 December 2026, 01:20–02:09 UTC
 
@@ -2034,7 +2065,26 @@ independently.
   around each limit, compact output and non-ASCII text; each of the four
   cases above is an explicit example.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 598dc20ca and 61a43624a. The
+validator is still the only judge. It runs only when an upper bound passes a
+limit, and the bounds are looked up from its own limits table, so a limit with
+no bound always gets the exact count. The four unsound cases were run against
+the bounds as first written and all held; each is now an explicit example in
+`basalt-drawn-limits.test.ts`:
+
+| Case | Bound | Exact |
+| --- | --- | --- |
+| Text bytes, 12 × 12 CJK fan | 2,487,612 | refused, over 2,000,000 |
+| Serialized bytes, empty compact diagram | 8,604 | 1,647 |
+| Points, 81 edges with authored `basis` curves | 1,439 | 1,115 |
+| Bytes of one node, 600-line edge label | 36,286,290 | refused, over 5,000,000 |
+
+The same test holds every bound against the exact total on the 217 real
+diagrams under six option sets, on fans from 40 to 62 (57 and 58 are either
+side of the limit) and on generated diagrams. No real diagram reaches the
+validator. On 109 real diagrams the bounds take 3.1 µs each and the walk 94.
+Bounds ÷ no charge reads 0.987 [0.952, 1.022] and 1.015 [0.982, 1.042],
+control 0.987 and 0.993.
 
 ### R14-2 (important, 0 real diagrams): the per-group serialization cap is not charged on Basalt's path
 
@@ -2062,7 +2112,17 @@ Response:
 - **How to confirm:** the 520-line case gives the same refusal on every
   surface in the three modes; 450 lines still draws.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 0115f56d4, and the class closed in
+61a43624a. The walk charges a group after its children and then its composed
+bytes, in the direct writer's order. Both pipelines draw a node label of
+493,044 `&` and refuse 493,045 with one message; PNG draws at 480 lines and
+refuses at 600 on both. `layout-worst-case.test.ts` loops over the validator's
+limits table and compares seven surfaces of both pipelines on either side of
+each limit. The one exception is the 100,000 nodes, which no source was found
+to reach. A limit added to the table with no case fails it. The walk also
+refuses over-long path data, which used to fail later as a TypeError.
+Remaining: past 8,000,000 bytes of final SVG both pipelines throw an untyped
+RangeError, worded differently.
 
 ### R14-3 (minor): the import move missed the hosted-PNG check
 
@@ -2080,7 +2140,10 @@ Response:
 - **Suggested change:** add the import.
 - **How to confirm:** the script runs with the old hooks throwing.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 366b2f254. The script imports
+`src/basalt/flowchart-state.ts`. With the old layout made to throw, its
+expected image still draws, and without the import it does not.
+`website/e2e-mcp.sh` passes its 44 checks against a local server.
 
 ### R14-4 (minor): the quality tracker's committed baseline is stale
 

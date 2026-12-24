@@ -9,7 +9,7 @@
 
 import { parseRegisteredMermaid as parseMermaid } from '../../src/agent/parse.ts'
 import { serializeMermaid } from '../../src/agent/serialize.ts'
-import { verifyMermaid } from '../../src/agent/verify.ts'
+import { verifyMermaid } from '../../src/agent/core.ts'
 import type { ParsedDiagram } from '../../src/agent/types.ts'
 
 export interface RoundtripRow {

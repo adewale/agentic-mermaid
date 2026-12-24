@@ -448,17 +448,180 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-15 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`, off) selects Basalt for Flowchart, State,
-  Swimlane, Agentflow, Use Case and Block (staged SVG producers) and Class,
-  ER, Architecture and C4 (hook-level kits) through every entry. The earlier
-  private scopes remain: `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`,
-  `withBasaltGraphLayout`, the per-family staging predicates and their
-  hook-identity checks. The positioning seam's selection
-  (`src/basalt/scene/selection.ts`) has no installed default yet, so only the
-  Basalt test preload gives positioned Flowchart and State consumers the Scene
-  adapter behind the switch. When the cutover turns the switch on, delete the
-  scopes and the switch with them, and point the tests that open a scope at
-  the default path.
+  `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
+  Flowchart and State cutover: every entry that draws or positions them
+  installs Basalt's Flowchart and State writer and Scene adapter
+  (`src/basalt/flowchart-state.ts`); `/ascii` does neither. `'kit'`
+  adds Swimlane, Agentflow, Use Case and Block (staged SVG producers) and
+  Class, ER, Architecture and C4 (hook-level kits), installed only by
+  `src/basalt/graph-kit.ts` for the Basalt unit run and the kit oracle;
+  `'current'` selects the current pipeline for comparisons
+  (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
+  `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
+  the per-family staging predicates and their hook-identity checks. When the
+  rest of the kit cuts over and the current graph-kit path is deleted (W4.6),
+  delete the scopes and the switch with them, and point the tests that open a
+  scope at the default path.
+
+  **Dead for Flowchart and State by default, and what still holds it.** No
+  shipped entry reaches the old Flowchart or State layout under the default
+  selection (`flowchart-state-default-routes.test.ts`).
+  - The bodies of the `layout` hooks in `src/svg-family-hooks/flowchart.ts` and
+    `state.ts`, `layoutFlowchartViewport` (`src/layout/flowchart-viewport.ts`)
+    and the `layoutFlowchartLanes` re-export with its lazy twin
+    (`src/swimlane/flowchart-lanes.ts`, `flowchart-lanes.lazy.ts`): held only
+    by the `'current'` selection, which runs them for G1b, G7, the kit oracle,
+    `pipeline-self-identity.test.ts` and `onOriginalPath`. Delete them with
+    that selection. A descriptor must still have a `layout`, because
+    `familyLayoutPolicy` and the public projection checks require one.
+  - `layoutGraphSync`: also held by Agentflow
+    (`src/svg-family-hooks/agentflow.ts`) and Use Case
+    (`src/usecase/layout.ts`), which have not cut over, and by the tests listed
+    below.
+  - `layoutElkGraphPlacementSync`: held by Architecture
+    (`src/architecture/layout.ts`) and Swimlane
+    (`src/swimlane/positioned-access.ts`).
+  - `src/layout-engine.ts`, `LAYOUT_PIPELINE` and `runPipeline`
+    (`src/layout/pass.ts`): held by those two functions. Basalt still imports
+    helpers from `layout-engine.ts` (`orderPlacementConcurrencyRegions`,
+    `stateNoteRoomFromFrames`, `estimateNodeSize`, `translateGraphGeometryY`,
+    and the re-exports of TRANS-9) and error classes from `layout/pass.ts`;
+    move those first.
+  - `projectGraphPositioned` (`src/positioned-views/graph.ts`): Basalt's Scene
+    adapter does not use it (it projects through `projectGraphFields`). On the
+    default path only debug layout JSON (`layoutMermaid` with `debug: true`)
+    reaches it, through the Flowchart and State hooks' `projectPositioned`. Its
+    importers are those two hooks, the Swimlane and Agentflow hooks and
+    `src/agent/family-layouts.ts`: it goes when those two families cut over
+    and the debug projection has another source.
+  - Not dead: `lowerGraphScene` (`src/renderer.ts`). Strict and sketch renders,
+    `verify` and the resolved-Scene API lower the positioned result that the
+    Scene adapter returns. `src/layout/flowchart-viewport.ts` and
+    `src/flowchart/layout-input.ts` stay too: Basalt's own producer
+    (`src/basalt/graph/resolved-produce.ts`) imports both.
+
+  **Before the parity tests or the old engine go: tests that still read it.**
+  Since the cutover `layoutGraphSync` lays out no shipped Flowchart or State
+  diagram, but these tests judge its geometry, so a Basalt regression passes
+  them. Each contract below needs a test on the public layout
+  (`eval/shared/public-graph-layout.ts`, or the public API) before its
+  old-engine arm is deleted. `heuristic-tracker.test.ts`, `bun run track` and
+  the visual rubric already read the public layout.
+  - `layout-equivalence` is the catcher that survives. With two route stages
+    removed (`alignRouteLayers` and `centerRoutePeers`), G1a and the tracker
+    test pass and nine tests in seven files fail: this one, which compares the
+    public layout with a committed baseline, and six that compare with the old
+    engine and go with it (`basalt-certified-candidate`,
+    `basalt-balanced-candidate`, `basalt-produce`, `basalt-agentflow-family`,
+    `basalt-usecase-family`, `basalt-architecture`). Keep it when W4.6 deletes
+    the comparisons.
+  - 21 `basalt-*` test files compare Basalt with the engine: W4.6 deletes the
+    comparison, and any rule only they check on Basalt joins this list.
+  - Hard metrics and route contracts over a corpus or generator. The tracker
+    test, the visual rubric batteries (`scoreFixture`) and G1a read Basalt for
+    the tracked, battery and real diagrams; these files' own inputs have no
+    Basalt-path test:
+    - `property-hard-invariants`: an independent oracle finds no hard violation
+      on the corpus and generated graphs.
+    - `property-corner-cases`: corner-case generators stay hard-clean and
+      re-lay out identically.
+    - `property-route-contracts-fuzz`: generated graphs are finite, contained
+      and route-contract clean.
+    - `property-all-families-fuzz`: the Flowchart and State route oracle; the
+      file's render, verify and serializer checks use the public API.
+    - `layout-metamorphic`: renamed ids, mirroring, an isolated node and
+      wrapping keep the route contracts.
+    - `certificate-completeness`: every edge leaves the pipeline with a
+      certificate (#83).
+    - `contact-sheet`: pinned scenario geometry and hard metrics; the file also
+      renders the SVG.
+    - `heuristic-coverage`: node snaps, reroutes and direction overrides end to
+      end.
+    - `layout-rubric`: the rubric on named cases (fan-out centring, detours,
+      circle and pseudostate rings); its batteries are covered.
+    - `issue-88-closure-idempotence`: the final closer is idempotent and keeps
+      certificates.
+    - `issue-88-minimal-hitch-closure`: arrivals stay normal after sub-pixel
+      rounding.
+  - One routing or placement rule. Only a parity test or a render of a few
+    examples reads Basalt for it:
+    - `arrival-slots`: arrivals and rebuilt departures keep separate terminals.
+    - `edge-approach-direction`: first and last segments follow the graph
+      direction.
+    - `fanout-symmetry`: grouped fan-out targets keep their containment.
+    - `feedback-reroute`: feedback clears nodes and wide arrowheads.
+    - `flowchart-terminal-readability`: a straight shaft remains behind each
+      arrowhead (#566, #584).
+    - `junction-contraction`: contracted buses keep every authored edge's
+      identity.
+    - `label-mid-port`: a labelled fan-in edge keeps its mid-port.
+    - `label-placement`: captions are centred on their routes.
+    - `label-seat`: captions follow the routes that passes rebuild.
+    - `labeled-source-port-property`: a labelled source leaves at its mid-port.
+    - `layout-bundle-proposals`: bundling keeps captions, markers and lanes.
+    - `layout-disconnected`: disconnected components do not overlap and stack
+      by direction.
+    - `layout-symmetry`: hubs centre over their peers; duplicate decisions take
+      two lanes (#373).
+    - `link-grammar`: longer links reserve more ranks.
+    - `linkrank-packing`: long links keep their gap without overlaps (#87).
+    - `property-edge-distinctness`: every edge occurrence keeps its own route
+      and arrowhead.
+    - `route-contracts`: each route contract and repair on the real and named
+      cases (79 call sites of 181 tests); the rest of the file is the shared
+      contract code.
+    - `route-contracts-syntax-range`: bidirectional, dotted and thick edges
+      route by the same contracts.
+    - `self-loop-arcs`: self-loops are arcs with clear labels on the outline.
+    - `subgraph-direction`: nested direction overrides keep absolute
+      coordinates.
+    - `subgraph-hierarchy-exhaustive`: endpoints, title bands and labels across
+      nested scopes; the file also renders the SVG.
+  - Shapes, text, notes and options read from the positioned graph. The public
+    tests in the same file cover the drawing, not these geometry assertions:
+    - `agentflow`: edge curves of a collapsed flow; Agentflow has not cut over.
+    - `curated-icon-programs`: icon poses survive layout.
+    - `custom-font-geometry`: face preparation does not change the authored
+      graph.
+    - `edge-crossings`: a zero-padding canvas holds a fractional node.
+    - `flowchart-edge-ids`: the authored class reaches the Scene connector.
+    - `flowchart-runtime-config`: spacing and wrapping settings change the
+      layout.
+    - `flowchart-v11-shapes`: ports lie on the drawn polygon or curve.
+    - `lean-shapes`: ports lie on slanted sides and painted circles.
+    - `linkstyle`: interpolation reaches the positioned edge.
+    - `renderer-css-classes`: group borders and headers fit; its layout only
+      feeds the renderer.
+    - `shape-outline-authority`: routes end on the outline the renderer paints.
+    - `state-notes`: notes sit beside their state or region.
+    - `state-pseudostates`: fork bars, regions and separators.
+  - The old engine's own machinery. Deleted or moved with it, except where a
+    public rule is named:
+    - `layout-pass`: `runPipeline` and `LAYOUT_PIPELINE` contracts; its
+      geometry cases (detours, lanes, feedback labels) need a public test
+      first.
+    - `layout-certification`: candidate selection, fallbacks and receipts;
+      `basalt-certified-candidate` compares Basalt with it, so the refusal and
+      receipt rules need a public test first.
+    - `graph-layout-selection`: wide nested headers are contained; the options
+      tests are public.
+    - `diagram-work-limits`: a programmatic graph is refused before conversion;
+      Basalt admits no graph objects, so the edge limit needs a source test.
+    - `elk-layered-differential`: free siblings compact around their parent;
+      the solver comparison itself does not use this engine.
+    - `performance-graph-experiments`: variable node sizes do not overlap.
+    - `performance-observations`: retry and fallback counters.
+    - `svg-entry`: unconnected leaves are placed without the solver.
+    - `children/performance-startup/startup-layout-paths`: the engine starts in
+      a process without a solver.
+  - Outside the unit tests: `eval/degenerate-etn/enumerate.ts` (hitches, hard
+    metrics, certificates and layout time on generated graphs),
+    `eval/benchmark/micro-bench-cases.ts` (`layout:graph-*`, the engine's
+    speed, and the input of `layout:rubric-mesh50`),
+    `eval/basalt/kit-oracle.ts` (the B arm's old layout),
+    `eval/elk-layered/capture.ts` (solver inputs) and
+    `scripts/pr-assets/linkrank-feedback-packing-evidence.ts` (evidence for one
+    old PR). None has a Basalt-path equivalent but the oracle.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word

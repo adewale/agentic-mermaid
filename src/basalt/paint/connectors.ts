@@ -20,6 +20,7 @@ import { FLOWCHART_DOTTED_DASH, type ResolvedRenderStyle } from '../../styles.ts
 import { edgeMarker, type ConnectorMarkers } from './markers.ts'
 import type { BasaltMarks } from './marks.ts'
 import { groupFieldProgram } from './nodes.ts'
+import { writerStrokeWidth } from '../../shared/css-pixel-length.ts'
 
 /** The writer's edge rows. Its connector reports which source route vertices
  * the path commands reuse (`sourcePoint`). */
@@ -92,7 +93,7 @@ export function paintConnector<T>(marks: BasaltMarks<T>, edges: ConnectorSource<
   const dash = edge.style === 'dotted' ? `${FLOWCHART_DOTTED_DASH.dash} ${FLOWCHART_DOTTED_DASH.gap}` : edge.animate ? '8 4' : undefined
   const paint = {
     stroke: edge.inlineStyle?.stroke ?? style.edgeStrokeColor ?? 'var(--_line)',
-    strokeWidth: edge.inlineStyle?.['stroke-width'] ?? String(edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth),
+    strokeWidth: writerStrokeWidth(edge.inlineStyle?.['stroke-width']) ?? String(edge.style === 'thick' ? style.lineWidth * 2 : style.lineWidth),
     ...(dash ? { strokeDasharray: dash } : {}),
   }
   const endMarker = edge.hasArrowEnd ? edgeMarker(markers, edge, reference, 'end', style) : undefined

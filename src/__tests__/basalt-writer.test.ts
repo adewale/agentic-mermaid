@@ -1,3 +1,4 @@
+import { assertDrawnGraphLimits } from '../basalt/graph/drawn-limits.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
@@ -17,7 +18,7 @@ import { captureCommonHeader, } from '../basalt/svg/common-header.ts'
 import { createMermaidRenderer, renderMermaidSVG } from '../index.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf, type ResolvedRenderRequest, type RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { sceneBackendContext } from '../scene/positioned.ts'
-import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy, applyOutputSecurityFindings } from '../output-security.ts'
+import { verifyNoExternalRefs, verifySvgDocumentEnvelope, applyOutputSecurityPolicy } from '../output-security.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { DefaultBackend } from '../scene/backend.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
@@ -1103,6 +1104,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(binding.sourceEmission.exhausted).toBe(!sceneAssertionsEnabled(value.request))
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
         expect(output.paintRead).toBeUndefined()
+        // The work limits are checked before paint, so a public render gets the validator's own refusal.
+        expect(() => assertDrawnGraphLimits(output)).toThrow('must use bounded SVG path data')
         expect(() => certifyWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
         continue
@@ -1927,10 +1930,44 @@ describe('Basalt authentic final output gate', () => {
         expect(typeof expected).toBe('object')
         if (typeof expected === 'object') expect(expected.diagnostics).toEqual(refs.map(reference => ({ code: 'EXTERNAL_REFERENCE', reference })))
         const message = `Error: OutputSecurityPolicy strict verification failed: ${refs.join(', ')}`
-        expect(evaluate(() => applyOutputSecurityFindings(output.svg, 'strict', output.security))).toBe(message)
         expect(evaluate(() => applyOutputSecurityPolicy(output.svg, 'strict'))).toBe(message)
       } else expect(typeof expected).toBe('object')
     }
+  })
+
+  // Admission refuses these values. Planted past it, a paint is refused by the
+  // writer as it draws the mark; whatever still reached the bytes is found by
+  // the finish, which reads them and not the writer's account of them.
+  describe.each([
+    ['flowchart', 'flowchart LR\nA[one] -->|lab| B[two]\nstyle A fill:#ab0001,stroke:#ab0002,color:#ab0003'],
+    ['state', 'stateDiagram-v2\nA --> B : lab\nclassDef c fill:#ab0001,stroke:#ab0002,color:#ab0003\nclass A c'],
+  ])('a hostile value planted past %s admission', (_family, source) => {
+    const fetching = 'url(http://zq.example/f#a)', active = 'url(javascript:alert(1))'
+
+    test.each(['fill', 'stroke', 'color'])('is refused by the writer as a node %s', property => {
+      const value = nativeRouteRequest(source), style = value.state.layout.nodes[0]!.inlineStyle!
+      expect(style[property]).toStartWith('#ab000')
+      Object.assign(style, { [property]: fetching })
+      expect(() => writeRouteGraphSvg(value.state, value.canvas, value.request)).toThrow('Writer paint must be non-fetching safe CSS')
+    })
+
+    const places: [string, (svg: string, value: string) => string][] = [
+      ['a node fill', (svg, value) => svg.replace('fill="#ab0001"', `fill="${value}"`)],
+      ['a label fill', (svg, value) => svg.replace('fill="#ab0003"', `fill="${value}"`)],
+      ['a connector stroke', (svg, value) => svg.replace(/(<(?:path|polyline|line)[^>]*class="edge[^>]*? stroke=")[^"]*/, `$1${value}`)],
+      ['a style block', (svg, value) => svg.replace('</style>', `.node{fill:${value}}</style>`)],
+    ]
+    test.each(places)('is found by the finish in %s', (_place, plant) => {
+      const finish = (security: 'default' | 'strict', hostile: string) => {
+        const value = nativeRouteRequest(source, { security }), output = writeRouteGraphSvg(value.state, value.canvas, value.request)
+        const svg = plant(output.svg, hostile)
+        expect(svg).toContain(hostile)
+        return finishWrittenGraphSvg({ ...output, svg }).diagnostics
+      }
+      expect(finish('default', fetching)).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: expect.stringContaining(fetching) }])
+      expect(() => finish('strict', fetching)).toThrow('OutputSecurityPolicy strict verification failed')
+      for (const security of ['default', 'strict'] as const) expect(() => finish(security, active)).toThrow('OutputSecurityPolicy rejected active content')
+    })
   })
 
   test('illegal XML attribute scalars are written as the inert characters the public render writes; illegal palette scalars are refused at admission', () => {
@@ -1970,7 +2007,9 @@ describe('Basalt authentic final output gate', () => {
       expect(result.diagnostics).toEqual(expected.diagnostics)
       expect(result.outputDigest).toBe(canonicalTextDigest(JSON.stringify(output.svg)))
       expect(result.paint.outputDigest).toBe(result.outputDigest)
-      expect(result.paint.status).toBe('font' in options ? 'unverified' : 'passed')
+      // Fitted text in a face Basalt does not bundle is measured as the Scene
+      // certificate measures it (its limitations name the face caveat).
+      expect(result.paint.status).toBe('passed')
 
       expect(finishWrittenGraphSvg(output)).toEqual(result)
     }
@@ -1987,8 +2026,7 @@ describe('Basalt authentic final output gate', () => {
       const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-      const read = output.paintRead!, actual = certifyWrittenGraphPaint(output)
-      expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
+      const actual = certifyWrittenGraphPaint(output)
       expect(expected.issues.length).toBe(64)
       expectBasaltChecksParity(actual.checks, expected.checks)
       expect(actual.status).toBe(expected.status)
@@ -2011,8 +2049,7 @@ describe('Basalt authentic final output gate', () => {
       const oracle = currentGraphWriterOracle(value, source, {}, recorded), scene = sceneAssertionsEnabled(value.request) ? lowerGraphScene(oracle) : undefined
       const original = scene ? { header: scene, paint: inspectScenePaintGeometry(scene) } : drawDirect(lowerGraphDrawing as DrawingProducer, oracle, 'flowchart', undefined, true)
       const expected = certifyDirectPaint(original.header, original.paint, positionedToRenderedLayout(oracle.positioned, 'flowchart'))
-      const read = output.paintRead!, actual = certifyWrittenGraphPaint(output)
-      expect(read.limitations.some(message => message.includes('no emitted fitted advance'))).toBe(caption === '界')
+      const actual = certifyWrittenGraphPaint(output)
       expect(expected.issues.length).toBe(63)
       expect(actual.issues).toEqual(expected.issues)
       expectBasaltChecksParity(actual.checks, expected.checks)
@@ -2079,8 +2116,11 @@ describe('Basalt authentic final output gate', () => {
     const output = writeRouteGraphSvg(value.state, value.canvas, value.request), result = finishWrittenGraphSvg(output)
     expect(result.paint.status).toBe('failed')
     expect(result.paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
+    // A complete read reports the checker's own verdict, with no claim that
+    // the binding is unfinished.
     expect(output.paintRead!.complete).toBe(true)
-    expect(result.paint.limitations).toContain('Written operation binding and final output-security/digest qualification are incomplete')
+    expect(result.paint.issues.map(issue => issue.id)).not.toContain('written-graph')
+    expect(result.paint.limitations).not.toContain('Written operation binding and final output-security/digest qualification are incomplete')
     expect(result.svg).toBe(output.svg)
     expect(finishWrittenGraphSvg(output)).toEqual(result)
   })
