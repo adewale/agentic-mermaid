@@ -622,24 +622,28 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     if (up.get(last.lower)!.some(other => other !== last && !sideEntry.has(other.edge) && Math.abs(other.lowerOffset) < CLEARANCE)) return
     last.lowerOffset = 0
   }
-  for (const at of sideOrder) {
+  const enterSide = (at: number, held: boolean): void => {
     const [first, last] = ends(at), chain = chains.get(at)!, inner = chain.slice(1, -1)
     const target = items[last.lower]!
-    if (busOf.has(first) || facetDrop.has(first)) continue
+    if (sideEntry.has(at) || busOf.has(first) || facetDrop.has(first) || Math.abs(items[last.upper]!.x + last.upperOffset - target.x - last.lowerOffset) < 1e-6) return
     const others = up.get(last.lower)!.filter(other => other.edge !== at && !sideEntry.has(other.edge) && !shares(other.edge, at, 'end'))
-    if (others.length < 2) continue
+    if (held ? !others.some(other => Math.abs(other.lowerOffset) < 1e-6) || Math.abs(last.lowerOffset) < 1e-6 : others.length < 2) return
     // The last run beside the target: an item's line, last first, else the
     // source port's; the items after it move onto it.
     const sideOf = (line: number): 'low' | 'high' | undefined => line <= target.x - target.breadth / 2 - CLEARANCE ? 'low' : line >= target.x + target.breadth / 2 + CLEARANCE ? 'high' : undefined
     const runs = [...inner.map((item, index) => ({ line: items[item]!.x, after: inner.slice(index + 1) })).reverse(), { line: items[first.upper]!.x + first.upperOffset, after: inner }]
     const run = runs.find(value => sideOf(value.line) !== undefined)
-    if (!run) continue
+    if (!run) return
     const side = sideOf(run.line)!, line = run.line
-    if ([...sideEntry].some(([other, used]) => used === side && ends(other)[1].lower === last.lower)) continue
+    if ([...sideEntry].some(([other, used]) => used === side && ends(other)[1].lower === last.lower)) return
     // The run passes the target's layer beside it: nothing between.
     const roster = layers[target.layer]!, index = roster.indexOf(last.lower), beside = roster[side === 'low' ? index - 1 : index + 1]
-    if (beside !== undefined && (side === 'low' ? line - (items[beside]!.x + items[beside]!.breadth / 2) : items[beside]!.x - items[beside]!.breadth / 2 - line) < CLEARANCE) continue
-    if (!run.after.every(item => items[item]!.x === line || fits(item, line, true))) continue
+    if (beside !== undefined && (side === 'low' ? line - (items[beside]!.x + items[beside]!.breadth / 2) : items[beside]!.x - items[beside]!.breadth / 2 - line) < CLEARANCE) return
+    if (!run.after.every(item => items[item]!.x === line || fits(item, line, true))) return
+    // Nor may its run cross another route's turn in the gap before the
+    // target.
+    const gap = items[last.upper]!.layer
+    if (segments.some(other => other.edge !== at && items[other.upper]!.layer === gap && Math.min(items[other.upper]!.x + other.upperOffset, items[other.lower]!.x + other.lowerOffset) < line - 1e-6 && Math.max(items[other.upper]!.x + other.upperOffset, items[other.lower]!.x + other.lowerOffset) > line + 1e-6)) return
     for (const item of run.after) items[item]!.x = line
     const moved = new Set(run.after)
     for (const segment of segments) if (segment.edge === at) {
@@ -650,7 +654,10 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     last.lowerOffset = line - target.x
     sideEntry.set(at, side)
   }
+  for (const at of sideOrder) enterSide(at, false)
   for (const at of edges) if (!sideEntry.has(at)) centre(at)
+  // A target whose centre is now held turns another arrival in at its side.
+  for (const at of sideOrder) enterSide(at, true)
 
   // ---- Channel tracks and rank coordinates --------------------------------------------------
   const layerDepth = layers.map(roster => Math.max(0, ...roster.map(item => items[item]!.depth)))
