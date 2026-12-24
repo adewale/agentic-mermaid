@@ -92,9 +92,11 @@ export interface WrittenGraphDocument {
   readonly security: SecurityFindings | false
   readonly components: WrittenGraphConnectors
   readonly surfaces: readonly WrittenGraphSurface[]
-  /** The bytes of each surface and wrapper opening as written, by its event;
-   * `components` holds the other nodes'. */
-  readonly eventSvg: ReadonlyMap<GraphEvent, string>
+  /** The body as written: an optional backdrop, then each event's own chunk,
+   * after its line break and indent unless the event is inline. */
+  readonly chunks: readonly SvgDocumentChunk[]
+  /** The document's UTF-16 length before compaction, when it is final. */
+  readonly characters?: number
   readonly emission: Readonly<{ document?: GraphFinalDocumentContext; surfaceGeometry: GeometryView<'raw-pixel'>; tape: readonly GraphEmittedEvent[] }>
   readonly viewport: Readonly<{
     status: 'unverified'
@@ -182,7 +184,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   const components = writeGraphConnectors(recorded, { idPrefix: prefix, boundary: final ? 'final' : 'backend' }, captureBackend, commonColors)
   const escape = escapeWrittenAttr
   const palette = commonColors ?? createCommonPaletteCssResolver(recorded.colors), chunks: Chunk[] = []
-  const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = [], eventSvg = new Map<GraphEvent, string>()
+  const surfaces: WrittenGraphSurface[] = [], tape: GraphEmittedEvent[] = []
   const surfaceSlab = createGeometrySlab('raw-pixel', recorded.geometry.identities)
   let ancestors: GraphEmittedAncestor | undefined
   let backendBody = '', backendAttribute = ''
@@ -208,7 +210,7 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   for (const event of recorded.events) {
     if (!event.inline) plain('\n' + ' '.repeat(event.indent))
     if (event.kind === 'open') {
-      const written = writeWrapper(event.wrapper, recorded, final, escape, captureBackend); plain(written.svg, written.backendSvg); eventSvg.set(event, written.svg)
+      const written = writeWrapper(event.wrapper, recorded, final, escape, captureBackend); plain(written.svg, written.backendSvg)
       tape.push(({ kind: 'open', order: tape.length, ...(ancestors ? { ancestors } : {}), wrapper: written.observation }))
       ancestors = ({ wrapper: written.observation, ...(ancestors ? { parent: ancestors } : {}) })
       continue
@@ -337,23 +339,22 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
     const identity = op.identity !== undefined ? recorded.identities[op.identity]! : undefined
     const publicIdentity = identity && hasDomSvgIdentityRole(identity.role) ? ({ id: identity.id, role: identity.role }) : undefined
     if (publicIdentity) { const fields = attribute('data-id', publicIdentity.id) + attribute('data-role', publicIdentity.role); attrs += fields; if (captureBackend) backendAttrs += fields }
-    eventSvg.set(event, `<${tag}${attrs} />`)
     plain(`<${tag}${attrs} />`, captureBackend ? `<${tag}${backendAttrs} />` : undefined)
     surfaces.push(({ kind: op.kind, declaredOwner: op.owner, sourceIndex: event.index, ...(op.sourceBox !== undefined ? { sourceBox: op.sourceBox } : {}), ...(op.diagnosticIdentity ? { diagnosticIdentity: op.diagnosticIdentity } : identity ? { diagnosticIdentity: ({ id: identity.id, role: identity.role }) } : {}), ...(op.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(op.compound ? { compound: op.compound } : {}), ...(publicIdentity ? { publicIdentity } : {}), geometry: facts, ...(pathData !== undefined ? { pathData } : {}), ...(primitive ? { primitive } : {}), paint: (writtenPaint) }))
     tape.push(({ kind: 'surface', order: tape.length, ...(event.sourceBox !== undefined ? { sourceBox: event.sourceBox } : {}), ...(event.sourceSolidFill ? { sourceSolidFill: true as const } : {}), ...(ancestors ? { ancestors } : {}), operationIndex: surfaces.length - 1, written: true, ...(event.compound ? { compound: event.compound } : {}) }))
   }
   if (ancestors) throw new TypeError('Graph writer retained an unclosed wrapper')
   plain('\n</svg>')
-  return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), eventSvg, final,
+  return { components, chunks, ...(captureBackend ? { backendBody } : {}), surfaces: (surfaces), final,
     emission: ({ surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, document?: GraphFinalDocumentContext, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, security: SecurityFindings | false = false, backendSvg?: string, admitPrecompact?: () => void, characters?: number): WrittenGraphDocument {
   // Bindings are complete only in Basalt's own final document context. A font
   // import binds no paint, and a shadow is outside the checked output on every
   // pipeline (outputSupported in certifyWrittenGraphPaint).
   const paintRead = read && { ...read, complete: read.complete && document !== undefined }
 
-  const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, surfaces: output.surfaces, eventSvg: output.eventSvg, emission: document ? ({ ...output.emission, document }) : output.emission,
+  const written = ({ svg, security, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, surfaces: output.surfaces, chunks: output.chunks, ...(characters === undefined ? {} : { characters }), emission: document ? ({ ...output.emission, document }) : output.emission,
     viewport: ({ status: 'unverified' as const,
       relation: policy ? policy.expanded ? 'source-policy-expanded' as const : 'source-policy-unchanged' as const : 'fixed-unrepaired' as const,
       x: policy ? Number(formatSvgNumber(policy.viewport.x)) : 0, y: policy ? Number(formatSvgNumber(policy.viewport.y)) : 0,
@@ -364,6 +365,17 @@ function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType
     ...(paintRead ? { paintRead } : {}) })
   const inputs = ({ recorded, header, creation: recorded.paint.work, sourceEmission: readRecordedGraphEmissionWork(recorded, output.components), program: recorded.paint.program })
   return { ...written, inputs, ...(finishing ? { finishing } : {}), ...(backendSvg === undefined ? {} : { backendSvg }), ...(admitPrecompact ? { admitPrecompact } : {}) }
+}
+/** The bytes of each surface and wrapper opening as written, by its event. */
+export function writtenGraphEventSvg({ inputs, chunks, emission }: WrittenGraphDocument): ReadonlyMap<GraphEvent, string> {
+  const svg = new Map<GraphEvent, string>()
+  let at = emission.tape[0]?.kind === 'backdrop' ? 1 : 0
+  for (const event of inputs.recorded.events) {
+    if (!event.inline) at++
+    const chunk = chunks[at++]!
+    if (event.kind === 'open' || event.kind === 'surface') svg.set(event, chunk.value)
+  }
+  return svg
 }
 /** Exact default backend document boundary for the admitted graph subset. */
 export function writeGraphDocument(recorded: RecordedGraphDocument, options: GraphDocumentOptions = {}): WrittenGraphDocument {
@@ -393,13 +405,14 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   // Basalt's own output budget: the document it writes, before compaction.
   const budget = createFinalSvgByteBudget('style-scoped SVG output')
+  let characters = 0
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: colors.css(sourceRootStyle), css: colors.css(sourceCss), viewport: policy,
-  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, budget.start)
+  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, length => { characters = length; return budget.start(length) })
   const document: GraphFinalDocumentContext = ({ fontFamilyTemplate: recipe.font,
     styling: ({ kind: 'common-graph', shadow: output.components.observation.resourceIds.includes(written.shadowId), fontImport: written.css.includes('@import ') }),
     root: written.root, scopedCss: written.scopedCss, ownAttributes: ABSENT_OWN_SVG_PRESENTATION })
-  return result(recorded, written.svg, output, read, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert)
+  return result(recorded, written.svg, output, read, common.header, document, policy, options, { active: [], refs: common.references }, backendSvg, budget.assert, characters)
 }
 
 /** The actual checked paint is available at the original backend-cache
