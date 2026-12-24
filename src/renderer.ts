@@ -963,8 +963,8 @@ function renderNodeGroup<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMeta
 
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
   const media = mediaSource ? mediaSource() : mediaNode ? renderFlowchartMedia(marks, mediaNode, ink, style) : null
-  if (media) children.push({ indent: 2, node: media })
-  if (label) {
+  if (media != null) children.push({ indent: 2, node: media })
+  if (label != null) {
     children.push({ indent: 2, node: label })
   }
   const semantic = node.semanticShape || undefined
@@ -976,7 +976,7 @@ function renderNodeGroup<T>(marks: DrawingFactory<T>, node: GraphNodeDrawingMeta
       className: classAttr, label: node.label, shape: node.shape,
       ...(semantic ? { semanticShape: semantic } : {}), ...(href ? { href } : {}),
       ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
-      ...(label && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
+      ...(label != null && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
     }
     return marks.graphNodeGroup(recipe, graphGroupFieldProgram(recipe.id, recipe.role, { id: recipe.publicId, role: recipe.role, classNames: classAttr.split(' ') }, channels))
   }

@@ -15,7 +15,7 @@
 set -u
 CI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${CI_OUT:-/tmp/am-ci-local}; PAR=${CI_TEST_PARALLEL:-2}; BASE=${LANE_BASE:-origin/basalt-backend}
-tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
+tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; elif [ "$1" = tsconfig.json ] && [ -f scripts/ci/typecheck-core.ts ]; then bun scripts/ci/typecheck-core.ts; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
 FROZEN=4bb43c9418b7690f
 wt=$(realpath "$1"); outputChange=0; [ "${2:-}" = --output-change ] && outputChange=1
 cd "$wt" || exit 2
