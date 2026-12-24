@@ -2065,7 +2065,26 @@ independently.
   around each limit, compact output and non-ASCII text; each of the four
   cases above is an explicit example.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 598dc20ca and 61a43624a. The
+validator is still the only judge. It runs only when an upper bound passes a
+limit, and the bounds are looked up from its own limits table, so a limit with
+no bound always gets the exact count. The four unsound cases were run against
+the bounds as first written and all held; each is now an explicit example in
+`basalt-drawn-limits.test.ts`:
+
+| Case | Bound | Exact |
+| --- | --- | --- |
+| Text bytes, 12 × 12 CJK fan | 2,487,612 | refused, over 2,000,000 |
+| Serialized bytes, empty compact diagram | 8,604 | 1,647 |
+| Points, 81 edges with authored `basis` curves | 1,439 | 1,115 |
+| Bytes of one node, 600-line edge label | 36,286,290 | refused, over 5,000,000 |
+
+The same test holds every bound against the exact total on the 217 real
+diagrams under six option sets, on fans from 40 to 62 (57 and 58 are either
+side of the limit) and on generated diagrams. No real diagram reaches the
+validator. On 109 real diagrams the bounds take 3.1 µs each and the walk 94.
+Bounds ÷ no charge reads 0.987 [0.952, 1.022] and 1.015 [0.982, 1.042],
+control 0.987 and 0.993.
 
 ### R14-2 (important, 0 real diagrams): the per-group serialization cap is not charged on Basalt's path
 
@@ -2093,7 +2112,17 @@ Response:
 - **How to confirm:** the 520-line case gives the same refusal on every
   surface in the three modes; 450 lines still draws.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 0115f56d4, and the class closed in
+61a43624a. The walk charges a group after its children and then its composed
+bytes, in the direct writer's order. Both pipelines draw a node label of
+493,044 `&` and refuse 493,045 with one message; PNG draws at 480 lines and
+refuses at 600 on both. `layout-worst-case.test.ts` loops over the validator's
+limits table and compares seven surfaces of both pipelines on either side of
+each limit. The one exception is the 100,000 nodes, which no source was found
+to reach. A limit added to the table with no case fails it. The walk also
+refuses over-long path data, which used to fail later as a TypeError.
+Remaining: past 8,000,000 bytes of final SVG both pipelines throw an untyped
+RangeError, worded differently.
 
 ### R14-3 (minor): the import move missed the hosted-PNG check
 
@@ -2111,7 +2140,10 @@ Response:
 - **Suggested change:** add the import.
 - **How to confirm:** the script runs with the old hooks throwing.
 
-Response:
+Response: Fixed on `basalt/cutover-a2` in 366b2f254. The script imports
+`src/basalt/flowchart-state.ts`. With the old layout made to throw, its
+expected image still draws, and without the import it does not.
+`website/e2e-mcp.sh` passes its 44 checks against a local server.
 
 ### R14-4 (minor): the quality tracker's committed baseline is stale
 
