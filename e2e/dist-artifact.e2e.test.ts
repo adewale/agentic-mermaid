@@ -66,6 +66,15 @@ describe('built artifact bundler and deferred dependency contracts', () => {
     ])
   }, RUN_TIMEOUT_MS)
 
+  // A render does not run the built-ins' conformance, so the minified build is
+  // proved here, beside the source proof in extension-registries.test.ts.
+  test('the built entries hold conforming built-in backends', () => {
+    const run = spawnSync(NODE, [join(CHILDREN, 'built-in-backends-conform.mjs'), DIST_CORE, join(REPO, 'dist', 'index.js')], { cwd: REPO, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
+    const conforming = JSON.stringify([['default', true, []], ['hybrid', true, []], ['rough', true, []]])
+    expect(run.stdout.trim().split('\n')).toEqual([conforming, conforming])
+  }, RUN_TIMEOUT_MS)
+
   test('a Node bundle of the agent entry carries ELK and needs no node_modules', () => {
     const work = temp.dir('am-agent-core-node-bundle-')
     const entry = join(work, 'entry.mjs')

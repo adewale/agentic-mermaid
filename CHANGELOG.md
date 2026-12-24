@@ -317,6 +317,11 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **Rendering no longer runs the built-in backends' SVG conformance.** The
+  first draw of every process used to check the built-in backend; the test
+  suite and the built-package check now do it. `registerBackend` still checks
+  a host backend at registration, and reading a built-in descriptor's
+  `conformance` still returns its report.
 - Flowchart and State render through Basalt, the new rendering pipeline, in
   every entry that draws or positions them: SVG and its receipt, the
   default-look PNG, the synchronous and lazy browser bundles, the CLI and the

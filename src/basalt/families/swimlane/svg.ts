@@ -3,7 +3,7 @@ import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
 import { isOwnedFamily } from '../../../experimental/owned-family.ts'
-import { isOriginalEnrolledDefaultBackend, assertBackendConformance } from '../../../scene/backend.ts'
+import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
 import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
@@ -54,7 +54,6 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
         const value = measureRenderStage('drawing', () => {
-          if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
           observeCache('direct-drawing', 'miss')
           return writeFinalRouteGraphSvg(drawing, request)
         })

@@ -8,8 +8,6 @@ import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layo
 import type { PaintLabelVisitor } from '../../scene/paint-certification.ts'
 import { directPaintGroupContext, sceneGroupOpacity, type DirectPaintGroupRead } from '../../scene/inspection.ts'
 import { transformMatrix, } from '../../scene/transforms.ts'
-import { assertBackendConformance } from '../../scene/backend.ts'
-import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import { withDeferredTerminalProjections } from '../../scene/deferred-terminal-projection.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints } from '../../scene/connector-geometry.ts'
 import { semanticChildId } from '../../scene/identity.ts'
@@ -1108,14 +1106,6 @@ function recordGraph(native: RouteRectangleDrawing, source: string): RecordedGra
   }
   return native.source.withJournal(() => withDeferredTerminalProjections(record))
 }
-/** The original selected backend proves its writer before actual drawing.
- * The report owns its once-only conformance execution and failure lifetime. */
-function assertDrawingBackendConformance(request: ResolvedRenderRequest): void {
-  const plan = resolvedRenderExecutionPlanOf(request)
-  withTextMeasurementExecution(plan.textMeasurement, () => {
-    if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
-  })
-}
 /** The original preparation/title transaction, with final emission deferred
  * until the selected consumer actually needs bytes. */
 export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: number, request: ResolvedRenderRequest,
@@ -1130,7 +1120,6 @@ export function withRouteGraphSvgTitleCheck<T>(state: RouteStorage, canvas: numb
     function write(boundary?: 'final'): WrittenGraphDocument
     function write(boundary: 'record' | 'final'): RecordedGraphDocument | WrittenGraphDocument
     function write(boundary: 'record' | 'final' = 'final'): RecordedGraphDocument | WrittenGraphDocument {
-      if (boundary === 'final') assertDrawingBackendConformance(request)
       return finishRouteGraphDrawing(prepared, request, boundary, title, captureBackend)
     }
     const result = use(title, write)
@@ -1152,13 +1141,12 @@ function finishRouteGraphDrawing(prepared: RouteRectangleDrawing, request: Resol
 }
 
 /** The winning viewport trial already performed its actual title phase.
- * Only this operation can continue; drawing and conformance are still unpaid. */
+ * Only this operation can continue; drawing is still unpaid. */
 export function writeProjectedRouteGraphSvg(operation: RouteTitleProjection, request: ResolvedRenderRequest, captureBackend = false): WrittenGraphDocument {
   const projected = operation, prepared = prepareProjectedRouteRectangleDrawing(operation, request)
   predeclareRouteDrawing(projected.state.placement.identities, prepared)
   const producer = (projected.state), checkpoint = producer.checkpoint()
   try {
-    assertDrawingBackendConformance(request)
         const written = finishRouteGraphDrawing(prepared, request, 'final', projected.title, captureBackend)
         producer.commit(checkpoint)
     return written
@@ -1174,7 +1162,6 @@ export function writeFinalRouteGraphSvg(input: FinalRouteDrawingData, request: R
   return writeFinalRouteDrawing(prepareFinalRouteRectangleDrawing(input, request), request, captureBackend)
 }
 function writeFinalRouteDrawing(prepared: RouteRectangleDrawing, request: ResolvedRenderRequest, captureBackend = false) {
-  assertDrawingBackendConformance(request)
     predeclareRouteDrawing(prepared.source.identities, prepared)
   return prepared.source.withJournal(() => {
         const source = ({ identity: prepared.source.geometry.identity, revision: prepared.source.geometry.revision })
