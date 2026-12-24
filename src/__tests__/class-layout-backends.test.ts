@@ -8,6 +8,9 @@ import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
 import { layoutClass } from './helpers/class-layout.ts'
 import { basaltDrawing } from '../basalt/families/installed.ts'
+import { getFamily } from '../agent/families.ts'
+import { DefaultBackend } from '../scene/backend.ts'
+import { ClassLayoutNotRetainedError } from '../class/errors.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
@@ -904,4 +907,11 @@ test.each(PLAIN_LINKS)('markerless links leave and enter their cards by a stem: 
     expect(outside(next) || points.length === 2).toBe(true)
     expect(Math.abs(next.x - contact.x) + Math.abs(next.y - contact.y)).toBeGreaterThanOrEqual(10)
   }
+})
+
+test('a Class drawing takes the hook\'s layout with another canvas and refuses a copy of it', () => {
+  const layout = layoutClass(parseClassDiagram(['classDiagram', 'A --> B']))
+  const draw = (positioned: PositionedClassDiagram) => getFamily('class')!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
+  expect(DefaultBackend.render(draw({ ...layout, width: 900 }), { seed: 0 })).toContain(`viewBox="0 0 900 ${layout.height}"`)
+  expect(() => draw(structuredClone(layout))).toThrow(ClassLayoutNotRetainedError)
 })

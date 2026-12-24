@@ -1,5 +1,5 @@
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import { ClassLayoutWorkLimitError } from '../../../class/errors.ts'
+import { ClassLayoutNotRetainedError, ClassLayoutWorkLimitError } from '../../../class/errors.ts'
 import { resolveDiagramColors } from '../../../color-resolver.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
@@ -77,10 +77,11 @@ export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
 /** The Basalt placement a positioned class view was made from. A layout hook
  * may return the view with another canvas, which is drawn; the drawing reads
  * everything else from the placement, so a view with other contents is
- * refused. */
+ * refused. Contents edited in place are not detected: the drawing ignores
+ * them, while layout JSON, which projects the view, shows them. */
 export function retainedClassPlacement(view: PositionedClassDiagram): ClassPlacement {
   const kept = placements.get(view.classes)
-  if (!kept || (['relationships', 'notes', 'namespaces', 'title'] as const).some(key => view[key] !== kept.positioned[key])) throw new Error('Not a Basalt class layout')
+  if (!kept || (['relationships', 'notes', 'namespaces', 'title'] as const).some(key => view[key] !== kept.positioned[key])) throw new ClassLayoutNotRetainedError()
   const { placement } = kept
   return view.width === placement.width && view.height === placement.height ? placement : { ...placement, width: view.width, height: view.height }
 }
