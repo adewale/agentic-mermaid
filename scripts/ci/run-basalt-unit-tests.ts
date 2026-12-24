@@ -1,12 +1,10 @@
 // The Basalt run of the unit suites on the graph-kit files (CI job
 // unit-basalt): `bun run test:basalt:graph-kit [-- bun test options]`.
 //
-// AM_TEST_BACKEND=basalt sets the graph-kit switch to 'kit'
-// (src/__tests__/basalt-backend.preload.ts). The files are the unit files that
-// render a source of a family Basalt serves today (the graph kit: Flowchart,
-// State, Swimlane, Class, ER, Architecture, C4, Agentflow, Use Case, Block)
-// through a public entry. Flowchart and State take Basalt in the default unit
-// job too since their cutover; the rest of the suite does not reach Basalt.
+// The files are the unit files that render a source of a family Basalt serves
+// (the graph kit: Flowchart, State, Swimlane, Class, ER, Architecture, C4,
+// Agentflow, Use Case, Block) through a public entry. All ten families take
+// Basalt by default, so this run repeats what the unit job runs.
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { assertWebsiteFixture, prepareWebsiteFixture } from '../site/prepare-website-fixture.ts'
@@ -28,7 +26,7 @@ else prepareWebsiteFixture(root)
 
 const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', ...files, ...args], {
   cwd: root,
-  env: { ...process.env, AM_TEST_BACKEND: 'basalt', AM_WEBSITE_FIXTURE_ROOT: root },
+  env: { ...process.env, AM_WEBSITE_FIXTURE_ROOT: root },
   stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
 })
 process.exit(await child.exited)

@@ -5,8 +5,8 @@
 #   then reported but not required to equal the frozen value.
 # Checks: typecheck (tsconfig.json, tsconfig.repo.json); biome lint of the
 # changed lintable files; SVG corpus digest (must be 5c26de4c5e29c74a with 0 errors); the test
-# files under src/__tests__ and eval/ related to the change, in the default and Basalt
-# (AM_TEST_BACKEND=basalt) modes. "Changed" = working tree (committed + uncommitted + untracked)
+# files under src/__tests__ and eval/ related to the change, in the default (Basalt) and
+# current-pipeline (AM_TEST_BACKEND=current) modes. "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
 # changed module's basename, test files importing a changed module (direct imports, by grep),
 # plus every src/__tests__/basalt-*.test.ts when anything under src/basalt or src/scene changed.
@@ -59,8 +59,8 @@ related=$(printf '%s\n' "$related" | grep . | sort -u | while read -r f; do [ -f
 printf '%s\n' "$related" > "$out/tests.txt"
 
 if [ -n "$related" ]; then
-  for mode in default basalt; do
-    env=(); [ $mode = basalt ] && env=(AM_TEST_BACKEND=basalt)
+  for mode in default current; do
+    env=(); [ $mode = current ] && env=(AM_TEST_BACKEND=current)
     rc=0; env "${env[@]}" bun test --timeout 120000 --parallel=$PAR $related --reporter=junit --reporter-outfile="$out/tests-$mode.xml" > "$out/tests-$mode.log" 2>&1 || rc=$?
     counts=$(bun "$CI/junit-failures.ts" "$out/tests-$mode.xml" "$out/tests-$mode.log" "$out/tests-$mode")
     note "$([ $rc -eq 0 ] && echo PASS || echo FAIL) tests ($mode, $(echo "$related" | wc -l) files): $counts"
@@ -69,7 +69,7 @@ else note "SKIP tests (no related test files)"; fi
 
 echo "lane-check $sha$dirty  $wt   logs: $out"
 cat "$summary"
-for mode in default basalt; do
+for mode in default current; do
   [ -s "$out/tests-$mode.failures" ] || continue
   echo "-- failing tests ($mode); a failure that also fails on $BASE is pre-existing:"
   cut -f1,2 "$out/tests-$mode.details" | sed 's/^/   /'

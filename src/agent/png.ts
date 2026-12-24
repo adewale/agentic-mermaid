@@ -27,6 +27,8 @@
 // across npm install runs. See docs/quality.md "PNG determinism".
 // ============================================================================
 
+// A PNG draws a graph-kit family on Basalt, also when this module loads alone.
+import '../basalt/graph-kit.ts'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'

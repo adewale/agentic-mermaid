@@ -39,7 +39,7 @@ for (const result of [directJourney, sceneJourney]) if (!(result.receipt.layoutC
 if (directJourney.svg !== sceneJourney.svg) throw new Error('viewport repair changed canonical SVG across direct and Scene paths')
 const er = getFamily('er')!
 const expected = renderMermaidSVGWithReceipt(er.example).svg
-for (const [id, field] of [['er', 'entities'], ['class', 'classes']] as const satisfies ReadonlyArray<readonly [FamilyId, string]>) {
+for (const [id, field] of [['er', 'entities'], ['usecase', 'nodes']] as const satisfies ReadonlyArray<readonly [FamilyId, string]>) {
   const family = getFamily(id)!
   const request = resolveRenderRequest(family.example)
   const layout = positionResolvedFamily(id, request)

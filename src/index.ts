@@ -21,8 +21,8 @@ export { PaintLayoutCertificationError, type PaintLayoutCertification } from './
 // browser entry intentionally does not import this module.
 import './agent/families.ts'
 import './scene/builtin-backends.ts'
-// Basalt renders Flowchart and State (Basalt plan decision 26, W4.1).
-import './basalt/flowchart-state.ts'
+// Basalt renders the ten graph-kit families (Basalt plan decision 41).
+import './basalt/graph-kit.ts'
 
 export type { LabelContent, PreparedDisplayText, DisplayRun } from './shared/display-text.ts'
 

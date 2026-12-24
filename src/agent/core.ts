@@ -13,9 +13,9 @@ import { renderedPaintCertification, retainRenderedPaintCertification } from '..
 // nothing (ELK is deterministic on its own). See AGENT_NATIVE.md § (1).
 // ============================================================================
 
-// Basalt renders Flowchart and State (Basalt plan decision 26, W4.1). The CLI
+// Basalt renders the ten graph-kit families (Basalt plan decision 41). The CLI
 // and the MCP servers draw through this module too.
-import '../basalt/flowchart-state.ts'
+import '../basalt/graph-kit.ts'
 export type { LabelContent, PreparedDisplayText, DisplayRun } from '../shared/display-text.ts'
 export type { AsciiRenderOptions, AsciiWidthErrorReason, RenderedAscii } from '../ascii/index.ts'
 export { AsciiWidthError } from '../ascii/index.ts'

@@ -102,4 +102,8 @@ export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiag
   return positioned
 }
 /** The Basalt placement a positioned class view was made from. */
-export const retainedClassPlacement = (positioned: object): ClassPlacement | undefined => placements.get(positioned)
+export function retainedClassPlacement(positioned: object): ClassPlacement {
+  const placement = placements.get(positioned)
+  if (!placement) throw new Error('Not a Basalt class layout')
+  return placement
+}

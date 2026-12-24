@@ -163,7 +163,7 @@
   "scripts": {
     "test": "bun run scripts/ci/run-unit-tests.ts",
     "test:coverage": "bun run test -- --coverage",
-    "test:basalt": "AM_TEST_BACKEND=basalt bun run test",
+    "test:current": "AM_TEST_BACKEND=current bun run test",
     "test:basalt:graph-kit": "bun run scripts/ci/run-basalt-unit-tests.ts",
     "typecheck": "bun run typecheck:core && bun run typecheck:repo",
     "typecheck:core": "tsc --noEmit -p tsconfig.json",

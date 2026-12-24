@@ -152,8 +152,8 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 
-// Flowchart and State are drawn by Basalt's writer, which makes no direct
-// drawing, unless the run selects the current pipeline.
+// Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
+// makes no direct drawing, unless the run selects the current pipeline.
 test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
   const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -162,21 +162,22 @@ test('a cold public render draws every built-in family once, with its own produc
     import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
-    import {installBasaltFlowchartState, selectBasaltGraphKit} from ${entry('../render-options-snapshot.ts')};
-    import {renderStagedGraph} from ${entry('../basalt/flowchart-state.ts')};
+    import {selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
     let drawn = [];
-    installBasaltFlowchartState((request, diagnostics) => {
-      const written = renderStagedGraph(request, diagnostics);
+    if (${current}) selectBasaltGraphKit('current');
+    const writer = stagedGraphicalRenderer();
+    const recorded = (request, diagnostics) => {
+      const written = writer(request, diagnostics);
       if (written) drawn.push('basalt writer');
       return written;
-    });
-    if (${current}) selectBasaltGraphKit('current');
+    };
     const rows = [...knownBuiltinFamilies().map(family => [family, getFamily(family).example]), ...${JSON.stringify(DIRECT_DRAWING_CONTEXTS)}];
     const proof = certification => ({status: certification?.status, issues: (certification?.issues ?? []).map(issue => issue.code + ': ' + issue.message)});
     console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
       drawn = [];
       const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
-      const svg = withPerformanceObserver(observe, () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
+      const render = () => renderMermaidSVGWithReceipt(source, options);
+      const svg = withPerformanceObserver(observe, () => writer ? withStagedGraphicalRenderer(recorded, render) : render()).receipt.layoutCertification;
       return {name, drawn, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
     })));
   `)
@@ -185,7 +186,7 @@ test('a cold public render draws every built-in family once, with its own produc
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  const producer = (name: string) => !current && (name === 'flowchart' || name === 'state') ? 'basalt writer' : 'direct drawing miss'
+  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)

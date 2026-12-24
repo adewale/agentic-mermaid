@@ -133,7 +133,7 @@ describe('every surface gives one answer on a fan at the Scene point limit', () 
       const { renderMermaidSVG } = await import('./src/index.ts')
       const { selectBasaltGraphKit } = await import('./src/render-options-snapshot.ts')
       const source = await Bun.stdin.text()
-      console.log(JSON.stringify(['current', 'flowchart-state'].map(selection => {
+      console.log(JSON.stringify(['current', 'kit'].map(selection => {
         selectBasaltGraphKit(selection)
         try { return renderMermaidSVG(source).slice(0, 4) } catch (error) { return error.message }
       })))

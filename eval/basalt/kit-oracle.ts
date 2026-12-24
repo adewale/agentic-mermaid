@@ -52,33 +52,18 @@ const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
 
-// No shipped entry loads the eight families that have not cut over (review
-// R7-2): the oracle installs the whole graph kit before it selects it.
-await import('../../src/basalt/graph-kit.ts')
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
 const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
 const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
-const basaltClass = await import('../../src/basalt/families/class/index.ts')
-const basaltEr = await import('../../src/basalt/families/er/index.ts')
-const { layoutArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/layout.ts')
-const { drawArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/paint.ts')
-const { layoutC4OnBasalt } = await import('../../src/basalt/families/c4/layout.ts')
-const { drawC4OnBasalt } = await import('../../src/basalt/families/c4/paint.ts')
-const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
-const { installBasaltErKit } = await import('../../src/svg-family-hooks/er.ts')
-const { installBasaltArchitectureKit } = await import('../../src/svg-family-hooks/architecture.ts')
-const { installBasaltC4Kit } = await import('../../src/svg-family-hooks/c4.ts')
+const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
 const { resolvedRenderExecutionPlanOf } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
-  await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
-  await import('../../src/browser-lazy/families/block.ts'), await import('../../src/browser-lazy/families/er.ts'),
-  await import('../../src/browser-lazy/families/architecture.ts'), await import('../../src/browser-lazy/families/c4.ts')]
+  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/agentflow.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -146,7 +131,7 @@ const KINDS: Kind[] = [
 ]
 
 /** Why the staging predicate declined a request it was asked about (graphical-staging-policy.ts order). */
-const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane', 'agentflow', 'usecase', 'block'])
+const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane', 'agentflow'])
 function declineReason(request: ResolvedRenderRequest): string {
   const plan = resolvedRenderExecutionPlanOf(request), failing: string[] = []
   if (request.output !== 'svg') failing.push(`output ${request.output}`)
@@ -157,8 +142,8 @@ function declineReason(request: ResolvedRenderRequest): string {
   return failing.join(' + ') || 'staging predicate (family hooks or backend identity)'
 }
 
-// Arm A: since the Flowchart and State cutover the default selection is
-// Basalt for those two, so the oracle selects the current pipeline outright.
+// Arm A: the default selection is Basalt, so the oracle selects the current
+// pipeline outright.
 selectBasaltGraphKit('current')
 
 /** Arm B: the public call with the graph-kit switch at 'kit'. The switch is
@@ -169,18 +154,12 @@ async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
   try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit('current') }
 }
 
-// Class, er, architecture and C4: Basalt serves through the family's hooks
-// (every output), not a staged renderer. Count its layouts through
-// recording kits.
+// The eight families whose own `layout` hook takes Basalt: count its layouts.
 let hookLayouts = 0
-const counted = <A extends unknown[], R>(layout: (...args: A) => R) => (...args: A): R => { const value = layout(...args); hookLayouts++; return value }
-const installRecordingKits = () => {
-  installBasaltClassKit({ ...basaltClass, basaltClassLayout: counted(basaltClass.basaltClassLayout) })
-  installBasaltErKit({ ...basaltEr, layoutBasaltEr: counted(basaltEr.layoutBasaltEr) })
-  installBasaltArchitectureKit(counted(layoutArchitectureOnBasalt), drawArchitectureOnBasalt)
-  installBasaltC4Kit(counted(layoutC4OnBasalt), drawC4OnBasalt)
+for (const id of ['agentflow', 'architecture', 'block', 'c4', 'class', 'er', 'swimlane', 'usecase'] as const) {
+  const family = basaltFamily(id)
+  installBasaltFamily(id, { ...family, layout: ctx => { const positioned = family.layout(ctx); hookLayouts++; return positioned } })
 }
-installRecordingKits()
 
 /** Arm B with selection recorded, for the untimed render whose output is compared. */
 async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Facets; service: Service }> {
@@ -219,12 +198,11 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
   // Lazy: the loaded family's native resolver decides; wrap it for this one call.
   let resolved = false
   const spies = lazyFamilies.map(module => {
-    const original = module.resolveNativeGraphicalRenderer as (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null>
-    return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
+    const lazy = module as { resolveNativeGraphicalRenderer: (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null> }
+    const original = lazy.resolveNativeGraphicalRenderer
+    return spyOn(lazy, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
       resolved = true
       const renderer = await original(request)
-      // A hook-level resolver installs the fetched kit; keep the recording one.
-      installRecordingKits()
       if (!renderer) { reason ??= declineReason(request); return null }
       return (inner: ResolvedRenderRequest, diagnostics: Parameters<StagedGraphicalRenderer>[1]) => {
         try { const output = renderer(inner, diagnostics); record(output, inner); return output } catch (error) { served = true; consulted = true; throw error }

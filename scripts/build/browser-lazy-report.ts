@@ -183,8 +183,9 @@ const INPUT_DEMANDS: readonly RegExp[] = [
 // fetches its Basalt entry. That edge is the family module's own dynamic
 // import, or, for a family module that names none (Flowchart, State), the
 // shared graph entry's in native-graphical.ts. For any other family neither
-// is taken. By default ('flowchart-state', decision 26) it selects Flowchart
-// and State; 'kit' selects every graph-kit family and 'current' none.
+// is taken. 'kit', the default, selects every graph-kit family and 'current'
+// none; a measured older checkout may default to 'flowchart-state', which
+// selects Flowchart and State.
 const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
 const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
 const outputOfInput = new Map<string, string>()
@@ -249,8 +250,7 @@ function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderP
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
 }
 // The ceilings judge the path a default render takes: the switch setting of
-// the measured checkout. The whole kit (or, at 'kit', none) is reported for
-// the cutovers still to come.
+// the measured checkout. The other setting is reported beside it.
 async function graphKitSwitchSetting(): Promise<SwitchSetting> {
   try {
     const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }

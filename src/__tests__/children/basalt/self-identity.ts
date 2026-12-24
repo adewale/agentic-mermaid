@@ -5,9 +5,9 @@
 //
 //   bun self-identity.ts <pipeline> <order> <sources.json>
 //
-// Pipelines: `current` (graph-kit switch off, onOriginalPath), `basalt` (the
-// switch on, as the Basalt run's preload sets it), `staged` (the staged public
-// entry withBasaltPublicSvg with the switch off). Orders: `svg` (cold, then
+// Pipelines: `current` (graph-kit switch off, onOriginalPath), `default` (the
+// switch as shipped: Basalt), `staged` (the staged public entry
+// withBasaltPublicSvg with the switch off). Orders: `svg` (cold, then
 // warm), `layout`, `verify` and `png` (that call first, then SVG twice),
 // `other` (the other pipeline's SVG first), and `writes` (the caller writes
 // into every returned receipt and layout before the next call).
@@ -16,15 +16,11 @@ import { layoutMermaidWithReceipt, renderMermaidPNG, renderMermaidSVGWithReceipt
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import { readFileSync } from 'node:fs'
 import { onOriginalPath } from '../../helpers/original-path.ts'
-import '../../../basalt/graph-kit.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
 
 const [pipeline, order, file] = process.argv.slice(2) as [string, string, string]
-const withSelection = <T>(next: 'flowchart-state' | 'kit', run: () => T): T => { const s = basaltGraphKitSelection(); selectBasaltGraphKit(next); try { return run() } finally { selectBasaltGraphKit(s) } }
 const PIPELINES: Record<string, <T>(run: () => T) => T> = {
   current: run => onOriginalPath(run),
-  default: run => withSelection('flowchart-state', run),
-  basalt: run => withSelection('kit', run),
+  default: run => run(),
   staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
 }
 const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'default' : 'current']!

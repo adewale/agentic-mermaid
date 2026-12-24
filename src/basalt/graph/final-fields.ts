@@ -12,6 +12,7 @@ import { projectionFromEntries } from '../../positioned-views/label-geometry.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
+import type { PositionedGraph } from '../../types.ts'
 
 // The Basalt Scene adapter's final fields: the final family check over the
 // projection of the selected slab, and the layout result every positioned
@@ -61,14 +62,14 @@ const objectSink: GraphProjectionSink<unknown> = { value: value => value, record
  * selected rows (`projectGraphFields`). A non-finite value throws the
  * projection's own error before any assessment. */
 function finalCheck<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>, request: ResolvedRenderRequest, strategy: string, previous: () => UncertifiedLayoutReceipt | undefined): FinalCheck {
-  const kind = resolvedRenderExecutionPlanOf(request).family.id as 'flowchart' | 'state' | 'swimlane'
+  const kind = resolvedRenderExecutionPlanOf(request).family.id as 'flowchart' | 'state' | 'swimlane' | 'agentflow'
   return withFinalFamilyCheck(strategy, () => {
     const projection = projectGraphFields(read, objectSink) as FamilyPositionedView
     return { projection, uncertifiedLayout: finalFamilyReceipt(request, strategy, assessRenderedLayoutHardViolations({ ...projection, kind }), () => {}, previous) }
   })
 }
 
-function finalResult(records: ReturnType<typeof finalRecords>, positioned: unknown, check: FinalCheck): Required<FinalSourceValue> {
+function finalResult(positioned: PositionedGraph, check: FinalCheck, records = finalRecords()): Required<FinalSourceValue> {
   const result: Fields = [['positioned', positioned]]
   if (check.uncertifiedLayout) result.push(['uncertifiedLayout', records.value(check.uncertifiedLayout)])
   return { result: records.record(result) as unknown as FamilyLayoutResult, projection: check.projection }
@@ -80,8 +81,18 @@ export function routeFinalCheck(read: CertifiedRouteRead, request: ResolvedRende
 }
 
 /** The checked route slab's post-title fields, as the layout result. */
-export function routeFinalResult(read: CertifiedRouteRead, metadata: readonly (readonly [string, unknown])[], check: FinalCheck): Required<FinalSourceValue> {
-  const input = read.state.final, drawing = read.state.drawing, geometry = input.geometry, records = finalRecords()
+export function routeFinalResult(read: CertifiedRouteRead, check: FinalCheck): Required<FinalSourceValue> {
+  const records = finalRecords()
+  return finalResult(routePositionedGraph(read, records), check, records)
+}
+
+/** The selected layout's evidence fields. A field the selection never wrote
+ * stays absent rather than an own undefined. */
+const METADATA = ['certification', 'uncertifiedLayout', 'layoutCost', 'layoutDecision', 'title'] as const
+
+/** The route slab's post-title fields, as a positioned graph. */
+export function routePositionedGraph(read: CertifiedRouteRead, records = finalRecords()): PositionedGraph {
+  const input = read.state.final, drawing = read.state.drawing, geometry = input.geometry
   const entries = (item: object): Fields => Object.entries(item).map(([key, value]) => [key, records.value(value)])
   const frame = (at: number): Fields => [['x', geometry.boxes.x[at]!], ['y', geometry.boxes.y[at]!], ['width', geometry.boxes.width[at]!], ['height', geometry.boxes.height[at]!]]
   const nodes = drawing.nodes.map(row => {
@@ -122,13 +133,15 @@ export function routeFinalResult(read: CertifiedRouteRead, metadata: readonly (r
     width: () => geometry.boxes.width[read.canvas]!, height: () => geometry.boxes.height[read.canvas]!,
     nodes: () => nodes, edges: () => edges, groups: () => input.groupRoots.map(groups), noteCount: () => notes.length, notes: () => notes,
   }, fields => [...fields])
-  for (const [key, value] of metadata) {
+  for (const key of METADATA) {
+    const value = read[key]
+    if (value === undefined) continue
     if (key === 'title') {
       const title = read.title!, at = title.anchor
       rootFields.push(['title', { text: title.text, x: geometry.points.x[at]!, y: geometry.points.y[at]!, block: records.value(title.block) }])
     } else rootFields.push([key, records.value(value)])
   }
-  return finalResult(records, records.record(rootFields), check)
+  return records.record(rootFields) as unknown as PositionedGraph
 }
 
 /** The final family check of a Swimlane drawing. */
@@ -139,7 +152,13 @@ export function swimlaneFinalCheck(read: ReturnType<typeof createSwimlaneStorage
 /** The checked Swimlane drawing's fields, as the layout result. Positioned
  * consumers may still edit a Swimlane graph. */
 export function swimlaneFinalResult(read: ReturnType<typeof createSwimlaneStorage>, check: FinalCheck): Required<FinalSourceValue> {
-  const records = finalRecords(), geometry = read.geometry
+  const records = finalRecords()
+  return finalResult(swimlanePositionedGraph(read, records), check, records)
+}
+
+/** A Swimlane drawing's fields, as a positioned graph. */
+export function swimlanePositionedGraph(read: ReturnType<typeof createSwimlaneStorage>, records = finalRecords()): PositionedGraph {
+  const geometry = read.geometry
   type Node = typeof read.nodes[number]
   type Group = typeof read.groups[number]
   type Edge = typeof read.edges[number]
@@ -151,15 +170,14 @@ export function swimlaneFinalResult(read: ReturnType<typeof createSwimlaneStorag
   const edge = (item: Edge): unknown => records.alias(item, () => records.record(keys(item).map(key => [key,
     records.value(key === 'points' ? read.points(item) : key === 'labelPosition' ? read.label(item) : item[key as keyof Edge]),
   ])))
-  const root = records.record(read.rootFields!.map(key => [key,
+  return records.record(read.rootFields!.map(key => [key,
     key === 'width' || key === 'height' ? geometry.boxes[key][read.canvas]!
       : key === 'nodes' ? records.alias(read.nodes, () => read.nodes.map(body))
         : key === 'groups' ? records.alias(read.groups, () => read.groups.map(body))
           : key === 'edges' ? records.alias(read.edges, () => read.edges.map(edge))
             : key === 'title' ? records.record(read.titleFields!.filter((field): field is string => typeof field === 'string').map(field => [field, field === 'x' || field === 'y' ? geometry.points[field][read.title!.anchor]! : records.value(read.title![field as 'text' | 'block'])]))
               : records.value(read.uncertifiedLayout),
-  ]))
-  return finalResult(records, root, check)
+  ])) as unknown as PositionedGraph
 }
 
 function swimlaneProjectionRead(read: ReturnType<typeof createSwimlaneStorage>): GraphProjectionRead<typeof read.nodes[number], typeof read.edges[number], typeof read.groups[number]> {

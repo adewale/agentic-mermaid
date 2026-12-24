@@ -223,8 +223,8 @@ describe('authored style color admission (#303, source/typed slice)', () => {
 
 // Review R8-1: node outlines, edge hit strokes and the viewport all read an
 // authored width, so one past the Scene extent is refused by directive where
-// the style is checked, on the default path and with the graph-kit switch on
-// (AM_TEST_BACKEND=basalt), instead of crashing (1.7e308px) or drawing (2e6px).
+// the style is checked, on the default path and on the current pipeline
+// (AM_TEST_BACKEND=current), instead of crashing (1.7e308px) or drawing (2e6px).
 describe('authored stroke width bound (R8-1)', () => {
   const WIDTH_SOURCES = [
     { directive: 'style A', make: (value: string) => `flowchart LR\n  A --> B\n  style A stroke-width:${value}` },

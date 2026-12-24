@@ -14,14 +14,11 @@ import { withTextMeasurementExecution } from '../../../text-measurement-profile.
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
 import { SWIMLANE_SVG_HOOKS } from '../../../svg-family-hooks/swimlane.ts'
-import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
-import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
-import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
-import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
-import { createSwimlaneStorage } from '../../swimlane/storage.ts'
+import { assertDrawnGraphLimits } from '../../graph/drawn-limits.ts'
+import { swimlaneDrawing } from './layout.ts'
 
 /** The original staging predicate, for the Swimlane family's own hooks. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
@@ -46,17 +43,14 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
   return withRenderStageContinuation('layout', closeLayout => {
     const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
       () => withTextMeasurementExecution(plan.textMeasurement, () => {
-        const context = effectiveFamilyLayoutContext(request)
-        const graph = parseSwimlaneRenderSource(context.source.authoredFamilyBody ?? context.source.familyBody, context.source.familyBody)
-        checkAllGraphAuthoredStyles(graph)
-        applyFlowchartLabelWrapping(graph, context.renderOptions, context.styleFace)
-        const drawing = createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
+        const drawing = swimlaneDrawing(effectiveFamilyLayoutContext(request))
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
         const value = measureRenderStage('drawing', () => {
           if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
-          observeCache('direct-drawing', 'miss')
-          return writeFinalRouteGraphSvg(drawing, request)
+          const written = writeFinalRouteGraphSvg(drawing, request)
+          assertDrawnGraphLimits(written.output)
+          return written
         })
         return { output: value.output, layout: { source: value.source, uncertifiedLayout } }
       })))

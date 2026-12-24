@@ -6,6 +6,7 @@ import { renderMermaidSVG } from '../index.ts'
 import { effectiveFamilyLayoutContext } from '../layout/family-layout-context.ts'
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
 import { BLOCK_SVG_HOOKS } from '../svg-family-hooks/block.ts'
+import { onOriginalPath } from './helpers/original-path.ts'
 
 // Until the public path switches, Basalt's Block layout (grid placement and
 // routing on the slab through the placed-graph kit) must place what the
@@ -18,6 +19,6 @@ test('Basalt Block layout equals the original on every real Block diagram, defau
     let context: FamilyLayoutContext | undefined
     withStagedGraphicalRenderer(request => { context ??= effectiveFamilyLayoutContext(request); return undefined }, () => renderMermaidSVG(row.source, options))
     expect(context, row.id).toBeDefined()
-    expect(positionedBlockView(layoutBasaltBlock(context!)), row.id).toEqual(BLOCK_SVG_HOOKS.layout(context!).positioned)
+    expect(positionedBlockView(layoutBasaltBlock(context!)), row.id).toEqual(onOriginalPath(() => BLOCK_SVG_HOOKS.layout(context!)).positioned as ReturnType<typeof positionedBlockView>)
   }
 })

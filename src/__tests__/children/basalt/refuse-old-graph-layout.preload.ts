@@ -1,10 +1,16 @@
-// Loaded before an entry: the old Flowchart and State layout hooks throw, so
-// any request of those families the entry does not give to Basalt fails. The
-// family descriptors copy the hook tables when an entry installs them, which
-// is why this must run first. It loads no Basalt module.
-import { FLOWCHART_SVG_HOOKS } from '../../../svg-family-hooks/flowchart.ts'
-import { STATE_SVG_HOOKS } from '../../../svg-family-hooks/state.ts'
+// Loaded before an entry: the current pipeline's layout functions of the
+// graph-kit families throw, so any request the entry does not give to Basalt
+// fails. It loads no Basalt family.
+import { spyOn } from 'bun:test'
 
-for (const hooks of [FLOWCHART_SVG_HOOKS, STATE_SVG_HOOKS]) {
-  Object.assign(hooks, { layout: () => { throw new Error('the old Flowchart/State layout ran') } })
-}
+const refuse = <M extends object>(module: M, name: keyof M & string) =>
+  spyOn(module, name as never).mockImplementation((() => { throw new Error(`the old layout ran: ${name}`) }) as never)
+
+refuse(await import('../../../layout-engine.ts'), 'layoutGraphSync')
+refuse(await import('../../../swimlane/layout.ts'), 'layoutSwimlane')
+refuse(await import('../../../class/layout.ts'), 'layoutClassDiagram')
+refuse(await import('../../../er/layout.ts'), 'layoutErDiagram')
+refuse(await import('../../../architecture/layout.ts'), 'layoutArchitectureDiagram')
+refuse(await import('../../../c4/layout.ts'), 'layoutC4Diagram')
+refuse(await import('../../../block/layout.ts'), 'layoutBlockDiagram')
+refuse(await import('../../../usecase/layout.ts'), 'layoutUsecaseDiagram')

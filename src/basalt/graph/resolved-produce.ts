@@ -53,8 +53,10 @@ export interface RouteGraphRequest {
  * measurement scope: the source's link curves, its work bounds, prepared
  * text, the marker cache and the layout-optimization budget, as the original
  * ELK graph layout runs them. Any graph family that lays out through the
- * ordinary ELK graph pipeline (flowchart, state, agentflow, usecase) uses it. */
-export function withPreparedRouteProducer<Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, request: ResolvedRenderRequest, use: (producer: RouteGraphProducer) => Value): Value {
+ * ordinary ELK graph pipeline (flowchart, state, agentflow, usecase) uses it.
+ * Only the SVG writer reads the request; a layout alone has none. */
+export function withPreparedRouteProducer<Value, Request extends ResolvedRenderRequest | undefined>(source: MermaidGraph, familyOptions: RouteProductionOptions, request: Request,
+  use: (producer: ReturnType<typeof createPreparedRouteProductions<Request>>) => Value): Value {
   // Source link curves precede marker execution and source text projection.
   const curved = graphWithLayoutLinkCurves(source), optimization = layoutOptimization(Boolean(familyOptions.graphLayout?.quality || familyOptions.graphLayout?.viewport))
   const prepare = (): Value => {
