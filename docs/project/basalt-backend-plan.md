@@ -2028,6 +2028,21 @@ if a family's Basalt path is not faster than its current one.
     3, by deriving Scene, sketch and strict rendering from Basalt's drawing
     records.
 
+52. Owner decisions of 24 December 2026, about 20:55 UTC: "1- yes 2- yes".
+    (1) Library callers may ask for certification up front through a new
+    public render option, `certify: true`, resolved into the request and
+    left out of the request digest, so SVG, PNG and layout calls follow it.
+    The lazy `layoutCertification` field stays for callers that do not ask;
+    our own consumers ask up front, and a 'certificate-rerender' work count
+    holds their second renders at 0 (`basalt/construct`). (2) Splitting the
+    CLI into one module per command is measured and declined. On the built
+    package, a stub that loads only what each command needs saves at most
+    about 8% of a one-shot run on Node (only `verify` clearly, about 28 ms)
+    and 8-10% on Bun, for five more entry points and 17 more package files.
+    One module per family was also built and dropped: it made importing the
+    library about 18% slower. The family loading already built on
+    `basalt/r9-4b` stays: a plain SVG render loads 4.0 MB in place of 5.0.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
