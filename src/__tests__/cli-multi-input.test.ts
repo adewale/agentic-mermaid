@@ -248,10 +248,21 @@ describe('the entrypoint loads only the SVG code for a plain SVG render', () => 
     expect({ status: alone.status, stderr: alone.stderr }).toEqual({ status: full.code, stderr: full.err })
   }, 60_000)
 
-  // The first installation of a family wins, so an import that reaches the
-  // full library shows as editing operations here.
-  test('editing and terminal code stays unloaded', () => {
-    const child = run(['-e', `await import('./src/cli/render-svg.ts'); const { getFamily, knownBuiltinFamilies } = await import('./src/agent/family-registry.ts'); process.stdout.write(JSON.stringify(knownBuiltinFamilies().filter(id => getFamily(id).mutate)))`])
-    expect({ stdout: child.stdout, stderr: child.stderr }).toEqual({ stdout: '[]', stderr: '' })
+  // Compared field by field, so a hook that no input above exercises cannot go
+  // missing. The first installation of a family wins, so an import that reaches
+  // the full library shows here as the editing operations it installs.
+  test('every family differs from the full library only by editing and terminal code', () => {
+    const describeFamilies = `JSON.stringify(knownBuiltinFamilies().map(id => Object.fromEntries(Object.entries(getFamily(id)).map(([field, value]) => [field, typeof value === 'function' ? value.toString() : value]))))`
+    const load = (entry: string): Record<string, unknown>[] => {
+      const child = run(['-e', `await import('./src/${entry}'); const { getFamily, knownBuiltinFamilies } = await import('./src/agent/family-registry.ts'); process.stdout.write(${describeFamilies})`])
+      expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
+      return JSON.parse(child.stdout)
+    }
+    const full = load('agent/families.ts'), slim = load('cli/render-svg.ts')
+    expect(slim.length).toBe(full.length)
+    const differing = full.map((family, at) => [family.id, [...new Set([...Object.keys(family), ...Object.keys(slim[at]!)])]
+      .filter(field => JSON.stringify(family[field]) !== JSON.stringify(slim[at]![field])).sort()])
+    // capabilityEvidence states whether the editing operations are present.
+    expect(differing).toEqual(full.map(family => [family.id, ['capabilityEvidence', 'mutate', ...('mutateSource' in family ? ['mutateSource'] : []), 'renderAscii']]))
   }, 30_000)
 })
