@@ -1,6 +1,6 @@
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
-import { assertBackendConformance, isBuiltinDefaultBackend } from './backend.ts'
+import { isBuiltinDefaultBackend } from './backend.ts'
 import { directDrawingOf, isOriginalSceneLowering } from './drawing.ts'
 import { drawDirect, type DirectDrawing } from './direct-drawing.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
@@ -83,8 +83,6 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     observeCache('direct-drawing', 'hit')
     return prior.drawing
   }
-  // Reading conformance proves the same default writer capability as render().
-  if (plan.backend) assertBackendConformance(plan.backend.conformance, plan.backend.inputName)
   observeCache('direct-drawing', 'miss')
   const colors = graphicalOutputColors(request)
   const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer!,

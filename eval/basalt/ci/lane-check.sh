@@ -6,7 +6,8 @@
 # Checks: typecheck (tsconfig.json, tsconfig.repo.json); biome lint of the
 # changed lintable files; SVG corpus digest (must be 4bb43c9418b7690f with 0 errors); the test
 # files under src/__tests__ and eval/ related to the change, in the default and Basalt
-# (AM_TEST_BACKEND=basalt) modes. "Changed" = working tree (committed + uncommitted + untracked)
+# (AM_TEST_BACKEND=basalt) modes; and, when anything under src outside src/__tests__ changed,
+# the heap kept per render (probe/cold.mjs heap, about a minute). "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
 # changed module's basename, test files importing a changed module (direct imports, by grep),
 # plus every src/__tests__/basalt-*.test.ts when anything under src/basalt or src/scene changed.
@@ -42,6 +43,12 @@ dg=$(bun "$CI/digest.ts" "$wt" 2>&1 | tail -1)
 if echo "$dg" | grep -q "errors 0 digest $FROZEN\$"; then note "PASS digest: $dg"
 elif [ $outputChange = 1 ]; then note "INFO digest (output change declared): $dg"
 else note "FAIL digest (want errors 0 digest $FROZEN): $dg"; fi
+
+if printf '%s\n' "$changed" | grep -E '^src/' | grep -qv '^src/__tests__/'; then
+  bun "$wt/eval/basalt/probe/cold.mjs" heap > "$out/heap.log" 2>&1
+  hp=$(tail -1 "$out/heap.log")
+  case "$hp" in PASS\ heap*|FAIL\ heap*) note "$hp";; *) note "FAIL heap (did not finish): $hp";; esac
+else note "SKIP heap (no change under src outside src/__tests__)"; fi
 
 alltests=$( { git ls-files 'src/__tests__/*.test.ts' 'eval/*.test.ts'; git ls-files --others --exclude-standard 'src/__tests__/*.test.ts' 'eval/*.test.ts'; } | grep -v '^eval/mermaid-modern-compat/' | sort -u)
 related=$(printf '%s\n' "$changed" | grep -E '\.test\.ts$' | grep -E '^(src/__tests__|eval)/' | grep -v '^eval/mermaid-modern-compat/' || true)

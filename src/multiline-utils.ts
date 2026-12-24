@@ -258,9 +258,7 @@ export function renderMultilineText(
   literalText = false,
   observer?: PreparedTextEmissionObserver,
   xml?: XmlScalarObserver,
-  captureParts?: (beforeAttributes: string, automaticAttributes: string, afterAttributes: string) => void,
 ): string {
-  const originalAttrsLength = captureParts ? attrs.length : 0
   const block = typeof text === 'string' ? undefined : text
   const value = block ? block.text : text as string
   const lines = block ? block.lines : value.split('\n')
@@ -298,11 +296,9 @@ export function renderMultilineText(
     if (block) observer?.(Object.freeze({ kind: 'root', strategy, block, x, y, ...(writtenDy !== undefined ? { dy: writtenDy } : {}), ...(textLength !== undefined ? { textLength } : {}), anchor, text: block.text }))
     if (viewerShaping) {
       const afterAttributes = `>${renderPreparedLine(block, 0, cx, anchor, cy + dy, observer, xml)}</text>`
-      captureParts?.(beforeAttributes, attrs.slice(originalAttrsLength), afterAttributes)
       return beforeAttributes + attrs + afterAttributes
     }
     const afterAttributes = ` dy="${writtenDy}"${advanceAttrs(textLength)}>${renderLine(value, 0)}</text>`
-    captureParts?.(beforeAttributes, attrs.slice(originalAttrsLength), afterAttributes)
     return beforeAttributes + attrs + afterAttributes
   }
 
@@ -324,7 +320,6 @@ export function renderMultilineText(
   }).join('')
 
   const afterAttributes = `>${tspans}</text>`
-  captureParts?.(beforeAttributes, attrs.slice(originalAttrsLength), afterAttributes)
   return beforeAttributes + attrs + afterAttributes
 }
 

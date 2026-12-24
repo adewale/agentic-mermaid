@@ -9,6 +9,9 @@ import { handleHostedRequest } from '../mcp/hosted-server.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
+import '../basalt/graph-kit.ts'
+import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { withRenderStageObserver } from '../render-stages.ts'
 
 const INVALID = [
   'notacolor', 'constructor', '__proto__', 'rgb(x)', 'rgb(1oops,2,3)',
@@ -248,5 +251,107 @@ describe('authored stroke width bound (R8-1)', () => {
       }
       expect(() => renderMermaidSVG(make('1e6px')), directive).not.toThrow()
     }
+  })
+})
+
+// Owner decision 46: an authored value that cannot be drawn is refused as on
+// `main`. Each row is what main (78dc57487) does with VALUES in turn after
+// `fill:#f96`: R refuses with SCENE_VALIDATION_FAILED, W by the font-weight's
+// name, P in the grammar; `=` draws as if the property were not written, and D
+// draws it. T is the one departure: main's untyped RangeError is typed here.
+describe('an authored value that cannot be drawn is refused as on main', () => {
+  const VALUES = ['zqx', '-5px', '41em', '50%', '5 5zqx', 'url(#zq)', 'var(--zq)', 'calc(1px + 2px)', '3PX', '3.', '3px !important', '3px', '1.5', 'none', 'bold', '0.5', '4 4']
+  const FLOW = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '========DDDDD==DD' }
+  const LINK = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '=================' }
+  const CARD = { 'stroke-width': '==DDD===DDDDD==DD', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD' }
+  const BLOCK = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD', 'font-size': '=TDDD===DDDDD==DD', 'font-weight': 'WWWWWWWWWDWWDWDWW' }
+  const REQUIREMENT = { 'stroke-width': 'RRRPRRDRRPPDPRRPR', 'stroke-dasharray': 'RRRPRRRRRPPRPDRPD', 'font-size': '=TDPD===DPPDP==PD', 'font-weight': 'WWWPWWWWWPPWPWDPW' }
+  const VENN = { 'stroke-width': 'RRRPRPPPRPPRDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
+  const NONE = { 'stroke-width': '=================' }
+  const TODAY = { 'stroke-width': 'R=RRRRD=RR=DDRRDR', 'stroke-dasharray': 'R=RRRRR=RR=RDDRDD', opacity: 'R=RRRRD=RR=RRRRDR' }
+  const ROWS: [string, Record<string, string>, (paint: string) => string][] = [
+    ['flowchart style', FLOW, paint => `flowchart TD\nA[Box] --> B\nstyle A ${paint}`],
+    ['flowchart classDef', FLOW, paint => `flowchart TD\nA[Box]:::c --> B\nclassDef c ${paint}`],
+    ['flowchart subgraph', FLOW, paint => `flowchart TD\nsubgraph G [Group]\nA --> B\nend\nstyle G ${paint}`],
+    ['flowchart linkStyle', LINK, paint => `flowchart TD\nA[Box] -->|go| B\nlinkStyle 0 ${paint}`],
+    ['flowchart unused classDef', NONE, paint => `flowchart TD\nA[Box] --> B\nclassDef c ${paint}`],
+    ['flowchart overridden classDef', NONE, paint => `flowchart TD\nA[Box]:::c --> B\nclassDef c ${paint}\nstyle A stroke-width:3px`],
+    ['state class', LINK, paint => `stateDiagram-v2\nA --> B\nclassDef c ${paint}\nclass A c`],
+    ['swimlane style', FLOW, paint => `swimlane-beta\nsubgraph L\nA --> B\nend\nstyle A ${paint}`],
+    ['swimlane linkStyle', LINK, paint => `swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0 ${paint}`],
+    ['agentflow style', FLOW, paint => `agentflow-beta\nA[a] --> B[b]\nstyle A ${paint}`],
+    ['class style', CARD, paint => `classDiagram\nclass A\nstyle A ${paint}`],
+    ['class classDef', CARD, paint => `classDiagram\nclass A:::c\nclassDef c ${paint}`],
+    ['er style', CARD, paint => `erDiagram\nA ||--o{ B : has\nstyle A ${paint}`],
+    ['er classDef', CARD, paint => `erDiagram\nA:::c ||--o{ B : has\nclassDef c ${paint}`],
+    ['block style', BLOCK, paint => `block-beta\nA B\nstyle A ${paint}`],
+    ['block classDef', BLOCK, paint => `block-beta\nA B\nclassDef c ${paint}\nclass A c`],
+    ['requirement style', REQUIREMENT, paint => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nstyle r ${paint}`],
+    ['requirement classDef', REQUIREMENT, paint => `requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nclassDef c ${paint}\nclass r c`],
+    ['treemap classDef', { 'stroke-width': LINK['stroke-width'] }, paint => `treemap-beta\n"a"\n  "b": 10:::c\nclassDef c ${paint}`],
+    ['venn style', VENN, paint => `venn-beta\nset A\nset B\nunion A,B\nstyle A ${paint}`],
+    ['venn union style', VENN, paint => `venn-beta\nset A\nset B\nunion A,B\nstyle A,B ${paint}`],
+    ['gantt todayMarker', TODAY, paint => `gantt\ndateFormat YYYY-MM-DD\ntodayMarker ${paint}\nsection S\nt :a, 2024-01-01, 3d`],
+  ]
+  const answer = (draw: () => string): string => {
+    try { return draw() } catch (error) {
+      const { code, message } = error as { code?: string; message: string }
+      if (error instanceof SceneValidationError) return 'R'
+      return message.includes('font-weight must be') ? 'W' : code === undefined || code === 'syntax' || code === 'PARSE_FAILED' ? `P ${message}` : `${code}: ${message}`
+    }
+  }
+  const onEverySelection = (source: string): string => {
+    const selected = basaltGraphKitSelection()
+    try {
+      const [current, ...basalt] = (['current', 'flowchart-state', 'kit'] as const).map(selection => { selectBasaltGraphKit(selection); return answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })) })
+      for (const other of basalt) expect(other, source).toBe(current!)
+      return current!
+    } finally { selectBasaltGraphKit(selected) }
+  }
+
+  test.each(ROWS)('%s', (family, properties, make) => {
+    const without = onEverySelection(make('fill:#f96'))
+    expect(without).toStartWith('<svg')
+    for (const [property, main] of Object.entries(properties)) {
+      const drawn = VALUES.map(value => {
+        const source = make(`fill:#f96,${property}:${value}`), svg = onEverySelection(source)
+        const letter = svg === without ? '=' : svg.startsWith('<svg') ? 'D' : svg[0]!
+        // Verify draws no today line, so it cannot refuse one, here or on main.
+        if (family !== 'gantt todayMarker') {
+          const { ok, warnings } = verifyMermaid(source)
+          expect(ok, source).toBe(letter === '=' || letter === 'D')
+          if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
+        }
+        return letter
+      }).join('')
+      expect(drawn, `${family} ${property}`).toBe(main.replaceAll('T', 'R'))
+    }
+  })
+
+  // A width Basalt cannot write sends the source to the positioned path. That
+  // is decided on the parsed source, so the diagram is still placed and drawn
+  // once. Lane layouts place without ELK, so their second pass shows as a
+  // second drawing.
+  test.each<[string, (width: string) => string]>([
+    ['flowchart node', width => `flowchart LR\nA --> B\nstyle B stroke-width:${width}`],
+    ['flowchart link', width => `flowchart LR\nA --> B\nlinkStyle 0 stroke-width:${width}`],
+    ['flowchart group', width => `flowchart LR\nsubgraph G\nA\nend\nstyle G stroke-width:${width}`],
+    ['state class', width => `stateDiagram-v2\n[*] --> S\nclassDef c stroke-width:${width}\nclass S c`],
+    ['flowchart in lanes', width => `---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph L\nA\nend\nA --> B\nlinkStyle 0 stroke-width:${width}`],
+    ['swimlane', width => `swimlane-beta\nsubgraph L\nA\nend\nA --> B\nstyle B stroke-width:${width}`],
+    ['agentflow', width => `agentflow-beta\nA[a] --> B[b]\nstyle B stroke-width:${width}`],
+  ])('a width only the positioned path can draw costs one layout: %s', (_name, make) => {
+    const selected = basaltGraphKitSelection()
+    const passes = (width: string) => {
+      const counts = { elk: 0, drawing: 0 }
+      withRenderStageObserver(({ stage }) => { if (stage === 'elk' || stage === 'drawing') counts[stage]++ }, () => renderMermaidSVG(`${make(width)}\n%% ${basaltGraphKitSelection()}`))
+      return counts
+    }
+    try {
+      for (const selection of ['flowchart-state', 'kit'] as const) {
+        selectBasaltGraphKit(selection)
+        expect({ selection, ...passes('var(--w)') }).toEqual({ selection, ...passes('3px') })
+      }
+    } finally { selectBasaltGraphKit(selected) }
   })
 })

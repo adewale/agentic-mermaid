@@ -25,7 +25,7 @@ import {
   knownBackendDescriptors,
   registerBackend,
 } from '../scene/backend.ts'
-import { runBackendConformance } from '../scene/backend-conformance.ts'
+import { BACKEND_CONFORMANCE_CHECK_IDS, runBackendConformance } from '../scene/backend-conformance.ts'
 import { SCENE_VALIDATION_LIMITS } from '../scene/scene-validation.ts'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { BUILTIN_BACKENDS } from '../scene/builtin-backends.ts'
@@ -1082,19 +1082,13 @@ describe('backend registration and host policy', () => {
   })
 })
 
+// The only proof of the built-ins: no render runs their conformance.
 describe('built-in backend conformance', () => {
-  test('refuses a non-conforming built-in at its first render instead of at registration', async () => {
-    // A fresh process: a built-in cannot be unregistered, and a failing one
-    // left in this process would break every later test of the built-in set.
-    const probe = await runChild(process.execPath, [program('non-conforming-built-in-refused-at-first-render.ts')], { cwd: join(import.meta.dir, '..', '..') })
-    expect({ status: probe.status, stderr: probe.stderr }).toEqual({ status: 0, stderr: '' })
-    const observed = JSON.parse(probe.stdout) as { callsAtRegistration: number; first: string; second: string; reran: boolean; passed: boolean; firstDraw: string; mutation: string }
-    expect(observed.callsAtRegistration).toBe(0)
-    expect(observed.first).toMatch(/^Built-in backend "test-nondeterministic-built-in" failed SVG conformance:.*document-determinism/)
-    expect(observed.second).toMatch(/failed SVG conformance/)
-    expect(observed.reran).toBe(false)
-    expect(observed.passed).toBe(false)
-    expect(observed.firstDraw).toMatch(/^Built-in backend "test-nondeterministic-drawer" failed SVG conformance:/)
-    expect(observed.mutation).toMatch(/mutation is forbidden while candidate "backend:test-mutating-built-in"/)
+  test.each(BUILTIN_BACKENDS.map(backend => [backend.id, backend] as const))('%s passes every check with a witness for each claim', (id, backend) => {
+    const report = runBackendConformance(backend, `backend:${id}`)
+    expect(report.checks.map(check => check.id)).toEqual([...BACKEND_CONFORMANCE_CHECK_IDS])
+    expect(report.checks.filter(check => !check.passed)).toEqual([])
+    expect(report.claims).toHaveLength(backend.capabilities.length)
+    expect(report.claims.filter(claim => claim.status !== 'passed')).toEqual([])
   })
 })

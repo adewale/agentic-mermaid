@@ -224,8 +224,9 @@ Live cache eligibility uses the same execution, effective-style identity and
 current custom-profile authority as default layout; it does not survive scope
 escape or a nested execution.
 
-Arrival trials execute the genuine route-contract producer inside a fresh,
-unregistered points-only copy lifetime. The constructor journal restores source
+Arrival trials execute the genuine route-contract producer inside a fresh
+points-only copy lifetime, with the input eligibility the stage itself has; the
+default layout's trials run on an unregistered roster. The constructor journal restores source
 references, claims, construction and geometry on return or failure; the original
 label reference is retained while point arrays and vertices are fresh. Closing
 keeps the original required straight/bends allowance. The sequential runner uses
@@ -348,6 +349,21 @@ bun eval/basalt/g1b.ts classify /tmp/g1b/current /tmp/g1b/basalt
 bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout   # two revisions
 ```
 
+## One-shot start cost
+
+`bun eval/basalt/probe/oneshot.mjs [checkout] [base-checkout]` prints import and
+first-render time in fresh processes for the packaged Node entry, the CLI and
+the library from source under Bun, with quartiles and the paired change against
+a base. Run `bun run build` in each checkout first. About a minute; no threshold.
+
+## Growth with size (`probe/scale.mjs`)
+
+`bun eval/basalt/probe/scale.mjs [checkout]` prints, as JSON in about two minutes, thread CPU against size for the
+real Flow/State diagrams and five generated families (chain, fan, grid, labelled DAG, nested groups; 10 to 200 nodes),
+the growth exponent of every pass with a 95% interval, and the CPU share of the heaviest 10% of real diagrams.
+Inputs are fixed, so two checkouts are measured on the same sources; real exponents still move by about 0.1 between runs. It is a
+reported measure without a threshold. Real diagrams decide: growth seen only in a generated family is not a reason to change a pass.
+
 ## Local CI (`ci/`)
 
 GitHub CI is not used for the Basalt work (plan decision 26), so these scripts
@@ -355,8 +371,8 @@ run its steps on any machine with the repository and `bun install` done.
 
 | Command | What it does |
 | --- | --- |
-| `eval/basalt/ci/ci-local.sh <checkout> [base-rev]` | Runs the steps of `.github/workflows/ci.yml` that need no other platform, in order, and writes one log per step and a PASS/FAIL summary under `${CI_OUT:-/tmp/am-ci-local}/runs/<sha9>/`. The header lists the steps it covers and the jobs it cannot. |
+| `eval/basalt/ci/ci-local.sh <checkout> [base-rev]` | Runs the steps of `.github/workflows/ci.yml` that need no other platform, in order, and writes one log per step and a PASS/FAIL summary under `${CI_OUT:-/tmp/am-ci-local}/runs/<sha9>/`. It includes the browser end-to-end files on the installed Chromium (`CI_BROWSER_E2E=0` skips them). The header lists the steps it covers and the jobs it cannot. |
 | `eval/basalt/ci/diff.sh <base-sha9> <candidate-sha9>` | Compares two runs: step status, new failures and fixed ones. Rerun each new failure's file alone before calling it real; a loaded machine produces timeouts. |
-| `eval/basalt/ci/lane-check.sh <checkout> [--output-change]` | What a lane runs before it reports: both typechecks, lint of the changed files, the corpus digest, and the test files related to the change in the default and Basalt modes. Rules for lanes and reviewers are in `docs/project/basalt-lanes.md`. |
+| `eval/basalt/ci/lane-check.sh <checkout> [--output-change]` | What a lane runs before it reports: both typechecks, lint of the changed files, the corpus digest, the heap kept per render (`probe/cold.mjs heap`) when `src` changed outside the tests, and the test files related to the change in the default and Basalt modes. Rules for lanes and reviewers are in `docs/project/basalt-lanes.md`. |
 | `bun eval/basalt/ci/digest.ts <checkout>` | The G1 corpus digest: every real diagram rendered cold then warm. A change meant to keep output unchanged prints its base's digest with `errors 0`. |
 

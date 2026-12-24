@@ -1,14 +1,4 @@
-import {
-  sankey as createSankeyLayout,
-  sankeyCenter,
-  sankeyJustify,
-  sankeyLeft,
-  sankeyRight,
-  type SankeyExtraProperties,
-  type SankeyGraph,
-  type SankeyLink,
-  type SankeyNode,
-} from 'd3-sankey'
+import type { SankeyExtraProperties, SankeyGraph, SankeyLink, SankeyNode } from 'd3-sankey'
 import { ribbonEndOvershoot } from '../scene/bounds.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
@@ -17,6 +7,7 @@ import { preparePixelText, type PixelTextBlock } from '../shared/prepared-text.t
 import type { RenderOptions } from '../types.ts'
 import type { SankeyVisualConfig } from './config.ts'
 import { DEFAULT_SANKEY_VISUAL_CONFIG } from './config.ts'
+import { d3Sankey } from './d3-sankey.ts'
 import { formatSankeyValue, sankeyIdentities, sankeyNodeValues } from './semantics.ts'
 import type { PositionedSankeyChart, PositionedSankeyLink, PositionedSankeyNode, SankeyDiagram } from './types.ts'
 
@@ -96,10 +87,10 @@ type D3Node = SankeyNode<D3NodeData, D3LinkData>
 type D3Link = SankeyLink<D3NodeData, D3LinkData>
 
 const ALIGNMENTS = {
-  left: sankeyLeft,
-  right: sankeyRight,
-  center: sankeyCenter,
-  justify: sankeyJustify,
+  left: 'sankeyLeft',
+  right: 'sankeyRight',
+  center: 'sankeyCenter',
+  justify: 'sankeyJustify',
 } as const
 
 function requiredCoordinate(value: number | undefined, name: string): number {
@@ -162,11 +153,12 @@ export function layoutSankeyDiagram(diagram: SankeyDiagram, options: RenderOptio
       authoredValue: link.value,
     })),
   }
-  createSankeyLayout<D3NodeData, D3LinkData>()
+  const d3 = d3Sankey()
+  d3.sankey<D3NodeData, D3LinkData>()
     .nodeId(node => node.id)
     .nodeWidth(visual.nodeWidth)
     .nodePadding(layoutNodePadding)
-    .nodeAlign(ALIGNMENTS[visual.nodeAlignment] as (node: D3Node, n: number) => number)
+    .nodeAlign(d3[ALIGNMENTS[visual.nodeAlignment]] as (node: D3Node, n: number) => number)
     .extent([[0, 0], [flowWidth, visual.height]])(graph)
 
   const nodes = graph.nodes as D3Node[]
@@ -248,7 +240,7 @@ export function layoutSankeyDiagram(diagram: SankeyDiagram, options: RenderOptio
   // -- labels + canvas bounds ------------------------------------------------
   const flowCenterX = flowLeft + flowWidth / 2
   interface LabelPlan {
-    lines: string[]
+    lines: readonly string[]
     block: PixelTextBlock
     anchor: 'start' | 'end'
     width: number

@@ -3,12 +3,10 @@ import { renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.
 import type { PaintLayoutCertification } from '../../../scene/paint-certification.ts'
 import type { FamilyId } from '../../../agent/families.ts'
 import { knownBuiltinFamilies, getFamily, BUILTIN_FAMILY_METADATA } from '../../../agent/families.ts'
-import { getBackendDescriptor } from '../../../scene/backend.ts'
 import * as marks from '../../../scene/marks.ts'
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { resolveRenderRequest, resolvedFamilyRenderContextOf } from '../../../render-contract.ts'
 import { positionResolvedFamily } from '../../../positioning.ts'
-void getBackendDescriptor('default')!.conformance
 const group = marks.group
 let groups = 0
 const spy = spyOn(marks, 'group').mockImplementation(fields => {

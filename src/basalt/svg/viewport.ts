@@ -6,10 +6,7 @@ import { readRecordedGraphEmissionWork, type WrittenGraphConnectors, type Record
  * it recorded from the numbers it wrote (stroke, markers and text included).
  * Never final glyph, marker-ink or computed-style proof. */
 export interface GraphSourceViewportPolicy {
-  readonly basis: 'existing-paint-envelope'
   readonly expanded: boolean
-  /** Unrounded union of the recorded envelopes; not observed glyph ink. */
-  readonly extrema: Readonly<{ x0: number; y0: number; x1: number; y1: number }>
   readonly viewport: PaintViewport
 }
 
@@ -24,5 +21,5 @@ export function graphPaintViewport(recorded: RecordedGraphDocument, components: 
   if (emission.missingCaptureFacts || inspection.primitives.some(primitive => primitive.visibility !== 'conditional' && primitive.coverage === 'unmeasured')) return undefined
   const width = emission.header.width, height = emission.header.height, extrema = paintEnvelopeExtrema(width, height, inspection.primitives)
   const decision = paintViewportFromExtrema(width, height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
-  return ({ basis: 'existing-paint-envelope', expanded: decision.repaired, extrema, viewport: decision.viewport })
+  return { expanded: decision.repaired, viewport: decision.viewport }
 }
