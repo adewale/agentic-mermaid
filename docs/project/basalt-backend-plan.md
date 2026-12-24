@@ -1743,8 +1743,9 @@ if a family's Basalt path is not faster than its current one.
     - **Not assigned.** Work that is itself the decision stays as it is:
       the second placement (11% of mean CPU on 8 diagrams; defaulting to
       the usual winner redraws 33 real diagrams, 16 of them worse) and
-      certification (decision 10). Changing either changes drawings or
-      what is guaranteed, which is Phase B and not open (decision 38).
+      certification (kept by the owner when decision 8 was made). Changing
+      either changes drawings or what is guaranteed, which is Phase B and
+      not open (decision 38).
 
 ## 11. Sources
 
