@@ -6,11 +6,16 @@
 // other pipeline's render of the same source, and after the caller wrote into
 // an earlier receipt or layout. Layouts likewise equal the first layout.
 // Each order runs in its own process so the first call is genuinely cold
-// (children/basalt/self-identity.ts).
+// (children/basalt/self-identity.ts). The option matrix (decision 35,
+// eval/basalt/option-matrix.ts) repeats this for a smaller sample: every
+// option cell's cold outputs come from a process that saw no other options,
+// and the call orders run all cells of a source in one process.
 
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { identitySample, optionCells, type OptionCell } from '../../eval/basalt/option-matrix.ts'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
+import type { RenderOptions } from '../types.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 import { useTempDirs } from './helpers/temp-dir.ts'
 
@@ -26,23 +31,44 @@ const sample = GRAPH_KIT.flatMap(family => real.filter(d => d.family === family)
 // render reads the certificate's viewport into its viewBox (review R7-1).
 // An emoji label is unmeasured text, so the certificate carries an issue a
 // caller can write to (review round 11).
-const sources = [...sample.map(d => d.source), 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', 'flowchart LR\n  A[Deploy 🚀] --> B[Done]']
-const names = [...sample.map(d => d.id), 'viewport repaired by a thick stroke', 'certificate issue from an emoji label']
-const file = temp.file('sources.json', JSON.stringify(sources))
+interface Input { name: string; source: string; options: RenderOptions }
+const inputs: Input[] = [
+  ...sample.map(d => ({ name: d.id, source: d.source, options: {} })),
+  { name: 'viewport repaired by a thick stroke', source: 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', options: {} },
+  { name: 'certificate issue from an emoji label', source: 'flowchart LR\n  A[Deploy 🚀] --> B[Done]', options: {} },
+]
 
 const ORDERS = ['svg', 'layout', 'verify', 'png', 'other', 'writes'] as const
-type Row = { source: number; step: string; output: 'svg' | 'layout'; hash: string; error: boolean }
+type Output = 'svg' | 'layout'
+/** One child process: its inputs, and the outputs whose first occurrence in it is an input's cold reference. */
+interface Run { order: typeof ORDERS[number]; inputs: Input[]; cold: readonly Output[] }
+const identity = await identitySample(), cells = optionCells()
+const cellInput = (cell: OptionCell, at: number): Input => ({ name: `${identity[at]!.id} [${cell.id}]`, source: identity[at]!.source, options: cell.options(at) })
+const RUNS: Run[] = [
+  ...ORDERS.map((order): Run => ({ order, inputs, cold: order === 'svg' || order === 'layout' ? [order] : [] })),
+  ...cells.map((cell): Run => ({ order: 'writes', inputs: identity.map((_, at) => cellInput(cell, at)), cold: ['svg', 'layout'] })),
+  ...ORDERS.filter(order => order !== 'svg').map((order): Run => ({ order, inputs: identity.flatMap((_, at) => cells.map(cell => cellInput(cell, at))), cold: [] })),
+]
+/** Children at once: each loads the whole renderer. */
+const AT_ONCE = 6
+type Row = { source: number; step: string; output: Output; hash: string; error: boolean }
 
-test.each(['current', 'default', 'basalt', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
-  const runs = await Promise.all(ORDERS.map(order => run(process.execPath, [child, pipeline, order, file], options)))
-  const rows: Array<Row & { order: string }> = []
-  for (const [at, result] of runs.entries()) {
-    expect({ order: ORDERS[at], status: result.status, stderr: result.stderr }).toEqual({ order: ORDERS[at], status: 0, stderr: '' })
-    for (const row of JSON.parse(result.stdout) as Row[]) rows.push({ ...row, order: ORDERS[at]! })
+test.each(['current', 'flowchart-state', 'kit', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
+  const start = ({ order, inputs }: Run) => run(process.execPath, [child, pipeline, order, temp.file('inputs.json', JSON.stringify(inputs))], options)
+  const results: Awaited<ReturnType<typeof run>>[] = []
+  for (let at = 0; at < RUNS.length; at += AT_ONCE) results.push(...await Promise.all(RUNS.slice(at, at + AT_ONCE).map(start)))
+  const cold = new Map<string, string>(), rows: Array<Row & { at: number; name: string }> = []
+  for (const [at, result] of results.entries()) {
+    const { order, inputs, cold: references } = RUNS[at]!
+    expect({ order, status: result.status, stderr: result.stderr }).toEqual({ order, status: 0, stderr: '' })
+    for (const row of JSON.parse(result.stdout) as Row[]) {
+      const { name } = inputs[row.source]!, key = `${row.output} ${name}`
+      rows.push({ ...row, at, name })
+      if (references.includes(row.output) && !cold.has(key)) cold.set(key, row.hash)
+    }
   }
-  // Every sample renders: equal refusals would satisfy the identity below.
-  expect(rows.filter(row => row.order === 'svg' && row.step === 'first SVG' && !row.error)).toHaveLength(sources.length)
-  const cold = (output: Row['output'], source: number) => rows.find(row => row.output === output && row.source === source && row.order === (output === 'svg' ? 'svg' : 'layout'))!.hash
-  const differing = rows.filter(row => row.hash !== cold(row.output, row.source)).map(row => `${names[row.source]}: ${row.output} ${row.step} (order ${row.order})`)
+  // Every input renders: equal refusals would satisfy the identity below.
+  expect(rows.filter(row => row.error).map(row => `${row.name}: ${row.output} ${row.step}`)).toEqual([])
+  const differing = rows.filter(row => row.hash !== cold.get(`${row.output} ${row.name}`)).map(row => `${row.name}: ${row.output} ${row.step} (order ${RUNS[row.at]!.order})`)
   expect(differing).toEqual([])
 }, 120_000)

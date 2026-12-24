@@ -1240,18 +1240,6 @@ function relationshipFrom(syntax: ParsedErRelationshipSyntax, line: string): ErR
   }
 }
 
-/**
- * Does this ER source carry the tolerated flowchart-style subgraph construct
- * (repo #103) — either riding the header (`erDiagram subgraph X`) or as body
- * `subgraph …` openers? Consumed by verify to emit the UNSUPPORTED_SYNTAX
- * lint that announces the dropped grouping; lives beside the tolerance so the
- * announcement cannot drift from what the parser actually ignores.
- */
-export function erContainsSubgraphConstruct(lines: string[]): boolean {
-  if (/^erdiagram\s+subgraph\b/i.test(lines[0] ?? '')) return true
-  return lines.slice(1).some(line => /^subgraph\b/.test(line))
-}
-
 /** Parse a cardinality notation string into a Cardinality type */
 export function parseErCardinality(str: string): Cardinality | null {
   switch (str.toLowerCase()) {

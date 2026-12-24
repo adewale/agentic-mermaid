@@ -14,7 +14,7 @@ import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from 
 import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
-import type { RouteProductionOptions, RouteGraphProducer } from './produce.ts'
+import type { RouteProductionOptions, RouteGraphProducer } from './resolved-produce.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { nodeRole } from './node-role.ts'
 

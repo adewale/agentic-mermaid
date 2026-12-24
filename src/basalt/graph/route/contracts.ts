@@ -82,8 +82,8 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
 /** The required stage14 gate consumes the actual preceding stage10 outcome.
  * Private source12/13 settlement deliberately calls the producer above alone.
  * Every allowance is at least zero, so a pass that worsens none of the
- * budgeted metrics passes whatever its conditions read: their after-pass
- * readings are taken only when some budgeted metric worsened. */
+ * budgeted metrics passes whatever its conditions read: they are read, over
+ * the routes after the pass and those before it, only when one worsened. */
 export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<typeof import('./parallel.ts').routeParallelLanes>) {
   const measure = <Readings>(read: (storage: RouteStorage) => Readings): Readings => {
     try { return read(state) }
@@ -92,24 +92,25 @@ export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<
       throw new LayoutPassContractError('applyRouteContracts', 'measurement', `Layout pass 'applyRouteContracts' could not measure its declared geometry: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  const before: RouteContractMetrics = { ...measure(measureRouteContractBudgets), ...measure(measureRouteContractConditions) }
+  let before: Partial<RouteContractMetrics> = measure(measureRouteContractBudgets)
+  const entry = state.captureRoutes()
   const certificates = applyDirectRouteContracts(state, parallel.tracksSeated ? { preserveStraightRoutes: true } : undefined)
   let after: Partial<RouteContractMetrics> = measure(measureRouteContractBudgets)
-  const beforeReadings: PassMetrics = before
   const change = (metric: RubricMetric): number => {
-    const first = beforeReadings[metric], last = (after as PassMetrics)[metric]
+    const first = (before as PassMetrics)[metric], last = (after as PassMetrics)[metric]
     if (first === undefined || last === undefined || !Number.isFinite(first) || !Number.isFinite(last)) throw new LayoutPassContractError('applyRouteContracts', 'measurement', `Layout pass 'applyRouteContracts' has no finite measurement for ${metric}`)
     return (metric === 'straight' || metric === 'portRate' ? -1 : 1) * (last - first)
   }
   const budgets = Object.entries(ROUTE_CONTRACT_METRIC_BUDGETS) as Array<[RubricMetric, MetricBudget]>
   if (!budgets.some(([metric]) => change(metric) > 1e-6)) return { before, after, certificates }
   after = { ...after, ...measure(measureRouteContractConditions) }
+  before = { ...before, ...state.readRoutes(entry, () => measure(measureRouteContractConditions)) }
   let failure: LayoutMetricBudgetError | undefined
   for (const [metric, budget] of budgets) {
     const conditions: readonly RubricMetric[] = budget === 'improve-only' || !budget.whenImproves ? [] : typeof budget.whenImproves === 'string' ? [budget.whenImproves] : budget.whenImproves
     const improvement = Math.max(0, ...conditions.map(metric => -change(metric)))
     const allowance = budget === 'improve-only' || budget.whenImproves && improvement <= 1e-6 ? 0 : budget.worsenBy * (budget.perImprovement ? Math.floor(improvement + 1e-6) : 1)
-    if (change(metric) > allowance + 1e-6) failure ??= new LayoutMetricBudgetError('applyRouteContracts', metric, beforeReadings[metric]!, (after as PassMetrics)[metric]!, allowance)
+    if (change(metric) > allowance + 1e-6) failure ??= new LayoutMetricBudgetError('applyRouteContracts', metric, (before as PassMetrics)[metric]!, (after as PassMetrics)[metric]!, allowance)
   }
   if (failure) throw failure
   return { before, after, certificates }

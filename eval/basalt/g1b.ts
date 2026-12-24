@@ -1,22 +1,29 @@
 // G1b (plan §6, decision 25): classify every byte difference between two SVG
 // sets, a baseline and a candidate (two pipelines, or two revisions).
 //
-//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt]
-//                                  [--families a,b] [--ids a,b] [--sources <file.json>]
+//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|flowchart-state|basalt]
+//                                  [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]
 //   bun eval/basalt/g1b.ts classify <baseline-dir> <candidate-dir> [--approvals <file>] [--json]
 //
 // `capture` renders the real diagrams (this checkout's list, or the
 // {id, source} records of --sources) with the renderer of the checkout at
-// --root (default this one), caches off. It writes one `<n>.svg` per diagram
-// and `index.json` with each diagram's id, source, certificate status, public
-// layout and painting, which the quality scorer reads. `--pipeline basalt`
-// turns the graph-kit switch on. Run it twice to get the two sets.
+// --root (default this one), caches off, with default options, then the option
+// matrix's sample of them once per other option cell (option-matrix.ts,
+// decision 35; --cells narrows the cells, and --sources renders with default
+// options only). An entry's id is the diagram's, with the cell in brackets
+// (`<diagram id> [font-arial]`), so a difference and its approval name the
+// cell. It writes one `<n>.svg` per entry and `index.json` with each entry's
+// id, source, certificate (without its work count, which decision 28 never
+// compares between pipelines), public layout and painting, which the quality
+// scorer reads. `--pipeline` sets the graph-kit switch: `current` (the
+// default here), `flowchart-state` (what ships) or `basalt` (the whole kit).
+// Run it twice to get the two sets.
 //
 // `classify` pairs the sets by diagram id (a directory of bare `.svg` files
 // pairs by file name) and puts each byte difference in one class:
 //   numeric       the same document apart from numbers, each within 1e-6
-//                 (and the style scope hash, which hashes the whole output);
-//                 passes.
+//                 (and the style scope hash, which hashes the whole output),
+//                 and a certificate with the same issues; passes.
 //   geometric     the invariants hold as in the baseline (the same drawn
 //                 identities, relations and text; no render error; a
 //                 certificate no worse; no more hard rubric violations) and
@@ -28,7 +35,8 @@
 //                 (decision 25: `layout-tradeoff-approved` on a real diagram).
 //   unclassified  anything else: metrics that moved without getting worse, a
 //                 set without captured layouts for a non-numeric difference,
-//                 a diagram present on one side only.
+//                 a certificate that says something else with the same
+//                 status, a diagram present on one side only.
 // It exits 1 when a difference is geometric, worse or unclassified without an
 // approval entry for that diagram and class; numeric differences never fail.
 // Approval entries: [{ "id": "<diagram id>", "class": "geometric", "reason": "..." }].
@@ -36,6 +44,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { RenderedLayout } from '../../src/agent/types.ts'
+import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 import type { Painting } from '../shared/painted-text.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -44,9 +53,10 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 const { drawnContent, familyOf } = await import('./g1a.ts')
+const { matrixInputs, optionCells } = await import('./option-matrix.ts')
 export const NUMERIC_TOLERANCE = 1e-6
 
-interface Entry { id: string; family?: string; source?: string; svg?: string; error?: string; status?: string; layout?: RenderedLayout; painting?: Painting }
+interface Entry { id: string; cell?: string; family?: string; source?: string; svg?: string; error?: string; status?: string; certificate?: string; layout?: RenderedLayout; painting?: Painting }
 interface SvgSet { label: string; entries: Map<string, Entry> }
 
 // ---------------------------------------------------------------- reading sets
@@ -108,6 +118,24 @@ function svgDefects(svg: string): number {
   return duplicates + (/\bNaN\b|\bInfinity\b/.test(geometry) ? 1 : 0)
 }
 
+/** What a certificate says, for comparing two pipelines on one drawing: all of
+ * it but the work it took (`checks.operations`, decision 28). */
+function certificateContent(certificate: PaintLayoutCertification): string {
+  const { checks: { operations: _operations, ...checks }, ...rest } = certificate
+  return JSON.stringify({ ...rest, checks })
+}
+/** The certificate fields two entries disagree on; of a list, the items only one side has. */
+function certificateDifference(a: string | undefined, b: string | undefined, only?: string): string {
+  const [x, y] = [a, b].map(text => JSON.parse(text ?? '{}') as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>]
+  const own = (value: unknown, other: unknown) => {
+    if (!Array.isArray(value) || !Array.isArray(other)) return JSON.stringify(value) ?? 'absent'
+    const theirs = new Set(other.map(item => JSON.stringify(item)))
+    return value.map(item => JSON.stringify(item)).filter(item => !theirs.has(item)).join(' ') || 'nothing more'
+  }
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].filter(key => (!only || key === only) && JSON.stringify(x[key]) !== JSON.stringify(y[key]))
+    .map(key => `${key} ${own(x[key], y[key]).slice(0, 240)} → ${own(y[key], x[key]).slice(0, 240)}`).join(', ')
+}
+
 type Quality = { score: (layout: RenderedLayout, input: { svg?: string; painting?: Painting; source?: string }) => Record<string, number>; keys: string[]; order: (score: Record<string, number>) => number[]; hard: (layout: RenderedLayout) => number }
 async function qualityApi(): Promise<Quality> {
   const score = await import('../quality/score.ts')
@@ -122,21 +150,26 @@ async function qualityApi(): Promise<Quality> {
 }
 
 export type Class = 'numeric' | 'geometric' | 'worse' | 'unclassified'
-export interface Difference { id: string; class: Class; why: string; approved?: string }
+export interface Difference { id: string; cell: string; class: Class; why: string; approved?: string }
 
-function classifyOne(id: string, base: Entry | undefined, cand: Entry | undefined, quality: Quality): Difference | undefined {
+function classifyOne(id: string, base: Entry | undefined, cand: Entry | undefined, quality: Quality): Omit<Difference, 'cell'> | undefined {
   if (!base || !cand) return { id, class: 'unclassified', why: `present only in the ${base ? 'baseline' : 'candidate'}` }
   if (cand.error || base.error) {
     if (cand.error === base.error) return undefined
     return cand.error ? { id, class: 'worse', why: `candidate render error: ${cand.error}` } : { id, class: 'unclassified', why: `baseline render error only: ${base.error}` }
   }
-  if (base.svg === cand.svg && base.status === cand.status) return undefined
+  if (base.svg === cand.svg && base.status === cand.status && base.certificate === cand.certificate) return undefined
+  if (base.svg === cand.svg && base.status === cand.status) return { id, class: 'unclassified', why: `${base.status} certificates differ: ${certificateDifference(base.certificate, cand.certificate)}` }
   if (base.svg === cand.svg) return rank(cand.status) > rank(base.status) ? { id, class: 'worse', why: `certificate ${base.status} → ${cand.status}` } : { id, class: 'unclassified', why: `certificate ${base.status} → ${cand.status}` }
   const distance = numericDistance(base.svg!, cand.svg!)
   // Numbers are compared by value, so a label respelled from 1.10 to 1.1 has
   // distance 0: a difference is numeric only when what is drawn reads the same.
   const sameMeaning = meaning(base.svg!) === meaning(cand.svg!)
-  if (sameMeaning && distance !== undefined && distance <= NUMERIC_TOLERANCE && rank(cand.status) <= rank(base.status)) return { id, class: 'numeric', why: `largest number change ${distance}` }
+  if (sameMeaning && distance !== undefined && distance <= NUMERIC_TOLERANCE && rank(cand.status) <= rank(base.status)) {
+    // Moved numbers move the certificate's own; what it found must not change.
+    const issues = certificateDifference(base.certificate, cand.certificate, 'issues')
+    return issues ? { id, class: 'unclassified', why: `certificates differ: ${issues}` } : { id, class: 'numeric', why: `largest number change ${distance}` }
+  }
   // Invariants: what is drawn, its validity and its certificate.
   const broken: string[] = []
   if (!sameMeaning) broken.push('drawn identities, relations or text changed')
@@ -158,14 +191,20 @@ export async function classify(baselineDir: string, candidateDir: string, approv
   const [base, cand] = [readSet(baselineDir), readSet(candidateDir)], quality = await qualityApi()
   const ids = [...new Set([...base.entries.keys(), ...cand.entries.keys()])]
   const differences: Difference[] = []
+  // Per cell, what was compared too: a cell that never ran must not read as clean.
+  const cells: Record<string, { compared: number; differ: number; failing: number }> = {}
   for (const id of ids) {
+    const cell = (base.entries.get(id) ?? cand.entries.get(id))!.cell ?? 'default', tally = cells[cell] ??= { compared: 0, differ: 0, failing: 0 }
+    tally.compared++
     const found = classifyOne(id, base.entries.get(id), cand.entries.get(id), quality)
     if (!found) continue
     const approval = approvals.find(a => a.id === id && a.class === found.class)
-    differences.push(approval ? { ...found, approved: approval.reason } : found)
+    tally.differ++
+    if (found.class !== 'numeric' && !approval) tally.failing++
+    differences.push({ ...found, cell, ...approval ? { approved: approval.reason } : {} })
   }
   const failing = differences.filter(d => d.class !== 'numeric' && !d.approved)
-  return { baseline: base.label, candidate: cand.label, compared: ids.length, differences, failing }
+  return { baseline: base.label, candidate: cand.label, compared: ids.length, cells, differences, failing }
 }
 
 // ---------------------------------------------------------------- capture
@@ -174,7 +213,7 @@ async function capture(argv: string[]) {
   const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
   const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
   const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = value('--pipeline') ?? 'current'
-  if (!out || (pipeline !== 'current' && pipeline !== 'basalt')) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|basalt] [--families a,b] [--ids a,b] [--sources <file.json>]'); process.exit(2) }
+  if (!out || !['current', 'flowchart-state', 'basalt'].includes(pipeline)) { console.error('usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|flowchart-state|basalt] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]'); process.exit(2) }
   let within = <T>(run: () => T): T => run()
   if (pipeline === 'basalt') {
     await import(`${root}/src/basalt/graph-kit.ts`)
@@ -182,6 +221,10 @@ async function capture(argv: string[]) {
     const { withBasaltGraphLayout } = await import(`${root}/src/basalt/scene/layout.ts`)
     selectBasaltGraphKit('kit')
     within = run => withBasaltGraphLayout(run)
+  } else if (pipeline === 'flowchart-state') {
+    // The synchronous entry installs Basalt for these two, Scene adapter included.
+    await import(`${root}/src/index.ts`)
+    ;(await import(`${root}/src/render-options-snapshot.ts`)).selectBasaltGraphKit('flowchart-state')
   } else {
     // Since the Flowchart and State cutover the default is Basalt for those two.
     const snapshot = await import(`${root}/src/render-options-snapshot.ts`)
@@ -198,24 +241,27 @@ async function capture(argv: string[]) {
     diagrams = (await realDiagrams()).map(d => ({ ...d, family: familyOf(d) }))
       .filter(d => (!families || families.includes(d.family)) && (!ids || ids.includes(d.id)))
   }
+  const inputs = await matrixInputs(diagrams, optionCells(sourcesFile ? ['default'] : list('--cells')))
   const revision = Bun.spawnSync(['git', 'rev-parse', '--short=12', 'HEAD'], { cwd: root }).stdout.toString().trim()
   mkdirSync(out, { recursive: true })
   const message = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)
-  const entries = diagrams.map((d, at) => within(() => {
-    const entry: Entry & { file?: string } = { id: d.id, family: d.family, source: d.source }
+  const entries = inputs.map(({ id, cell, diagram: d, options }, at) => within(() => {
+    const entry: Entry & { file?: string } = { id, cell, family: d.family, source: d.source }
     try {
-      const { svg, receipt } = index.renderMermaidSVGWithReceipt(d.source)
-      const file = safeName(d.id, at)
+      const { svg, receipt } = index.renderMermaidSVGWithReceipt(d.source, options)
+      const file = safeName(id, at)
       writeFileSync(join(out, file), svg)
       entry.file = file
-      entry.status = (receipt as { layoutCertification?: { status?: string } }).layoutCertification?.status
+      const certificate = (receipt as { layoutCertification?: PaintLayoutCertification }).layoutCertification
+      entry.status = certificate?.status
+      if (certificate) entry.certificate = certificateContent(certificate)
     } catch (e) { entry.error = message(e) }
-    try { entry.layout = agent.layoutMermaidWithReceipt(d.source).layout } catch { /* the SVG's error is the finding */ }
-    try { entry.painting = paint(d.source).painting } catch { /* as above */ }
+    try { entry.layout = agent.layoutMermaidWithReceipt(d.source, options).layout } catch { /* the SVG's error is the finding */ }
+    try { entry.painting = paint(d.source, { render: options }).painting } catch { /* as above */ }
     return entry
   }))
   writeFileSync(join(out, 'index.json'), JSON.stringify({ label: `${pipeline} at ${revision || root}`, entries }))
-  console.log(`g1b capture: ${entries.length} diagrams, ${entries.filter(e => e.error).length} render errors, ${pipeline} pipeline at ${revision || root} → ${out}`)
+  console.log(`g1b capture: ${diagrams.length} diagrams, ${entries.length} renders over ${new Set(entries.map(e => e.cell)).size} option cells, ${entries.filter(e => e.error).length} render errors, ${pipeline} pipeline at ${revision || root} → ${out}`)
 }
 
 // ---------------------------------------------------------------- CLI
@@ -232,8 +278,9 @@ if (import.meta.main) {
     if (rest.includes('--json')) console.log(JSON.stringify(report, null, 1))
     else {
       const tally = (c: Class) => report.differences.filter(d => d.class === c).length
-      console.log(`G1b: ${report.compared} diagrams, ${report.differences.length} differ (${report.baseline} → ${report.candidate})`)
+      console.log(`G1b: ${report.compared} renders, ${report.differences.length} differ (${report.baseline} → ${report.candidate})`)
       console.log(`  numeric ${tally('numeric')}, geometric ${tally('geometric')}, worse ${tally('worse')}, unclassified ${tally('unclassified')}; approved ${report.differences.filter(d => d.approved).length}; failing ${report.failing.length}`)
+      for (const [cell, n] of Object.entries(report.cells)) console.log(`  cell ${cell.padEnd(17)} ${String(n.compared).padStart(4)} renders ${String(n.differ).padStart(4)} differ ${String(n.failing).padStart(4)} failing`)
       for (const d of report.differences) console.log(`  ${d.class.padEnd(12)} ${d.approved ? 'approved' : d.class === 'numeric' ? 'passes  ' : 'FAILS   '} ${d.id}: ${d.why}${d.approved ? ` (${d.approved})` : ''}`)
     }
     process.exit(report.failing.length ? 1 : 0)

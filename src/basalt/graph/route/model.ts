@@ -43,6 +43,8 @@ export interface RouteEdge {
   readonly segments: readonly number[]
 }
 export type RouteCheckpoint = GeometryCheckpoint
+/** One route as `captureRoutes` found it. */
+export interface CapturedRoute { readonly edge: RouteEdge; readonly points: readonly Point[]; readonly label: Point | undefined; restoreConstruction(): void }
 /** Attached notes have their own authored roster; they are not graph edges or
  * participants in the pre-contract graph-route metrics. Coordinates live only
  * in their owned slab rows. Target ownership is a relation, not a parent. */
@@ -370,6 +372,27 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
       // evidence conjunction. A uniform translation retains it; an interior
       // edit loses it until an explicitly preserving rewrite renews it.
       counters?.routeChanged(at)
+    },
+    /** The routes, captions, claims and bundle construction as they stand, for
+     * `readRoutes` to put back. Every value held is replaced whole on a write. */
+    captureRoutes: (): CapturedRoute[] => edges.map((edge, at) => ({ edge, points: pathValues[edge.path]!, label: edge.label === undefined ? undefined : pointValues[edge.label]!, restoreConstruction: checkpointConstructedGeometry(bundleTokens[at]!) })),
+    /** Read the drawing with its captured routes put back; the current ones
+     * return with the frame's rollback. */
+    readRoutes<T>(captured: readonly CapturedRoute[], read: () => T): T {
+      const frame = storage.checkpoint()
+      try {
+        for (const [at, row] of captured.entries()) {
+          const current = edges[at]!
+          remember(() => { edges[at] = current }); edges[at] = row.edge
+          storage.setRoute(at, row.points)
+          if (row.label) setPoint(row.edge.label!, { owner: row.edge.owner, role: 'text-anchor', x: row.label.x, y: row.label.y }, row.label)
+          const undo = checkpointConstructedGeometry(bundleTokens[at]!), oldBends = bendContribution(at)
+          row.restoreConstruction()
+          const delta = bendContribution(at) - oldBends; bends += delta
+          remember(() => { undo(); bends -= delta })
+        }
+        return read()
+      } finally { storage.rollback(frame) }
     },
     /** Move or resize a node's body. Its source contacts and reserved label
      * frames follow it (placement's kernel pieces stay as placed), and the

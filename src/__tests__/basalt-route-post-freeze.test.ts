@@ -56,7 +56,7 @@ test('whole genuine post-freeze source sequence preserves both retries, header c
         expect(edges.filter((edge, at) => edge.points !== beforeMarker[at]).length).toBe(scenario.marker[attempt]!)
         const inwardWork: number[] = []
         expect(repairInwardEndpointApproaches(nodes, edges, c.groups, edge => bundled.has(edge), c.style, terminals, c.mergeEdges, units => inwardWork.push(units))).toBe(scenario.inward[attempt]!)
-        expect(inwardWork.reduce((sum, units) => sum + units, 0)).toBe(scenario.inward[attempt] ? 285 : 0)
+        expect(inwardWork.reduce((sum, units) => sum + units, 0)).toBe(scenario.inward[attempt] ? [197, 203][attempt]! : 0)
         expect(JSON.stringify({ nodes: c.nodes, edges: c.edges, groups: c.groups })).toBe(untouched)
         attempt++
       } catch (error) { errors.push(error) }
