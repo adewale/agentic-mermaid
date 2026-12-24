@@ -15,7 +15,8 @@ import { lowerGraphScene } from '../renderer.ts'
 import * as marks from '../scene/marks.ts'
 import { connectorMarkerPaintRegions, nodeWorldBounds } from '../scene/bounds.ts'
 import * as serialization from '../scene/serialization.ts'
-import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
+import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../graph-connectors.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { PositionedEdge } from '../types.ts'
 import { visitProjectedConnectorPoints, visitCubicBezierPoints } from '../scene/connector-geometry.ts'
@@ -396,4 +397,23 @@ test('source sample visitors keep junctions, repeated endpoints and finite valid
   let reads = 0
   expect(() => visitProjectedConnectorPoints({ x: 1, y: 2 }, [{ kind: 'line', end: { x: Infinity, y: 2 } }], () => { reads++; return false })).toThrow('finite')
   expect(reads).toBe(0)
+})
+
+// A request makes each tinted or fixed-width marker pair once and reads each
+// descriptor's paint facts once. Queries that differ only in colour, width
+// class or marker kind must still get their own resources.
+test('marker queries in one request answer as each would alone', () => {
+  const base = { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }], style: 'solid' as const, hasArrowStart: true, hasArrowEnd: true }
+  const edges: GraphRouteInput[] = [
+    base, { ...base, inlineStyle: { stroke: '#ff0000' } }, { ...base, inlineStyle: { stroke: '#0000ff' } },
+    { ...base, inlineStyle: { stroke: '#ff0000', 'stroke-width': '4' } }, { ...base, inlineStyle: { 'stroke-width': '4' } }, { ...base, inlineStyle: { stroke: '', 'stroke-width': '4' } },
+    { ...base, startMarker: 'circle' as const, endMarker: 'cross' as const }, { ...base, startMarker: 'cross' as const, inlineStyle: { stroke: '#ff0000' } },
+  ]
+  const styles = [{}, { edgeStrokeColor: '#00ff00' }]
+  const queries = styles.flatMap(style => edges.map(edge => () => graphEdgeMarkerPaintRegions(edge, style)))
+  const alone = queries.map(query => query())
+  // Eight edges untinted, and the three without a stroke of their own again in the style's colour.
+  expect(new Set(alone.map(regions => JSON.stringify(regions))).size).toBe(11)
+  // Twice over in one request, so each later query meets the earlier ones' entries.
+  expect(withRequestLocalCaches(() => [...queries, ...queries].map(query => query()))).toEqual([...alone, ...alone])
 })
