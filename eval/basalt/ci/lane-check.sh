@@ -4,7 +4,7 @@
 #   --output-change: the lane's change is meant to alter SVG output; the corpus digest is
 #   then reported but not required to equal the frozen value.
 # Checks: typecheck (tsconfig.json, tsconfig.repo.json); biome lint of the
-# changed lintable files; SVG corpus digest (must be 4bb43c9418b7690f with 0 errors); the test
+# changed lintable files; SVG corpus digest (must be 941988ad53012461 with 0 errors); the test
 # files under src/__tests__ and eval/ related to the change, in the default (Basalt) and
 # current-pipeline (AM_TEST_BACKEND=current) modes; and, when anything under src outside src/__tests__ changed,
 # the heap kept per render (probe/cold.mjs heap, about a minute). "Changed" = working tree (committed + uncommitted + untracked)
@@ -17,7 +17,7 @@ set -u
 CI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${CI_OUT:-/tmp/am-ci-local}; PAR=${CI_TEST_PARALLEL:-2}; BASE=${LANE_BASE:-origin/basalt-backend}
 tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; elif [ "$1" = tsconfig.json ] && [ -f scripts/ci/typecheck-core.ts ]; then bun scripts/ci/typecheck-core.ts; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
-FROZEN=4bb43c9418b7690f
+FROZEN=941988ad53012461
 wt=$(realpath "$1"); outputChange=0
 case "${2:-}" in '') ;; --output-change) outputChange=1;; *) echo "lane-check: unknown option $2" >&2; exit 2;; esac
 # The run sets each pipeline itself; one inherited from the shell would replace the default one.

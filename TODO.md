@@ -331,12 +331,6 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
-- [ ] **PERF-2 — C4 Phase A metadata charge.** The fixed-label rescue keeps
-  the former metadata walk's budget units, computed once without validation
-  (`c4MetadataCompatibilityUnits` in `basalt/families/c4/caption-seats.ts`). Remove
-  this compatibility charge at C4 cutover after the owner reviews the resulting
-  G1 geometry difference (Basalt plan, decision 11).
-
 - [ ] **TRANS-16 — Backend-SVG capture in the Basalt SVG writer** (`todo`).
   The drawing cache that replayed a captured `backendSvg` is gone; the output
   cache (`src/output-cache.ts`) stores the finished SVG instead. The writers in

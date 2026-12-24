@@ -2,8 +2,9 @@
 // then warm) through the public SVG API of the checkout given.
 // Usage: bun eval/basalt/ci/digest.ts <checkout> [current|default|basalt]   (default `default`, what ships; pipelines.ts)
 // A change meant to keep output unchanged must print the digest its base prints
-// (4bb43c9418b7690f over 1,312 renders since the Sequence actor-menu icon changed
-// two diagrams, plan decision 39; 5c26de4c5e29c74a before that), with errors 0.
+// (941988ad53012461 over 1,312 renders since C4 lost its Phase A budget charge,
+// plan decision 11, which changed xmiksay-mermaid-396-c4; 4bb43c9418b7690f before
+// that, from decision 39), with errors 0.
 import { resolve } from 'node:path'
 import { pipelineNamed, pipelinesOf } from '../pipelines.ts'
 

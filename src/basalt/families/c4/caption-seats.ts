@@ -22,32 +22,14 @@ type Payment = (units: number) => boolean
 export function settleC4Captions(positioned: C4Drawing, style: LabelMetricsStyle): void {
   let moves = 0
   const access = { ...positionedCaptionAccess(positioned, style), setLabel(edge: PositionedEdge, point: Point | undefined) { edge.labelPosition = point; moves++ } }
-  const metadata = c4MetadataCompatibilityUnits([positioned.nodes, positioned.edges, positioned.groups, style])
   settleCaptionGeometry({
     access, style, route: edge => edge,
     seats: denseSeatSearch(positioned.edges, style, () => moves),
-    shafts: pay => { pay(metadata); return fixedShafts(style, pay) },
-    paint: (pay, shafts) => pay(metadata) ? labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, true) : undefined,
+    shafts: pay => fixedShafts(style, pay),
+    paint: (pay, shafts) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, true),
     // C4's routes never move for a caption.
     channel: () => false,
   })
-}
-
-/** Phase A C4 compatibility: the former walk charged each visited value and
- * own key. Remove this charge at the reviewed C4 cutover. */
-function c4MetadataCompatibilityUnits(roots: readonly unknown[]): number {
-  const pending = [...roots], seen = new Set<object>()
-  let units = 0
-  while (pending.length) {
-    units++
-    const value = pending.pop()
-    if (value === null || typeof value !== 'object' || seen.has(value)) continue
-    seen.add(value)
-    const keys = [...Object.getOwnPropertyNames(value), ...Object.getOwnPropertySymbols(value)]
-    units += keys.length
-    for (const key of keys) pending.push((value as Record<PropertyKey, unknown>)[key])
-  }
-  return units
 }
 
 /** Each route's shaft ink, measured once and charged on every read. */
