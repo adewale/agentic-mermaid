@@ -2370,3 +2370,131 @@ Response:
   absent from Use Case's static import graph.
 
 Response:
+
+## Round 17, 24 December 2026, 13:35–14:10 UTC
+
+Target: the first layer's final head, `basalt/cutover-a2` at `de6459408`
+against the last reviewed head `00bf896c9`: authored style values checked
+for every family, paint checks for our own drawings, the whole-document
+final scan, refusal of undrawable authored values as on `main`, and work
+limits for large Basalt drawings.
+
+**Correctness reviewer: one finding.** No defect in the runtime changes.
+SVG, receipts and security diagnostics identical between base and head on
+5,248 renders (656 real diagrams, four option sets, both pipelines);
+hostile text in 14 slots of 9 families gives identical outcomes; the
+stroke-width fallback agrees across the three pipeline settings on 4,840
+style combinations; every work-limit bound over-estimates the exact charge,
+term by term and over a 220-diagram fuzz.
+
+**Design and speed reviewer: three findings.** The hot path is routing, the
+placement engine and text; the change adds the approved scan and a bounds
+check of a few microseconds. Non-test `src` is +317 / −149, mostly the work
+limits round 14 asked for. Memory looks fine. Each reviewer confirmed the
+other's findings.
+
+### R17-1 (minor): the test that replaced "every surface gives one answer" no longer holds the surfaces to that answer
+
+- **Where:** `src/__tests__/scene-work-limits.test.ts:76-79` at
+  `de6459408`, replacing `layout-worst-case.test.ts:97-122` at `00bf896c9`
+  (deleted in `a9a91e545`).
+- **Claim:** the old test required all eight public surfaces (SVG, strict
+  security, strict safety, hand-drawn, layout JSON, resolved Scene, verify,
+  render-and-verify) to accept a fan of 57 and give the exact
+  `DIAGRAM_WORK_LIMIT ... 50000 scene points` refusal at 58 and 60. The new
+  test checks that each surface on Basalt equals the current pipeline, that
+  `under` draws as SVG and lays out, and that `over.svg` is refused. Past a
+  limit only SVG is held to an expected answer, and under it six surfaces
+  are no longer required to accept; a surface that stopped refusing on both
+  pipelines would pass. No other test covers it.
+- **Evidence:** read from the assertions; both reviewers searched the test
+  directory. Today the surfaces agree (n=58: the same message on all eight).
+- **Origin:** introduced by `a9a91e545`.
+- **Suggested change:** a per-limit expected set of surfaces that must
+  refuse, each with the code `over.svg` gives (surfaces that never build the
+  final SVG may rightly accept a source only over a byte limit); every
+  surface must accept `under`.
+- **How to confirm:** make `verifyMermaid` drop the `DIAGRAM_WORK_LIMIT`
+  warning on both pipelines: the current test passes, the amended one fails.
+
+Response:
+
+### R17-2 (minor): an authored stroke width Basalt cannot write lays the diagram out twice
+
+- **Where:** `src/shared/css-pixel-length.ts:13-18` (`UnwrittenStrokeWidth`,
+  `writerStrokeWidth`), thrown from `src/basalt/paint/nodes.ts:132`,
+  `connectors.ts:96`, `groups.ts:103`; caught in `src/graphical-render.ts:274-279`.
+- **Claim:** the decline is an exception thrown from paint after placement,
+  routing and candidate selection, so the positioned path lays the diagram
+  out again. Basalt's other declines are decided before any work by its
+  eligibility check; the authored widths are known once the source is
+  parsed.
+- **Evidence:** a stage observer on a 50-edge flowchart with
+  `style n0 stroke-width:var(--w)` shows `layout:117 drawing:2 layout:98`;
+  with `3px`, one layout. Timed 410 ms against 232 ms median (1.76×). SVG
+  and receipt equal the current pipeline's. No real diagram has such a
+  width.
+- **Origin:** introduced by `de6459408`.
+- **Suggested change:** decide the decline before layout, over every site
+  that reads `stroke-width` (node, edge, `linkStyle`, group), with the
+  existing `cssPixelLength(...) >= 0` rule; delete the exception and the
+  try/catch.
+- **How to confirm:** Basalt's route layout runs 0 times for the `var(--w)`
+  source, counted; the SVG still equals the current pipeline's in the
+  authored-style table test; `UnwrittenStrokeWidth` is gone from `src`.
+
+Response:
+
+### R17-3 (minor): the final security step is written in two finishes
+
+- **Where:** `src/basalt/svg/graph-document.ts:482-486` and
+  `src/graphical-render.ts:211-214, 247-250`.
+- **Claim:** both choose the security mode, measure `svg-security`, apply
+  the policy and assert the `final SVG output` byte budget. `cb80e407a`
+  changed one and missed Basalt's; `52c8ae245` had to repeat it. Decision 47
+  will revisit the scan when the one-pass writer lands, and that change
+  will have to be made in both places again.
+- **Evidence:** by reading, with both commit messages; confirmed by the
+  other reviewer. One difference must survive: the positioned finish takes
+  its policy from `graphicalOutputSecurityPolicy(family, backend)`, Basalt's
+  hard-codes `applyWrittenOutputSecurityPolicy`.
+- **Origin:** the split predates this range; this change repeated the rule
+  at both sites.
+- **Suggested change:** one function beside `graphicalOutputSecurityMode`
+  in `src/shared/graphical-output.ts` that chooses the policy, applies it,
+  measures the stage and asserts the final budget; both finishes call it.
+- **How to confirm:** `applyWrittenOutputSecurityPolicy` is referenced only
+  from that function; the eight planted-reference tests of `52c8ae245` and
+  the final-walk case of `cb80e407a` still pass.
+
+Response:
+
+### R17-4 (minor): the exact work-limit walk computes figures only a test reads
+
+- **Where:** `src/basalt/graph/drawn-limits.ts:105-181` (`chargeDrawnGraph`)
+  and `DirectSceneValidator.charged()` in
+  `src/scene/scene-validation-core.ts:1661, 1744`.
+- **Claim:** `assertDrawnGraphLimits` (`drawn-limits.ts:37`) discards the
+  walk's nine-field result; the only reader is
+  `basalt-drawn-limits.test.ts:43`. To produce it, production recounts each
+  node's and group's UTF-8 bytes, counts the whole final SVG again (line
+  180), and tracks `deepest` and `longestPath`; `charged()` has no
+  production caller.
+- **Evidence:** by reading and search; confirmed by the other reviewer,
+  who traced every refusal to the validator's own calls (`node`,
+  `serialization`, `depth`, `finish`) and the final-SVG limit to
+  `assertFinalSvgByteBudget`. Deleting the figures weakens no limit.
+- **Origin:** introduced in this range (`598dc20ca`, `61a43624a`).
+- **Suggested change:** the walk returns nothing; delete `largestBytes`,
+  the `serialized()` recount, `deepest`, `longestPath`, line 180's count and
+  `charged()`. Keep building `pathData` and passing `d`: the validator's
+  path-data bound needs it. The test still has to show that
+  `boundDrawnGraph` never comes in below the exact charge; do that without
+  re-implementing the validator's budget walk in the test (for example,
+  sources on either side of each limit, refused alike by the bound-first
+  and always-walk paths).
+- **How to confirm:** no production function in `src` has a test as its
+  only reader; both limit test files pass and still fail when a bound is
+  weakened.
+
+Response:
