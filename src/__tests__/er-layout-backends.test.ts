@@ -439,8 +439,8 @@ describe('ER final candidate backend ownership', () => {
   test('rechecks moved cardinality ink before allocating the next automatic port', () => {
     const source = 'erDiagram\nA ||--|| B : ""\nA ||--|| B : ""\nA ||--|| B : ""'
     const original = basaltErPlace.placeEr
-    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, work) => {
-      const placed = original(model, sizes, work), [a, b] = placed.entities.map(entity => entity.box), boxes = placed.slab.boxes
+    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, captions, work) => {
+      const placed = original(model, sizes, captions, work), [a, b] = placed.entities.map(entity => entity.box), boxes = placed.slab.boxes
       const y = boxes.y[a!]! + boxes.height[a!]! / 2
       // A legal but crowded producer candidate makes successive final seats
       // depend on ink moved by the previous allocation, on both owned faces.
@@ -464,8 +464,8 @@ describe('ER final candidate backend ownership', () => {
   test('completes missing raw routes before selecting the final ELK artifact', () => {
     const model = parseErDiagram(toMermaidLines('erDiagram\nOWNER_A ||--o{ OWNER_B : late final geometry'))
     const original = basaltErPlace.placeEr
-    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, work) => {
-      const placed = original(model, sizes, work)
+    const producer = spyOn(basaltErPlace, 'placeEr').mockImplementation((model, sizes, captions, work) => {
+      const placed = original(model, sizes, captions, work)
       for (const [index, path] of placed.routes) placed.slab.replacePathPoints(path, model.relationOwners[index]!, [])
       return placed
     })

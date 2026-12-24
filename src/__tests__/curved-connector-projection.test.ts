@@ -7,6 +7,7 @@ import { lowerBlockScene } from '../block/renderer.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { ER_SVG_HOOKS } from '../svg-family-hooks/er.ts'
+import type { PositionedErDiagram } from '../er/types.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
 import { layoutJourneyDiagram, resolveJourneyRequestAppearance } from '../journey/layout.ts'
 import { parseJourneyDiagram } from '../journey/parser.ts'
@@ -357,7 +358,7 @@ describe('curved connector lowering projections', () => {
           identifying: true,
           points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
         }],
-      },
+      } as PositionedErDiagram,
       colors: COLORS,
       resolved: { renderOptions: {}, styleFace: { edge: { bendRadius: 20 } } },
     })), offset)

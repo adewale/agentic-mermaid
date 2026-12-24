@@ -26,7 +26,7 @@ else prepareWebsiteFixture(root)
 
 const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', ...files, ...args], {
   cwd: root,
-  env: { ...process.env, AM_TEST_BACKEND: 'kit', AM_WEBSITE_FIXTURE_ROOT: root },
+  env: { ...process.env, AM_WEBSITE_FIXTURE_ROOT: root },
   stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
 })
 process.exit(await child.exited)

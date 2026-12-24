@@ -5,9 +5,6 @@
 // computes no pixel layout, except that Architecture's cells project Basalt's
 // placement, which src/ascii/architecture.ts imports. The lazy browser entry and the preview worker
 // (browser-preview-worker.ts) load one family's part at a time.
-//
-// ER stays on the current pipeline until its speed is level: no entry imports
-// its install.ts (graph-kit-pending.ts does), so its Basalt code ships in none.
 import './flowchart-state.ts'
 import './families/agentflow/install.ts'
 import './families/architecture/install.ts'

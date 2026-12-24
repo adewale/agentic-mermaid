@@ -217,8 +217,6 @@ async function capture(argv: string[]) {
   let within = <T>(run: () => T): T => run()
   if (pipeline === 'basalt') {
     await import(`${root}/src/basalt/graph-kit.ts`)
-    // The families that have not cut over, where the checkout has any.
-    if (existsSync(`${root}/src/basalt/graph-kit-pending.ts`)) await import(`${root}/src/basalt/graph-kit-pending.ts`)
     const { selectBasaltGraphKit } = await import(`${root}/src/render-options-snapshot.ts`)
     const { withBasaltGraphLayout } = await import(`${root}/src/basalt/scene/layout.ts`)
     selectBasaltGraphKit('kit')

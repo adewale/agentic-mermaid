@@ -65,8 +65,6 @@ const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRender
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
-// No entry loads the families that have not cut over.
-await import('../../src/basalt/graph-kit-pending.ts')
 const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
