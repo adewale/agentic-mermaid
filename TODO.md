@@ -423,9 +423,9 @@ gone from code and current docs. Dated documents may keep old words.
   Basalt's records and `renderer.ts` leaves both downloads. The owner accepted
   the growth on 24 December 2026 (Basalt plan, decision 46): Swimlane +14.5%
   and Agentflow +14.7% (gzip, `payload-delta.ts`, 634853a87 against 9ebcdf2bb).
-  Use Case +7.2%, Architecture +6.8% and Requirement +2.4% also pass the 2%
-  gate, for other reasons, so the cutover's pull request needs the
-  `payload-growth-approved` label for all five.
+  Use Case +7.2% and Architecture +6.8% also pass the 2% gate, for other
+  reasons, so the cutover's pull request needs the `payload-growth-approved`
+  label for all four.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in

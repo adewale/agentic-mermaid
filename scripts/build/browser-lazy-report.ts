@@ -301,6 +301,12 @@ if (!MEASURE_ONLY) {
     if ('resolveNativeGraphicalRenderer' in await import(`../../${familyModules[id]}`)) continue
     if (graphWriterOutputs.some(path => staticFamilyFiles[id].includes(path))) throw new Error(`${id} downloads the graph SVG writer, which it never uses`)
   }
+  // Every family that uses ELK fetches what its chunk imports, so beyond the
+  // shared core that may hold only the solver: a module it shares with some
+  // families must not bring theirs.
+  const coreFiles = staticClosure([entry, renderCore])
+  const elkExtra = elkFiles.filter(path => !coreFiles.includes(path)).flatMap(path => Object.keys(metafile.outputs[path]!.inputs)).filter(input => !input.startsWith('src/elk-layered/'))
+  if (elkExtra.length) throw new Error(`The ELK download carries modules the solver never uses: ${elkExtra.join(', ')}`)
   // The indexed crossing counter is its own chunk, demanded by the first
   // count of at least 256 route segments (or a graph announcing that many
   // visible edges), never by a family's static download.
