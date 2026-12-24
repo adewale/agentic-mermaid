@@ -2245,7 +2245,16 @@ findings before cross-examination finished.
 - **How to confirm:** the counting run over every surface, digest
   unchanged.
 
-Response:
+Response: Fixed on `basalt/r15-fixes` by "Delete the written-document fields
+nothing in src reads (B15-1)" (b79cac3). With a counting getter on every field
+of every written record, 48,106 calls over the 656 real diagrams on every
+surface (SVG under each option set, the lazy entry, Scene, layout JSON and
+debug, verify, ASCII, PNG, the preview worker, the CLI) wrote 8,278 documents
+and read none of the 57 fields deleted; `src/basalt` lost 83 lines net. The
+corpus digest is unchanged, and SVG with its whole receipt over 7,872 outputs
+hashes the same before and after. **Remaining:** the recorder still builds what
+those copies were made from (`sourceBox`, `sourceSolidFill`, `compound`,
+`labelObligation`, `diagnosticIdentity`, `sourceChannels`).
 
 ### R15-2 (minor): `cold.mjs heap` passes leaks it should catch
 
@@ -2262,7 +2271,15 @@ Response:
   from measured clean-run spread.
 - **How to confirm:** the three plants fail and repeated clean runs pass.
 
-Response:
+Response: Fixed on `basalt/r15-fixes` by "Make the heap check see a per-render
+leak (B15-2)" (96b1bfc). The check renders the diagram 600 times with a fresh
+`idPrefix` and one label changed, and compares the two pipelines' heap slope
+from render 300, when the output cache's 256 entries are full; before that the
+cache holds each SVG itself and a kept SVG reads 0. Basalt's slope above the
+current pipeline's, in KB a render: 13 clean runs −1.0 to +1.5; every tape kept
+11.3, every SVG 35.3, one written document per source 748.0, written components
+and SVG 602.7. The limit is 5. `lane-check.sh` runs it when `src` changes
+outside the tests; a run takes 51 to 57 s.
 
 ### R15-3 (low, 0 real diagrams): the fix for issue #651 leaves two generated crashes
 
