@@ -1831,3 +1831,148 @@ Response:
 - **How to confirm:** read the rows against the code.
 
 Response:
+
+## Round 13, 23–24 December 2026, 23:33–00:02 UTC
+
+Target: the Flowchart and State cutover, `basalt/cutover-a1` at `1f849b2f2`
+against `basalt/batch3` at `0abf2f5b7`. It had never been reviewed. It makes
+the graph-kit switch three-valued (`'current'`, `'flowchart-state'`, the new
+default, and `'kit'`) and loads Basalt statically in the Node entries.
+
+**Correctness reviewer: three findings.** Between `'current'` and the new
+default over the 217 real diagrams, 6,422 comparisons (19 SVG option sets,
+layout JSON, verify, resolved Scene, ASCII, a PNG sample) differ only as in
+R13-1. The lazy source entry equals the synchronous one on all 656
+diagrams. The cache-key resolution in the merge is correct: 3,740 warm
+renders equal their cold ones across 5 selections and 3 orders.
+
+**Performance and simplicity reviewer: four findings.** Speed on the new
+default: 0.941 [0.931, 0.951] with the gate tool on its own machine (it
+withdrew an earlier 0.980 from an unbalanced design). Cold start on a
+minified build under Node: about 20–30 ms slower on the first Flowchart
+SVG. Memory: no leak.
+
+Cross-examination confirmed all seven, with one holder refuted in the
+dead-code list. Five are logged. The two minor ones are fixed in the same
+lane and not logged: the family-ownership assertions moved to a test mode
+that `owned-enrollment.test.ts` does not run, and `TODO.md` TRANS-15 does
+not list what the cutover leaves dead (the adapter does not need
+`positioned-views/graph.ts`, contrary to the first list).
+
+### R13-1 (important): `embedFontImport: true` loses the certificate on the new default
+
+- **Where:** `src/basalt/svg/graph-document.ts:366` marks the paint read
+  incomplete when the document has a font import or a shadow;
+  `certifyWrittenGraphPaint` then adds a `written-graph` issue.
+- **Claim:** `renderMermaidSVGWithReceipt('flowchart LR\nA --> B',
+  { embedFontImport: true })` is `passed` with no issue on `'current'` and
+  `unverified` with one on the default. Both options are documented
+  public options, and neither decision 15 nor decision 28 covers the
+  difference.
+- **Evidence (run by both reviewers):** over the 217 real diagrams the
+  status changes on 207 and issues and limitations on all 217. With
+  `shadow: true` the status is unverified on both, and all 217 gain an
+  issue and a limitation. SVG bytes are equal. With the two terms dropped,
+  status, issues and limitations match `'current'` on all 217 for font
+  import, shadow and both; real binding gaps still arrive through
+  `read.gaps`.
+- **Origin:** introduced by the cutover reaching the default.
+  `basalt-lane-paint.test.ts` pins `complete: false` for both options.
+- **Suggested change:** drop the two styling terms; shadow is already
+  handled by `outputSupported`.
+- **How to confirm:** the receipt equals the current pipeline's under each
+  option, work counts aside, in the three modes.
+
+Response:
+
+### R13-2 (important): two default routes still run the old Flowchart and State layout
+
+- **Where:** `src/positioning.ts:131` (`projectionOptions.debug ?
+  undefined : …`); `src/browser-lazy/native-graphical.ts:7` with
+  `src/basalt/scene/layout.ts:69`.
+- **Claim:** layout output with `debug: true` (and the CLI's layout
+  output with certificates), and strict and sketch renders through the
+  lazy browser entry, take the old layout hooks. `CHANGELOG.md` says
+  Basalt serves "in every entry".
+- **Evidence (run by both reviewers, 217 diagrams):** synchronous SVG
+  enters the writer 217 times; synchronous strict, hand-drawn, verify and
+  layout enter the adapter 217 times each and the old layout 0; layout
+  with debug enters the old layout 217 times; lazy strict and lazy
+  hand-drawn enter the old layout 217 times each. Outputs are equal.
+- **Origin:** an incomplete cutover.
+- **Suggested change:** project the adapter's result for debug; let the
+  lazy entry load the module that installs Basalt and returns
+  `renderStagedGraph`, which declines what it cannot write.
+- **How to confirm:** with both old hooks throwing, every default entry
+  still works.
+
+Response:
+
+### R13-3 (important): the quality tracker judges a pipeline no default render uses
+
+- **Where:** `eval/heuristic-tracker/run.ts:186`,
+  `eval/visual-rubric/run.ts:31`, `eval/degenerate-etn/enumerate.ts:110`,
+  `eval/benchmark/micro-bench-cases.ts:711`, and 77 test files, all
+  calling `layoutGraphSync`.
+- **Claim:** `layoutGraphSync` is the old engine. After the cutover,
+  `bun run track` and `heuristic-tracker.test.ts` cannot see a Flowchart
+  quality change.
+- **Evidence (run by both reviewers):** with `alignRouteLayers` and
+  `centerRoutePeers` removed from Basalt's route pipeline, public SVG
+  changes on 36 of the 217 real diagrams, the tracker prints identical
+  output and its test passes. G1a also passes (it checks invariants).
+  Seven test files do fail, most by comparing with the old engine;
+  `layout-equivalence.test.ts` is the one that survives the later
+  deletion of comparison tests.
+- **Origin:** the default changing; the calls are older.
+- **Suggested change:** the tracker and the visual rubric take the layout
+  from the public path; the remaining callers are listed in TRANS-15.
+- **How to confirm:** scores unchanged on the head; the mutation changes
+  the tracker's output.
+
+Response:
+
+### R13-4 (important, 0 real diagrams): large fans draw on the default while every other surface refuses them
+
+- **Where:** `consumePointBudget` in `src/scene/scene-validation-core.ts`,
+  reached from the direct writer or Scene admission. Basalt's writer
+  applies only `assertMermaidGraphWork` and the SVG byte budgets.
+- **Claim:** `flowchart TD` with n sources and n targets draws on both
+  selections at n = 57. From n = 58, `'current'` refuses with
+  `DIAGRAM_WORK_LIMIT`, and so do layout JSON, resolved Scene, strict and
+  hand-drawn on the default; `verify` returns `RENDER_FAILED`; the default
+  SVG render draws it (2.03 MB at n = 60, unverified with
+  `CHECK_BUDGET`), and `renderAndVerifyMermaid` returns that SVG with a
+  failed verification where it used to throw. Basalt also lacks that
+  table's node, text-byte and serialization limits.
+- **Evidence:** run by the correctness reviewer; SVG, strict and
+  hand-drawn re-run in cross-examination.
+- **Origin:** the cutover. The flip's test asserted the SVG half only.
+- **Suggested change:** one answer on every surface. The integrator's
+  resolution keeps today's behaviour: Basalt's writer applies the same
+  limits from the same table, before drawing.
+- **How to confirm:** every surface gives the same refusal at n = 58 and
+  n = 60 and the same success at n = 57, in the three modes.
+
+Response:
+
+### R13-5 (important): the `/ascii` entry gained 90 KB gzip it never runs
+
+- **Where:** the static import of `basalt/flowchart-state.ts` in
+  `src/agent/families.ts`, reached from `src/ascii.ts:3`.
+- **Claim:** terminal rendering computes no pixel layout for built-in
+  families (`ascii/index.ts:310` returns first), so the import is dead
+  weight there.
+- **Evidence (run by both reviewers):** `check:browser-sync` reports ascii
+  at 1,215,291 B before and 1,305,350 B after. ASCII with receipt, strict
+  and viewport entered Basalt's writer, its adapter and the old layout 0
+  times over 217 diagrams; 1,312 renders with and without the import give
+  0 differences.
+- **Origin:** the cutover.
+- **Suggested change:** move the import into the entries that draw or
+  position. `families.ts` also installs Basalt for index, agent,
+  agent/core and the MCP server, so each must keep it.
+- **How to confirm:** ascii returns to its earlier size; each other entry
+  still selects Basalt for Flowchart and State.
+
+Response:
