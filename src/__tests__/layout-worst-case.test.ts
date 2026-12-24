@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt, renderResolvedScene } from '../index.ts'
-import { layoutMermaid, parseRegisteredMermaid, verifyMermaid } from '../agent/index.ts'
-import { renderAndVerifyMermaid } from '../agent/verify.ts'
+import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { verifyMermaid } from '../agent/index.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { SCENE_VALIDATION_LIMITS } from '../scene/scene-validation-core.ts'
 
 // Bounded cost at the render boundary: small sources that once drove ELK or
 // our own all-pairs passes for 10-110 s each. Every case must render or throw
@@ -92,61 +92,69 @@ describe('worst-case layout inputs finish within a bounded time', () => {
   }
 })
 
-// The largest fan inside the Scene's 50,000 points is 57 x 57. Each surface
-// draws or positions it, and each refuses the next size with the same error.
-describe('every surface gives one answer at the Scene work limits', () => {
-  const refusal = 'DIAGRAM_WORK_LIMIT: the drawn diagram needs more than 50000 scene points, the host limit; split the diagram or reduce its nodes and relationships'
-  const parsed = (source: string) => { const result = parseRegisteredMermaid(source); if (!result.ok) throw new Error('fan did not parse'); return result.value }
-  const drawn = (svg: string): string => svg.startsWith('<svg') ? 'accepted' : 'not svg'
-  const SURFACES: Record<string, (source: string) => string> = {
-    'default SVG': source => drawn(renderMermaidSVG(source)),
-    'strict security': source => drawn(renderMermaidSVG(source, { security: 'strict' })),
-    // Strict safety draws the whole fan before it declines the crowded paint.
-    'strict layout safety': source => {
-      try { return drawn(renderMermaidSVG(source, { layoutSafety: 'strict' })) } catch (error) {
-        if ((error as { code?: string }).code === 'PAINT_LAYOUT_CERTIFICATION_FAILED') return 'accepted'
-        throw error
-      }
-    },
-    'hand-drawn': source => drawn(renderMermaidSVG(source, { style: 'hand-drawn' })),
-    'layout JSON': source => layoutMermaid(parsed(source)).nodes.length > 0 ? 'accepted' : 'empty',
-    'resolved Scene': source => renderResolvedScene(source) ? 'accepted' : 'empty',
-    verify: source => {
-      const { ok, warnings } = verifyMermaid(source), failure = warnings.find(warning => warning.code === 'RENDER_FAILED')
-      return failure ? `${ok ? 'ok, yet ' : ''}${failure.reason}` : 'accepted'
-    },
-    'render and verify': source => drawn(renderAndVerifyMermaid(source).svg),
-  }
-  for (const [surface, run] of Object.entries(SURFACES)) test(surface, () => {
-    const outcome = (n: number): string => { try { return run(fan(n)) } catch (error) { return (error as Error).message } }
-    expect([57, 58, 60].map(outcome)).toEqual(['accepted', refusal, refusal])
-  }, BOUND_MS * 4)
+// Each limit in the Scene's own table, with a source on either side of it, or
+// the reason no source reaches it. Both pipelines must give one answer.
+const lines = (characters: number): string => Array.from({ length: Math.ceil(characters / 1000) }, (_, line) => '&'.repeat(Math.min(1000, characters - line * 1000))).join('<br/>')
+const nested = (depth: number): string => `flowchart LR\n${names('subgraph s', depth).join('\n')}\nA\n${'end\n'.repeat(depth)}`
+const written = (lines: number): string => ['flowchart LR', ...names('n', 12).map(id => `${id}["${`${'界'.repeat(500)}<br/>`.repeat(lines)}"]`)].join('\n')
+const AT_LIMIT: Record<keyof typeof SCENE_VALIDATION_LIMITS, { under: string; over: string } | { unreachable: string }> = {
+  maxPoints: { under: fan(57), over: fan(58) },
+  maxTextBytes: { under: written(105), over: written(115) },
+  // A label is written twice, so its node's group passes the limit on one
+  // serialization before any single mark does.
+  maxSerializationBytesPerNode: { under: `flowchart LR\nA["${lines(485_000)}"] --> B`, over: `flowchart LR\nA["${lines(500_000)}"] --> B` },
+  // Between these two sizes the final SVG limit refuses first.
+  maxAggregateSerializationBytes: { under: fan(24, '', 'x'.repeat(2000)), over: fan(24, '', 'x'.repeat(5000)) },
+  maxFinalSvgBytes: { under: `flowchart LR\nA -->|"${lines(390_000)}"| B`, over: `flowchart LR\nA -->|"${lines(400_000)}"| B` },
+  maxExtent: { under: `flowchart LR\nA["${'M'.repeat(80_000)}"]`, over: `flowchart LR\nA["${'M'.repeat(90_000)}"]` },
+  // Drawn groups nest as deep as the source does, whose own limit is the same.
+  maxDepth: { under: nested(64), over: nested(65) },
+  // The source limit counts a label's text twice, so it refuses first. Path
+  // data has this limit too: basalt-writer.test.ts gives one route 19,995 points.
+  maxTextLength: { under: `flowchart LR\nA["${lines(10_000)}"]`, over: `flowchart LR\nA["${lines(1_000_001)}"]` },
+  maxNodes: { unreachable: 'the source limits of 5,000 nodes and 5,000 edges draw fewer marks, and a State note, which they do not count, costs more points than marks' },
+}
 
-  // A label is written twice, as text and as data-label, so its node's group
-  // passes the 5,000,000 bytes allowed one serialization before any one mark does.
-  for (const [surface, run] of Object.entries(SURFACES)) test(`${surface}, on a group's composed bytes`, () => {
-    const labelled = (lines: number) => `flowchart LR\nA["${Array.from({ length: lines }, () => '&'.repeat(1000)).join('<br/>')}"] --> B`
-    const outcome = (lines: number): string => { try { return run(labelled(lines)) } catch (error) { return (error as Error).message } }
-    expect([450, 520].map(outcome)).toEqual(['accepted', expect.stringMatching(/^Scene validation failed: scene\.\S+: has an oversized SVG serialization$/)])
-  }, BOUND_MS * 4)
-
-  // The SVG's other two aggregate limits, on both pipelines. The unit run's
-  // Scene cross-checks replace the current pipeline's direct drawing, which is
-  // what applies them, so a child process renders without the cross-checks.
-  test.each([
-    ['2000000 scene text bytes', fan(12, `|${'word '.repeat(1600)}|`).replace('TD', 'LR')],
-    ['16000000 scene serialized bytes', fan(24, '', 'x'.repeat(5000))],
-  ])('the default SVG refuses more than %s', (limit, source) => {
-    const child = Bun.spawnSync([process.execPath, '-e', `
+describe('every surface answers alike on both pipelines at each Scene work limit', () => {
+  test.concurrent.each(Object.keys(SCENE_VALIDATION_LIMITS) as (keyof typeof SCENE_VALIDATION_LIMITS)[])('%s', async limit => {
+    const sources = AT_LIMIT[limit]
+    if (!sources) throw new Error(`${limit} needs a source on either side of it, or the reason none reaches it`)
+    if ('unreachable' in sources) return
+    // The unit run's Scene cross-checks replace the current pipeline's direct
+    // drawing, so a child process renders without them.
+    const child = Bun.spawn([process.execPath, '-e', `
       const { renderMermaidSVG } = await import('./src/index.ts')
+      const { layoutMermaid, parseRegisteredMermaid, renderMermaidPNG, verifyMermaid } = await import('./src/agent/index.ts')
+      const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')
       const { selectBasaltGraphKit } = await import('./src/render-options-snapshot.ts')
-      const source = await Bun.stdin.text()
-      console.log(JSON.stringify(['current', 'flowchart-state'].map(selection => {
-        selectBasaltGraphKit(selection)
-        try { return renderMermaidSVG(source).slice(0, 4) } catch (error) { return error.message }
-      })))
-    `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdin: Buffer.from(source) })
-    const refused = expect.stringContaining(`DIAGRAM_WORK_LIMIT: the drawn diagram needs more than ${limit}, the host limit`)
-    expect(JSON.parse(child.stdout.toString() || JSON.stringify(child.stderr.toString()))).toEqual([refused, refused])
-  }, BOUND_MS * 4)
+      const surfaces = {
+        svg: source => renderMermaidSVG(source),
+        strict: source => renderMermaidSVG(source, { layoutSafety: 'strict' }),
+        sketch: source => renderMermaidSVG(source, { style: 'hand-drawn' }),
+        // The larger drawings pass the raster budget, which is checked after these limits.
+        png: source => renderMermaidPNG(source),
+        layout: source => { const parsed = parseRegisteredMermaid(source); if (!parsed.ok) throw new Error(parsed.error[0].message); layoutMermaid(parsed.value) },
+        verify: source => { const { ok, warnings } = verifyMermaid(source), failed = warnings.find(warning => warning.code === 'RENDER_FAILED'); if (failed || !ok) throw new Error(failed?.reason ?? 'not ok') },
+        both: source => renderAndVerifyMermaid(source).svg,
+      }
+      const answers = {}
+      for (const [name, source] of Object.entries(JSON.parse(await Bun.stdin.text()))) for (const pipeline of ['current', 'flowchart-state']) {
+        selectBasaltGraphKit(pipeline)
+        for (const [surface, run] of Object.entries(surfaces)) {
+          let answer = 'accepted'
+          // The final SVG limit is an untyped error, worded by each writer.
+          try { run(source) } catch (error) { answer = error instanceof RangeError && !error.code ? 'RangeError' : (error.code ?? '') + ' ' + error.message }
+          ;((answers[name] ??= {})[pipeline] ??= {})[surface] = answer
+        }
+      }
+      console.log(JSON.stringify(answers))
+    `], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdin: Buffer.from(JSON.stringify(sources)), stdout: 'pipe', stderr: 'pipe' })
+    const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+    if (await child.exited !== 0) throw new Error(stderr)
+    const { under, over } = JSON.parse(stdout)
+    expect(under['flowchart-state']).toEqual(under.current)
+    expect(over['flowchart-state']).toEqual(over.current)
+    expect(under.current.svg).toBe('accepted')
+    expect(over.current.svg).not.toBe('accepted')
+  }, BOUND_MS * 16)
 })

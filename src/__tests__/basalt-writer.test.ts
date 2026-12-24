@@ -1,3 +1,4 @@
+import { assertDrawnGraphLimits } from '../basalt/graph/drawn-limits.ts'
 import { withRouteGraphProducer } from '../basalt/graph/produce.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { mapSemanticPathProgram, semanticPathData, visitSemanticPathData } from '../basalt/svg/semantic-path.ts'
@@ -1103,6 +1104,8 @@ describe('Basalt same-current-geometry connected rectangle writer', () => {
         expect(binding.sourceEmission.exhausted).toBe(!sceneAssertionsEnabled(value.request))
         expect(binding.sourceEmission.outsideOriginalLimits[0]?.kind).toBe('path-data-length')
         expect(output.paintRead).toBeUndefined()
+        // The work limits are checked before paint, so a public render gets the validator's own refusal.
+        expect(() => assertDrawnGraphLimits(output)).toThrow('must use bounded SVG path data')
         expect(() => certifyWrittenGraphPaint(output)).toThrow('original bounded SVG path data domain')
         expect(binding.sourceEmission.complete).toBe(false)
         continue

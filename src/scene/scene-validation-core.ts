@@ -576,7 +576,7 @@ function validatePoints(
 // Path data is bounded like a points list. A group of path parameters takes
 // at least two characters, so only data this long can hold more groups than
 // the limit, and only it is parsed again in a trusted drawing.
-const LONG_PATH_DATA = 2 * MAX_SCENE_POINTS
+export const LONG_PATH_DATA = 2 * MAX_SCENE_POINTS
 
 function validateGeometry(
   value: unknown,
