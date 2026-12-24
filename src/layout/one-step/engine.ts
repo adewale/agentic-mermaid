@@ -28,7 +28,7 @@
 import type { DensePlacementTopology } from '../../basalt/graph/place/topology.ts'
 import type { PlacementEmission, PlacementEmissionEvent } from '../../basalt/graph/place/direct.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../shared/layout-grid.ts'
-import { PORT_TOLERANCE } from '../route-geometry.ts'
+import { CLEARANCE, PORT_TOLERANCE } from '../route-geometry.ts'
 
 export type OneStepEngineResult = { readonly emission: PlacementEmission } | { readonly refused: string }
 
@@ -395,11 +395,14 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   // layers leave room: the settling above can leave them a few pixels apart,
   // a jog on a clear lane. The upstream item moves first, so the run keeps
   // the line it enters its target on.
-  const fits = (item: number, x: number): boolean => {
+  // With `lane`, a straight edge's bare dummy keeps only the lane proof's
+  // clearance from a node beside it (collectLaneGeometryBlockers).
+  const fits = (item: number, x: number, lane = false): boolean => {
     const roster = layers[items[item]!.layer]!, index = roster.indexOf(item)
     const before = roster[index - 1], after = roster[index + 1]
-    return (before === undefined || x - items[before]!.x >= separation(items[before]!, items[item]!) - 1e-6)
-      && (after === undefined || items[after]!.x - x >= separation(items[item]!, items[after]!) - 1e-6)
+    const apart = (a: Item, b: Item): number => lane && (a.kind === 'node') !== (b.kind === 'node') && (a.kind === 'dummy' || b.kind === 'dummy') ? (a.breadth + b.breadth) / 2 + CLEARANCE + 1e-3 : separation(a, b)
+    return (before === undefined || x - items[before]!.x >= apart(items[before]!, items[item]!) - 1e-6)
+      && (after === undefined || items[after]!.x - x >= apart(items[item]!, items[after]!) - 1e-6)
   }
   // A long edge's dummies and caption run on one line where every layer they
   // pass leaves room: its target port's line first, so the edge arrives
@@ -436,12 +439,14 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
   }
   const taken = new Map<number, number[]>()
   const claim = (item: number, face: 'out' | 'in', lane: number): void => { const key = item * 2 + (face === 'out' ? 0 : 1); taken.set(key, [...(taken.get(key) ?? []), lane]) }
-  const free = (item: number, face: 'out' | 'in', lane: number, except: Segment): boolean => {
+  // A straight lane keeps clear of the face's other ports by the lane
+  // proof's clearance (collectLaneGeometryBlockers), as the contracts do.
+  const free = (item: number, face: 'out' | 'in', lane: number, except: Segment, gap = CLEARANCE): boolean => {
     const list = face === 'out' ? down.get(item)! : up.get(item)!
-    if ((taken.get(item * 2 + (face === 'out' ? 0 : 1)) ?? []).some(other => Math.abs(other - lane) < edgeEdge)) return false
+    if ((taken.get(item * 2 + (face === 'out' ? 0 : 1)) ?? []).some(other => Math.abs(other - lane) < gap)) return false
     // Ports still drawn at their spread or fan positions on this face; an
     // end that may share this one's terminal holds nothing against it.
-    return list.every(segment => segment === except || shares(segment.edge, except.edge, face === 'out' ? 'start' : 'end') || Math.abs((face === 'out' ? items[segment.upper]!.x + segment.upperOffset : items[segment.lower]!.x + segment.lowerOffset) - lane) >= edgeEdge)
+    return list.every(segment => segment === except || shares(segment.edge, except.edge, face === 'out' ? 'start' : 'end') || Math.abs((face === 'out' ? items[segment.upper]!.x + segment.upperOffset : items[segment.lower]!.x + segment.lowerOffset) - lane) >= gap)
   }
   // A diamond's two or three forward lines leave from its facets (and its
   // vertex), in their targets' order (diamondSpreadPortSet). With every
@@ -489,7 +494,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     // overlap's middle, then its quartiles.
     const own = [upper.x + first.upperOffset, lower.x + last.lowerOffset], middle = (low + high) / 2, crossing = [...own, ...inner.map(item => items[item]!.x)]
     const lanes = [...(facetLane.has(first) ? [facetLane.get(first)!] : []), lower.x, upper.x, own[1]!, own[0]!, Math.min(...crossing), Math.max(...crossing), middle, (low + middle) / 2, (middle + high) / 2]
-    const lane = lanes.find(value => value >= low - 1e-6 && value <= high + 1e-6 && free(first.upper, 'out', value, first) && free(last.lower, 'in', value, last) && inner.every(item => items[item]!.x === value || fits(item, value)))
+    const lane = lanes.find(value => value >= low - 1e-6 && value <= high + 1e-6 && free(first.upper, 'out', value, first) && free(last.lower, 'in', value, last) && inner.every(item => items[item]!.x === value || fits(item, value, true)))
     if (lane === undefined) return false
     first.upperOffset = snapToLayoutGrid(lane - upper.x)
     const line = upper.x + first.upperOffset
@@ -528,7 +533,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     if (fan.upper !== undefined || fan.lower !== undefined) continue
     const [at, line, face] = upper.kind === 'node' ? [segment.upper, lower.x, 'out' as const] : [segment.lower, upper.x, 'in' as const]
     const span = faceSpan(items[at]!, face, rules.marked(segment.edge, face === 'out' ? 'start' : 'end'))
-    if (!span || line < span[0] - 1e-6 || line > span[1] + 1e-6 || !free(at, face, line, segment)) continue
+    if (!span || line < span[0] - 1e-6 || line > span[1] + 1e-6 || !free(at, face, line, segment, edgeEdge)) continue
     if (face === 'out') segment.upperOffset = snapToLayoutGrid(line - upper.x)
     else segment.lowerOffset = snapToLayoutGrid(line - lower.x)
     claim(at, face, line)
@@ -756,7 +761,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
       if (Math.abs(a.c - b.c) > 1e-9) continue
       if (!run || Math.abs(b.r - a.r) > run.r1 - run.r0 + 1e-9) run = { c: a.c, r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r) }
     }
-    const top = run && Math.abs(run.c - item.x) < 1e-6 ? snapToLayoutGrid((run.r0 + run.r1) / 2 - item.depth / 2) : itemTop(item)
+    const top = run && Math.abs(run.c - item.x) < 1e-6 ? (run.r0 + run.r1) / 2 - item.depth / 2 : itemTop(item)
     const placed = mapBox(item.x, top, item.breadth, item.depth)
     const label = labels.length
     labels.push({ id: input.id, text: input.text, frame: root, edge: at, port: false })
