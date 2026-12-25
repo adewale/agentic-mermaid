@@ -67,7 +67,7 @@ holds it, so every family loads it. Per-module rows are in Appendix A.
 | --- | --- | ---: | ---: | --- | --- | --- |
 | K1 ELK layered kernel | K | 35 | 8,996 | 8 of 10 (not c4, block) | requirement | `graph/place/**` via `elk-solver.ts`, `kernel/json.ts` |
 | K2 parse, typed body, family config | K | 45 | 4,501 | all | most (mermaid-source, YAML, entities) | `admission.ts`, `svg-family-hooks/{flowchart,state}` prepare functions |
-| K3 text measurement | K | 16 | 1,146 | all | all (core) | `core/tables.ts` (`MeasuredTextTable`), writer |
+| K3 text measurement | K | 16 | 1,146 | all | all (core) | shared text measurement (no Basalt table since `d8ca00546`), writer |
 | K4 geometry, shape, path primitives | K | 31 | 2,829 | all | many | everywhere |
 | K5 orthogonal router (`layout/orthogonal-router.ts`) | K | 1 | 647 | fl sw c4 bl ar | gantt, gitgraph, eventmodeling | none directly (reached through `swimlane/layout.ts`) |
 | P1 direct drawing, Scene read/visitor programs | P | 28 | 4,151 | `renderer.ts`: fl st af sw c4 | Scene modules are core | `svg/graph-connectors.ts`, `route-graph-source.ts`, `connector-writer.ts`, `paint-read.ts`, `viewport.ts`, `leaves.ts` (35 `renderer.ts` functions) |
