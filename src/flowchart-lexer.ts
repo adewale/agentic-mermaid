@@ -406,8 +406,10 @@ export function flowchartRegionAt(text: string, at: number): FlowchartRegion | u
  * `"` at `textQuote` is text wherever it is. */
 function lex(text: string, from: number, single: boolean, labelStrings: boolean, textQuote = -1): FlowchartScan {
   const regions: MutableRegion[] = []
-  // A single region needs no statement-level map, and must not pay for one.
-  const topLevel = single ? [] : Array<boolean>(text.length).fill(false)
+  // Only full scans expose a statement-level map. Joining physical lines
+  // and reading a single region use the lexer without this output.
+  const mapPositions = !single && !labelStrings
+  const topLevel = mapPositions ? Array<boolean>(text.length).fill(false) : []
   const separators: number[] = []
   const links: FlowchartTextRange[] = []
   // Open regions, innermost last (indices into `regions`).
@@ -502,7 +504,7 @@ function lex(text: string, from: number, single: boolean, labelStrings: boolean,
         topLevel.fill(true, index, arrow.labelStart)
         const closeStart = arrow.end - arrow.closeOp.length
         topLevel.fill(true, closeStart, arrow.end)
-        if (!single) for (let cursor = arrow.labelEnd; cursor < closeStart; cursor++) topLevel[cursor] = true
+        if (mapPositions) for (let cursor = arrow.labelEnd; cursor < closeStart; cursor++) topLevel[cursor] = true
         links.push({ start: index, end: index + opener![0].length }, { start: closeStart, end: arrow.end })
         index = arrow.end - 1
         continue
@@ -522,7 +524,7 @@ function lex(text: string, from: number, single: boolean, labelStrings: boolean,
     }
     // A `>` that no link consumed opens asymmetric shape text (`A>x]`).
     if (char === '>') { open('shape', index, index + 1); continue }
-    if (!single) topLevel[index] = true
+    if (mapPositions) topLevel[index] = true
     if (char === ';') separators.push(index)
   }
 
@@ -589,10 +591,14 @@ const STYLE_PROPERTIES_RE = new RegExp(String.raw`^[a-zA-Z][\w-]*\s*:(?!:)(?:(?!
  * stroke:#0a0`) separates them, as in CSS, and ends no statement; upstream
  * ends the statement there, and reads what follows as a node, or, after a
  * `#` color, as more of that color. */
-export function flowchartStatementSpans(text: string, scan: FlowchartScan = scanFlowchart(text)): Array<{ text: string; start: number }> {
+export function flowchartStatementSpans(text: string, scan?: FlowchartScan): Array<{ text: string; start: number }> {
+  // Semicolons are the only separator tokens. Keep the common end keyword
+  // and trimming rules even when a separator scan is unnecessary.
+  const separators = scan?.separators ?? (text.includes(';') ? scanFlowchart(text).separators : [])
   const out: Array<{ text: string; start: number }> = []
   let start = 0
-  for (const end of [...scan.separators, text.length]) {
+  for (let i = 0; i <= separators.length; i++) {
+    const end = separators[i] ?? text.length
     const raw = text.slice(start, end)
     const trimmed = raw.trim()
     const at = start + raw.length - raw.trimStart().length
@@ -646,6 +652,53 @@ const MAX_CONTINUED_REGIONS = 5
  * `subgraph`, … there as keywords, not as a node). */
 const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle|click|href|accTitle|accDescr)(?![\w-])|direction\s)/
 
+// A complete physical row can pass straight to the statement reader when
+// it cannot absorb its neighbours. This is a boundary test, never a syntax
+// acceptance test. Stop before the first uncertain token and let the full
+// lexer decide continuity with the original coordinates.
+const BOUNDARY_TOKEN = /[[\](){}"|@<>=~.\-]/g
+function closedRow(raw: string): boolean {
+  const text = raw.trim()
+  if (!text || text.startsWith('%%')) return true
+  if (/^acc(?:Title|Descr)/i.test(text)) return false
+  let depth = 0, shapeText = 0
+  BOUNDARY_TOKEN.lastIndex = 0
+  for (let match = BOUNDARY_TOKEN.exec(text); match; match = BOUNDARY_TOKEN.exec(text)) {
+    const at = match.index, char = text[at]!
+    if (char === '"') {
+      // The full lexer resolves ambiguous string openings and Markdown.
+      if ((depth ? at !== shapeText : continuesNodeId(text, at)) || text[at + 1] === '`') return false
+      const end = text.indexOf('"', at + 1)
+      if (end < 0) return false
+      BOUNDARY_TOKEN.lastIndex = end + 1
+    } else if (SHAPE_OPENERS.has(char) || (char === '>' && !depth)) {
+      shapeText = at + 1
+      if (!depth && char === '[' && (text[at + 1] === '/' || text[at + 1] === '\\')) shapeText++
+      depth++
+    } else if (depth) {
+      if (SHAPE_CLOSERS.has(char)) { depth--; shapeText = -1 }
+    } else if (char === '@') return false
+    else if (char === '|') {
+      const pipe = pipeLabelEnd(text, at)
+      if (!pipe) return false
+      BOUNDARY_TOKEN.lastIndex = pipe.close + 1
+    } else if (char === '-' || char === '=' || char === '<' || char === '~' || (char === '.' && !continuesNodeId(text, at))) {
+      const link = matchFlowchartLink(text, at)
+      if (link) {
+        if (at === 0 || link.end === text.length) return false
+        BOUNDARY_TOKEN.lastIndex = link.end
+      } else if (stickyMatch(TEXT_ARROW_OPEN_RE, text, at)) return false
+    }
+  }
+  return depth === 0
+}
+
+export function independentFlowchartRows(lines: readonly string[]): boolean {
+  for (const line of lines) if (!closedRow(line)) return false
+  return true
+}
+
+
 /**
  * Join physical lines into the statements upstream's lexer reads, for which
  * a line break does not always end one. A line joins the next while it ends
@@ -679,7 +732,8 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
   // in the state it began in), and whether its last statement is a keyword
   // statement.
   let scanned = ''
-  let scan = scanLine(scanned)
+  const closed = scanLine(scanned)
+  let scan = closed
   let keyword = false
   // Of the keyword statements, upstream lexes a `click` or `href` statement's
   // strings (its link, its tooltip) as strings, which run on across lines.
@@ -785,7 +839,11 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
       const blankEnd = inner.closed && text.slice(continued.prefix.length, inner.contentEnd).trim() === ''
       joint = continued.blank || blankEnd ? ' ' : '<br>'
     } else {
-      lineScan = scanLine(text)
+      // Even in a document with spanning statements, a closed physical
+      // row between them needs no region tree. No link starts or ends the
+      // row. No continuation uses its regions. The splitter needs only the
+      // separator list, which is empty when no semicolon occurs.
+      lineScan = !text.includes(';') && closedRow(text) ? closed : scanLine(text)
       const endsWithLink = open.length === 0 && scan.links.at(-1)?.end === scanned.trimEnd().length
       if (group && !keyword && ((endsWithLink && !KEYWORD_STATEMENT_RE.test(trimmed)) || lineScan.links[0]?.start === 0)) joint = ' '
     }
@@ -820,6 +878,7 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
  */
 export function flowchartStatementEnds(lines: readonly string[]): number[] {
   const ends = lines.map((_, index) => index)
+  if (independentFlowchartRows(lines)) return ends
   const read: number[] = []
   const texts: string[] = []
   lines.forEach((line, index) => {

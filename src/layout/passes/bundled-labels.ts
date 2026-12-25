@@ -243,6 +243,10 @@ export function bundledLabelAssignmentCost(chosen: BundledLabelCandidate[], dire
   const totalSegmentMidpointDistance = chosen.reduce((sum, candidate) => sum + candidate.segmentMidpointDistance, 0)
   const totalRouteMidpointDistance = chosen.reduce((sum, candidate) => sum + candidate.routeMidpointDistance, 0)
   const totalRank = chosen.reduce((sum, candidate) => sum + candidate.rank, 0)
+  return assignmentCost(mainSpread, totalStraightRunPenalty, totalTerminalSegmentPenalty, totalSegmentMidpointDistance, totalRank, totalRouteMidpointDistance)
+}
+
+function assignmentCost(mainSpread: number, totalStraightRunPenalty: number, totalTerminalSegmentPenalty: number, totalSegmentMidpointDistance: number, totalRank: number, totalRouteMidpointDistance: number): number {
   // Prefer labels on a flow-axis straight run so the route enters and exits through
   // opposite label ports. Among readable straight-run slots, preserve sibling
   // symmetry before endpoint aesthetics; a terminal segment is acceptable once
@@ -338,23 +342,28 @@ export function assignBundledGeometryLabels<Edge>(
       let best: BundledLabelCandidate[] | undefined
       let bestCost = Number.POSITIVE_INFINITY
       const chosen: BundledLabelCandidate[] = []
-      const search = (index: number) => {
-        if (index === candidateSets.length) {
-          const cost = bundledLabelAssignmentCost(chosen, direction)
-          if (cost < bestCost) {
+      const axis = layoutFlow(direction).main
+      // A partial assignment's extent can only grow. Every other term
+      // accumulates nonnegative penalties in sibling order. Its cost is
+      // therefore a lower bound on every completion, including after IEEE
+      // rounding. Keep the separate sums (adding weighted candidates changes
+      // rounding), traversal order, and the first winner of an exact tie.
+      const search = (index: number, lo: number, hi: number, straight: number, terminal: number, segment: number, rank: number, route: number): void => {
+        for (const candidate of candidateSets[index]!) {
+          const main = candidate.point[axis], left = Math.min(lo, main), right = Math.max(hi, main)
+          const runs = straight + candidate.straightRunPenalty, ends = terminal + candidate.terminalSegmentPenalty
+          const midpoint = segment + candidate.segmentMidpointDistance, ranks = rank + candidate.rank, distance = route + candidate.routeMidpointDistance
+          const cost = assignmentCost(right - left, runs, ends, midpoint, ranks, distance)
+          if (!(cost < bestCost) || chosen.some(other => boxesWithinGap(candidate.box, other.box, gap))) continue
+          chosen.push(candidate)
+          if (index + 1 === candidateSets.length) {
             bestCost = cost
             best = chosen.slice()
-          }
-          return
-        }
-        for (const candidate of candidateSets[index]!) {
-          if (chosen.some(other => boxesWithinGap(candidate.box, other.box, gap))) continue
-          chosen.push(candidate)
-          search(index + 1)
+          } else search(index + 1, left, right, runs, ends, midpoint, ranks, distance)
           chosen.pop()
         }
       }
-      search(0)
+      search(0, Infinity, -Infinity, 0, 0, 0, 0, 0)
 
       if (!best) {
         if (admit) return false

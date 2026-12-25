@@ -4,7 +4,7 @@
 // its children. One walk then appends the strings in draw order, gives each
 // mark its key, owner and ancestors, and joins the painted envelopes that size
 // the viewBox, so the root tag is written last.
-import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
+import { toFinite } from '../../agent/types.ts'
 import { renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
@@ -37,14 +37,15 @@ import { serializeTransform, transformMatrix, type AffineMatrix } from '../../sc
 import { chargeDrawnGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from '../graph/drawn-limits.ts'
 import type { ConnectorSource } from '../paint/connectors.ts'
 import { refuse, type BasaltMarks } from '../paint/marks.ts'
+import { writeContinuousText } from './continuous-text.ts'
 import { commonHeader } from './common-header.ts'
-import { visitGraphConnectorPathLiteral, type GraphConnectorPathLiteral } from './connector-literal.ts'
+import { writeConnectorPath } from './connector-literal.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { attribute, type LeafPaint } from './written-attributes.ts'
 import { writeMarkerDefinitions, type WrittenMarkerDefinitions } from './marker-definitions.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
-import { compoundRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
+import { compoundRead, connectorPathRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
 import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, subgraphGroupTag } from './group-tags.ts'
 import { lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
@@ -98,7 +99,6 @@ const PATH_FIELDS = ['kind', 'd'] as const
 const DOCUMENT: DirectPaintReadSource = { kind: 'document' }
 const NO_ANCESTORS: readonly SceneOwner[] = []
 const WORLD: SceneTransform = { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
-const IDENTITY = [1, 0, 0, 1, 0, 0] as const
 const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) && Number.isFinite(bounds.right) && Number.isFinite(bounds.bottom) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
 const n = (value: number): number => Number(formatSvgNumber(value))
 // The Scene's limits on a drawing (drawn-limits.ts): a UTF-16 code unit
@@ -260,11 +260,19 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const { written: paint, attrs: paintAttrs } = paintOf(fields.paint), className = fields.attributes?.className, icon = fields.attributes?.data?.icon
     const family = block.fontFamily ? formatSvgNumericAttribute('font-family', block.fontFamily) : undefined
     const fontSize = formatSvgNumber(block.fontSize), fontWeight = formatSvgNumber(block.fontWeight), spacing = block.letterSpacing !== 0 ? formatSvgNumber(block.letterSpacing) : undefined
+    const attrs = attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
+        + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)
+    textCharacters += block.text.length
+    if (!turn) {
+      const fitted = writeContinuousText(block, fields.x, fields.y, fields.baselineShift ?? 0.35, fields.anchor, attrs,
+        family ?? recipe.font, Number(fontSize), Number(fontWeight), paint)
+      if (fitted) return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, owner, svg: fitted.svg,
+        elements: 1, text: true, hidden: fitted.hidden, bounds: fitted.bounds,
+        reads: { kind: 'text', paint }, costs: { text: block.text }, gaps: fitted.gap ? ['Actual written text line/fragment placement is unfinished'] : undefined }
+    }
     const emissions: PreparedTextEmission[] = []
-    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize,
-      (attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
-        + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)).slice(1),
-      fields.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => { emissions.push(emission) })
+    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize, attrs.slice(1), fields.baselineShift ?? 0.35,
+      block.prepared.display === 'literal', emission => { emissions.push(emission) })
     const root = emissions.find(emission => emission.kind === 'root')!, descendants = emissions.some(emission => emission.kind !== 'root')
     const hidden = !textPaints(emissions.some(emission => (!descendants || emission.kind !== 'root') && emission.text.trim() !== ''), paint)
     let bounds: Rectangle | undefined, ownBounds: Rectangle | undefined, gap: string | undefined, unmeasured: Mark['unmeasured']
@@ -280,7 +288,6 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
         }
       }
     }
-    textCharacters += block.text.length
     return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'text', paint }, costs: { text: block.text }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}),
       ...(matrix ? { matrix, ...(ownBounds ? { ownBounds } : {}) } : {}) }
@@ -361,12 +368,14 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     route: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>; at: readonly Point[]; contours: readonly ConnectorContourSemantics[]; oriented: boolean; singleCubic?: () => Rectangle | undefined }>
   /** A written connector as one mark: its marker regions and envelope, from
    * the points, stroke and markers it was written with. */
-  const connectorMark = ({ lineStyle, endpoints, stroke, markers, route, at, contours, oriented, singleCubic, ...mark }: Connector): Mark => {
+  const connectorMark = (mark: Connector): Mark => {
+    const { lineStyle, endpoints, stroke, markers, route, at, contours, oriented, singleCubic } = mark
     const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
     const written = { lineStyle, endpoints, stroke, markers, labels: [], route: { closed: false, contours } }
     const regions = mark.hidden || !oriented || !asked ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
     const bounds = mark.hidden ? undefined : connectorPaintReadBounds(written, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
-    return { ...mark, group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
+    return { id: mark.id, identity: mark.identity, svg: mark.svg, hidden: mark.hidden, gaps: mark.gaps, costs: mark.costs, markerStart: mark.markerStart, markerEnd: mark.markerEnd,
+      group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
       reads: connectorRead(lineStyle, endpoints, stroke, markers, { geometry: route, closed: false }, joins, regions) }
   }
   const connector = (r: GraphConnectorRecipe, label: string | undefined, anchored: boolean): Mark => {
@@ -382,30 +391,31 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const sampled = (): Point[] => { const out: Point[] = []; visitProjectedConnectorPoints(commands!.start, commands!.segments, point => { out.push(writtenPoint(point)); return true }, 0.5); return out }
     // The written points: every operand formatted once. An invisible route is
     // not written, so its record keeps the layout's own numbers.
-    const at: Point[] = [], store = (point: Point): number => at.push(invisible ? { x: point.x, y: point.y } : { x: n(point.x), y: n(point.y) }) - 1
-    let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string, contours: readonly ConnectorContourSemantics[], path: GraphConnectorPathLiteral | undefined
+    const at: Point[] = []
+    let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string, contours: readonly ConnectorContourSemantics[], only: ConnectorPathProjectionSegment | undefined
     if (commands) {
       longestPath = Math.max(longestPath, (commands.segments.length + 1) * COMMAND_CHARACTERS)
       visitProjectedConnectorPoints(commands.start, commands.segments, () => { samples++; return true }, 0.5)
       const supplied = connectorPathContours(commands.start, commands.segments)
       const derived = supplied.every(contour => contour.startTangent && contour.endTangent) ? undefined : chord(sampled())
       declared = supplied.map((contour, index) => ({ startTangent: contour.startTangent ?? (index === 0 ? derived?.startTangent : undefined), endTangent: contour.endTangent ?? (index === 0 ? derived?.endTangent : undefined) }))
-      path = { syntax: commands.syntax as 'rounded' | 'cubic', start: store(commands.start), commands: commands.segments.map(segment => segment.kind === 'line' ? { kind: 'line', end: store(segment.end) }
-        : segment.kind === 'quadratic' ? { kind: 'quadratic', control: store(segment.control), end: store(segment.end) }
-          : { kind: 'cubic', control1: store(segment.control1), control2: store(segment.control2), end: store(segment.end) }) }
-      const tokens: string[] = [], kinds: PieceKind[] = [], write: NodePathLiteralWrite = (part, kind) => { tokens.push(part); kinds.push(kind) }
-      visitGraphConnectorPathLiteral(path, (index, delimiter) => { write(formatSvgNumber(at[index]!.x), 'number'); write(delimiter, 'separator'); write(formatSvgNumber(at[index]!.y), 'number') }, write)
-      value = formatSvgNumericAttribute('d', tokens.join(''))
-      read = pathRead(value, tokens, kinds)
-      const segments = path.commands.map((command): ConnectorPathProjectionSegment => command.kind === 'line' ? { kind: 'line', end: at[command.end]! }
-        : command.kind === 'quadratic' ? { kind: 'quadratic', control: at[command.control]!, end: at[command.end]! }
-          : { kind: 'cubic', control1: at[command.control1]!, control2: at[command.control2]!, end: at[command.end]! })
-      contours = connectorPathContours(at[path.start]!, segments)
+      const written = writeConnectorPath(commands)
+      value = written.path.signature
+      read = connectorPathRead(written.path)
+      at.push(written.start, written.last)
+      contours = connectorPathContours(written.start, written.segments)
+      if (written.zeroLength && commands.segments.length) contours = zeroLengthDirection(contours, at)
+      if (written.segments.length === 1) only = written.segments[0]
     } else {
       if (geometry.kind !== 'polyline') return refuse()
-      for (const point of geometry.points) store(point)
+      value = ''
+      for (const point of geometry.points) {
+        const x = formatSvgNumber(point.x), y = formatSvgNumber(point.y)
+        value += (at.length ? ' ' : '') + x + ',' + y
+        at.push(invisible ? { x: point.x, y: point.y } : { x: Number(x), y: Number(y) })
+      }
       samples = at.length
-      value = formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' '))
+      value = formatSvgNumericAttribute('points', value)
       read = pointsRead('polyline', at)
       const contour = chord(invisible ? geometry.points.map(writtenPoint) : at)
       contours = contour ? [contour] : []
@@ -414,7 +424,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     points += CONNECTOR_POINTS + declared.length * CONTOUR_POINTS + (label ? 1 : 0) + markerPoints(resources?.start) + markerPoints(resources?.end) + samples
     // Sanitizing a label replaces characters one for one or two for one.
     if (label) textCharacters += label.length
-    if (commands ? commands.segments.length > 0 : at.length > 1) contours = zeroLengthDirection(contours, at)
+    if (!commands && at.length > 1) contours = zeroLengthDirection(contours, at)
     const gaps: string[] = []
     const markers = { start, end, mid: [] }
     const sourceUnknown = !!resources?.start && !declared[0]?.startTangent || !!resources?.end && !declared.at(-1)?.endTangent
@@ -439,8 +449,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       ...(resources?.start ? { markerStart: resources.start } : {}), ...(resources?.end ? { markerEnd: resources.end } : {}),
       lineStyle: lineStyle(r.style), endpoints, stroke, markers, route: read, at, contours, oriented: !unknownOrientation,
       singleCubic() {
-        const only = path?.commands.length === 1 ? path.commands[0] : undefined
-        return only?.kind === 'cubic' ? ribbonCubicPointBounds(at[path!.start]!, at[only.control1]!, at[only.control2]!, at[only.end]!, Number.parseFloat(String(stroke.width)) / 2) : undefined
+        return only?.kind === 'cubic' ? ribbonCubicPointBounds(at[0]!, only.control1, only.control2, only.end, Number.parseFloat(String(stroke.width)) / 2) : undefined
       } })
   }
 
@@ -461,7 +470,19 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       markers: { mid: [] }, route: pointsRead('polyline', at), at, contours: zeroLengthDirection(written ? [written] : [], at), oriented: true })
   }
 
+  // Keep only the two regions the certificate reads. The label painter
+  // already selected the centre (including image and semantic offsets).
+  type Region = Parameters<Parameters<PaintLabelVisitor>[0]>[1]
+  const labels: Array<readonly [string, Region, Region]> = []
   const marks: BasaltMarks<Token> = {
+    projectedLabel(id, block, centre, frame) {
+      if (!asked) return
+      if (!block) { labels.push([id, undefined, undefined]); return }
+      labels.push([id, {
+        x: toFinite(centre.x - block.width / 2), y: toFinite(centre.y - block.height / 2),
+        w: toFinite(block.width), h: toFinite(block.height),
+      }, { x: toFinite(frame.x), y: toFinite(frame.y), w: toFinite(frame.width), h: toFinite(frame.height) }])
+    },
     graphDocumentOpen: () => document('prelude', 'prelude'),
     graphMarkerDefinitions({ id, markerResources, colors: palette }) {
       if (definitions || id !== 'defs') refuse()
@@ -493,7 +514,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   }
   const notes: RouteDrawingFactories<Token>['notes'] = { ...reads.notes, shape: (_marks, _reference, fields) => shape(fields as ShapeFields), text: (_marks, _reference, fields) => text(fields), leader: (_marks, _reference, recipe) => leader(recipe) }
   const edges: ConnectorSource<Token> = { ...reads.edges,
-    connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label, native.source.edges[reference]!.label !== undefined),
+    connector: (reference, recipe) => connector(recipe, native.source.edges[reference]!.presentation.label, native.source.edges[reference]!.label !== undefined),
     text: (_marks, _reference, fields) => text(fields),
   }
   const parts = lowerRouteRectangleDrawing<Token>(marks, { rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, title: text }, native)
@@ -522,11 +543,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     elements += node.elements
     if (node.gaps) for (const message of node.gaps) gaps.push({ id: node.id, message })
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
-    const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
     const has = !node.hidden && measured(node.bounds)
-    if (asked) recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
-      ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}),
-      ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
+    if (asked) recorder.read(node, key, ancestors, has)
     if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
     else if (!node.hidden) enclosed = false
     if (node.elements === 0) return
@@ -569,14 +587,6 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const inspection = recorder.finish()
     retainUnmeasuredPaintText(inspection, unmeasured)
     retainDirectPaintReadEmission(inspection, { uncertain: false, header })
-    const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
-    const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
-    for (const node of native.nodes) {
-      if (!node.metadata.label.trim()) continue
-      const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
-      const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
-      labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
-    }
     return { header, inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow }
   }
 }

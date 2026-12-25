@@ -91,7 +91,8 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   observeRouteStage('centerPeerBarycenters', state, fans)
   if (rankDistance) honorRouteRanks(state)
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
-  if (edges) bundleRoutePaths(state)
+  // A bundle requires two edges with the same source or target.
+  if (fans) bundleRoutePaths(state)
   observeRouteStage('bundleEdgePaths', state, edges)
   if (edges) stage(() => clipRouteShapes(state))
   observeRouteStage('clipEdgeToShape', state, edges)
