@@ -527,7 +527,7 @@ commits).
   - The staging and lazy-native tests pass, and the staged and public
     digests are unchanged (G1 and G4).
 
-Response:
+Response: fixed in `3aac320c8`. One eligibility check remains, at the top of `renderStagedGraph` (`src/basalt/graph/public-staging.ts`); `assertOriginalGraphicalStaging`, the admission state and `graphical-staging-slot.ts` are gone with their drift scenarios. Public and staged digests over the 656 real diagrams are unchanged.
 
 ### R4-2. The icon names `constructor` and `__proto__` crash the renderer (minor; already present at `14a195775`)
 
@@ -560,7 +560,7 @@ Response:
     `fa fa-__proto__`;
   - the three sources render with the text fallback.
 
-Response:
+Response: fixed in `b694ad6c8`. Both icon lookups use `Object.hasOwn`, so `constructor` and `__proto__` resolve to no icon and draw as unresolved; the table case in `architecture-icons.test.ts` fails without the fix.
 
 ### R4-3. `profile.mjs` profiled the direct entry point, not the staged public API (minor)
 
@@ -2230,7 +2230,7 @@ expected image still draws, and without the import it does not.
 - **How to confirm:** the mutation fails the tracker test, or the note
   names the test that does.
 
-Response:
+Response: open. The tracker baseline (`eval/heuristic-tracker/baseline.json`, last changed 2 November) is not refreshed: HEAD still reports 19 improvements and 17 regressions against it. `TODO.md` records `layout-equivalence` as the test that catches a lost route stage (`55ede6114`); the tracker test's note does not say so yet. The tracker is not a Basalt gate; refreshing it waits for the owner.
 
 ## Round 15, 24 December 2026, 02:10–03:52 UTC
 
@@ -2338,7 +2338,7 @@ outside the tests; a run takes 51 to 57 s.
 - **How to confirm:** both charts draw and verify; no chart that rendered
   before throws or scores worse.
 
-Response:
+Response: fixed in `80cd775c7` and `a8a438717` (decision 46): a pass that worsens its own metric keeps its earlier routes instead of throwing. Both charts draw and verify (the loop chart with one `applyRouteContracts:portRate` rollback); 110,000 generated charts went from 8 throws to 0, and the 656 real diagrams have 0 rollbacks. The self-loop retry was then removed (`7598c6c4a`, R19-1).
 
 ### R15-4 (important, count pending): a generic font family is certified as if Inter drew it
 
@@ -2359,7 +2359,7 @@ Response:
 - **How to confirm:** a certified text's written `font-family` names the
   face that was measured.
 
-Response:
+Response: open, confirmed by the integrator at `eb1aa962e`: `style A font-family:serif` (and `sans-serif`) writes the generic family alone and certifies `passed`; `monospace` and `Georgia` give `unverified`. No real diagram in the docs corpus styles a node with a generic family. A certificate that passes text it did not measure is an invariant break, so it is put to the owner (write Inter first, or certify a generic family as unverified).
 
 ### R15-5 (minor): the backend conformance check runs twice before each write
 
@@ -2376,7 +2376,7 @@ Response:
   whether built-ins need this check at run time at all.
 - **How to confirm:** one call per write, counted on a render.
 
-Response:
+Response: fixed in `049318228` (decision 46). Rendering no longer runs the built-in backends' conformance check (0 calls per write); the tests and the built-package test run it, and host backends are still checked at registration.
 
 ## Round 16, 24 December 2026, 04:34–07:01 UTC
 
@@ -2430,7 +2430,7 @@ draws from a retained placement and ignores a layout edited in place.
   through the library, the CLI and MCP; the 849 cases are refused exactly
   as on `main`; Chromium requests nothing.
 
-Response:
+Response: fixed in `0b113b57b`, `cb80e407a`, `52c8ae245` and `de6459408` (decisions 46, 47). Every family admits authored style values and refuses undrawable ones as main does; trusted drawings get the paint checks again; every finish, Basalt's included, walks the whole document. The Venn URL fill is refused with `INVALID_STYLE_COLOR` in default and strict, and the CLI exits 2. CI's hostile-value runs since (21,438 cases per pipeline at `0676869ea`) found nothing active or external in any SVG.
 
 ### R16-2 (important): unit tests never draw the way the package does
 
@@ -2452,7 +2452,7 @@ Response:
 - **How to confirm:** the R16-1 regression test fails on a head without the
   fix when run in the package's mode.
 
-Response:
+Response: partly fixed in `cb80e407a`. The R16-1 cases run in a child with Scene assertions off (72 of their 594 fail without the fix), and 16 test files now turn assertions off for some cases; CI machines run the R28 viewport and receipt checks with assertions off and on. The preload still turns assertions on for the rest of the suite and no CI job runs the per-family render tests with them off, so that part stays open.
 
 ### R16-3 (important): the two-arm gates compare Basalt with itself for families whose old layout is deleted
 
@@ -2473,7 +2473,7 @@ Response:
   against the base checkout or stored captures.
 - **How to confirm:** the C4 mutant fails the gate.
 
-Response:
+Response: fixed in `a30a44014`. Every gate names its pipelines, refuses an unknown one and checks that its two arms differ; a family with no current pipeline is judged against captures from another checkout. Against a base capture the C4 mutant fails G1b (14 of 14 renders differ, 7 worse).
 
 ### R16-4 (important): the Class header-lane code lost all test protection
 
@@ -2493,7 +2493,7 @@ Response:
   geometry, which head and base agree on today.
 - **How to confirm:** each of the six breaks fails a test.
 
-Response:
+Response: fixed in `722decbf3`. `class-finishing-rules.test.ts` restores the header-lane cases with literal geometry; a one-line break in each of the 27 Class finishing rules fails a test.
 
 ### R16-5 (important): the Use Case lazy download carries 72 KB it never uses
 
@@ -2512,7 +2512,7 @@ Response:
 - **How to confirm:** `src/parser.ts` and `svg/graph-connectors.ts` are
   absent from Use Case's static import graph.
 
-Response:
+Response: fixed in `6945cbbe7`. The helpers live in their own files and Use Case's lazy download fell from 570,542 to 497,885 B gzip; its static imports hold neither `src/parser.ts` nor Basalt's graph writer, and the lazy report fails a family that downloads the writer without using it.
 
 ## Round 17, 24 December 2026, 13:35–14:10 UTC
 
