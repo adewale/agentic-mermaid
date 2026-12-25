@@ -3484,3 +3484,111 @@ Response:
   fails at `e9be4cde2`.
 
 Response:
+
+## Round 27, 25 December 2026, 13:35–14:10 UTC
+
+Target: `basalt/kit-cutover` at `83c850699` against its merge base
+`43afeac3b` (+359 / -96 lines of src in 18 files, plus website build
+scripts): Swimlane and Agentflow Scenes drawn from their own retained rows,
+one name for a part whose generated id an author took, the editor's chunk
+naming, and owner decision 61 (an edited Swimlane, Agentflow or Class layout
+handed back for drawing raises `GraphLayoutNotRetainedError`).
+
+Three findings were proposed and all survived cross-examination; the
+integrator reran R27-1's memory figures. Judged sound: no unedited layout
+was refused in any sequence tried (another canvas, drawn twice, JSON read,
+deep freeze, three looks); no Swimlane or Agentflow path reaches
+`renderer.ts`; 1,412 of 1,440 surface rows over 45 real Swimlane and
+Agentflow diagrams are identical to the base, the rest being the intended
+part-id fix; chunk names are deterministic and cannot collide between the
+two builds. The 1 KB gzip growth of the Flowchart and State lazy downloads
+is `retained-layout.ts` merged into their topology chunk by the request
+merger, never run by them. No repeated preparation was found behind the
+`layoutMermaid` slowdown: one `prepareRouteDrawing` and one
+`drawRouteScene` per layout.
+
+### R27-1 (important): a kept Swimlane or Agentflow layout keeps the whole route model alive
+
+- **Where:** at `83c850699`, `src/basalt/families/agentflow/layout.ts:27-28`
+  (retains `read.state.drawing`, the `RouteDrawingInputs` built at
+  `src/basalt/graph/route/model.ts:439-442`) and
+  `src/basalt/families/swimlane/layout.ts:27-28` (retains the whole
+  `createSwimlaneStorage` object), held through
+  `src/basalt/graph/retained-drawing.ts:11-13` and
+  `src/shared/retained-layout.ts:17-24`; `src/agent/public-family.ts:23`
+  adds the hand-out copy.
+- **Claim:** the retained object's `point`, `transferConstruction` and
+  `withJournal` closures and its live geometry slab (checkpoint, undo,
+  spatial index) keep the route model's scope reachable, while the drawing
+  reads only the rows and the box, path and point columns. Every layout a
+  host keeps holds far more than the layout.
+- **Evidence (rerun by the integrator):** 100 layouts held after a full GC,
+  internal `basaltLayout`, KB per layout, base then head: Agentflow 117.6
+  then 275.9, Swimlane 88.3 then 142.8. Through the published
+  `getFamily(id).layout`: Agentflow 157.5 then 339.2, Swimlane 120.3 then
+  191.4 (the rest is the hand-out copy). A scratch drawing-only record
+  (copied box and path columns, a point array, the row arrays) brought
+  Agentflow to 151.8 with byte-identical strict and hand-drawn SVG.
+  `layoutMermaid` and the corpus memory measure are unaffected: no layout
+  cache exists, so the cost lands on hosts that keep layouts.
+- **Introduced by this change:** yes (`53702f6a4`, `f007d8124`).
+- **Suggested change:** `retainRouteDrawing` keeps a plain record of only
+  what `prepareRouteDrawing` and `routeDrawingReads` read (row arrays,
+  copied box, path and point columns, canvas size, `groupRoots`, title);
+  narrow `RouteDrawingData['drawing']` to that type so no closure is held.
+- **How to confirm:** the probe above reports about 150 KB or less for
+  Agentflow; digest `941988ad53012461` and the strict and hand-drawn
+  Swimlane and Agentflow SVGs unchanged.
+
+Response:
+
+### R27-2 (minor): a Class layout edited through a getter or Proxy is still drawn
+
+- **Where:** `src/basalt/families/class/positioned.ts:21-22` and `:30-31`
+  hand the host Basalt's own `attributes`, `methods`, `attributeBlocks` and
+  `methodBlocks` arrays and `ClassMember` objects; `paint.ts:162,164` draws
+  the same objects; the guard is `src/shared/retained-layout.ts:42`.
+- **Claim:** the comparison and the drawing read the host's objects
+  separately, so an enumerable getter or a Proxy in an array slot can show
+  the original to the comparison and an edit to the drawing. Plain edits are
+  refused as decision 61 intends. Swimlane and Agentflow share no mutable
+  object with their rows (0 by identity; Class shares 8 for two classes).
+  Output stays escaped; it needs a host that plants a stateful accessor.
+- **Evidence (both reviewers):** `methods[0].isStatic = true` is refused;
+  a getter on `methods[0].name` and `methods[0] = new Proxy(...)` are drawn
+  with `data-id="member:Animal:EDITED"`.
+- **Introduced by this change:** the sharing predates it (the base drew
+  every in-place edit); `23be20ff2` adds a refusal that cannot close this
+  while the rows stay reachable.
+- **Suggested change:** `positionedClassView` copies the member arrays and
+  member objects, as the route families' views do.
+- **How to confirm:** add the Proxy case to the `describe.each` in
+  `builtin-family-layout-backends.test.ts`: refused or drawn without
+  `EDITED`; red at `83c850699`.
+
+Response:
+
+### R27-3 (minor): the route families' group tags have a second Basalt spelling with its own escaping
+
+- **Where:** `src/basalt/paint/scene-marks.ts` (new, 92 lines) re-spells
+  the node, subgraph and edge-label group tags, the image placeholder, the
+  icon group and the header band that `src/basalt/svg/graph-document.ts`
+  (`:306`, `:320`, `:464-473`) writes through `attribute()`; it escapes with
+  `escapeAttr` and `escapeDisplayAttr`.
+- **Claim:** plan §4.5 has one writer and one escaping function. Strict
+  layout safety and hand-drawn Swimlane and Agentflow bytes now come from
+  `scene-marks.ts`, default bytes from the writer; the two agree today
+  (every `<g>` open tag compared with `&`, `<b>`, quotes, a click link, an
+  image and an icon) but nothing ties them. The base had the second spelling
+  in `renderer.ts`, which still serves Flowchart and State, so the change
+  moves it into Basalt rather than creating it. `scene-marks.ts` is about
+  3.6 KB minified, most of the sync svg bundle's 1.9 KB gzip growth
+  (not rechecked in cross-examination).
+- **Introduced by this change:** moved, not created.
+- **Suggested change:** one group-tag module that both the writer and
+  `scene-marks.ts` call, using the writer's escaping.
+- **How to confirm:** each of those tag spellings occurs once under
+  `src/basalt`; G1 and the default, strict and hand-drawn Swimlane and
+  Agentflow SVGs unchanged.
+
+Response:
