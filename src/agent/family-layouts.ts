@@ -2,6 +2,7 @@ import { rectangleFromSize } from '../shared/rectangle.ts'
 import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
 import { captureRenderScope } from '../shared/render-scope.ts'
 import { observeWork } from '../performance-observations.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
 import { positionedPaintCertification, validatePositionedDrawing } from '../scene/positioned.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
@@ -156,14 +157,16 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
 }
 
 /** A layout's certificate read late: the request laid out again under the
- * ask (review R26-3). Its own function, so the closure holds only these
- * arguments and not the layout result its caller's other closures capture. */
+ * ask (review R26-3), with request-local caches as the layout had, so the
+ * relayout fills no process-wide cache. Its own function, so the closure
+ * holds only these arguments and not the layout result its caller's other
+ * closures capture. */
 function lateLayoutCertificate(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions): () => PaintLayoutCertification {
   const scope = captureRenderScope()
-  return () => scope(() => withCertificationAsked('report', () => {
+  return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
     observeWork('certificate-rerender', 1)
     return positionedPaintCertification(request, positionResolvedFamily(kind, request, request.source, options))
-  }))
+  })))
 }
 
 /** Reject unsupported action projection before any drawing hook can run. */
