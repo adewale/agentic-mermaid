@@ -1,12 +1,13 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, transformSync } from 'esbuild'
 import ts from 'typescript'
 import { runtimeRenderContractPlugin } from '../../scripts/build/runtime-render-contract.ts'
-import { browserOptimizerRecipe, compactBrowserModulesPlugin, compactBunBrowserModules } from '../../scripts/build/compact-browser-modules.ts'
+import { browserOptimizerRecipe, compactBrowserModulesPlugin } from '../../scripts/build/compact-browser-modules.ts'
+import { EDITOR_CHUNK_PATH, flattenEditorChunks } from '../../scripts/build/consolidate-browser-runtime.ts'
 import { validateJsonSchema } from '../shared/schema-validation.ts'
 import { EDITOR_EXAMPLES } from '../../editor/examples.ts'
 import { editorExamplesDataJs } from '../../scripts/site/editor-example-data.ts'
@@ -308,18 +309,20 @@ test('Bun-hosted compaction keeps lazy imports, module identity and recipe-addre
   fixture('bun-hosted/peer.ts', "import { count, step, OwnedError } from './shared.ts'; export function advance() { step(); return [count, new OwnedError('owned')]; }")
   const names: string[][] = []
   for (const generation of ['first', 'changed']) {
+    const outdir = join(temporary, 'bun-hosted', generation)
     const result = await Bun.build({
       entrypoints: [entry, shared], target: 'browser', format: 'esm', minify: true, splitting: true,
-      outdir: join(temporary, 'bun-hosted/output'), naming: { entry: '[name]-[hash].js', chunk: 'chunk-[hash].js' },
+      outdir, naming: { entry: '[name]-[hash].js', chunk: EDITOR_CHUNK_PATH },
       banner: `/* browser optimizer recipe ${browserOptimizerRecipe()} ${generation} */`,
     })
     expect(result.success).toBe(true)
-    await compactBunBrowserModules(result.outputs)
+    await flattenEditorChunks(result.outputs, outdir)
     const entryOutput = result.outputs.find(output => output.kind === 'entry-point' && basename(output.path).startsWith('entry-'))!
     const consumed = Bun.spawnSync([process.execPath, program('consume-bun-compacted-esm.ts'), pathToFileURL(entryOutput.path).href], { stdout: 'pipe', stderr: 'pipe' })
     expect({ status: consumed.exitCode, error: new TextDecoder().decode(consumed.stderr) }).toEqual({ status: 0, error: '' })
     expect(JSON.parse(new TextDecoder().decode(consumed.stdout))).toEqual({ initial: 0, peer: 2, count: 2, owned: true, arity: 2, value: 7, reads: 1 })
-    names.push(result.outputs.map(output => basename(output.path)).sort())
+    names.push(readdirSync(outdir).filter(name => name.endsWith('.js')))
+    expect(names.at(-1)).toHaveLength(result.outputs.length)
   }
   expect(names[1]!.filter(name => names[0]!.includes(name))).toEqual([])
 })

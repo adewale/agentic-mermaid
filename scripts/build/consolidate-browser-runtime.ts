@@ -163,12 +163,10 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   }
   const root = dirname(resolve(cwd, entry[0]))
   const entryName = graph === publicSvgGraph ? 'index' : basename(entry[0], '.js')
-  // An editor worker entry may share its file name with another folder's, so
-  // its own text, which names what it imports, gives it one here.
   const inputName = (path: string): string => {
     if (path === entry[0]) return entryName
     if (graph !== editorWorkerGraph) return basename(path, '.js')
-    return 'chunk-' + createHash('sha256').update(relative(root, resolve(cwd, path))).update(files.get(resolve(cwd, path))!.text).digest('hex').slice(0, 8)
+    return editorChunkName(relative(root, resolve(cwd, path)), files.get(resolve(cwd, path))!.text)
   }
   const bundle = await rollup({
     input: Object.fromEntries(entries.filter(([path, output]) => output.entryPoint && !groupNames.has(resolve(cwd, path))).map(([path]) => [inputName(path), resolve(cwd, path)])),
@@ -206,6 +204,32 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
     meta.outputs = outputs
     Object.assign(meta, { browserSharedRuntime: { modules: [...groupNames.values()].filter(name => name === sharedName).length, owner: sharedName, policy: 'all-family static intersection, excluding initial detection and public entry facades, with the groups merged into it' } })
   } finally { await bundle.close() }
+}
+
+/** How the editor's Bun builds lay out chunks. Two minified entries that hold
+ * only imports can get one hash from Bun although they import different chunks,
+ * so each chunk is first written under its source's path, and then named by
+ * `editorChunkName`. A chunk with code of its own always hashes differently. */
+export const EDITOR_CHUNK_PATH = '[dir]/[name]/chunk-[hash].js'
+export function editorChunkName(path: string, text: string): string {
+  return 'chunk-' + createHash('sha256').update(path).update(text).digest('hex').slice(0, 8)
+}
+
+/** Write the chunks of a Bun build that used EDITOR_CHUNK_PATH flat in
+ * `outdir`, each compacted, with every import following its chunk. Callers bind
+ * browserOptimizerRecipe into Bun's banner, so an optimizer change renames them. */
+export async function flattenEditorChunks(outputs: readonly { path: string; kind: string; text(): Promise<string> }[], outdir: string): Promise<void> {
+  const modules = await Promise.all(outputs.map(async output => ({ path: output.path, kind: output.kind, text: await output.text() })))
+  const flat = new Map(modules.map(({ path, kind, text }) => [path, kind === 'entry-point' ? basename(path) : `${editorChunkName(relative(outdir, path), text)}.js`]))
+  const written = await Promise.all(modules.map(async ({ path, text }) => {
+    const linked = text.replace(/"(\.{1,2}\/[^"\\]+\.js)"/g, (quoted, source) => {
+      const target = flat.get(resolve(dirname(path), source))
+      return target ? `"./${target}"` : quoted
+    })
+    return { path: resolve(outdir, flat.get(path)!), code: await minifyBrowserRuntime(linked) }
+  }))
+  for (const { path } of modules) rmSync(path)
+  for (const { path, code } of written) writeFileSync(path, code)
 }
 
 /** Normalize Bun's outdir-relative metadata into the same emitted-module graph
