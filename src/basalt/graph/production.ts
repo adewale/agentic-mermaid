@@ -10,8 +10,8 @@ import type { MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
-import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
-import { extractDirectRoutes, runRouteGraphStages, runRoutePlacementStages } from './route/index.ts'
+import { placeGraph, placeUnarranged, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
+import { extractDirectRoutes, prepareUnroutedNodes, runRouteGraphStages, runRoutePlacementStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions } from './prepared-producer.ts'
@@ -66,6 +66,22 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
     },
   }
 }
+/** The identities of a graph's groups and nodes, under one root. */
+function placementIdentities(graph: MermaidGraph, source: string) {
+  const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
+  const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
+  groups(graph.subgraphs)
+  // A floating State note is a graph node owned, drawn and read as a note.
+  for (const [id, node] of graph.nodes) identities.intern({ id, role: nodeRole(node), parent: parents.get(id) })
+  return { identities, root }
+}
+/** A graph's nodes and groups measured but not arranged, for a caller that
+ * places them all itself: no kernel runs, and every box is at the origin. */
+export function measureUnplacedGraph(graph: MermaidGraph, options: RouteProductionOptions): RouteStorage {
+  const { target, topology } = createPlacementTopology(), { elkGraph, setup } = prepareGraphPlacement(graph, options, target)
+  const dense = compilePlacementTopology(topology, elkGraph), { identities, root } = placementIdentities(graph, '')
+  return prepareUnroutedNodes(placeUnarranged(dense, { identities, root, edges: [] }), dense, graph, graphPlacementRoutingSetup(setup.opts, setup.style, 'kernel', setup.mergeEdges, options.linkRankFallback))
+}
 /** The placement half of a production: the graph placed, its direct routes
  * extracted, and nothing routed. */
 function createPlacements(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: ResolvedRenderRequest | undefined,
@@ -81,11 +97,7 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
       return routes
     },
     place(candidateOptions: RouteProductionOptions, reuse?: LayerReuse) {
-      const identities = createIdentityTable(request?.source.originalText ?? ''), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-      const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
-      groups(working.subgraphs)
-      // A floating State note is a graph node owned, drawn and read as a note.
-      for (const [id, node] of working.nodes) identities.intern({ id, role: nodeRole(node), parent: parents.get(id) })
+      const { identities, root } = placementIdentities(working, request?.source.originalText ?? '')
       // Internal authored occurrence identity; public draw IDs are allocated
       // later in actual extraction order and still retain authored edge.id.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))

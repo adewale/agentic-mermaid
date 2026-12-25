@@ -141,7 +141,9 @@ if (scenario === 'conservative') {
       assert.equal(emitted, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' ? 1 : 0, 'actual first emission happens only on cache miss')
       // A re-entered render inside the hit observer is answered by the same output.
       assert.equal(events.filter(outputHit).length, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' ? 0 : scenario === 'reentry' && repeat === 1 ? 2 : 1, 'warm requests are answered by the finished output')
-      assert.equal(routeStages > 0, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered', 'each cold request genuinely runs native stages')
+      // Lanes route every edge themselves, and a lane whose groups all hold
+      // tasks is measured without a layout, so no ordinary route stage runs.
+      assert.equal(routeStages > 0, (repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered') && !source.includes('layout: swimlane'), 'each cold request genuinely runs native stages')
       assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on finished hits')
     } else assert.equal(routeStages, 0)
     rows.push({ source, options, repeat, result, nested, events, stages, policies, queries: queries.slice(beforeQueries), routeStages, emitted, checked: checks.mock.calls.length - beforeChecks })

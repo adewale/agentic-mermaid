@@ -11,7 +11,7 @@ import { resolveRenderStyle } from '../../styles.ts'
 import { assertMermaidGraphWork, DiagramWorkLimitError } from '../../shared/diagram-limits.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
-import { withPlacementRouteProductions, withUnroutedPlacements, type ProducedRouteGeometry } from './production.ts'
+import { measureUnplacedGraph, withPlacementRouteProductions, withUnroutedPlacements, type ProducedRouteGeometry } from './production.ts'
 import type { RouteDrawingInputs, RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions } from './prepared-producer.ts'
 
@@ -76,10 +76,22 @@ export function withUnroutedPlacement<T>(graph: MermaidGraph, options: RouteProd
     }
     state ??= first
     if (!state) throw failure
-    const { groups, groupRoots } = state.final, membership = new Map<number, readonly string[]>()
-    retainLayoutMembership(producer.graph, { groups: groupRoots, groupId: at => groups[at]!.id, children: at => groups[at]!.children, membership: at => membership.get(at) ?? groups[at]!.nodeIds, retainMembership: (at, members) => { membership.set(at, members) } })
-    return use({ graph: producer.graph, state, text: retainedPlacementText(state, options), membership })
+    return use(unroutedPlacement(producer.graph, state, options))
   })
+}
+
+/** The nodes and groups of a graph its family arranges itself (a Swimlane lane
+ * whose every group holds a task; owner decision 67): sizes, header heights,
+ * text and membership. Every box is at the origin and a group's has no size. */
+export function withMeasuredGraph<T>(graph: MermaidGraph, options: RouteProductionOptions, use: (placement: UnroutedPlacement) => T): T {
+  assertMermaidGraphWork(graph)
+  return use(unroutedPlacement(graph, measureUnplacedGraph(graph, options), options))
+}
+
+function unroutedPlacement(graph: MermaidGraph, state: RouteStorage, options: RouteProductionOptions): UnroutedPlacement {
+  const { groups, groupRoots } = state.final, membership = new Map<number, readonly string[]>()
+  retainLayoutMembership(graph, { groups: groupRoots, groupId: at => groups[at]!.id, children: at => groups[at]!.children, membership: at => membership.get(at) ?? groups[at]!.nodeIds, retainMembership: (at, members) => { membership.set(at, members) } })
+  return { graph, state, text: retainedPlacementText(state, options), membership }
 }
 
 /** The placement wrapper's post-selection text retention. Header height is

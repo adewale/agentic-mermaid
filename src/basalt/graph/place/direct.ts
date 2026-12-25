@@ -367,6 +367,22 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
   })
 }
 
+/** Every prepared node and group at the origin, at its prepared size: the rows
+ * of a graph whose caller arranges it, without the kernel. A group's box has
+ * no size; edges, ports and labels get no row. */
+export function placeUnarranged(topology: DensePlacementTopology, owners: PlacementOwners): DirectPlacement {
+  const { root } = topology, parents: Array<number | undefined> = [], none = topology.nodes.map(() => [])
+  const events: PlacementEmissionEvent[] = [{ kind: 'graph', at: root, scope: root, x: 0, y: 0, width: 0, height: 0 }]
+  const visit = (parent: number): void => { for (const at of topology.nodes[parent]!.children ?? []) {
+    const { input } = topology.nodes[at]!
+    parents[at] = parent
+    events.push({ kind: 'node', at, scope: parent, x: 0, y: 0, width: inputNumber(input, 'width', true), height: inputNumber(input, 'height', true) })
+    visit(at)
+  } }
+  visit(root)
+  return materializePlacement({ ...topology, edges: [] }, owners, { events, parents, nodeLabels: none, nodePorts: none, ports: [], labels: [], edgeLabels: [] })
+}
+
 /** Same established bypass, without resolving the deferred kernel provider. */
 function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwners, padding: number): DirectPlacement {
   const root = topology.root, row = topology.nodes[root]!, child = row.children?.[0]

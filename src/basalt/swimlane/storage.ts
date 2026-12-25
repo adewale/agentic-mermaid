@@ -6,7 +6,7 @@ import type { layoutSwimlaneGeometry } from './lanes.ts'
 import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from './controller.ts'
 import type { SwimlaneAccess, SwimlaneFrame, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions, SwimlaneFinalRead } from './access.ts'
 import type { SwimlanePartition } from '../../swimlane/model.ts'
-import { withUnroutedPlacement } from '../graph/place-families.ts'
+import { withMeasuredGraph, withUnroutedPlacement } from '../graph/place-families.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-metadata.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
@@ -83,8 +83,8 @@ class SwimlaneGeometry {
       visit(lane.source?.children ?? [], owner)
     }
   }
-  #measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle): { nodes: Node[]; groups: Group[] } {
-    return withUnroutedPlacement(graph, options, ({ graph: placedGraph, state: { final: input, drawing: rows, geometry: { boxes: columns } }, text: placedText, membership }) => {
+  #measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle, arranged: boolean): { nodes: Node[]; groups: Group[] } {
+    return (arranged ? withUnroutedPlacement : withMeasuredGraph)(graph, options, ({ graph: placedGraph, state: { final: input, drawing: rows, geometry: { boxes: columns } }, text: placedText, membership }) => {
       const nodes = input.nodes.map((row, at) => {
         const source = placedGraph.nodes.get(row.source.id)!
         const drawing = rows.nodes[at]!, text = placedText.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined
@@ -182,7 +182,7 @@ class SwimlaneGeometry {
   }
   access(): SwimlaneAccess<Node, Group, Edge, SwimlaneGeometry> {
     return {
-      lanes: lanes => this.#lanes(lanes), measure: (graph, options, style) => this.#measure(graph, options, style),
+      lanes: lanes => this.#lanes(lanes), measure: (graph, options, style, arranged) => this.#measure(graph, options, style, arranged),
       edge: (graph, edge, index, style) => this.#newEdge(graph, edge, index, style), group: program => this.#group(program),
       frame: value => this.frame(value), setFrame: (value, field, coordinate) => this.setFrame(value, field, coordinate), shape: value => this.shape(value), header: value => this.#header(value),
       setGroupContents: (value, children, members) => { this.#write(value, 'children', children); this.#write(value, 'nodeIds', members) }, setNodeIds: (value, members) => this.#write(value, 'nodeIds', members),
