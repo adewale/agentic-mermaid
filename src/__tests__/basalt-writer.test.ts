@@ -317,13 +317,23 @@ describe('the paint work a drawing pays for', () => {
   // The unit preload cross-checks every Scene, which has no paint allowance.
   const routed = (points: number) => onBasalt(() => write(finished('flowchart LR\nA -->|Caption| B', {}, state => zigzag(state, points))))
   test('grows with its routed points, and a drawing that spends it is never certified', () => {
-    expect(paintWork(routed(1002)).operations - paintWork(routed(1001)).operations).toBe(32)
-    const spent = routed(28_005)
+    // The document's three marks at four units each and its two arrow markers
+    // at 16; the edge, its caption's group, halo, pill and text; each node's group,
+    // frame and label. The route adds 32 a point.
+    const fixed = 3 * 4 + 2 * 16 + 4 + (6 + 3 * 4) + 2 * (6 + 2 * 4), most = Math.floor((400_000 - fixed) / 32)
+    expect(paintWork(routed(1001)).operations).toBe(fixed + 32 * 1001)
+    const kept = routed(most), spent = routed(most + 1), conditional = (output: typeof kept) => output.inspection.primitives.filter(primitive => primitive.visibility === 'conditional').length
+    expect(paintWork(kept)).toMatchObject({ exhausted: false, uncertain: false })
+    expect(conditional(kept)).toBe(0)
     expect(paintWork(spent)).toMatchObject({ exhausted: true, uncertain: true })
-    expect(spent.inspection.primitives.some(primitive => primitive.visibility === 'conditional')).toBe(true)
+    expect(conditional(spent)).toBeGreaterThan(0)
     const paint = certifyWrittenGraphPaint(spent)
     expect(paint.status).not.toBe('passed')
     expect(paint.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+  })
+  test('does not grow with the text, the palette or the id prefix', () => {
+    const work = (label: string, options: RenderOptions = {}) => paintWork(renderOnBasalt(`flowchart LR\nA["${label}"] --> B`, options).output).operations
+    for (const options of [{ shadow: true }, { idPrefix: 'a-long-prefix-' }, { bg: 'rgb( 12 , 34 , 56 )' }]) expect(work('Longer '.repeat(200), options)).toBe(work('A'))
   })
   test('is certain for every mark the writer draws', () => {
     for (const source of Object.values(SOURCES)) expect(paintWork(renderOnBasalt(source).output)).toMatchObject({ exhausted: false, uncertain: false })

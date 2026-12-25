@@ -3143,7 +3143,13 @@ render.
 - **How to confirm:** typecheck and lint pass; `basalt-writer.test.ts` passes
   under its compact, prefixed and shadowed option set; digest unchanged.
 
-Response:
+Response: fixed with owner decision 56. `writeMarkerDefinitions(markers,
+palette, prefix, colors)` writes each marker once and returns the definitions'
+bytes, their length in the source's spelling (which the Scene limits charge)
+and each marker's source and written descriptor by id. The modes, `originals`,
+the source-accounting tags and `shadowId` are gone, and builds are keyed on
+`[marker, prefix]`. The marker literal visitors only that writer shared are
+folded into `serializeMarkerResource`.
 
 ### R23-2 (minor): the writer passes values through variables its callbacks set
 
@@ -3164,4 +3170,7 @@ Response:
 - **How to confirm:** no `!`-asserted `let` and no `paintAttrs` remain in
   `graph-document.ts`; typecheck passes; digest unchanged.
 
-Response:
+Response: fixed with owner decision 56. `prepareRouteDrawing` returns the
+document header, so the recipe, shell, colours and headers are built before
+lowering; `paintOf` returns `{ written, attrs }`. `definitions` is the one
+value a callback sets, and its type is `| undefined`.

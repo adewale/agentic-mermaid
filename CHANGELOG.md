@@ -337,7 +337,10 @@ read **Breaking changes** before upgrading.
   real diagrams of the docs corpus and user-issue fixtures. For Flowchart,
   State, Agentflow and Swimlane the receipt's certificate reports different work counts
   (`operations`); its verdicts do not change, and their default-look PNG
-  rasterises the SVG Basalt writes rather than drawing a second time. The other
+  rasterises the SVG Basalt writes rather than drawing a second time. Writing a
+  drawing spends a fixed amount of its work allowance for each mark, group,
+  marker and route point, whatever its text, palette or stylesheet, so only a
+  very large drawing (some ten thousand route points) runs out. The other
   families are unchanged.
 - The previous layouts of Class, Architecture, C4, Block, Use Case and Agentflow are
   removed. Against the last revision before Basalt the `agentic-mermaid` and
