@@ -45,6 +45,7 @@ import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
+import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, subgraphGroupTag } from './group-tags.ts'
 import { lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
@@ -303,7 +304,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const path = source.children[2]({ kind: 'path', d: '' })
     const children = [shape(source.children[0](frameGeometry as unknown as Extract<Geometry, { kind: 'rect' }>) as ShapeFields), shape(source.children[1]({ kind: 'circle', ...image.sun }) as ShapeFields),
       shapeMark(path.id, path.role, path.owner, pathPiece(write => imageLandscapePathLiteral(write, formatSvgNumber, at[0].x, at[0].y, at[1].x, at[1].y, at[2].x, at[2].y, at[3].x, at[3].y, at[4].x, at[4].y), path.paint, path.id, path.role))]
-    return group(`<g${attribute('class', 'flowchart-image-placeholder') + attribute('data-image-src', image.source) + attribute('data-image-width', String(imageFrame.width)) + attribute('data-image-height', String(imageFrame.height)) + attribute('data-image-pos', imageFrame.pos) + attribute('data-image-constraint', imageFrame.constraint)}>`,
+    return group(imageGroupTag(image.source, imageFrame),
       undefined, image.id, 'icon', children.map(node => ({ node, indent: 0 })), true)
   }
   /** A known icon's glyphs, drawn on one line in the group that places and
@@ -317,7 +318,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
         const program = fields.geometry.d, d = formatSvgNumericAttribute('d', iconPathLiteral(program))
         return shapeMark(fields.id, 'icon', fields.owner, piece('path', attribute('d', d), iconPathRead(d, program), fields.paint, fields.id, 'icon'), pose)
       },
-      group: fields => group(`<g${attribute('class', 'flowchart-icon') + attribute('data-icon', icon.icon) + attribute('transform', `translate(${x} ${y}) scale(${scale})`)}>`, undefined, icon.id, 'icon', fields.children, true),
+      group: fields => group(iconGroupTag(icon.icon, x, y, scale), undefined, icon.id, 'icon', fields.children, true),
     }, undefined, undefined)
   }
 
@@ -460,18 +461,9 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     documentClose: () => document('svg-close', 'chrome'),
     shape: fields => shape(fields as ShapeFields),
     text: fields => text(fields),
-    graphNodeGroup(r) {
-      return group(`<g${attribute('class', r.className) + attribute('data-id', r.publicId) + attribute('data-label', sanitizeDisplayLines(r.label)) + attribute('data-shape', r.shape) + attribute('data-semantic-shape', r.semanticShape || undefined)
-        + (r.href ? attribute('data-href', r.href) + attribute('role', 'link') + attribute('tabindex', 0) : '') + attribute('data-floating-note-id', r.floatingNoteId) + attribute('data-role', r.role)}>`,
-        r.publicId, r.id, 'node', r.children)
-    },
-    graphSubgraphGroup(r) {
-      return group(`<g${attribute('class', r.kind) + attribute('data-id', r.publicId) + (r.kind === 'subgraph' ? attribute('data-region', 'subgraph') + attribute('data-label', sanitizeDisplayLines(r.label!)) : '') + attribute('data-parent-id', r.parentId || undefined) + attribute('data-role', 'group')}>`,
-        r.publicId, r.id, 'group', r.children)
-    },
-    graphEdgeLabelGroup(r) {
-      return group(`<g${attribute('class', 'edge-label') + attribute('data-from', r.from) + attribute('data-to', r.to) + attribute('data-label', sanitizeDisplayLines(r.label))}>`, undefined, r.id, 'edge-label', r.children)
-    },
+    graphNodeGroup: r => group(nodeGroupTag(r, r.role), r.publicId, r.id, 'node', r.children),
+    graphSubgraphGroup: r => group(subgraphGroupTag(r, 'group'), r.publicId, r.id, 'group', r.children),
+    graphEdgeLabelGroup: r => group(edgeLabelGroupTag(r), undefined, r.id, 'edge-label', r.children),
     graphStateNoteGroup: r => group(`<g${attribute('class', 'state-note') + attribute('data-id', r.publicId) + attribute('data-target', r.target) + attribute('data-side', r.side) + attribute('data-role', 'note')}>`, r.publicId, r.id, 'note', r.children),
     graphHeaderBand: band,
     graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,

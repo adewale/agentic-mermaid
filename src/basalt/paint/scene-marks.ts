@@ -1,8 +1,8 @@
 // Basalt's paint programs drawn with the Scene's own mark constructors, for
 // every output that needs a Scene or its direct drawing (layout JSON, verify,
 // strict safety, sketch looks, the resolved Scene). The programs and the rows
-// they read are the SVG writer's; only the marks differ. A mark's group tag is
-// spelled here once, because the constructors take it as text.
+// they read are the SVG writer's, and so are the group tags, which the
+// constructors take as text; only the marks differ.
 import { graphMarkerDefinitions } from '../../graph-edge-drawing.ts'
 import { connectorPolylineGeometry, projectConnectorPath } from '../../scene/connector-path-projection.ts'
 import { serializeConnectorPathCommands } from '../../scene/rounded-connector-path.ts'
@@ -13,10 +13,10 @@ import { documentStackGeometry, pathGeometry } from '../../scene/path-geometry-f
 import { sideRoundedRectPath, topRoundedRectPath } from '../../scene/rounded-rect-paths.ts'
 import { iconPathLiteral } from '../../shared/curated-icon-programs.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
-import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
 import { buildStyleBlock, svgOpenTag } from '../../theme.ts'
 import type { Point } from '../../types.ts'
 import { visitSemanticPathRefs } from '../svg/semantic-path.ts'
+import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, subgraphGroupTag } from '../svg/group-tags.ts'
 import { lowerRouteRectangleDrawing, partNames, routeDrawingReads, type RouteDrawingFactories, type RouteRectangleDrawing } from '../svg/route-graph-source.ts'
 import type { ConnectorSource } from './connectors.ts'
 import { refuse, type BasaltMarks } from './marks.ts'
@@ -26,12 +26,9 @@ function sceneMarks<T>(marks: DrawingFactory<T>): BasaltMarks<T> {
   return { ...marks,
     graphDocumentOpen: header => marks.documentOpen(header, svgOpenTag(header.width, header.height, header.colors, header.transparent) + '\n' + buildStyleBlock(header.font, false, header.colors.shadow, header.colors.embedFontImport)),
     graphMarkerDefinitions: ({ markerResources, colors }) => graphMarkerDefinitions(marks, markerResources, colors),
-    graphNodeGroup: r => marks.group({ id: r.id, role: r.role, close: '</g>', children: [...r.children], channels: r.channels,
-      open: `<g class="${r.className}" data-id="${escapeAttr(r.publicId)}" data-label="${escapeDisplayAttr(r.label)}" data-shape="${r.shape}"${r.semanticShape ? ` data-semantic-shape="${escapeAttr(r.semanticShape)}"` : ''}${r.href ? ` data-href="${escapeAttr(r.href)}" role="link" tabindex="0"` : ''}${r.floatingNoteId === undefined ? '' : ` data-floating-note-id="${escapeAttr(r.floatingNoteId)}"`}>` }),
-    graphSubgraphGroup: r => marks.group({ id: r.id, role: 'group', close: '</g>', children: [...r.children],
-      open: `<g class="${r.kind}" data-id="${escapeAttr(r.publicId)}"${r.kind === 'subgraph' ? ` data-region="subgraph" data-label="${escapeDisplayAttr(r.label!)}"` : ''}${r.parentId ? ` data-parent-id="${escapeAttr(r.parentId)}"` : ''}>` }),
-    graphEdgeLabelGroup: r => marks.group({ id: r.id, role: 'edge-label', close: '</g>', children: [...r.children],
-      open: `<g class="edge-label" data-from="${escapeAttr(r.from)}" data-to="${escapeAttr(r.to)}" data-label="${escapeDisplayAttr(r.label)}">` }),
+    graphNodeGroup: r => marks.group({ id: r.id, role: r.role, close: '</g>', children: [...r.children], channels: r.channels, open: nodeGroupTag(r) }),
+    graphSubgraphGroup: r => marks.group({ id: r.id, role: 'group', close: '</g>', children: [...r.children], open: subgraphGroupTag(r) }),
+    graphEdgeLabelGroup: r => marks.group({ id: r.id, role: 'edge-label', close: '</g>', children: [...r.children], open: edgeLabelGroupTag(r) }),
     graphHeaderBand: r => band(marks, r),
     // Swimlane and Agentflow have no State notes.
     graphStateNoteGroup: refuse, graphConnector: refuse,
@@ -61,8 +58,7 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
   const placeholder: GraphImageNodeFactory<T, number>['placeholder'] = (marks, _at, { id, source, imageFrame, landscape }, program) => {
     const [frameFields, sunFields, landscapeFields] = program.children, [a, b, c, d, e] = landscape
     const frameShape = frameFields(geometryOf<Extract<Geometry, { kind: 'rect' }>>(program.frameGeometry))
-    return marks.group({ id, role: 'icon', owner: frameShape.owner, close: '</g>', join: '',
-      open: `<g class="flowchart-image-placeholder" data-image-src="${escapeAttr(source)}" data-image-width="${imageFrame.width}" data-image-height="${imageFrame.height}" data-image-pos="${imageFrame.pos}" data-image-constraint="${imageFrame.constraint}">`,
+    return marks.group({ id, role: 'icon', owner: frameShape.owner, close: '</g>', join: '', open: imageGroupTag(source, imageFrame),
       children: [
         marks.shape(frameShape),
         marks.shape(sunFields(geometryOf<Extract<Geometry, { kind: 'circle' }>>(program.sunGeometry))),
@@ -72,7 +68,7 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
   const artwork: GraphKnownIconNodeFactory<T, number>['artwork'] = (marks, _at, { icon, x, y, scale }, program) => program({
     shape: ({ geometry, ...fields }) => marks.shape({ ...fields, geometry: pathGeometry(iconPathLiteral(geometry.d)) }),
     group: fields => marks.group(fields),
-  }, `<g class="flowchart-icon" data-icon="${escapeAttr(icon)}" transform="translate(${x} ${y}) scale(${scale})">`, '</g>')
+  }, iconGroupTag(icon, x, y, scale), '</g>')
   const groups: GraphGroupDrawingFactory<T, number> = { ...reads.groups, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields), band: (marks, _at, recipe) => band(marks, recipe) }
   const edges: ConnectorSource<T> = { ...reads.edges, text: (marks, _at, fields) => marks.text(fields),
     connector(marks, _at, { geometry }, fields) {
