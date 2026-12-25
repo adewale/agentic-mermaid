@@ -269,7 +269,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
         const warnings = renderConfigWarningsForMermaid(src, formatOptions)
         emitConfigWarnings(warnings, `am render ${file}`)
         const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(formatOptions, warnings))
-        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings: [...warnings, ...drawnLayoutWarnings(rendered.receipt)] }
+        const drawn = drawnLayoutWarnings(rendered.receipt)
+        if (!json) emitConfigWarnings(drawn, `am render ${file}`)
+        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings: [...warnings, ...drawn] }
       } catch (e) {
         return {
           index,
@@ -350,8 +352,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   // The receipt's uncertified layout is reported as the MCP render tools report it.
   const warnings = [...configWarnings, ...drawnLayoutWarnings(rendered.receipt)]
   const layoutWarnings = warnings.length > 0 ? { warnings } : {}
-  // Without --json the drawn layout's warnings go to stderr, once, as the PNG
-  // path prints its warnings; --json carries them in the envelope.
+  // Without --json the drawn layout's warnings go to stderr, once, as for
+  // every format, multi-input and PNG included; --json carries them in the
+  // envelope.
   if (!json) emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render')
   // The artifact is what plain stdout carries. --output writes it for every
   // single-shot format, matching the documented
@@ -451,6 +454,8 @@ export function renderWatchFrame(file: string, format: string, opts: RenderForma
     const warnings = renderConfigWarningsForMermaid(src, opts)
     emitConfigWarnings(warnings, 'am render --watch', write)
     const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    // A watch frame's JSON carries no warnings, so they go to stderr with
+    // --json too, as its config warnings do.
     emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render --watch', write)
     const out = rendered.output
     return { output: typeof out === 'string' ? out : JSON.stringify(out), stderr }
@@ -577,9 +582,12 @@ function renderPngSync(source: string, opts: PngOptions, outFile: string, json: 
   const rasterWarnings: PngRasterWarning[] = []
   const rendered = askedIf(certificates, () => renderMermaidPNGWithReceipt(source, { ...opts, onWarning: w => rasterWarnings.push(w) }))
   const png = rendered.png
-  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings, ...drawnLayoutWarnings(rendered.receipt)]
+  const drawn = drawnLayoutWarnings(rendered.receipt)
+  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings, ...drawn]
   writeFileSync(outFile, png)
-  for (const w of warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
+  // The drawn layout's warnings go to stderr only without --json, as for
+  // every other format; --json carries them in the envelope.
+  for (const w of json ? [...configWarnings, ...rasterWarnings] : warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
   if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: png.length, receipt: cliReceipt(rendered.receipt, certificates), runtime: rendered.runtime, warnings }) + '\n')
   return EXIT_OK
 }

@@ -318,10 +318,14 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
           .toEqual({ format, code: 0, certificate: undefined, uncertifiedLayout: geometry, warnings: library.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'nodeOverlaps') })
       }
       // Without --json the warning goes to stderr once, after the render, for
-      // every format, and for each --watch frame.
-      for (const format of ['svg', 'layout', 'png']) {
-        const result = capture(() => runCli(['render', input, '--format', format, ...(format === 'png' ? ['--output', `${input}.png`] : [])]))
-        expect({ format, code: result.code, lines: result.err.split('\n').filter(line => line.includes('LAYOUT_UNCERTIFIED')).length }).toEqual({ format, code: 0, lines: 1 })
+      // every format and each file of a multi-input render; with --json only
+      // the envelope carries it. A --watch frame, whose JSON has no warnings,
+      // prints it either way.
+      const second = tmp(source)
+      for (const json of [false, true]) for (const [format, files] of [['svg', [input]], ['layout', [input]], ['png', [input]], ['svg', [input, second]]] as const) {
+        const result = capture(() => runCli(['render', ...files, '--format', format, ...(format === 'png' ? ['--output', `${input}.png`] : []), ...(json ? ['--json'] : [])]))
+        expect({ format, files: files.length, json, code: result.code, lines: result.err.split('\n').filter(line => line.includes('LAYOUT_UNCERTIFIED')).length })
+          .toEqual({ format, files: files.length, json, code: 0, lines: json ? 0 : files.length })
       }
       expect(renderWatchFrame(input, 'svg', {}, false).stderr.filter(line => line.includes('LAYOUT_UNCERTIFIED'))).toHaveLength(1)
       const cli = capture(() => runCli(['verify', input, '--json']))
