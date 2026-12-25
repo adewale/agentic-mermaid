@@ -14,7 +14,7 @@ type Path = Extract<PaintPathRead, { kind: 'owned' }>
 export function writeConnectorPath(commands: ConnectorPathCommands) {
   const cubic = commands.syntax === 'cubic'
   let literal = cubic ? 'M ' : 'M'
-  const ink: Array<TypedPathSegment & { charge: number }> = []
+  const ink: TypedPathSegment[] = [], charges: number[] = []
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
   const emit = (p: ScenePoint, separator: string): ScenePoint => {
     const sx = formatSvgNumber(p.x), sy = formatSvgNumber(p.y)
@@ -39,7 +39,7 @@ export function writeConnectorPath(commands: ConnectorPathCommands) {
         literal += ' L'
         last = emit(segment.end, ',')
         segments.push({ kind: 'line', end: last })
-        ink.push({ charge: literal.length - charged,
+        ink.push({
           bounds: rectangleFromEdges(Math.min(from.x, last.x), Math.min(from.y, last.y), Math.max(from.x, last.x), Math.max(from.y, last.y)),
           line: [from, last] })
         break
@@ -50,7 +50,7 @@ export function writeConnectorPath(commands: ConnectorPathCommands) {
         last = emit(segment.end, ',')
         segments.push({ kind: 'quadratic', control, end: last })
         const lift = (p: ScenePoint) => ({ x: p.x + 2 / 3 * (control.x - p.x), y: p.y + 2 / 3 * (control.y - p.y) })
-        ink.push({ charge: literal.length - charged,
+        ink.push({
           bounds: rectangleFromEdges(Math.min(from.x, control.x, last.x), Math.min(from.y, control.y, last.y),
             Math.max(from.x, control.x, last.x), Math.max(from.y, control.y, last.y)),
           cubic: [from, lift(from), lift(last), last] })
@@ -64,13 +64,14 @@ export function writeConnectorPath(commands: ConnectorPathCommands) {
         literal += ', '
         last = emit(segment.end, ' ')
         segments.push({ kind: 'cubic', control1, control2, end: last })
-        ink.push({ charge: literal.length - charged,
+        ink.push({
           bounds: rectangleFromEdges(Math.min(from.x, control1.x, control2.x, last.x), Math.min(from.y, control1.y, control2.y, last.y),
             Math.max(from.x, control1.x, control2.x, last.x), Math.max(from.y, control1.y, control2.y, last.y)),
           cubic: [from, control1, control2, last] })
         break
       }
     }
+    charges.push(literal.length - charged)
     charged = literal.length
   }
   const signature = formatSvgNumericAttribute('d', literal)
@@ -82,7 +83,7 @@ export function writeConnectorPath(commands: ConnectorPathCommands) {
   const bounds = rectangleFromEdges(left, top, right, bottom)
   const read: Path['segments'] = (visit, work) => {
     if (!ink.length) return consumePathCharacters(signature.length, work)
-    for (const segment of ink) if (!consumePathCharacters(segment.charge, work) || !visit(segment)) return false
+    for (let i = 0; i < ink.length; i++) if (!consumePathCharacters(charges[i]!, work) || !visit(ink[i]!)) return false
     return true
   }
   const path: Path = { kind: 'owned', signature, moveCount: 1, bounds: () => bounds, segments: read,
