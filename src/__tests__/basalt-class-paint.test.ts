@@ -18,15 +18,16 @@ const parse = (source: string) => {
 // Two hollow markers meeting the same card: the later one's background fill
 // hides the earlier one's stroke unless the two stand apart.
 test.each([
-  ['a later marker covering an earlier marker stroke is refused', 3, true],
-  ['markers standing apart are admitted', 40, false],
-] as const)('class marker admission: %s', (_, gap, refused) => {
+  ['a later marker covering an earlier marker stroke is refused', 3, '#ffffff', true],
+  ['a translucent marker covers nothing', 3, '#ffffff80', false],
+  ['markers standing apart are admitted', 40, '#ffffff', false],
+] as const)('class marker admission: %s', (_, gap, bg, refused) => {
   const source = 'classDiagram\nA o-- B\nA o-- C'
   const diagram = parse(source)
   const placement = layoutClassModel(classModel(diagram, {}, source))
   const routes: Point[][] = [[{ x: 100, y: 100 }, { x: 100, y: 200 }], [{ x: 100 + gap, y: 100 }, { x: 100 + gap, y: 200 }]]
   routes.forEach((points, i) => placement.slab.replacePathPoints(placement.routes[i]!.path, placement.model.relationOwners[i]!, points))
-  const palette = resolveDiagramColors({}, {})
+  const palette = resolveDiagramColors({ bg }, {})
   const basalt = () => assertClassMarkerInk(placement, palette, createClassWork())
   if (refused) expect(basalt).toThrow('covers actual stroke ink')
   else expect(basalt()).toBe('passed')

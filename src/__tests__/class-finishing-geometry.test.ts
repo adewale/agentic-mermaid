@@ -80,9 +80,8 @@ const CASES: Array<{ name: string; source: string; title?: string; options?: Ren
     },
   },
   {
-    // Generated inputs (eval/basalt/class-probe.ts --sources): no real
-    // diagram reaches these stages. A dependency crossing a namespace header
-    // takes a bypass lane around it.
+    // Generated inputs: no real diagram reaches these stages. A dependency
+    // crossing a namespace header takes a bypass lane around it.
     name: 'the header-route repair',
     source: 'classDiagram\ndirection TB\nnamespace Company.Engineering.Backend0 {\n  class C2\n}\nnamespace A.Very.Long.Namespace.Title1 {\n  class C1\n}\nC2 ..> C2\nC1 <|-- C0\nC2 ..> C1 : rel2\nC0 <|-- C2\nC2 ..> C1',
     expected: {
