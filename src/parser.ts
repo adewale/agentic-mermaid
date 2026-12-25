@@ -30,7 +30,7 @@ import type { Direction, EdgeMarker, EdgeStyle, MermaidEdge, MermaidGraph, Merma
 export { parseStyleProps } from './shared/style-props.ts'
 import { detectCompatibilityGraphFamilyFromFirstLine } from './shared/family-router.ts'
 import { classifyMermaidFamilyFromFirstLine } from './family-detection.ts'
-import { checkedFlowchartStyleProps, coalesceFlowchartLines, flowchartGroupPosition, type FlowchartLineGroup, commaInNodeId, continuesNodeId, findTextArrow, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartNodeIdLength, flowchartRegionAt, flowchartStatementSpans, labelReferencesAsEntityCodes, labelTextHoldsDelimiter, matchFlowchartLink, matchTextArrow, subgraphTitleUnreadable } from './flowchart-lexer.ts'
+import { checkedFlowchartStyleProps, coalesceFlowchartLines, independentFlowchartRows, flowchartGroupPosition, type FlowchartLineGroup, commaInNodeId, continuesNodeId, findTextArrow, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartNodeIdLength, flowchartRegionAt, flowchartStatementSpans, labelReferencesAsEntityCodes, labelTextHoldsDelimiter, matchFlowchartLink, matchTextArrow, subgraphTitleUnreadable } from './flowchart-lexer.ts'
 import { consumeClassShorthandPrefix,
   MERMAID_IDENTIFIER_SOURCE } from './shared/mermaid-identifiers.ts'
 import { metadataText, readMetadataBlock } from './shared/metadata-yaml.ts'
@@ -84,11 +84,6 @@ export function parseMermaid(text: string): MermaidGraph {
     ? scanStateComments(rawLines).filter((line, index, scanned) => line.noteBody
       || (line.text.length > 0 && (!line.text.startsWith('//') || scanned[index - 1]?.openQuote === true))).map(line => line.text)
     : statements.map(statement => statement.text))
-  // The statements a header line holds (`flowchart TD; A`) start the lines.
-  const headerStatements = lines.length - statements.length
-  const breaks = headerStatements > 0
-    ? [...Array<undefined>(headerStatements + 1), ...statements.slice(1).map(statement => statement.breaks)]
-    : statements.map(statement => statement.breaks)
 
   if (lines.length === 0) {
     throw new Error('Empty mermaid diagram')
@@ -105,6 +100,11 @@ export function parseMermaid(text: string): MermaidGraph {
   if (familyId === 'state') {
     return parseStateDiagram(lines)
   }
+  // The statements a header line holds (`flowchart TD; A`) start the lines.
+  const headerStatements = lines.length - statements.length
+  const breaks = headerStatements > 0
+    ? [...Array<undefined>(headerStatements + 1), ...statements.slice(1).map(statement => statement.breaks)]
+    : statements.map(statement => statement.breaks)
   if (familyId === 'flowchart') return parseFlowchart(lines, breaks, (index, start) => {
     const statement = statements[index <= headerStatements ? 0 : index - headerStatements]!
     let offset = statement.source.text.length - statement.source.text.trimStart().length
@@ -155,6 +155,14 @@ export function splitInlineHeaderStatements(line: string): { header: string; sta
  * keep matching and the label normalizer restores '\n'.
  */
 function coalesceStatementLines(lines: string[]): Array<{ text: string; source: FlowchartLineGroup; breaks?: number[] }> {
+  if (independentFlowchartRows(lines)) {
+    const rows = []
+    for (let line = 0; line < lines.length; line++) {
+      const raw = lines[line]!, text = raw.trim()
+      if (text && !text.startsWith('%%')) rows.push({ text, source: { text: raw, line } })
+    }
+    return rows
+  }
   return coalesceFlowchartLines(lines).flatMap(group => {
     const text = group.text.trim()
     if (!text || text.startsWith('%%')) return []
@@ -1488,6 +1496,23 @@ function parseEdgeLine(
   // here as well for labels containing unmatched quote-like characters, where
   // the conservative splitter intentionally leaves the line intact.
   let remaining = line.trim().replace(/;\s*$/, '').trim()
+  // The most common complete production can be emitted without constructing
+  // node-group arrays or edge intermediates. Its restricted ASCII identifiers
+  // contain no class suffix, metadata, text delimiters or marker operators.
+  // Keep the token reader when tracing or collecting conformance notes.
+  if (!notes && !parserObservationActive('flowchart')) {
+    const edge = /^(\w+)\s*-->\s*(\w+)$/.exec(remaining)
+    if (edge) {
+      const source = edge[1]!, target = edge[2]!
+      mentionNode(graph, source, declaredSubgraphIds)
+      trackInSubgraph(subgraphStack, source)
+      mentionNode(graph, target, declaredSubgraphIds)
+      trackInSubgraph(subgraphStack, target)
+      assertDiagramWorkLimit('edges', graph.edges.length + 1)
+      graph.edges.push({ source, target, label: undefined, style: 'solid', hasArrowStart: false, hasArrowEnd: true, startMarker: undefined, endMarker: 'arrow' })
+      return { ok: true }
+    }
+  }
   const nodeNotes = notes ? flowchartNodeNotes(remaining, notes) : undefined
 
   // Parse the first node group (possibly with & separators). A structured
@@ -1516,7 +1541,7 @@ function parseEdgeLine(
     // v11.6 edge IDs (`e1@-->`): the authored ID is modeled as stable edge
     // identity (plan §Flowchart 7) — carried on MermaidEdge.id, re-emitted
     // verbatim by the serializer, and accepted as an op target selector.
-    const edgeIdMatch = remaining.match(EDGE_ID_PREFIX_REGEX)
+    const edgeIdMatch = remaining.startsWith('--') ? null : remaining.match(EDGE_ID_PREFIX_REGEX)
     const edgeId = edgeIdMatch?.[1]
     if (edgeIdMatch) {
       if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'edge-id', edgeIdMatch[0])
@@ -1549,7 +1574,7 @@ function parseEdgeLine(
       if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'link', remaining.slice(0, consumed))
       remaining = remaining.slice(consumed).trim()
       style = arrowStyleFromOp(arrowOp)
-      length = arrowLengthFromOp(arrowOp)
+      if (arrowOp !== '-->') length = arrowLengthFromOp(arrowOp)
       startMarker = startMarkerForOp(arrowOp, arrowMatch.hasArrowStart)
       endMarker = endMarkerForOp(arrowOp)
       hasArrowStart = startMarker !== undefined
@@ -1772,7 +1797,7 @@ function consumeQuotedShapeNode(
   notes?: FlowchartNodeNotes): ConsumedNode | null {
   const suffix = border.text
   for (const spec of QUOTED_SHAPE_DELIMITERS) {
-    if (border.borders !== undefined && spec.shape !== 'rectangle') continue
+    if (spec.open[0] !== suffix[0] || (border.borders !== undefined && spec.shape !== 'rectangle')) continue
     if (!suffix.startsWith(spec.open) || suffix[spec.open.length] !== '"') continue
     const quoteStart = spec.open.length
     const quoteEnd = suffix.indexOf('"', quoteStart + 1)
@@ -1810,6 +1835,14 @@ function consumeNode(
   const identifier = consumeBareNodeId(text)
   if (!identifier) return null
   const suffix = text.slice(identifier.length)
+  if (!notes && (!suffix || /^\s*(?:--|==|~~~|&)/.test(suffix))) {
+    // These terminals cannot be a node suffix. They belong to the next
+    // group separator or arrow, whose original grammar still reads them.
+    mentionNode(graph, identifier.id, declaredSubgraphIds)
+    trackInSubgraph(subgraphStack, identifier.id)
+    if (parserObservationActive('flowchart')) observeParserToken('flowchart', 'node', identifier.id)
+    return { id: identifier.id, remaining: suffix }
+  }
   const metadataNode = consumeMetadataNode(text, identifier, suffix, graph, subgraphStack)
   if (metadataNode) {
     let remaining = metadataNode.remaining
@@ -1826,7 +1859,7 @@ function consumeNode(
   const border = rectangleBorderLabel(suffix)
   const shapeText = border.text
   const hasShape = /^[\[({>]/.test(shapeText)
-  const quotedShapeNode = hasShape && consumeQuotedShapeNode(text, identifier, border, graph, subgraphStack, notes)
+  const quotedShapeNode = hasShape && shapeText.slice(1, 4).includes('"') && consumeQuotedShapeNode(text, identifier, border, graph, subgraphStack, notes)
   if (quotedShapeNode) {
     let remaining = consumeNodeMetadataSuffix(quotedShapeNode.id, quotedShapeNode.remaining, graph, subgraphStack)
       ?? quotedShapeNode.remaining

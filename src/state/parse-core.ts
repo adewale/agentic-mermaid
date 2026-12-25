@@ -354,7 +354,7 @@ export function readStateStatements(lines: readonly StateSourceLine[]): StateSta
   for (let index = 0; index < lines.length; index++) {
     const start = index
     index = quotedRunEnd(lines, start)
-    const text = lines.slice(start, index + 1).map(line => line.text).join('\n')
+    const text = index === start ? lines[start]!.text : lines.slice(start, index + 1).map(line => line.text).join('\n')
     if (text || lines[start]!.noteBody) logical.push({ text, line: start, noteBody: lines[start]!.noteBody, noteOpen: lines[start]!.noteOpen, commentGlued: lines[index]!.commentGlued })
   }
   /** The input line and column of a column in a row, which joins the
