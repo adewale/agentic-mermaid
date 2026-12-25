@@ -2193,6 +2193,19 @@ if a family's Basalt path is not faster than its current one.
     ceiling. A lane with a task-less group keeps ELK. Input that ELK refuses
     today draws in such lanes instead; real drawings must not change.
 
+    Correction of 25 December 2026, about 17:25 UTC: the generated-input
+    evidence above was wrong (its generator repeated itself). Recounted on
+    1,800 distinct generated diagrams: decision 65 moves 17 drawings by
+    rounding only (at most 1e-9 px); decision 67 moves 41 default drawings
+    by more than rounding, up to 167 px, because the old lane layout widened
+    some tasks to match a peer beside them in ELK positions that Swimlane
+    then discards; without ELK each task keeps its own size. Real drawings:
+    0 of 21 change for either decision. One generated diagram now certifies
+    where strict refused it; none is newly refused. The default Swimlane
+    render is 24-30% faster (lanes without task-less groups also skip route
+    extraction and the placement stages). The owner was asked to confirm
+    decision 67 again on this evidence.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
