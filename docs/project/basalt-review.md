@@ -3002,8 +3002,50 @@ verify draws through Basalt.
 - **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
   writer escaping and planted-reference tests pass; corpus digest unchanged.
 
-Response: open, assigned to the one-pass lane by owner decision 55, after this
-merge. It also supplies decision 47's table.
+Response: done on `basalt/one-pass` (owner decision 55). `attribute(name,
+value)` in `written-attributes.ts` spells every attribute of marks, groups,
+markers, the root and the page backdrop; no other file in `src/basalt/svg`
+writes `="${`. The writer no longer checks a value admission has settled:
+palette and authored paints, stroke widths and dashes, fonts, the id prefix
+and link schemes.
+
+Two of the removed checks were not the same check as admission's:
+
+- Paints were checked again after palette resolution, on the substituted
+  text. Admission checks the authored paint and the palette separately. The
+  two could differ only if substitution made a value neither side held.
+- The writer took any `safeCssPaint`; authored styles are admitted by a
+  narrower rule, so that check was only ever looser.
+
+A copy that logged each refusal ran 5,785 constructed inputs (hostile
+paints, widths, dashes, links, prefixes and fonts in every slot of Flowchart,
+State, Swimlane and Agentflow), 898 harvested sources and 4,052 tests. No
+check fired except in the tests that plant a value past admission. That is a
+sample, not a proof.
+
+What changed for a planted value: a fetching or active paint is now found by
+the final scan instead of refused by the writer. A `javascript:` link planted
+past the parser is written, escaped, in `data-href`, which nothing follows;
+the parser's rule is the only check on it.
+
+Decision 47's table, for the four families this writer serves:
+
+| Written value | Entry point | Made safe by |
+|---|---|---|
+| every string attribute | `attribute` | escaped; characters XML cannot carry replaced |
+| every numeric or boolean attribute | `attribute` | formatted |
+| root `style` (palette, font) | `attribute`, as `EncodedValue` | already XML; `"` and `<` encoded again |
+| label text and its `tspan`s | `renderMultilineText` (`multiline-utils.ts`) | its own escaping of each run |
+| title and description text | `escapeDisplayText` | escaped |
+| stylesheet | `commonHeader`, `scopeCss` | fixed text and the admitted font; not escaped as a whole |
+| shadow filter | `buildShadowDefs` | fixed text, two constant colours |
+| tag names | literal unions | closed set |
+
+So attributes are complete by construction, but the document is not: label
+text and the stylesheet have their own ways in. Well-formed is also not the
+same as non-fetching: only admission and the final scan rule out `url(...)`.
+Class, ER, C4, Block and Use Case do not use this writer. The table does not
+support dropping the final scan yet.
 
 ### R21-3 (minor): entry layers left behind by the writer change
 
@@ -3143,7 +3185,13 @@ render.
 - **How to confirm:** typecheck and lint pass; `basalt-writer.test.ts` passes
   under its compact, prefixed and shadowed option set; digest unchanged.
 
-Response:
+Response: fixed with owner decision 56. `writeMarkerDefinitions(markers,
+palette, prefix, colors)` writes each marker once and returns the definitions'
+bytes, their length in the source's spelling (which the Scene limits charge)
+and each marker's source and written descriptor by id. The modes, `originals`,
+the source-accounting tags and `shadowId` are gone, and builds are keyed on
+`[marker, prefix]`. The marker literal visitors only that writer shared are
+folded into `serializeMarkerResource`.
 
 ### R23-2 (minor): the writer passes values through variables its callbacks set
 
@@ -3164,4 +3212,324 @@ Response:
 - **How to confirm:** no `!`-asserted `let` and no `paintAttrs` remain in
   `graph-document.ts`; typecheck passes; digest unchanged.
 
-Response:
+Response: fixed with owner decision 56. `prepareRouteDrawing` returns the
+document header, so the recipe, shell, colours and headers are built before
+lowering; `paintOf` returns `{ written, attrs }`. `definitions` is the one
+value a callback sets, and its type is `| undefined`.
+
+## Round 24, 25 December 2026, 07:35–07:50 UTC
+
+Target: `basalt-backend` at `e9be4cde2` against `090a70bb9`, the code not
+reviewed in round 23 (+152 / -122 lines of src in 7 files): R22-1 (the
+Scene validator reads its limits where used; a test helper opens the table
+and throws on a copy), R22-2 (one Class rule for texts and markers against
+surfaces) and the hand-fixed parts of the batch 7 merge.
+
+**Correctness reviewer: no findings.** Every limit check reads the same
+field with the same comparison and message; `isLongPathData` matches the old
+constant at both sites; the table is still frozen in production and is the
+object the public API exports. A destructured copy at load makes the helper
+throw; removing a check fails the divided tests. The 656 real diagrams and
+600 generated Class renders are byte-identical to the base.
+
+**Design reviewer: one finding,** confirmed in cross-examination: the
+correctness reviewer found the same gap independently, below its bar.
+
+### R24-1 (minor): two Scene modules still copy limits at load, unseen by the test helper
+
+- **Where:** at `e9be4cde2`, `src/scene/scene-validation.ts:35-36`
+  (`MAX_SCENE_NODES`, `MAX_FINAL_SVG_BYTES`, used by the external Scene's
+  byte and node checks at `:97-124`, `:219`, `:225`) and
+  `src/scene/scene-data-snapshot.ts:32-59` (the external snapshot limits);
+  the helper's guard, `src/__tests__/helpers/open-scene-limits.ts:29-30`.
+- **Claim:** the helper stops watching once `scene-validation-core.ts` has
+  loaded, so modules loaded later can copy the table unnoticed. With the
+  table opened, `maxFinalSvgBytes` set to 300 after the renderer loads lets
+  `validateSceneDoc` accept a 2,926-byte external Scene; set before, the
+  same value refuses it. No production effect: the table is frozen.
+- **Introduced by this change:** no; present at `090a70bb9`. R22-1 left these
+  copies deliberately, but its helper's message claims wider coverage.
+- **Suggested change:** read both limits at use in `scene-validation.ts`;
+  have `openSceneLimits` load the whole renderer before it stops watching;
+  then make the snapshot budgets read the table at admission, or state that
+  they are budgets of their own.
+- **How to confirm:** the design reviewer's
+  `scratchpad/review/b/stale2.ts` reports the 300-byte refusal whatever the
+  load order; a copy put back in `scene-validation.ts` makes the drawn-limits
+  test fail when the helper loads.
+
+Response: Fixed on `basalt/batch-5` by "Read the remaining Scene limits where
+they are used (R24-1)". `scene-validation.ts` reads both limits when it checks.
+The snapshot budgets are `externalSceneInputSnapshotLimits()` and
+`externalSceneDocumentSnapshotLimits()`, worked out from the table at each
+admission. `openSceneLimits` loads `src/index.ts` and `src/agent/index.ts`
+before it stops watching, and nothing they load copies a limit; a module
+loaded later, by a dynamic import, is still unseen. With the renderer loaded
+first and `maxFinalSvgBytes` set to 300, `validateSceneDoc` accepted an
+external Scene of 12 shapes before and refuses it now. A copy put back in
+either module makes the helper throw, and one in `scene-validation.ts` fails
+all 18 tests of `basalt-drawn-limits.test.ts`. The corpus digest is unchanged.
+
+## Round 25, 25 December 2026, 08:30–08:50 UTC
+
+Target: `basalt/one-pass` at `08f94959d` against `e9be4cde2` (+336 / -547
+lines of src in 11 files): owner decision 56 (the graph writer spends fixed
+work units as it writes; the recording writer's accounting replay is gone)
+and owner decision 55 (one `attribute()` spells every attribute the graph
+writer writes; the writer's re-checks of paints, widths, dashes, fonts, id
+prefix and link schemes are gone, leaving admission and the final scan).
+
+**Correctness reviewer: no findings.** No unsafe link, paint, font or id
+prefix reached the SVG or the agent action map through render options, style
+specs, registered styles, frontmatter, authored styles, links, State,
+Swimlane or Agentflow sources, or typed bodies (which render from their
+canonical source through the parser); the action map takes its links from
+analysis through `isSafeActionHref`. 4,554 real renders in nine option sets,
+cold and warm, are byte-identical to the base. The final scan refuses active
+content in every mode; fetching paints are refused in strict mode and
+reported in default mode, which the changed tests assert.
+
+**Design reviewer: two findings,** both confirmed in cross-examination; the
+integrator reproduced R25-1 (47 by 47 fan: stroke bottom 3,126.6 against a
+viewBox height of 3,102.6; at 40 by 40 the viewBox contains it).
+
+### R25-1 (important): when the writer's allowance runs out, paint is left out of the viewBox
+
+- **Where:** at `08f94959d`, `src/basalt/svg/graph-document.ts:113` (units),
+  `:166` (allowance), `:421` and `:459` (`pay`), `:567`
+  (`if (!conditional && node.captured)` gates the extents), `:581`
+  (`uncertain: work.exhausted`); `src/scene/paint-certification.ts:171`.
+- **Claim:** running out skips no work: every mark is still written and the
+  checker counts from zero. But marks written after it are left out of the
+  viewBox extents, so their paint past the canvas is clipped in the SVG
+  users receive, and the checker starts spent. Every such receipt also
+  gains a false OUTPUT_SCOPE "Emitted document context or marker resource
+  differs from retained paint evidence", because `uncertain` now copies
+  `exhausted`.
+- **Evidence:** `flowchart LR` with every `A{i} --> B{j}` for a 47 by 47 fan
+  and `style B46 stroke-width:128px`: viewBox height 3,102.6, B46's stroke
+  reaches 3,126.6, 24 px clipped; render "unverified". A zigzag route clips
+  at 12,498 points and not at 12,497. No real diagram runs out.
+- **Introduced by this change:** the clipping is already present at
+  `e9be4cde2` at a different threshold; the false OUTPUT_SCOPE is new.
+- **Suggested change:** the viewBox joins every written mark's paint,
+  paid for or not (drop `!conditional && node.captured` at `:567`); pass
+  `uncertain: false`.
+- **How to confirm:** in `basalt-writer.test.ts`, `routed(most + 1)` with a
+  128 px stroke has the same viewport as `routed(most)`, and no OUTPUT_SCOPE
+  "differs" issue; both fail at `08f94959d`.
+
+Response: fixed on `basalt/one-pass`. The viewBox joins every written mark's
+paint, and the writer passes `uncertain: false`; running out is still recorded
+as `exhausted`, so such a drawing is never certified. A route one point past
+the allowance, beside a 128 px stroke, now keeps the viewport of the route
+that fits, and its receipt has no OUTPUT_SCOPE issue. Both tests fail at
+`08f94959d`.
+
+### R25-2 (minor): the paint-work test restates the drawing's mark census
+
+- **Where:** at `08f94959d`, `src/__tests__/basalt-writer.test.ts:331-335`
+  (`fixed = 3 * 4 + 2 * 16 + 4 + (6 + 3 * 4) + 2 * (6 + 2 * 4)`).
+- **Claim:** the expected value copies the implementation's accounting mark
+  by mark, so a harmless change to the marks this drawing writes breaks it;
+  decision 56's contracts (32 units a point, no growth with text, palette or
+  prefix, a drawing that runs out is never certified) do not need it.
+- **Introduced by this change:** yes.
+- **Suggested change:** measure the fixed part, e.g.
+  `paintWork(routed(2)).operations - 2 * 32`, and keep the slope and the
+  `most`/`most + 1` boundary on it.
+- **How to confirm:** the test passes; changing a shape's unit cost no
+  longer breaks it, changing the 32-unit slope does.
+
+Response: done on `basalt/one-pass`. The test measures the fixed part from a
+two-point route. It passes with a mark at 5 units and fails with a point at 33.
+
+## Round 26, 25 December 2026, 10:35–11:10 UTC
+
+Target: `basalt/construct` at `e96230c57` against its merge base
+`e9be4cde2` (+1,347 / -445 lines of src in 118 files, most of them tests):
+owner decisions 45 and 52, paint certification computed only when asked
+(library, CLI `--certificates`, MCP `certify: true`, terminal receipts,
+late reads, public `certify: true`), and plan item 13, the graph writer
+keeping paint records only for a request that asks.
+
+Both reviewers found the hosted PNG gap independently. Of seven proposed
+findings, six survived cross-examination; one was refuted (a layout's late
+read omitting the experiment scope: that read certifies the drawing already
+made and draws nothing, 0 of 66 certificates differ). Two that describe one
+piece of code are merged as R26-4. The integrator reran R26-1 (CLI
+`--certificates` throws cold and returns a failed certificate after a late
+read in the same process; the base refuses both ways).
+
+### R26-1 (important): whether a request that asks to be refused is refused depends on the output cache
+
+- **Where:** at `e96230c57`, `src/graphical-render.ts:339` (a cache hit
+  holding a certificate returns without `paintCertificationRefuses`);
+  `src/shared/graphical-output.ts:46` (only `'refuse'` refuses); the cache
+  key does not include the ask; `certificateOnRequest`'s cached return.
+- **Claim:** a `'report'` ask (`certify: true`, a late read of
+  `receipt.layoutCertification`, the `*WithReceipt` Code Mode calls,
+  `svgWitness`) stores its certificate in the shared output cache, including
+  a failure that cannot be drawn. A later `'refuse'` ask with the same
+  options (CLI `--certificates`, MCP `certify: true`, documented as "refusing
+  as verify does") hits the entry and returns the SVG with the failed
+  certificate instead of throwing `PAINT_LAYOUT_CERTIFICATION_FAILED`.
+- **Evidence:** `flowchart TD` with 70 lines `A{i}[text {i}] --> B{i}[t]`
+  and `style B{i} stroke-width:120px` (certificate failed, 64 issues, not
+  drawable). `renderSourceToFormatWithReceipt(src, 'svg', { certificates:
+  true })` throws cold; after `renderMermaidSVGWithReceipt(src).receipt
+  .layoutCertification` in the same process it returns status `failed`.
+  MCP `render_svg` with `certify: true` behaves the same. Reachable when one
+  process mixes the two asks (a library caller or an in-process host of the
+  tool handlers); no sequence inside the stdio MCP server alone was found.
+- **Introduced by this change:** yes (`1a7fabd3d`, `6040dc8b8`).
+- **Suggested change:** the refusal is decided wherever a certificate is
+  returned to a request that asks, cache hit or not: on a hit with a
+  certificate, `paintCertificationRefuses(request, certificate)` before
+  returning, and the same in `certificateOnRequest`.
+- **How to confirm:** an output-cache test: render the source with
+  `certify: true`, then `withCertificationAsked('refuse', () =>
+  renderMermaidSVGWithReceipt(src))` throws, as it does cold; fails at
+  `e96230c57`.
+
+Response: fixed in `4f4bcce` (construct). A hit holding a certificate
+decides `paintCertificationRefuses` before returning, as a cold render
+does. `certificateOnRequest` needs no change: it runs under `'report'`, and
+only for a render that did not ask. The output-cache test "a refusing ask is
+refused on a hit holding a failed certificate, as it is cold" stores the
+certificate through `certify: true` and through a late read, then asks to be
+refused. It fails at `e96230c57` ("did not throw") and passes after.
+The reproduction now throws after a late read, as cold, for both CLI
+`--certificates` and MCP `certify: true`.
+
+### R26-2 (important): hosted `render_png` through the isolate loses the only sign of an uncertified layout
+
+- **Where:** at `e96230c57`, `src/shared/receipt-certification.ts:12-19`
+  (`drawnLayouts`, a WeakMap beside the receipt);
+  `src/mcp/hosted-tool-runtime.ts:58` (the projection crosses the isolate
+  as JSON); `src/mcp/hosted-server.ts:454`, `:469`
+  (`mcpDrawnLayoutWarnings(result.receipt)` on the revived receipt);
+  `website/src/png-wasm.ts:87`, `:125`.
+- **Claim:** without `certify`, `LAYOUT_UNCERTIFIED` is the only sign that
+  a drawing's final family check failed, and its evidence lives only in a
+  WeakMap keyed by the receipt object. Production sends heavy diagrams
+  through the loader isolate (`isolateHeavyHostedTools`), whose payload is
+  JSON, so hosted `render_png` returns no certificate and no warning: the
+  missing evidence reads as a clean drawing. Hosted `render_svg` computes
+  its warnings inside the isolate and still warns, so the surfaces
+  disagree, and `RENDER_WARNINGS_NOTE` promises the warning.
+- **Evidence:** the overlap injection of `cli-error-envelope.test.ts` with a
+  hosted context whose `runTool` JSON-round-trips `runHostedTool` and whose
+  `renderPng` projects through it: `render_png` inline warns
+  (`nodeOverlaps`); through the isolate, no certificate and no warning;
+  `render_svg` through the isolate warns. At the base every path reported
+  the geometry as uncertified. The existing test passes because its
+  context has no `runTool`.
+- **Introduced by this change:** yes (`10591d7b1`, `1a7fabd3d`).
+- **Suggested change:** carry the evidence as plain data, not in a side
+  table: a field of the projection payload (or of the receipt's data), and
+  delete `drawnLayouts` and its re-attachment.
+- **How to confirm:** that hosted context in the "uncertified drawing" test
+  expects one `LAYOUT_UNCERTIFIED` for `render_png`; fails at `e96230c57`.
+
+Response: open. The red test is written: the "uncertified drawing" test
+with a hosted context whose `runTool` JSON-round-trips `runHostedTool` and
+whose `renderPng` projects through it. At `e96230c57`, isolated
+`render_png` returns no warnings where one `LAYOUT_UNCERTIFIED` is
+expected. The fix waits for the owner's choice of carrier: a receipt field
+(public) or the projection payload.
+
+### R26-3 (important): a layout nobody asked to certify keeps its whole drawing alive
+
+- **Where:** at `e96230c57`, `src/agent/family-layouts.ts:146-150` (the
+  closure `retainRenderedPaintCertification` stores captures `request` and
+  `result`; `validatePositionedDrawing` caches the drawing beside it);
+  `src/agent/core.ts:523`.
+- **Claim:** every caller of `layoutMermaid` or `layoutMermaidWithReceipt`
+  that keeps the layout now keeps its drawing too, until it reads the
+  certificate. The SVG path in the same change chose the opposite for this
+  reason (`graphical-render.ts:372`: holding the drawing "would keep about
+  20 times a receipt's memory alive"), so the change has two late-read
+  strategies, and the layout one is worse on memory than today.
+- **Evidence:** `layoutMermaidWithReceipt` over the 217 real Flowchart and
+  State diagrams in one process, full GC, `heapUsed`, `BUN_OPTIONS` unset:
+  results kept, base 64.3 MB, head 71.1 MB (about 4.7 against 48 KB a kept
+  layout); results dropped, 63.3 against 60.5 MB; reading the certificate
+  brings head to 64.5 MB. Both reviewers measured it. The memory is held
+  while the caller holds the result; it does not grow across requests.
+- **Introduced by this change:** yes (`1a7fabd3d`).
+- **Suggested change:** one late-read strategy: keep the request and its
+  captured scopes, and on first read lay out again under the ask and take
+  that certificate, as `certificateOnRequest` does; delete
+  `validatePositionedDrawing` if only the closure needs it. One
+  `captureRenderScope()` then serves both sites instead of the three
+  capture helpers.
+- **How to confirm:** kept layouts over those 217 diagrams are no higher
+  than the base; the late-read equality cases still pass.
+
+Response: fixed in `efd01c0` and `0752541` (construct). A late read lays
+the request out again under the ask, inside request-local caches, as
+`certificateOnRequest` draws again. `validatePositionedDrawing` still draws
+and validates every layout but keeps nothing. One `captureRenderScope()`
+serves the three late reads. The closure is built in its own function: a
+JSC closure shares its function's scope, and built inline it kept the
+`FamilyLayoutResult` alive through the projection closure beside it.
+
+heapUsed after GC, 205 real Flowchart/State diagrams (e9be4cde2 → head):
+- kept, unread: 65.2 → 63.1 MB
+- dropped, read: 64.1 → 67.3 MB
+- kept, read: 65.3 → 68.5 MB
+
+What kept layouts hold is 1.0 MB at both. The remainder survives dropping
+the results. It is the second layout's compiled code (+746
+FunctionCodeBlocks, +837 strings), bounded by work as at the base: the base
+reaches 70.1 MB after laying the corpus out three times.
+
+The agent-family-layouts test "a late read of a layout certificate" covers
+six families: unread checks nothing; the late read checks once, lays out
+once and equals an up-front ask. It fails at `e96230c57` (drawnAgain 0).
+
+### R26-4 (minor): the drawn viewport is mended from the certificate's records, and the SVG change it makes is unrecorded
+
+- **Where:** at `e96230c57`, `src/scene/paint-viewport.ts:31`, `:44-59`
+  (`unobservedPaint`, `retainUnobservedPaint`, `drawnPaint`, the `leafKey`
+  string surgery on `'.label.'`); `src/scene/direct-drawing.ts:185-215`;
+  `src/scene/positioned.ts` (`positionedPaintRepair`).
+- **Claim:** `inspectPaint` marks leaves the work allowance did not observe
+  as conditional, which only the certificate needs; a WeakMap keyed by the
+  inspection then marks them as paint again so the viewport includes them.
+  Drawn geometry depends on certificate-only state and corrects for it.
+  The correction is right (the base clipped paint past the allowance), but
+  it changes SVG, which the branch describes as unchanged.
+- **Evidence:** `basalt-viewport.test.ts`'s 100-edge-colour input: base
+  viewBox `0 0 938.96875 6542.625` with the 200 px stroke clipped;
+  `e96230c57` `-60 0 999 6960.9157653`. The stroked control is
+  byte-identical. Generated input only; corpus digest unchanged.
+- **Introduced by this change:** the SVG change, yes, and in the right
+  direction; the clipping was already at the base.
+- **Suggested change:** fold the envelope of every unconditional leaf into
+  extrema as `inspectPaint` visits it, regardless of the bound, keep them
+  with the `DirectDrawing`, and delete the side table and the `paints`
+  parameter (as the Basalt writer does after R25-1); record the SVG change
+  past the allowance in the batch's evidence.
+- **How to confirm:** those names are gone from `src`; digest
+  941988ad53012461; `basalt-viewport.test.ts` passes and its exhausted case
+  fails at `e9be4cde2`.
+
+Response: fixed in `03950cd` (construct). `inspectPaint` folds the
+envelopes of every unconditional leaf into extrema as it visits them,
+whatever the allowance observed. `DirectDrawing.extrema` sizes both the
+written viewport and the certificate's (`emittedViewport`). Deleted:
+`unobservedPaint`, `retainUnobservedPaint`, `drawnPaint`, the `leafKey`
+surgery and the `paints` parameter. The SVG change is recorded in the
+commit: e9be4cde2 `0 0 938.96875 6542.625` (clipped), now
+`-60 0 999 6960.9157653`; the stroked control is byte-identical. The 822
+records are equal to e9be4cde2.
+
+After the merge of one-pass (decisions 55, 56, 59: the writer's allowance
+and units deleted), the 100-colour input no longer spends the allowance on
+either pipeline (no CHECK_BUDGET). Its
+`basalt-viewport.test.ts` row keeps the viewBox assertions and still fails
+at e9be4cde2. The writer's spent case gained the same assertion in
+basalt-writer's "a very large drawing": 40,000 routed points with a 128px
+stroke keep the small drawing's viewport.

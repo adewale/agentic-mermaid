@@ -55,27 +55,27 @@ test('viewport wrapping preserves an actual host failure and restores the surrou
 
 // The drawn viewport holds every painted stroke, whatever the paint work
 // allowance observed: the allowance belongs to the certificate (plan
-// decision 45). One hundred edge colours each write a marker definition,
-// whose characters exhaust the allowance; before the fix the stroke of A left
-// the viewBox once they did. Scene assertions lift the allowance, so this
-// runs as a public render runs, with them off.
-test('the viewBox holds a stroke past the canvas, before and after the paint allowance is spent', () => {
+// decision 45). At e9be4cde2 one hundred edge colours each wrote a marker
+// definition whose characters spent the allowance, and the stroke of A left
+// the viewBox. Since the writer's allowance and units were deleted
+// (decisions 55, 56, 59) this input no longer spends it; the writer's spent case is
+// basalt-writer.test.ts's "a very large drawing". This runs as a public
+// render runs, with Scene assertions off.
+test('the viewBox holds a stroke past the canvas, with one hundred edge colours', () => {
   const stroked = 'flowchart LR\nA((x)) --> B\nstyle A stroke-width:200px,stroke:#f00'
-  const exhausting = [stroked, ...Array.from({ length: 100 }, (_, i) => `B --> C${i}`),
+  const coloured = [stroked, ...Array.from({ length: 100 }, (_, i) => `B --> C${i}`),
     ...Array.from({ length: 100 }, (_, i) => `linkStyle ${i + 1} stroke:#${(0x100000 + i * 4099).toString(16).slice(-6)}`)].join('\n')
   const probe = `
     const { renderMermaidSVG, renderMermaidSVGWithReceipt } = await import(${JSON.stringify(new URL('../index.ts', import.meta.url).href)});
-    console.log(JSON.stringify(${JSON.stringify([stroked, exhausting])}.map(source => {
+    console.log(JSON.stringify(${JSON.stringify([stroked, coloured])}.map(source => {
       const plain = renderMermaidSVG(source), asked = renderMermaidSVGWithReceipt(source), certificate = asked.receipt.layoutCertification;
-      return { plain, asked: asked.svg, repairs: certificate.repairs, viewport: certificate.viewport, codes: certificate.issues.map(issue => issue.code) };
+      return { plain, asked: asked.svg, repairs: certificate.repairs, viewport: certificate.viewport };
     })));
   `
   const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
   expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
-  const [shown, spent] = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<{ plain: string; asked: string; repairs: string[]; viewport: object; codes: string[] }>
-  expect(spent!.codes).toContain('CHECK_BUDGET')
-  expect(shown!.codes).not.toContain('CHECK_BUDGET')
-  for (const row of [shown!, spent!]) {
+  const rows = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<{ plain: string; asked: string; repairs: string[]; viewport: object }>
+  for (const row of rows) {
     expect(row.asked).toBe(row.plain)
     const [x, y, width, height] = /<svg[^>]*\bviewBox="([^"]+)"/.exec(row.plain)![1]!.split(' ').map(Number) as [number, number, number, number]
     const [cx, cy, r, stroke] = /<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"[^>]*stroke-width="([^"]+)px"[^>]*data-id="node-shape:A"/.exec(row.plain)!.slice(1).map(Number) as [number, number, number, number]

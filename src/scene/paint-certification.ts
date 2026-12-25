@@ -111,10 +111,6 @@ export interface PaintCertificationOptions {
   /** The writer has already chosen and emitted this viewport. Check it in
    * place; certification must not calculate another repair after emission. */
   readonly emittedViewport?: { readonly expanded: boolean; readonly viewport: PaintViewport }
-  /** The caller counts the checker's own work (decision 15): the count starts
-   * from zero rather than from the emission's paid prefix. A check the shared
-   * limits stop is reported as CHECK_BUDGET and never certified. */
-  readonly ownWork?: Readonly<Record<string, never>>
 }
 
 /** Compatibility adapter for the existing projection's declaration order. The
@@ -176,11 +172,12 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   visitLabels?.(label)
   if (emissionWork?.uncertain) outputScope('Emitted document context or marker resource differs from retained paint evidence')
   let pairs = 0
-  // The original retained-Scene path starts this same predicate controller
-  // without a direct-drawing capture prefix; a caller counting its own work
-  // starts from zero too, though a spent emission stays spent. Context and
-  // occurrence uncertainty above remains binding in every model.
-  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, options.ownWork ? { operations: 0, exhausted: emissionWork?.exhausted ?? false } : emissionWork?.workModel === 'retained-scene' ? undefined : emissionWork), work = budget.step
+  // The checker continues from the work the original renderer's capture paid,
+  // if it recorded any; a drawing whose emission recorded none (the Basalt
+  // writer's, decision 15) starts from zero. A check the shared limits stop
+  // is reported as CHECK_BUDGET and never certified. Context and occurrence
+  // uncertainty above remains binding either way.
+  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, emissionWork), work = budget.step
   const surfaces = tree(solidInteriors(scene, inspection.primitives), work)
   type TextBatch = { bounds: Rectangle; order: number; count: number; surfaces?: Surface[] | null }
   const textBatches = new Map<readonly SceneOwner[], TextBatch>(), texts: ScenePaintPrimitive[] = [], connectors: ScenePaintPrimitive[] = []

@@ -7,7 +7,6 @@ import type { RouteStorage } from '../../basalt/graph/route/model.ts'
 import * as paintReader from '../../basalt/svg/paint-read.ts'
 import { writeRouteGraphSvg, type WrittenGraphDocument } from '../../basalt/svg/graph-document.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../../experimental-performance.ts'
-import { directEmissionWorkOf } from '../../scene/direct-paint-emission.ts'
 import { paintPrimitiveReadSource } from '../../scene/inspection.ts'
 import * as assertions from '../../scene/assertions.ts'
 import type { PaintLayoutCertification } from '../../scene/paint-certification.ts'
@@ -51,8 +50,6 @@ export function writeFinished({ state, canvas, request }: { readonly state: Rout
 export function paintRecords(output: WrittenGraphDocument) {
   return output.paint!.inspection.primitives.map(primitive => ({ primitive, read: paintPrimitiveReadSource(primitive)! }))
 }
-/** The writer's paid paint work, and whether any of it stayed uncertain. */
-export function paintWork(output: WrittenGraphDocument) { return directEmissionWorkOf(output.paint!.inspection)! }
 
 /** One public render, with the document Basalt wrote for it. */
 export function renderOnBasalt(source: string, options: RenderOptions = {}, render: typeof renderMermaidSVGWithReceipt = renderMermaidSVGWithReceipt): BasaltRender {

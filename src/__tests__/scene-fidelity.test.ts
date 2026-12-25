@@ -19,7 +19,7 @@ import { resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-c
 import { BUILTIN_RENDER_HOOKS } from '../render-family-hooks.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
 import { DefaultBackend } from '../scene/backend.ts'
-import { admitSceneDocument, admitBackendSceneDocument, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
+import { admitSceneDocument, admitBackendSceneDocument, externalSceneDocumentSnapshotLimits, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
 import { buildExternalScene, EXTERNAL_SCENE_API_VERSION } from '../scene/external-scene.ts'
 import { sceneFidelityProblems } from '../scene/fidelity.ts'
 import { inspectScenePrimitives } from '../scene/inspection.ts'
@@ -350,7 +350,7 @@ describe('built-in Scene cross-checks', () => {
 
 describe('bounded Scene admission snapshot', () => {
   // Small limits stand in for the multi-megabyte production ones.
-  const limits = { ...EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, maxTextBytes: 30, maxPropertyKeyBytes: 6, maxAggregatePropertyKeyBytes: 12 }
+  const limits = { ...externalSceneDocumentSnapshotLimits(), maxTextBytes: 30, maxPropertyKeyBytes: 6, maxAggregatePropertyKeyBytes: 12 }
   test.each([
     ['ASCII text under the byte limit but over the three-byte bound', { a: 'x'.repeat(14), b: 'y'.repeat(16) }, undefined],
     ['ASCII text one byte over', { a: 'x'.repeat(15), b: 'y'.repeat(16) }, 'text values exceed the aggregate 30-byte limit'],
