@@ -26,8 +26,22 @@ type EnvelopePrimitive = Readonly<{ visibility?: 'conditional'; bounds?: Readonl
 /** A canvas joined with painted envelopes. */
 export type PaintExtrema = Readonly<{ x0: number; y0: number; x1: number; y1: number }>
 
+/** Whether a leaf paints only in some state: its own visibility is
+ * conditional (a hover target), it sits in a conditional group, or its group
+ * opacity is not finite. The drawn viewport holds only unconditional paint.
+ * A failed capture (the work allowance spent, or data that could not be
+ * copied) is not a condition of paint: the leaf is written all the same. The
+ * recorder sets a primitive's `visibility` from this predicate, or from a
+ * failed capture, which only a direct drawing has and which folds its own
+ * extrema with this predicate (review R28-1). */
+export function conditionalPaint(node: Readonly<{ visibility?: 'conditional' }>, conditional: boolean, groupOpacity: number): boolean {
+  return conditional || node.visibility === 'conditional' || !Number.isFinite(groupOpacity)
+}
+
 /** The canvas joined with every unconditional painted envelope: the one union
- * that sizes a viewport from the envelopes recorded as a drawing was drawn. */
+ * that sizes a viewport from the envelopes recorded as a drawing was drawn.
+ * A Scene inspection records no failed capture, so its `visibility` is
+ * `conditionalPaint`'s answer. */
 export function paintEnvelopeExtrema(width: number, height: number, primitives: readonly EnvelopePrimitive[]): PaintExtrema {
   let x0 = 0, y0 = 0, x1 = width, y1 = height
   for (const primitive of primitives) {

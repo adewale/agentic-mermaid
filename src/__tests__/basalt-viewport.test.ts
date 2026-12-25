@@ -125,3 +125,19 @@ test('the viewBox holds a stroke past the canvas once the Scene drawing allowanc
   }
   expect(row.repairs).toEqual(['expand-viewport'])
 }, 60000)
+
+test('hover-only paint does not widen the viewBox, on the direct path or the Scene path', () => {
+  // The hover target repeats the slice with a 40px emphasis stroke, painted
+  // only on hover; the drawn slices have none past the canvas (review R28-1).
+  const source = '---\nconfig:\n  pie:\n    highlightSlice: hover\n  themeVariables:\n    pieStrokeWidth: 40px\n    pieOuterStrokeWidth: 0px\n---\npie\n  "A" : 50\n  "B" : 30\n  "C" : 20'
+  const probe = `
+    const { renderMermaidSVG } = await import(${JSON.stringify(new URL('../index.ts', import.meta.url).href)});
+    console.log(/<svg[^>]*\\bviewBox="([^"]+)"/.exec(renderMermaidSVG(${JSON.stringify(source)}))[1]);
+  `
+  const viewBoxes = ['0', '1'].map(assertions => {
+    const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: assertions }, stdout: 'pipe', stderr: 'pipe' })
+    expect({ assertions, status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ assertions, status: 0, error: '' })
+    return { assertions, viewBox: new TextDecoder().decode(result.stdout).trim() }
+  })
+  expect(viewBoxes).toEqual([{ assertions: '0', viewBox: '-57 -37 488.560136789 351' }, { assertions: '1', viewBox: '-57 -37 488.560136789 351' }])
+}, 60000)

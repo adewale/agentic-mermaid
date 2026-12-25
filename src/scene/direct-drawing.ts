@@ -16,7 +16,7 @@ import { createCommonColorPhaseResolver, type DiagramColors } from '../theme.ts'
 import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../svg-structure.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
-import type { PaintExtrema } from './paint-viewport.ts'
+import { conditionalPaint, type PaintExtrema } from './paint-viewport.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -192,7 +192,10 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   // `conditional` says only that its capture failed (the allowance spent, or
   // data it could not copy); it is written all the same. A group's says its
   // paint is conditional or its shell, and so its placement, was not
-  // captured, and its leaves are left out, as they were before.
+  // captured. The viewport holds a leaf unless `conditionalPaint` says it
+  // paints only in some state (a hover target, a conditional group), as the
+  // Scene inspection's viewport does (review R28-1). A failed capture is
+  // recorded separately and does not exclude it.
   let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height
   const extend = (from: number): void => {
     for (let i = from; i < primitives.length; i++) {
@@ -216,12 +219,12 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
         groups.pop()
       } else if (occurrence) {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
-        recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional || !bound, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner)
-        if (!occurrence.conditional) extend(from)
+        recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner, !bound)
+        if (!conditionalPaint(fragment.node, occurrence.conditional === true, occurrence.groupOpacity ?? 1)) extend(from)
       } else {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
-        recorder.leaf(fragment.node, key, undefined, undefined, !bound)
-        extend(from)
+        recorder.leaf(fragment.node, key, undefined, undefined, false, 1, undefined, !bound)
+        if (!conditionalPaint(fragment.node, false, 1)) extend(from)
       }
     }
   }

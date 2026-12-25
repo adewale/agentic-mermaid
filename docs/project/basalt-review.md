@@ -3721,7 +3721,19 @@ layout JSON; no deleted test leaves a public contract unasserted.
   with Scene assertions off and on: both viewBoxes equal the base's; red at
   `2651a1359`. Digest `941988ad53012461` unchanged.
 
-Response:
+Response: fixed (construct). `conditionalPaint(node, conditional,
+groupOpacity)` in `src/scene/paint-viewport.ts` is the one predicate for
+paint shown only in some state. The recorder sets a primitive's
+`visibility` from it, or from a failed capture, now passed as its own
+`uncaptured` flag (the recorded visibility is unchanged). `inspectPaint`
+folds a leaf unless the predicate holds; a failed capture no longer
+decides. A Scene inspection records no failed capture, so
+`paintEnvelopeExtrema`'s visibility test is the same predicate. The pie
+is `-57 -37 488.560136789 351` with Scene assertions off and on (it was
+`-59 -39 494.127773676 355` off). The test is basalt-viewport's "hover-only
+paint does not widen the viewBox", red at `2651a13`. The 822 records equal
+`cb5a228` apart from the R26-2 `uncertifiedLayout` field on fail4#3, whose
+SVG hash is unchanged.
 
 ### R28-2 (minor): a value written on a returned layout becomes its frozen receipt's certificate
 

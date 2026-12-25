@@ -8,6 +8,7 @@ import type { Point2D } from '../shared/transformed-bounds.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import type { PaintPathRingSegments } from './paint-certification.ts'
 import type { SketchPaintEvidence, SketchPaintLeaf } from './sketch-evidence.ts'
+import { conditionalPaint } from './paint-viewport.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -318,8 +319,11 @@ export function retainTurnedPaintOutline(primitive: ScenePaintGeometry, matrix: 
 export function createOwnedDirectPaintRecorder(header: PaintInspectionHeader) {
   const recorder = createPaintRecorder(header, undefined, true)
   return {
-    leaf(node: DirectPaintEntry['node'], key: string, parentMatrix?: AffineMatrix, ancestors: readonly SceneOwner[] = emptyAncestors, conditional = false, groupOpacity = 1, owner?: SceneOwner) {
-      recorder.leaf(node, key, parentMatrix, ancestors, conditional, groupOpacity, owner)
+    /** `conditional`: the leaf's group paints conditionally. `uncaptured`:
+     * the leaf's capture failed; it is written all the same, and the
+     * certificate does not check it. */
+    leaf(node: DirectPaintEntry['node'], key: string, parentMatrix?: AffineMatrix, ancestors: readonly SceneOwner[] = emptyAncestors, conditional = false, groupOpacity = 1, owner?: SceneOwner, uncaptured = false) {
+      recorder.leaf(node, key, parentMatrix, ancestors, conditional, groupOpacity, owner, undefined, uncaptured)
     },
     finish: recorder.finish,
     /** The primitives recorded so far, in order; a leaf may record more than one. */
@@ -392,7 +396,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     if (unmeasured.length) unmeasuredTexts.set(inspection, unmeasured)
     return inspection
   }
-  const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined): ScenePaintGeometry => {
+  const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined, uncaptured = false): ScenePaintGeometry => {
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
     const source = direct ? directPaintSource(node) : undefined
     const hidden = groupOpacity === 0 || nonPainting(node)
@@ -408,7 +412,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       owner: direct && ancestors.includes(owner) ? owner : ownerSnapshot(owner),
       ancestors,
       order: primitives.length, coverage: status,
-      ...(conditional || node.visibility === 'conditional' || !Number.isFinite(groupOpacity) ? { visibility: 'conditional' as const } : {}),
+      ...(uncaptured || conditionalPaint(node, conditional, groupOpacity) ? { visibility: 'conditional' as const } : {}),
       ...(groupOpacity < 1 ? { groupOpacity } : {}),
       ...(measured ? { bounds: bounds! } : {}),
       ...(!hidden && !measured ? { reason: node.kind === 'document' ? 'opaque-visible-content' : 'missing-paint-geometry' } : {}),
