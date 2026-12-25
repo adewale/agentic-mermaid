@@ -44,7 +44,9 @@ function cpu() {
   symbols.clock_gettime(3, address)
   return Number(spec[0]) * 1e3 + Number(spec[1]) / 1e6
 }
-let seed = 412775
+const order = Number(process.env.FIRST_RENDER_SEED ?? 412775)
+if (!Number.isInteger(order) || order < 0 || order > 0xffffffff) throw Error('Expected an unsigned 32-bit seed')
+let seed = order
 function shuffled<T>(xs: T[]): T[] {
   const values = xs.slice()
   for (let j = values.length - 1; j > 0; j--) {
@@ -56,7 +58,11 @@ function shuffled<T>(xs: T[]): T[] {
   }
   return values
 }
-const median = (v: number[]) => v.slice().sort((x, y) => x - y)[Math.floor(v.length / 2)]!
+function median(values: number[]) {
+  const ranked = values.slice().sort((a, b) => a - b)
+  const mid = Math.floor(ranked.length / 2)
+  return ranked.length % 2 ? ranked[mid]! : (ranked[mid - 1]! + ranked[mid]!) / 2
+}
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
 const gm = (v: number[]) => Math.exp(sum(v.map(Math.log)) / v.length)
 const inputs = shuffled(diagrams).map(({ id, family, source }) => ({
@@ -89,8 +95,7 @@ const summary = (first: boolean) => {
     speedup: geometricMs[0]! / geometricMs[1]!, gapToPele: geometricMs[1]! / geometricMs[2]!,
     totalSpeedup: totalMs[0]! / totalMs[1]!, totalGapToPele: totalMs[1]! / totalMs[2]! }
 }
-const result = { inputs: inputs.length, corpus, arms, mode, rounds, bun: Bun.version,
+const result = { inputs: inputs.length, corpus, arms, mode, rounds, order, bun: Bun.version,
   firstTraversal: summary(true), resident: summary(false) }
 console.log(JSON.stringify(result, null, 2))
 writeFileSync(output, JSON.stringify({ ...result, rows: inputs.map(({ source, ...measurement }) => measurement) }))
-

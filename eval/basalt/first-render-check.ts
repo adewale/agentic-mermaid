@@ -38,6 +38,7 @@ for (const { source, id, family } of await realDiagrams()) {
   if (events.some(e => e.kind === 'cache' && e.owner === 'graphical-output' && e.outcome === 'hit')) throw Error('Output reuse')
   const placed = agent.layoutMermaidWithReceipt(source)
   const { svg, painting } = paint(source)
+  if (rows.length % 25 === 0) console.error('Capturing', rows.length, id)
   rows.push({ id, kind, source: hash(source), svg: hash(artifact.svg), receipt: fingerprint(artifact.receipt),
     certification: artifact.receipt.layoutCertification?.status, layout: fingerprint(placed),
     paintedSvg: hash(svg), quality: score(placed.layout, { svg, painting, source }),
