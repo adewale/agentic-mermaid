@@ -3,7 +3,7 @@ import type { PaintRootRead } from '../../scene/direct-paint-emission.ts'
 import type { CommonDocumentRecipe } from '../../scene/drawing.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { safeCssFontFamily } from '../../shared/css-font.ts'
-import { buildStyleBlock, visitSvgOpenTagParts, visitSvgRootAttributeParts, type DiagramColors } from '../../theme.ts'
+import { buildStyleBlock, visitSvgOpenTagParts, visitSvgRootAttributeParts } from '../../theme.ts'
 
 
 /** Capture the common source-owned recipe, not an SVG/CSS serialization. */

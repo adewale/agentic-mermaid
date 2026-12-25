@@ -1,61 +1,7 @@
-import { collectNodePathLiteral, documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
+import { documentPathLiteral, documentRulePathLiteral, taggedDocumentPathLiteral, flagPathLiteral, storedDataPathLiteral, cloudPathLiteral, bracePathLiteral, delayPathLiteral, textPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import type { DocumentNodePathProgram, SemanticNodePathProgram } from '../../shape-outline.ts'
 import type { Point } from '../../types.ts'
 
-/** Projection of the closed source templates, not an admitted command stream.
- * Vertices and controls keep separate callbacks and ownership/role checks. */
-export function mapSemanticPathProgram<P, Q>(program: DocumentNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar?: (value: number) => number): DocumentNodePathProgram<Q>
-export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar?: (value: number) => number): SemanticNodePathProgram<Q>
-export function mapSemanticPathProgram<P, Q>(program: SemanticNodePathProgram<P>, vertex: (point: P) => Q, control: (point: P) => Q, scalar: (value: number) => number = value => value): SemanticNodePathProgram<Q> {
-  const doc = (value: DocumentNodePathProgram<P>): DocumentNodePathProgram<Q> => ({ kind: 'document-path', start: vertex(value.start), topRight: vertex(value.topRight), rightShoulder: vertex(value.rightShoulder), firstControl: control(value.firstControl), middle: vertex(value.middle), secondControl: control(value.secondControl), leftShoulder: vertex(value.leftShoulder) })
-  switch (program.kind) {
-    case 'document-path': return doc(program)
-    case 'lined-document-path': return ({ kind: 'lined-document-path', sheet: doc(program.sheet), ruleStart: vertex(program.ruleStart), ruleEnd: vertex(program.ruleEnd) })
-    case 'text-path': return ({ kind: 'text-path', at: vertex(program.at) })
-    case 'tagged-document-path': {
-      if (program.vertices.length !== 6 || program.controls.length !== 2) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: ([control(program.controls[0]), control(program.controls[1])] as const) })
-    }
-    case 'flag-path': {
-      if (program.vertices.length !== 6 || program.controls.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
-    }
-    case 'stored-data-path': {
-      if (program.vertices.length !== 4 || program.controls.length !== 2) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3])] as const), controls: ([control(program.controls[0]), control(program.controls[1])] as const) })
-    }
-    case 'cloud-path': {
-      if (program.vertices.length !== 5 || program.controls.length !== 8) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3]), control(program.controls[4]), control(program.controls[5]), control(program.controls[6]), control(program.controls[7])] as const) })
-    }
-    case 'brace-path': {
-      if (program.vertices.length !== 3 || program.controls.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
-    }
-    case 'brace-right-path': {
-      if (program.vertices.length !== 3 || program.controls.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3])] as const) })
-    }
-    case 'braces-path': {
-      if (program.vertices.length !== 6 || program.controls.length !== 8) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3]), vertex(program.vertices[4]), vertex(program.vertices[5])] as const), controls: ([control(program.controls[0]), control(program.controls[1]), control(program.controls[2]), control(program.controls[3]), control(program.controls[4]), control(program.controls[5]), control(program.controls[6]), control(program.controls[7])] as const) })
-    }
-    case 'delay-path': {
-      if (program.vertices.length !== 4) throw new TypeError('Invalid fixed semantic path tuple')
-      return ({ kind: program.kind, vertices: ([vertex(program.vertices[0]), vertex(program.vertices[1]), vertex(program.vertices[2]), vertex(program.vertices[3])] as const), radius: scalar(program.radius) })
-    }
-    default: throw new TypeError('Unsupported semantic path source program')
-  }
-}
-
-/** The old fixed M/H/V/L/Q/C/A/Z spellings; only this consumer writes d.
- * String is useful for raw source-boundary differential evidence; the actual
- * writer supplies its legitimate SVG number formatter. */
-/** Visit required bytes and numeric/literal tokens together. No path data is
- * parsed or replayed; the closed source family selects the original program. */
-export function visitSemanticPathData(program: SemanticNodePathProgram<Readonly<Point>>, number: (value: number) => string, write: NodePathLiteralWrite): void {
-  visitSemanticPathRefs(program, point => point, number, write)
-}
 /** Read each actual operand ref only for its source literal call. No mapped
  * point program is retained for certification or accounting. */
 export function visitSemanticPathRefs<P>(program: SemanticNodePathProgram<P>, read: (reference: P) => Readonly<Point>, number: (value: number) => string, write: NodePathLiteralWrite): void {
@@ -97,7 +43,4 @@ export function visitSemanticPathRefs<P>(program: SemanticNodePathProgram<P>, re
       delayPathLiteral(write, number, program.radius, start.x, start.y, top.x, bottom.x, bottom.y, left.x); return
     }
   }
-}
-export function semanticPathData(program: SemanticNodePathProgram<Readonly<Point>>, number: (value: number) => string = String): string {
-  return collectNodePathLiteral(write => visitSemanticPathData(program, number, write))
 }

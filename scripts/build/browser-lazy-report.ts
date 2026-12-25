@@ -296,7 +296,8 @@ if (!MEASURE_ONLY) {
   // native renderer. Any other family draws its own marks, and a helper it
   // shares with the graph families must not bring the writer with it: the
   // ceilings' slack would hide that.
-  const graphWriterOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/basalt/svg/graph-connectors.ts'))
+  const graphWriterOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/basalt/svg/graph-document.ts'))
+  if (!graphWriterOutputs.length) throw new Error('The graph SVG writer is in no download')
   for (const id of BROWSER_BUILTIN_FAMILY_IDS) {
     if ('resolveNativeGraphicalRenderer' in await import(`../../${familyModules[id]}`)) continue
     if (graphWriterOutputs.some(path => staticFamilyFiles[id].includes(path))) throw new Error(`${id} downloads the graph SVG writer, which it never uses`)

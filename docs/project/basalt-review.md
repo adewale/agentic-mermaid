@@ -2966,7 +2966,15 @@ equality is what that accounting preserved in this change.
   assert every issue `id`/`by` and every verify target resolves to the
   reported mark's `data-id`. It fails at `2952d6a6e`.
 
-Response:
+Response: partly fixed. Receipts, in eb907beb0: a shape, a text with a DOM
+identity and a note leader are recorded under the id the SVG writes, when the
+mark is built. The ids table checks every part the SVG names inside a group
+against the paint record and its owner, with both `group-rect:S` cases, an
+exact issue `id`/`by` case and a planted note leader (no State spelling tried
+reaches that id); all six fail without the fix. `verifyMermaid` targets are not
+fixed: verify draws with the original renderer, which writes the made id twice,
+and names the same targets at the base. That half goes with TRANS-19, when
+verify draws through Basalt.
 
 ### R21-2 (minor): escaping and value checks have no single entry point
 
@@ -2994,7 +3002,8 @@ Response:
 - **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
   writer escaping and planted-reference tests pass; corpus digest unchanged.
 
-Response:
+Response: open, assigned to the one-pass lane by owner decision 55, after this
+merge. It also supplies decision 47's table.
 
 ### R21-3 (minor): entry layers left behind by the writer change
 
@@ -3014,7 +3023,13 @@ Response:
 - **How to confirm:** typecheck and lint pass, the two files are gone, corpus
   digest unchanged.
 
-Response:
+Response: fixed in 9334b882d. `graph-connectors.ts` and `graph-presentation.ts`
+are gone; `writeRouteGraphSvg(data, request)` in `graph-document.ts` returns the
+written document for every caller, one `prepareRouteDrawing` replaces the three
+wrappers, and `lowerRouteRectangleDrawing` takes its drawing functions as one
+object. The title phase is `withRouteTitle` in `graph/route/title.ts`, not in
+`resolved-candidate.ts`: tests plant defects by spying on it, which does not
+work within one module.
 
 ## Round 22, 25 December 2026, 02:50–03:05 UTC
 
@@ -3058,7 +3073,15 @@ correctness reviewer's on the limit tests.
 - **How to confirm:** with an alias reformatted, the drawn-limits test with
   the points bound set to 0 fails.
 
-Response:
+Response: Fixed on `basalt/batch-5` by "Read each Scene limit where it is
+used (R22-1)". The nine aliases are gone, and so are two other values worked
+out from the table at load (`LONG_PATH_DATA` and the maxima in
+`DRAWN_SCENE_LIMITS`). Both tests open the table through
+`helpers/open-scene-limits.ts`, which throws when the table has moved, when a
+name is not in it, and when the validator reads a limit while it loads, however
+the copy is written. With the points alias given a `;` and the points bound set
+to 0, `basalt-drawn-limits.test.ts` passed all 18 tests at `ad4ad9399`; with
+that alias put back it now fails all 18. The corpus digest is unchanged.
 
 ### R22-2 (minor): the new Class repair trigger copies the final check's text rule
 
@@ -3078,3 +3101,67 @@ Response: fixed in this commit. One rule, `itemSurfaceViolations`, tests a
 relationship's texts and markers against headers, notes and cards.
 `assertOwnedSurfaces` runs it on both; `textSurfaceViolations(p)` runs it on
 the texts, and `finishClass` repairs when it finds any.
+
+## Round 23, 25 December 2026, 04:35–04:55 UTC
+
+Target: the one-pass SVG writer after its merge with layer 3 and batch 6,
+`basalt/one-pass` at `090a70bb9` against `0274bf3b2` (+1,718 / -5,385 lines
+of src in 46 files): the writer's own totals replace the separate drawn-graph
+limit walk, using batch 6's byte-bound shape; one `writeRouteGraphSvg` entry;
+a generated part whose id equals an authored id is written `<id>(part)`.
+
+**Correctness reviewer: no findings.** Over six sources, five option sets and
+nine limits, all 270 refusal thresholds and messages are identical to the
+base. Every unescaped interpolation is escaped, a formatted number, a checked
+paint or a closed-set value. No collision between an authored id and a
+generated id could be built, under `idPrefix` too. On 199 adversarial cases,
+cold, warm and with Scene assertions on, SVG and receipts are identical to
+the base except the intended id-collision and control-character-link cases.
+
+**Design reviewer: two findings,** both confirmed in cross-examination by
+reading the code. Heap after GC over the Flowchart and State corpus is
+64.5 MB against 66.8 MB at the base; the writer is 0.9% of a `flowchart-50`
+render.
+
+### R23-1 (minor): the marker writer keeps the deleted recording writer's modes
+
+- **Where:** at `090a70bb9`, `src/basalt/svg/marker-definitions.ts:46-51`,
+  `:75-94`, `:112`, `:124`, `:165-188`; its one caller,
+  `src/basalt/svg/graph-document.ts:521-522`.
+- **Claim:** the one caller always passes `{ compact: false, final: true }`, a
+  palette resolver, and `originals` built from the same list as `markers`.
+  So every `!final` branch and `UNPAINTED`, the palette fallback, the
+  fill/stroke branch of `markerValue`, the six `compact ?` branches and
+  `actualShadow` (definition compaction is done by `writeSvgDocument`), the
+  `!original` refusal, the constant cache-key terms and the unread `shadowId`
+  field are dead.
+- **Introduced by this change:** yes; they were live with two modes at the base.
+- **Suggested change:** `writeMarkerDefinitions(markers, palette, prefix,
+  colors)` with `colors` required; delete `final`, `compact`, `UNPAINTED`,
+  `originals` and `shadowId`; key the cache on `[marker, prefix]`. Can go with
+  owner decision 56, which changes the same marker accounting.
+- **How to confirm:** typecheck and lint pass; `basalt-writer.test.ts` passes
+  under its compact, prefixed and shadowed option set; digest unchanged.
+
+Response:
+
+### R23-2 (minor): the writer passes values through variables its callbacks set
+
+- **Where:** at `090a70bb9`, `src/basalt/svg/graph-document.ts:201-211`
+  (`paintAttrs`, "the paint attributes of the last `paintOf`", read by `piece`
+  and `text`) and `:185-186` (`recipe`, `compiled`, `capturedHeader`,
+  `colors` declared with `!` and assigned only in the `graphDocumentOpen` and
+  `graphMarkerDefinitions` callbacks at `:512-523`).
+- **Claim:** correctness rests on the paint program calling the prelude
+  before any mark, an order the `!` assertions hide from the type checker; a
+  mark drawn first would fail at run time, not at compile time. Every input
+  of `graphDocumentOpen` is in `native` before lowering.
+- **Introduced by this change:** yes.
+- **Suggested change:** `paintOf` returns `{ written, attrs }`; build
+  `recipe`, `compiled`, `capturedHeader` and `colors` from `native` before
+  `lowerRouteRectangleDrawing`; keep `definitions` as the one value a callback
+  supplies.
+- **How to confirm:** no `!`-asserted `let` and no `paintAttrs` remain in
+  `graph-document.ts`; typecheck passes; digest unchanged.
+
+Response:
