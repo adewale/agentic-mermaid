@@ -2043,6 +2043,16 @@ if a family's Basalt path is not faster than its current one.
     library about 18% slower. The family loading already built on
     `basalt/r9-4b` stays: a plain SVG render loads 4.0 MB in place of 5.0.
 
+53. Owner decision of 25 December 2026, about 00:05 UTC: "Yes to deleting the
+    leftover C4 charge." It answers review finding R20-1 and completes
+    decision 11 at the C4 cutover (layer 3): `c4MetadataCompatibilityUnits`
+    and its two payments are deleted. The one real diagram whose drawing
+    changes, `fixture/xmiksay-mermaid-396-c4.mmd` (every look; certificate
+    and verify warnings unchanged), is approved as a reviewed G1 difference:
+    the zone-2 boundary is 6 px wider, two containers move 6 px right, and
+    the "Indicator lookups" caption moves off its own arrow. The corpus
+    digest changes from 4bb43c9418b7690f to 941988ad53012461 with it.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
