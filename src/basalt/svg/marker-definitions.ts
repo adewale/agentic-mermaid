@@ -1,14 +1,11 @@
-import { decodeXML } from 'entities'
-import { escapeAttr } from '../../multiline-utils.ts'
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, MarkPaint } from '../../scene/ir.ts'
 import { serializeMarkerResource, visitMarkerResource } from '../../scene/marker-resources.ts'
-import { safeCssPaint } from '../../shared/css-color.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { buildShadowDefs, type createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
 import { refuse } from '../paint/marks.ts'
 import { svgShadowId } from './document.ts'
-import { escapeWrittenAttr } from './written-attributes.ts'
+import { attribute as spell } from './written-attributes.ts'
 
 type PaletteCss = ReturnType<typeof createCommonPaletteCssResolver>
 type Writable<T> = { -readonly [K in keyof T]: T[K] }
@@ -54,7 +51,7 @@ export function writeMarkerDefinitions(markers: readonly MarkerDescriptor[], pal
     resources.push(built.svg)
     sourceExcess += built.characters - built.svg.length
   }
-  const sourceShadow = buildShadowDefs(palette), shadow = sourceShadow.replace('id="bm-shadow"', `id="${svgShadowId(prefix)}"`)
+  const sourceShadow = buildShadowDefs(palette), shadow = sourceShadow.replace(' id="bm-shadow"', spell('id', svgShadowId(prefix)))
   let svg = ''
   const write = (part: string): void => { svg += part }
   visitGraphMarkerDefinitionsParts(resources.join('\n'), shadow || undefined, write, write, write)
@@ -63,13 +60,9 @@ export function writeMarkerDefinitions(markers: readonly MarkerDescriptor[], pal
 
 function buildMarker(marker: MarkerDescriptor, prefix: string, colors: PaletteCss): BuiltMarker {
   const attribute = (name: string, source: string): Attribute => {
-    if (name === 'fill' || name === 'stroke') {
-      const encoded = colors.css(escapeAttr(source)), value = decodeXML(encoded)
-      if (safeCssPaint(value) === undefined) refuse()
-      return { name, value, svg: ` ${name}="${encoded}"` }
-    }
-    const value = formatSvgNumericAttribute(name, name === 'id' && !source.startsWith(prefix) ? prefix + source : source)
-    return { name, value, svg: ` ${name}="${escapeWrittenAttr(value)}"` }
+    const value = name === 'fill' || name === 'stroke' ? colors.attribute(source) ?? source
+      : formatSvgNumericAttribute(name, name === 'id' && !source.startsWith(prefix) ? prefix + source : source)
+    return { name, value, svg: spell(name, value) }
   }
   const tag = (name: string, attributes: readonly Attribute[], indent: string, end: string): string => `${indent}<${name}${attributes.map(each => each.svg).join('')}${end}`
   const text = (attributes: readonly Attribute[], name: string): string => (attributes.find(each => each.name === name) ?? refuse()).value

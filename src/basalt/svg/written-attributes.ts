@@ -1,22 +1,26 @@
-import { authoredStrokeDasharray } from '../../graph-shape-style.ts'
 import { escapeAttr } from '../../multiline-utils.ts'
-import { safeCssPaint } from '../../shared/css-color.ts'
-import { cssPixelLength } from '../../shared/css-pixel-length.ts'
+import { formatSvgNumber } from '../../shared/svg-number.ts'
 import { xmlCarriableText } from '../../shared/text-controls.ts'
 
 export interface LeafPaint { readonly fill?: string; readonly stroke?: string; readonly strokeWidth?: string; readonly strokeDasharray?: string }
-const NUMERIC = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/
-/** Basalt's one attribute escape. Authored identities and data attributes
- * keep their text, but XML cannot carry C0 controls, U+FFFE/U+FFFF or lone
- * surrogates: each is written as the inert character display text draws, as
- * the public writer does. Display text is made safe at admission. */
-export function escapeWrittenAttr(value: string): string { return escapeAttr(xmlCarriableText(value)) }
-export function captureLeafPaint(paint: LeafPaint): LeafPaint {
-  for (const value of [paint.fill, paint.stroke]) if (value !== undefined && safeCssPaint(value) === undefined) throw new TypeError('Writer paint must be non-fetching safe CSS')
-  if (paint.strokeWidth !== undefined) {
-    const value = typeof paint.strokeWidth === 'string' ? (NUMERIC.test(paint.strokeWidth) ? Number(paint.strokeWidth) : cssPixelLength(paint.strokeWidth)) : undefined
-    if (value === undefined || !Number.isFinite(value) || value < 0) throw new TypeError('Writer stroke width must be finite and nonnegative')
-  }
-  if (paint.strokeDasharray !== undefined && (typeof paint.strokeDasharray !== 'string' || authoredStrokeDasharray(paint.strokeDasharray) !== paint.strokeDasharray)) throw new TypeError('Writer dash list must be a canonical finite positive pattern')
-  return paint
+/** A value already spelled as XML: the root's style, whose palette resolver
+ * works on encoded text and whose quoted font names keep their apostrophes. */
+export interface EncodedValue { readonly xml: string }
+
+/** The one way Basalt's graph writer spells an attribute, with its leading
+ * space; nothing for a value that is not there. No value can end its attribute
+ * or its tag: a string is escaped, a number formatted, and an encoded value
+ * loses the two characters that could.
+ *
+ * Authored identities and data attributes keep their text, but XML cannot
+ * carry C0 controls, U+FFFE/U+FFFF or lone surrogates: each is written as the
+ * inert character display text draws, as the public writer does. What a value
+ * may be (a safe paint, a link's scheme) is settled at admission. */
+export function attribute(name: string, value: string | number | boolean | EncodedValue | undefined): string {
+  if (value === undefined) return ''
+  const text = typeof value === 'string' ? escapeAttr(xmlCarriableText(value))
+    : typeof value === 'number' ? formatSvgNumber(value)
+      : typeof value === 'boolean' ? String(value)
+        : value.xml.replace(/["<]/g, character => character === '"' ? '&quot;' : '&lt;')
+  return ` ${name}="${text}"`
 }

@@ -3002,8 +3002,50 @@ verify draws through Basalt.
 - **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
   writer escaping and planted-reference tests pass; corpus digest unchanged.
 
-Response: open, assigned to the one-pass lane by owner decision 55, after this
-merge. It also supplies decision 47's table.
+Response: done on `basalt/one-pass` (owner decision 55). `attribute(name,
+value)` in `written-attributes.ts` spells every attribute of marks, groups,
+markers, the root and the page backdrop; no other file in `src/basalt/svg`
+writes `="${`. The writer no longer checks a value admission has settled:
+palette and authored paints, stroke widths and dashes, fonts, the id prefix
+and link schemes.
+
+Two of the removed checks were not the same check as admission's:
+
+- Paints were checked again after palette resolution, on the substituted
+  text. Admission checks the authored paint and the palette separately. The
+  two could differ only if substitution made a value neither side held.
+- The writer took any `safeCssPaint`; authored styles are admitted by a
+  narrower rule, so that check was only ever looser.
+
+A copy that logged each refusal ran 5,785 constructed inputs (hostile
+paints, widths, dashes, links, prefixes and fonts in every slot of Flowchart,
+State, Swimlane and Agentflow), 898 harvested sources and 4,052 tests. No
+check fired except in the tests that plant a value past admission. That is a
+sample, not a proof.
+
+What changed for a planted value: a fetching or active paint is now found by
+the final scan instead of refused by the writer. A `javascript:` link planted
+past the parser is written, escaped, in `data-href`, which nothing follows;
+the parser's rule is the only check on it.
+
+Decision 47's table, for the four families this writer serves:
+
+| Written value | Entry point | Made safe by |
+|---|---|---|
+| every string attribute | `attribute` | escaped; characters XML cannot carry replaced |
+| every numeric or boolean attribute | `attribute` | formatted |
+| root `style` (palette, font) | `attribute`, as `EncodedValue` | already XML; `"` and `<` encoded again |
+| label text and its `tspan`s | `renderMultilineText` (`multiline-utils.ts`) | its own escaping of each run |
+| title and description text | `escapeDisplayText` | escaped |
+| stylesheet | `commonHeader`, `scopeCss` | fixed text and the admitted font; not escaped as a whole |
+| shadow filter | `buildShadowDefs` | fixed text, two constant colours |
+| tag names | literal unions | closed set |
+
+So attributes are complete by construction, but the document is not: label
+text and the stylesheet have their own ways in. Well-formed is also not the
+same as non-fetching: only admission and the final scan rule out `url(...)`.
+Class, ER, C4, Block and Use Case do not use this writer. The table does not
+support dropping the final scan yet.
 
 ### R21-3 (minor): entry layers left behind by the writer change
 
