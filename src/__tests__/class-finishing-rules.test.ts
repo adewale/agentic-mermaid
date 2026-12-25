@@ -83,6 +83,14 @@ describe('a cardinality is moved off', () => {
     expect([at.x, at.y]).toEqual(expected as [number, number])
   })
 })
+test('a plain link\'s label is seated clear of a note', () => {
+  // The label's usual seat, on the note's side of the link, is refused.
+  const p = layoutClassModel(modelOf('direction RL\nnamespace Shop {\n  class Order {\n    +field int\n    +run() void\n  }\n  class Line\n}\nLine -- Order : a longer relation label\nnote for Order "a note"', {}))
+  const link = 120.453125, noteBottom = boxOf(p.slab, p.notes[0]!.box)
+  expect(route(p, 0)).toEqual([[417.578125, link], [176, link]])
+  expect(noteBottom.y + noteBottom.height).toBeLessThan(link)
+  expect(pointOf(p.slab, p.routes[0]!.label)!.y).toBeGreaterThan(link)
+})
 
 // The header is the box 40..60; the lane left of it is nearer in order.
 describe('a namespace header bypass', () => {
