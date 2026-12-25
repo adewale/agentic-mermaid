@@ -322,6 +322,8 @@ export function createOwnedDirectPaintRecorder(header: PaintInspectionHeader) {
       recorder.leaf(node, key, parentMatrix, ancestors, conditional, groupOpacity, owner)
     },
     finish: recorder.finish,
+    /** The primitives recorded so far, in order; a leaf may record more than one. */
+    primitives: recorder.primitives,
   }
 }
 
@@ -445,6 +447,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
   return {
     leaf,
     finish,
+    primitives: primitives as readonly ScenePaintGeometry[],
   }
 }
 

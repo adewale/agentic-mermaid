@@ -23,6 +23,9 @@ import { graphicalOutputColors } from '../shared/graphical-output.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender; inspection?: ScenePaintGeometryInspection }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
+/** The viewport a direct drawing is written with, from the extrema it folded
+ * as it was drawn (review R26-4). */
+const directViewport = (drawing: DirectDrawing) => paintViewport(drawing.header.width, drawing.header.height, drawing.paint, false, drawing.extrema)
 interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
@@ -133,7 +136,8 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
     const evidence = entry.drawing
-    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow }), evidence.paint), layout)
+    const { repaired, viewport } = directViewport(evidence)
+    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), evidence.paint), layout)
   }
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!
@@ -160,7 +164,7 @@ export function positionedPaintRepair(request: ResolvedRenderRequest, layout: Fa
   let decision: ReturnType<typeof paintViewport>
   if (drawing) {
     const evidence = direct.get(layout)!.get(request)!.drawing
-    decision = paintViewport(evidence.header.width, evidence.header.height, evidence.paint)
+    decision = directViewport(evidence)
   } else {
     const scene = retainedPositionedScene(request, layout)
     if (retainedSketchRender(request, layout)) return undefined

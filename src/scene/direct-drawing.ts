@@ -16,7 +16,7 @@ import { createCommonColorPhaseResolver, type DiagramColors } from '../theme.ts'
 import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../svg-structure.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
-import { retainUnobservedPaint } from './paint-viewport.ts'
+import type { PaintExtrema } from './paint-viewport.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -40,6 +40,10 @@ type Fragment = (FragmentData & { readonly kind: 'leaf'; svg: string; readonly n
 export interface DirectDrawing {
   readonly svg: string
   readonly paint: ScenePaintGeometryInspection
+  /** The canvas joined with every unconditional leaf's painted envelope,
+   * whether or not the work allowance observed it: the viewport the drawing
+   * is written with (review R26-4). */
+  readonly extrema: PaintExtrema
   readonly preparedText: boolean
   readonly header: Omit<SceneDoc, 'parts'>
   /** Written by the enrolled family's original producer, which is trusted
@@ -180,9 +184,18 @@ function composeSvg(parts: readonly Fragment[], backdrop: string): string {
 
 /** Feed each emitted occurrence to inspection without copying its descendants
  * every time a group wraps them. Reused fragments keep distinct occurrence keys. */
-function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean, drawn: WeakMap<Fragment, string>): ScenePaintGeometryInspection {
-  const recorder = createOwnedDirectPaintRecorder(header)
-  const groups: GroupFragment[] = [], unobserved = new Set<string>()
+function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[], observe: (node: LeafNode, svg: string) => boolean, drawn: WeakMap<Fragment, string>): { paint: ScenePaintGeometryInspection; extrema: PaintExtrema } {
+  const recorder = createOwnedDirectPaintRecorder(header), primitives = recorder.primitives
+  const groups: GroupFragment[] = []
+  // A leaf the allowance did not capture or observe still paints: the drawn
+  // viewport holds it; only the certificate reads the allowance.
+  let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height
+  const extend = (from: number): void => {
+    for (let i = from; i < primitives.length; i++) {
+      const b = primitives[i]!.bounds
+      if (b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom) }
+    }
+  }
   type Occurrence = Omit<DirectPaintEntry, 'node' | 'key'>
   function visit(children: readonly Fragment[], prefix: string, occurrence?: Occurrence): void {
     for (let index = 0; index < children.length; index++) {
@@ -198,22 +211,18 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
         visit(fragment.children, key, { parentMatrix, ancestors, owner, conditional, groupOpacity })
         groups.pop()
       } else if (occurrence) {
-        const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg)
-        if (!bound && !occurrence.conditional) unobserved.add(key)
+        const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
         recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional || !bound, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner)
+        if (!fragment.conditional && !occurrence.conditional) extend(from)
       } else {
-        const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg)
-        if (!bound) unobserved.add(key)
+        const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
         recorder.leaf(fragment.node, key, undefined, undefined, !bound)
+        if (!fragment.conditional) extend(from)
       }
     }
   }
   visit(parts, 'scene')
-  const inspection = recorder.finish()
-  // A leaf the allowance did not capture or observe still paints: the drawn
-  // viewport holds it; only the certificate reads the allowance.
-  retainUnobservedPaint(inspection, unobserved)
-  return inspection
+  return { paint: recorder.finish(), extrema: { x0, y0, x1, y1 } }
 }
 
 /** Emit leaves immediately and retain group handles until inspection.
@@ -396,7 +405,7 @@ export function drawDirect(
   const finalHeader = emission.snapshot({ family: document.family, width: document.width, height: document.height, colors: document.colors, transparent: document.transparent })
   const paintHeader = { ...capturedHeader, family: finalHeader?.family ?? family }
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
-  const paint = inspectPaint(paintHeader, parts, emission.observe, drawn)
+  const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
   emission.finish(paint, paintHeader)
-  return { svg, header: paintHeader, preparedText, paint, written: privateGroups }
+  return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
 }
