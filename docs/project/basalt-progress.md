@@ -85,6 +85,45 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-24 to 2026-12-25 — Cutovers, the one-pass writer, construct
+
+Each merge had one CI run and one review round on its exact candidate; the
+merge commit carries the evidence. In order on `basalt-backend`:
+
+- `d5ff94967` Flowchart and State on Basalt by default (layer 1 of decision
+  41), with admission of authored style values and the final SVG scan
+  (decisions 46, 47). `227461d8a` batch 4, the fix for #651 and decision 39
+  (layer 2). `7e01d6c5b` review rounds 17-18 fixes and the faster final
+  scan. `557d8f8ef` batch 5 (round-15 fixes, backend self-test out of draw
+  time, route savings, the general rollback of a pass that worsens its
+  metric).
+- `fde013648` Class, Block, Architecture, C4, Agentflow, Use Case and
+  Swimlane on Basalt, old paths deleted (decisions 46, 49, 53); ER was meant
+  to follow with the certification opt-in batch and did not (assigned 25
+  December, 22:05).
+- `0274bf3b2` batch 6, `e9be4cde2` batch 7 (the one-pass SVG writer; the
+  recording writer deleted), `3de653408` batch 8, `43afeac3b` the writer's
+  own accounting and outer checks (decisions 55, 56, 59).
+- `da600fbee` caption seating in one place, route repair kept (decisions 57,
+  62). `92416044c` construct: Basalt's own work units, direct drawing,
+  opt-in certification, `uncertifiedLayout` (decisions 45, 52, 56, 61, 63;
+  review rounds 26 and 28). `0676869ea` kit-cutover: Swimlane, Agentflow and
+  Class drawn from their own rows, edited layouts refused (review round 27);
+  its message wrongly says the old renderer was deleted: `renderer.ts` still
+  serves Flowchart and State (TRANS-19, decision 71). `ff1e59cad` the
+  receipt-text memo (repeat render with receipt read 0.528 [0.520, 0.533]).
+- Evidence at `ff1e59cad`: digest `941988ad53012461`, G1b 0 of 818, 0 of 656
+  real diagrams changed in 16 looks, units 21,239/0 in three modes, 21,438
+  hostile values per pipeline with 0 differences; G7(a) 0.645
+  [0.636, 0.655]; peak RSS 342 MB and heap after GC 61.7 MB (base 356 and
+  62.8); G8 passes, Flowchart +90.9 KB and State +94.9 KB gzip over
+  `9dd3e47`. Review round 29 (everything above since rounds 27-28): no
+  findings.
+- Decided and not merged: decision 64 withdrawn (68), `basalt/scan-skip`
+  unmerged; the two builder timing commits on `basalt/canonical-memo` and
+  `basalt/route-reuse` (UTF-8 bound, marker view) not merged: neither showed
+  a gain over 12 processes in all load orders.
+
 ### 2026-12-24 — Batch 3 merged after CI and review round 12
 
 Batch 3 joins `output-cache` (one bounded output cache; the position, ELK
