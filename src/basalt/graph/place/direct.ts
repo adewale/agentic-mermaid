@@ -1,6 +1,5 @@
 import { directElkSolver } from '../../../elk-solver.ts'
 import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
-import type { LayoutEdgeGeometry, LayoutShapeGeometry } from ../../../elk-layered/kernel/layout.ts
 import type { GeometrySlab } from '../../core/geometry.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
@@ -10,6 +9,7 @@ import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-gr
 import type { DensePlacementTopology } from './topology.ts'
 import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
 
+import type { LayoutEdgeGeometry, LayoutShapeGeometry } from '../../../elk-layered/kernel/layout.ts'
 
 interface PlacementRows {
   readonly parents: readonly (number | undefined)[]
