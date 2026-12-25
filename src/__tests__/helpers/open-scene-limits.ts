@@ -5,14 +5,15 @@ import type { SCENE_VALIDATION_LIMITS } from '../../scene/scene-validation-core.
 export type SceneLimits = Record<keyof typeof SCENE_VALIDATION_LIMITS, number>
 const HOOK = '__openSceneLimits', FROZEN = 'SCENE_VALIDATION_LIMITS = Object.freeze({'
 
-/** Load the validator with its table left open. It throws when the table is not
- * where it was, when the validator copies a limit as it loads (a later change
- * would not reach the copy), and when a limit that does not exist is set. */
+/** Load the renderer with its table left open. It throws when the table is not
+ * where it was, when a module of the renderer copies a limit as it loads (a
+ * later change would not reach the copy), and when a limit that does not exist
+ * is set. */
 export async function openSceneLimits(): Promise<SceneLimits> {
   let loaded = false
   Object.assign(globalThis, { [HOOK]: (table: Record<string, number>) => new Proxy(table, {
     get(limits, name) {
-      if (!loaded) throw new Error(`The validator copies ${String(name)} when it loads: read SCENE_VALIDATION_LIMITS.${String(name)} where it is used`)
+      if (!loaded) throw new Error(`The renderer copies ${String(name)} when it loads: read SCENE_VALIDATION_LIMITS.${String(name)} where it is used`)
       return limits[name as string]
     },
     set(limits, name, value: number) {
@@ -27,6 +28,8 @@ export async function openSceneLimits(): Promise<SceneLimits> {
     return { contents, loader: 'ts' }
   }) } })
   const core = await import('../../scene/scene-validation-core.ts')
+  await import('../../index.ts')
+  await import('../../agent/index.ts')
   loaded = true
   return core.SCENE_VALIDATION_LIMITS
 }

@@ -409,8 +409,8 @@ function sceneCases(workload: Workload): MicroCase[] {
       description: `snapshotBoundedExternalData on a lowered Scene, the path external Scenes take, ${workload}`,
       async setup() {
         const { scene } = await staged(workload)
-        const { snapshotBoundedExternalData, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS } = await src.snapshot()
-        return { call: () => snapshotBoundedExternalData(scene, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, 'scene'), input: inputText(scene) }
+        const { snapshotBoundedExternalData, externalSceneDocumentSnapshotLimits } = await src.snapshot()
+        return { call: () => snapshotBoundedExternalData(scene, externalSceneDocumentSnapshotLimits(), 'scene'), input: inputText(scene) }
       },
     },
     {

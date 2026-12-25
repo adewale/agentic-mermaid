@@ -3207,7 +3207,17 @@ correctness reviewer found the same gap independently, below its bar.
   load order; a copy put back in `scene-validation.ts` makes the drawn-limits
   test fail when the helper loads.
 
-Response:
+Response: Fixed on `basalt/batch-5` by "Read the remaining Scene limits where
+they are used (R24-1)". `scene-validation.ts` reads both limits when it checks.
+The snapshot budgets are `externalSceneInputSnapshotLimits()` and
+`externalSceneDocumentSnapshotLimits()`, worked out from the table at each
+admission. `openSceneLimits` loads `src/index.ts` and `src/agent/index.ts`
+before it stops watching, and nothing they load copies a limit; a module
+loaded later, by a dynamic import, is still unseen. With the renderer loaded
+first and `maxFinalSvgBytes` set to 300, `validateSceneDoc` accepted an
+external Scene of 12 shapes before and refuses it now. A copy put back in
+either module makes the helper throw, and one in `scene-validation.ts` fails
+all 18 tests of `basalt-drawn-limits.test.ts`. The corpus digest is unchanged.
 
 ## Round 25, 25 December 2026, 08:30–08:50 UTC
 
