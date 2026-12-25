@@ -3533,3 +3533,12 @@ either pipeline (no CHECK_BUDGET). Its
 at e9be4cde2. The writer's spent case gained the same assertion in
 basalt-writer's "a very large drawing": 40,000 routed points with a 128px
 stroke keep the small drawing's viewport.
+
+Correction (`b6dc6d4`): `03950cd` left out leaves whose capture failed, which
+are written all the same, so a Scene drawing that spent its allowance clipped
+them again (e96230c held them). They are now in the extrema; only leaves of a
+conditional or uncaptured group are left out. basalt-viewport's "once the
+Scene drawing allowance is spent" covers it with a drawing not written by a
+built-in producer (20,000 notes, then a 200px stroke past the canvas). It is
+red at `cb5a228` and, by the same probe run outside the test, at e9be4cde2.
+No author-written diagram spends this allowance through a built-in producer.
