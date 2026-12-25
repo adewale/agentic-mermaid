@@ -335,8 +335,14 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   const key = graphicalRequestKey(request, staged, consumeLayout)
   const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
   // A hit answers a caller who asks only when it holds a certificate; an
-  // answer rendered without one is rendered again, asking (decision 45).
-  if (cached && (cached.layoutCertification || !certificationAsked(request))) return graphicalOutputArtifact(request, cached, staged, consumeLayout)
+  // answer rendered without one is rendered again, asking (decision 45). The
+  // key does not hold the ask, so the refusal is decided here as a cold
+  // render decides it: a certificate stored by a `report` ask refuses a
+  // later `refuse` ask (review R26-1).
+  if (cached && (cached.layoutCertification || !certificationAsked(request))) {
+    if (cached.layoutCertification && paintCertificationRefuses(request, cached.layoutCertification)) throw new PaintLayoutCertificationError(cached.layoutCertification)
+    return graphicalOutputArtifact(request, cached, staged, consumeLayout)
+  }
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
   const rendered = renderResolvedMermaidSVG(request, staged, securityDiagnostics, consumeLayout)
   if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics, { staged, consumeLayout })

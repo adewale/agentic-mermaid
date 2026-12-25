@@ -19,6 +19,7 @@ import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
+import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
 
 const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), ...(cache ? ['output-cache' as const] : [])]
@@ -206,4 +207,23 @@ test('a cache entry holds a certificate only once a caller asks, and an ask on a
     })
   }
   expect(() => renderMermaidSVGWithReceipt('flowchart LR\n  A --> B', { certify: 'yes' as unknown as boolean })).toThrow('certify must be a boolean')
+}, 60_000)
+
+// Review R26-1: the key does not hold the ask, so a certificate stored by a
+// `report` ask must still refuse a later `refuse` ask (the CLI's
+// --certificates, MCP certify), as a cold render refuses it.
+test('a refusing ask is refused on a hit holding a failed certificate, as it is cold', () => {
+  const undrawable = ['flowchart TD', ...Array.from({ length: 70 }, (_, i) => `A${i}[text ${i}] --> B${i}[t]\nstyle B${i} stroke-width:120px`)].join('\n')
+  const refused = (source: string) => () => withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source))
+  withCache(true, () => {
+    expect(refused(`${undrawable}\n%% cold`)).toThrow(PaintLayoutCertificationError)
+    for (const [how, store] of [
+      ['certify: true', (source: string) => renderMermaidSVGWithReceipt(source, { certify: true }).receipt.layoutCertification],
+      ['a late read', (source: string) => renderMermaidSVGWithReceipt(source).receipt.layoutCertification],
+    ] as const) {
+      const source = `${undrawable}\n%% ${how}`
+      expect({ how, status: store(source)?.status }).toEqual({ how, status: 'failed' })
+      expect(refused(source), how).toThrow(PaintLayoutCertificationError)
+    }
+  })
 }, 60_000)
