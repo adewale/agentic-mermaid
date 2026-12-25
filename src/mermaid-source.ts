@@ -1143,7 +1143,11 @@ function parseYamlDocument(text: string): MermaidFrontmatterMap {
 }
 
 function extractInitDirectives(text: string, base: MermaidFrontmatterMap, family: FamilyDescriptor | null): { body: string; frontmatter: MermaidFrontmatterMap } {
-  if (!text.includes('%%{') && Object.keys(base).length === 0) return { body: text, frontmatter: base }
+  // Only frozen built-ins have an inert id. A caller's descriptor may
+  // expose a getter or throw even when there is no configuration to merge.
+  if (family && isOwnedFamily(family) && !text.includes('%%{') && Object.keys(base).length === 0) {
+    return { body: text, frontmatter: base }
+  }
   const layers = mermaidInitDirectives(text).flatMap(directive => {
     const layer = mermaidInitDirectiveLayer(directive.raw)
     return layer ? [layer] : []
