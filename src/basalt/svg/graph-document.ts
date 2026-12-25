@@ -37,6 +37,7 @@ import { serializeTransform, transformMatrix, type AffineMatrix } from '../../sc
 import { chargeDrawnGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from '../graph/drawn-limits.ts'
 import type { ConnectorSource } from '../paint/connectors.ts'
 import { refuse, type BasaltMarks } from '../paint/marks.ts'
+import { writeContinuousText } from './continuous-text.ts'
 import { commonHeader } from './common-header.ts'
 import { writeConnectorPath } from './connector-literal.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
@@ -254,11 +255,19 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const { written: paint, attrs: paintAttrs } = paintOf(fields.paint), className = fields.attributes?.className, icon = fields.attributes?.data?.icon
     const family = block.fontFamily ? formatSvgNumericAttribute('font-family', block.fontFamily) : undefined
     const fontSize = formatSvgNumber(block.fontSize), fontWeight = formatSvgNumber(block.fontWeight), spacing = block.letterSpacing !== 0 ? formatSvgNumber(block.letterSpacing) : undefined
+    const attrs = attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
+        + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)
+    textCharacters += block.text.length
+    if (!turn) {
+      const fitted = writeContinuousText(block, fields.x, fields.y, fields.baselineShift ?? 0.35, fields.anchor, attrs,
+        family ?? recipe.font, Number(fontSize), Number(fontWeight), paint)
+      if (fitted) return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, owner, svg: fitted.svg,
+        elements: 1, text: true, hidden: fitted.hidden, bounds: fitted.bounds,
+        reads: { kind: 'text', paint }, costs: { text: block.text }, gaps: fitted.gap ? ['Actual written text line/fragment placement is unfinished'] : undefined }
+    }
     const emissions: PreparedTextEmission[] = []
-    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize,
-      (attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
-        + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)).slice(1),
-      fields.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => { emissions.push(emission) })
+    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize, attrs.slice(1), fields.baselineShift ?? 0.35,
+      block.prepared.display === 'literal', emission => { emissions.push(emission) })
     const root = emissions.find(emission => emission.kind === 'root')!, descendants = emissions.some(emission => emission.kind !== 'root')
     const hidden = !textPaints(emissions.some(emission => (!descendants || emission.kind !== 'root') && emission.text.trim() !== ''), paint)
     let bounds: Rectangle | undefined, ownBounds: Rectangle | undefined, gap: string | undefined, unmeasured: Mark['unmeasured']
@@ -274,7 +283,6 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
         }
       }
     }
-    textCharacters += block.text.length
     return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'text', paint }, costs: { text: block.text }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}),
       ...(matrix ? { matrix, ...(ownBounds ? { ownBounds } : {}) } : {}) }
