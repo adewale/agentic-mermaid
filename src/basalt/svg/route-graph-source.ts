@@ -11,6 +11,8 @@ import { connectorMarkers, paintMarkerDefinitions } from '../paint/markers.ts'
 import { refuse, type BasaltMarks } from '../paint/marks.ts'
 import { paintStateNote } from '../paint/notes.ts'
 import type { ResolvedStateVisualConfig } from '../../state/config.ts'
+import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
+import type { SceneRole } from '../../scene/ir.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
 import type { RenderOptions, ResolvedFamilyRenderContext } from '../../types.ts'
@@ -89,6 +91,15 @@ export function prepareRouteDrawing({ drawing: source, groupRoots, canvas, title
   const edges = source.edges.map((row, reference) => ({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row) }))
   const occurrences = connectorOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
   return { source, canvas, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance }
+}
+/** The id each drawn part is written and reported with. A part's id is made
+ * from its owner's (`node-shape:A`), which an author may also have given a
+ * node, group, edge or note. The authored name keeps the id, and the part's
+ * gets a suffix no authored id can hold, so it is not taken either. Every made
+ * id has a colon. */
+export function partNames({ nodes, groups, notes, edges }: RouteRectangleDrawing): (id: string, role: SceneRole) => string {
+  const authored = new Set([...nodes, ...groups, ...notes, ...edges].flatMap(({ metadata: { id } }) => id?.includes(':') ? [id] : []))
+  return (id, role) => hasDomSvgIdentityRole(role) && authored.has(id) ? `${id}(part)` : id
 }
 /** What a paint program reads of the rows and the slab, whichever marks it
  * draws: the writer and the Scene marks add only how each mark is made. */

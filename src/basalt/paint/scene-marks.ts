@@ -17,7 +17,7 @@ import { escapeAttr, escapeDisplayAttr } from '../../multiline-utils.ts'
 import { buildStyleBlock, svgOpenTag } from '../../theme.ts'
 import type { Point } from '../../types.ts'
 import { visitSemanticPathRefs } from '../svg/semantic-path.ts'
-import { lowerRouteRectangleDrawing, routeDrawingReads, type RouteDrawingFactories, type RouteRectangleDrawing } from '../svg/route-graph-source.ts'
+import { lowerRouteRectangleDrawing, partNames, routeDrawingReads, type RouteDrawingFactories, type RouteRectangleDrawing } from '../svg/route-graph-source.ts'
 import type { ConnectorSource } from './connectors.ts'
 import { refuse, type BasaltMarks } from './marks.ts'
 
@@ -50,7 +50,10 @@ function geometryOf<G extends Geometry>(program: (write: (key: PropertyKey, valu
 const semanticPath = (program: SemanticNodePathProgram<Readonly<Point>>) => pathGeometry(collectNodePathLiteral(write => visitSemanticPathRefs(program, point => point, rawNodePathNumber, write)))
 
 /** Draw prepared rows with the Scene's marks, on a canvas of `size`. */
-export function drawRouteScene<T>(marks: DrawingFactory<T>, native: RouteRectangleDrawing, size: Readonly<{ width: number; height: number }>): DrawingDocument<T> {
+export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing, size: Readonly<{ width: number; height: number }>): DrawingDocument<T> {
+  // A part takes the writer's name for it, in the drawing and in every report.
+  const partId = partNames(native), marks: DrawingFactory<T> = { ...plain,
+    shape: fields => plain.shape({ ...fields, id: partId(fields.id, fields.role) }), text: fields => plain.text({ ...fields, id: partId(fields.id, fields.role) }) }
   const reads = routeDrawingReads(native), { frame } = reads
   const body: GraphImageNodeFactory<T, number>['body'] = (marks, _at, fields) => marks.shape(fields)
   const path: GraphImageNodeFactory<T, number>['path'] = (marks, _at, { id, role, geometry, paint, childPaints }) => marks.shape({ id, role, paint, ...(childPaints ? { childPaints } : {}),

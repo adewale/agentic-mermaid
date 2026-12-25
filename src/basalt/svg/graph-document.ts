@@ -50,7 +50,7 @@ import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
-import { lowerRouteRectangleDrawing, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
@@ -208,13 +208,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     if (paint.strokeDasharray !== undefined) { written.strokeDasharray = formatSvgNumericAttribute('stroke-dasharray', paint.strokeDasharray); paintAttrs += ` stroke-dasharray="${esc(written.strokeDasharray)}"` }
     return written
   }
-  // A part is written with an id made from its owner's (`node-shape:A`), which
-  // an author may also have given a node, group, edge or note. The authored
-  // name keeps the id, and the part's gets a suffix no authored id can hold, so
-  // it is not taken either. Every made id has a colon.
-  const authored = new Set([...native.nodes, ...native.groups, ...native.notes, ...native.edges].flatMap(({ metadata: { id } }) => id?.includes(':') ? [id] : []))
   // The paint record of a part takes the name it is written with.
-  const partId = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) && authored.has(id) ? `${id}(part)` : id
+  const partId = partNames(native)
   const identity = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) ? ` data-id="${esc(partId(id, role))}" data-role="${esc(role)}"` : ''
 
   /** One written element of a shape: its bytes, its record and its paint. */

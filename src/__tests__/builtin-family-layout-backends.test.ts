@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
-import { DefaultBackend, getFamily } from '../agent/index.ts'
+import { DefaultBackend, getFamily, verifyMermaid } from '../agent/index.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { effectiveFamilyLayoutContext } from '../layout/family-layout-context.ts'
@@ -101,4 +101,16 @@ describe.each([
     expect(draw(layout())).not.toContain('1234')
     expect(draw(edit(layout()))).toContain('1234')
   })
+})
+
+// `node-shape:A` is an authored node here, and also the id made for A's outline.
+test.each(['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'agentflow-beta LR\nnode-shape:A --> A'])('a part whose made id an author took has one name in every drawing and in verify: %s', body => {
+  for (const options of [{}, { layoutSafety: 'strict' }, { style: 'hand-drawn' }] as const) {
+    const ids = [...renderMermaidSVGWithReceipt(body, options).svg.matchAll(/ data-id="([^"]*)"/g)].map(match => match[1]!)
+    expect(ids).toContain('node-shape:A(part)')
+    expect(new Set(ids).size).toBe(ids.length)
+  }
+  // A's thick outline covers the arrowhead of the edge that reaches it.
+  const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
+  expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])
 })
