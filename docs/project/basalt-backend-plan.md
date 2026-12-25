@@ -2231,6 +2231,42 @@ if a family's Basalt path is not faster than its current one.
     change; 41 of 1,800 generated drawings lose a width match to a
     neighbouring task (up to 167 px); default Swimlane renders 24-30% faster.
 
+71. Owner decision of 25 December 2026, about 22:15 UTC, answering "Shall
+    I pull forward deleting the old Flowchart and State painter (TRANS-19),
+    so later checks compare against stored baselines instead of the old
+    pipeline?": "yes". This brings part of stage A3 forward for Flowchart
+    and State only.
+    - **Scope.** Basalt serves every consumer of a Flowchart or State
+      layout that `src/renderer.ts` still serves (Scene, sketch looks,
+      `layoutSafety: 'strict'`, layout JSON, `verify`, PNG, terminal
+      where it reads the positioned layout), drawn from Basalt's own rows
+      as Swimlane and Agentflow are (decisions 51 and 61). Then the old
+      Flowchart and State layout and `renderer.ts`'s graph painter are
+      deleted, with the `'current'` graph-kit selection for these two
+      families, in the same change (§4.4). TRANS-19 ends; TRANS-18 is
+      updated.
+    - **Comparisons after deletion.** The last revision with the old path is
+      pinned as the reference. G1a and G1b compare against its stored
+      outputs (corpus digest and the G1b renders); G7 times Basalt against
+      that revision loaded as a second copy in the same process, as the
+      performance watch already loads its base tree; G2 tests that select
+      `'current'` are removed or point at the stored outputs.
+    - **Judged on.** No real diagram's SVG, terminal output, certificate or
+      receipt changes in any look; the Flowchart and State lazy and
+      synchronous payloads shrink (the change is expected to be the largest
+      payload reduction available); heap and speed no worse.
+
+72. Owner decision of 25 December 2026, about 22:15 UTC, answering "Shall
+    I run G5 on Trident and write the A1 ratio report now, as the evidence
+    for reconsidering the 23 held families?": "yes". The timing machine
+    runs §5.2's collection for the current `basalt-backend` head on one
+    quiet machine (completions, Drawing Correctness, Fidelity, warm median
+    per family, Mermaid 13 and Pele included), against the baseline
+    candidate's counts in Trident's `results/basalt/README.md`. The
+    integrator then writes §9's A1 report: Flowchart's and State's ratios
+    to Mermaid 13 and to the pre-Basalt pipeline, G1-G8 with dates, and
+    where the remaining time goes, as the evidence for decision 38 step 3.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
