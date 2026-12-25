@@ -35,7 +35,7 @@ test('every recorded paint envelope contains the ink of what it records', () => 
     // Every record's pieces are drawn, one element each and in order; an
     // invisible connector and the document's own marks are not.
     let written = 0
-    const elementsOf = output.inspection.primitives.map(primitive => {
+    const elementsOf = output.paint!.inspection.primitives.map(primitive => {
       const read = paintPrimitiveReadSource(primitive)
       const count = !read || read.kind === 'document' || read.kind === 'connector' && read.lineStyle === 'invisible' ? 0 : read.kind === 'shape' && read.geometry.kind === 'compound' ? read.geometry.children.length : 1
       return Array.from({ length: count }, () => written++)
@@ -62,7 +62,7 @@ test('every recorded paint envelope contains the ink of what it records', () => 
       const beyond = Math.max(envelope.x - painted.x, envelope.y - painted.y, painted.right - envelope.right, painted.bottom - envelope.bottom)
       if (beyond > TOLERANCE) overflow.push(`${diagram.id} ${id} ${kind}: ink ${beyond} beyond its envelope`)
     }
-    for (const [order, primitive] of output.inspection.primitives.entries()) {
+    for (const [order, primitive] of output.paint!.inspection.primitives.entries()) {
       if (!primitive.bounds || primitive.visibility === 'conditional') continue
       const elements = elementsOf[order]!
       check(primitive.kind, primitive.id, primitive.bounds, draw(elements, primitive.bounds))

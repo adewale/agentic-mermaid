@@ -152,15 +152,22 @@ export interface WrittenGraphDocument {
   readonly admitPrecompact: () => void
   /** The header the Scene validator admits and the one paint is checked against. */
   readonly finalHeader: Omit<SceneDoc, 'parts'>
-  readonly header: Omit<SceneDoc, 'parts'>
   readonly viewport: Readonly<{ expanded: boolean; viewport: Readonly<{ x: number; y: number; width: number; height: number }> }>
-  /** What the paint checker reads: every mark's record, in paint order. */
+  /** The records the paint checker reads, kept only when the request asked
+   * for certification when it was written (plan decision 45). */
+  readonly paint?: WrittenGraphPaint
+  readonly bound: DrawnGraphBounds
+}
+
+/** What the paint checker reads of a written drawing. */
+export interface WrittenGraphPaint {
+  readonly header: Omit<SceneDoc, 'parts'>
+  /** Every mark's record, in paint order. */
   readonly inspection: ScenePaintGeometryInspection
   readonly gaps: readonly Readonly<{ id: string; message: string }>[]
   readonly labels: PaintLabelVisitor
   /** Whether the theme's shadow, which the checker does not describe, is drawn. */
   readonly shadow: boolean
-  readonly bound: DrawnGraphBounds
 }
 
 /** Write a finished layout, whose title phase is done. */
@@ -169,6 +176,9 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const prefix = request.renderOptions.idPrefix ?? '', compact = request.renderOptions.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') throw new TypeError('Invalid graph finishing option')
   const slab = native.source.geometry, boxes = slab.boxes
+  // The paint records only the certificate reads are kept for a request that
+  // asks for it; a late read of an unasked render draws again.
+  const asked = certificationAsked(request)
   // One allowance spans the capture below and the checker's predicates. A
   // request that lowers a retained Scene (strict, asserted) does not spend it.
   const workModel = sceneAssertionsEnabled(request) ? 'retained-scene' : 'direct-emission'
@@ -401,7 +411,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const connectorMark = ({ lineStyle, endpoints, stroke, markers, route, at, contours, oriented, singleCubic, ...mark }: Connector): Mark => {
     const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
     const written = { lineStyle, endpoints, stroke, markers, labels: [], route: { closed: false, contours } }
-    const regions = mark.hidden || !oriented ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
+    const regions = mark.hidden || !oriented || !asked ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
     const bounds = mark.hidden ? undefined : connectorPaintReadBounds(written, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
     return { ...mark, group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
       reads: connectorRead(lineStyle, endpoints, stroke, markers, { geometry: route, closed: false }, joins, regions) }
@@ -615,7 +625,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     elements += node.elements
     // The checker's work for this mark: its occurrence, then what it reads.
     let seen = false
-    if (node.captured && reserveDirectPaintOccurrence(node.labels ?? 0, pay)) {
+    if (asked && node.captured && reserveDirectPaintOccurrence(node.labels ?? 0, pay)) {
       if (node.kind === 'connector') retainDirectPaintMarkerReferences({ start: () => node.markerStart, mid: () => [], end: () => node.markerEnd }, references, pay)
       else if (node.definitions) captureDirectPaintDefinitions(node.definitions.source, resources, pay, unknown)
       seen = !work.exhausted
@@ -624,15 +634,17 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
     const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
     const has = !node.hidden && measured(node.bounds)
-    const primitive = recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
-      ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}), ...(conditional || !seen ? { visibility: 'conditional' as const } : {}),
-      ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
-    if (seen) observed.add(primitive)
-    // A captured mark the work allowance did not observe still paints: the
-    // allowance belongs to the certificate, never to the viewport.
-    if (!conditional && node.captured) {
-      if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
-      else if (!node.hidden) enclosed = false
+    // A mark extends the viewport whether or not the allowance captured or
+    // observed it: the allowance belongs to the certificate, never to the
+    // viewport. No graph group sets paint or visibility, so no mark here
+    // paints conditionally.
+    if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
+    else if (!node.hidden) enclosed = false
+    if (asked) {
+      const primitive = recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
+        ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}), ...(conditional || !seen ? { visibility: 'conditional' as const } : {}),
+        ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
+      if (seen) observed.add(primitive)
     }
     if (node.elements === 0) return
     const svg = indent && node.svg.includes('\n') ? node.svg.replace(/\n/g, pad) : node.svg
@@ -642,19 +654,10 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   if (backdrop) plain += `\n<rect width="${n(recipe.width)}" height="${n(recipe.height)}" fill="${esc(colors.attribute('var(--bg)') ?? 'var(--bg)')}" data-backdrop="page" />`
   for (let at = 0; at < lowered.parts.length; at++) visit(lowered.parts[at]!, `scene.${at}`, 0, NO_ANCESTORS, false)
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
-  verifyDirectPaintMarkerResources(references, resources, pay, MAX_OCCLUSION_OPERATIONS, true, unknown, {
-    expected(marker) { const value = defs.markerLiterals.get(marker); if (!value) throw new TypeError('Source marker was not emitted by this definition program'); return value },
-    characters: expected => expected.trimmedCharacters,
-    same: (actual, expected) => actual === expected,
-    sameData: (prior, marker) => prior === marker,
-    markupCost: marker => defs.markerLiterals.has(marker) ? MARKER_UNITS : undefined,
-  })
-  const inspection = recorder.finish()
-  retainUnmeasuredPaintText(inspection, unmeasured)
-  retainDirectPaintReadEmission(inspection, { operations: work.operations, exhausted: work.exhausted, uncertain, header, workModel }, primitive => observed.has(primitive))
+  const paint = asked ? writtenPaint() : undefined
 
   // The viewBox: the canvas joined with every painted envelope, unless some
-  // unconditional paint is unmeasured.
+  // paint is unmeasured.
   const decision = enclosed ? paintViewportFromExtrema(header.width, header.height, x0, y0, x1, y1) : undefined
   const policy: WrittenGraphDocument['viewport'] | undefined = decision && { expanded: decision.repaired, viewport: decision.viewport }
   const attribute = (name: string): string => compiled.source.attributes.find(each => each.name === name)!.value
@@ -664,15 +667,6 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const written = writeSvgDocument({ xmlns: attribute('xmlns'), width: attribute('width'), height: attribute('height'), viewBox, style: colors.css(sourceStyle), css: colors.css(sourceCss), viewport: policy },
     chunks, { idPrefix: prefix, compact, title, description }, budget.start)
 
-  // Each labelled node's label box and the frame it must stay in.
-  const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
-  const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
-  for (const node of native.nodes) {
-    if (!node.metadata.label.trim()) continue
-    const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
-    const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
-    labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
-  }
   // Each part is counted once: the body's chunks hold every mark, except that
   // the header and definitions are charged as the source declares them, not as
   // written. A compound shape joins its parts with fewer breaks than elements.
@@ -684,9 +678,34 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     maxAggregateSerializationBytes: serializationBytes, maxSerializationBytesPerNode: serializationBytes, maxFinalSvgBytes: serializationBytes,
     maxDepth: deepest, maxTextLength: isLongPathData(longestPath) ? Infinity : longestPath, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
   if (!withinDrawnGraphLimits(bound)) chargeDrawnGraph(lowered.parts, { header: compiled, finalHeader, resources: originals, colors: recipe.colors, markerId: id => defs.markerBindings.get(id)!.id })
-  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, header,
+  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, ...(paint ? { paint } : {}),
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
-    inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow, bound }
+    bound }
+
+  /** The checker's records: the marker resources the marks referenced, every
+   * mark's record and its work, and each labelled node's label box and the
+   * frame it must stay in. */
+  function writtenPaint(): WrittenGraphPaint {
+    verifyDirectPaintMarkerResources(references, resources, pay, MAX_OCCLUSION_OPERATIONS, true, unknown, {
+      expected(marker) { const value = defs.markerLiterals.get(marker); if (!value) throw new TypeError('Source marker was not emitted by this definition program'); return value },
+      characters: expected => expected.trimmedCharacters,
+      same: (actual, expected) => actual === expected,
+      sameData: (prior, marker) => prior === marker,
+      markupCost: marker => defs.markerLiterals.has(marker) ? MARKER_UNITS : undefined,
+    })
+    const inspection = recorder.finish()
+    retainUnmeasuredPaintText(inspection, unmeasured)
+    retainDirectPaintReadEmission(inspection, { operations: work.operations, exhausted: work.exhausted, uncertain, header, workModel }, primitive => observed.has(primitive))
+    const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
+    const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
+    for (const node of native.nodes) {
+      if (!node.metadata.label.trim()) continue
+      const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
+      const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
+      labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
+    }
+    return { header, inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow }
+  }
 }
 
 type GraphLayoutPaint = Readonly<{ uncertifiedLayout?: PaintLayoutCertification['geometry']; layoutCost?: PaintLayoutCertification['layoutCost'] }>

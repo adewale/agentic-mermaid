@@ -81,7 +81,7 @@ test('a finished drawing\'s paint bindings are complete and its receipt equals t
     if (!expectedPaint || expectedPaint.scope !== 'builtin-scene') throw new Error('Expected original graphical paint certification')
     expect(svg).toBe(expected.svg)
     expect(withoutCertificationOperations(receipt)).toEqual(withoutCertificationOperations(expected.receipt))
-    expect(output.gaps).toEqual([])
+    expect(output.paint!.gaps).toEqual([])
     expect(paint.status).toBe(expectedPaint.status)
     expect(paint.issues).toEqual(expectedPaint.issues)
     expect(paint.limitations).toEqual(expectedPaint.limitations)
@@ -101,7 +101,7 @@ test('a formatted zero-length route cannot borrow its nonzero raw marker tangent
     const markers = read.markerRegions()
     expect(markers).toHaveLength(1)
     expect(JSON.parse(markers[0]!.repaint)[1]).toBe(0)
-    expect(output.gaps).toEqual([])
+    expect(output.paint!.gaps).toEqual([])
   }
 })
 
@@ -111,7 +111,7 @@ test('an opaque later cover still fails the marker on an emitted zero-length cur
   expect(receipt.layoutCertification?.status).toBe('failed')
   expect(paint.issues).toContainEqual({ code: 'MARKER_OCCLUDED', id: 'edge:A->B#0', by: 'node-shape:C', message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' })
   expect(paint.issues.filter(issue => ['LABEL_CONTAINMENT', 'TEXT_OCCLUDED', 'CONNECTOR_CARD_CROSSING', 'MARKER_OCCLUDED'].includes(issue.code))).toHaveLength(1)
-  expect(output.gaps).toEqual([])
+  expect(output.paint!.gaps).toEqual([])
 })
 
 test('coincident endpoints do not erase the emitted controls that determine marker direction', () => {
@@ -119,7 +119,7 @@ test('coincident endpoints do not erase the emitted controls that determine mark
   const { read, numbers } = writtenConnector(output)
   expect(numbers.slice(-2)).toEqual(numbers.slice(0, 2))
   expect(JSON.parse(read.markerRegions()[0]!.repaint)[1]).toBe(-90)
-  expect(output.gaps).toEqual([])
+  expect(output.paint!.gaps).toEqual([])
 })
 
 test('connector paint consumes emitted resources and rounded strokes with prefixed references', () => {
@@ -185,12 +185,12 @@ function expectOriginalEvidence(source: string, options: RenderOptions): string 
   const original = drawDirect(lowerGraphDrawing as DrawingProducer, context, 'flowchart', sceneBackendContext(request).style, true)
   const { svg, output, paint: actual } = renderOnBasalt(source, options)
   expect(svg).toBe(expectedSvg)
-  expect(output.gaps).toEqual([])
-  expect(output.inspection.coverage).toEqual(original.paint.coverage)
-  expect(output.inspection.primitives.length).toBe(original.paint.primitives.length)
+  expect(output.paint!.gaps).toEqual([])
+  expect(output.paint!.inspection.coverage).toEqual(original.paint.coverage)
+  expect(output.paint!.inspection.primitives.length).toBe(original.paint.primitives.length)
   const turns = [...output.svg.matchAll(/ transform="(rotate[^"]*)"/g)].map(match => parseSvgTransform(match[1]!)!)
   let turned = 0
-  for (const [at, primitive] of output.inspection.primitives.entries()) {
+  for (const [at, primitive] of output.paint!.inspection.primitives.entries()) {
     const prior = original.paint.primitives[at]!
     const { bounds, ...metadata } = primitive, { bounds: sourceBounds, ...sourceMetadata } = prior
     expect(metadata).toEqual(sourceMetadata)

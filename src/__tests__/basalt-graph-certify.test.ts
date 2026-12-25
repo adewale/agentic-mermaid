@@ -5,7 +5,7 @@ import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, projectGraphPositioned } from '../agent/family-layouts.ts'
 import { withResolvedRouteGraphRequest, type ProducedRoute } from '../basalt/graph/resolved-produce.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
-import type { WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
+import type { WrittenGraphDocument, WrittenGraphPaint } from '../basalt/svg/graph-document.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
 import { lowerGraphScene } from '../renderer.ts'
@@ -106,8 +106,8 @@ function compareWrittenLeaves(output: WrittenGraphDocument): void {
     expect(xml.querySelector('parsererror')).toBeNull()
     const nodes = [...xml.querySelectorAll('rect:not([data-backdrop]), text')]
     const rectangles = (geometry: PaintGeometryRead): PaintGeometryRead[] => geometry.kind === 'compound' ? geometry.children.filter(child => child.kind === 'rect') : geometry.kind === 'rect' ? [geometry] : []
-    type Row = { primitive: (typeof output.inspection.primitives)[number]; read: Extract<NonNullable<ReturnType<typeof paintPrimitiveReadSource>>, { kind: 'text' | 'shape' }>; geometry?: PaintGeometryRead }
-    const records = output.inspection.primitives.flatMap((primitive): Row[] => {
+    type Row = { primitive: WrittenGraphPaint["inspection"]["primitives"][number]; read: Extract<NonNullable<ReturnType<typeof paintPrimitiveReadSource>>, { kind: 'text' | 'shape' }>; geometry?: PaintGeometryRead }
+    const records = output.paint!.inspection.primitives.flatMap((primitive): Row[] => {
       const read = paintPrimitiveReadSource(primitive)
       return read?.kind === 'text' ? [{ primitive, read }] : read?.kind === 'shape' ? rectangles(read.geometry).map(geometry => ({ primitive, read, geometry })) : []
     })
@@ -217,7 +217,7 @@ describe('Basalt actual emitted marker cover', () => {
     expect(markerFaults(checked)).toContainEqual(fault)
     expect(checked.status).toBe('failed')
     // The marker the checker reads is the one the edge's bytes reference.
-    const edge = output.inspection.primitives.find(primitive => primitive.kind === 'connector')!, read = paintPrimitiveReadSource(edge)
+    const edge = output.paint!.inspection.primitives.find(primitive => primitive.kind === 'connector')!, read = paintPrimitiveReadSource(edge)
     const marker = read?.kind === 'connector' ? read.markers.end!.id : ''
     expect(output.svg).toContain(`marker-end="url(#${marker})"`)
     expect(output.svg).toContain(`<marker id="${marker}"`)

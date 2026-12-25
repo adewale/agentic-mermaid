@@ -140,7 +140,7 @@ describe('ids', () => {
   const expectRecordedNames = (output: WrittenGraphDocument, named: readonly Element[]) => {
     const parts = named.filter(element => element.localName !== 'g' && element.closest('g[data-id]'))
       .map(element => [element.getAttribute('data-id')!, element.closest('g[data-id]')!.getAttribute('data-id')!])
-    const recorded = new Set(parts.map(([id]) => id)), records = output.inspection.primitives.filter(({ id }) => recorded.has(id))
+    const recorded = new Set(parts.map(([id]) => id)), records = output.paint!.inspection.primitives.filter(({ id }) => recorded.has(id))
     expect(parts.length).toBeGreaterThan(0)
     expect(records.map(({ id, owner }) => [id, owner.id]).sort()).toEqual(parts.sort())
   }
@@ -322,10 +322,21 @@ describe('the paint work a drawing pays for', () => {
     expect(paintWork(routed(1002)).operations - paintWork(routed(1001)).operations).toBe(32)
     const spent = routed(28_005)
     expect(paintWork(spent)).toMatchObject({ exhausted: true, uncertain: true })
-    expect(spent.inspection.primitives.some(primitive => primitive.visibility === 'conditional')).toBe(true)
+    expect(spent.paint!.inspection.primitives.some(primitive => primitive.visibility === 'conditional')).toBe(true)
     const paint = certifyWrittenGraphPaint(spent)
     expect(paint.status).not.toBe('passed')
     expect(paint.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+  })
+  // Plan decision 45: the records only a certificate reads are kept for a
+  // request that asks for one, and asking changes no byte and no viewport.
+  test('is paid and kept only for a request that asks for certification', () => {
+    // A swimlane drawing is not produced through `finished`.
+    for (const [source, seed] of [...Object.values(SOURCES).filter(source => !source.includes('layout: swimlane')).map(source => [source] as const), ['flowchart LR\nA -->|Caption| B', (state: RouteStorage) => zigzag(state, 28_005)] as const]) {
+      const unasked = write(finished(source, {}, seed), false), asked = write(finished(source, {}, seed))
+      expect(unasked.paint).toBeUndefined()
+      expect(asked.paint?.inspection.primitives.length).toBeGreaterThan(0)
+      expect({ svg: unasked.svg, viewport: unasked.viewport }).toEqual({ svg: asked.svg, viewport: asked.viewport })
+    }
   })
   test('is certain for every mark the writer draws', () => {
     for (const source of Object.values(SOURCES)) expect(paintWork(renderOnBasalt(source).output)).toMatchObject({ exhausted: false, uncertain: false })

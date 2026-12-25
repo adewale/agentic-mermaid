@@ -40,17 +40,19 @@ export interface BasaltRender extends ReturnType<typeof renderMermaidSVGWithRece
   readonly paint: PaintLayoutCertification
 }
 
-/** A finished layout's title phase, then its bytes. */
-export function writeFinished({ state, canvas, request }: { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest }): WrittenGraphDocument {
-  return routeTitle.withRouteTitle(state, canvas, request, title => writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request))
+/** A finished layout's title phase, then its bytes, with the paint records a
+ * certificate reads unless `asked` is false. */
+export function writeFinished({ state, canvas, request }: { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest }, asked = true): WrittenGraphDocument {
+  const write = () => routeTitle.withRouteTitle(state, canvas, request, title => writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request))
+  return asked ? withCertificationAsked('report', write) : write()
 }
 
 /** What the paint checker reads of each written mark, in paint order. */
 export function paintRecords(output: WrittenGraphDocument) {
-  return output.inspection.primitives.map(primitive => ({ primitive, read: paintPrimitiveReadSource(primitive)! }))
+  return output.paint!.inspection.primitives.map(primitive => ({ primitive, read: paintPrimitiveReadSource(primitive)! }))
 }
 /** The writer's paid paint work, and whether any of it stayed uncertain. */
-export function paintWork(output: WrittenGraphDocument) { return directEmissionWorkOf(output.inspection)! }
+export function paintWork(output: WrittenGraphDocument) { return directEmissionWorkOf(output.paint!.inspection)! }
 
 /** One public render, with the document Basalt wrote for it. */
 export function renderOnBasalt(source: string, options: RenderOptions = {}, render: typeof renderMermaidSVGWithReceipt = renderMermaidSVGWithReceipt): BasaltRender {
