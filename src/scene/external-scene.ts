@@ -34,7 +34,7 @@ import {
 import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 import { sceneNodeSerialization } from './serialization.ts'
 import {
-  EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS,
+  externalSceneInputSnapshotLimits,
   snapshotBoundedExternalData,
 } from './external-data-snapshot.ts'
 
@@ -193,7 +193,7 @@ const EXTERNAL_SCENE_V1_ALLOWED_KEYS = Object.freeze({
 function admitBoundedPlainExternalInput(value: unknown): ExternalSceneInput {
   const snapshot = snapshotBoundedExternalData(
     value,
-    EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS,
+    externalSceneInputSnapshotLimits(),
     'input',
   )
   if (snapshot === null || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
