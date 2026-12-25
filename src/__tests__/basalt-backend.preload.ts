@@ -25,14 +25,19 @@ class BasaltStandInError extends Error {
   constructor(slot: string) { super(`basalt/graph-kit.ts is loaded but installed nothing for ${slot}`) }
 }
 
-if (process.env.AM_TEST_BACKEND === 'current') selectBasaltGraphKit('current')
+const backend = process.env.AM_TEST_BACKEND
+if (backend !== undefined && backend !== 'current' && backend !== 'default' && backend !== 'basalt') {
+  throw new Error(`AM_TEST_BACKEND must be 'current', 'default', 'basalt' or unset, got: ${JSON.stringify(backend)}`)
+}
+
+if (backend === 'current') selectBasaltGraphKit('current')
 else {
   // The synchronous entries install Basalt when a test loads them. A test that
   // renders through a lower module gets the same, loaded on first use so the
   // preload adds no render modules to a test's graph. Loading
   // basalt/graph-kit.ts installs the real family layouts and Scene adapter in
   // place of these, and its staged writers after this one, which declines.
-  const pending = process.env.AM_TEST_BACKEND === 'basalt', require = createRequire(import.meta.url)
+  const pending = backend === 'basalt', require = createRequire(import.meta.url)
   const load = () => { require('../basalt/graph-kit.ts'); if (pending) require('../basalt/graph-kit-pending.ts') }
   // A stand-in fills a slot only while it is empty: a file that imports the
   // preload as a module may have loaded the real kit first. One still in place

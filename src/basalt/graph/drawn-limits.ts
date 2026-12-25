@@ -74,9 +74,11 @@ export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphBounds 
       for (const label of read.labels) textCharacters += label.text.length
     }
   }
-  // The body holds every node but the header and definitions, which are
-  // charged as recorded; a compound shape joins its parts with line breaks.
-  const serializationBytes = ((output.characters ?? Infinity) + recorded.events.length + headerSvg(recorded).length + output.components.emission.definitions.characters) * BYTES_PER_CHARACTER
+  // Each part is counted once: the body's chunks hold every node, except that
+  // the header and definitions are charged as recorded, not as written. A
+  // compound shape joins its parts with at most one line break an event.
+  const written = output.chunks.reduce((sum, chunk) => sum + chunk.value.length, 0) - output.components.definitions.length
+  const serializationBytes = (written + recorded.events.length + headerSvg(recorded).length + output.components.emission.definitions.characters) * BYTES_PER_CHARACTER
   const { width, height } = recorded.data.finalHeader!
   return {
     maxPoints: points,
@@ -86,7 +88,8 @@ export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphBounds 
     maxAggregateSerializationBytes: serializationBytes,
     // A composed group is a stretch of that same body, less its own indent.
     maxSerializationBytesPerNode: serializationBytes,
-    // The writer refuses the finished document itself (`createFinalSvgByteBudget`).
+    // The walk does not charge the finished document, which its own writer
+    // refuses (`createFinalSvgByteBudget`).
     maxFinalSvgBytes: serializationBytes,
     maxDepth: deepest,
     // Text is not measured in a trusted drawing, only path data, whose

@@ -122,8 +122,13 @@ const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family
 export function basaltGraphKitSelection(): BasaltGraphKitSelection { return basaltGraphKit }
 export function basaltGraphKitSelected(): boolean { return basaltGraphKit === 'kit' }
 
-/** Internal: the comparisons with the current pipeline. */
-export function selectBasaltGraphKit(next: BasaltGraphKitSelection): void { basaltGraphKit = next }
+/** Internal: the comparisons with the current pipeline. Any other name throws:
+ * taken as a selection it would leave both sides on the current pipeline, and
+ * a comparison that finds nothing looks like a pass. */
+export function selectBasaltGraphKit(next: BasaltGraphKitSelection): void {
+  if (next !== 'current' && next !== 'kit') throw new TypeError(`The graph kit is 'current' or 'kit', got: ${JSON.stringify(next)}`)
+  basaltGraphKit = next
+}
 
 /** Add a family's staged SVG writer; it declines (undefined) every other family. */
 export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer): void {
