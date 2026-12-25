@@ -1225,18 +1225,35 @@ function applyFamilyRequestNormalization(
   }
 }
 
-function canonicalJson(value: unknown): string {
+// A snapshot this module branded is deeply frozen plain data, so its canonical
+// text is a function of its identity. Receipts embed the same cached parts
+// (capability decisions, option receipts) on every read; their text is kept
+// with them. Only parts directly inside the serialized value keep text: the
+// value itself is usually per request, and keeping every level below a part
+// would hold its text once per level.
+const CANONICAL_TEXT = new WeakMap<object, string>()
+
+function canonicalJson(value: unknown, depth = 0): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  const record = value as Record<string, unknown>
-  let text = '{', separator = ''
-  for (const key of Object.keys(record).sort()) {
-    const child = record[key]
-    if (child === undefined) continue
-    text += `${separator}${JSON.stringify(key)}:${canonicalJson(child)}`
-    separator = ','
+  const snapshot = IMMUTABLE_SNAPSHOTS.has(value)
+  const kept = snapshot ? CANONICAL_TEXT.get(value) : undefined
+  if (kept !== undefined) return kept
+  let text: string
+  if (Array.isArray(value)) text = `[${value.map(item => canonicalJson(item, depth + 1)).join(',')}]`
+  else {
+    const record = value as Record<string, unknown>
+    let separator = ''
+    text = '{'
+    for (const key of Object.keys(record).sort()) {
+      const child = record[key]
+      if (child === undefined) continue
+      text += `${separator}${JSON.stringify(key)}:${canonicalJson(child, depth + 1)}`
+      separator = ','
+    }
+    text += '}'
   }
-  return `${text}}`
+  if (snapshot && depth === 1) CANONICAL_TEXT.set(value, text)
+  return text
 }
 
 /** Stable, browser-safe FNV-1a-64 receipt (not a security primitive). */
