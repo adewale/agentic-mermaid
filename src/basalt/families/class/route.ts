@@ -16,7 +16,7 @@ import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangl
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import { DIAGRAM_TITLE_GAP } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
-import { assertFinalSharpContacts, assertOwnedSurfaces, textEntersSurface } from './checks.ts'
+import { assertFinalSharpContacts, assertOwnedSurfaces, textSurfaceViolations } from './checks.ts'
 import { CLASS_METRICS as M } from './model.ts'
 import { CLASS_NOTE_ADJACENT, noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, placeClassTitle, pointOf, routePoints, seatCardinalities } from './place.ts'
@@ -574,7 +574,7 @@ export function finishClass(p: ClassPlacement, work: ClassWork): void {
   repairNoteSeats(p, work)
   const after = firstCard()
   if (after?.x !== before?.x || after?.y !== before?.y) projectContacts(p, contacts, work)
-  if (marked || changed.size || textEntersSurface(p)) repairAnnotationSeats(p, work)
+  if (marked || changed.size || textSurfaceViolations(p).length) repairAnnotationSeats(p, work)
   assertSelfContactsClear(p, selfContacts, work)
   assertOwnedSurfaces(p)
   if (p.model.style.edgeBendRadius !== 0) assertHeaderPeersClear(p, changed, work)
