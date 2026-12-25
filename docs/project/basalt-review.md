@@ -3015,3 +3015,63 @@ Response:
   digest unchanged.
 
 Response:
+
+## Round 22, 25 December 2026, 02:50–03:05 UTC
+
+Target: batch 6, `basalt/batch-5` at `ad4ad9399` against `46ad86596`
+(+326 / -214 lines in 14 files): port-lane slides count only the caption
+crossings they changed; the work-limit tests check every surface at a
+hundredth of each Scene limit and walk each drawing with the limits set to
+its own bounds; the byte bound counts the header and definitions once;
+`selectBasaltGraphKit` throws on an unknown pipeline name; and the two Class
+fixes of owner decision 58 (a lollipop's own end segment is exempt from the
+interface-ball refusal; label repair runs when a relationship text enters a
+note, header or card).
+
+**Correctness reviewer: no findings.** The 656 real diagrams give identical
+SVG on both revisions. The byte bound was never below the charge over every
+caller, real Swimlane and Agentflow included, and adversarial nesting, CJK,
+emoji and many-definition inputs in four option sets. A mutated limit check
+fails the divided tests. Of 5,700 generated Class diagrams, 222 refused
+before now draw, 0 drawn before are refused or changed; 1,200 generated
+flowcharts with groups and captions are byte-identical.
+
+**Design reviewer: two findings,** both confirmed in cross-examination by
+reading the code; the design reviewer's mutation runs agree with the
+correctness reviewer's on the limit tests.
+
+### R22-1 (minor): the limit tests rewrite the validator's source, one rewrite silently
+
+- **Where:** at `ad4ad9399`, `src/__tests__/helpers/drawn-limits-child.ts:17-25`
+  and `src/__tests__/scene-work-limits.test.ts:63-67`, both rewriting
+  `src/scene/scene-validation-core.ts:47` and `:124-132`.
+- **Claim:** the validator copies nine limits into `MAX_*` constants when it
+  loads, so the tests rewrite its text in two different ways. The
+  alias-inlining loop does nothing for a line its pattern misses: an alias
+  given a `;` or a type would leave that figure at its real limit, and its
+  "never below the charge" check would pass whatever the bound.
+- **Introduced by this change:** yes.
+- **Suggested change:** delete the nine aliases so each check reads
+  `SCENE_VALIDATION_LIMITS.<name>` when it runs, and share one fail-loud
+  table rewrite; at least, throw when fewer aliases are inlined than the
+  table has entries.
+- **How to confirm:** with an alias reformatted, the drawn-limits test with
+  the points bound set to 0 fails.
+
+Response:
+
+### R22-2 (minor): the new Class repair trigger copies the final check's text rule
+
+- **Where:** at `ad4ad9399`, `src/basalt/families/class/checks.ts:44-47`
+  (`textEntersSurface`) and the text loop of `assertOwnedSurfaces` at
+  `:56-61` and `:93-97`.
+- **Claim:** both build the same notes, header bands and non-interface cards
+  and test the same paint items against them. They agree today; one rule
+  should have one owner.
+- **Introduced by this change:** yes.
+- **Suggested change:** one `textSurfaceViolations(p)` used by
+  `assertOwnedSurfaces` and by `finishClass`'s repair decision.
+- **How to confirm:** `class-finishing-rules.test.ts` passes; corpus digest
+  unchanged.
+
+Response:
