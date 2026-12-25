@@ -100,20 +100,9 @@ function planTerminalSlots<Edge>(shares: (a: Edge, b: Edge) => boolean, ends: re
     else sets.push([edge])
   }
   if (sets.length < 2) return [sets.map(members => ({ members, offset: 0 }))]
-  // The longest side of a fixed-order run needs at least ceil((n-1)/2)
-  // gaps even with a central keeper. Reject the whole run before ordering
-  // the alternatives when the face cannot support that minimum pitch.
-  const last = sets.length - 1
-  if (face.reach / Math.ceil(last / 2) < MIN_ARRIVAL_SLOT_PITCH) return []
   const mean = (members: readonly Edge[]) => members.reduce((sum, edge) => sum + face.approach(edge), 0) / members.length
   sets.sort((a, b) => mean(a) - mean(b))
-  // Feasible keepers form one interval. Tighten both bounds with the
-  // actual pitch test (division, not a rounded count of spare pixels).
-  let first = 0
-  while (face.reach / (last - first) < MIN_ARRIVAL_SLOT_PITCH) first++
-  const keepers: number[] = []
-  for (let i = first; i <= last - first; i++) keepers.push(i)
-  keepers.sort((a, b) => sets[b]!.length - sets[a]!.length
+  const keepers = sets.map((_, index) => index).sort((a, b) => sets[b]!.length - sets[a]!.length
     || Math.abs(mean(sets[a]!) - face.port) - Math.abs(mean(sets[b]!) - face.port) || a - b)
   // Of a keeper's two orders, the one moving each set toward where it comes
   // from goes first.
@@ -122,6 +111,7 @@ function planTerminalSlots<Edge>(shares: (a: Edge, b: Edge) => boolean, ends: re
   for (const keeper of keepers) {
     const steps = Math.max(keeper, sets.length - 1 - keeper)
     const pitch = Math.min(ARRIVAL_SLOT_PITCH, face.reach / steps)
+    if (pitch < MIN_ARRIVAL_SLOT_PITCH) continue
     const orders = [1, -1].map(direction => sets.map((members, index) => ({ members, offset: direction * (index - keeper) * pitch })))
     plans.push(...orders.sort((a, b) => drift(a) - drift(b)))
   }
