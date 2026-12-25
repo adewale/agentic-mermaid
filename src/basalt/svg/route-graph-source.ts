@@ -54,23 +54,18 @@ export function drawingAppearance(context: Pick<ResolvedFamilyRenderContext, 're
 function prepareDrawingNodes(source: RouteDrawingInputs) {
   return source.nodes.map(row => {
     const { id, label, shape, semanticShape, borders, icon, image, imageFrame, href, floatingNoteId } = row.source
-    const { inlineStyle, classNames } = row
-    const metadata: NodePaintSource = { id, label, shape, ...(semanticShape !== undefined ? { semanticShape } : {}), ...(borders !== undefined ? { borders } : {}), labelBlock: row.labelBlock,
-      ...(icon !== undefined ? { icon, iconFallbackBlock: row.iconFallbackBlock } : {}), ...(image !== undefined ? { image } : {}), ...(imageFrame !== undefined ? { imageFrame } : {}),
-      ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(href ? { href } : {}), ...(floatingNoteId !== undefined ? { floatingNoteId } : {}) }
+    const metadata: NodePaintSource = { id, label, shape, semanticShape, borders, labelBlock: row.labelBlock, icon, iconFallbackBlock: icon === undefined ? undefined : row.iconFallbackBlock, image, imageFrame,
+      inlineStyle: row.inlineStyle, classNames: row.classNames, href, floatingNoteId }
     return { owner: row.owner, box: row.box, metadata }
   })
 }
 function prepareDrawingGroupMetadata(row: RouteDrawingInputs['groups'][number]): GraphGroupDrawingMetadata {
-  const source = row.source, inlineStyle = row.inlineStyle
-  return { id: source.id, label: source.label, labelBlock: row.labelBlock, headerHeight: row.headerHeight,
-    ...(source.concurrencyRegion ? { concurrencyRegion: true } : {}), ...(inlineStyle ? { inlineStyle } : {}),
-    ...(source.poolLane ? { poolLane: source.poolLane } : {}), ...(source.sideHeader ? { sideHeader: source.sideHeader } : {}) }
+  const { id, label, concurrencyRegion, poolLane, sideHeader } = row.source
+  return { id, label, labelBlock: row.labelBlock, headerHeight: row.headerHeight, concurrencyRegion, inlineStyle: row.inlineStyle, poolLane, sideHeader }
 }
 function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number]): GraphEdgeDrawingMetadata {
   const { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation, inlineStyle, classNames, labelContent } = row.presentation
-  return { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation,
-    ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) }
+  return { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation, inlineStyle, classNames, labelContent }
 }
 /** A finished layout whose title phase is done. */
 export interface RouteDrawingData {
@@ -96,14 +91,15 @@ export function prepareRouteDrawing({ drawing: source, groupRoots, canvas, title
   const header: CommonDocumentRecipe = { id: 'prelude', width, height, colors: appearance.colors, transparent: appearance.transparent, font: appearance.font, hasMonoFont: false }
   return { source, header, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance }
 }
-/** The id each drawn part is written and reported with. A part's id is made
- * from its owner's (`node-shape:A`), which an author may also have given a
- * node, group, edge or note. The authored name keeps the id, and the part's
- * gets a suffix no authored id can hold, so it is not taken either. Every made
- * id has a colon. */
-export function partNames({ nodes, groups, notes, edges }: RouteRectangleDrawing): (id: string, role: SceneRole) => string {
-  const authored = new Set([...nodes, ...groups, ...notes, ...edges].flatMap(({ metadata: { id } }) => id?.includes(':') ? [id] : []))
-  return (id, role) => hasDomSvgIdentityRole(role) && authored.has(id) ? `${id}(part)` : id
+/** The id each drawn part is written and reported with, or nothing when every
+ * part keeps the id it is made with. A part's id is made from its owner's
+ * (`node-shape:A`), which an author may also have given a node, group, edge or
+ * note. The authored name keeps the id, and the part's gets a suffix no
+ * authored id can hold, so it is not taken either. Every made id has a colon. */
+export function partNames({ nodes, groups, notes, edges }: RouteRectangleDrawing): ((id: string, role: SceneRole) => string) | undefined {
+  const authored = new Set<string>()
+  for (const rows of [nodes, groups, notes, edges]) for (const { metadata: { id } } of rows) if (id?.includes(':')) authored.add(id)
+  return authored.size ? (id, role) => hasDomSvgIdentityRole(role) && authored.has(id) ? `${id}(part)` : id : undefined
 }
 /** What a paint program reads of the rows and the slab, whichever marks it
  * draws: the writer and the Scene marks add only how each mark is made. */

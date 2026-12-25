@@ -52,8 +52,8 @@ const semanticPath = (program: SemanticNodePathProgram<Readonly<Point>>) => path
 /** Draw prepared rows with the Scene's marks. */
 export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing): DrawingDocument<T> {
   // A part takes the writer's name for it, in the drawing and in every report.
-  const partId = partNames(native), marks: DrawingFactory<T> = { ...plain,
-    shape: fields => plain.shape({ ...fields, id: partId(fields.id, fields.role) }), text: fields => plain.text({ ...fields, id: partId(fields.id, fields.role) }) }
+  const partId = partNames(native), marks: DrawingFactory<T> = partId ? { ...plain,
+    shape: fields => plain.shape({ ...fields, id: partId(fields.id, fields.role) }), text: fields => plain.text({ ...fields, id: partId(fields.id, fields.role) }) } : plain
   const reads = routeDrawingReads(native), { frame } = reads
   const body: GraphImageNodeFactory<T, number>['body'] = (marks, _at, fields) => marks.shape(fields)
   const path: GraphImageNodeFactory<T, number>['path'] = (marks, _at, { id, role, geometry, paint, childPaints }) => marks.shape({ id, role, paint, ...(childPaints ? { childPaints } : {}),

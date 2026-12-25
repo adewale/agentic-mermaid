@@ -178,7 +178,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     return { written, attrs: attribute('fill', written.fill) + attribute('stroke', written.stroke) + attribute('stroke-width', written.strokeWidth) + attribute('stroke-dasharray', written.strokeDasharray) }
   }
   // The paint record of a part takes the name it is written with.
-  const partId = partNames(native)
+  const partId = partNames(native) ?? ((id: string) => id)
   const identity = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) ? attribute('data-id', partId(id, role)) + attribute('data-role', role) : ''
 
   /** One written element of a shape: its bytes, its record and its paint. */
