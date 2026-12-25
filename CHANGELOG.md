@@ -338,10 +338,9 @@ read **Breaking changes** before upgrading.
   State, Agentflow and Swimlane the receipt's certificate reports different work counts
   (`operations`); its verdicts do not change, and their default-look PNG
   rasterises the SVG Basalt writes rather than drawing a second time. Writing a
-  drawing spends a fixed amount of its work allowance for each mark, group,
-  marker and route point, whatever its text, palette or stylesheet, so only a
-  very large drawing (some ten thousand route points) runs out. The other
-  families are unchanged.
+  drawing spends none of the paint check's work allowance, so a very large
+  drawing is checked further before the check stops. The other families are
+  unchanged.
 - The previous layouts of Class, Architecture, C4, Block, Use Case and Agentflow are
   removed. Against the last revision before Basalt the `agentic-mermaid` and
   `/svg` entries and the browser bundle grow by 126–136 KB gzip, and `/ascii`

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { scenePrimitiveMatrix } from '../scene/inspection.ts'
-import { onOriginal, paintRecords, paintWork, renderOnBasalt } from './helpers/basalt-public.ts'
+import { onOriginal, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
 
 /** The public drawing, which has the original's bytes. */
 function original(source: string) {
@@ -26,11 +26,9 @@ test('actual mixed icon/image inputs retain captured declaration-order frames an
     const output = original(source)
     expect(output.svg).not.toContain('flowchart-image-placeholder')
     expect(output.svg).not.toContain('data-image-src=')
-    expect(paintWork(output).uncertain).toBe(false)
     if (!source.includes('Then image')) {
       const iconOnly = source.replace(`img: "${IMAGE}", `, ''), control = renderOnBasalt(iconOnly).output
       expect(output.svg).toBe(control.svg)
-      expect(paintWork(output).operations).toBe(paintWork(control).operations)
     }
   }
   const imageOnly = `flowchart TD\nA@{ img: "${IMAGE}", label: "Image only", w: 80, h: 40, constraint: "off" }`
@@ -48,16 +46,14 @@ test('a known icon is measured with the scale it is written with', () => {
   for (const { primitive } of glyphs) expect(scenePrimitiveMatrix(primitive)![0]).toBe(2.08333333333)
 })
 
-test('an ignored image leaves the icon output and its work unchanged, and its raw string out of the SVG', () => {
+test('an ignored image leaves the icon output unchanged, and its raw string out of the SVG', () => {
   const image = 'ignored\u0001image'
   for (const icon of ['book', 'fa:user']) {
     const source = `flowchart LR\nA@{ icon: "${icon}", img: "${image}", label: "Actual ignored data" }`
     const mixed = original(source)
     const iconOnly = renderOnBasalt(source.replace(`img: "${image}", `, '')).output
     expect(mixed.svg).toBe(iconOnly.svg)
-    expect(paintWork(mixed).operations).toBe(paintWork(iconOnly).operations)
     expect(mixed.svg).not.toContain('data-image-src=')
     expect(mixed.svg).not.toContain(image)
-    expect(paintWork(mixed).uncertain).toBe(false)
   }
 })

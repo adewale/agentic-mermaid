@@ -19,7 +19,7 @@ import type { PaintGeometryRead } from '../scene/inspection.ts'
 import { paintFailureIsDrawable, paintPathRings } from '../scene/paint-certification.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { RenderOptions } from '../types.ts'
-import { expectOriginalRender, onBasalt, paintRecords, paintWork, renderOnBasalt, writeFinished as write } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onBasalt, paintRecords, renderOnBasalt, writeFinished as write } from './helpers/basalt-public.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runTestChild = useTestChildren(30_000)
@@ -324,35 +324,21 @@ describe('finishing', () => {
   })
 })
 
-describe('the paint work a drawing pays for', () => {
-  // The unit preload cross-checks every Scene, which has no paint allowance.
+describe('a very large drawing', () => {
   const routed = (points: number, style = '') => onBasalt(() => write(finished(`flowchart LR\nA -->|Caption| B\n${style}`, {}, state => zigzag(state, points))))
-  // What the drawing costs beside its route, which adds 32 a point.
-  const fixed = () => paintWork(routed(2)).operations - 32 * 2, most = () => Math.floor((400_000 - fixed()) / 32)
-  test('grows with its routed points, and a drawing that spends it is never certified', () => {
-    expect(paintWork(routed(1001)).operations).toBe(fixed() + 32 * 1001)
-    const kept = routed(most()), spent = routed(most() + 1), conditional = (output: typeof kept) => output.inspection.primitives.filter(primitive => primitive.visibility === 'conditional').length
-    expect(paintWork(kept)).toMatchObject({ exhausted: false, uncertain: false })
-    expect(conditional(kept)).toBe(0)
-    expect(paintWork(spent)).toMatchObject({ exhausted: true, uncertain: false })
-    expect(conditional(spent)).toBeGreaterThan(0)
-    const paint = certifyWrittenGraphPaint(spent), codes = paint.issues.map(issue => issue.code)
-    expect(paint.status).not.toBe('passed')
-    expect(codes).toContain('CHECK_BUDGET')
-    expect(codes).not.toContain('OUTPUT_SCOPE')
+  test('is drawn and checked as a small one is while the checker has work left', () => {
+    // The stroke reaches past the canvas and covers the arrowhead.
+    const wide = 'style B stroke-width:128px', small = routed(3, wide), large = routed(13_000, wide)
+    const paint = certifyWrittenGraphPaint(small)
+    expect(small.viewport.expanded).toBe(true)
+    expect(large.viewport).toEqual(small.viewport)
+    expect(paint.issues.map(issue => issue.code)).toContain('MARKER_OCCLUDED')
+    expect(certifyWrittenGraphPaint(large)).toMatchObject({ status: paint.status, issues: paint.issues, coverage: paint.coverage })
   })
-  test('does not decide the viewBox: paint drawn after it is spent still fits', () => {
-    const wide = 'style B stroke-width:128px', kept = routed(most(), wide), spent = routed(most() + 1, wide)
-    expect([paintWork(kept).exhausted, paintWork(spent).exhausted]).toEqual([false, true])
-    expect(kept.viewport.expanded).toBe(true)
-    expect(spent.viewport).toEqual(kept.viewport)
-  })
-  test('does not grow with the text, the palette or the id prefix', () => {
-    const work = (label: string, options: RenderOptions = {}) => paintWork(renderOnBasalt(`flowchart LR\nA["${label}"] --> B`, options).output).operations
-    for (const options of [{ shadow: true }, { idPrefix: 'a-long-prefix-' }, { bg: 'rgb( 12 , 34 , 56 )' }]) expect(work('Longer '.repeat(200), options)).toBe(work('A'))
-  })
-  test('is certain for every mark the writer draws', () => {
-    for (const source of Object.values(SOURCES)) expect(paintWork(renderOnBasalt(source).output)).toMatchObject({ exhausted: false, uncertain: false })
+  test('is never certified once the checker allowance is spent', () => {
+    const paint = certifyWrittenGraphPaint(routed(40_000))
+    expect(paint.status).toBe('unverified')
+    expect(paint.issues.map(issue => issue.code)).toEqual(['CHECK_BUDGET'])
   })
 })
 

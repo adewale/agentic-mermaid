@@ -234,7 +234,9 @@ function readDirectPaintPart<T>(items: readonly T[], index: number, uncertain: (
 function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
 
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
-export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'>; readonly workModel?: 'direct-emission' | 'retained-scene' }
+/** `operations` and `exhausted` are the capture's own work, which the checker
+ * goes on from; a writer that counts none leaves them out. */
+export interface DirectEmissionWork { readonly operations?: number; readonly exhausted?: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'>; readonly workModel?: 'direct-emission' | 'retained-scene' }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
 export function hasDirectEmissionOccurrence(primitive: ScenePaintGeometry): boolean { return emittedOccurrences.has(primitive) }
 const emissionWork = new WeakMap<ScenePaintGeometryInspection, DirectEmissionWork>()
