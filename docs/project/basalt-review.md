@@ -2359,7 +2359,7 @@ Response: fixed in `80cd775c7` and `a8a438717` (decision 46): a pass that worsen
 - **How to confirm:** a certified text's written `font-family` names the
   face that was measured.
 
-Response: open, confirmed by the integrator at `eb1aa962e`: `style A font-family:serif` (and `sans-serif`) writes the generic family alone and certifies `passed`; `monospace` and `Georgia` give `unverified`. No real diagram in the docs corpus styles a node with a generic family. A certificate that passes text it did not measure is an invariant break, so it is put to the owner (write Inter first, or certify a generic family as unverified).
+Response: closed as by design with the scope stated (owner, 25 December): `docs/custom-fonts.md` now says that a certificate vouches for symbols only in the bundled faces it measured, exactly in PNG (where resvg draws every generic family in bundled Inter, the reason for `d3bf164d0`) and in SVG only where the viewer draws the named face. The default stack has the same browser exposure when Inter is not installed, so marking generic families alone `unverified` would be inconsistent; writing Inter first would override the author's font. No real diagram in the docs corpus styles symbols in a generic family. No code or output change.
 
 ### R15-5 (minor): the backend conformance check runs twice before each write
 
