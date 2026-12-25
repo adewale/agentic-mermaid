@@ -404,12 +404,14 @@ gone from code and current docs. Dated documents may keep old words.
   `SwimlaneAccess` contract.
 
 - [ ] **TRANS-19 — Two graph writers behind Swimlane and Agentflow**
-  (`todo`). Default drawings use Basalt's SVG writer (`src/basalt/svg/`);
-  Scene, sketch looks, strict layout safety, layout JSON and `verify` still
-  use `src/renderer.ts`. The target is one drawing path per family and less
-  code; this ends when those surfaces draw from Basalt's records and
-  `renderer.ts` is gone from both families (owner, Basalt plan decision 51).
-  The download saving is small: about 1.5% (gzip) of each family's lazy
+  (`todo`). Every drawing of a layout these families made now comes from
+  Basalt's rows: the SVG writer for a default drawing, and the same paint
+  programs with the Scene's marks for Scene, sketch looks, strict layout
+  safety, layout JSON and `verify`. `src/renderer.ts` still draws a layout a
+  host edited (`src/basalt/graph/retained-drawing.ts`), pending the owner's
+  decision on that ability. This ends when `renderer.ts` is gone from both
+  families (owner, Basalt plan decision 51). The download saving comes only
+  then: 6.2 kB (gzip), about 1.4% of each family's lazy
   payload, measured by building with `renderer.ts` stubbed out. The growth the
   owner accepted in decision 46 (Swimlane +14.5%, Agentflow +14.7%) is almost
   all Basalt's own layout, writer and paint code, which a default drawing runs.

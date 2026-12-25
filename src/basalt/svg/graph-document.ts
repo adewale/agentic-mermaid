@@ -6,7 +6,6 @@
 // the viewBox, so the root tag is written last.
 import { decodeXML } from 'entities'
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
-import { graphGroupHeader } from '../../graph-group-header.ts'
 import { escapeAttr, renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
@@ -51,7 +50,7 @@ import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
-import { lowerRouteRectangleDrawing, prepareRouteDrawing, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { lowerRouteRectangleDrawing, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
@@ -164,7 +163,7 @@ export interface WrittenGraphDocument {
 
 /** Write a finished layout, whose title phase is done. */
 export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRenderRequest): WrittenGraphDocument {
-  const native = prepareRouteDrawing(data, request), { title, descr: description } = request.source.accessibility
+  const native = prepareRouteDrawing(data, requestAppearance(request)), { title, descr: description } = request.source.accessibility
   const prefix = request.renderOptions.idPrefix ?? '', compact = request.renderOptions.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') throw new TypeError('Invalid graph finishing option')
   const slab = native.source.geometry, boxes = slab.boxes
@@ -542,39 +541,20 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     graphHeaderBand: band,
     graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
   }
-  const frame = (at: number) => ({ x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]! })
+  const reads = routeDrawingReads(native), frame = reads.frame
   const rectangles: GraphRectangleNodeFactory<Token, number> = { frame, rectangle: (_marks, at, fields) => shapeMark(fields.id, fields.role, undefined, rectPiece(boxes.x[at]!, boxes.y[at]!, boxes.width[at]!, boxes.height[at]!, fields.rx, fields.ry, fields.paint, fields.id, fields.role)) }
   const diamonds: GraphDiamondNodeFactory<Token, number> = { frame, diamond: (_marks, _at, fields) => { if (fields.vertices.length !== 4) refuse(); return shapeMark(fields.id, 'node', undefined, polygonPiece(fields.vertices, fields.paint, fields.id, 'node')) } }
   const numerics: GraphNumericNodeFactory<Token, number> = { frame, outline: (_marks, at, fields, sourceBody) => shape(fields, sourceBody === 'full-frame' ? at : undefined) }
   const paths: GraphSemanticPathNodeFactory<Token, number> = { frame, path: (_marks, _at, fields) => semanticPath(fields) }
   const media = { frame, body: numerics.outline, path: paths.path }
   const images: GraphImageNodeFactory<Token, number> = { ...media, placeholder }, icons: GraphIconFallbackNodeFactory<Token, number> = { ...media, fallback: (_marks, _at, fields) => text(fields) }, knownIcons: GraphKnownIconNodeFactory<Token, number> = { ...media, artwork }
-  const row = (reference: number) => native.groups[reference] ?? refuse()
-  const groups: GraphGroupDrawingFactory<Token, number> = {
-    metadata: reference => row(reference).metadata, frame: reference => frame(row(reference).box), children: reference => row(reference).children,
-    header(reference, style) { const metadata = row(reference).metadata; return graphGroupHeader({ ...frame(row(reference).box), label: metadata.label, labelBlock: metadata.labelBlock, headerHeight: metadata.headerHeight, sideHeader: metadata.sideHeader }, style) },
-    shape: (_marks, reference, fields, sourceBody, path) => path ? lanePath(fields.id, fields.role, mapGroupLanePathProgram(path, each => rectangleFromSize(each.x, each.y, each.width, each.height), each => each), fields.paint) : shape(fields as ShapeFields, sourceBody === 'full-frame' ? row(reference).box : undefined),
+  const groups: GraphGroupDrawingFactory<Token, number> = { ...reads.groups,
+    shape: (_marks, reference, fields, sourceBody, path) => path ? lanePath(fields.id, fields.role, mapGroupLanePathProgram(path, each => rectangleFromSize(each.x, each.y, each.width, each.height), each => each), fields.paint) : shape(fields as ShapeFields, sourceBody === 'full-frame' ? reads.group(reference).box : undefined),
     text: (_marks, _reference, fields) => text(fields),
     band: (_marks, _reference, recipe) => band(recipe),
   }
-  const note = (reference: number) => native.notes[reference] ?? refuse()
-  const pathPoints = (path: number): Array<{ x: number; y: number }> => {
-    const start = slab.paths.pointStart[path]!, count = slab.paths.pointCount[path]!, out: Array<{ x: number; y: number }> = []
-    for (let at = start; at < start + count; at++) out.push(native.source.point(at))
-    return out
-  }
-  const notes: RouteDrawingFactories<Token>['notes'] = {
-    metadata: reference => note(reference).metadata, frame: reference => frame(note(reference).box),
-    anchor: reference => { const at = native.noteInputs.notes[reference]!.textAnchor; return at === undefined ? refuse() : native.source.point(at) },
-    connection: reference => { const path = native.noteInputs.notes[reference]!.leader; return path === undefined ? undefined : { points: pathPoints(path), role: note(reference).targetKind } },
-    shape: (_marks, _reference, fields) => shape(fields as ShapeFields), text: (_marks, _reference, fields) => text(fields), leader: (_marks, _reference, recipe) => leader(recipe),
-  }
-  const edges: ConnectorSource<Token> = {
-    metadata: reference => native.edges[reference]?.metadata ?? refuse(),
-    points: reference => pathPoints(native.source.edges[reference]!.path),
-    sourcePoint() {},
-    anchor: reference => { const label = native.source.edges[reference]!.label; return label === undefined ? undefined : native.source.point(label) },
-    block: reference => native.source.edges[reference]?.labelBlock,
+  const notes: RouteDrawingFactories<Token>['notes'] = { ...reads.notes, shape: (_marks, _reference, fields) => shape(fields as ShapeFields), text: (_marks, _reference, fields) => text(fields), leader: (_marks, _reference, recipe) => leader(recipe) }
+  const edges: ConnectorSource<Token> = { ...reads.edges,
     connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label, native.source.edges[reference]!.label !== undefined),
     text: (_marks, _reference, fields) => text(fields),
   }

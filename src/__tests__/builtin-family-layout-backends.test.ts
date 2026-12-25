@@ -1,8 +1,13 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
+import { DefaultBackend, getFamily } from '../agent/index.ts'
+import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { effectiveFamilyLayoutContext } from '../layout/family-layout-context.ts'
+import { resolvedFamilyRenderContextOf, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
+import type { PositionedGraph } from '../types.ts'
 
 const forests = {
   usecase: 'usecase-beta\ndirection LR\nA("Root")\nB("Approve")\nC("Review")\nD("Archive")\nA --> B\nA --> C\nC --> D',
@@ -66,4 +71,34 @@ test.each([
   const stages: string[] = []
   withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source))
   expect(stages).toContain('elk'); expect(stages).not.toContain('agentic')
+})
+
+// The drawing reads rows kept beside a view, so a host's edit to the view must
+// not be lost to them.
+describe.each([
+  ['swimlane', 'swimlane-beta LR\nsubgraph One[First lane]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA -->|sent| B'],
+  ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha] --> B[Beta]\nend'],
+])('a host draws the %s layout its published hook returned', (id, source) => {
+  const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
+  const layout = () => (getFamily(id)!.layout!(effectiveFamilyLayoutContext(request)) as FamilyLayoutResult<PositionedGraph>).positioned
+  const draw = (positioned: PositionedGraph) => DefaultBackend.render(getFamily(id)!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: resolvedFamilyRenderContextOf(request) }), { seed: 0 })
+  const root = (svg: string) => svg.slice(0, svg.indexOf('</style>')), marks = (svg: string) => svg.slice(svg.indexOf('</style>'))
+
+  test('unchanged, on another canvas', () => {
+    const view = layout(), wider = draw({ ...view, width: 1900 })
+    expect(root(wider)).toContain(`viewBox="0 0 1900 `)
+    expect(marks(wider)).toBe(marks(draw(view)))
+  })
+  test.each<[string, (view: PositionedGraph) => PositionedGraph]>([
+    // Test assertions freeze an Agentflow view, so only Swimlane's takes these.
+    ...(id === 'swimlane' ? [
+      ['a node moved in place', view => { view.nodes[0]!.x = 1234; return view }],
+      ['a route point moved in place', view => { view.edges[0]!.points[0]!.x = 1234; return view }],
+    ] satisfies Array<[string, (view: PositionedGraph) => PositionedGraph]> : []),
+    ['a node replaced', view => ({ ...view, nodes: view.nodes.map((node, at) => at ? node : { ...node, x: 1234 }) })],
+    ['a group moved in a copy', view => ({ ...view, groups: view.groups.map(group => ({ ...group, x: 1234 })) })],
+  ])('%s', (_name, edit) => {
+    expect(draw(layout())).not.toContain('1234')
+    expect(draw(edit(layout()))).toContain('1234')
+  })
 })

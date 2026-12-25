@@ -1,10 +1,11 @@
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
-import { lowerGraphScene } from '../renderer.ts'
+import { sceneLowering } from '../scene/drawing.ts'
+import type { PositionedGraph } from '../types.ts'
 import { resolveFlowchartRenderOptions } from '../flowchart-config.ts'
 import { flowchartStatementEnds } from '../flowchart-lexer.ts'
 import { diagnoseSwimlaneConfig, swimlaneThemeColors } from '../swimlane/config.ts'
-import { basaltLayout } from '../basalt/families/installed.ts'
+import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 
 export const SWIMLANE_SVG_HOOKS = {
   statementEnds: flowchartStatementEnds,
@@ -15,5 +16,5 @@ export const SWIMLANE_SVG_HOOKS = {
   },
   layout: ctx => layoutResult(basaltLayout('swimlane', ctx)),
   projectPositioned: positionedView(projectGraphPositioned),
-  lowerScene: scene(lowerGraphScene),
+  lowerScene: scene(sceneLowering<PositionedGraph>(basaltDrawing('swimlane'))),
 } satisfies BrowserSvgFamilyHooks
