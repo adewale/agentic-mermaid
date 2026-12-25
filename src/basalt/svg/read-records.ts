@@ -73,6 +73,7 @@ class PathRead {
   }
 }
 type PathGeometryRead = Extract<PaintGeometryRead, { kind: 'path' }>
+export function connectorPathRead(path: Extract<PaintPathRead, { kind: 'owned' }>): PathGeometryRead { return new PathRead(path) }
 export function pathRead(d: string, tokens: readonly string[], kinds: readonly ('command' | 'number' | 'separator')[]): PathGeometryRead { return new PathRead(ownedLiteralPathRead(d, replay(tokens, kinds))) as unknown as PathGeometryRead }
 export function iconPathRead(d: string, program: CuratedIconPath): PathGeometryRead { return new PathRead(curatedIconPathRead(d, program)) as unknown as PathGeometryRead }
 

@@ -236,13 +236,11 @@ export function visitProjectedConnectorPoints(
 /** Exact endpoint derivatives, without SVG serialization or curve sampling.
  * Endpoint-only marker consumers must not present this as full stroke geometry. */
 export function connectorPathContours(start: ScenePoint, segments: readonly ConnectorPathProjectionSegment[]): readonly ConnectorContourSemantics[] {
-  const starts: ScenePoint[] = []
-  let cursor = start
-  for (const segment of segments) { starts.push(cursor); cursor = segment.end }
+  const cursor = segments.at(-1)?.end ?? start
   let startTangent: ScenePoint | undefined
-  for (let index = 0; index < segments.length && !startTangent; index++) startTangent = segmentStartTangent(starts[index]!, segments[index]!)
+  for (let index = 0; index < segments.length && !startTangent; index++) startTangent = segmentStartTangent(index ? segments[index - 1]!.end : start, segments[index]!)
   let endTangent: ScenePoint | undefined
-  for (let index = segments.length - 1; index >= 0 && !endTangent; index--) endTangent = segmentEndTangent(starts[index]!, segments[index]!)
+  for (let index = segments.length - 1; index >= 0 && !endTangent; index--) endTangent = segmentEndTangent(index ? segments[index - 1]!.end : start, segments[index]!)
   return [{ start: { ...start }, end: { ...cursor }, closed: false,
     ...(startTangent ? { startTangent } : {}), ...(endTangent ? { endTangent } : {}) }]
 }
