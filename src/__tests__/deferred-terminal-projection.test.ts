@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import * as marks from '../scene/marks.ts'
 import { deriveConnectorTerminalProjection } from '../scene/connector-terminal.ts'
 import { deferredTerminalProjectionInput, withDeferredTerminalProjections } from '../scene/deferred-terminal-projection.ts'
-import { EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
+import { externalSceneDocumentSnapshotLimits, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
 import { getFamily } from '../agent/families.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
@@ -75,7 +75,7 @@ describe('deferred terminal projection', () => {
     const diagnostics = ['Original']
     const node = withDeferredTerminalProjections(() => marks.connector({ id: 'e', role: 'edge', geometry: { kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1 }, lineStyle: 'solid', paint: {}, terminalProjection: { diagnostics } }))
     diagnostics[0] = 'Changed'
-    const snapshot = snapshotBoundedExternalData(node, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS) as ConnectorMark
+    const snapshot = snapshotBoundedExternalData(node, externalSceneDocumentSnapshotLimits()) as ConnectorMark
     expect(snapshot.terminalProjection.diagnostics.at(-1)).toBe('Original')
   })
 
@@ -155,9 +155,9 @@ describe('deferred terminal projection', () => {
     const descriptor = Object.getOwnPropertyDescriptor(node, 'terminalProjection')!
     const forged = {}
     Object.defineProperty(forged, 'terminalProjection', descriptor)
-    expect(() => snapshotBoundedExternalData(forged, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS)).toThrow(/enumerable data property/)
+    expect(() => snapshotBoundedExternalData(forged, externalSceneDocumentSnapshotLimits())).toThrow(/enumerable data property/)
     expect(deferredTerminalProjectionInput(node)).toBeDefined()
-    const snapshot = snapshotBoundedExternalData(node, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS) as ConnectorMark
+    const snapshot = snapshotBoundedExternalData(node, externalSceneDocumentSnapshotLimits()) as ConnectorMark
     expect(snapshot.terminalProjection).toEqual(node.terminalProjection)
     expect(Object.getOwnPropertyDescriptor(snapshot, 'terminalProjection')).toHaveProperty('value')
     expect(Object.isFrozen(snapshot.terminalProjection)).toBe(true)
@@ -168,7 +168,7 @@ describe('deferred terminal projection', () => {
     const replacement = edge('replacement').terminalProjection
     Object.seal(node)
     expect(() => { node.terminalProjection = replacement }).toThrow()
-    const snapshot = snapshotBoundedExternalData(node, EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS) as ConnectorMark
+    const snapshot = snapshotBoundedExternalData(node, externalSceneDocumentSnapshotLimits()) as ConnectorMark
     expect(snapshot.terminalProjection.lineStyle).toBe('dashed')
     expect(snapshot.terminalProjection.diagnostics.at(-1)).toBe('Preserved diagnostic')
   })
@@ -182,7 +182,7 @@ describe('deferred terminal projection', () => {
   })
 
   test('retained snapshots apply identical resource caps to eager and deferred construction', () => {
-    const limits = EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS
+    const limits = externalSceneDocumentSnapshotLimits()
     const unicodeEdge = (): ConnectorMark => marks.connector({
       id: 'unicode-keys', role: 'edge', lineStyle: 'solid', paint: {},
       geometry: { kind: 'polyline', points: [
@@ -228,7 +228,7 @@ describe('deferred terminal projection', () => {
       geometry: { kind: 'polyline', points: Array.from({ length: 1000 }, (_, x) => ({ x, y: 0 })) },
       lineStyle: 'solid', paint: {}, markers: { mid: [{ id: 'm'.repeat(1000), shape: 'circle' }] },
     })
-    const limits = { ...EXTERNAL_SCENE_DOCUMENT_SNAPSHOT_LIMITS, maxTextBytes: 500_000 }
+    const limits = { ...externalSceneDocumentSnapshotLimits(), maxTextBytes: 500_000 }
     expect(() => snapshotBoundedExternalData(make(), limits)).toThrow(/text values exceed/)
     expect(() => snapshotBoundedExternalData(withDeferredTerminalProjections(make), limits)).toThrow(/text values exceed/)
   })
