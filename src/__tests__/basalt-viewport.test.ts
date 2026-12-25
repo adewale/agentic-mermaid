@@ -86,3 +86,42 @@ test('the viewBox holds a stroke past the canvas, with one hundred edge colours'
     expect(row.viewport).toEqual({ x, y, width, height })
   }
 }, 30000)
+
+// The same contract on the Scene renderer's direct drawing (review R26-4),
+// whose capture allowance a built-in producer cannot spend on a diagram
+// anyone draws, but a drawing it did not write can: each copied node is paid
+// for field by field. Twenty thousand notes spend it before a circle whose
+// 200px stroke reaches past the canvas. The circle's capture fails, and it is
+// written all the same, so the viewBox must hold it. This runs as a public
+// render runs, with Scene assertions off.
+test('the viewBox holds a stroke past the canvas once the Scene drawing allowance is spent', () => {
+  const probe = `
+    const root = ${JSON.stringify(new URL('..', import.meta.url).href)};
+    const { getFamily, replaceFamilyForTest } = await import(root + 'agent/families.ts');
+    const { directDrawingOf, sceneLowering } = await import(root + 'scene/drawing.ts');
+    const { renderMermaidSVGWithReceipt } = await import(root + 'index.ts');
+    const { withCertificationAsked } = await import(root + 'shared/certification-ask.ts');
+    const family = getFamily('class'), drawn = directDrawingOf(family.lowerScene);
+    replaceFamilyForTest('class', { ...family, lowerScene: sceneLowering((factory, context) => {
+      const document = drawn(factory, context), close = document.parts.at(-1);
+      const notes = Array.from({ length: 20000 }, (_, i) => factory.shape({ id: 'spend:' + i, role: 'note', geometry: { kind: 'rect', x: 1, y: 1, width: 1, height: 1 }, paint: { fill: '#ffffff' } }));
+      const wide = factory.shape({ id: 'wide', role: 'note', geometry: { kind: 'circle', cx: 0, cy: 0, r: 5 }, paint: { fill: 'none', stroke: '#ff0000', strokeWidth: '200' } });
+      return { ...document, parts: [...document.parts.slice(0, -1), ...notes, wide, close] };
+    }) });
+    const plain = renderMermaidSVGWithReceipt('classDiagram\\n  class A').svg;
+    const asked = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('classDiagram\\n  class A\\n%% asked'));
+    const certificate = asked.receipt.layoutCertification;
+    console.log(JSON.stringify({ plain, asked: asked.svg, repairs: certificate.repairs, viewport: certificate.viewport, codes: certificate.issues.map(issue => issue.code) }));
+  `
+  const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+  expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
+  const row = JSON.parse(new TextDecoder().decode(result.stdout)) as { plain: string; asked: string; repairs: string[]; viewport: object; codes: string[] }
+  expect(row.codes).toContain('CHECK_BUDGET')
+  for (const svg of [row.plain, row.asked]) {
+    const [x, y, width, height] = /<svg[^>]*\bviewBox="([^"]+)"/.exec(svg)![1]!.split(' ').map(Number) as [number, number, number, number]
+    // The circle at the origin reaches r + stroke / 2 = 105 in every direction.
+    expect([x <= -105, y <= -105, x + width >= 105, y + height >= 105]).toEqual([true, true, true, true])
+    expect(row.viewport).toEqual({ x, y, width, height })
+  }
+  expect(row.repairs).toEqual(['expand-viewport'])
+}, 60000)

@@ -40,9 +40,9 @@ type Fragment = (FragmentData & { readonly kind: 'leaf'; svg: string; readonly n
 export interface DirectDrawing {
   readonly svg: string
   readonly paint: ScenePaintGeometryInspection
-  /** The canvas joined with every unconditional leaf's painted envelope,
-   * whether or not the work allowance observed it: the viewport the drawing
-   * is written with (review R26-4). */
+  /** The canvas joined with the painted envelope of every leaf outside a
+   * conditional group, whether or not the work allowance captured or
+   * observed it: the viewport the drawing is written with (review R26-4). */
   readonly extrema: PaintExtrema
   readonly preparedText: boolean
   readonly header: Omit<SceneDoc, 'parts'>
@@ -188,7 +188,11 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   const recorder = createOwnedDirectPaintRecorder(header), primitives = recorder.primitives
   const groups: GroupFragment[] = []
   // A leaf the allowance did not capture or observe still paints: the drawn
-  // viewport holds it; only the certificate reads the allowance.
+  // viewport holds it; only the certificate reads the allowance. A leaf's
+  // `conditional` says only that its capture failed (the allowance spent, or
+  // data it could not copy); it is written all the same. A group's says its
+  // paint is conditional or its shell, and so its placement, was not
+  // captured, and its leaves are left out, as they were before.
   let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height
   const extend = (from: number): void => {
     for (let i = from; i < primitives.length; i++) {
@@ -213,11 +217,11 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
       } else if (occurrence) {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
         recorder.leaf(fragment.node, key, occurrence.parentMatrix, occurrence.ancestors, occurrence.conditional || !bound, occurrence.groupOpacity, fragment.node.owner ?? occurrence.owner)
-        if (!fragment.conditional && !occurrence.conditional) extend(from)
+        if (!occurrence.conditional) extend(from)
       } else {
         const bound = !fragment.conditional && observe(fragment.node, drawn.get(fragment) ?? fragment.svg), from = primitives.length
         recorder.leaf(fragment.node, key, undefined, undefined, !bound)
-        if (!fragment.conditional) extend(from)
+        extend(from)
       }
     }
   }
