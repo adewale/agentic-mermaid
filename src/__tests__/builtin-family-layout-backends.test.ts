@@ -3,6 +3,7 @@ import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.
 import { DefaultBackend, getFamily, verifyMermaid } from '../agent/index.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { GraphLayoutNotRetainedError } from '../basalt/graph/retained-drawing.ts'
 import { effectiveFamilyLayoutContext } from '../layout/family-layout-context.ts'
 import { resolvedFamilyRenderContextOf, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -73,33 +74,49 @@ test.each([
   expect(stages).toContain('elk'); expect(stages).not.toContain('agentic')
 })
 
-// The drawing reads rows kept beside a view, so a host's edit to the view must
-// not be lost to them.
+// The drawing reads rows kept beside a view, so a view that no longer shows
+// them is refused. Agentflow and Swimlane write their views separately.
 describe.each([
-  ['swimlane', 'swimlane-beta LR\nsubgraph One[First lane]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA -->|sent| B'],
-  ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha] --> B[Beta]\nend'],
-])('a host draws the %s layout its published hook returned', (id, source) => {
-  const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
+  ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f'],
+  ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f'],
+])('a host draws the %s layout its published hook returned', (id, body) => {
+  const request = resolveRenderRequestForExecution(`---\ntitle: Title\n---\n${body}`, { embedFontImport: false }, 'svg')
   const layout = () => (getFamily(id)!.layout!(effectiveFamilyLayoutContext(request)) as FamilyLayoutResult<PositionedGraph>).positioned
   const draw = (positioned: PositionedGraph) => DefaultBackend.render(getFamily(id)!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: resolvedFamilyRenderContextOf(request) }), { seed: 0 })
-  const root = (svg: string) => svg.slice(0, svg.indexOf('</style>')), marks = (svg: string) => svg.slice(svg.indexOf('</style>'))
 
   test('unchanged, on another canvas', () => {
-    const view = layout(), wider = draw({ ...view, width: 1900 })
-    expect(root(wider)).toContain(`viewBox="0 0 1900 `)
+    const view = layout(), wider = draw({ ...view, width: 1900 }), marks = (svg: string) => svg.slice(svg.indexOf('</style>'))
+    expect(wider).toContain(`viewBox="0 0 1900 `)
     expect(marks(wider)).toBe(marks(draw(view)))
   })
-  test.each<[string, (view: PositionedGraph) => PositionedGraph]>([
-    // Test assertions freeze an Agentflow view, so only Swimlane's takes these.
-    ...(id === 'swimlane' ? [
-      ['a node moved in place', view => { view.nodes[0]!.x = 1234; return view }],
-      ['a route point moved in place', view => { view.edges[0]!.points[0]!.x = 1234; return view }],
-    ] satisfies Array<[string, (view: PositionedGraph) => PositionedGraph]> : []),
-    ['a node replaced', view => ({ ...view, nodes: view.nodes.map((node, at) => at ? node : { ...node, x: 1234 }) })],
-    ['a group moved in a copy', view => ({ ...view, groups: view.groups.map(group => ({ ...group, x: 1234 })) })],
-  ])('%s', (_name, edit) => {
-    expect(draw(layout())).not.toContain('1234')
-    expect(draw(edit(layout()))).toContain('1234')
+  test('and no copy or part of one', () => {
+    const view = layout()
+    expect(() => draw(structuredClone(view))).toThrow(GraphLayoutNotRetainedError)
+    for (const part of ['nodes', 'edges', 'groups'] as const) {
+      expect(() => draw({ ...view, [part]: [...view[part]] })).toThrow(GraphLayoutNotRetainedError)
+    }
+    expect(() => draw({ ...view, title: undefined })).toThrow(GraphLayoutNotRetainedError)
+  })
+  // Test assertions freeze every value of an Agentflow view.
+  if (id === 'swimlane') test('and none with a drawn value edited in place', () => {
+    type Fields = Record<string, unknown>
+    const paths: string[][] = []
+    const visit = (value: unknown, path: string[]): void => {
+      if (typeof value !== 'object' || value === null) return
+      for (const [key, child] of Object.entries(value)) {
+        if (!Object.isFrozen(value) && (typeof child !== 'object' || child === null)) paths.push([...path, key])
+        visit(child, [...path, key])
+      }
+    }
+    const { nodes, edges, groups, title } = layout()
+    visit({ nodes, edges, groups, title }, [])
+    expect(paths.length).toBeGreaterThan(50)
+    for (const path of paths) {
+      const view = layout()
+      const owner = path.slice(0, -1).reduce<Fields>((value, key) => value[key] as Fields, view as unknown as Fields), key = path.at(-1)!, was = owner[key]
+      owner[key] = typeof was === 'number' ? was + 1 : typeof was === 'boolean' ? !was : `${was}x`
+      expect(() => draw(view), path.join('.')).toThrow(GraphLayoutNotRetainedError)
+    }
   })
 })
 

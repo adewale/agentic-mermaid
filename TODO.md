@@ -403,21 +403,17 @@ gone from code and current docs. Dated documents may keep old words.
   specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-19 — Two graph writers behind Swimlane and Agentflow**
-  (`todo`). Every drawing of a layout these families made now comes from
-  Basalt's rows: the SVG writer for a default drawing, and the same paint
-  programs with the Scene's marks for Scene, sketch looks, strict layout
-  safety, layout JSON and `verify`. `src/renderer.ts` still draws a layout a
-  host edited (`src/basalt/graph/retained-drawing.ts`), pending the owner's
-  decision on that ability. This ends when `renderer.ts` is gone from both
-  families (owner, Basalt plan decision 51). The download saving comes only
-  then: 6.2 kB (gzip), about 1.4% of each family's lazy
-  payload, measured by building with `renderer.ts` stubbed out. The growth the
-  owner accepted in decision 46 (Swimlane +14.5%, Agentflow +14.7%) is almost
-  all Basalt's own layout, writer and paint code, which a default drawing runs.
-  Use Case +7.2% and Architecture +6.8% also pass the 2% gate, for other
-  reasons, so the cutover's pull request needs the `payload-growth-approved`
-  label for all four.
+- [ ] **TRANS-19 — The old graph painter behind Flowchart and State**
+  (`todo`). Swimlane and Agentflow draw only from Basalt's rows, and refuse a
+  layout a host edited (owner, Basalt plan decisions 51 and 61). Flowchart's
+  and State's Scene, sketch looks, strict layout safety, layout JSON and
+  `verify` still come from `src/renderer.ts`, because their old layout still
+  serves some renders. This ends when that layout is gone and `renderer.ts`'s
+  painter with it. The growth the owner accepted in decision 46 (Swimlane
+  +14.5%, Agentflow +14.7%) is almost all Basalt's own layout, writer and
+  paint code, which a default drawing runs. Use Case +7.2% and Architecture
+  +6.8% also pass the 2% gate, for other reasons, so the cutover's pull
+  request needs the `payload-growth-approved` label for all four.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
