@@ -42,8 +42,13 @@ value an asked certificate carries as `geometry`), and the `am render --json`
 warnings and the MCP render tools' warnings report it.
 
 A paint failure that saturates its checks is refused by `verifyMermaid` and
-by an explicit CLI or MCP ask, as before. A render that does not ask draws it;
-reading its receipt's certificate later reports the failure without refusing.
+by an explicit CLI or MCP ask for a drawing (SVG or PNG), as before. A render
+that does not ask draws it; reading its receipt's certificate later reports
+the failure without refusing. Layout output never refuses it, asked or not:
+`layoutMermaid` and `am render --format layout` (with or without
+`--certificates`) return the layout with the failed certificate, as they did
+before certification became opt-in, because they emit coordinates, not the
+painted drawing the failure describes.
 
 The default `report` policy preserves explicit limitations and enforces
 production layout-pass contracts. When no layout candidate certifies, or the
