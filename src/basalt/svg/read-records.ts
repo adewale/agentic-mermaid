@@ -47,15 +47,15 @@ export function scalarRead(kind: ScalarKind, values: Scalars): PaintGeometryRead
 
 /** A polygon or polyline by its written vertices. */
 class PointsRead {
-  constructor(readonly kind: 'polygon' | 'polyline', readonly values: readonly Readonly<{ x: number; y: number }>[]) {}
+  constructor(readonly kind: 'polygon' | 'polyline', readonly values: readonly Readonly<{ x: number; y: number }>[], private readonly envelope?: Rectangle) {}
   points(): readonly Readonly<{ x: number; y: number }>[] { return this.values }
-  bounds(): Rectangle | undefined { return pointEnvelopeBounds(this.values) }
+  bounds(): Rectangle | undefined { return this.envelope ?? pointEnvelopeBounds(this.values) }
   outline(): readonly string[] { return [this.kind, `{"kind":"${this.kind}","points":${JSON.stringify(this.values)}}`] }
   paintedBounds(paint: MarkPaint, transform?: SceneTransform): Rectangle | undefined {
     return shapePaintReadBounds({ kind: () => this.kind, bounds: () => this.bounds(), stroke: boxStroke }, paint, undefined, undefined, transform)
   }
 }
-export function pointsRead<K extends 'polygon' | 'polyline'>(kind: K, values: readonly Readonly<{ x: number; y: number }>[]): Extract<PaintGeometryRead, { kind: K }> { return new PointsRead(kind, values) as unknown as Extract<PaintGeometryRead, { kind: K }> }
+export function pointsRead<K extends 'polygon' | 'polyline'>(kind: K, values: readonly Readonly<{ x: number; y: number }>[], envelope?: Rectangle): Extract<PaintGeometryRead, { kind: K }> { return new PointsRead(kind, values, envelope) as unknown as Extract<PaintGeometryRead, { kind: K }> }
 
 /** The written tokens of a path's `d`, replayed to the checker's path reader. */
 function replay(tokens: readonly string[], kinds: readonly ('command' | 'number' | 'separator')[]): (write: NodePathLiteralWrite) => void {

@@ -28,14 +28,14 @@ import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LI
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
 import type { SemanticNodePathProgram } from '../../shape-outline.ts'
 import { iconPathLiteral } from '../../shared/curated-icon-programs.ts'
-import { rectangleFromSize, type Rectangle } from '../../shared/rectangle.ts'
+import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../shared/rectangle.ts'
 import { mapGroupLanePathProgram, visitGroupLanePathLiteral, type GroupLaneFrame, type GroupLanePathProgram } from '../../scene/group-lane-path.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { serializeTransform, transformMatrix, type AffineMatrix } from '../../scene/transforms.ts'
 import { chargeDrawnGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from '../graph/drawn-limits.ts'
-import type { ConnectorSource } from '../paint/connectors.ts'
+import type { ConnectorSource, ConnectorWrite } from '../paint/connectors.ts'
 import { refuse, type BasaltMarks } from '../paint/marks.ts'
 import { commonHeader } from './common-header.ts'
 import { visitGraphConnectorPathLiteral, type GraphConnectorPathLiteral } from './connector-literal.ts'
@@ -363,11 +363,12 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     return { ...mark, group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
       reads: connectorRead(lineStyle, endpoints, stroke, markers, { geometry: route, closed: false }, joins, regions) }
   }
-  const connector = (r: GraphConnectorRecipe, label: string | undefined, anchored: boolean): Mark => {
-    const { geometry, stroke: authored, markers: resources } = r, invisible = r.style === 'invisible'
+  const connector = (reference: number, r: ConnectorWrite): Mark => {
+    const row = native.source.edges[reference]!
+    const label = row.presentation.label, anchored = row.label !== undefined
+    const { commands, stroke: authored, markers: resources } = r, invisible = r.style === 'invisible'
     if (invisible ? authored !== undefined || resources !== undefined : !authored) refuse()
     const start = defined(resources?.start), end = defined(resources?.end)
-    const commands = geometry.kind === 'path' ? geometry.commands : undefined
     if (commands && commands.syntax !== 'rounded' && commands.syntax !== 'cubic') refuse()
     // What the source declares: how many points the Scene would hold for this
     // route, and whether each end has a tangent to turn a marker along.
@@ -376,9 +377,10 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const sampled = (): Point[] => { const out: Point[] = []; visitProjectedConnectorPoints(commands!.start, commands!.segments, point => { out.push(writtenPoint(point)); return true }, 0.5); return out }
     // The written points: every operand formatted once. An invisible route is
     // not written, so its record keeps the layout's own numbers.
-    const at: Point[] = [], store = (point: Point): number => at.push(invisible ? { x: point.x, y: point.y } : { x: n(point.x), y: n(point.y) }) - 1
+    const at: Point[] = []
     let read: Extract<PaintGeometryRead, { kind: 'path' | 'polyline' }>, value: string, contours: readonly ConnectorContourSemantics[], path: GraphConnectorPathLiteral | undefined
     if (commands) {
+      const store = (point: Point): number => at.push({ x: n(point.x), y: n(point.y) }) - 1
       longestPath = Math.max(longestPath, (commands.segments.length + 1) * COMMAND_CHARACTERS)
       visitProjectedConnectorPoints(commands.start, commands.segments, () => { samples++; return true }, 0.5)
       const supplied = connectorPathContours(commands.start, commands.segments)
@@ -396,12 +398,25 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
           : { kind: 'cubic', control1: at[command.control1]!, control2: at[command.control2]!, end: at[command.end]! })
       contours = connectorPathContours(at[path.start]!, segments)
     } else {
-      if (geometry.kind !== 'polyline') return refuse()
-      for (const point of geometry.points) store(point)
+      // The route's spelling, checker vertices and envelope are three
+      // consumers of the same rounded operands. Invisible links keep their
+      // layout vertices but still declare tangents from the written points.
+      const from = slab.paths.pointStart[row.path]!, count = slab.paths.pointCount[row.path]!
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+      value = ''
+      for (let i = 0; i < count; i++) {
+        const point = native.source.point(from + i)
+        if (invisible) { at.push({ x: point.x, y: point.y }); continue }
+        const sx = formatSvgNumber(point.x), sy = formatSvgNumber(point.y)
+        const x = Number(sx), y = Number(sy)
+        at.push({ x, y })
+        value += (i ? ' ' : '') + sx + ',' + sy
+        left = Math.min(left, x); top = Math.min(top, y)
+        right = Math.max(right, x); bottom = Math.max(bottom, y)
+      }
       samples = at.length
-      value = formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' '))
-      read = pointsRead('polyline', at)
-      const contour = chord(invisible ? geometry.points.map(writtenPoint) : at)
+      read = pointsRead('polyline', at, invisible ? undefined : rectangleFromEdges(left, top, right, bottom))
+      const contour = chord(invisible ? at.map(writtenPoint) : at)
       contours = contour ? [contour] : []
       declared = contours
     }
@@ -512,10 +527,9 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const edges: ConnectorSource<Token> = {
     metadata: reference => native.edges[reference]?.metadata ?? refuse(),
     points: reference => pathPoints(native.source.edges[reference]!.path),
-    sourcePoint() {},
     anchor: reference => { const label = native.source.edges[reference]!.label; return label === undefined ? undefined : native.source.point(label) },
     block: reference => native.source.edges[reference]?.labelBlock,
-    connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label, native.source.edges[reference]!.label !== undefined),
+    connector,
     text: (_marks, _reference, fields) => text(fields),
   }
   const parts = lowerRouteRectangleDrawing<Token>(marks, { rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, title: text }, native)
