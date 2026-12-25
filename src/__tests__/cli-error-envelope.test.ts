@@ -10,6 +10,9 @@ import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { renderMarkdownBlocks, runCli } from '../cli/index.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { handleHostedRequest } from '../mcp/hosted-server.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
+import { runHostedTool, type HostedToolRequest } from '../mcp/hosted-tool-runtime.ts'
+import { omitPngOutputOptions, projectPortablePngOutputOptions } from '../png-contract.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
 import { handleRequest } from '../mcp/server.ts'
 import { captureCli as capture } from './helpers/cli-capture.ts'
@@ -260,10 +263,20 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
     })
     try { await run() } finally { restore() }
   }
-  const hostedPayload = async (tool: string, extra: Record<string, unknown> = {}): Promise<any> => {
+  // `isolated`: as production runs a heavy diagram, the call's layout work
+  // runs in an isolate whose requests and payloads cross as JSON, and the
+  // PNG host rasterizes the projection it gets back (review R26-2).
+  const hostedPayload = async (tool: string, extra: Record<string, unknown> = {}, isolated = false): Promise<any> => {
     const response = await handleHostedRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: { source, ...extra } } }, {
       async execute() { return { ok: true, value: null, logs: [] } },
-      async renderPng(input, opts) { return { ...renderMermaidPNGWithReceipt(input, opts), warnings: [] } },
+      async renderPng(input, opts, project) {
+        const inline = renderMermaidPNGWithReceipt(input, opts)
+        if (!project) return { ...inline, warnings: [] }
+        const options = opts as Readonly<Record<string, unknown>>
+        const projection = await project(input, omitPngOutputOptions(options), projectPortablePngOutputOptions(options))
+        return { png: inline.png, receipt: projection.receipt, runtime: inline.runtime, warnings: [...projection.legibilityWarnings] }
+      },
+      ...isolated ? { runTool: async (request: HostedToolRequest) => JSON.parse(JSON.stringify(runHostedTool(JSON.parse(JSON.stringify(request))))) } : {},
     })
     return JSON.parse((response?.result as { content: Array<{ text: string }> }).content[0]!.text)
   }
@@ -275,6 +288,16 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
       expect(library.ok).toBe(false)
       expect(library.warnings).toContainEqual({ code: 'LAYOUT_UNCERTIFIED', violation: 'nodeOverlaps', targets: ['A', 'B'], message: expect.stringContaining('A overlaps B') })
       expect(library.layoutCertification?.geometry).toEqual(geometry)
+
+      // A library receipt records the uncertified layout without an ask, as
+      // plain data that survives serialization (owner decision 63, review
+      // R26-2), and carries the same value an asked certificate calls geometry.
+      // A certified drawing (here a State diagram, which the overlap above
+      // does not reach) has no such field.
+      const plain = renderMermaidSVGWithReceipt(source).receipt
+      expect(JSON.parse(JSON.stringify(receiptWithoutCertification(plain))).uncertifiedLayout).toEqual(geometry)
+      expect(JSON.parse(JSON.stringify(renderMermaidSVGWithReceipt(source, { certify: true }).receipt))).toMatchObject({ uncertifiedLayout: geometry, layoutCertification: { geometry } })
+      expect(JSON.parse(JSON.stringify(renderMermaidSVGWithReceipt('stateDiagram-v2\n  A --> B').receipt))).not.toHaveProperty('uncertifiedLayout')
 
       const input = tmp(source)
       for (const format of ['svg', 'png', 'layout']) {
@@ -293,12 +316,12 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
       // findings need the certificate.
       const uncertified = library.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'nodeOverlaps')
       expect(uncertified).toHaveLength(1)
-      for (const tool of ['render_svg', 'render_png']) {
-        const asked = await hostedPayload(tool, { certify: true })
-        expect({ tool, ok: asked.ok, geometry: asked.receipt.layoutCertification.geometry }).toEqual({ tool, ok: true, geometry })
-        const plain = await hostedPayload(tool)
-        expect({ tool, ok: plain.ok, certificate: plain.receipt.layoutCertification, warnings: plain.warnings.filter((warning: { code: string }) => warning.code === 'LAYOUT_UNCERTIFIED') })
-          .toEqual({ tool, ok: true, certificate: undefined, warnings: uncertified })
+      for (const isolated of [false, true]) for (const tool of ['render_svg', 'render_png']) {
+        const asked = await hostedPayload(tool, { certify: true }, isolated)
+        expect({ tool, isolated, ok: asked.ok, geometry: asked.receipt.layoutCertification.geometry }).toEqual({ tool, isolated, ok: true, geometry })
+        const plain = await hostedPayload(tool, {}, isolated)
+        expect({ tool, isolated, ok: plain.ok, certificate: plain.receipt.layoutCertification, warnings: plain.warnings.filter((warning: { code: string }) => warning.code === 'LAYOUT_UNCERTIFIED') })
+          .toEqual({ tool, isolated, ok: true, certificate: undefined, warnings: uncertified })
       }
       const hosted = await hostedPayload('verify')
       expect({ ok: hosted.ok, warnings: hosted.warnings }, 'hosted verify').toEqual({ ok: false, warnings: library.warnings })

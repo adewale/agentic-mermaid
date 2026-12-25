@@ -22,8 +22,12 @@ read **Breaking changes** before upgrading.
   computed on its first read (a graphical receipt draws the same request
   again; a terminal receipt checks the cells it kept) and is unchanged. A
   default render no longer refuses a paint failure that saturates its checks;
-  verify and an explicit ask still do. The MCP render tools now warn `LAYOUT_UNCERTIFIED` for a layout no
-  candidate certified, without a certificate. Validation (the Scene
+  verify and an explicit ask still do. A graphical receipt now records a
+  layout no candidate certified, asked or not, in the new optional
+  `uncertifiedLayout` field (the value an asked certificate carries as
+  `geometry`; absent when the layout certified), and the MCP render tools,
+  hosted ones included, warn `LAYOUT_UNCERTIFIED` from it without a
+  certificate. Validation (the Scene
   validator, the final security scan, host limits and the final family check)
   still runs on every render. Default renders take about 6-12% less CPU.
 - **Compact agent views are the defaults.** MCP `render_svg`, `render_ascii`

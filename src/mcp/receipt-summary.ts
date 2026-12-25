@@ -6,11 +6,10 @@
 import type { RenderArtifactDiagnostic, RenderRequestReceipt } from '../render-contract.ts'
 import type { CapabilityResolution } from '../capability-negotiation.ts'
 import type { GraphLayoutDecision } from '../layout/backend.ts'
-import type { UncertifiedLayoutReceipt } from '../layout/uncertified-layout.ts'
 import { uncertifiedLayoutWarnings } from '../agent/uncertified-layout.ts'
 import type { LayoutWarning } from '../agent/types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
-import { drawnUncertifiedLayout, receiptWithoutCertification } from '../shared/receipt-certification.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 
 export const MCP_RENDER_RECEIPT_MODES = Object.freeze(['full', 'summary'] as const)
 export type McpRenderReceiptMode = typeof MCP_RENDER_RECEIPT_MODES[number]
@@ -39,10 +38,11 @@ export function withMcpCertification<T>(args: Readonly<Record<string, unknown>>,
 }
 
 /** LAYOUT_UNCERTIFIED (and GROUP_BREACH) warnings for a drawing whose layout
- * candidate selection or final family check left uncertified. Every render
- * computes that evidence, so the warning needs no certificate. */
-export function mcpDrawnLayoutWarnings(receipt: object): LayoutWarning[] {
-  return uncertifiedLayoutWarnings(drawnUncertifiedLayout(receipt) as UncertifiedLayoutReceipt | undefined, undefined)
+ * candidate selection or final family check left uncertified. Every graphical
+ * receipt records that evidence (`uncertifiedLayout`), so the warning needs no
+ * certificate and survives a JSON round trip. */
+export function mcpDrawnLayoutWarnings(receipt: Pick<RenderRequestReceipt, 'uncertifiedLayout'>): LayoutWarning[] {
+  return uncertifiedLayoutWarnings(receipt.uncertifiedLayout, undefined)
 }
 
 export interface RenderReceiptSummary {

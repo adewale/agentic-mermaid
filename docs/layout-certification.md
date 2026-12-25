@@ -35,8 +35,10 @@ check, which refuses non-finite, off-canvas or content-losing geometry, run on
 every render. The drawn viewport also does not depend on it: the viewBox is
 widened from the painted envelopes on every render (see Pixel geometry), and
 an asked certificate reports the same viewport. LAYOUT_UNCERTIFIED for a
-layout no candidate certified needs no certificate either: the MCP render
-tools report it from the drawn layout.
+layout no candidate certified needs no certificate either: every graphical
+receipt records the drawn layout's failed checks as `uncertifiedLayout`
+(present only when the layout is uncertified; the same value an asked
+certificate carries as `geometry`), and the MCP render tools warn from it.
 
 A paint failure that saturates its checks is refused by `verifyMermaid` and
 by an explicit CLI or MCP ask, as before. A render that does not ask draws it;
@@ -46,7 +48,7 @@ The default `report` policy preserves explicit limitations and enforces
 production layout-pass contracts. When no layout candidate certifies, or the
 final paint proof fails, it still draws the diagram if the failures are
 drawable (routes, title bands, overlaps, containment, covered text or
-markers, a connector across an unrelated card) and nothing is lost or clipped: `layoutCertification.geometry` names the
+markers, a connector across an unrelated card) and nothing is lost or clipped: the receipt's `uncertifiedLayout`, and an asked certificate's `layoutCertification.geometry`, name the
 candidate drawn and its failed checks, `status` stays the paint verdict, and
 `verifyMermaid` fails with `LAYOUT_UNCERTIFIED` (or `GROUP_BREACH`). A
 candidate that would change authored content, and paint outside the final

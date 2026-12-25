@@ -4,20 +4,6 @@
 
 const CERTIFICATION = 'layoutCertification'
 
-/** The drawn layout's uncertified receipt (candidate selection and the final
- * family check), which every render computes; a certificate a caller asks
- * for carries the same value as its `geometry`. Kept beside the receipt, not
- * in it, so the receipt's shape is unchanged; the MCP render tools read it
- * for their LAYOUT_UNCERTIFIED warnings. */
-const drawnLayouts = new WeakMap<object, unknown>()
-
-export function retainDrawnUncertifiedLayout<R extends object>(receipt: R, uncertifiedLayout: unknown): R {
-  if (uncertifiedLayout !== undefined) drawnLayouts.set(receipt, uncertifiedLayout)
-  return receipt
-}
-
-export function drawnUncertifiedLayout(receipt: object): unknown { return drawnLayouts.get(receipt) }
-
 /** `base` with a `layoutCertification` field read from `certificate` on first
  * access and the same value after. The field is enumerable, so a caller who
  * spreads or serializes the receipt asks for it. */
@@ -37,7 +23,7 @@ export function withLazyReceiptCertification<R extends object, C>(base: R, certi
       return value
     },
   }
-  return retainDrawnUncertifiedLayout(Object.freeze(Object.create(Object.getPrototypeOf(base), descriptors)) as R, drawnLayouts.get(base))
+  return Object.freeze(Object.create(Object.getPrototypeOf(base), descriptors)) as R
 }
 
 /** `receipt` with its certificate passed through `map` when read, still lazy. */
@@ -57,5 +43,5 @@ export function receiptWithoutCertification<R extends object>(receipt: R): Omit<
   delete descriptors[CERTIFICATION]
   const copy: Record<string, unknown> = {}
   for (const [key, descriptor] of Object.entries(descriptors)) if (descriptor.enumerable) copy[key] = descriptor.get ? descriptor.get.call(receipt) : descriptor.value
-  return retainDrawnUncertifiedLayout(Object.freeze(copy) as Omit<R, typeof CERTIFICATION>, drawnLayouts.get(receipt))
+  return Object.freeze(copy) as Omit<R, typeof CERTIFICATION>
 }

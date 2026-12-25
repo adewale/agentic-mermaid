@@ -3432,12 +3432,22 @@ The reproduction now throws after a late read, as cold, for both CLI
 - **How to confirm:** that hosted context in the "uncertified drawing" test
   expects one `LAYOUT_UNCERTIFIED` for `render_png`; fails at `e96230c57`.
 
-Response: open. The red test is written: the "uncertified drawing" test
-with a hosted context whose `runTool` JSON-round-trips `runHostedTool` and
-whose `renderPng` projects through it. At `e96230c57`, isolated
-`render_png` returns no warnings where one `LAYOUT_UNCERTIFIED` is
-expected. The fix waits for the owner's choice of carrier: a receipt field
-(public) or the projection payload.
+Response: fixed (owner decision 63: a receipt field). Every graphical receipt
+carries optional `uncertifiedLayout`, present only when the drawn layout is
+uncertified. It is plain data, so it survives JSON, and it is the value an
+asked certificate carries as `geometry`; frozen, as cached receipts share
+it. `mcpDrawnLayoutWarnings` reads it, and
+`drawnLayouts` and its re-attachments are deleted. render-contract.ts, the
+Code Mode SDK declaration, docs/layout-certification.md and the CHANGELOG
+are updated.
+
+Tests, in the "uncertified drawing" test:
+- the hosted context with a JSON-round-tripping `runTool` and a projecting
+  `renderPng` expects one `LAYOUT_UNCERTIFIED` for isolated `render_png`
+  (red at `e96230c57`: warnings `[]`);
+- a library receipt's field survives `JSON.stringify`/`parse`, unasked and
+  with `certify: true`, and a certified State drawing has none (red at
+  `d0e409e`).
 
 ### R26-3 (important): a layout nobody asked to certify keeps its whole drawing alive
 

@@ -33,7 +33,7 @@ import { scopeSvgStyles } from './svg-style-scope.ts'
 import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
 import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
-import { retainDrawnUncertifiedLayout, withLazyReceiptCertification } from './shared/receipt-certification.ts'
+import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, retainGraphicalOutput, type GraphicalOutput } from './output-cache.ts'
@@ -430,16 +430,23 @@ function graphicalOutputArtifact(request: ResolvedRenderRequest, output: Graphic
  * from `certificate` on first access (plan decision 45). */
 function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionDecision: RenderExecutionDecision, certificate: (() => PaintLayoutCertification | undefined) | undefined, uncertifiedLayout: UncertifiedLayoutReceipt | undefined): RenderRequestReceipt {
   const outputDigest = renderedSvgDigest(svg)
-  const base: RenderRequestReceipt = retainDrawnUncertifiedLayout(Object.freeze({
+  const base: RenderRequestReceipt = Object.freeze({
     ...receipt,
+    ...(uncertifiedLayout ? { uncertifiedLayout: frozenUncertifiedLayout(uncertifiedLayout) } : {}),
     graphicalProjectionDigest: outputDigest,
     executionDecision,
-  }), uncertifiedLayout)
+  })
   if (!certificate) return base
   return withLazyReceiptCertification(base, () => {
     const layoutCertification = certificate()
     return layoutCertification ? Object.freeze({ ...layoutCertification, outputDigest }) : undefined
   })
+}
+
+/** A frozen copy: receipts served from the output cache share it, so no
+ * caller can change what a later receipt reports. */
+function frozenUncertifiedLayout(layout: UncertifiedLayoutReceipt): UncertifiedLayoutReceipt {
+  return Object.freeze({ ...layout, violations: Object.freeze(layout.violations.map(violation => Object.freeze({ ...violation, targets: Object.freeze([...violation.targets]) }))) })
 }
 
 /** Keep the getter in a separate closure so a consumed artifact releases the
