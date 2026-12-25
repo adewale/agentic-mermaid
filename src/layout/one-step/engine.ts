@@ -12,8 +12,8 @@
 //   ties kept in authored order;
 // - ports, one per edge end on the face toward the flow, ordered by the far
 //   end's order, so edges that share a node do not cross;
-// - cross coordinates by weighted least squares under the order and spacing
-//   constraints (isotonic regression), alternating down and up;
+// - cross coordinates by Brandes–Köpf (ELK's four alignments, balanced),
+//   ports included, through the vendored ELK placement;
 // - in each gap between layers a channel track per bent segment, tracks
 //   ordered to avoid crossings and shared only by segments that do not
 //   overlap; the gap is as deep as its tracks need.
@@ -29,6 +29,7 @@ import type { DensePlacementTopology } from '../../basalt/graph/place/topology.t
 import type { PlacementEmission, PlacementEmissionEvent } from '../../basalt/graph/place/direct.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../shared/layout-grid.ts'
 import { CLEARANCE, PORT_TOLERANCE } from '../route-geometry.ts'
+import { placeAcross } from './coordinates.ts'
 
 export type OneStepEngineResult = { readonly emission: PlacementEmission } | { readonly refused: string }
 
@@ -345,56 +346,7 @@ export function placeInOneStep(topology: DensePlacementTopology, rules: OneStepE
     const gap = a.kind === 'node' && b.kind === 'node' ? nodeNode : a.kind === 'node' || b.kind === 'node' ? EDGE_NODE_SPACING : edgeEdge
     return (a.breadth + b.breadth) / 2 + gap
   }
-  for (const roster of layers) {
-    let x = 0
-    roster.forEach((item, index) => { if (index > 0) x += separation(items[roster[index - 1]!]!, items[item]!); items[item]!.x = x })
-    const shift = x / 2
-    for (const item of roster) items[item]!.x -= shift
-  }
-  const weight = (segment: Segment): number => {
-    const a = items[segment.upper]!.kind, b = items[segment.lower]!.kind
-    return a !== 'node' && b !== 'node' ? 8 : a !== 'node' || b !== 'node' ? 2 : 1
-  }
-  /** Closest positions to `targets` in least squares under the layer's order
-   * and spacing: pool adjacent violators over the separation-shifted values. */
-  const settle = (layer: number, targets: (item: number) => { value: number; weight: number }): void => {
-    const roster = layers[layer]!
-    const shifts: number[] = []
-    roster.forEach((item, index) => { shifts.push(index === 0 ? 0 : shifts[index - 1]! + separation(items[roster[index - 1]!]!, items[item]!)) })
-    const blocks: { value: number; weight: number; count: number }[] = []
-    roster.forEach((item, index) => {
-      const wanted = targets(item)
-      blocks.push({ value: wanted.value - shifts[index]!, weight: wanted.weight, count: 1 })
-      while (blocks.length > 1 && blocks[blocks.length - 2]!.value > blocks[blocks.length - 1]!.value) {
-        const last = blocks.pop()!, previous = blocks.pop()!
-        const total = previous.weight + last.weight
-        blocks.push({ value: (previous.value * previous.weight + last.value * last.weight) / total, weight: total, count: previous.count + last.count })
-      }
-    })
-    let index = 0
-    for (const block of blocks) for (let i = 0; i < block.count; i++, index++) items[roster[index]!]!.x = block.value + shifts[index]!
-  }
-  const wanted = (item: number, useUp: boolean, useDown: boolean): { value: number; weight: number } => {
-    let sum = 0, total = 0
-    // A dummy or caption item follows its edge's target side, so the edge
-    // bends once, before the lane, and runs straight on into its target.
-    if (items[item]!.kind !== 'node' && useDown && down.get(item)!.length) useUp = false
-    if (useUp) for (const segment of up.get(item)!) { const w = weight(segment); sum += w * (items[segment.upper]!.x + segment.upperOffset - segment.lowerOffset); total += w }
-    if (useDown) for (const segment of down.get(item)!) { const w = weight(segment); sum += w * (items[segment.lower]!.x + segment.lowerOffset - segment.upperOffset); total += w }
-    return total > 0 ? { value: sum / total, weight: total } : { value: items[item]!.x, weight: 0.01 }
-  }
-  for (let round = 0; round < 6; round++) {
-    for (let layer = 1; layer < layerCount; layer++) settle(layer, item => wanted(item, true, false))
-    for (let layer = layerCount - 2; layer >= 0; layer--) settle(layer, item => wanted(item, false, true))
-  }
-  for (let round = 0; round < 4; round++) {
-    for (let layer = 0; layer < layerCount; layer++) settle(layer, item => wanted(item, true, true))
-    for (let layer = layerCount - 1; layer >= 0; layer--) settle(layer, item => wanted(item, true, true))
-  }
-  // A fan-in target sits centred between its sources, so its centre lane
-  // lies between them: no source can reach it straight and the arrivals
-  // join as one arrowhead rather than one riding another's exit.
-  for (let layer = 1; layer < layerCount; layer++) settle(layer, item => items[item]!.kind === 'node' && up.get(item)!.length > 1 ? wanted(item, true, false) : wanted(item, true, true))
+  placeAcross(layers, items, segments, { nodeNode, edgeNode: EDGE_NODE_SPACING, edgeEdge })
   for (const item of items) item.x = snapToLayoutGrid(item.x)
   // Two consecutive dummies or captions of one edge share a line where their
   // layers leave room: the settling above can leave them a few pixels apart,
