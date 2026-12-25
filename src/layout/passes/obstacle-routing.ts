@@ -458,7 +458,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
         return simplifyPolyline([...basis.slice(0, -1), { x: prior.x, y: level }, { x, y: level }, { x, y: ends[index]! }])
       }) : undefined
       const involved = new Set(ordered.map(drop => edges.indexOf(drop.edge)))
-      const tangles = (): number => read.crossings(involved) + sharedGeometryRuns(read, involved)
+      const tangles = (): number => read.crossings(involved) + parallelRunPairs(read, involved, 0)
       const before = tangles(), original = ordered.map(drop => read.points(drop.edge))
       const admits = (routes: readonly Point[][]): boolean => {
         if (!routes.every((route, index) => { const skip = new Set([read.edge(ordered[index]!.edge).source, read.edge(ordered[index]!.edge).target]); return !throughNode(route, skip) && read.clearNodes(route.slice(Math.max(0, ordered[index]!.basis.length - 3)), skip) && clearHeaders(route) && simpleOrthogonal(route, chargeWork) })) return false
@@ -528,7 +528,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
         const lanes: number[] = k >= 2 && pts[k - 2]!.x === outside.x ? [outside.x] : []
         for (let lane = outside.x + step; Math.abs(face - lane) >= JOG_LEVEL_GAP - 1e-9 && Math.sign(face - lane) === Math.sign(step); lane += step) lanes.push(lane)
         const skip = new Set([read.edge(edge).source, read.edge(edge).target]), involved = new Set([edges.indexOf(edge)])
-        const tangles = (): number => read.crossings(involved) + sharedGeometryRuns(read, involved) + crowdedGeometryRuns(read, involved, JOG_LEVEL_GAP)
+        const tangles = (): number => read.crossings(involved) + parallelRunPairs(read, involved, JOG_LEVEL_GAP)
         const before = tangles(), original = read.points(edge)
         const known = new Set(pts.slice(1).map((p, index) => `${pts[index]!.x},${pts[index]!.y},${p.x},${p.y}`))
         for (const lane of lanes) {
@@ -1109,46 +1109,42 @@ const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
 
 const JOG_LEVEL_GAP = 6
 
-/** Pairs of visible routes, one of them `involved`, running parallel closer
- * than `gap` (but not collinear) for more than a pixel. */
-function crowdedGeometryRuns<Edge>(read: Pick<ObstacleRouteRead<never, Edge, never>, 'edges' | 'edge' | 'points'>, involved: ReadonlySet<number>, gap: number): number {
+/** One traversal for both kinds of parallel contact. A pair can be
+ * counted once for sharing a run and once for crowding another, even
+ * when more than one run witnesses either kind. The two paths stay fixed
+ * during the pair comparison. A zero gap asks for shared runs only. */
+function parallelRunPairs<Edge>(read: Pick<ObstacleRouteRead<never, Edge, never>, 'edges' | 'edge' | 'points'>, involved: ReadonlySet<number>, gap: number): number {
   const { edges } = read
   let count = 0
   for (const i of involved) {
     const a = edges[i]!
     if (read.edge(a).style === 'invisible') continue
-    edges.forEach((b, j) => {
-      if (j === i || read.edge(b).style === 'invisible' || involved.has(j) && j < i) return
-      for (let p = 1; p < read.points(a).length; p++) for (let q = 1; q < read.points(b).length; q++) {
-        const s = read.points(a)[p - 1]!, t = read.points(a)[p]!, u = read.points(b)[q - 1]!, v = read.points(b)[q]!
-        const vertical = Math.abs(s.x - t.x) <= 0.01 && Math.abs(u.x - v.x) <= 0.01, level = Math.abs(s.y - t.y) <= 0.01 && Math.abs(u.y - v.y) <= 0.01
-        if (!vertical && !level) continue
-        const across = vertical ? 'x' : 'y', along = vertical ? 'y' : 'x', apart = Math.abs(s[across] - u[across])
-        if (apart > 0.5 && apart < gap && Math.min(Math.max(s[along], t[along]), Math.max(u[along], v[along])) - Math.max(Math.min(s[along], t[along]), Math.min(u[along], v[along])) > 1) { count++; return }
+    const route = read.points(a)
+    for (let j = 0; j < edges.length; j++) {
+      const b = edges[j]!
+      if (j === i || read.edge(b).style === 'invisible' || j < i && involved.has(j)) continue
+      const other = read.points(b)
+      let shared = false, crowded = gap === 0
+      runs: for (let p = 1; p < route.length; p++) {
+        const s = route[p - 1]!, t = route[p]!
+        const vertical = Math.abs(s.x - t.x) <= 0.01, level = Math.abs(s.y - t.y) <= 0.01
+        // A degenerate run cannot overlap by more than a pixel.
+        if (vertical === level) continue
+        const across = vertical ? 'x' : 'y', along = vertical ? 'y' : 'x'
+        const lo = Math.min(s[along], t[along]), hi = Math.max(s[along], t[along])
+        for (let q = 1; q < other.length; q++) {
+          const u = other[q - 1]!, v = other[q]!
+          if (!(Math.abs(u[across] - v[across]) <= 0.01)) continue
+          const apart = Math.abs(s[across] - u[across])
+          if (apart <= 0.5 ? shared : crowded || !(apart < gap)) continue
+          if (!(Math.min(hi, Math.max(u[along], v[along])) - Math.max(lo, Math.min(u[along], v[along])) > 1)) continue
+          count++
+          if (apart <= 0.5) shared = true
+          else crowded = true
+          if (shared && crowded) break runs
+        }
       }
-    })
-  }
-  return count
-}
-
-/** Pairs of visible routes, one of them `involved`, laying collinear ink over
- * one another for more than a pixel. */
-function sharedGeometryRuns<Edge>(read: Pick<ObstacleRouteRead<never, Edge, never>, 'edges' | 'edge' | 'points'>, involved: ReadonlySet<number>): number {
-  const { edges } = read
-  let count = 0
-  for (const i of involved) {
-    const a = edges[i]!
-    if (read.edge(a).style === 'invisible') continue
-    edges.forEach((b, j) => {
-      if (j === i || read.edge(b).style === 'invisible' || involved.has(j) && j < i) return
-      for (let p = 1; p < read.points(a).length; p++) for (let q = 1; q < read.points(b).length; q++) {
-        const s = read.points(a)[p - 1]!, t = read.points(a)[p]!, u = read.points(b)[q - 1]!, v = read.points(b)[q]!
-        const vertical = Math.abs(s.x - t.x) <= 0.01 && Math.abs(u.x - v.x) <= 0.01 && Math.abs(s.x - u.x) <= 0.5
-        const level = Math.abs(s.y - t.y) <= 0.01 && Math.abs(u.y - v.y) <= 0.01 && Math.abs(s.y - u.y) <= 0.5
-        const along = vertical ? 'y' : 'x'
-        if ((vertical || level) && Math.min(Math.max(s[along], t[along]), Math.max(u[along], v[along])) - Math.max(Math.min(s[along], t[along]), Math.min(u[along], v[along])) > 1) { count++; return }
-      }
-    })
+    }
   }
   return count
 }
