@@ -541,7 +541,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const recorder = createReadPaintRecorder(header), chunks: SvgDocumentChunk[] = []
   const gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
   let plain = '', elements = 0, occurrences = 0, depth = 0, deepest = 0
-  // The canvas joined with every unconditional painted envelope.
+  // The canvas joined with every painted envelope.
   let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height, enclosed = true
   const visit = (node: Token, key: string, indent: number, ancestors: readonly SceneOwner[], conditional: boolean, inline = false): void => {
     const pad = inline ? '' : '\n' + ' '.repeat(indent)
@@ -564,10 +564,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
       ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}), ...(conditional || !node.captured ? { visibility: 'conditional' as const } : {}),
       ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
-    if (!conditional && node.captured) {
-      if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
-      else if (!node.hidden) enclosed = false
-    }
+    if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
+    else if (!node.hidden) enclosed = false
     if (node.elements === 0) return
     const svg = indent && node.svg.includes('\n') ? node.svg.replace(/\n/g, pad) : node.svg
     if (node.text && compact) { chunks.push({ kind: 'plain', value: plain + pad }, { kind: 'text', value: svg }); plain = '' } else plain += pad + svg
@@ -578,10 +576,10 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
   const inspection = recorder.finish()
   retainUnmeasuredPaintText(inspection, unmeasured)
-  retainDirectPaintReadEmission(inspection, { operations: work.operations, exhausted: work.exhausted, uncertain: work.exhausted, header })
+  retainDirectPaintReadEmission(inspection, { operations: work.operations, exhausted: work.exhausted, uncertain: false, header })
 
   // The viewBox: the canvas joined with every painted envelope, unless some
-  // unconditional paint is unmeasured.
+  // paint is unmeasured. It holds all that is drawn, paid for or not.
   const decision = enclosed ? paintViewportFromExtrema(header.width, header.height, x0, y0, x1, y1) : undefined
   const policy: WrittenGraphDocument['viewport'] | undefined = decision && { expanded: decision.repaired, viewport: decision.viewport }
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : shell.attributes.viewBox

@@ -326,21 +326,26 @@ describe('finishing', () => {
 
 describe('the paint work a drawing pays for', () => {
   // The unit preload cross-checks every Scene, which has no paint allowance.
-  const routed = (points: number) => onBasalt(() => write(finished('flowchart LR\nA -->|Caption| B', {}, state => zigzag(state, points))))
+  const routed = (points: number, style = '') => onBasalt(() => write(finished(`flowchart LR\nA -->|Caption| B\n${style}`, {}, state => zigzag(state, points))))
+  // What the drawing costs beside its route, which adds 32 a point.
+  const fixed = () => paintWork(routed(2)).operations - 32 * 2, most = () => Math.floor((400_000 - fixed()) / 32)
   test('grows with its routed points, and a drawing that spends it is never certified', () => {
-    // The document's three marks at four units each and its two arrow markers
-    // at 16; the edge, its caption's group, halo, pill and text; each node's group,
-    // frame and label. The route adds 32 a point.
-    const fixed = 3 * 4 + 2 * 16 + 4 + (6 + 3 * 4) + 2 * (6 + 2 * 4), most = Math.floor((400_000 - fixed) / 32)
-    expect(paintWork(routed(1001)).operations).toBe(fixed + 32 * 1001)
-    const kept = routed(most), spent = routed(most + 1), conditional = (output: typeof kept) => output.inspection.primitives.filter(primitive => primitive.visibility === 'conditional').length
+    expect(paintWork(routed(1001)).operations).toBe(fixed() + 32 * 1001)
+    const kept = routed(most()), spent = routed(most() + 1), conditional = (output: typeof kept) => output.inspection.primitives.filter(primitive => primitive.visibility === 'conditional').length
     expect(paintWork(kept)).toMatchObject({ exhausted: false, uncertain: false })
     expect(conditional(kept)).toBe(0)
-    expect(paintWork(spent)).toMatchObject({ exhausted: true, uncertain: true })
+    expect(paintWork(spent)).toMatchObject({ exhausted: true, uncertain: false })
     expect(conditional(spent)).toBeGreaterThan(0)
-    const paint = certifyWrittenGraphPaint(spent)
+    const paint = certifyWrittenGraphPaint(spent), codes = paint.issues.map(issue => issue.code)
     expect(paint.status).not.toBe('passed')
-    expect(paint.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+    expect(codes).toContain('CHECK_BUDGET')
+    expect(codes).not.toContain('OUTPUT_SCOPE')
+  })
+  test('does not decide the viewBox: paint drawn after it is spent still fits', () => {
+    const wide = 'style B stroke-width:128px', kept = routed(most(), wide), spent = routed(most() + 1, wide)
+    expect([paintWork(kept).exhausted, paintWork(spent).exhausted]).toEqual([false, true])
+    expect(kept.viewport.expanded).toBe(true)
+    expect(spent.viewport).toEqual(kept.viewport)
   })
   test('does not grow with the text, the palette or the id prefix', () => {
     const work = (label: string, options: RenderOptions = {}) => paintWork(renderOnBasalt(`flowchart LR\nA["${label}"] --> B`, options).output).operations

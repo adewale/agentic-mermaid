@@ -3309,7 +3309,12 @@ viewBox height of 3,102.6; at 40 by 40 the viewBox contains it).
   128 px stroke has the same viewport as `routed(most)`, and no OUTPUT_SCOPE
   "differs" issue; both fail at `08f94959d`.
 
-Response:
+Response: fixed on `basalt/one-pass`. The viewBox joins every written mark's
+paint, and the writer passes `uncertain: false`; running out is still recorded
+as `exhausted`, so such a drawing is never certified. A route one point past
+the allowance, beside a 128 px stroke, now keeps the viewport of the route
+that fits, and its receipt has no OUTPUT_SCOPE issue. Both tests fail at
+`08f94959d`.
 
 ### R25-2 (minor): the paint-work test restates the drawing's mark census
 
@@ -3326,4 +3331,5 @@ Response:
 - **How to confirm:** the test passes; changing a shape's unit cost no
   longer breaks it, changing the 32-unit slope does.
 
-Response:
+Response: done on `basalt/one-pass`. The test measures the fixed part from a
+two-point route. It passes with a mark at 5 units and fails with a point at 33.
