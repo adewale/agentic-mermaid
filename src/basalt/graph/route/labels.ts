@@ -86,6 +86,11 @@ export function placeRouteCaptions(state: RouteStorage): CaptionPlacementResult 
   }
 }
 
+/** Seat again only the captions a route now clips, once routes are closed. */
+export function seatClippedRouteCaptions(state: RouteStorage): void {
+  settleRouteCaptionContext(createRouteCaptionContext(state), true)
+}
+
 export function repairRouteCaptionChannel(context: RouteCaptionContext, at: number, paint: { clearPaintRectangle(pill: Rectangle, halo: number, edge: number): Rectangle | undefined }, owner = at,
   masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: number, points: Point[]) => boolean }): boolean {
   const { input, access, producer } = context, lanes = createRouteCaptionLanes(context.state)
