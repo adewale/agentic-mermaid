@@ -3216,3 +3216,114 @@ Response: fixed with owner decision 56. `prepareRouteDrawing` returns the
 document header, so the recipe, shell, colours and headers are built before
 lowering; `paintOf` returns `{ written, attrs }`. `definitions` is the one
 value a callback sets, and its type is `| undefined`.
+
+## Round 24, 25 December 2026, 07:35–07:50 UTC
+
+Target: `basalt-backend` at `e9be4cde2` against `090a70bb9`, the code not
+reviewed in round 23 (+152 / -122 lines of src in 7 files): R22-1 (the
+Scene validator reads its limits where used; a test helper opens the table
+and throws on a copy), R22-2 (one Class rule for texts and markers against
+surfaces) and the hand-fixed parts of the batch 7 merge.
+
+**Correctness reviewer: no findings.** Every limit check reads the same
+field with the same comparison and message; `isLongPathData` matches the old
+constant at both sites; the table is still frozen in production and is the
+object the public API exports. A destructured copy at load makes the helper
+throw; removing a check fails the divided tests. The 656 real diagrams and
+600 generated Class renders are byte-identical to the base.
+
+**Design reviewer: one finding,** confirmed in cross-examination: the
+correctness reviewer found the same gap independently, below its bar.
+
+### R24-1 (minor): two Scene modules still copy limits at load, unseen by the test helper
+
+- **Where:** at `e9be4cde2`, `src/scene/scene-validation.ts:35-36`
+  (`MAX_SCENE_NODES`, `MAX_FINAL_SVG_BYTES`, used by the external Scene's
+  byte and node checks at `:97-124`, `:219`, `:225`) and
+  `src/scene/scene-data-snapshot.ts:32-59` (the external snapshot limits);
+  the helper's guard, `src/__tests__/helpers/open-scene-limits.ts:29-30`.
+- **Claim:** the helper stops watching once `scene-validation-core.ts` has
+  loaded, so modules loaded later can copy the table unnoticed. With the
+  table opened, `maxFinalSvgBytes` set to 300 after the renderer loads lets
+  `validateSceneDoc` accept a 2,926-byte external Scene; set before, the
+  same value refuses it. No production effect: the table is frozen.
+- **Introduced by this change:** no; present at `090a70bb9`. R22-1 left these
+  copies deliberately, but its helper's message claims wider coverage.
+- **Suggested change:** read both limits at use in `scene-validation.ts`;
+  have `openSceneLimits` load the whole renderer before it stops watching;
+  then make the snapshot budgets read the table at admission, or state that
+  they are budgets of their own.
+- **How to confirm:** the design reviewer's
+  `scratchpad/review/b/stale2.ts` reports the 300-byte refusal whatever the
+  load order; a copy put back in `scene-validation.ts` makes the drawn-limits
+  test fail when the helper loads.
+
+Response:
+
+## Round 25, 25 December 2026, 08:30–08:50 UTC
+
+Target: `basalt/one-pass` at `08f94959d` against `e9be4cde2` (+336 / -547
+lines of src in 11 files): owner decision 56 (the graph writer spends fixed
+work units as it writes; the recording writer's accounting replay is gone)
+and owner decision 55 (one `attribute()` spells every attribute the graph
+writer writes; the writer's re-checks of paints, widths, dashes, fonts, id
+prefix and link schemes are gone, leaving admission and the final scan).
+
+**Correctness reviewer: no findings.** No unsafe link, paint, font or id
+prefix reached the SVG or the agent action map through render options, style
+specs, registered styles, frontmatter, authored styles, links, State,
+Swimlane or Agentflow sources, or typed bodies (which render from their
+canonical source through the parser); the action map takes its links from
+analysis through `isSafeActionHref`. 4,554 real renders in nine option sets,
+cold and warm, are byte-identical to the base. The final scan refuses active
+content in every mode; fetching paints are refused in strict mode and
+reported in default mode, which the changed tests assert.
+
+**Design reviewer: two findings,** both confirmed in cross-examination; the
+integrator reproduced R25-1 (47 by 47 fan: stroke bottom 3,126.6 against a
+viewBox height of 3,102.6; at 40 by 40 the viewBox contains it).
+
+### R25-1 (important): when the writer's allowance runs out, paint is left out of the viewBox
+
+- **Where:** at `08f94959d`, `src/basalt/svg/graph-document.ts:113` (units),
+  `:166` (allowance), `:421` and `:459` (`pay`), `:567`
+  (`if (!conditional && node.captured)` gates the extents), `:581`
+  (`uncertain: work.exhausted`); `src/scene/paint-certification.ts:171`.
+- **Claim:** running out skips no work: every mark is still written and the
+  checker counts from zero. But marks written after it are left out of the
+  viewBox extents, so their paint past the canvas is clipped in the SVG
+  users receive, and the checker starts spent. Every such receipt also
+  gains a false OUTPUT_SCOPE "Emitted document context or marker resource
+  differs from retained paint evidence", because `uncertain` now copies
+  `exhausted`.
+- **Evidence:** `flowchart LR` with every `A{i} --> B{j}` for a 47 by 47 fan
+  and `style B46 stroke-width:128px`: viewBox height 3,102.6, B46's stroke
+  reaches 3,126.6, 24 px clipped; render "unverified". A zigzag route clips
+  at 12,498 points and not at 12,497. No real diagram runs out.
+- **Introduced by this change:** the clipping is already present at
+  `e9be4cde2` at a different threshold; the false OUTPUT_SCOPE is new.
+- **Suggested change:** the viewBox joins every written mark's paint,
+  paid for or not (drop `!conditional && node.captured` at `:567`); pass
+  `uncertain: false`.
+- **How to confirm:** in `basalt-writer.test.ts`, `routed(most + 1)` with a
+  128 px stroke has the same viewport as `routed(most)`, and no OUTPUT_SCOPE
+  "differs" issue; both fail at `08f94959d`.
+
+Response:
+
+### R25-2 (minor): the paint-work test restates the drawing's mark census
+
+- **Where:** at `08f94959d`, `src/__tests__/basalt-writer.test.ts:331-335`
+  (`fixed = 3 * 4 + 2 * 16 + 4 + (6 + 3 * 4) + 2 * (6 + 2 * 4)`).
+- **Claim:** the expected value copies the implementation's accounting mark
+  by mark, so a harmless change to the marks this drawing writes breaks it;
+  decision 56's contracts (32 units a point, no growth with text, palette or
+  prefix, a drawing that runs out is never certified) do not need it.
+- **Introduced by this change:** yes.
+- **Suggested change:** measure the fixed part, e.g.
+  `paintWork(routed(2)).operations - 2 * 32`, and keep the slope and the
+  `most`/`most + 1` boundary on it.
+- **How to confirm:** the test passes; changing a shape's unit cost no
+  longer breaks it, changing the 32-unit slope does.
+
+Response:
