@@ -12,7 +12,7 @@ import { createOwnedMeasuredRouteContactValidator } from '../../../layout/measur
 import { rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import type { Point } from '../../../types.ts'
 import { boxOf, type ClassPlacement, routePoints } from './place.ts'
-import { captionAnchor, captionBlock, cardinalityAnchor, cardinalityBlock, markerEntersNote, roundedHit } from './route.ts'
+import { captionAnchor, captionBlock, cardinalityAnchor, cardinalityBlock, markerEntersNote, type WrittenPoint, type WrittenRoundedBox, writtenRoundedHit } from './route.ts'
 import { chargeClassWork, type ClassWork, compareSvgSum, emittedBox, emittedPoint, expanded, frameHeader, headerPermits, markerEntersBox, markerPaint, segmentEntersBox } from './surfaces.ts'
 
 type Sized = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>
@@ -39,6 +39,22 @@ function paintItems(p: ClassPlacement, includeMarkers: boolean): PaintItem[] {
   return items
 }
 
+/** Where a relationship's text or marker enters a namespace header, note or card. */
+function itemSurfaceViolations(p: ClassPlacement, items: readonly PaintItem[]): string[] {
+  const { model: { diagram }, slab } = p, violations: string[] = []
+  const headers = p.frames.map(frame => ({ id: frame.path, box: { ...boxOf(slab, frame.box), height: frame.headerHeight } }))
+  const notes = p.notes.map(place => ({ for: diagram.notes[place.note]!.for, box: boxOf(slab, place.box) }))
+  const cards = p.cards.map(card => ({ cls: diagram.classes[card.node]!, box: boxOf(slab, card.box) })).filter(card => !card.cls.isInterface)
+  for (const item of items) {
+    for (const { id, box } of headers) if (item.kind === 'marker' ? markerEntersBox(item.pieces ?? [], box) : overlapsWritten(item.box, box)) violations.push(`${item.kind} enters namespace header ${id}`)
+    for (const note of notes) if (item.kind === 'marker' ? markerEntersNote(item.pieces ?? [], note.box) : overlapsWritten(item.box, note.box)) violations.push(`${item.kind} enters note ${note.for ?? ''}`)
+    if (item.kind !== 'marker') for (const { cls, box } of cards) if (overlapsWritten(item.box, box)) violations.push(`${item.kind} enters card ${cls.id}`)
+  }
+  return violations
+}
+/** The text part of what `assertOwnedSurfaces` refuses. */
+export function textSurfaceViolations(p: ClassPlacement): string[] { return itemSurfaceViolations(p, paintItems(p, false)) }
+
 /** A refusal whose every violation is a route entering a namespace header:
  * the sizing loop may retry it with wider header insets. */
 export class HeaderRouteCapacityError extends LayoutCertificationError {}
@@ -48,11 +64,14 @@ export function assertOwnedSurfaces(p: ClassPlacement): void {
   const { model, slab } = p, style = model.style, diagram = model.diagram, violations: string[] = []
   let headerFailures = 0
   const headers = p.frames.map(frame => { const header = frameHeader(p, frame); return { id: frame.path, header, box: { x: header.x, y: header.y, width: header.width, height: header.headerHeight } } })
-  const notes = p.notes.map(place => ({ for: diagram.notes[place.note]!.for, box: boxOf(slab, place.box) }))
-  const cards = p.cards.map(card => ({ cls: diagram.classes[card.node]!, box: boxOf(slab, card.box) }))
+  const shaftHalf = style.lineWidth / 2, radius = style.cornerRadius ?? 0
+  const surface = (source: Sized, radius: number, inflation?: number): WrittenRoundedBox => ({ source, radius, inflation })
+  const notes = p.notes.map(place => { const box = boxOf(slab, place.box); return { for: diagram.notes[place.note]!.for, box, passing: surface(box, 2 + shaftHalf, shaftHalf) } })
+  // A route's own end segment may touch its card's outline; every other segment clears the card by the shaft.
+  const cards = p.cards.map(card => { const box = boxOf(slab, card.box); return { cls: diagram.classes[card.node]!, box, terminal: surface(box, radius), passing: surface(box, radius + shaftHalf, shaftHalf) } })
   const byId = new Map(cards.map(card => [card.cls.id, card]))
   for (const box of [...cards.map(card => card.box), ...notes.map(note => note.box), ...headers.map(header => header.box)]) emittedBox(box)
-  const paint = paintItems(p, headers.length > 0 || notes.length > 0), shaftHalf = style.lineWidth / 2, radius = style.cornerRadius ?? 0
+  const paint = paintItems(p, headers.length > 0 || notes.length > 0)
   diagram.relationships.forEach((rel, edge) => {
     const points = routePoints(slab, p.routes[edge]!.path)
     if (points.length < 2) { violations.push(`Relationship ${rel.from} -> ${rel.to} has no visible route`); return }
@@ -67,22 +86,20 @@ export function assertOwnedSurfaces(p: ClassPlacement): void {
         || (compareSvgSum(a.y, box.y, box.height) === 0 && a.x >= box.x && a.x <= right && b.y > a.y && b.x === a.x)
       if (!outward) violations.push(`Relationship ${rel.from} -> ${rel.to} lacks an outward Class contact`)
     }
+    const written: WrittenPoint[] = points.map(point => ({ emitted: emittedPoint(point) }))
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1]!, b = points[i]!
       for (const { id, header, box } of headers) if (segmentEntersBox(a, b, expanded(box, shaftHalf)) && !headerPermits(header, points, a, b, style)) { violations.push(`Relationship ${rel.from} -> ${rel.to} enters namespace header ${id}`); headerFailures++ }
-      for (const note of notes) if (roundedHit(a, b, expanded(note.box, shaftHalf), 2 + shaftHalf)) violations.push(`Relationship ${rel.from} -> ${rel.to} enters note ${note.for ?? ''}`)
-      for (const { cls, box } of cards) {
+      for (const note of notes) if (writtenRoundedHit(written[i - 1]!, written[i]!, note.passing)) violations.push(`Relationship ${rel.from} -> ${rel.to} enters note ${note.for ?? ''}`)
+      for (const card of cards) {
+        const cls = card.cls
         if (cls.isInterface) continue
         const terminal = (i === 1 && cls.id === rel.from) || (i === points.length - 1 && cls.id === rel.to)
-        if (terminal ? roundedHit(a, b, box, radius) : roundedHit(a, b, expanded(box, shaftHalf), radius + shaftHalf)) violations.push(`Relationship ${rel.from} -> ${rel.to} enters card ${cls.id}`)
+        if (writtenRoundedHit(written[i - 1]!, written[i]!, terminal ? card.terminal : card.passing)) violations.push(`Relationship ${rel.from} -> ${rel.to} enters card ${cls.id}`)
       }
     }
   })
-  for (const item of paint) {
-    for (const { id, box } of headers) if (item.kind === 'marker' ? markerEntersBox(item.pieces ?? [], box) : overlapsWritten(item.box, box)) violations.push(`${item.kind} enters namespace header ${id}`)
-    for (const note of notes) if (item.kind === 'marker' ? markerEntersNote(item.pieces ?? [], note.box) : overlapsWritten(item.box, note.box)) violations.push(`${item.kind} enters note ${note.for ?? ''}`)
-    if (item.kind !== 'marker') for (const { cls, box } of cards) if (!cls.isInterface && overlapsWritten(item.box, box)) violations.push(`${item.kind} enters card ${cls.id}`)
-  }
+  violations.push(...itemSurfaceViolations(p, paint))
   if (violations.length) throw new (headerFailures === violations.length ? HeaderRouteCapacityError : LayoutCertificationError)([{ strategy: 'class-owned-surfaces', violations }])
 }
 

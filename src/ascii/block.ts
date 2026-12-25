@@ -12,7 +12,7 @@ import { wrapText } from './wrap.ts'
 import { displayText } from '../multiline-utils.ts'
 import { paintTerminalFrame, paintTerminalShapeCue } from './terminal-geometry.ts'
 import { terminalShapeCue } from './shapes/corners.ts'
-import { BLOCK_SHAPES } from '../block/layout.ts'
+import { BLOCK_SHAPES } from '../block/shapes.ts'
 import { allocateChannelledBoxRoutes, bipartiteBuses, BOX_ROUTE_APPROACH_DISTANCE, boxFaceSizes, type BusChoice, paintBoxBus, paintBoxBusText, paintBoxRoute, paintBoxText, renderWithBuses, type BoxRelation } from './class-like-layout.ts'
 import { frontmatterTitle, type MermaidFrontmatterMap } from '../mermaid-source.ts'
 

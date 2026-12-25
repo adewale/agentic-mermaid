@@ -3,13 +3,17 @@
 // Every real diagram (eval/quality/real-diagrams.ts) of the graph-kit families
 // goes through two arms: A, the public call with the graph-kit switch at
 // 'current' (selectBasaltGraphKit in src/render-options-snapshot.ts), the
-// current pipeline, and B, the same call at 'kit', so Basalt serves every
-// request it can. For each output kind it compares the bytes the
+// current pipeline, and B, the same call on Basalt (--pipeline). A family whose
+// old layout is deleted has no arm A: it is named and left out of the
+// comparison; compare it through g1b.ts captures from a checkout that still
+// has the layout. For each output kind it compares the bytes the
 // two arms produce and reports, per kind, facet and family, how many are
 // identical, different, or declined by Basalt (B fell back to the public path).
 //
 //   bun eval/basalt/kit-oracle.ts [options]
 //     --families a,b    only these graph-kit families (default: all ten)
+//     --pipeline P      arm B: `basalt`, all ten families on Basalt (the default here), or
+//                       `default`, what ships (pipelines.ts)
 //     --quick           every eighth diagram per family plus the landmark diagrams below
 //     --ids a,b         only these diagram ids
 //     --kinds a,b       only these output kinds (see KINDS; default: all)
@@ -27,8 +31,6 @@
 //                       g1a-allow.json); then the option matrix's sample under each other
 //                       option cell (option-matrix.ts); exits 1 on any failure; reports
 //                       time per pipeline
-//     --pipeline p      with --g1a, what is compared with the current pipeline: basalt (the
-//                       whole graph kit, the default) or flowchart-state (what ships)
 //     --cells a,b       with --g1a, only these option cells (default: all)
 //
 // Caches are off by default (the ELK cache and the output-cache experiment,
@@ -49,46 +51,36 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RenderOptions } from '../../src/types.ts'
+import { GRAPH_KIT, pipelineNamed, PipelineError, pipelinesOf } from './pipelines.ts'
 
 const argv = process.argv.slice(2)
 const flag = (name: string) => argv.includes(name)
 const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
 const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
+const pipeline = pipelineNamed(flag('--pipeline') ? value('--pipeline') ?? '' : 'basalt')
+if (pipeline === 'current') throw new PipelineError('Arm A is the current pipeline; for a comparison with itself use --aa')
 const cacheChild = value('--cache-child') as 'AB' | 'BA' | undefined
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 if (!cacheChild) { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
 
-// No shipped entry loads the eight families that have not cut over (review
-// R7-2): the oracle installs the whole graph kit before it selects it.
-await import('../../src/basalt/graph-kit.ts')
 const { renderMermaidSVGWithReceipt, renderResolvedScene } = await import('../../src/index.ts')
-const { renderMermaidPNG, layoutMermaidWithReceipt, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidPNG, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, verifyMermaid } = await import('../../src/agent/index.ts')
+const { renderMermaidASCIIWithReceipt } = await import('../../src/ascii.ts')
 const { prepareRenderInput } = await import('../../src/agent/render-input.ts')
 const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-lazy.ts')
-const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
+const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
 // Certification is opt-in (plan decision 45): the oracle asks, so default
 // receipts carry the certificate the asked render computed.
 const { withCertificationAsked } = await import('../../src/shared/certification-ask.ts')
-const basaltClass = await import('../../src/basalt/families/class/index.ts')
-const basaltEr = await import('../../src/basalt/families/er/index.ts')
-const { layoutArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/layout.ts')
-const { drawArchitectureOnBasalt } = await import('../../src/basalt/families/architecture/paint.ts')
-const { layoutC4OnBasalt } = await import('../../src/basalt/families/c4/layout.ts')
-const { drawC4OnBasalt } = await import('../../src/basalt/families/c4/paint.ts')
-const { installBasaltClassKit } = await import('../../src/svg-family-hooks/class.ts')
-const { installBasaltErKit } = await import('../../src/svg-family-hooks/er.ts')
-const { installBasaltArchitectureKit } = await import('../../src/svg-family-hooks/architecture.ts')
-const { installBasaltC4Kit } = await import('../../src/svg-family-hooks/c4.ts')
+const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
+const pipelines = await pipelinesOf(join(import.meta.dir, '..', '..'), pipeline === 'basalt')
 const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = await import('../../src/render-contract.ts')
 const { sceneAssertionsEnabled } = await import('../../src/scene/assertions.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
 const lazyFamilies = [await import('../../src/browser-lazy/families/flowchart.ts'), await import('../../src/browser-lazy/families/state.ts'),
-  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/class.ts'),
-  await import('../../src/browser-lazy/families/agentflow.ts'), await import('../../src/browser-lazy/families/usecase.ts'),
-  await import('../../src/browser-lazy/families/block.ts'), await import('../../src/browser-lazy/families/er.ts'),
-  await import('../../src/browser-lazy/families/architecture.ts'), await import('../../src/browser-lazy/families/c4.ts')]
+  await import('../../src/browser-lazy/families/swimlane.ts'), await import('../../src/browser-lazy/families/agentflow.ts')]
 const { spyOn } = await import('bun:test')
 
 type ResolvedRenderRequest = Parameters<typeof resolvedRenderExecutionPlanOf>[0]
@@ -106,7 +98,6 @@ interface Kind {
   scope: 'sync' | 'lazy'
 }
 
-const GRAPH_KIT = ['flowchart', 'state', 'agentflow', 'usecase', 'swimlane', 'c4', 'block', 'er', 'class', 'architecture']
 // The five slowest real Flow/State diagrams of 22 December and the eleven whose
 // certificate Basalt downgrades (OUTPUT_SCOPE); --quick always keeps them.
 const LANDMARKS = new Set(['mermaid-3856', 'xmiksay-mermaid-397', 'pele-100', 'mermaid-4813', 'frankenmermaid-14',
@@ -152,11 +143,18 @@ const KINDS: Kind[] = [
   { id: 'png', facets: ['png'], scope: 'sync', public: source => guarded(['png'], () => ({ png: renderMermaidPNG(source) })) },
   { id: 'scene', facets: ['scene'], scope: 'sync', public: source => guarded(['scene'], () => ({ scene: JSON.stringify(renderResolvedScene(source)) })) },
   { id: 'layout', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => ({ layout: JSON.stringify(layoutMermaidWithReceipt(source)) })) },
+  { id: 'layout-debug', facets: ['layout'], scope: 'sync', public: source => guarded(['layout'], () => {
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error('unparsed')
+    return { layout: JSON.stringify(layoutMermaid(parsed.value, { debug: true })) }
+  }) },
+  // Architecture's cells project the placement.
+  { id: 'ascii', facets: ['ascii'], scope: 'sync', public: source => guarded(['ascii'], () => ({ ascii: JSON.stringify(renderMermaidASCIIWithReceipt(source)) })) },
   { id: 'verify', facets: ['verify'], scope: 'sync', public: source => guarded(['verify'], () => ({ verify: JSON.stringify(verifyMermaid(source)) })) },
 ]
 
 /** Why the staging predicate declined a request it was asked about (graphical-staging-policy.ts order). */
-const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane', 'agentflow', 'usecase', 'block'])
+const STAGED_FAMILIES = new Set(['flowchart', 'state', 'swimlane', 'agentflow'])
 function declineReason(request: ResolvedRenderRequest): string {
   const plan = resolvedRenderExecutionPlanOf(request), failing: string[] = []
   if (request.output !== 'svg') failing.push(`output ${request.output}`)
@@ -167,30 +165,26 @@ function declineReason(request: ResolvedRenderRequest): string {
   return failing.join(' + ') || 'staging predicate (family hooks or backend identity)'
 }
 
-// Arm A: since the Flowchart and State cutover the default selection is
-// Basalt for those two, so the oracle selects the current pipeline outright.
-selectBasaltGraphKit('current')
+// Arm A: the default selection is Basalt, so the oracle selects the current
+// pipeline outright.
+pipelines.select('current')
 
-/** Arm B: the public call with the graph-kit switch at 'kit'. The switch is
+/** Arm B: the public call on the pipeline --pipeline names. The switch is
  * global, so it stays set across the lazy entry's awaits. Positioned
  * consumers get the Scene adapter for the synchronous part. */
 async function basaltOn<T>(run: () => T | Promise<T>): Promise<T> {
-  selectBasaltGraphKit('kit')
-  try { return await withBasaltGraphLayout(run) } finally { selectBasaltGraphKit('current') }
+  pipelines.select(pipeline)
+  try { return await withBasaltGraphLayout(run) } finally { pipelines.select('current') }
 }
 
-// Class, er, architecture and C4: Basalt serves through the family's hooks
-// (every output), not a staged renderer. Count its layouts through
-// recording kits.
+// The eight families whose own `layout` hook takes Basalt: count its layouts.
 let hookLayouts = 0
-const counted = <A extends unknown[], R>(layout: (...args: A) => R) => (...args: A): R => { const value = layout(...args); hookLayouts++; return value }
-const installRecordingKits = () => {
-  installBasaltClassKit({ ...basaltClass, basaltClassLayout: counted(basaltClass.basaltClassLayout) })
-  installBasaltErKit({ ...basaltEr, layoutBasaltEr: counted(basaltEr.layoutBasaltEr) })
-  installBasaltArchitectureKit(counted(layoutArchitectureOnBasalt), drawArchitectureOnBasalt)
-  installBasaltC4Kit(counted(layoutC4OnBasalt), drawC4OnBasalt)
+for (const id of ['agentflow', 'architecture', 'block', 'c4', 'class', 'er', 'swimlane', 'usecase'] as const) {
+  // Under `default`, no entry installs a family that has not cut over.
+  let family: ReturnType<typeof basaltFamily>
+  try { family = basaltFamily(id) } catch { continue }
+  installBasaltFamily(id, { ...family, layout: ctx => { const positioned = family.layout(ctx); hookLayouts++; return positioned } })
 }
-installRecordingKits()
 
 /** Arm B with selection recorded, for the untimed render whose output is compared. */
 async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Facets; service: Service }> {
@@ -229,12 +223,11 @@ async function observedBasalt(kind: Kind, source: string): Promise<{ facets: Fac
   // Lazy: the loaded family's native resolver decides; wrap it for this one call.
   let resolved = false
   const spies = lazyFamilies.map(module => {
-    const original = module.resolveNativeGraphicalRenderer as (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null>
-    return spyOn(module, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
+    const lazy = module as { resolveNativeGraphicalRenderer: (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null> }
+    const original = lazy.resolveNativeGraphicalRenderer
+    return spyOn(lazy, 'resolveNativeGraphicalRenderer').mockImplementation(async (request: ResolvedRenderRequest) => {
       resolved = true
       const renderer = await original(request)
-      // A hook-level resolver installs the fetched kit; keep the recording one.
-      installRecordingKits()
       if (!renderer) { reason ??= declineReason(request); return null }
       return (inner: ResolvedRenderRequest, diagnostics: Parameters<StagedGraphicalRenderer>[1]) => {
         try { const output = renderer(inner, diagnostics); record(output, inner); return output } catch (error) { served = true; consulted = true; throw error }
@@ -261,10 +254,32 @@ const ids = list('--ids'), quick = flag('--quick'), aa = flag('--aa')
 const timeIds = value('--time') === 'none' ? [] : (list('--time') ?? ['svg:default']).filter(id => kinds.some(kind => kind.id === id))
 const rounds = Number(value('--rounds') ?? 5)
 const seen = new Map<string, number>()
-const diagrams = (await realDiagrams()).map(diagram => ({ ...diagram, family: familyOf(diagram) }))
+const selected = (await realDiagrams()).map(diagram => ({ ...diagram, family: familyOf(diagram) }))
   .filter(diagram => families.includes(diagram.family))
   .filter(diagram => { const index = seen.get(diagram.family) ?? 0; seen.set(diagram.family, index + 1); return !quick || index % 8 === 0 || LANDMARKS.has(diagram.id) })
   .filter(diagram => !ids || ids.includes(diagram.id))
+
+// Which arms each family has: the switch's name does not say, so render one of
+// its diagrams on each and see which pipeline drew it.
+const noCurrent: string[] = [], noBasalt: string[] = []
+if (!aa) {
+  const svg = KINDS[0]!
+  for (const family of families) {
+    const own = selected.filter(diagram => diagram.family === family)
+    if (!own.length) continue
+    const [{ source }] = own as [typeof own[number]]
+    if (pipelines.servedByBasalt(() => svg.public(source))) noCurrent.push(family)
+    let served = false
+    for (const diagram of own) if ((served = (await observedBasalt(svg, diagram.source)).service.served)) break
+    if (served) continue
+    if (pipeline === 'basalt') throw new PipelineError(`${family}: both arms ran the same pipeline (current)`)
+    noBasalt.push(family)
+  }
+  if (noCurrent.length) console.error(`no current pipeline here: ${noCurrent.join(', ')}. ${flag('--g1a') ? 'Checked on Basalt alone, with no baseline certificate' : 'NOT COMPARED: compare g1b.ts captures with a checkout that still has the old layout'}`)
+  if (noBasalt.length) console.error(`not on Basalt by default: ${noBasalt.join(', ')}. ${flag('--g1a') ? 'Checked on the current pipeline alone' : 'NOT COMPARED'}`)
+}
+const diagrams = flag('--g1a') ? selected : selected.filter(diagram => !noCurrent.includes(diagram.family) && !noBasalt.includes(diagram.family))
+if (!diagrams.length) throw new PipelineError('Nothing to compare: no selected family has both pipelines here')
 
 // ---------------------------------------------------------------- G1a arm
 if (flag('--g1a')) process.exit(await runG1a())
@@ -289,18 +304,12 @@ async function runG1a(): Promise<number> {
     const input = prepareRenderInput(source)
     return positionFamilyForDirectRender(resolveRenderRequestForExecution(input.source, options, 'svg', undefined, input.resolutionOptions)).positioned
   }
-  const compared = value('--pipeline') ?? 'basalt'
-  if (compared !== 'basalt' && compared !== 'flowchart-state') { console.error('--pipeline: basalt or flowchart-state'); return 2 }
-  const shippedOn = async <T,>(run: () => T): Promise<T> => {
-    selectBasaltGraphKit('flowchart-state')
-    try { return run() } finally { selectBasaltGraphKit('current') }
-  }
   // Current pipeline: the Flowchart and State geometry the family's layout
   // hook places for this request. Basalt: the geometry its Scene adapter served.
-  const pipelines = (family: string): Array<import('./g1a.ts').Pipeline> => [
+  const armsOf = (family: string) => ([
     { name: 'current', within: async run => run(), render,
       layout: (source, options) => ({ layout: layoutMermaidWithReceipt(source, options).layout, positioned: ROUTED.has(family) ? positionedOf(source, options) : undefined }) },
-    { name: compared, within: compared === 'basalt' ? run => basaltOn(run) : shippedOn, render,
+    { name: 'basalt', within: run => basaltOn(run), render,
       layout: (source, options) => {
         let positioned: unknown
         const inner = stagedGraphLayout()
@@ -312,7 +321,7 @@ async function runG1a(): Promise<number> {
         if (ROUTED.has(family) && positioned === undefined) throw new Error('Basalt served no Flowchart/State layout')
         return { layout: artifact.layout, positioned }
       } },
-  ]
+  ] satisfies Array<import('./g1a.ts').Pipeline>).filter(({ name }) => !(name === 'current' ? noCurrent : noBasalt).includes(family))
   const allowed = g1a.loadAllowList()
   type Row = { id: string; cell: string; family: string; pipeline: string; status: string; baseline?: string; findings: string[]; worse: boolean; allowed?: string; ms: number }
   const rows: Row[] = [], skipped: Array<{ id: string; reason: string }> = []
@@ -324,7 +333,7 @@ async function runG1a(): Promise<number> {
     for (const source of built.sources) {
       const id = cell === 'default' ? source.id : `${source.id} [${cell}]`
       let baseline: string | undefined
-      for (const pipeline of pipelines(diagram.family)) {
+      for (const pipeline of armsOf(diagram.family)) {
         const seen = await g1a.observe(pipeline, rubrics, source, options)
         const worse = baseline !== undefined && g1a.worseStatus(seen.status, baseline as typeof seen.status)
         const allow = worse ? allowed.find(a => a.id === id && a.pipeline === pipeline.name)?.reason : undefined
@@ -335,7 +344,7 @@ async function runG1a(): Promise<number> {
     if ((index + 1) % 25 === 0) console.error(`g1a: ${index + 1}/${inputs.length} inputs, ${((performance.now() - started) / 1000).toFixed(0)} s`)
   }
   const failing = rows.filter(r => r.findings.length || (r.worse && !r.allowed))
-  const summary = Object.fromEntries(['current', compared].map(name => {
+  const summary = Object.fromEntries(['current', 'basalt'].map(name => {
     const own = rows.filter(r => r.pipeline === name)
     const tally = (set: Row[]) => ({ sources: set.length, failing: set.filter(r => failing.includes(r)).length, seconds: +(set.reduce((s, r) => s + r.ms, 0) / 1000).toFixed(1) })
     const byFamily: Record<string, ReturnType<typeof tally>> = {}
@@ -503,7 +512,7 @@ let cacheLeak: Record<string, unknown> | undefined
 if (flag('--cache')) {
   const dir = mkdtempSync(join(tmpdir(), 'kit-oracle-')), refFile = join(dir, 'cold.json')
   writeFileSync(refFile, JSON.stringify(coldRef))
-  const passthrough = ['--families', '--ids', '--kinds'].flatMap(name => value(name) ? [name, value(name)!] : []).concat(quick ? ['--quick'] : [], aa ? ['--aa'] : [])
+  const passthrough = ['--pipeline', '--families', '--ids', '--kinds'].flatMap(name => value(name) ? [name, value(name)!] : []).concat(quick ? ['--quick'] : [], aa ? ['--aa'] : [])
   const env = { ...process.env }
   delete env.AGENTIC_MERMAID_ELK_CACHE; delete env.AGENTIC_MERMAID_EXPERIMENTS
   cacheLeak = {}
@@ -529,7 +538,8 @@ if (flag('--cache')) {
 }
 
 const report = {
-  arms: aa ? 'A/A: public vs public' : 'A: public, B: Basalt where it serves',
+  arms: aa ? 'A/A: public vs public' : `A: current, B: ${pipeline}`,
+  notCompared: { noCurrentPipeline: noCurrent, notOnBasalt: noBasalt },
   caches: 'off (AGENTIC_MERMAID_ELK_CACHE=0, output-cache experiment off)',
   diagrams: diagrams.length, perFamily: Object.fromEntries(GRAPH_KIT.map(f => [f, diagrams.filter(d => d.family === f).length]).filter(([, n]) => n)),
   seconds: +((performance.now() - started) / 1000).toFixed(1),
@@ -541,6 +551,7 @@ if (flag('--json')) { console.log(JSON.stringify(report, null, 1)); process.exit
 
 // ---------------------------------------------------------------- text report
 const pad = (s: string | number, n: number) => String(s).padEnd(n)
+if (noCurrent.length || noBasalt.length) console.log(`NOT COMPARED: ${[...noCurrent.map(f => `${f} (no current pipeline here)`), ...noBasalt.map(f => `${f} (not on Basalt by default)`)].join(', ')}`)
 console.log(`kit-oracle: ${report.arms}; caches ${flag('--cache') ? 'off, plus the cache-leak check' : 'off'}; ${diagrams.length} diagrams (${Object.entries(report.perFamily).map(([f, n]) => `${f} ${n}`).join(', ')}); ${report.seconds} s`)
 if (Object.keys(cacheHits).length) console.log(`cross-request cache hits (elk-layout, positioned-layout, direct-drawing): ${JSON.stringify(cacheHits)}`)
 console.log('\nidentical / different / B-declined per output and family (declined that still differ in brackets)')

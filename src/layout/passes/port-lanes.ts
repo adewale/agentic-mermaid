@@ -319,22 +319,31 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   // server under internal server group carried its arrival run through "d.
   // Measuring the speed and obtain the fastest IP address", wider than the
   // channel the run left it; that edge then kept a jog with its caption
-  // across the run and its group's frame. Read over a snapshot of the routes.
-  const routesThroughCaptions = (routes: PortLaneRead<Node, Edge, Group>, moved: ReadonlySet<string>): number => {
-    let count = 0
-    edges.forEach((edge, index) => {
-      if (moved.has(data(edge).source) || moved.has(data(edge).target)) return
-      const pill = labelRectangle({ ...data(edge), labelPosition: routes.label(edge) }, style)
-      if (!pill) return
-      edges.forEach((other, otherIndex) => {
-        if (other === edge || data(other).style === 'invisible') return
-        const points = routes.points(other)
-        for (let q = 1; q < points.length; q++) {
-          if (segmentEntersLabelRectangle(points[q - 1]!, points[q]!, pill)) { count++; break }
-        }
-      })
-    })
-    return count
+  // across the run and its group's frame. Only a pair whose caption or route
+  // the slide changed can count differently before and after it.
+  const slideAddsCaptionCrossings = (before: PortLaneRead<Node, Edge, Group>, moved: ReadonlySet<string>): boolean => {
+    const routes = edges.filter(edge => data(edge).style !== 'invisible' && portLaneRouteChanged(access, before, edge))
+    const crosses = (read: PortLaneRead<Node, Edge, Group>, other: Edge, pill: Rectangle): boolean => {
+      const points = read.points(other)
+      for (let q = 1; q < points.length; q++) if (segmentEntersLabelRectangle(points[q - 1]!, points[q]!, pill)) return true
+      return false
+    }
+    let added = 0
+    for (const edge of edges) {
+      const value = data(edge)
+      if (moved.has(value.source) || moved.has(value.target)) continue
+      const seat = access.label(edge), prior = before.label(edge)
+      const reseated = seat?.x !== prior?.x || seat?.y !== prior?.y
+      if (!reseated && routes.length === 0) continue
+      const pill = labelRectangle({ ...value, labelPosition: seat }, style)
+      const priorPill = reseated ? labelRectangle({ ...value, labelPosition: prior }, style) : pill
+      for (const other of reseated ? edges : routes) {
+        if (other === edge || data(other).style === 'invisible') continue
+        if (pill && crosses(access, other, pill)) added++
+        if (priorPill && crosses(before, other, priorPill)) added--
+      }
+    }
+    return added > 0
   }
   // Nor may a slide lay a straight route along another route into the same
   // target for longer than its own way from its source to the join: the
@@ -374,8 +383,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     try {
       if (slide() === false) { transaction.rollback(); open = false; return false }
       const moved = new Set(nodes.filter(node => shape(node).x !== transaction.before.shape(node).x || shape(node).y !== transaction.before.shape(node).y).map(node => id(node)))
-      const crossed = () => routesThroughCaptions(access, moved) <= routesThroughCaptions(transaction.before, moved)
-      if (captionOverlaps() <= before && exitRuns() <= runs && crossed()) { transaction.commit(); open = false; return true }
+      if (captionOverlaps() <= before && exitRuns() <= runs && !slideAddsCaptionCrossings(transaction.before, moved)) { transaction.commit(); open = false; return true }
       transaction.rollback(); open = false; return false
     } finally { if (open) transaction.rollback() }
   }

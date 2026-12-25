@@ -5,7 +5,6 @@ import { withStagedGraphicalRenderer } from '../../render-options-snapshot.ts'
 import { originalGraphicalStagingEligible } from '../../graphical-staging-eligibility.ts'
 import type { ResolvedGraphicalExecution } from '../../graphical-render.ts'
 import { withResolvedCertifiedRouteGraph, type RouteGraphSvgContinuation } from './resolved-candidate.ts'
-import { assertDrawnGraphLimits } from './drawn-limits.ts'
 import { withBasaltGraphLayout } from '../scene/layout.ts'
 import { withWrittenGraphSvgPaint } from '../svg/graph-document.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
@@ -31,11 +30,7 @@ export function renderStagedGraph(request: ResolvedRenderRequest, diagnostics: O
 
 function consume(request: ResolvedRenderRequest, value: RouteGraphSvgContinuation, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution {
   const plan = resolvedRenderExecutionPlanOf(request)
-  const written = measureRenderStage('drawing', () => {
-    const written = value.write()
-    assertDrawnGraphLimits(written.output)
-    return written
-  })
+  const written = measureRenderStage('drawing', () => value.write())
   return withRenderStageContinuation('paint-certification', closePaint => withWrittenGraphSvgPaint(written.output, written.layout, (paint, secure) => {
     closePaint()
     const finished = secure()

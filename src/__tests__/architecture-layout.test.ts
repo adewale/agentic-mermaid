@@ -5,7 +5,7 @@ import { collectSamples } from '../../eval/layout-compare/run.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { ARCHITECTURE_DEFAULT_NODE_SPACING, ARCHITECTURE_GROUP_ICON_TITLE_OFFSET, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { architectureToMermaidGraph, parseArchitectureDiagram } from '../architecture/parser.ts'
 import { convertToElkFormat } from '../layout-engine.ts'
 import { preprocessMermaidSource } from '../mermaid-source.ts'
@@ -20,7 +20,7 @@ function parse(source: string) {
 }
 
 function layout(source: string) {
-  return layoutArchitectureDiagram(parse(source))
+  return layoutArchitectureOnBasalt(parse(source))
 }
 
 function pointToSegmentDistance(
@@ -134,7 +134,7 @@ function boxesOverlap(
     && a.y < b.y + b.height - 0.001 && b.y < a.y + a.height - 0.001
 }
 
-describe('layoutArchitectureDiagram', () => {
+describe('layoutArchitectureOnBasalt', () => {
   it.each(raynerGroups)('keeps the original Rayner $id groups separate without losing row alignment or ports', ({ source, style }) => {
     let svg = ''
     expect(() => { svg = renderMermaidSVG(source, { style }) }).not.toThrow()
@@ -727,7 +727,7 @@ describe('layoutArchitectureDiagram', () => {
 it('crosses ELK item-side shafts over their own ancestor header beside the title in final SVG', () => {
   const source = 'architecture-beta\ngroup g(cloud)[Group]\nservice a(server)[A] in g\nservice b(server)[B]\na:T --> B:b'
   const options = { graphLayout: {} }
-  const positioned = layoutArchitectureDiagram(parse(source), options)
+  const positioned = layoutArchitectureOnBasalt(parse(source), options)
   const group = positioned.groups[0]!, edge = positioned.edges[0]!
   // 116 - 12 (clearance) - 37.69453125 ("Group" at Inter advances) - 36 (icon offset).
   expect(group.x).toBeCloseTo(30.30546875, 9)

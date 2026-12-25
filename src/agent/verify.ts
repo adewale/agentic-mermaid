@@ -85,7 +85,7 @@ import { describeMermaidFacts } from './facts.ts'
 import { logToolInvocation } from './trace-log.ts'
 import type { ExtensionValidDiagram, LayoutWarning, ParseError, ParsedDiagram, RenderedLayout, SequenceBody, ValidDiagram, VerifyOptions, VerifyResult, WarningCode } from './types.ts'
 import { DEFAULT_LABEL_CHAR_CAP, WARNING_SEVERITY } from './types.ts'
-import type { PositionedC4Diagram } from '../c4/layout.ts'
+import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 

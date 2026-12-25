@@ -11,3 +11,13 @@ export class ClassLayoutWorkLimitError extends RangeError {
     this.name = 'ClassLayoutWorkLimitError'
   }
 }
+
+/** A Class drawing was asked for a copied or rebuilt layout. The drawing reads
+ * the placement kept for the object the layout hook returned. */
+export class ClassLayoutNotRetainedError extends TypeError {
+  readonly code = 'CLASS_LAYOUT_NOT_RETAINED'
+  constructor() {
+    super('CLASS_LAYOUT_NOT_RETAINED: draw the layout the Class layout hook returned, not a copy; only its width and height may be replaced')
+    this.name = 'ClassLayoutNotRetainedError'
+  }
+}

@@ -262,16 +262,46 @@ publishes timings collected on a quiet machine. These diagnostics do not replace
 Trident's equal-work/A-A baseline or any cutover gate. Existing exploratory
 scripts under `probe/` retain their original narrower claims.
 
+## Pipelines
+
+Every gate and probe here that takes a pipeline takes one of three values
+(`pipelines.ts`) and refuses any other:
+
+| value | what renders |
+|---|---|
+| `current` | the graph-kit switch at `'current'`. A family whose old layout is deleted has no current pipeline, so Basalt serves it here too. |
+| `default` | what ships: the switch and the installed families as a package entry leaves them. |
+| `basalt` | all ten graph-kit families on Basalt: the default, plus the families in `src/basalt/graph-kit-pending.ts`. |
+
+They are the values of `g1b.ts capture --pipeline`, `kit-oracle.ts --pipeline`
+(arm B: `default` or `basalt`), `ci/digest.ts <checkout> <pipeline>` and the
+unit run's `AM_TEST_BACKEND`. `probe/cold.mjs` and `probe/profile.mjs` name
+their arms `public` (`current`) and `basalt` (Basalt's private public-render
+scope); `cold.mjs heap` compares `current` with `default`.
+
+The names do not prove what ran, so each tool observes, untimed, whether
+Basalt laid out or wrote a render before it compares anything, and fails
+with "both arms ran the same pipeline" when an arm is not what it claims.
+Where a family has no current pipeline, the comparison is between checkouts:
+capture the baseline from one that has it, or from the base revision.
+
+```sh
+bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout --pipeline current --families c4
+bun eval/basalt/g1b.ts capture --out /tmp/g1b/head --pipeline default --families c4
+bun eval/basalt/g1b.ts classify /tmp/g1b/base /tmp/g1b/head
+```
+
 ## Kit oracle
 
 `kit-oracle.ts` is the identity proof for moving the graph kit to Basalt
 (decision 14). It renders every real diagram of the ten graph-kit families
 (flowchart, state, agentflow, usecase, swimlane, c4, block, er, class,
 architecture: 370 of `realDiagrams`) through arm A, the public call with the
-graph-kit switch at `'current'` (the current pipeline; Basalt has been the
-default for Flowchart and State since their cutover), and arm B, the switch at
-`'kit'`: Basalt where Basalt serves the request (the synchronous staging scope,
-or the lazy async one for `svg-lazy:default`). `probe/cold.mjs` and
+graph-kit switch at `'current'` (the current pipeline), and arm B, the same
+call on Basalt (`--pipeline`, see [Pipelines](#pipelines)): Basalt where it
+serves the request (the synchronous staging scope, or the lazy async one for
+`svg-lazy:default`). A family whose old layout is deleted has no arm A: the
+oracle names it and leaves it out. `probe/cold.mjs` and
 `probe/profile.mjs` likewise time their `public` arm on the current pipeline. Output kinds: SVG with
 the default style, `look:tufte`, the three sketch looks and
 `layoutSafety: 'strict'`, lazy async SVG, PNG, the resolved Scene, layout
@@ -313,12 +343,14 @@ per package.
 `kit-oracle.ts --g1a` is G1a (plan §6): over the selected real graph-kit
 diagrams and two one-step variants of each (an edge added between the first
 and last top-level node, an isolated node added), written by the typed
-editing surface, the current pipeline and the one compared with it (the whole
-graph kit, or `--pipeline flowchart-state` for what ships) must render without
+editing surface, the current pipeline and the one compared with it
+(`--pipeline`) must render without
 error, draw every node, container and relation of the parsed model exactly
 once (`g1a.ts` reads `data-id`, `data-from` and `data-to`), have no hard
 rubric violation, and give a certificate no worse than the current
-pipeline's unless `g1a-allow.json` lists the source with a reason. It exits
+pipeline's unless `g1a-allow.json` lists the source with a reason. A family
+with no current pipeline is checked on Basalt alone, without the certificate
+comparison. It exits
 1 on any failure and reports time per pipeline and option cell. On a quiet 4-vCPU machine the ten
 families take about 1.5 minutes.
 

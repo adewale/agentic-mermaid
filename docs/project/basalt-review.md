@@ -2838,3 +2838,330 @@ has no loop, and draws with no rollback. The property test is dropped. Its
 twin-link example, five plain links, stays as an example test: it is the
 only one in `route-contracts.test.ts` that fails without the port-lanes fix. 2,876 generated charts:
 0 throws, 0 pipeline differences. Digest `4bb43c9418b7690f`, unchanged.
+
+## Round 20, 24 December 2026, 22:35–22:50 UTC
+
+Target: layer 3, `basalt/kit-cutover` at `0989c38ac` against `basalt-backend`
+at `557d8f8ef`: Class, Block, Architecture, C4, Agentflow, Use Case and
+Swimlane drawn through Basalt by default with their old layout and drawing
+paths deleted (+1,877 / -12,652 lines of src). Both reviewers were asked
+whether the contract each of the 184 removed or renamed tests protected is
+still protected.
+
+**Correctness reviewer: no findings.** On the 161 real diagrams of the seven
+families, rendered cold and warm under seven option sets, SVG, layout JSON,
+verify, ASCII and resolved Scene are byte-identical; receipts differ only in
+the work counts of the 37 Swimlane and Agentflow diagrams, as the CHANGELOG
+records. The other 495 real diagrams are identical, receipts included, and so
+are 28 constructed edge cases. Writing to every field of returned values on 42
+diagrams changes no later render. The removed tests either compared Basalt
+with the deleted pipeline (G1b now does that against the base) or tested
+deleted Class internals; the 5,001-class work limit stays covered through
+public source.
+
+**Design reviewer: one finding,** confirmed in cross-examination and by the
+integrator's render. Two branches of Class marker admission that depend on
+an unknown host backend (`place.ts:438`, `route.ts:559`) have no test that
+fails when they change; no real diagram's output depends on them, so this is
+not a finding. Outside `src/basalt` the layer is -9,326 lines net.
+
+### R20-1 (important): the C4 cutover left its compatibility charge and frozen label view in place
+
+- **Where:** at `0989c38ac`, `src/layout/graph-paint-support.ts:229-243`
+  (`c4MetadataCompatibilityUnits`) and `:247-306` (`fixedLabelGeometry`);
+  `src/layout/label-seat-search.ts:43-49` (`fixedLabelSeats`); called only
+  from `src/basalt/families/c4/route.ts:565` since this change deleted
+  `src/c4/routing.ts`. `TODO.md` "PERF-2 — C4 Phase A metadata charge" is
+  still open.
+- **Claim:** plan decision 11 kept the C4 fixed-label rescue's budget walk as
+  one explicit charge and said to delete it at the C4 cutover, bringing the
+  resulting geometry change to the owner. Layer 3 is the C4 cutover
+  (`0c6ddd2a5`) and leaves it. Every C4 render with labelled edges still
+  walks the whole node, edge, group and style graph with
+  `Object.getOwnPropertyNames` and `getOwnPropertySymbols` only to spend
+  budget, twice, and builds a copy of the drawing frozen in 13 places, with a
+  `labelPosition` getter, a writer closure and a revision counter per edge.
+  Their inputs are all Basalt's own records; they guard no caller data.
+- **Evidence:** 1.4% self time on `c4.md#4`; 13 of 14 real C4 diagrams run it
+  every render, 1,126 to 30,590 units each. With the charge at 0, only
+  `fixture/xmiksay-mermaid-396-c4.mmd` changes, on default, hand-drawn,
+  strict and tufte SVG and layout JSON, with the same certification status:
+  the zone-2 boundary widens by 6 px, two containers move right by 6 px and
+  the "Indicator lookups" caption moves off its line. The code predates this
+  range; the cutover should have removed it.
+- **Suggested change:** delete `c4MetadataCompatibilityUnits` and both
+  `pay(compatibilityUnits)` calls once the owner has approved the
+  xmiksay-396 difference; replace `fixedLabelGeometry`'s frozen copy, getter
+  and closures with direct writes to the C4 route's own records, keeping a
+  plain counter for `indexedSearch`'s invalidation; move the C4-only code
+  beside `src/basalt/families/c4/route.ts`; close the PERF-2 entry.
+- **How to confirm:** no `Object.freeze` or `getOwnPropertyNames` reachable
+  from `src/basalt/families/c4`; the C4 rendering, layout-quality and
+  admission tests pass; the corpus digest changes only on xmiksay-396, as
+  approved; the function is gone from a `c4.md#4` profile.
+
+Response: fixed in `210632e31` and this commit. The first, output unchanged,
+deletes `fixedLabelGeometry`, `fixedLabelSeats` and the shared pass's fixed
+mode: C4 calls `settleCaptionGeometry` on its own records from
+`families/c4/caption-seats.ts`, with a plain move counter. The second deletes
+the charge. Over the 1,312 corpus renders only `xmiksay-mermaid-396-c4`
+changes, as described above, on every pipeline; its `verify` warnings and
+passed certificate are the same, and it is the only entry of the 450 in the
+geometry baseline to change. The caption now sits clear below its arrow,
+where it covered it. `families/c4` holds no `Object.freeze` and no
+`getOwnPropertyNames`. PERF-2's C4 entry is closed.
+
+## Round 21, 25 December 2026, 01:35–02:05 UTC
+
+Target: the one-pass SVG writer, `basalt/one-pass` at `2952d6a6e` against
+its merge base `83dc2c3d5` (+1,660 / -5,302 lines of src): Flowchart, State,
+Swimlane and Agentflow write the SVG in one walk that formats each mark once
+and gathers paint bounds, viewport, ids and limit totals as it writes; the
+recording writer, its selector and oracle scripts are deleted.
+
+**Correctness reviewer: one finding,** confirmed in cross-examination. Over
+3,549 real renders in five option sets and 1,320 hand-made cases, cold and
+warm, SVG, receipts and certification are identical to the base except the
+intended id and link changes. Every unescaped interpolation is a formatted
+number or a closed-set value, as at the base; the limit bound refuses what
+the base refused; ids do not change for sources without collisions.
+
+**Design reviewer: three findings.** Speed is not one: on `flowchart-50` the
+writer is 5.3% of a render and certification 4.3%. A fourth finding, that
+the writer still reproduces the recording writer's work accounting and
+re-reads its own header, definitions and marker literals (0 uncertain results
+in 432 real renders), is confirmed in code; its fix changes
+`checks.operations` in receipts, so it went to the owner as a proposal, as
+decision 17's did. Cross-examination noted that decision 46.4's receipt
+equality is what that accounting preserved in this change.
+
+### R21-1 (minor): after an id collision, receipts and verify name a different element from the SVG
+
+- **Where:** at `2952d6a6e`, `src/basalt/svg/graph-document.ts:216-218`
+  (`partId` applied only inside `identity()`, the written `data-id`) and
+  `:624` (`recorder.read({ id: node.id, ... })`); the State note leader at
+  `:502` has the same split.
+- **Claim:** when an authored id equals a generated part id, the SVG names
+  the part `node-shape:A(part)`, but the paint certificate's `issues[].id`
+  and `.by` and `verifyMermaid` targets still say `node-shape:A`, which in the
+  same SVG is the authored node's `<g data-role="node">`. An agent following
+  the target lands on the wrong element: our own surfaces disagree. Shape
+  pieces (node shapes, group frames, header bands, lane paths), text with a
+  DOM identity and note leaders are affected; connectors and groups are not.
+- **Evidence:** `flowchart LR / A --> node-shape:A / style node-shape:A
+  stroke-width:300px` reports `{POTENTIAL_OCCLUSION, id: "node-shape:A", by:
+  "node-shape:node-shape:A"}` where `id` means A's shape; `node-shape:A -->
+  A` gives verify targets `["edge:node-shape:A->A#0", "node-shape:A"]`. 0
+  real diagrams. Introduced by this change: the base threw "Drawing
+  diagnostic identity conflicts with an existing semantic owner" on these
+  inputs. A related older case (ids of marks with no `data-id`, e.g.
+  `node-label:B` naming B's label beside an authored node `node-label:B`) is
+  identical at the base and is not part of this finding.
+- **Suggested change:** record the id the SVG writes: `partId(node.id)` at
+  `:624` and `partId(r.id)` at `:502`, or store the written id on the mark
+  when it is built.
+- **How to confirm:** extend the ids table in
+  `src/__tests__/basalt-writer.test.ts` with the source above, a
+  `subgraph group-rect:S` beside `subgraph S`, and a note-leader case;
+  assert every issue `id`/`by` and every verify target resolves to the
+  reported mark's `data-id`. It fails at `2952d6a6e`.
+
+Response: partly fixed. Receipts, in eb907beb0: a shape, a text with a DOM
+identity and a note leader are recorded under the id the SVG writes, when the
+mark is built. The ids table checks every part the SVG names inside a group
+against the paint record and its owner, with both `group-rect:S` cases, an
+exact issue `id`/`by` case and a planted note leader (no State spelling tried
+reaches that id); all six fail without the fix. `verifyMermaid` targets are not
+fixed: verify draws with the original renderer, which writes the made id twice,
+and names the same targets at the base. That half goes with TRANS-19, when
+verify draws through Basalt.
+
+### R21-2 (minor): escaping and value checks have no single entry point
+
+- **Where:** at `2952d6a6e`, `src/basalt/svg/graph-document.ts` (61 `esc(`
+  calls and 34 raw `="${` interpolations; `colour()` at `:191-199`;
+  `captureLeafPaint` at `:202-203`; connector stroke checks near `:410`;
+  the `idPrefix` re-check at `:169`); `written-attributes.ts:14-22`;
+  `common-header.ts:10-20`; `document.ts:45-51`;
+  `marker-definitions.ts:112-128`.
+- **Claim:** text, markers, the root and the shell each escape in their own
+  function, and raw interpolations are safe only because each is a number,
+  a pre-escaped colour or a closed value at that site. Meanwhile the writer
+  re-checks values admission or the `authoredWidthsWritable` gate already
+  guarantees (`url()` colours and huge widths refused at
+  `shared/authored-style-paint.ts:51` and `:74`; `idPrefix` at
+  `render-options-snapshot.ts:14`; negative widths turned away before
+  layout). Decision 47 lets the final scan go only once every written value
+  has "one typed entry point" shown complete; as written, completeness rests
+  on discipline at about 100 sites, not on construction. Not a defect of
+  this change: present at `83dc2c3d5`, and the scan still runs.
+- **Suggested change:** one attribute writer in `written-attributes.ts`
+  (strings escaped, numbers through `formatSvgNumber`, closed values typed
+  as literal unions) used for marks, groups, markers and the root; drop the
+  re-checks of admitted values.
+- **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
+  writer escaping and planted-reference tests pass; corpus digest unchanged.
+
+Response: open, assigned to the one-pass lane by owner decision 55, after this
+merge. It also supplies decision 47's table.
+
+### R21-3 (minor): entry layers left behind by the writer change
+
+- **Where:** at `2952d6a6e`, `src/basalt/svg/graph-connectors.ts` (32
+  lines: the title phase and one-line write wrappers; its name collides with
+  the old `src/graph-connectors.ts`); `writeFinalRouteGraphSvg` returns
+  `{ output }` that both callers unwrap (`resolved-candidate.ts:211`,
+  `families/swimlane/svg.ts:60-62`). Older, at the base:
+  `route-graph-source.ts` three `prepare*Drawing` wrappers and
+  `lowerRouteRectangleDrawing<T>` with 13 positional arguments and one
+  caller; `graph-presentation.ts`, a 2-line module holding `refuse`.
+- **Suggested change:** move the title check beside its caller in
+  `resolved-candidate.ts`; one `writeRouteGraphSvg(data, request)` returning
+  the written document; delete `graph-connectors.ts` and
+  `graph-presentation.ts`; pass the factories as one object. The lane already
+  plans the rename at its merge.
+- **How to confirm:** typecheck and lint pass, the two files are gone, corpus
+  digest unchanged.
+
+Response: fixed in 9334b882d. `graph-connectors.ts` and `graph-presentation.ts`
+are gone; `writeRouteGraphSvg(data, request)` in `graph-document.ts` returns the
+written document for every caller, one `prepareRouteDrawing` replaces the three
+wrappers, and `lowerRouteRectangleDrawing` takes its drawing functions as one
+object. The title phase is `withRouteTitle` in `graph/route/title.ts`, not in
+`resolved-candidate.ts`: tests plant defects by spying on it, which does not
+work within one module.
+
+## Round 22, 25 December 2026, 02:50–03:05 UTC
+
+Target: batch 6, `basalt/batch-5` at `ad4ad9399` against `46ad86596`
+(+326 / -214 lines in 14 files): port-lane slides count only the caption
+crossings they changed; the work-limit tests check every surface at a
+hundredth of each Scene limit and walk each drawing with the limits set to
+its own bounds; the byte bound counts the header and definitions once;
+`selectBasaltGraphKit` throws on an unknown pipeline name; and the two Class
+fixes of owner decision 58 (a lollipop's own end segment is exempt from the
+interface-ball refusal; label repair runs when a relationship text enters a
+note, header or card).
+
+**Correctness reviewer: no findings.** The 656 real diagrams give identical
+SVG on both revisions. The byte bound was never below the charge over every
+caller, real Swimlane and Agentflow included, and adversarial nesting, CJK,
+emoji and many-definition inputs in four option sets. A mutated limit check
+fails the divided tests. Of 5,700 generated Class diagrams, 222 refused
+before now draw, 0 drawn before are refused or changed; 1,200 generated
+flowcharts with groups and captions are byte-identical.
+
+**Design reviewer: two findings,** both confirmed in cross-examination by
+reading the code; the design reviewer's mutation runs agree with the
+correctness reviewer's on the limit tests.
+
+### R22-1 (minor): the limit tests rewrite the validator's source, one rewrite silently
+
+- **Where:** at `ad4ad9399`, `src/__tests__/helpers/drawn-limits-child.ts:17-25`
+  and `src/__tests__/scene-work-limits.test.ts:63-67`, both rewriting
+  `src/scene/scene-validation-core.ts:47` and `:124-132`.
+- **Claim:** the validator copies nine limits into `MAX_*` constants when it
+  loads, so the tests rewrite its text in two different ways. The
+  alias-inlining loop does nothing for a line its pattern misses: an alias
+  given a `;` or a type would leave that figure at its real limit, and its
+  "never below the charge" check would pass whatever the bound.
+- **Introduced by this change:** yes.
+- **Suggested change:** delete the nine aliases so each check reads
+  `SCENE_VALIDATION_LIMITS.<name>` when it runs, and share one fail-loud
+  table rewrite; at least, throw when fewer aliases are inlined than the
+  table has entries.
+- **How to confirm:** with an alias reformatted, the drawn-limits test with
+  the points bound set to 0 fails.
+
+Response: Fixed on `basalt/batch-5` by "Read each Scene limit where it is
+used (R22-1)". The nine aliases are gone, and so are two other values worked
+out from the table at load (`LONG_PATH_DATA` and the maxima in
+`DRAWN_SCENE_LIMITS`). Both tests open the table through
+`helpers/open-scene-limits.ts`, which throws when the table has moved, when a
+name is not in it, and when the validator reads a limit while it loads, however
+the copy is written. With the points alias given a `;` and the points bound set
+to 0, `basalt-drawn-limits.test.ts` passed all 18 tests at `ad4ad9399`; with
+that alias put back it now fails all 18. The corpus digest is unchanged.
+
+### R22-2 (minor): the new Class repair trigger copies the final check's text rule
+
+- **Where:** at `ad4ad9399`, `src/basalt/families/class/checks.ts:44-47`
+  (`textEntersSurface`) and the text loop of `assertOwnedSurfaces` at
+  `:56-61` and `:93-97`.
+- **Claim:** both build the same notes, header bands and non-interface cards
+  and test the same paint items against them. They agree today; one rule
+  should have one owner.
+- **Introduced by this change:** yes.
+- **Suggested change:** one `textSurfaceViolations(p)` used by
+  `assertOwnedSurfaces` and by `finishClass`'s repair decision.
+- **How to confirm:** `class-finishing-rules.test.ts` passes; corpus digest
+  unchanged.
+
+Response: fixed in this commit. One rule, `itemSurfaceViolations`, tests a
+relationship's texts and markers against headers, notes and cards.
+`assertOwnedSurfaces` runs it on both; `textSurfaceViolations(p)` runs it on
+the texts, and `finishClass` repairs when it finds any.
+
+## Round 23, 25 December 2026, 04:35–04:55 UTC
+
+Target: the one-pass SVG writer after its merge with layer 3 and batch 6,
+`basalt/one-pass` at `090a70bb9` against `0274bf3b2` (+1,718 / -5,385 lines
+of src in 46 files): the writer's own totals replace the separate drawn-graph
+limit walk, using batch 6's byte-bound shape; one `writeRouteGraphSvg` entry;
+a generated part whose id equals an authored id is written `<id>(part)`.
+
+**Correctness reviewer: no findings.** Over six sources, five option sets and
+nine limits, all 270 refusal thresholds and messages are identical to the
+base. Every unescaped interpolation is escaped, a formatted number, a checked
+paint or a closed-set value. No collision between an authored id and a
+generated id could be built, under `idPrefix` too. On 199 adversarial cases,
+cold, warm and with Scene assertions on, SVG and receipts are identical to
+the base except the intended id-collision and control-character-link cases.
+
+**Design reviewer: two findings,** both confirmed in cross-examination by
+reading the code. Heap after GC over the Flowchart and State corpus is
+64.5 MB against 66.8 MB at the base; the writer is 0.9% of a `flowchart-50`
+render.
+
+### R23-1 (minor): the marker writer keeps the deleted recording writer's modes
+
+- **Where:** at `090a70bb9`, `src/basalt/svg/marker-definitions.ts:46-51`,
+  `:75-94`, `:112`, `:124`, `:165-188`; its one caller,
+  `src/basalt/svg/graph-document.ts:521-522`.
+- **Claim:** the one caller always passes `{ compact: false, final: true }`, a
+  palette resolver, and `originals` built from the same list as `markers`.
+  So every `!final` branch and `UNPAINTED`, the palette fallback, the
+  fill/stroke branch of `markerValue`, the six `compact ?` branches and
+  `actualShadow` (definition compaction is done by `writeSvgDocument`), the
+  `!original` refusal, the constant cache-key terms and the unread `shadowId`
+  field are dead.
+- **Introduced by this change:** yes; they were live with two modes at the base.
+- **Suggested change:** `writeMarkerDefinitions(markers, palette, prefix,
+  colors)` with `colors` required; delete `final`, `compact`, `UNPAINTED`,
+  `originals` and `shadowId`; key the cache on `[marker, prefix]`. Can go with
+  owner decision 56, which changes the same marker accounting.
+- **How to confirm:** typecheck and lint pass; `basalt-writer.test.ts` passes
+  under its compact, prefixed and shadowed option set; digest unchanged.
+
+Response:
+
+### R23-2 (minor): the writer passes values through variables its callbacks set
+
+- **Where:** at `090a70bb9`, `src/basalt/svg/graph-document.ts:201-211`
+  (`paintAttrs`, "the paint attributes of the last `paintOf`", read by `piece`
+  and `text`) and `:185-186` (`recipe`, `compiled`, `capturedHeader`,
+  `colors` declared with `!` and assigned only in the `graphDocumentOpen` and
+  `graphMarkerDefinitions` callbacks at `:512-523`).
+- **Claim:** correctness rests on the paint program calling the prelude
+  before any mark, an order the `!` assertions hide from the type checker; a
+  mark drawn first would fail at run time, not at compile time. Every input
+  of `graphDocumentOpen` is in `native` before lowering.
+- **Introduced by this change:** yes.
+- **Suggested change:** `paintOf` returns `{ written, attrs }`; build
+  `recipe`, `compiled`, `capturedHeader` and `colors` from `native` before
+  `lowerRouteRectangleDrawing`; keep `definitions` as the one value a callback
+  supplies.
+- **How to confirm:** no `!`-asserted `let` and no `paintAttrs` remain in
+  `graph-document.ts`; typecheck passes; digest unchanged.
+
+Response:

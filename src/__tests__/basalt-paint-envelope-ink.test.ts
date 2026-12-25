@@ -28,19 +28,18 @@ const diagrams = officialDiagrams().filter(diagram => diagram.family === 'flowch
 test('every recorded paint envelope contains the ink of what it records', () => {
   const dom = new JSDOM(''), counts: Record<string, number> = {}, overflow: string[] = []
   for (const diagram of diagrams) {
-    const output = renderOnBasalt(diagram.source, { embedFontImport: false }).output, read = output.paintRead!
+    const output = renderOnBasalt(diagram.source, { embedFontImport: false }).output
     const xml = new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml'), root = xml.documentElement
     for (const backdrop of [...xml.querySelectorAll('[data-backdrop]')]) backdrop.remove()
     const drawn = [...xml.querySelectorAll('*')].filter(element => DRAWN.has(element.localName) && !element.closest('defs, marker') && element.parentElement?.localName !== 'text')
-    // The tape's written events and the drawn elements correspond one to one, in order.
-    // Every leaf and surface is drawn; an invisible connector is not.
-    const elementOf: number[] = [], recorded = output.inputs.recorded, connectors = output.components.observation.operations
-    let written = 0, at = 0
-    for (const event of output.emission.tape) {
-      const source = event.kind === 'backdrop' ? undefined : recorded.events[at++]!
-      const drawn = source?.kind === 'leaf' || source?.kind === 'surface' || source?.kind === 'connector' && connectors[source.noteLeader ? recorded.operations.length + source.index : source.index]!.written
-      elementOf.push(drawn ? written++ : -1)
-    }
+    // Every record's pieces are drawn, one element each and in order; an
+    // invisible connector and the document's own marks are not.
+    let written = 0
+    const elementsOf = output.inspection.primitives.map(primitive => {
+      const read = paintPrimitiveReadSource(primitive)
+      const count = !read || read.kind === 'document' || read.kind === 'connector' && read.lineStyle === 'invisible' ? 0 : read.kind === 'shape' && read.geometry.kind === 'compound' ? read.geometry.children.length : 1
+      return Array.from({ length: count }, () => written++)
+    })
     expect(written).toBe(drawn.length)
     const draw = (elements: readonly number[], box: Rectangle, lineless = false): Rectangle | undefined => {
       const keep = new Set(elements.map(at => drawn[at]!)), removed: Array<[Element, Node, Node | null]> = []
@@ -63,11 +62,9 @@ test('every recorded paint envelope contains the ink of what it records', () => 
       const beyond = Math.max(envelope.x - painted.x, envelope.y - painted.y, painted.right - envelope.right, painted.bottom - envelope.bottom)
       if (beyond > TOLERANCE) overflow.push(`${diagram.id} ${id} ${kind}: ink ${beyond} beyond its envelope`)
     }
-    for (const [order, occurrence] of output.inputs.program.occurrences.entries()) {
-      const primitive = read.inspection.primitives[order]!
+    for (const [order, primitive] of output.inspection.primitives.entries()) {
       if (!primitive.bounds || primitive.visibility === 'conditional') continue
-      const elements: number[] = []
-      for (let at = occurrence.eventStart; at < occurrence.eventEnd; at++) if (elementOf[at]! >= 0) elements.push(elementOf[at]!)
+      const elements = elementsOf[order]!
       check(primitive.kind, primitive.id, primitive.bounds, draw(elements, primitive.bounds))
       const source = paintPrimitiveReadSource(primitive)
       if (source?.kind === 'shape' && elements.length > 1) source.pieceEnvelopes?.forEach((envelope, at) => { if (envelope) check('piece', primitive.id, envelope, draw([elements[at]!], envelope)) })

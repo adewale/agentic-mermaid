@@ -97,53 +97,43 @@ export interface CapturedGraphicalSelection {
 }
 let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefined }
 
-// The graph-kit switch (Basalt plan decision 14). Since the Flowchart and
-// State cutover (decision 26, W4.1) Basalt serves the Flowchart and State
-// requests it accepts by default ('flowchart-state'). 'kit' adds the other
-// eight graph-kit families, which have not cut over: the Basalt unit run and
-// the kit oracle's B arm. 'current' keeps every family on the current
-// pipeline, for comparisons with it (G1b, G7). A request Basalt declines, and
-// every other family, keeps the current pipeline. It is not a render option.
-export type BasaltGraphKitSelection = 'current' | 'flowchart-state' | 'kit'
-let basaltGraphKit: BasaltGraphKitSelection = 'flowchart-state'
-// The synchronous entries install Basalt's Flowchart and State renderer here
-// (basalt/flowchart-state.ts), and basalt/graph-kit.ts the other families'.
-// The lazy browser entry installs none: it fetches Basalt through the loaded
-// family's own resolver, so the initial download never holds it.
-let flowchartStateRenderer: StagedGraphicalRenderer | undefined
-let kitRenderers: readonly StagedGraphicalRenderer[] = []
+// The graph-kit switch (Basalt plan decision 14). Under 'kit', the default
+// since decision 41's cutover, Basalt serves the graph-kit families the entry
+// loads (basalt/graph-kit.ts).
+// 'current' keeps them on the current pipeline, for comparisons with it (G1b,
+// G7). Every other family has only the current pipeline. It is not a render
+// option.
+export type BasaltGraphKitSelection = 'current' | 'kit'
+let basaltGraphKit: BasaltGraphKitSelection = 'kit'
+// The staged SVG writers, installed by the modules that own them
+// (basalt/flowchart-state.ts and the Agentflow and Swimlane families'
+// install.ts); each declines what it does not serve. A family without one
+// takes Basalt through its layout hook (basalt/families/installed.ts).
+const stagedRenderers: StagedGraphicalRenderer[] = []
 const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
-  const served = flowchartStateRenderer?.(request, diagnostics)
-  if (served || basaltGraphKit !== 'kit') return served
-  for (const render of kitRenderers) {
-    const kit = render(request, diagnostics)
-    if (kit) return kit
+  for (const render of stagedRenderers) {
+    const served = render(request, diagnostics)
+    if (served) return served
   }
   return undefined
 }
 const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(null)
 
 export function basaltGraphKitSelection(): BasaltGraphKitSelection { return basaltGraphKit }
-
-/** Whether Basalt serves the whole graph kit ('kit'): the families that have
- * not cut over ask this before taking their Basalt kit. */
 export function basaltGraphKitSelected(): boolean { return basaltGraphKit === 'kit' }
 
-/** Internal: the comparisons with the current pipeline, the Basalt unit run
- * and the kit oracle's B arm. A selection whose renderers no module has
- * installed is refused: it would serve the current pipeline and pass any
- * Basalt comparison vacuously. */
+/** Internal: the comparisons with the current pipeline. Any other name throws:
+ * taken as a selection it would leave both sides on the current pipeline, and
+ * a comparison that finds nothing looks like a pass. */
 export function selectBasaltGraphKit(next: BasaltGraphKitSelection): void {
-  if (next !== 'current' && !flowchartStateRenderer) throw new Error(`selectBasaltGraphKit('${next}') before basalt/flowchart-state.ts installed Basalt`)
-  if (next === 'kit' && !kitRenderers.length) throw new Error("selectBasaltGraphKit('kit') before basalt/graph-kit.ts installed the graph kit")
+  if (next !== 'current' && next !== 'kit') throw new TypeError(`The graph kit is 'current' or 'kit', got: ${JSON.stringify(next)}`)
   basaltGraphKit = next
 }
 
-/** Basalt's Flowchart and State renderer; it declines (undefined) every other family. */
-export function installBasaltFlowchartState(renderer: StagedGraphicalRenderer): void { flowchartStateRenderer = renderer }
-
-/** The other graph-kit families' renderers; each declines what it does not serve. */
-export function installBasaltGraphKit(renderers: readonly StagedGraphicalRenderer[]): void { kitRenderers = renderers }
+/** Add a family's staged SVG writer; it declines (undefined) every other family. */
+export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer): void {
+  if (!stagedRenderers.includes(renderer)) stagedRenderers.push(renderer)
+}
 
 /** The staging selection now in force, to restore around a later render of
  * the same request (a receipt's certificate, plan decision 45). */
@@ -163,15 +153,14 @@ export function captureStagingScope(): <T>(run: () => T) => T {
 }
 
 export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
-  return selection.render ?? (basaltGraphKit !== 'current' && flowchartStateRenderer ? graphKitRenderer : undefined)
+  return selection.render ?? (basaltGraphKitSelected() && stagedRenderers.length ? graphKitRenderer : undefined)
 }
 
 /** Capture owned operation fields once, retaining the existing getter boundary.
  * Unless the current pipeline is selected, and with no private scope, an
- * async entry asks the loaded family for its Basalt renderer; a family that
- * has not cut over answers only under 'kit'. */
+ * async entry asks the loaded family for its staged writer, if it has one. */
 export function captureGraphicalSelection(): CapturedGraphicalSelection {
-  if (basaltGraphKit !== 'current' && selection.render === null && selection.resolveAsync === undefined) return { render: null, resolveAsync: familyResolved }
+  if (basaltGraphKitSelected() && selection.render === null && selection.resolveAsync === undefined) return { render: null, resolveAsync: familyResolved }
   return { render: stagedGraphicalRenderer() ?? null, resolveAsync: selection.resolveAsync }
 }
 

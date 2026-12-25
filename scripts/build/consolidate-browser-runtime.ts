@@ -16,6 +16,10 @@ interface BrowserRuntimeGraph {
    * module that names none itself (the graph-kit switch, Basalt plan
    * decision 14). */
   kitLoader?: string
+  /** On-demand provider fetched beside many families' paths. A module it
+   * shares with only some of them stays out of the groups they merge: the
+   * provider would fetch the whole group for every family that uses it. */
+  provider?: string
   /** Minified bytes one request is worth: groups merge while the requests a
    * merge saves outweigh the bytes it adds. Absent, groups stay exact. */
   requestBytes?: number
@@ -27,7 +31,7 @@ interface BrowserRuntimeGraph {
 // switch-off download grows by more than about 8 KB gzip.
 const publicSvgGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-lazy.ts', core: 'src/browser-lazy/render-core.ts', families: 'src/browser-lazy/families/',
-  kitLoader: 'src/browser-lazy/native-graphical.ts', requestBytes: 2000,
+  kitLoader: 'src/browser-lazy/native-graphical.ts', provider: 'src/elk-layered/kernel/layout.ts', requestBytes: 2000,
 }
 const editorWorkerGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-preview-worker.ts', core: 'src/agent/verify.ts', families: 'src/browser-lazy/generated/verified/',
@@ -132,20 +136,23 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   // would not otherwise need. A kit's own entry joins its group, since only
   // a family's dynamic import names it.
   const groupOf = new Map<string, number>(), servedBy = new Map<string, string>()
+  const providerOutput = graph.provider && outputOfEntry.get(graph.provider)
+  if (graph.provider && !providerOutput) throw new Error(`Browser consolidation found no ${graph.provider} entry`)
+  const provided = new Set(providerOutput ? [...closure([providerOutput])].filter(path => !shared.has(path)) : []), PROVIDED = ' provided'
   for (const path of Object.keys(meta.outputs)) {
     const served = paths.flatMap((group, index) => group.has(path) ? [index] : []).join(',')
-    if (!initial.has(path) && (!meta.outputs[path]!.entryPoint || kitEntries.has(path)) && served) servedBy.set(path, served)
+    if (!initial.has(path) && (!meta.outputs[path]!.entryPoint || kitEntries.has(path)) && served) servedBy.set(path, provided.has(path) ? served + PROVIDED : served)
     else groupOf.set(path, -1 - groupOf.size)
   }
   const signatures = new Map([...new Set(servedBy.values())].sort().map((served, index) => [served, index]))
   for (const [path, served] of servedBy) groupOf.set(path, signatures.get(served)!)
-  const mergeable = new Set(signatures.values())
+  const groups = new Set(signatures.values()), mergeable = new Set([...signatures].flatMap(([served, group]) => served.endsWith(PROVIDED) ? [] : [group]))
   // The remaining split is by exact path sets, which the kit paths cut finely.
   // Trade bytes for requests where a graph sets a request's worth.
   if (graph.requestBytes) mergeForRequests(groupOf, mergeable, paths, staticImports, path => meta.outputs[path]!.bytes, graph.requestBytes)
   const groupNames = new Map<string, string>()
   let sharedName = ''
-  for (const key of mergeable) {
+  for (const key of groups) {
     const members = [...groupOf].filter(([, group]) => group === key).map(([path]) => resolve(cwd, path)).sort()
     if (members.length < 2) continue
     const group = createHash('sha256').update(recipe)
@@ -172,7 +179,8 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   try {
     const linked = await bundle.generate({ format: 'es', entryFileNames: chunk => chunk.name === entryName ? `${entryName}.js` : 'chunks/[name].js', chunkFileNames: 'chunks/[name].js',
       manualChunks: id => groupNames.get(id), onlyExplicitManualChunks: true,
-      hoistTransitiveImports: false, generatedCode: 'es2015',
+      // A module names every chunk it will need, so none waits for another's imports.
+      hoistTransitiveImports: true, generatedCode: 'es2015',
     })
     const outputs: Metafile['outputs'] = {}
     const emitted: OutputFile[] = result.outputFiles!.filter(file => !file.path.endsWith('.js'))

@@ -3,8 +3,7 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { DEFAULTS } from '../../../layout/geometry.ts'
 import { graphTitleProjection } from '../../../layout/graph-title.ts'
-import { diagramTitleBand, resolveRenderStyle } from '../../../styles.ts'
-import type { ResolvedStateVisualConfig } from '../../../state/config.ts'
+import { diagramTitleBand } from '../../../styles.ts'
 import { type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
@@ -32,15 +31,19 @@ export interface RouteTitle {
  * The joining request constructor must preserve that pairing; this recipe is
  * not a prior-layout or text-ink certificate. */
 export function applyRouteTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, title = frontmatterTitle(request.source.frontmatter)): RouteTitle | undefined {
-  const plan = resolvedRenderExecutionPlanOf(request)
-
   if (title === undefined) return undefined
-  const context = effectiveFamilyLayoutContext(request), visual = (context.familyAppearance as { visual?: ResolvedStateVisualConfig } | undefined)?.visual
-  const actualStyle = resolveRenderStyle(context.renderOptions, visual?.styleDefaults, context.styleFace), padding = context.renderOptions.padding ?? DEFAULTS.padding
-  const { geometry, placement } = state, root = placement.nodes[placement.root]!
+  const padding = effectiveFamilyLayoutContext(request).renderOptions.padding ?? DEFAULTS.padding
   // Use the captured execution, including undefined for the default. An
   // ambient host profile must not silently measure a different request.
-  const band = withTextMeasurementExecution(plan.textMeasurement, () => diagramTitleBand(title, state.setup.style))!
+  return withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => projectRouteTitle(state, canvas, title, padding))
+}
+
+/** The title's band above the untitled canvas, measured in the caller's text
+ * measurement scope. */
+export function projectRouteTitle(state: RouteStorage, canvas: number, title: string | undefined, padding: number): RouteTitle | undefined {
+  if (title === undefined) return undefined
+  const { geometry, placement } = state, root = placement.nodes[placement.root]!
+  const band = diagramTitleBand(title, state.setup.style)!
   // Host measurement may change source descriptors. Authenticate the actual
   // note roster before translation/refresh can consume authored data again.
 
@@ -70,14 +73,12 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
   }
 }
 
-
-export interface RouteTitleProjection { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest; readonly title: RouteTitle | undefined }
-
-export function projectRouteGraphTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteTitleProjection {
+/** The title phase of a finished layout, undone if its consumer fails. */
+export function withRouteTitle<T>(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, use: (title: RouteTitle | undefined) => T): T {
   const checkpoint = state.checkpoint()
   try {
-    const title = applyRouteTitle(state, canvas, request)
+    const result = use(applyRouteTitle(state, canvas, request))
     state.commit(checkpoint)
-    return { state, canvas, request, title }
+    return result
   } catch (error) { state.rollback(checkpoint); throw error }
 }

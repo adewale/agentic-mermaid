@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import { asBlock, describeMermaidFacts, layoutMermaid, mutate, mutatePreservingSource, parseRegisteredMermaid as parse, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/core.ts'
-import { blockShapeNode, layoutBlockDiagram } from '../block/layout.ts'
+import { blockShapeNode } from '../block/shapes.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { blockEntries } from '../agent/block-body.ts'
 import { blockDisplayText } from '../block/text.ts'
@@ -423,7 +424,7 @@ describe('built-in block', () => {
   })
   test('spanning nested cells honor authored placement and measured containment', () => {
     const model = parseBlockDiagram('block\ncolumns 3\nblock:g["A long measured group"]:2\ncolumns 2\na["A nested label"] b\nend\nc\nspace d:2\n'),
-      p = layoutBlockDiagram(model),
+      p = layoutBlockOnBasalt(model),
       group = p.nodes.find(n => n.id === 'g')!,
       a = p.nodes.find(n => n.id === 'a')!,
       b = p.nodes.find(n => n.id === 'b')!,
@@ -432,13 +433,13 @@ describe('built-in block', () => {
     expect(b.x + b.width).toBeLessThan(group.x + group.width)
     expect(a.y).toBeGreaterThan(group.y + group.label.height)
     expect(c.x).toBeGreaterThan(group.x + group.width)
-    const wider = layoutBlockDiagram(model, {}, undefined, { padding: 40 })
+    const wider = layoutBlockOnBasalt(model, {}, undefined, { padding: 40 })
     expect(wider.width).toBeGreaterThan(p.width)
     // Low-level bodies may use a spacer as a route endpoint. It has geometry
     // even though it contributes no obstacle or painted node.
     const spacer = model.root.children!.find(node => node.type === 'space')!
     model.edges.push({ id: 'spacer-route', type: 'edge', start: spacer.id, end: 'd' })
-    const routed = layoutBlockDiagram(model),
+    const routed = layoutBlockOnBasalt(model),
       edge = routed.edges.find(edge => edge.id === 'spacer-route')!,
       cell = routed.nodes.find(node => node.id === spacer.id)!,
       port = edge.points[0]!
@@ -597,7 +598,7 @@ describe('built-in block', () => {
     expect(parsed.body.root.children?.[0]?.label).toBe('&nbsp;&nbsp;&nbsp;')
     expect(blockDisplayText(parsed.body.root.children?.[0]?.label ?? '')).toBe('\u00a0\u00a0\u00a0')
     expect(blockDisplayText(parsed.body.root.children?.[1]?.label ?? '')).toBe('Wide\nmiddle & visible <b>')
-    const p = layoutBlockDiagram(parsed.body)
+    const p = layoutBlockOnBasalt(parsed.body)
     expect(p.nodes[0]?.label.text).toBe('\u00a0\u00a0\u00a0')
     expect(p.nodes[1]?.label.lines).toEqual(['Wide', 'middle & visible <b>'])
     expect(renderMermaidSVG(source)).not.toContain('&amp;nbsp;')
@@ -625,7 +626,7 @@ describe('built-in block', () => {
       ['650', 650],
     ] as const) {
       const source = `block\nA["Measured card"]\nclassDef weighted font-weight:${css}\nclass A weighted`,
-        positioned = layoutBlockDiagram(structured(source).body)
+        positioned = layoutBlockOnBasalt(structured(source).body)
       expect(positioned.nodes[0]!.label.fontWeight).toBe(expected)
       expect(renderMermaidSVG(source)).toContain(`font-weight="${expected}"`)
       expect(verifyMermaid(source).ok).toBe(true)
@@ -665,7 +666,7 @@ describe('built-in block', () => {
   ])('a link inside its own composite in `%s` stays inside the frame', (source, outer) => {
     const text = `block\n${source}\n`, result = verifyMermaid(text)
     expect(result.warnings.filter(w => w.code === 'LAYOUT_UNCERTIFIED')).toEqual([])
-    const positioned = layoutBlockDiagram(structured(text).body), frame = positioned.nodes.find(node => node.id === outer)!
+    const positioned = layoutBlockOnBasalt(structured(text).body), frame = positioned.nodes.find(node => node.id === outer)!
     for (const point of positioned.edges.flatMap(edge => edge.points)) {
       expect(point.x).toBeGreaterThanOrEqual(frame.x)
       expect(point.x).toBeLessThanOrEqual(frame.x + frame.width)
@@ -705,7 +706,7 @@ describe('built-in block', () => {
     for (const columns of [1, 3])
       for (const directions of ['up', 'down', 'left', 'right', 'x', 'y', 'up,right', 'down,left']) {
         const source = `block\ncolumns ${columns}\nA<["Source"]>(${directions}) M["Obstacle"] B<["Target"]>(${directions})\nA <--> B`,
-          p = layoutBlockDiagram(structured(source).body),
+          p = layoutBlockOnBasalt(structured(source).body),
           edge = p.edges[0]!,
           svg = renderMermaidSVG(source)
         for (const [id, at, adjacent] of [
@@ -758,8 +759,8 @@ describe('built-in block', () => {
     for (const columns of [1, 2]) {
       const cells = `block\ncolumns ${columns}\nA["API"] B["Database"]`,
         source = `${cells}\nA -- "Read" --> B\nB -- "Reply" --> A\nA -- "Write" --> B`,
-        p = layoutBlockDiagram(structured(source).body),
-        unlinked = layoutBlockDiagram(structured(cells).body),
+        p = layoutBlockOnBasalt(structured(source).body),
+        unlinked = layoutBlockOnBasalt(structured(cells).body),
         byId = new Map(p.nodes.map(node => [node.id, node]))
       expect(p.nodes.map(node => [node.id, node.width, node.height])).toEqual(unlinked.nodes.map(node => [node.id, node.width, node.height]))
       expect(new Set(p.edges.map(edge => JSON.stringify(edge.points)))).toHaveProperty('size', 3)
@@ -792,7 +793,7 @@ describe('built-in block', () => {
   })
   test('diagonal cross-container input uses its near face instead of opposing a downstream output', () => {
     const source = readFileSync(new URL('../../eval/stable-families/fixtures/block.mmd', import.meta.url), 'utf8'),
-      diagram = layoutBlockDiagram(structured(source).body),
+      diagram = layoutBlockOnBasalt(structured(source).body),
       ingress = diagram.nodes.find(node => node.id === 'ingress')!,
       incoming = diagram.edges.find(edge => edge.start === 'sdk' && edge.end === 'ingress')!,
       outgoing = diagram.edges.find(edge => edge.start === 'ingress' && edge.end === 'queue')!

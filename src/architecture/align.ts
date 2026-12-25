@@ -11,7 +11,7 @@
 // This module is the single owner of the directive's shape: the strict render
 // parser (src/architecture/parser.ts) and the structured agent body parser
 // (src/agent/architecture-body.ts) both consume it, so the two surfaces
-// cannot drift. src/architecture/layout.ts applies the parsed row/column
+// cannot drift. src/basalt/families/architecture/arrange.ts applies the parsed row/column
 // center-coordinate constraints deterministically before routes are frozen.
 // ============================================================================
 

@@ -5,9 +5,9 @@
 //
 //   bun self-identity.ts <pipeline> <order> <inputs.json>     [{ source, options }]
 //
-// Pipelines: the graph-kit switch at `current` (onOriginalPath),
-// `flowchart-state` (what ships) or `kit` (every graph-kit family), and
-// `staged` (withBasaltPublicSvg with the switch at `current`). Orders: `svg` (cold, then
+// Pipelines: the graph-kit switch at `current` (onOriginalPath) or as shipped
+// (`default`), and `staged` (withBasaltPublicSvg with the switch at
+// `current`). Orders: `svg` (cold, then
 // warm), `layout`, `verify` and `png` (that call first, then SVG twice),
 // `other` (the other pipeline's SVG first), and `writes` (the caller writes
 // into every returned receipt and layout before the next call).
@@ -18,18 +18,14 @@ import { readFileSync } from 'node:fs'
 import type { RenderOptions } from '../../../types.ts'
 import { onOriginalPath } from '../../helpers/original-path.ts'
 import { withCertificationAsked } from '../../../shared/certification-ask.ts'
-import '../../../basalt/graph-kit.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
 
 const [pipeline, order, file] = process.argv.slice(2) as [string, string, string]
-const withSelection = <T>(next: 'flowchart-state' | 'kit', run: () => T): T => { const s = basaltGraphKitSelection(); selectBasaltGraphKit(next); try { return run() } finally { selectBasaltGraphKit(s) } }
 const PIPELINES: Record<string, <T>(run: () => T) => T> = {
   current: run => onOriginalPath(run),
-  'flowchart-state': run => withSelection('flowchart-state', run),
-  kit: run => withSelection('kit', run),
+  default: run => run(),
   staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
 }
-const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'flowchart-state' : 'current']!
+const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'default' : 'current']!
 
 // Each output is serialized whole, certificate included, so it is rendered
 // asking for it (plan decision 45) rather than drawn again when read.

@@ -18,7 +18,7 @@ import type { GeometrySlab } from '../../core/geometry.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { placeGraph } from '../../graph/place/direct.ts'
 import { compilePlacementTopology, createPlacementTopology } from '../../graph/place/topology.ts'
-import { erCharge, erRelationshipBlock, erRelationshipStyle, type ErWork } from './labels.ts'
+import { erCharge, erRelationshipStyle, type ErWork } from './labels.ts'
 import { ER_METRICS as M, type ErModel } from './model.ts'
 
 export function erHeaderBlock(text: DisplayTextInput, style: ResolvedRenderStyle): PixelTextBlock {
@@ -39,30 +39,38 @@ export function erEmptyAttributeBlock(): PixelTextBlock {
   return preparePixelText('<i>(no attributes)</i>', { fontSize: M.attrFontSize, fontWeight: M.attrFontWeight })
 }
 export const ER_COMMENT_GAP = 12
-/** Width of an entity's comment column, 0 when no attribute has one. */
-export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number {
-  const widths = attributes.map(attr => attr.comment ? erAttributeBlocks(attr).comment!.width : 0)
-  const widest = Math.max(0, ...widths)
+const commentColumnWidth = (attributeBlocks: readonly { comment?: PixelTextBlock }[]): number => {
+  let widest = 0
+  for (const blocks of attributeBlocks) if (blocks.comment) widest = Math.max(widest, blocks.comment.width)
   return widest > 0 ? widest + ER_COMMENT_GAP : 0
 }
+/** Width of an entity's comment column, 0 when no attribute has one. The
+ * drawing measures it under its own measurement profile. */
+export function erCommentColumnWidth(attributes: readonly ErAttribute[]): number {
+  return commentColumnWidth(attributes.map(attr => attr.comment ? erAttributeBlocks(attr) : {}))
+}
 
-/** Measured table size by entity id. */
-export type EntitySizeMap = Map<string, { width: number; height: number; headerHeight: number }>
+/** An entity table's text, prepared once when the table is measured; the
+ * layout's entity face carries it to the positioned view and the drawing. */
+export interface ErEntityText { labelBlock: PixelTextBlock; attributeBlocks: ReturnType<typeof erAttributeBlocks>[]; emptyAttributeBlock?: PixelTextBlock }
+/** Measured table size and text by entity id. */
+export type EntitySizeMap = Map<string, { width: number; height: number; headerHeight: number; text: ErEntityText }>
 export function measureErEntities(model: ErModel): EntitySizeMap {
   const { diagram, style } = model, sizes: EntitySizeMap = new Map()
   for (const entity of diagram.entities) {
     const labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    let maxAttrW = entity.attributes.length === 0 ? erEmptyAttributeBlock().width : 0
-    const commentColumn = erCommentColumnWidth(entity.attributes)
-    for (const attr of entity.attributes) {
-      const blocks = erAttributeBlocks(attr)
-      const keySlot = attr.keys.length ? blocks.keys.width + 14 : 0
+    const attributeBlocks = entity.attributes.map(erAttributeBlocks)
+    const emptyAttributeBlock = entity.attributes.length === 0 ? erEmptyAttributeBlock() : undefined
+    let maxAttrW = emptyAttributeBlock?.width ?? 0
+    const commentColumn = commentColumnWidth(attributeBlocks)
+    for (const [i, blocks] of attributeBlocks.entries()) {
+      const keySlot = entity.attributes[i]!.keys.length ? blocks.keys.width + 14 : 0
       const w = blocks.type.width + blocks.name.width + keySlot + ER_COMMENT_GAP + commentColumn
       if (w > maxAttrW) maxAttrW = w
     }
     const width = Math.max(M.minWidth, labelBlock.width + style.nodePaddingX * 2, maxAttrW + Math.max(8, style.nodePaddingX) * 2)
     const headerHeight = Math.max(M.headerHeight, labelBlock.height + style.nodePaddingY * 2)
-    sizes.set(entity.id, { width, height: headerHeight + Math.max(entity.attributes.length, 1) * M.rowHeight, headerHeight })
+    sizes.set(entity.id, { width, height: headerHeight + Math.max(entity.attributes.length, 1) * M.rowHeight, headerHeight, text: { labelBlock, attributeBlocks, ...(emptyAttributeBlock ? { emptyAttributeBlock } : {}) } })
   }
   return sizes
 }
@@ -88,7 +96,7 @@ export function pathPoints(slab: GeometrySlab<'raw-pixel'>, path: number): Array
 
 /** Entities sized for their incidences' cardinality ink, laid out by ELK
  * layered (no compounds: frames are derived after placement). */
-export function placeEr(model: ErModel, sizes: EntitySizeMap, work: ErWork): ErKernelPlacement {
+export function placeEr(model: ErModel, sizes: EntitySizeMap, captions: readonly PixelTextBlock[], work: ErWork): ErKernelPlacement {
   const { diagram, options, style, styleFace } = model
   // Cardinalities are real endpoint ink, unlike ELK's zero-sized ports:
   // reserve their normal reach between layers and their face capacity.
@@ -127,7 +135,7 @@ export function placeEr(model: ErModel, sizes: EntitySizeMap, work: ErWork): ErK
     if (!entityIds.has(rel.entity1) || !entityIds.has(rel.entity2)) continue
     const edge: Parameters<typeof target.createEdge>[0] = { id: `e${index}`, sources: [rel.entity1], targets: [rel.entity2] }
     if (rel.label) {
-      const metrics = erRelationshipBlock(rel, style, styleFace)
+      const metrics = captions[index]!
       edge.labels = [{ text: metrics.text, width: metrics.width + 8, height: metrics.height + 6 }]
     }
     target.addEdge(root, target.createEdge(edge, index))

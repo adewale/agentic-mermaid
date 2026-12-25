@@ -1,10 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
-import { lowerArchitectureScene } from '../architecture/renderer.ts'
+import '../basalt/families/architecture/install.ts'
+import { ARCHITECTURE_SVG_HOOKS } from '../svg-family-hooks/architecture.ts'
+import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
-import { lowerClassScene } from '../class/renderer.ts'
+import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
-import { layoutBlockDiagram } from '../block/layout.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { lowerErScene } from '../er/renderer.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
@@ -292,7 +294,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('architecture rounded edges share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerArchitectureScene({
+    assertRoundedProjection(onlyConnector(ARCHITECTURE_SVG_HOOKS.lowerScene({
       positioned: {
         width: 120,
         height: 120,
@@ -310,7 +312,7 @@ describe('curved connector lowering projections', () => {
           targetFacesSource: true,
           obstacleFree: true,
         }],
-      },
+      } as PositionedArchitectureDiagram,
       colors: COLORS,
       resolved: {
         renderOptions: {},
@@ -322,28 +324,14 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('class rounded relationships share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerClassScene({
-      positioned: {
-        width: 120,
-        height: 120,
-        classes: [],
-        notes: [],
-        namespaces: [],
-        relationships: [{
-          from: 'A',
-          to: 'B',
-          type: 'association',
-          markerAt: 'to',
-          points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
-        }],
-      },
-      colors: COLORS,
-      resolved: { renderOptions: {}, styleFace: { edge: { bendRadius: 20 } } },
-    })), offset)
+    assertRoundedProjection(onlyConnector(routedClassScene([{
+      from: 'A', to: 'B', type: 'association', markerAt: 'to',
+      points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
+    }], { edge: { bendRadius: 20 } })), offset)
   })
 
   test.each([0, 32.123456789])('block rounded edges retain the same normal joins at offset %s', offset => {
-    const positioned = layoutBlockDiagram(parseBlockDiagram('block-beta\nA-->B'))
+    const positioned = layoutBlockOnBasalt(parseBlockDiagram('block-beta\nA-->B'))
     assertRoundedProjection(onlyConnector(lowerBlockScene({
       positioned: {
         ...positioned,

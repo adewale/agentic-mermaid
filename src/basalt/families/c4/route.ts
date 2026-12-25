@@ -3,11 +3,12 @@ import { C4RouteWorkLimitError, C4_ROUTE_WORK } from '../../../c4/errors.ts'
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../../../types.ts'
 import type { planC4Identity } from '../../../c4/identity.ts'
 import type { C4Box } from '../../../c4/placement.ts'
-import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, separateFixedLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../../../route-finishing.ts'
+import { simplifyPolyline, classifyRoutes, separateEdgeLabelPills, repairMarkerTerminals, laneContextFor, findLabelSlot, recertifyReroutedEdge, type LabelMetricsStyle } from '../../../route-finishing.ts'
 import { orthogonalFallback, routeOrthogonal, routeOrthogonalPorts, routeStraight, type PortRoute, type RouterDirection, type RouterPort } from '../../../layout/orthogonal-router.ts'
 import { calculatePathMidpoint, orthogonalRunsCross } from '../../../layout/geometry.ts'
 import { allocateGeneratedId } from '../../../shared/generated-identity.ts'
-import { denseLabelSeats, fixedLabelSeats } from '../../../layout/label-seat-search.ts'
+import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
+import { settleC4Captions } from './caption-seats.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 
 type Side = 'T' | 'R' | 'B' | 'L'
@@ -140,21 +141,6 @@ const TITLE_CLEARANCE = 12
 /** A port moved beside a title stays this share of its face from either
  * corner, where its arrow would be ambiguous between two faces. */
 const BESIDE_TITLE_REACH = 0.1
-/** Where a boundary's header title is drawn: start-anchored `padding` in
- * from the left, as graph group headers draw theirs (graph-group-header.ts),
- * or end-anchored `padding` in from the right for a `right` alignment. A
- * centred title would cover the middle of a single child's top face, where
- * its straight entry crosses the header; beside a start-anchored title the
- * right of the band stays free in one piece. */
-export function c4BoundaryTitleAnchor(frame: { x: number; width: number }, alignment: 'left' | 'right' | undefined, padding: number): { x: number; anchor: 'start' | 'end' } {
-  return alignment === 'right' ? { x: frame.x + frame.width - padding, anchor: 'end' } : { x: frame.x + padding, anchor: 'start' }
-}
-/** The x span of a boundary's header title (c4BoundaryTitleAnchor). */
-export function c4BoundaryTitleSpan(frame: { x: number; width: number }, titleWidth: number, alignment: 'left' | 'right' | undefined, padding: number): readonly [number, number] {
-  const { x, anchor } = c4BoundaryTitleAnchor(frame, alignment, padding), lo = anchor === 'start' ? x : x - titleWidth
-  return [lo, lo + titleWidth]
-}
-
 /** `titles` gives each boundary's title span (c4BoundaryTitleSpan). A route
  * entering or leaving a boundary may cross its header band edge to edge,
  * vertically, clear of the title (the header rule of graph-group-header.ts);
@@ -577,9 +563,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const segments = edge.points.slice(1).map((end, index) => ({ start: edge.points[index]!, end })).sort((a, b) => (Math.abs(b.end.x - b.start.x) + Math.abs(b.end.y - b.start.y)) - (Math.abs(a.end.x - a.start.x) + Math.abs(a.end.y - a.start.y)))
     for (const { start, end } of segments) { const slot = findLabelSlot(edge, start, end, ctx); if (slot) { edge.labelPosition = slot; break } }
   }
-  const view = fixedLabelSeats(labelPositioned, style)
-  if (view) separateFixedLabelPills(view)
-  else separateEdgeLabelPills(labelPositioned, graph, style, { seats: denseLabelSeats })
+  if (customTextMeasurementActive()) separateEdgeLabelPills(labelPositioned, graph, style)
+  else settleC4Captions(labelPositioned, style)
   certifyC4Routes(boxes, edges, graph)
 }
 /** The routes keep rules the graph route passes do not know (boundary

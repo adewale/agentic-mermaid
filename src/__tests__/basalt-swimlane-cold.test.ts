@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { parseSwimlane } from '../swimlane/parser.ts'
 import { layoutSwimlane } from '../swimlane/layout.ts'
+import { layoutSwimlaneGeometry } from '../basalt/swimlane/lanes.ts'
 import { createSwimlaneStorage } from '../basalt/swimlane/storage.ts'
 import type { PositionedGroup, RenderOptions } from '../types.ts'
 
@@ -13,7 +14,7 @@ cases.push([nested, { padding: 13.141592653589793 }, 'Actual whole source title'
 cases.push([readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-8568.mmd', import.meta.url), 'utf8'), {}, undefined])
 
 test.each(cases)('the whole cold Swimlane producer uses actual source routing and owned raw slab fields: %s', (source, options, title) => {
-  const expected = layoutSwimlane(parseSwimlane(source), options, title), actual = createSwimlaneStorage(parseSwimlane(source), options, title, source)
+  const expected = layoutSwimlane(parseSwimlane(source), options, title), actual = createSwimlaneStorage(layoutSwimlaneGeometry, parseSwimlane(source), options, title, source)
   expect(actual.identities.source).toBe(source)
   const frame = (value: { x: number; y: number; width: number; height: number }) => [value.x, value.y, value.width, value.height]
   expect([actual.geometry.boxes.width[actual.canvas], actual.geometry.boxes.height[actual.canvas]]).toEqual([expected.width, expected.height])
@@ -60,14 +61,14 @@ test('whole Swimlane keeps the inherited measurement execution and actual failur
   }
   const expected = run(() => layoutSwimlane(parseSwimlane(source)))
   run(() => {
-    const actual = createSwimlaneStorage(parseSwimlane(source))
+    const actual = createSwimlaneStorage(layoutSwimlaneGeometry, parseSwimlane(source))
     expect([actual.geometry.boxes.width[actual.canvas], actual.geometry.boxes.height[actual.canvas]]).toEqual([expected.width, expected.height])
   })
   expect(queries[1]).toEqual(queries[0])
   const failure = new Error('Actual whole measurement failure')
   const measure = <T>(use: () => T) => withTextMeasurementExecution(createTextMeasurementExecution({ id: 'test:swimlane/whole-failure', version: '1.0.0', measure() { throw failure } }, 'Inter'), use)
   expect(() => measure(() => layoutSwimlane(parseSwimlane(source)))).toThrow(failure)
-  expect(() => measure(() => createSwimlaneStorage(parseSwimlane(source)))).toThrow(failure)
+  expect(() => measure(() => createSwimlaneStorage(layoutSwimlaneGeometry, parseSwimlane(source)))).toThrow(failure)
 })
 
 test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane-beta', 'flowchart')])('the final-only writer consumes actual configured Flow lanes without replaying the title: %s', async body => {
@@ -77,17 +78,17 @@ test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane
   const { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } = await import('../render-contract.ts')
   const { withTextMeasurementExecution } = await import('../text-measurement-profile.ts')
   const { frontmatterTitle } = await import('../mermaid-source.ts')
-  const { writeFinalRouteGraphSvg } = await import('../basalt/svg/graph-connectors.ts')
+  const { writeRouteGraphSvg } = await import('../basalt/svg/graph-document.ts')
   const source = `---\ntitle: Actual single-pass lane title\nconfig:\n  layout: swimlane\n---\n${body}`, options = { embedFontImport: false, padding: 13.125 }
   const expected = renderMermaidSVG(source, options)
   const request = resolveRenderRequestForExecution(source, options, 'svg'), context = effectiveFamilyLayoutContext(request)
   const actual = withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => {
-    const produced = createSwimlaneStorage(prepareFlowchartLayoutGraph(context), { ...context.renderOptions, styleFace: context.styleFace }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
+    const produced = createSwimlaneStorage(layoutSwimlaneGeometry, prepareFlowchartLayoutGraph(context), { ...context.renderOptions, styleFace: context.styleFace }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
     const title = produced.title!, before = produced.geometry.revision, point = produced.drawing.point(title.anchor)
-    const written = writeFinalRouteGraphSvg(produced, request)
+    const written = writeRouteGraphSvg(produced, request)
     expect(produced.drawing.point(title.anchor)).toEqual(point)
-    expect(produced.geometry.revision).toBeGreaterThan(before)
-    return written.output.svg
+    expect(produced.geometry.revision).toBe(before)
+    return written.svg
   })
   expect(actual).toBe(expected)
 })

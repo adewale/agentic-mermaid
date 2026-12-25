@@ -2043,6 +2043,58 @@ if a family's Basalt path is not faster than its current one.
     library about 18% slower. The family loading already built on
     `basalt/r9-4b` stays: a plain SVG render loads 4.0 MB in place of 5.0.
 
+53. Owner decision of 25 December 2026, about 00:05 UTC: "Yes to deleting the
+    leftover C4 charge." It answers review finding R20-1 and completes
+    decision 11 at the C4 cutover (layer 3): `c4MetadataCompatibilityUnits`
+    and its two payments are deleted. The one real diagram whose drawing
+    changes, `fixture/xmiksay-mermaid-396-c4.mmd` (every look; certificate
+    and verify warnings unchanged), is approved as a reviewed G1 difference:
+    the zone-2 boundary is 6 px wider, two containers move 6 px right, and
+    the "Indicator lookups" caption moves off its own arrow. The corpus
+    digest changes from 4bb43c9418b7690f to 941988ad53012461 with it.
+
+54. Owner decision of 25 December 2026, about 00:45 UTC, on the one-step layout
+    prototype (decision 50): "Keep it as a prototype on its branch, unmerged.
+    Finish the prototype using Brandes–Köpf to see if that makes a
+    difference." `basalt/direct-layout` is not merged into `basalt-backend`
+    and stays off by default. The lane adds Brandes–Köpf coordinate
+    assignment and reports the same measures as its earlier result, against
+    both today's drawing and its own earlier result. Whether it then becomes
+    a default for any scope is a further owner decision.
+
+55. Owner direction of 25 December 2026, about 02:00 UTC, on review finding
+    R21-2: "escaping and value checks seem like an obvious candidate for
+    centralisation if they're really the same behaviour. They're also a good
+    candidate for work that should be done at the outermost layers rather
+    than repeated in the inner layers." Escaping goes through one typed
+    attribute writer (strings escaped, numbers formatted, closed values typed);
+    values are checked once, at admission, and not re-checked inside the
+    pipeline or the writer. Where two checks differ in behaviour they are not
+    merged blindly: the difference is shown first. This work also supplies the
+    evidence decision 47 needs before the final scan can be revisited.
+56. Owner decision of 25 December 2026, about 02:00 UTC: "Use Basalt's own
+    fixed work units, changing checks.operations in receipts but not the
+    SVG." The one-pass writer stops replaying the recording writer's work
+    accounting and stops re-reading its own header, definitions and marker
+    literals; it charges Basalt's own fixed units per mark, group and marker,
+    as decision 17 did for markers. SVG stays byte-identical; the receipt
+    change is recorded in the CHANGELOG.
+57. Owner decision of 25 December 2026, about 02:00 UTC, from the route-stage
+    study: "Start replacing the caption place-then-repair pair with one
+    caption seating after routes are final, once layer 3 merges. First do all
+    the ones that don't need my approval then bring me the ones that need my
+    approval because the drawings have changed. Ideally we shouldn't change
+    the drawings." `settleEdgeLabels` and the caption repair in
+    `closeRouteContracts` become one seating step after routes are final.
+    Output-neutral changes land first; any changed drawing is brought to the
+    owner with renders before it lands; keeping drawings unchanged is the aim.
+58. Owner decision of 25 December 2026, about 02:00 UTC: "assign the fix for
+    the two refused Class diagrams as its own change after layer 3 merges."
+    The two valid Class diagrams refused on `main` and Basalt alike (a
+    relationship entering a namespace header; a relation label entering a
+    note in a right-to-left namespace) are fixed as their own change, routing
+    around the header rather than accepting the overlap.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

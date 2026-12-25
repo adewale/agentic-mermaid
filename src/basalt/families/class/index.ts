@@ -1,32 +1,20 @@
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import { ClassLayoutWorkLimitError } from '../../../class/errors.ts'
+import { ClassLayoutNotRetainedError, ClassLayoutWorkLimitError } from '../../../class/errors.ts'
 import { resolveDiagramColors } from '../../../color-resolver.ts'
 import { LayoutCertificationError } from '../../../layout/certification-error.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
 import { observeWork } from '../../../performance-observations.ts'
 import { admitClassModel, type ClassModel } from './model.ts'
 import { assertClassMarkerInk } from './marker-ink.ts'
-import { type ClassPaintContext, drawBasaltClass } from './paint.ts'
-import { type ClassPlacement, classMarkersAdmitted, emptyClassPlacement, placeClass, placeClassTitle, placePass } from './place.ts'
+import { type ClassPlacement, classMarkersAdmitted, emptyClassPlacement, placeClass, placePass } from './place.ts'
 import { positionedClassView } from './positioned.ts'
 import { HeaderRouteCapacityError } from './checks.ts'
 import { finishClass } from './route.ts'
 import { type ClassWork, classMarkerHeaderInsets, createClassWork } from './surfaces.ts'
-import type { DrawingDocument, DrawingFactory } from '../../../scene/drawing.ts'
 import type { PositionedClassDiagram } from '../../../class/types.ts'
 
-export type { ClassModel } from './model.ts'
-export type { ClassPlacement } from './place.ts'
-export { positionedClassView } from './positioned.ts'
-
-/** Internal entry, not wired into the public API: the class family on
- * Basalt's own data through finishing and marker admission (cards, frames,
+/** The class family on Basalt's own data through finishing and marker admission (cards, frames,
  * routes, text anchors, notes and the title band on the slab). */
-export function layoutBasaltClass(ctx: FamilyLayoutContext): { model: ClassModel; placement: ClassPlacement } {
-  const model = admitClassModel(ctx)
-  return { model, placement: layoutClassModel(model) }
-}
-
 export function layoutClassModel(model: ClassModel): ClassPlacement {
   const diagram = model.diagram, work = createClassWork()
   try {
@@ -74,32 +62,26 @@ function finishWithinLoop(model: ClassModel, work: ClassWork): ClassPlacement {
   }
 }
 
-/** Placement alone, before finishing: the ELK pass, the sizing loop, first
- * note and cardinality seats and the title band. */
-export function placeClassModel(model: ClassModel): ClassPlacement {
-  const diagram = model.diagram
-  if (diagram.classes.length === 0 && !diagram.namespaces.length && !diagram.notes.length) return runElkGraphBackend(model.options, () => emptyClassPlacement(model))
-  return runElkGraphBackend(model.options, () => {
-    const { placement } = placeClass(model)
-    placeClassTitle(placement)
-    return placement
-  })
-}
-
-/** The class drawing of a Basalt placement, for any drawing factory: the
- * direct writer or the Scene. */
-export function basaltClassDrawing(placement: ClassPlacement) {
-  return <T>(marks: DrawingFactory<T>, ctx: ClassPaintContext): DrawingDocument<T> => drawBasaltClass(marks, placement, ctx)
-}
-
-const placements = new WeakMap<object, ClassPlacement>()
-/** The public class layout from Basalt: the positioned view of its
- * placement, which stays retained for the drawing. */
+const placements = new WeakMap<object, { placement: ClassPlacement; positioned: PositionedClassDiagram }>()
+/** The class layout of every entry: the positioned view of its placement,
+ * which stays retained for the drawing. */
 export function basaltClassLayout(ctx: FamilyLayoutContext): PositionedClassDiagram {
-  const placement = layoutBasaltClass(ctx).placement
-  const positioned = positionedClassView(placement)
-  placements.set(positioned, placement)
+  return retainedClassLayout(admitClassModel(ctx))
+}
+/** The positioned view of a model's placement, retained for the drawing. */
+export function retainedClassLayout(model: ClassModel): PositionedClassDiagram {
+  const placement = layoutClassModel(model), positioned = positionedClassView(placement)
+  placements.set(positioned.classes, { placement, positioned })
   return positioned
 }
-/** The Basalt placement a positioned class view was made from. */
-export const retainedClassPlacement = (positioned: object): ClassPlacement | undefined => placements.get(positioned)
+/** The Basalt placement a positioned class view was made from. A layout hook
+ * may return the view with another canvas, which is drawn; the drawing reads
+ * everything else from the placement, so a view with other contents is
+ * refused. Contents edited in place are not detected: the drawing ignores
+ * them, while layout JSON, which projects the view, shows them. */
+export function retainedClassPlacement(view: PositionedClassDiagram): ClassPlacement {
+  const kept = placements.get(view.classes)
+  if (!kept || (['relationships', 'notes', 'namespaces', 'title'] as const).some(key => view[key] !== kept.positioned[key])) throw new ClassLayoutNotRetainedError()
+  const { placement } = kept
+  return view.width === placement.width && view.height === placement.height ? placement : { ...placement, width: view.width, height: view.height }
+}

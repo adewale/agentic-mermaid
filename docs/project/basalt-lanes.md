@@ -22,7 +22,8 @@ decisions in §10 bind), current state is in
   in the repository. No pull requests, issues or GitHub comments.
 - **Output.** Public SVG stays byte-identical unless the brief says the
   change alters output: `bun eval/basalt/ci/digest.ts <checkout>` prints
-  the corpus digest (`4bb43c9418b7690f` over 1,312 renders, `errors 0`).
+  the corpus digest (`941988ad53012461` over 1,312 renders, `errors 0`,
+  since owner decision 53; `4bb43c9418b7690f` before it).
   Basalt's receipts are never more favourable than the current pipeline's,
   and work counts (`checks.operations`) are never compared across
   pipelines (decisions 15 and 28).

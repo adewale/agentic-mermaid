@@ -1,7 +1,5 @@
 /** Architecture side-port routing through the orthogonal router (K5): endpoint
- * anchors, route obstacles, header clearance and edge-label separation.
- * Moved from the original family layout (src/architecture/layout.ts), which
- * keeps its copy until the public path switches to Basalt. */
+ * anchors, route obstacles, header clearance and edge-label separation. */
 import { extendTerminalRuns } from '../../../layout/terminal-clearance.ts'
 import { countPolylineCrossings } from '../../../shared/edge-crossings.ts'
 import { routeOrthogonal, type RouterDirection } from '../../../layout/orthogonal-router.ts'
@@ -660,7 +658,7 @@ function movePoint(point: Point, side: ArchitectureEndpoint['side'], distance: n
   }
 }
 
-function simplifyOrthogonalPoints(points: Point[]): Point[] {
+export function simplifyOrthogonalPoints(points: Point[]): Point[] {
   const simplified: Point[] = []
   let previousInput: Point | undefined
   for (const point of points) {

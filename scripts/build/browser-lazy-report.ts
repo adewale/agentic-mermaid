@@ -183,8 +183,9 @@ const INPUT_DEMANDS: readonly RegExp[] = [
 // fetches its Basalt entry. That edge is the family module's own dynamic
 // import, or, for a family module that names none (Flowchart, State), the
 // shared graph entry's in native-graphical.ts. For any other family neither
-// is taken. By default ('flowchart-state', decision 26) it selects Flowchart
-// and State; 'kit' selects every graph-kit family and 'current' none.
+// is taken. 'kit', the default, selects every graph-kit family and 'current'
+// none; a measured older checkout may default to 'flowchart-state', which
+// selects Flowchart and State.
 const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
 const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
 const outputOfInput = new Map<string, string>()
@@ -249,8 +250,7 @@ function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderP
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
 }
 // The ceilings judge the path a default render takes: the switch setting of
-// the measured checkout. The whole kit (or, at 'kit', none) is reported for
-// the cutovers still to come.
+// the measured checkout. The other setting is reported beside it.
 async function graphKitSwitchSetting(): Promise<SwitchSetting> {
   try {
     const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }
@@ -286,11 +286,28 @@ if (!MEASURE_ONLY) {
   }
   // A flowchart reaches the Swimlane layout (Basalt's lane controller) only
   // with `layout: swimlane`, so the Flowchart family's static download leaves
-  // it out (the Swimlane family still carries it).
+  // it out. The Swimlane family always needs it, so its own download carries
+  // it: on demand, every first render would fetch it and start over.
   const swimlaneLayoutOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/basalt/swimlane/lanes.ts'))
-  if (swimlaneLayoutOutputs.length !== 1 || initialFiles.includes(swimlaneLayoutOutputs[0]!) || staticFamilyFiles.flowchart.includes(swimlaneLayoutOutputs[0]!)) {
-    throw new Error('The Swimlane layout must load with the Swimlane family or on demand, never with the initial download or the Flowchart family')
+  if (swimlaneLayoutOutputs.length !== 1 || initialFiles.includes(swimlaneLayoutOutputs[0]!) || staticFamilyFiles.flowchart.includes(swimlaneLayoutOutputs[0]!) || !staticFamilyFiles.swimlane.includes(swimlaneLayoutOutputs[0]!)) {
+    throw new Error('The Swimlane layout must load with the Swimlane family, and for a flowchart on demand, never with the initial download or the Flowchart family')
   }
+  // Basalt's graph SVG writer serves the families whose module resolves a
+  // native renderer. Any other family draws its own marks, and a helper it
+  // shares with the graph families must not bring the writer with it: the
+  // ceilings' slack would hide that.
+  const graphWriterOutputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, 'src/basalt/svg/graph-document.ts'))
+  if (!graphWriterOutputs.length) throw new Error('The graph SVG writer is in no download')
+  for (const id of BROWSER_BUILTIN_FAMILY_IDS) {
+    if ('resolveNativeGraphicalRenderer' in await import(`../../${familyModules[id]}`)) continue
+    if (graphWriterOutputs.some(path => staticFamilyFiles[id].includes(path))) throw new Error(`${id} downloads the graph SVG writer, which it never uses`)
+  }
+  // Every family that uses ELK fetches what its chunk imports, so beyond the
+  // shared core that may hold only the solver: a module it shares with some
+  // families must not bring theirs.
+  const coreFiles = staticClosure([entry, renderCore])
+  const elkExtra = elkFiles.filter(path => !coreFiles.includes(path)).flatMap(path => Object.keys(metafile.outputs[path]!.inputs)).filter(input => !input.startsWith('src/elk-layered/'))
+  if (elkExtra.length) throw new Error(`The ELK download carries modules the solver never uses: ${elkExtra.join(', ')}`)
   // The indexed crossing counter is its own chunk, demanded by the first
   // count of at least 256 route segments (or a graph announcing that many
   // visible edges), never by a family's static download.

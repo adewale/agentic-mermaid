@@ -14,15 +14,10 @@ import { withTextMeasurementExecution } from '../../../text-measurement-profile.
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
 import { SWIMLANE_SVG_HOOKS } from '../../../svg-family-hooks/swimlane.ts'
-import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
-import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
-import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
-import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
-import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
-import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
-import { createSwimlaneStorage } from '../../swimlane/storage.ts'
+import { withWrittenGraphSvgPaint, writeRouteGraphSvg } from '../../svg/graph-document.ts'
+import { swimlaneDrawing, swimlaneGraph } from './layout.ts'
 
 /** The original staging predicate, for the Swimlane family's own hooks. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
@@ -47,19 +42,13 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
   return withRenderStageContinuation('layout', closeLayout => {
     const written = withRequestLayoutOptimization(request, () => withGraphLayoutDecisionObserver(decision => retainRequestGraphLayoutDecision(request, decision, 'primary'),
       () => withTextMeasurementExecution(plan.textMeasurement, () => {
-        const context = effectiveFamilyLayoutContext(request)
-        const graph = parseSwimlaneRenderSource(context.source.authoredFamilyBody ?? context.source.familyBody, context.source.familyBody)
-        checkAllGraphAuthoredStyles(graph)
+        const context = effectiveFamilyLayoutContext(request), graph = swimlaneGraph(context)
         if (!authoredWidthsWritable(graph)) return undefined
-        applyFlowchartLabelWrapping(graph, context.renderOptions, context.styleFace)
-        const drawing = createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
+        const drawing = swimlaneDrawing(context, graph)
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
-        const value = measureRenderStage('drawing', () => {
-          observeCache('direct-drawing', 'miss')
-          return writeFinalRouteGraphSvg(drawing, request)
-        })
-        return { output: value.output, layout: { uncertifiedLayout } }
+        const output = measureRenderStage('drawing', () => writeRouteGraphSvg(drawing, request))
+        return { output, layout: { uncertifiedLayout } }
       })))
     if (!written) return undefined
     const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }

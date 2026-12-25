@@ -14,7 +14,7 @@ import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from 
 import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
-import type { RouteProductionOptions, RouteGraphProducer } from './resolved-produce.ts'
+import type { RouteProductionOptions } from './prepared-producer.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { nodeRole } from './node-role.ts'
 
@@ -34,8 +34,8 @@ export interface RouteGeometryProducer<Produced extends ProducedRouteGeometry = 
 }
 /** Shared actual construction. Request association and final publication stay
  * with the canonical request owner, outside this geometry-only lifecycle. */
-export function createPreparedRouteProductions(graph: MermaidGraph, familyOptions: RouteProductionOptions, style: RouteStorage['setup']['style'], request: ResolvedRenderRequest,
-  optimization: ReturnType<typeof layoutOptimization>): RouteGraphProducer {
+export function createPreparedRouteProductions<Request extends ResolvedRenderRequest | undefined>(graph: MermaidGraph, familyOptions: RouteProductionOptions, style: RouteStorage['setup']['style'], request: Request,
+  optimization: ReturnType<typeof layoutOptimization>) {
   const production = graphCandidateProduction(graph, familyOptions)
   return createProductions(graph, production, style, request, () => optimization?.recordLayoutProducer())
 }

@@ -8,7 +8,8 @@ import { projectC4Graph, c4ElementText, c4BoundaryText, c4RelationshipText } fro
 import { placeC4Boxes, type C4Box } from '../../../c4/placement.ts'
 import { translateRoute } from '../../../layout/route-values.ts'
 import { calculatePathMidpoint } from '../../../layout/geometry.ts'
-import { routeC4Pixels, certifyC4Routes, c4StraightPairs, c4BoundaryTitleSpan, c4Face, C4_PORT_LEAD } from './route.ts'
+import { routeC4Pixels, certifyC4Routes, c4StraightPairs, c4Face, C4_PORT_LEAD } from './route.ts'
+import { c4BoundaryTitleSpan } from './title.ts'
 import { proposeC4Compaction } from './compact.ts'
 import { graphEdgeTerminalClearance } from '../../../graph-connectors.ts'
 import { c4LegendEntries, type C4LegendEntry } from '../../../c4/legend.ts'
@@ -24,14 +25,13 @@ export interface PositionedC4Diagram extends PositionedGraph {
   identities: ReturnType<typeof planC4Identity>
   legend?: { x: number; y: number; width: number; height: number; heading: PixelTextBlock; entries: Array<C4LegendEntry & { block: PixelTextBlock }> }
 }
-/** Internal entry, not wired into the public API: the C4 layout on Basalt's
+/** The C4 layout of every pixel entry, on Basalt's
  * own stages. Cards, frames and captions are measured here, the shared
  * semantic placement (src/c4/placement.ts, which ASCII also reads) packs
  * them, then the moved pixel stages run once each: routing through the
  * orthogonal router (route.ts), caption seats (labels.ts) and compaction
  * (compact.ts), with the canvas and legend fitted last. Nothing here imports
- * the original C4 layout or the ELK stages. The original keeps its copy until
- * the public path switches; basalt-c4.test.ts fails if the two diverge. */
+ * the ELK stages. */
 export function layoutC4OnBasalt(body: C4Body, options: RenderOptions & { diagramTitle?: string } = {}, styleFace?: InternalStyleFace, c4Config: C4ConfigInput = {}, themeVariables: C4ConfigInput = {}): PositionedC4Diagram {
   assertC4DiagramWork(body)
   if (body.relationships.length > C4_RELATIONSHIP_LIMIT) throw new C4RouteWorkLimitError(body.relationships.length)

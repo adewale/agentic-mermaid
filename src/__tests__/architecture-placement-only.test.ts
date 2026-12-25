@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { layoutElkGraphPlacementSync } from '../layout-engine.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { architectureLayoutMetrics, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
@@ -27,7 +27,7 @@ describe('Architecture placement-only ownership', () => {
     const visual = { ...DEFAULT_ARCHITECTURE_VISUAL, ...overrides }
     const options: RenderOptions = { graphLayout: {}, architecture: { visual: overrides } }
     const model = parseArchitectureDiagram(toMermaidLines(source))
-    const placed = layoutArchitectureDiagram(model, options, architectureLayoutMetrics(visual))
+    const placed = layoutArchitectureOnBasalt(model, options, architectureLayoutMetrics(visual))
     const groups = placed.groups.flatMap(group => [group, ...group.children])
     // The certificate is read, so the render asks for it (plan decision 45).
     const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
@@ -104,7 +104,7 @@ for (const fixture of [
   test(`explicit Architecture header minimum reserves actual geometry: elk/${fixture.name}`, () => {
     const options: RenderOptions = { graphLayout: {}, architecture: { visual: { groupHeaderHeight: fixture.minimum } } }
     const model = parseArchitectureDiagram(toMermaidLines(fixture.source))
-    const placed = layoutArchitectureDiagram(model, options, architectureLayoutMetrics(DEFAULT_ARCHITECTURE_VISUAL))
+    const placed = layoutArchitectureOnBasalt(model, options, architectureLayoutMetrics(DEFAULT_ARCHITECTURE_VISUAL))
     const groups = placed.groups.flatMap(group => [group, ...group.children])
     const rendered = renderMermaidSVGWithReceipt(fixture.source, options)
     const tags = scanSvgStartTags(rendered.svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])))

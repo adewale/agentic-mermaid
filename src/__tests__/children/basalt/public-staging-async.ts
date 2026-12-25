@@ -21,7 +21,7 @@ slot.selectBasaltGraphKit('current')
 
 const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = lazy || process.argv[3] === 'native'
 const getRenderer = slot.stagedGraphicalRenderer
-const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'writeFinalGraphSvg')
+const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'writeRouteGraphSvg')
 const checks = spyOn(checker, 'certifyWrittenGraphPaint'), stages = spyOn(pipeline, 'runRouteGraphStages')
 const resolutions = spyOn(contract, 'resolveRenderRequestForExecution'), nativeResolutions = spyOn(nativeFlow, 'resolveNativeGraphicalRenderer')
 const options = { embedFontImport: false }

@@ -135,8 +135,8 @@ describe('written sharp join contact closure', () => {
     const input = graph(width, 0, common), routes = [{ points: a, style: 'solid' }, { points: b, style: 'solid' }], before = structuredClone({ input, routes })
     if (reverseShared) { input.edges = [{ source: 0, target: 1 }, { source: 1, target: 2 }]; before.input.edges = structuredClone(input.edges) }
     for (const stable of [false, true]) {
-      expect(scoreMeasuredRouteCrossings(a, 0, routes, input, undefined, undefined, undefined, 3, stable)).toBeUndefined()
-      expect(scoreMeasuredRouteCrossings(b, 1, routes, input, undefined, undefined, undefined, 3, stable)).toBeUndefined()
+      expect(scoreMeasuredRouteCrossings(a, 0, routes, input, undefined, undefined, 3, stable)).toBeUndefined()
+      expect(scoreMeasuredRouteCrossings(b, 1, routes, input, undefined, undefined, 3, stable)).toBeUndefined()
     }
     const owned = createOwnedMeasuredRouteContactValidator(routes, input)
     if (typeof owned !== 'function') throw new Error('expected owned scorer')
@@ -158,18 +158,10 @@ describe('written sharp join contact closure', () => {
       if(remaining<0)stopped=true
       return !stopped
     }
-    expect(scoreMeasuredRouteCrossings(candidate,0,routes,input,charge,undefined,undefined,basis)).toBe(0)
+    expect(scoreMeasuredRouteCrossings(candidate,0,routes,input,charge,undefined,basis)).toBe(0)
     expect(remaining).toBeGreaterThanOrEqual(0)
     expect(scoreMeasuredRouteCrossings(candidate,0,routes,input)).toBe(0)
-    expect(scoreMeasuredRouteCrossings(candidate,0,routes,input,undefined,undefined,undefined,basis,true)).toBe(0)
-  })
-  test('reports only the exact refused supports in caller-owned witness scratch', () => {
-    const {a,b}=cases[0]!,routes=[{points:a,style:'solid'},{points:b,style:'solid'}],witness={candidateSegment:-1,peerIndex:-1,peerSegment:-1}
-    expect(scoreMeasuredRouteCrossings(a,0,routes,graph(),undefined,undefined,witness)).toBeUndefined()
-    expect(witness).toEqual({candidateSegment:3,peerIndex:1,peerSegment:4})
-    witness.candidateSegment=witness.peerIndex=witness.peerSegment=-1
-    expect(scoreMeasuredRouteCrossings(a,0,routes,graph(),()=>false,undefined,witness)).toBeUndefined()
-    expect(witness).toEqual({candidateSegment:-1,peerIndex:-1,peerSegment:-1})
+    expect(scoreMeasuredRouteCrossings(candidate,0,routes,input,undefined,undefined,basis,true)).toBe(0)
   })
   test('keeps subnormal offset signs under exact served-decimal authority', () => {
     // Exact a+W/2=1.49e-322 lies below b=1.5e-322. Binary
@@ -428,9 +420,9 @@ describe('written parallel support witnesses', () => {
   })
 })
 
-describe('far miter rejection before any marker repair', () => {
+describe('far miter rejection', () => {
   for (const transpose of [false, true]) for (const reverse of [false, true]) for (const unmarked of [false, true]) {
-    test(`retains the exact refused peer transpose=${transpose} reverse=${reverse} unmarked=${unmarked}`, () => {
+    test(`refuses a far miter transpose=${transpose} reverse=${reverse} unmarked=${unmarked}`, () => {
       const point = (p: Point): Point => transpose ? { x: p.y, y: p.x } : { ...p }
       const routes = [
         { points: [{ x: 200, y: 20 }, { x: 100, y: 20 }, { x: 100, y: 80 }, { x: 60, y: 80 }, { x: 60, y: 120 }, { x: 20, y: 120 }].map(point), labelPosition: point(unmarked ? { x: 60, y: 100 } : { x: 80, y: 80 }), style: 'solid' },
@@ -445,9 +437,7 @@ describe('far miter rejection before any marker repair', () => {
       // A's outer quarter is x60..60.5,y120..120.5; B's width1 shaft is
       // y120.3..121.3. Their positive overlap is0.1, independent of seating.
       expect(Math.min(120.5, 121.3) - Math.max(120, 120.3)).toBeGreaterThan(0)
-      const witness = { candidateSegment: -1, peerIndex: -1, peerSegment: -1 }
-      expect(scoreMeasuredRouteCrossings(routes[0]!.points, 0, routes, input, undefined, undefined, witness)).toBeUndefined()
-      expect(witness.peerIndex).toBe(1)
+      expect(scoreMeasuredRouteCrossings(routes[0]!.points, 0, routes, input)).toBeUndefined()
       const owned = createOwnedMeasuredRouteContactValidator(routes, input)
       if (typeof owned !== 'function') throw new Error('expected owned scorer')
       expect(owned(0)).toBe(false)

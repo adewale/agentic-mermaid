@@ -12,8 +12,8 @@
 // This adapter can load before the MCP server. Enroll its render descriptors
 // explicitly instead of depending on the server's full family registry.
 import '../../src/browser-lazy/generated/synchronous.ts'
-// Basalt draws Flowchart and State, as in the package entries (Basalt plan decision 26).
-import '../../src/basalt/flowchart-state.ts'
+// Basalt draws the graph-kit families, as in the package entries (Basalt plan decision 41).
+import '../../src/basalt/graph-kit.ts'
 import { initWasm, Resvg } from '@resvg/resvg-wasm'
 import resvgWasmModule from './generated/resvg.wasm'
 import fontInterRegular from './generated/Inter-Regular.ttf'

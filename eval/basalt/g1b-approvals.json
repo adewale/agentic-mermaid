@@ -44,5 +44,6 @@
   { "id": "official/flowchart:flowchart.md#2 [shadow]", "class": "unclassified", "reason": "owner decision 39: a listed symbol no longer raises the unmeasured-text issue; the shadow alone keeps the drawing unverified" },
   { "id": "official/flowchart:flowchart.md#95 [shadow]", "class": "unclassified", "reason": "owner decision 39: a listed symbol no longer raises the unmeasured-text issue; the shadow alone keeps the drawing unverified" },
   { "id": "official/mindmap:mindmap.md#14 [shadow]", "class": "unclassified", "reason": "the commit for decision 39 reworded the measured-ink message; same text, character and status" },
-  { "id": "fixture/beautiful-mermaid-25.mmd [shadow]", "class": "unclassified", "reason": "the commit for decision 39 reworded the measured-ink message; same text, character and status" }
+  { "id": "fixture/beautiful-mermaid-25.mmd [shadow]", "class": "unclassified", "reason": "the commit for decision 39 reworded the measured-ink message; same text, character and status" },
+  { "id": "fixture/xmiksay-mermaid-396-c4.mmd", "class": "geometric", "reason": "owner decision 53: the leftover C4 charge deleted; zone-2 boundary 6 px wider, two containers and seven routes move 6 px right, the caption moves off its own arrow" }
 ]
