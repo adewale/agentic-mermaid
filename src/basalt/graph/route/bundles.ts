@@ -1,7 +1,6 @@
 import { bundleGeometry, bundleShapeSupport, type BundleNeighborhood } from '../../../layout/passes/edge-bundling.ts'
 import { joinedTerminalGeometry } from '../../../layout/passes/arrival-slots.ts'
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers, type GeometryMarkerRetention } from '../../../layout/route-marker-clearance.ts'
-import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
 import { CLEARANCE } from '../../../layout/route-geometry.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
@@ -13,10 +12,10 @@ import type { RouteStorage } from './model.ts'
 export function bundleRoutePaths(state: RouteStorage): ReadonlySet<number> {
   if (!state.setup.mergeEdges) return new Set()
   const access = createRouteAccess(state), { edges, edge: data, points, shape } = access
-  const terminals = assignTerminalRoster(edges, data)
+  const terminals = state.lanes.roster().terminals
   const padding = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
   const safe = (route: readonly { x: number; y: number }[]) => route.length > 0 && route.every(point => Math.max(Math.abs(point.x), Math.abs(point.y)) <= 2 ** 32)
-  const incident = (id: string) => edges.filter(at => data(at).source === id || data(at).target === id)
+  const incident = (id: string) => state.lanes.roster().incident.get(id) ?? []
   const neighborhood = (): BundleNeighborhood<number> => ({
     incident,
     neighbors(at, alternative, withEnds = false) {

@@ -9,10 +9,7 @@ import type { RouteStorage } from './model.ts'
  * indexed candidate lookup with the unchanged shape/contact narrow phases. */
 export function alignRouteLayers(state: RouteStorage) {
   const before = state.preContractMetrics, { nodeShape, groupShape } = state.lanes
-  const nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
-  const nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))
-  const incident = new Map<string, number[]>()
-  for (const at of edges) for (const id of new Set([state.edges[at]!.presentation.source, state.edges[at]!.presentation.target])) { const row = incident.get(id) ?? []; row.push(at); incident.set(id, row) }
+  const { nodes, edges, nodeByBox, edgeByPath, incident } = state.lanes.roster()
   const nearEdges = (x: number, y: number, right: number, bottom: number): number[] => {
     const hits = new Set<number>()
     for (const path of state.index.pathsTouching(rectangleFromEdges(x, y, right, bottom))) { const at = edgeByPath.get(path); if (at !== undefined) hits.add(at) }

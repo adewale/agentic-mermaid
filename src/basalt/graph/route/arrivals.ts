@@ -18,7 +18,7 @@ import { type RouteStorage } from './model.ts'
  * continues to read the current slab. */
 function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeometryAccess<number, number> {
   const input = (state).lanes, producer = (state), lanes = createRouteBaseLanes(state)
-  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
+  const { nodes, edges, incident, incoming, nextArrival } = input.roster()
   type ProposalGeometry = TerminalGeometry & { record: ReturnType<typeof lanes.copy> }
   const views = new WeakMap<ArrivalProposal<number>, { entries: Array<[number, TerminalGeometry]>; read: ReturnType<typeof makeView> }>()
   const makeView = (proposal?: ArrivalProposal<number>) => {
@@ -61,6 +61,8 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
   const targets = new Set(nodes.map(lanes.read.id))
   if (!sourceLanes) for (const group of input.groups) targets.add(group.id)
   return { nodes, edges, axis: sourceLanes ? lanes.axis : undefined, targets: sourceLanes ? new Set() : targets,
+    incident: name => incident.get(name) ?? [], incoming: name => incoming.get(name) ?? [],
+    nextArrival: at => nextArrival[at] ?? edges.length,
     id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points, label: lanes.label, bundled: input.isBundled,
     exchangeCopy(at, points) {
       // Source13 spreads before its later live caption read. Keep that
@@ -127,7 +129,7 @@ function runArrivalStage(state: RouteStorage, sourceLanes: boolean) {
   const before = measure()
   {
     if (sourceLanes) seatSourceLaneGeometry<number, number>(arrivalAccess(state, true))
-    else exchangeArrivalGeometry<number, number>(arrivalAccess(state, false))
+    else if (input.roster().hasArrivals) exchangeArrivalGeometry<number, number>(arrivalAccess(state, false))
   }
   const after = measure()
   let failure: LayoutMetricBudgetError | undefined

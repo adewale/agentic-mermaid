@@ -6,12 +6,11 @@ import type { RouteStorage } from './model.ts'
 /** Request-owned numeric access. Point/path edits and the store's counters
  * share the slab's nested journal; every query returns authored roster order. */
 export function createRouteAccess(state: RouteStorage) {
-  const nodes = state.nodes.map((_, at) => at), edges = state.edges.map((_, at) => at)
+  const { nodes, edges, nodeByBox, edgeByPath } = state.lanes.roster()
   const id = (at: number) => state.placement.nodes[state.nodes[at]!.placed]!.id
   const shape = state.lanes.nodeShape
   const data = (at: number) => state.edges[at]!.data
   const points = (at: number) => state.pathPoints(state.edges[at]!.path)
-  const nodeByBox = new Map(nodes.map(at => [state.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [state.edges[at]!.path, at]))
   const nearNodes = (x: number, y: number, right: number, bottom: number) => {
     const hits = new Set<number>()
     for (const box of state.index.boxesTouching(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)))) { const at = nodeByBox.get(box); if (at !== undefined) hits.add(at) }
@@ -25,6 +24,8 @@ export function createRouteAccess(state: RouteStorage) {
   const setBox = (at: number, value: FlowBox): void => state.setNodeBox(at, value)
   const base: PortLaneStorage<number, number, number> = {
     nodes, edges, groups: state.groupRoots, id, shape, edge: data, points,
+    outgoing: name => state.lanes.roster().outgoing.get(name) ?? [],
+    incoming: name => state.lanes.roster().incoming.get(name) ?? [],
     label: at => { const row = state.edges[at]!.label; return row === undefined ? undefined : state.point(row) },
     group: at => { const value = state.groups[at]!; return { ...state.box(value.box), id: state.placement.nodes[value.placed]!.id, headerHeight: value.headerHeight, labelBlock: value.labelBlock, concurrencyRegion: value.source.concurrencyRegion } },
     children: at => state.groups[at]!.children,

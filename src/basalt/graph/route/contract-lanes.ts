@@ -25,7 +25,7 @@ const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH)
 /** One fresh numeric lane authority, shared by the base and final-audit
  * recipes. Single-subject probes own scratch only, never a shadow graph. */
 function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
-  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
+  const { nodes, edges, nodeByBox, edgeByPath, boxesAscend, pathsAscend, nodeById } = input.roster(), axis = axisFor(input.direction)
   const final = mode === 'caption' || mode === 'audit' || mode === 'producer' && preserveLabels
   const owner = (at: Member) => typeof at === 'number' ? at : at.owner
   const claim = (at: number): RouteCertificate | undefined => {
@@ -50,9 +50,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   // A write-free audit reads side use only for a hitch candidate, so it is
   // measured on first read, from the geometry and claims it was created over.
   const sideUse = !classes ? undefined : mode === 'audit' && !producer ? deferredSideUse(measureSideUse) : measureSideUse()
-  const terminals = assignTerminalRoster<Member>(edges, data), nodeByBox = new Map(nodes.map(at => [input.nodes[at]!.box, at])), edgeByPath = new Map(edges.map(at => [input.edges[at]!.path, at]))
-  const boxesAscend = nodes.every(at => at === 0 || input.nodes[at]!.box > input.nodes[at - 1]!.box)
-  const pathsAscend = edges.every(at => at === 0 || input.edges[at]!.path > input.edges[at - 1]!.path)
+  const terminals = assignTerminalRoster<Member>(edges, data)
   const nearEdges = (x: number, y: number, right: number, bottom: number): readonly number[] => {
     if (![x, y, right, bottom].every(Number.isFinite)) return edges
     const paths = input.index.pathsTouching(rectangleFromEdges(Math.min(x, right), Math.min(y, bottom), Math.max(x, right), Math.max(y, bottom)))
@@ -134,8 +132,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     if (!warnings) { const inputs = input.edges.map(edge => edge.presentation), ids = positionedEdgeWarningIds(inputs); warnings = inputs.map(edge => ids.get(edge)!) }
     return warnings[at]!
   }
-  const nodeMap = new Map(nodes.map(at => [id(at), at]))
-  return { read, axis, sideUse, edges, node: (name: string) => nodeMap.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
+  return { read, axis, sideUse, edges, node: (name: string) => nodeById.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
     warning,
     label: (at: number) => label(at),
     unlabelled(at: number): Subject {

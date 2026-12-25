@@ -630,8 +630,11 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   }
 
   const centeredHubs = new Set<string>()
-  const forwardEdgesFrom = (id: string): Edge[] => edges.filter(e => data(e).source === id && isForwardMonotone(e))
-  const forwardIndegree = (id: string): number => edges.filter(e => data(e).target === id && isForwardMonotone(e)).length
+  // Keep peer order and test all geometric predicates against current routes.
+  const departures = (id: string) => access.outgoing?.(id) ?? edges
+  const arrivals = (id: string) => access.incoming?.(id) ?? edges
+  const forwardEdgesFrom = (id: string): Edge[] => departures(id).filter(e => data(e).source === id && isForwardMonotone(e))
+  const forwardIndegree = (id: string): number => arrivals(id).filter(e => data(e).target === id && isForwardMonotone(e)).length
   const ownedForwardClosure = (root: Node): Node[] => {
     const out: Node[] = []
     const seen = new Set<string>()
@@ -720,7 +723,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   }
   for (const t of (layoutEnvFlag('APL_NO_CENTER') ? [] : nodes)) {
     if (frozen.has(id(t)) || inGroup(t) || !PORT_EXACT.has(shape(t).shape)) continue
-    const incoming = edges.filter(e =>
+    const incoming = arrivals(id(t)).filter(e =>
       data(e).target === id(t) && data(e).source !== id(t) && points(e).length >= 2)
     // ≥2 DISTINCT sources, all unlabeled, all forward-monotone.
     const sources = new Map<string, Node>()
@@ -735,7 +738,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     // Hubs may own a single forward continuation: moving the hub improves the
     // merge symmetry, and the later port-lane pass can keep that continuation
     // straight. Multiple forward branches would make the centering ambiguous.
-    if (edges.filter(o => data(o).source === id(t) && data(o).target !== id(t) && isForwardMonotone(o)).length > 1) continue
+    if (departures(id(t)).filter(o => data(o).source === id(t) && data(o).target !== id(t) && isForwardMonotone(o)).length > 1) continue
     // Equal rank: all sources stacked in ONE column — same main-axis band.
     const srcList = [...sources.values()]
     const mainCenters = srcList.map(s => shape(s)[main] + mainSize(s) / 2)
@@ -786,7 +789,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
       if (!isCardinalDiamond(shape(src)) || frozen.has(id(src)) || inGroup(src)) continue
       // Exactly two forward edges, both leaving src for distinct PORT_EXACT
       // targets, none labeled-feedback, and src emits nothing else forward.
-      const out = edges.filter(e => data(e).source === id(src) && data(e).target !== id(src) &&
+      const out = departures(id(src)).filter(e => data(e).source === id(src) && data(e).target !== id(src) &&
         points(e).length >= 2 && isForwardMonotone(e))
       if (out.length !== 2) continue
       if (out.some(e => { const t = nodeMap.get(data(e).target); return t === undefined || !PORT_EXACT.has(shape(t).shape) })) continue
@@ -893,7 +896,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
 
   let reaches: ((from: string, to: string) => boolean) | undefined
   const emitterOwnsFanout = (src: Node): boolean =>
-    symmetricFanoutGeometry(access, src, edges.filter(o => data(o).source === id(src) && forward(o)), direction, reaches ??= graphReachability(edges.map(data))) !== undefined
+    symmetricFanoutGeometry(access, src, departures(id(src)).filter(o => data(o).source === id(src) && forward(o)), direction, reaches ??= graphReachability(edges.map(data))) !== undefined
 
   for (const e of edges) {
     if (facetAligned.has(e)) continue
@@ -911,7 +914,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     // there. A feedback sibling does not count: it leaves via the outer
     // channel and never occupies the flow-side facet.
     if (shape(src).shape === 'diamond' &&
-      edges.some(o => o !== e && data(o).source === data(e).source && isForwardMonotone(o))) continue
+      departures(data(e).source).some(o => o !== e && data(o).source === data(e).source && isForwardMonotone(o))) continue
     const d = portCross(src) - portCross(tgt)
     if (Math.abs(d) <= 0.5) continue
     // Primary-forward shape: a monotone staircase along the flow axis (a
@@ -927,7 +930,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
     // seats them all (beautiful-mermaid#133 with Top --> Bot beside the
     // unmarked dotted Top <-.- Bot ending on Bot's port).
     const entry = shapePorts(shape(tgt))[isHorizontal ? (sign > 0 ? 'W' : 'E') : (sign > 0 ? 'N' : 'S')]
-    if (line.length === 2 && Math.abs(line[0]![cross] - line[1]![cross]) <= 0.5 && edges.some(o => o !== e && data(o).target === data(e).target
+    if (line.length === 2 && Math.abs(line[0]![cross] - line[1]![cross]) <= 0.5 && arrivals(data(e).target).some(o => o !== e && data(o).target === data(e).target
       && data(o).source !== data(o).target && data(o).style !== 'invisible' && points(o).length >= 2 && Math.hypot(points(o).at(-1)!.x - entry.x, points(o).at(-1)!.y - entry.y) <= 0.5 && !terminals.shares(e, o, 'end'))) continue
     // A fan-out the symmetric emitter owns stays where it is: sliding its
     // source over one child leaves the other branch carrying the whole

@@ -214,6 +214,9 @@ export interface ArrivalGeometryAccess<Node, Edge> {
   edges: readonly Edge[]
   axis?: Axis
   targets: ReadonlySet<string>
+  incident?(name: string): readonly Edge[]
+  incoming?(name: string): readonly Edge[]
+  nextArrival?(at: number): number
   id(node: Node): string
   shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): TerminalPresentation
@@ -254,7 +257,7 @@ export function seatSourceLaneGeometry<Node, Edge>(access: ArrivalGeometryAccess
     const lo = Math.max(access.shape(target)[along] + FACE_MARGIN, band?.[0] ?? -Infinity), hi = Math.min(access.shape(target)[along] + (along === 'x' ? access.shape(target).width : access.shape(target).height) - FACE_MARGIN, band?.[1] ?? Infinity)
     if (lane < lo || lane > hi) continue
     // The face's other ends: arrivals and departures on the same face line.
-    const face = edges.flatMap(other => other === edge || data(other).style === 'invisible' || route(other).length < 2 ? [] : (['start', 'end'] as const).flatMap(end => {
+    const face = (access.incident?.(data(edge).target) ?? edges).flatMap(other => other === edge || data(other).style === 'invisible' || route(other).length < 2 ? [] : (['start', 'end'] as const).flatMap(end => {
       const tip = terminalAt(route(other), end)
       return (end === 'end' ? data(other).target : data(other).source) === data(edge).target && Math.abs(tip[main] - p3[main]) < EPS && terminalFaceAxis(route(other), end) === along
         ? [{ other, end, at: tip[along] }] : []
@@ -297,7 +300,7 @@ export function seatSourceLaneGeometry<Node, Edge>(access: ArrivalGeometryAccess
     if (access.labelConflicts(staged, involved)) continue
     let outcome: typeof reference
     // Merging and riding need another source's arrival at this target.
-    if (access.settledReadings && edges.some(other => data(other).target === data(edge).target && data(other).source !== data(edge).source && data(other).style !== 'invisible')) {
+    if (access.settledReadings && (access.incoming?.(data(edge).target) ?? edges).some(other => data(other).target === data(edge).target && data(other).source !== data(edge).source && data(other).style !== 'invisible')) {
       reference ??= access.settledReadings()
       outcome = access.settledReadings(staged)
       if ([...reference.arrowheads].some(([target, count]) => (outcome!.arrowheads.get(target) ?? 0) < count) || outcome.runs > reference.runs) continue
@@ -349,7 +352,7 @@ export function exchangeArrivalGeometry<Node, Edge>(access: ArrivalGeometryAcces
   }
   for (const [i, a] of edges.entries()) {
     if (!arrives(a)) continue
-    for (let j = i + 1; j < edges.length; j++) {
+    for (let j = access.nextArrival?.(i) ?? i + 1; j < edges.length; j = access.nextArrival?.(j) ?? j + 1) {
       const b = edges[j]!
       if (data(b).target !== data(a).target || !arrives(b)) continue
       const along = terminalFaceAxis(points(a), 'end')

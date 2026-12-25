@@ -21,6 +21,8 @@ export interface PortLaneRead<Node, Edge, Group> {
   ownsInputs(): boolean
   metrics?(): PortLaneMetrics
   crossings?(involved?: ReadonlySet<number>): number
+  outgoing?(id: string): readonly Edge[]
+  incoming?(id: string): readonly Edge[]
   nearNodes?(x: number, y: number, right: number, bottom: number): readonly Node[]
   nearEdges?(x: number, y: number, right: number, bottom: number): readonly Edge[]
 }

@@ -1,7 +1,6 @@
 import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
 import { placementPortPitches, stateNoteRoomFromFrames } from '../../../layout-engine.ts'
 import { alignPortLaneGeometry, admitPortLaneGeometry, portLaneRouteChanged, withinPortLaneGeometryBudget } from '../../../layout/passes/port-lanes.ts'
-import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { seatMeetingGeometry } from '../../../layout/passes/arrival-slots.ts'
 import { offOutlineRoute } from '../../../layout/passes/obstacle-routing.ts'
 import { routeClearOfNodes } from '../../../layout/passes/shared.ts'
@@ -16,7 +15,7 @@ export function alignRoutePorts(state: RouteStorage) {
   const nodeById = new Map(nodes.map(at => [id(at), at]))
   const before = { ...state.preContractMetrics, ...access.metrics!() }
   if (!withinPortLaneGeometryBudget(access)) return { before, after: before }
-  const transaction = access.begin(), sourceCopy = state.beginSourceValueCopy(), terminals = assignTerminalRoster(edges, data)
+  const transaction = access.begin(), sourceCopy = state.beginSourceValueCopy(), terminals = state.lanes.roster().terminals
   const room = stateNoteRoomFromFrames(nodes.map(at => ({ id: id(at), ...state.box(state.nodes[at]!.box) })), state.groups.map(group => ({ id: state.placement.nodes[group.placed]!.id, ...state.box(group.box) })), state.graph, state.setup.style, state.setup.stateNoteMargin)
   const pitch = placementPortPitches(state.topology.root, at => state.topology.nodes[at]!.children ?? [], at => state.topology.nodes[at]!.input)
   let open = true

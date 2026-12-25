@@ -1,3 +1,4 @@
+import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import type { Direction, MermaidGraph, Point, PositionedGroup, RouteCertificate, RouteClass } from '../../../types.ts'
 import { liveBoxViews, routeNodeShape } from './data.ts'
 import type { ShapeRoutingInput } from '../../../shape-outline.ts'
@@ -58,6 +59,7 @@ export interface RouteLaneInputs extends Omit<RouteLayoutInputs, 'edges' | 'node
   readonly style: Readonly<LabelMetricsStyle & Partial<Pick<ResolvedRenderStyle, 'nodeFillColor' | 'nodeBorderColor' | 'groupLineWidth' | 'cornerRadius'>> & { groupLabelPaddingX?: number }>
   readonly direction: Direction
   readonly mergeEdges: boolean
+  roster(): ReturnType<typeof indexRoster>
   /** Actual semantic classifier result; the audit uses final claims instead. */
   readonly producerClasses: readonly RouteClass[]
   point(at: number): Readonly<Point>
@@ -85,6 +87,44 @@ interface LaneInput {
   readonly ownsInputs: RouteLaneInputs['ownsInputs']
 }
 
+/** Stable for one extracted roster. Movement, trial copies and rollback may
+ * replace geometry, claims and presentation objects, never the source/target
+ * relation or the row handles. Expansion creates a new roster. Keep only
+ * ordinals here. Every geometric decision still reads the live row. */
+function indexRoster(input: LaneInput) {
+  const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at)
+  const nodeByBox = new Map<number, number>(), edgeByPath = new Map<number, number>()
+  const nodeById = new Map<string, number>()
+  const incident = new Map<string, number[]>(), incoming = new Map<string, number[]>(), outgoing = new Map<string, number[]>()
+  const add = (map: Map<string, number[]>, id: string, at: number) => {
+    const members = map.get(id)
+    if (members) members.push(at)
+    else map.set(id, [at])
+  }
+  const nextArrival: number[] = []
+  let boxesAscend = true, pathsAscend = true, hasArrivals = false
+  for (const at of nodes) {
+    const node = input.nodes[at]!
+    nodeByBox.set(node.box, at)
+    nodeById.set(node.source.id, at)
+    if (at && node.box <= input.nodes[at - 1]!.box) boxesAscend = false
+  }
+  for (const at of edges) {
+    const { path, data: { source, target } } = input.edges[at]!
+    edgeByPath.set(path, at)
+    if (at && path <= input.edges[at - 1]!.path) pathsAscend = false
+    const previous = incoming.get(target)?.at(-1)
+    if (previous !== undefined) { nextArrival[previous] = at; hasArrivals = true }
+    add(incoming, target, at)
+    add(outgoing, source, at)
+    add(incident, source, at)
+    if (source !== target) add(incident, target, at)
+  }
+  const terminals = assignTerminalRoster(edges, at => input.edges[at]!.data)
+  return { nodes, edges, nodeByBox, edgeByPath, boxesAscend, pathsAscend, nodeById,
+    incident, incoming, outgoing, nextArrival, hasArrivals, terminals }
+}
+
 /** The route source's group phase supplies headers and children, not the
  * authored membership list. Final correspondence reads that from graph. */
 export function createRouteLaneInputs(input: LaneInput): RouteLaneInputs {
@@ -93,7 +133,8 @@ export function createRouteLaneInputs(input: LaneInput): RouteLaneInputs {
     ...(row.source.concurrencyRegion !== undefined ? { concurrencyRegion: row.source.concurrencyRegion } : {}),
     ...(row.inlineStyle ? { inlineStyle: row.inlineStyle } : {}),
   }))
-  return { ...input.base, nodes: input.nodes, edges: input.edges, groups, groupRoots: input.roots,
+  let indexed: ReturnType<typeof indexRoster> | undefined
+  return { ...input.base, roster: () => indexed ??= indexRoster(input), nodes: input.nodes, edges: input.edges, groups, groupRoots: input.roots,
     nodeShape: liveBoxViews(input.base.geometry, input.nodes, routeNodeShape),
     groupShape: liveBoxViews(input.base.geometry, groups, (_row, frame) => ({ ...frame, shape: 'rectangle' as const })),
     style: input.style, direction: input.direction,

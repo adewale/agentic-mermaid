@@ -6,7 +6,6 @@ import { seatReservedTrackGeometry, type ParallelTracks, type ReservedTrackPropo
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
 import { portLaneGeometryInkClear } from '../../../layout/passes/port-lanes.ts'
-import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { createRouteAccess } from './access.ts'
 import type { RouteStorage } from './model.ts'
 
@@ -20,7 +19,7 @@ export function routeParallelLanes(state: RouteStorage, tracks?: ParallelTracks)
     inside: at => nodeInsideFrames(access.shape(at), state.groups.map(group => state.box(group.box))),
   }, state.graph), crossings: access.crossings!() })
   const before = metrics()
-  const terminals = assignTerminalRoster(access.edges, access.edge)
+  const terminals = state.lanes.roster().terminals
   const trial = (proposed: readonly ParallelLaneProposal<number>[], reserved: boolean): boolean | 'marker-blocked' => {
     const involved = new Set(proposed.map(value => value.edge)), oldCrossings = access.crossings!(involved)
     const frame = access.begin()
