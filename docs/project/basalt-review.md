@@ -3286,3 +3286,144 @@ Response:
   longer breaks it, changing the 32-unit slope does.
 
 Response:
+
+## Round 26, 25 December 2026, 10:35–11:10 UTC
+
+Target: `basalt/construct` at `e96230c57` against its merge base
+`e9be4cde2` (+1,347 / -445 lines of src in 118 files, most of them tests):
+owner decisions 45 and 52, paint certification computed only when asked
+(library, CLI `--certificates`, MCP `certify: true`, terminal receipts,
+late reads, public `certify: true`), and plan item 13, the graph writer
+keeping paint records only for a request that asks.
+
+Both reviewers found the hosted PNG gap independently. Of seven proposed
+findings, six survived cross-examination; one was refuted (a layout's late
+read omitting the experiment scope: that read certifies the drawing already
+made and draws nothing, 0 of 66 certificates differ). Two that describe one
+piece of code are merged as R26-4. The integrator reran R26-1 (CLI
+`--certificates` throws cold and returns a failed certificate after a late
+read in the same process; the base refuses both ways).
+
+### R26-1 (important): whether a request that asks to be refused is refused depends on the output cache
+
+- **Where:** at `e96230c57`, `src/graphical-render.ts:339` (a cache hit
+  holding a certificate returns without `paintCertificationRefuses`);
+  `src/shared/graphical-output.ts:46` (only `'refuse'` refuses); the cache
+  key does not include the ask; `certificateOnRequest`'s cached return.
+- **Claim:** a `'report'` ask (`certify: true`, a late read of
+  `receipt.layoutCertification`, the `*WithReceipt` Code Mode calls,
+  `svgWitness`) stores its certificate in the shared output cache, including
+  a failure that cannot be drawn. A later `'refuse'` ask with the same
+  options (CLI `--certificates`, MCP `certify: true`, documented as "refusing
+  as verify does") hits the entry and returns the SVG with the failed
+  certificate instead of throwing `PAINT_LAYOUT_CERTIFICATION_FAILED`.
+- **Evidence:** `flowchart TD` with 70 lines `A{i}[text {i}] --> B{i}[t]`
+  and `style B{i} stroke-width:120px` (certificate failed, 64 issues, not
+  drawable). `renderSourceToFormatWithReceipt(src, 'svg', { certificates:
+  true })` throws cold; after `renderMermaidSVGWithReceipt(src).receipt
+  .layoutCertification` in the same process it returns status `failed`.
+  MCP `render_svg` with `certify: true` behaves the same. Reachable when one
+  process mixes the two asks (a library caller or an in-process host of the
+  tool handlers); no sequence inside the stdio MCP server alone was found.
+- **Introduced by this change:** yes (`1a7fabd3d`, `6040dc8b8`).
+- **Suggested change:** the refusal is decided wherever a certificate is
+  returned to a request that asks, cache hit or not: on a hit with a
+  certificate, `paintCertificationRefuses(request, certificate)` before
+  returning, and the same in `certificateOnRequest`.
+- **How to confirm:** an output-cache test: render the source with
+  `certify: true`, then `withCertificationAsked('refuse', () =>
+  renderMermaidSVGWithReceipt(src))` throws, as it does cold; fails at
+  `e96230c57`.
+
+Response:
+
+### R26-2 (important): hosted `render_png` through the isolate loses the only sign of an uncertified layout
+
+- **Where:** at `e96230c57`, `src/shared/receipt-certification.ts:12-19`
+  (`drawnLayouts`, a WeakMap beside the receipt);
+  `src/mcp/hosted-tool-runtime.ts:58` (the projection crosses the isolate
+  as JSON); `src/mcp/hosted-server.ts:454`, `:469`
+  (`mcpDrawnLayoutWarnings(result.receipt)` on the revived receipt);
+  `website/src/png-wasm.ts:87`, `:125`.
+- **Claim:** without `certify`, `LAYOUT_UNCERTIFIED` is the only sign that
+  a drawing's final family check failed, and its evidence lives only in a
+  WeakMap keyed by the receipt object. Production sends heavy diagrams
+  through the loader isolate (`isolateHeavyHostedTools`), whose payload is
+  JSON, so hosted `render_png` returns no certificate and no warning: the
+  missing evidence reads as a clean drawing. Hosted `render_svg` computes
+  its warnings inside the isolate and still warns, so the surfaces
+  disagree, and `RENDER_WARNINGS_NOTE` promises the warning.
+- **Evidence:** the overlap injection of `cli-error-envelope.test.ts` with a
+  hosted context whose `runTool` JSON-round-trips `runHostedTool` and whose
+  `renderPng` projects through it: `render_png` inline warns
+  (`nodeOverlaps`); through the isolate, no certificate and no warning;
+  `render_svg` through the isolate warns. At the base every path reported
+  the geometry as uncertified. The existing test passes because its
+  context has no `runTool`.
+- **Introduced by this change:** yes (`10591d7b1`, `1a7fabd3d`).
+- **Suggested change:** carry the evidence as plain data, not in a side
+  table: a field of the projection payload (or of the receipt's data), and
+  delete `drawnLayouts` and its re-attachment.
+- **How to confirm:** that hosted context in the "uncertified drawing" test
+  expects one `LAYOUT_UNCERTIFIED` for `render_png`; fails at `e96230c57`.
+
+Response:
+
+### R26-3 (important): a layout nobody asked to certify keeps its whole drawing alive
+
+- **Where:** at `e96230c57`, `src/agent/family-layouts.ts:146-150` (the
+  closure `retainRenderedPaintCertification` stores captures `request` and
+  `result`; `validatePositionedDrawing` caches the drawing beside it);
+  `src/agent/core.ts:523`.
+- **Claim:** every caller of `layoutMermaid` or `layoutMermaidWithReceipt`
+  that keeps the layout now keeps its drawing too, until it reads the
+  certificate. The SVG path in the same change chose the opposite for this
+  reason (`graphical-render.ts:372`: holding the drawing "would keep about
+  20 times a receipt's memory alive"), so the change has two late-read
+  strategies, and the layout one is worse on memory than today.
+- **Evidence:** `layoutMermaidWithReceipt` over the 217 real Flowchart and
+  State diagrams in one process, full GC, `heapUsed`, `BUN_OPTIONS` unset:
+  results kept, base 64.3 MB, head 71.1 MB (about 4.7 against 48 KB a kept
+  layout); results dropped, 63.3 against 60.5 MB; reading the certificate
+  brings head to 64.5 MB. Both reviewers measured it. The memory is held
+  while the caller holds the result; it does not grow across requests.
+- **Introduced by this change:** yes (`1a7fabd3d`).
+- **Suggested change:** one late-read strategy: keep the request and its
+  captured scopes, and on first read lay out again under the ask and take
+  that certificate, as `certificateOnRequest` does; delete
+  `validatePositionedDrawing` if only the closure needs it. One
+  `captureRenderScope()` then serves both sites instead of the three
+  capture helpers.
+- **How to confirm:** kept layouts over those 217 diagrams are no higher
+  than the base; the late-read equality cases still pass.
+
+Response:
+
+### R26-4 (minor): the drawn viewport is mended from the certificate's records, and the SVG change it makes is unrecorded
+
+- **Where:** at `e96230c57`, `src/scene/paint-viewport.ts:31`, `:44-59`
+  (`unobservedPaint`, `retainUnobservedPaint`, `drawnPaint`, the `leafKey`
+  string surgery on `'.label.'`); `src/scene/direct-drawing.ts:185-215`;
+  `src/scene/positioned.ts` (`positionedPaintRepair`).
+- **Claim:** `inspectPaint` marks leaves the work allowance did not observe
+  as conditional, which only the certificate needs; a WeakMap keyed by the
+  inspection then marks them as paint again so the viewport includes them.
+  Drawn geometry depends on certificate-only state and corrects for it.
+  The correction is right (the base clipped paint past the allowance), but
+  it changes SVG, which the branch describes as unchanged.
+- **Evidence:** `basalt-viewport.test.ts`'s 100-edge-colour input: base
+  viewBox `0 0 938.96875 6542.625` with the 200 px stroke clipped;
+  `e96230c57` `-60 0 999 6960.9157653`. The stroked control is
+  byte-identical. Generated input only; corpus digest unchanged.
+- **Introduced by this change:** the SVG change, yes, and in the right
+  direction; the clipping was already at the base.
+- **Suggested change:** fold the envelope of every unconditional leaf into
+  extrema as `inspectPaint` visits it, regardless of the bound, keep them
+  with the `DirectDrawing`, and delete the side table and the `paints`
+  parameter (as the Basalt writer does after R25-1); record the SVG change
+  past the allowance in the batch's evidence.
+- **How to confirm:** those names are gone from `src`; digest
+  941988ad53012461; `basalt-viewport.test.ts` passes and its exhausted case
+  fails at `e9be4cde2`.
+
+Response:
