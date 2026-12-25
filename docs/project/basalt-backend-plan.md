@@ -2178,6 +2178,21 @@ if a family's Basalt path is not faster than its current one.
     in the graph writer, the route graph source and `render-contract.ts`,
     so it is merged after both, with one CI run and one review round.
 
+67. Owner decision of 25 December 2026, about 17:25 UTC, answering "Shall
+    Swimlane skip the ELK layout for lanes that have no task-less group, for
+    at most about 14% faster Swimlane renders, accepting that input ELK
+    refuses today would draw there instead?": "yes". After decision 65,
+    Swimlane's own grid places every task and task-holding group; from the
+    per-lane ELK run it reads only task sizes, group title blocks and header
+    heights, and the box of a group holding no task. None of the 21 real
+    Swimlane diagrams has such a group, the stages after ELK resized a node
+    in 0 of 82 real lane placements, and zeroing every ELK task position
+    changed no real diagram (113 of 1,200 generated diagrams moved by at
+    most 5e-10 px). Lane placement is about 30% of a default Swimlane render
+    and the ELK call about 14% (quiet machine, three runs), so 14% is the
+    ceiling. A lane with a task-less group keeps ELK. Input that ELK refuses
+    today draws in such lanes instead; real drawings must not change.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
