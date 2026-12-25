@@ -5,24 +5,20 @@ import { routeClearanceGeometryFindings } from '../../../route-clearance.ts'
 import { invalidEndpointApproaches, withinLayoutPreferenceBudget } from '../../../layout/route-geometry.ts'
 import { recordRevision, sameRevision } from '../../../shared/record-revision.ts'
 import { createRouteCaptionLanes } from './contract-lanes.ts'
-import { createRouteCaptionContext, settleRouteCaptionContext, type RouteCaptionContext } from './labels.ts'
+import { createRouteCaptionContext, type RouteCaptionContext } from './labels.ts'
 import type { Point, RouteCertificate } from '../../../types.ts'
 import type { RouteStorage } from './model.ts'
 
 type SolidSubject = { owner: number; metadata: ReturnType<RouteCaptionContext['access']['edge']>; points: readonly Point[]; label?: Point; anchor?: object }
 type Member = number | SolidSubject
 
-/** Actual source17 order. Route closure precedes clipped-caption seating;
- * each retains its own original work budget and publication/throw policy. */
+/** Route closure: hitches closed, then excursions shortened. Clipped-caption
+ * seating (labels.ts) follows it in the same finishing stage. */
 export function finishRouteContracts(state: RouteStorage): RouteCertificate[] {
   const context = createRouteCaptionContext(state), { input, access } = context
-  {
-    const certificates = closeGeometryRouteContracts({ edges: access.edges, saved: at => input.edges[at]!.presentation.routeCertificate,
-      scan: () => context.scan(true), shorten: () => shortenRouteExcursions(context),
-    })
-    settleRouteCaptionContext(context, true)
-    return certificates
-  }
+  return closeGeometryRouteContracts({ edges: access.edges, saved: at => input.edges[at]!.presentation.routeCertificate,
+    scan: () => context.scan(true), shorten: () => shortenRouteExcursions(context),
+  })
 }
 
 function shortenRouteExcursions(context: RouteCaptionContext): void {

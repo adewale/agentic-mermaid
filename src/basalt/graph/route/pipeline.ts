@@ -16,7 +16,7 @@ import { seatRouteSourceLanes, exchangeRouteArrivals } from './arrivals.ts'
 import { runRouteContractStage } from './contracts.ts'
 import { measureRouteFinishingMetrics } from './contract-metrics.ts'
 import { repairRoutePostFreeze } from './post-freeze.ts'
-import { placeRouteCaptions } from './labels.ts'
+import { placeRouteCaptions, seatClippedRouteCaptions } from './labels.ts'
 import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
@@ -51,7 +51,9 @@ export function runRouteFinishingStage(state: RouteStorage) {
       throw new LayoutPassContractError('closeRouteContracts', 'measurement', `Layout pass 'closeRouteContracts' could not measure its declared geometry: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  const before = measure(), certificates = finishRouteContracts(state), after = measure()
+  const before = measure(), certificates = finishRouteContracts(state)
+  seatClippedRouteCaptions(state)
+  const after = measure()
   let failure: LayoutMetricBudgetError | undefined
   if (before.straight - after.straight > 1e-6) failure = new LayoutMetricBudgetError('closeRouteContracts', 'straight', before.straight, after.straight, 0)
   if (after.bends - before.bends > 1e-6) failure ??= new LayoutMetricBudgetError('closeRouteContracts', 'bends', before.bends, after.bends, 0)

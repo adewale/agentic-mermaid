@@ -15,7 +15,7 @@ import { applyDirectRouteContracts } from '../basalt/graph/route/contracts.ts'
 import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
 import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
 import { createRouteAccess } from '../basalt/graph/route/access.ts'
-import { createRouteCaptionContext, placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess } from '../basalt/graph/route/labels.ts'
+import { createRouteCaptionContext, placeRouteCaptions, routeCaptionPaint, routeCaptionShaftAccess, seatClippedRouteCaptions } from '../basalt/graph/route/labels.ts'
 import { labelGeometryPaintClearance } from '../layout/label-seat.ts'
 import { captionBesideOffset } from '../shared/edge-label-geometry.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
@@ -319,7 +319,7 @@ test('whole source16 then17 agrees on every actual official prefix without hydra
     repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
     const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
     placeRouteCaptions(state)
-    expect(finishRouteContracts(state)).toEqual(claims)
+    expect(finishRouteContracts(state)).toEqual(claims); seatClippedRouteCaptions(state)
     expect(state.edges.map(row => ({ points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate, ownClaim: Object.hasOwn(row.presentation, 'routeCertificate') })))
       .toEqual(expected.edges.map(row => ({ points: row.points, labelPosition: row.labelPosition, claim: row.routeCertificate, ownClaim: Object.hasOwn(row, 'routeCertificate') })))
     state.rollback(frame)
@@ -347,7 +347,7 @@ test('genuine source14 claims close an actual issue25 stale hitch and preserve c
     const expected = expectedDrawing(state), frame = state.checkpoint(), before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => state.sourceReferences(at))
     expect(findRouteHitches(expected, state.graph, state.setup.style)).not.toEqual([])
     const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
-    expect(finishRouteContracts(state)).toEqual(claims)
+    expect(finishRouteContracts(state)).toEqual(claims); seatClippedRouteCaptions(state)
     expect(state.pathPoints(state.edges[at]!.path)).toHaveLength(2)
     expect(state.edges.map(row => ({ points: state.pathPoints(row.path), label: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate })))
       .toEqual(expected.edges.map(row => ({ points: row.points, label: row.labelPosition, claim: row.routeCertificate })))
@@ -370,7 +370,7 @@ test('complete tail consumes actual14 and15 on real excursion and clipped-captio
       repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style); settleGraphEdgeLabels(expected, state.graph, state.setup.style)
       const claims = closeRouteContracts(expected, state.graph, state.setup.style); seatClippedGraphCaptions(expected, state.graph, state.setup.style)
       placeRouteCaptions(state)
-      expect(finishRouteContracts(state)).toEqual(claims)
+      expect(finishRouteContracts(state)).toEqual(claims); seatClippedRouteCaptions(state)
       expect(state.edges.map(row => ({ points: state.pathPoints(row.path), label: row.label === undefined ? undefined : state.point(row.label), claim: row.presentation.routeCertificate })))
         .toEqual(expected.edges.map(row => ({ points: row.points, label: row.labelPosition, claim: row.routeCertificate })))
     })
