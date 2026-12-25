@@ -10,6 +10,7 @@ import type { MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
+import { placeLinearRanks } from './place/linear.ts'
 import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
 import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
@@ -80,7 +81,13 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
           try {
             // Lower-cache hits still pay this logical producer and the
             // complete route/canvas pipeline.
-            placed = measureRenderStage('elk', () => placeGraph(attempt.dense, owners, reuse))
+            placed = measureRenderStage('elk', () => {
+              if (!reuse && at === 1 && !candidateOptions.layoutCost && !candidateOptions.layoutHints && !working.stateNotes?.length) {
+                const straight = placeLinearRanks(attempt.dense, owners)
+                if (straight) return straight
+              }
+              return placeGraph(attempt.dense, owners, reuse)
+            })
             selectedDense = attempt.dense
             break
           } catch (error) {

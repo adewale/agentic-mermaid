@@ -217,7 +217,7 @@ function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners
 /** Write the kernel's final operands straight to the candidate. The kernel
  * emits parents before children. Consume the scoped edge projection here,
  * so neither event records nor a second copy of the bend arrays survive. */
-function placementSink(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementRows) {
+export function placementSink(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementRows) {
   const root = topology.root,
     slab = createGeometrySlab('layout-grid', owners.identities)
   const ownerAt = (at: number | undefined): number => {
@@ -277,7 +277,7 @@ function placementSink(topology: DensePlacementTopology, owners: PlacementOwners
     labelBoxes[at] = box(value, frames[input.frame]!, false, input.node !== undefined ? nodeOwners[input.node]! : edgeOwner(input.edge!), 'label', input.port).at
   }
   function edge(at: number, scope: number, container: number, value: LayoutEdgeGeometry | undefined) {
-      const row = topology.edges[at]!, owner = edgeOwner(at), frame = frames[scope]!
+    const row = topology.edges[at]!, owner = edgeOwner(at), frame = frames[scope]!
     let path: number | undefined
     const point = (value: { x: number; y: number }): number => {
       const x = snapToLayoutGrid(frame.x + value.x),
