@@ -2206,6 +2206,31 @@ if a family's Basalt path is not faster than its current one.
     extraction and the placement stages). The owner was asked to confirm
     decision 67 again on this evidence.
 
+68. Owner decision of 25 December 2026, about 20:35 UTC, answering "Shall
+    decision 64 be withdrawn and basalt/scan-skip left unmerged?": "yes".
+    Decision 64 is withdrawn. Its premise was wrong: the 0.959 came from a
+    prototype that skipped the scan for every producer. Built as decided, for
+    the one-pass writer's own output only, the scan costs about 1-2% of
+    Flowchart and State render time and the saving is not measurable
+    (1.0076 [0.9954, 1.0237] against A/A 0.9998). The final scan stays on
+    every render (decision 47 stands); basalt/scan-skip stays unmerged. It may
+    be revisited only with a measured gain.
+
+69. Owner decision of 25 December 2026, about 20:35 UTC, answering "Does
+    basalt/direct-render-lab replace basalt/first-render-lab under decision
+    66?": "yes". The integrator integrates basalt/direct-render-lab instead,
+    after construct and kit-cutover (both merged): first list which
+    first-render-lab commits it does not carry and time both labs against
+    their own bases; an omitted idea that carries a measurable share of the
+    gain goes back to the owner rather than merging both. One CI run and one
+    review round, judged on payload (G8) as well as speed.
+
+70. Owner decision of 25 December 2026, about 20:35 UTC, answering "Does
+    your yes to decision 67 stand on the corrected evidence?": "yes".
+    Decision 67 stands as corrected above: 0 of 21 real Swimlane drawings
+    change; 41 of 1,800 generated drawings lose a width match to a
+    neighbouring task (up to 167 px); default Swimlane renders 24-30% faster.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
