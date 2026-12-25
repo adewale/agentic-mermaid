@@ -3165,3 +3165,46 @@ Response:
   `graph-document.ts`; typecheck passes; digest unchanged.
 
 Response:
+
+## Round 24, 25 December 2026, 07:35–07:50 UTC
+
+Target: `basalt-backend` at `e9be4cde2` against `090a70bb9`, the code not
+reviewed in round 23 (+152 / -122 lines of src in 7 files): R22-1 (the
+Scene validator reads its limits where used; a test helper opens the table
+and throws on a copy), R22-2 (one Class rule for texts and markers against
+surfaces) and the hand-fixed parts of the batch 7 merge.
+
+**Correctness reviewer: no findings.** Every limit check reads the same
+field with the same comparison and message; `isLongPathData` matches the old
+constant at both sites; the table is still frozen in production and is the
+object the public API exports. A destructured copy at load makes the helper
+throw; removing a check fails the divided tests. The 656 real diagrams and
+600 generated Class renders are byte-identical to the base.
+
+**Design reviewer: one finding,** confirmed in cross-examination: the
+correctness reviewer found the same gap independently, below its bar.
+
+### R24-1 (minor): two Scene modules still copy limits at load, unseen by the test helper
+
+- **Where:** at `e9be4cde2`, `src/scene/scene-validation.ts:35-36`
+  (`MAX_SCENE_NODES`, `MAX_FINAL_SVG_BYTES`, used by the external Scene's
+  byte and node checks at `:97-124`, `:219`, `:225`) and
+  `src/scene/scene-data-snapshot.ts:32-59` (the external snapshot limits);
+  the helper's guard, `src/__tests__/helpers/open-scene-limits.ts:29-30`.
+- **Claim:** the helper stops watching once `scene-validation-core.ts` has
+  loaded, so modules loaded later can copy the table unnoticed. With the
+  table opened, `maxFinalSvgBytes` set to 300 after the renderer loads lets
+  `validateSceneDoc` accept a 2,926-byte external Scene; set before, the
+  same value refuses it. No production effect: the table is frozen.
+- **Introduced by this change:** no; present at `090a70bb9`. R22-1 left these
+  copies deliberately, but its helper's message claims wider coverage.
+- **Suggested change:** read both limits at use in `scene-validation.ts`;
+  have `openSceneLimits` load the whole renderer before it stops watching;
+  then make the snapshot budgets read the table at admission, or state that
+  they are budgets of their own.
+- **How to confirm:** the design reviewer's
+  `scratchpad/review/b/stale2.ts` reports the 300-byte refusal whatever the
+  load order; a copy put back in `scene-validation.ts` makes the drawn-limits
+  test fail when the helper loads.
+
+Response:
