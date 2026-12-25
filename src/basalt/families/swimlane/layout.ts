@@ -25,5 +25,5 @@ export function swimlaneDrawing({ source, renderOptions, styleFace }: FamilyLayo
 
 export function layoutSwimlaneOnBasalt(context: FamilyLayoutContext): PositionedGraph {
   const drawing = swimlaneDrawing(context, swimlaneGraph(context))
-  return retainRouteDrawing(drawing, () => swimlanePositionedGraph(drawing))
+  return retainRouteDrawing(drawing, swimlanePositionedGraph(drawing))
 }

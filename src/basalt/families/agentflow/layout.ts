@@ -25,5 +25,5 @@ export function agentflowRouteSource(context: FamilyLayoutContext): { graph: Mer
 export function layoutAgentflowOnBasalt(context: FamilyLayoutContext): PositionedGraph {
   const { graph, options } = agentflowRouteSource(context)
   return layoutFamilyGraph(graph, options, frontmatterTitle(context.source.frontmatter),
-    read => retainRouteDrawing({ drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) }, () => routePositionedGraph(read)))
+    read => retainRouteDrawing({ drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) }, routePositionedGraph(read)))
 }

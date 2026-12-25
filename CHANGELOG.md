@@ -56,12 +56,12 @@ read **Breaking changes** before upgrading.
     `'native'`;
   - the upstream family index marks a header Agentic Mermaid draws with
     `agenticStatus: 'builtin'`, was `'native'`.
-- **An edited Swimlane or Agentflow layout is no longer drawn.** `lowerScene`
-  draws only the layout its own `layout` hook returned, on that canvas or on
-  one with another `width` and `height`. A copy, a layout with replaced
-  `nodes`, `edges`, `groups` or `title`, or one edited in place throws
-  `GraphLayoutNotRetainedError` (`code: 'GRAPH_LAYOUT_NOT_RETAINED'`); it was
-  drawn as edited. Change the source or the render options instead.
+- **An edited Class, Swimlane or Agentflow layout is no longer drawn.**
+  `lowerScene` draws only the layout its own `layout` hook returned, on that
+  canvas or on one with another `width` and `height`. A copy, a layout with a
+  replaced part (such as `nodes`, `edges` or `classes`), or one edited in place
+  throws `GraphLayoutNotRetainedError` (`code: 'GRAPH_LAYOUT_NOT_RETAINED'`).
+  Change the source or the render options instead.
 - **`getFamily` returns a published copy of a built-in family's descriptor,**
   not the installed object. It is frozen and stays the same object from call to
   call. Its `layout` and `lowerScene` are new functions that run the built-in

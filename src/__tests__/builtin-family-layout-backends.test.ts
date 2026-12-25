@@ -3,12 +3,12 @@ import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.
 import { DefaultBackend, getFamily, verifyMermaid } from '../agent/index.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
-import { GraphLayoutNotRetainedError } from '../basalt/graph/retained-drawing.ts'
+import { GraphLayoutNotRetainedError } from '../shared/retained-layout.ts'
 import { effectiveFamilyLayoutContext } from '../layout/family-layout-context.ts'
 import { resolvedFamilyRenderContextOf, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
-import type { PositionedGraph } from '../types.ts'
+import type { PositionedDiagram } from '../types.ts'
 
 const forests = {
   usecase: 'usecase-beta\ndirection LR\nA("Root")\nB("Approve")\nC("Review")\nD("Archive")\nA --> B\nA --> C\nC --> D',
@@ -75,31 +75,34 @@ test.each([
 })
 
 // The drawing reads rows kept beside a view, so a view that no longer shows
-// them is refused. Agentflow and Swimlane write their views separately.
+// them is refused. Each family writes its view separately, and Class shares its
+// member lists with those rows.
 describe.each([
-  ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f'],
-  ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f'],
-])('a host draws the %s layout its published hook returned', (id, body) => {
+  ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['class', 'classDiagram\naccTitle: Named\nnamespace Zoo {\nclass Animal["An **animal**"] {\n+name: String\n+eat(food) bool\n}\n}\nAnimal "1" <|-- "0..*" Dog : is a\nnote for Dog "Loud"\nstyle Dog fill:#0f0', ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle']],
+] as const)('a host draws the %s layout its published hook returned', (id, body, parts) => {
+  type Fields = Record<string, unknown>
   const request = resolveRenderRequestForExecution(`---\ntitle: Title\n---\n${body}`, { embedFontImport: false }, 'svg')
-  const layout = () => (getFamily(id)!.layout!(effectiveFamilyLayoutContext(request)) as FamilyLayoutResult<PositionedGraph>).positioned
-  const draw = (positioned: PositionedGraph) => DefaultBackend.render(getFamily(id)!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: resolvedFamilyRenderContextOf(request) }), { seed: 0 })
+  const layout = () => (getFamily(id)!.layout!(effectiveFamilyLayoutContext(request)) as FamilyLayoutResult<PositionedDiagram>).positioned
+  const draw = (positioned: PositionedDiagram) => DefaultBackend.render(getFamily(id)!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: resolvedFamilyRenderContextOf(request) }), { seed: 0 })
 
   test('unchanged, on another canvas', () => {
-    const view = layout(), wider = draw({ ...view, width: 1900 }), marks = (svg: string) => svg.slice(svg.indexOf('</style>'))
+    const view = layout(), wider = draw({ ...view, width: 1900 }), marks = (svg: string) => svg.slice(svg.indexOf('</style>')).replace(/id="class-\w+-title"/, '')
     expect(wider).toContain(`viewBox="0 0 1900 `)
     expect(marks(wider)).toBe(marks(draw(view)))
   })
   test('and no copy or part of one', () => {
     const view = layout()
     expect(() => draw(structuredClone(view))).toThrow(GraphLayoutNotRetainedError)
-    for (const part of ['nodes', 'edges', 'groups'] as const) {
-      expect(() => draw({ ...view, [part]: [...view[part]] })).toThrow(GraphLayoutNotRetainedError)
+    for (const part of parts) {
+      const value = (view as unknown as Fields)[part]
+      expect(value, part).toBeDefined()
+      expect(() => draw({ ...view, [part]: Array.isArray(value) ? [...value] : undefined }), part).toThrow(GraphLayoutNotRetainedError)
     }
-    expect(() => draw({ ...view, title: undefined })).toThrow(GraphLayoutNotRetainedError)
   })
   // Test assertions freeze every value of an Agentflow view.
-  if (id === 'swimlane') test('and none with a drawn value edited in place', () => {
-    type Fields = Record<string, unknown>
+  if (id !== 'agentflow') test('and none with a drawn value edited in place', () => {
     const paths: string[][] = []
     const visit = (value: unknown, path: string[]): void => {
       if (typeof value !== 'object' || value === null) return
@@ -108,8 +111,8 @@ describe.each([
         visit(child, [...path, key])
       }
     }
-    const { nodes, edges, groups, title } = layout()
-    visit({ nodes, edges, groups, title }, [])
+    const drawn = layout() as unknown as Fields
+    visit(Object.fromEntries(parts.map(part => [part, drawn[part]])), [])
     expect(paths.length).toBeGreaterThan(50)
     for (const path of paths) {
       const view = layout()
