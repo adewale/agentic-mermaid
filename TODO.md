@@ -403,19 +403,17 @@ gone from code and current docs. Dated documents may keep old words.
   specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
 
-- [ ] **TRANS-19 — Two graph writers behind Swimlane and Agentflow**
-  (`todo`). Default drawings use Basalt's SVG writer (`src/basalt/svg/`);
-  Scene, sketch looks, strict layout safety, layout JSON and `verify` still
-  use `src/renderer.ts`. The target is one drawing path per family and less
-  code; this ends when those surfaces draw from Basalt's records and
-  `renderer.ts` is gone from both families (owner, Basalt plan decision 51).
-  The download saving is small: about 1.5% (gzip) of each family's lazy
-  payload, measured by building with `renderer.ts` stubbed out. The growth the
-  owner accepted in decision 46 (Swimlane +14.5%, Agentflow +14.7%) is almost
-  all Basalt's own layout, writer and paint code, which a default drawing runs.
-  Use Case +7.2% and Architecture +6.8% also pass the 2% gate, for other
-  reasons, so the cutover's pull request needs the `payload-growth-approved`
-  label for all four.
+- [ ] **TRANS-19 — The old graph painter behind Flowchart and State**
+  (`todo`). Swimlane and Agentflow draw only from Basalt's rows, and refuse a
+  layout a host edited (owner, Basalt plan decisions 51 and 61). Flowchart's
+  and State's Scene, sketch looks, strict layout safety, layout JSON and
+  `verify` still come from `src/renderer.ts`, because their old layout still
+  serves some renders. This ends when that layout is gone and `renderer.ts`'s
+  painter with it. The growth the owner accepted in decision 46 (Swimlane
+  +14.5%, Agentflow +14.7%) is almost all Basalt's own layout, writer and
+  paint code, which a default drawing runs. Use Case +7.2% and Architecture
+  +6.8% also pass the 2% gate, for other reasons, so the cutover's pull
+  request needs the `payload-growth-approved` label for all four.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in

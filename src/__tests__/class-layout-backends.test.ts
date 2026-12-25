@@ -10,7 +10,7 @@ import { layoutClass } from './helpers/class-layout.ts'
 import { basaltDrawing } from '../basalt/families/installed.ts'
 import { getFamily } from '../agent/families.ts'
 import { DefaultBackend } from '../scene/backend.ts'
-import { ClassLayoutNotRetainedError } from '../class/errors.ts'
+import { GraphLayoutNotRetainedError } from '../shared/retained-layout.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
@@ -915,5 +915,5 @@ test('a Class drawing takes the hook\'s layout with another canvas and refuses a
   const layout = layoutClass(parseClassDiagram(['classDiagram', 'A --> B']))
   const draw = (positioned: PositionedClassDiagram) => getFamily('class')!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
   expect(DefaultBackend.render(draw({ ...layout, width: 900 }), { seed: 0 })).toContain(`viewBox="0 0 900 ${layout.height}"`)
-  expect(() => draw(structuredClone(layout))).toThrow(ClassLayoutNotRetainedError)
+  expect(() => draw(structuredClone(layout))).toThrow(GraphLayoutNotRetainedError)
 })

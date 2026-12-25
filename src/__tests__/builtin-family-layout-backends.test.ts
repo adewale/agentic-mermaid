@@ -1,9 +1,15 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
+import { DefaultBackend, getFamily, verifyMermaid } from '../agent/index.ts'
+import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { GraphLayoutNotRetainedError } from '../shared/retained-layout.ts'
+import { effectiveFamilyLayoutContext } from '../layout/family-layout-context.ts'
+import { resolvedFamilyRenderContextOf, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import type { PositionedDiagram } from '../types.ts'
 
 const forests = {
   usecase: 'usecase-beta\ndirection LR\nA("Root")\nB("Approve")\nC("Review")\nD("Archive")\nA --> B\nA --> C\nC --> D',
@@ -68,4 +74,82 @@ test.each([
   const stages: string[] = []
   withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(source))
   expect(stages).toContain('elk'); expect(stages).not.toContain('agentic')
+})
+
+// The drawing reads rows kept beside a view, so a view that no longer shows
+// them is refused. Each family writes its view separately, and Class shares its
+// member lists with those rows.
+describe.each([
+  ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['class', 'classDiagram\naccTitle: Named\nnamespace Zoo {\nclass Animal["An **animal**"] {\n+name: String\n+eat(food) bool\n}\n}\nAnimal "1" <|-- "0..*" Dog : is a\nnote for Dog "Loud"\nstyle Dog fill:#0f0', ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle']],
+] as const)('a host draws the %s layout its published hook returned', (id, body, parts) => {
+  type Fields = Record<string, unknown>
+  const request = resolveRenderRequestForExecution(`---\ntitle: Title\n---\n${body}`, { embedFontImport: false }, 'svg')
+  const layout = () => (getFamily(id)!.layout!(effectiveFamilyLayoutContext(request)) as FamilyLayoutResult<PositionedDiagram>).positioned
+  const draw = (positioned: PositionedDiagram) => DefaultBackend.render(getFamily(id)!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: resolvedFamilyRenderContextOf(request) }), { seed: 0 })
+
+  test('unchanged, on another canvas', () => {
+    const view = layout(), wider = draw({ ...view, width: 1900 }), marks = (svg: string) => svg.slice(svg.indexOf('</style>')).replace(/id="class-\w+-title"/, '')
+    expect(wider).toContain(`viewBox="0 0 1900 `)
+    expect(marks(wider)).toBe(marks(draw(view)))
+  })
+  test('and no copy or part of one', () => {
+    const view = layout()
+    expect(() => draw(structuredClone(view))).toThrow(GraphLayoutNotRetainedError)
+    for (const part of parts) {
+      const value = (view as unknown as Fields)[part]
+      expect(value, part).toBeDefined()
+      expect(() => draw({ ...view, [part]: Array.isArray(value) ? [...value] : undefined }), part).toThrow(GraphLayoutNotRetainedError)
+    }
+  })
+  // Test assertions freeze every value of an Agentflow view.
+  if (id !== 'agentflow') test('and none with a drawn value edited in place', () => {
+    const paths: string[][] = []
+    const visit = (value: unknown, path: string[]): void => {
+      if (typeof value !== 'object' || value === null) return
+      for (const [key, child] of Object.entries(value)) {
+        if (!Object.isFrozen(value) && (typeof child !== 'object' || child === null)) paths.push([...path, key])
+        visit(child, [...path, key])
+      }
+    }
+    const drawn = layout() as unknown as Fields
+    visit(Object.fromEntries(parts.map(part => [part, drawn[part]])), [])
+    expect(paths.length).toBeGreaterThan(50)
+    for (const path of paths) {
+      const view = layout()
+      const owner = path.slice(0, -1).reduce<Fields>((value, key) => value[key] as Fields, view as unknown as Fields), key = path.at(-1)!, was = owner[key]
+      owner[key] = typeof was === 'number' ? was + 1 : typeof was === 'boolean' ? !was : `${was}x`
+      expect(() => draw(view), path.join('.')).toThrow(GraphLayoutNotRetainedError)
+    }
+  })
+  // Each value reads as it was the first time and edited after that, so no
+  // comparison can notice; the drawing must not read the host's objects.
+  if (id !== 'agentflow') test('and never an edit that hides from the comparison', () => {
+    const hide = (value: Fields): Fields => {
+      for (const [key, child] of Object.entries(value)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) value[key] = hide(child as Fields)
+      const read = new Set<PropertyKey>()
+      return new Proxy(value, { get(target, key) {
+        const own = Reflect.get(target, key)
+        if (typeof own === 'string' && read.has(key)) return 'EDITED'
+        read.add(key)
+        return own
+      } })
+    }
+    const view = layout() as unknown as Fields
+    for (const part of parts) if (typeof view[part] === 'object') for (const [key, child] of Object.entries(view[part] as Fields)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) (view[part] as Fields)[key] = hide(child as Fields)
+    expect(draw(view as unknown as PositionedDiagram)).not.toContain('EDITED')
+  })
+})
+
+// `node-shape:A` is an authored node here, and also the id made for A's outline.
+test.each(['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'agentflow-beta LR\nnode-shape:A --> A'])('a part whose made id an author took has one name in every drawing and in verify: %s', body => {
+  for (const options of [{}, { layoutSafety: 'strict' }, { style: 'hand-drawn' }] as const) {
+    const ids = [...renderMermaidSVGWithReceipt(body, options).svg.matchAll(/ data-id="([^"]*)"/g)].map(match => match[1]!)
+    expect(ids).toContain('node-shape:A(part)')
+    expect(new Set(ids).size).toBe(ids.length)
+  }
+  // A's thick outline covers the arrowhead of the edge that reaches it.
+  const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
+  expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])
 })

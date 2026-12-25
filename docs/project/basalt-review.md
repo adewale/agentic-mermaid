@@ -2971,10 +2971,12 @@ identity and a note leader are recorded under the id the SVG writes, when the
 mark is built. The ids table checks every part the SVG names inside a group
 against the paint record and its owner, with both `group-rect:S` cases, an
 exact issue `id`/`by` case and a planted note leader (no State spelling tried
-reaches that id); all six fail without the fix. `verifyMermaid` targets are not
-fixed: verify draws with the original renderer, which writes the made id twice,
-and names the same targets at the base. That half goes with TRANS-19, when
-verify draws through Basalt.
+reaches that id); all six fail without the fix. `verifyMermaid` targets,
+in 09c4356f1: fixed for Swimlane and Agentflow, whose verify, strict and sketch
+drawings now come from Basalt and name parts by the writer's rule. Flowchart
+and State targets are not fixed yet: verify still draws them with the original
+renderer, which writes the made id twice. They follow when their old layout
+goes (TRANS-19).
 
 ### R21-2 (minor): escaping and value checks have no single entry point
 
@@ -3620,7 +3622,7 @@ merger, never run by them. No repeated preparation was found behind the
   Agentflow; digest `941988ad53012461` and the strict and hand-drawn
   Swimlane and Agentflow SVGs unchanged.
 
-Response:
+Response: fixed in `cfdcd48` (kit-cutover). A kept layout holds only its drawing rows, not the route model. Integration machine, per kept layout after full GC: Swimlane 59.8 KB (base 45.8, with the fix undone 73.7), Agentflow 30.8 KB (base 21.4, undone 69.5); the rest is decision 61's hand-out copy and the kept rows.
 
 ### R27-2 (minor): a Class layout edited through a getter or Proxy is still drawn
 
@@ -3646,7 +3648,7 @@ Response:
   `builtin-family-layout-backends.test.ts`: refused or drawn without
   `EDITED`; red at `83c850699`.
 
-Response:
+Response: fixed in `bd5822f` (kit-cutover). Over 12,440 getter/Proxy cases on the real Class, Swimlane and Agentflow diagrams, 0 edited layouts are drawn changed (base: 2,795); 704 refused, the rest identical to the unedited drawing.
 
 ### R27-3 (minor): the route families' group tags have a second Basalt spelling with its own escaping
 
@@ -3671,7 +3673,7 @@ Response:
   `src/basalt`; G1 and the default, strict and hand-drawn Swimlane and
   Agentflow SVGs unchanged.
 
-Response:
+Response: fixed in `d35ac75` (kit-cutover). Both writers take their group tags from `src/basalt/svg/group-tags.ts`, so there is one spelling and one escaping.
 
 ## Round 28, 25 December 2026, 16:35–17:20 UTC
 

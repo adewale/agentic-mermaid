@@ -5,6 +5,7 @@ import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import { parseSwimlaneRenderSource } from '../../../swimlane/parser.ts'
 import type { MermaidGraph, PositionedGraph } from '../../../types.ts'
 import { swimlanePositionedGraph } from '../../graph/final-fields.ts'
+import { retainRouteDrawing } from '../../graph/retained-drawing.ts'
 import { layoutSwimlaneGeometry } from '../../swimlane/lanes.ts'
 import { createSwimlaneStorage } from '../../swimlane/storage.ts'
 
@@ -23,5 +24,6 @@ export function swimlaneDrawing({ source, renderOptions, styleFace }: FamilyLayo
 }
 
 export function layoutSwimlaneOnBasalt(context: FamilyLayoutContext): PositionedGraph {
-  return swimlanePositionedGraph(swimlaneDrawing(context, swimlaneGraph(context)))
+  const drawing = swimlaneDrawing(context, swimlaneGraph(context))
+  return retainRouteDrawing(drawing, swimlanePositionedGraph(drawing))
 }
