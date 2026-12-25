@@ -1,13 +1,11 @@
 import { liveBoxViews, type RouteEdgeData } from './data.ts'
-import { repairSharedTrunkCaptions, settleCaptionGeometry, repairCaptionChannelGeometry, recertifyReroutedGeometry, scanGeometryRouteHitches, type RouteHitch } from '../../../route-finishing.ts'
+import { repairSharedTrunkCaptions, settleCaptionGeometry, recertifyReroutedGeometry, scanGeometryRouteHitches, type RouteHitch } from '../../../route-finishing.ts'
 import { labelGeometryPaintClearance } from '../../../layout/label-seat.ts'
-import { labelGeometryShafts, measureLabelGeometryPaint, orthogonalShaftInk } from '../../../layout/graph-paint-support.ts'
+import { labelGeometryShafts, measureLabelGeometryPaint } from '../../../layout/graph-paint-support.ts'
 import type { CaptionSeatAccess } from '../../../layout/caption-geometry.ts'
-import { routeMarkerPaintRegions } from '../../../layout/route-marker-clearance.ts'
-import { labelRectangle } from '../../../shared/edge-label-geometry.ts'
-import { invalidEndpointApproaches, portAt, withinLayoutPreferenceBudget, bendCount } from '../../../layout/route-geometry.ts'
+import { portAt, bendCount } from '../../../layout/route-geometry.ts'
 import { recordRevision, sameRevision } from '../../../shared/record-revision.ts'
-import { createRouteCaptionLanes, createRouteClosingLanes, createRouteAuditLanes } from './contract-lanes.ts'
+import { createRouteClosingLanes, createRouteAuditLanes } from './contract-lanes.ts'
 import { type RouteStorage } from './model.ts'
 import type { Point, RouteCertificate } from '../../../types.ts'
 import type { Rectangle } from '../../../shared/rectangle.ts'
@@ -75,12 +73,13 @@ export function createRouteCaptionContext(state: RouteStorage) {
 }
 export type RouteCaptionContext = ReturnType<typeof createRouteCaptionContext>
 
-/** Actual source16 sequence, including its genuine required private channels.
- * It adds no enclosing transaction; the caller owns candidate/trial lifetime. */
+/** Seat every caption on its route as drawn: shared-trunk captions first,
+ * then the full settle. Caption seating writes captions only; no route moves
+ * for a caption. It adds no enclosing transaction. */
 export function placeRouteCaptions(state: RouteStorage): CaptionPlacementResult {
   const context = createRouteCaptionContext(state), { access, input } = context
   {
-    repairSharedTrunkCaptions(access, input.style, (edge, paint, owner) => repairRouteCaptionChannel(context, edge, paint, owner))
+    repairSharedTrunkCaptions(access, input.style)
     settleRouteCaptionContext(context)
     return { status: 'completed' }
   }
@@ -91,35 +90,11 @@ export function seatClippedRouteCaptions(state: RouteStorage): void {
   settleRouteCaptionContext(createRouteCaptionContext(state), true)
 }
 
-export function repairRouteCaptionChannel(context: RouteCaptionContext, at: number, paint: { clearPaintRectangle(pill: Rectangle, halo: number, edge: number): Rectangle | undefined }, owner = at,
-  masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: number, points: Point[]) => boolean }): boolean {
-  const { input, access, producer } = context, lanes = createRouteCaptionLanes(context.state)
-  type Member = Parameters<typeof lanes.read.edge>[0]
-  const live = (member: Member): number => typeof member === 'number' ? member : member.owner
-  return repairCaptionChannelGeometry<number, Member, number>({ nodes: access.nodes, edges: access.edges, groups: access.groups,
-    id: access.id, shape: access.shape, edge: lanes.read.edge, points: lanes.read.points, label: lanes.read.label,
-    withinBudget: () => withinLayoutPreferenceBudget(context.state.graph), ownsInputs: input.ownsInputs,
-    rectangle: edge => labelRectangle({ ...lanes.read.edge(edge), labelPosition: lanes.read.label(edge) }, input.style),
-    markers: edge => routeMarkerPaintRegions({ ...lanes.read.edge(edge), points: lanes.read.points(edge) }, input.style),
-    ink: edge => orthogonalShaftInk({ ...lanes.read.edge(edge), points: lanes.read.points(edge) }, input.style),
-    markersClear: (edge, points) => !lanes.markerBlocker(edge, points),
-    invalid: (_edge, points, source, target) => invalidEndpointApproaches({ points }, access.shape(source), access.shape(target)),
-    copy(edge, changes) { const at = live(edge); return 'label' in changes ? lanes.withoutLabel(at) : lanes.copy(at, { points: changes.points }) },
-    base: () => ({ node: lanes.node, blocked: lanes.blocked, crossings: (edge, points) => lanes.crossings(live(edge), points), slot: lanes.findLabelSlot }),
-    publish(edge, points, label, source, target) {
-      const at = live(edge), saved = input.edges[at]!.presentation.routeCertificate
-      producer.setRoute(at, points); if (access.edge(at).label) producer.setLabel(at, label); context.recertify(at, saved, source, target)
-    },
-  }, at, input.style, { clearPaintRectangle: (pill, halo, edge) => paint.clearPaintRectangle(pill, halo, live(edge)) }, owner,
-  masking && { ...masking, prepare: (edge, points) => masking.prepare(live(edge), points) })
-}
-
 export function settleRouteCaptionContext(context: RouteCaptionContext, clippedOnly = false): void {
   const { access, input } = context
   let hitches: number | undefined
   settleCaptionGeometry({ access, style: input.style, graph: context.state.graph, route: context.route, options: clippedOnly ? { clippedOnly: true } : undefined,
     shafts: context.shafts, paint: context.paint,
-    channel: (edge, paint, owner, masking) => repairRouteCaptionChannel(context, edge, paint, owner, masking),
     markerContact: () => labelGeometryPaintClearance(access, input.style).overlapsMarker,
     keepsHitches(edge, point) {
       hitches ??= context.scan(false).length

@@ -206,7 +206,7 @@ test('all136 actual official prefixes share caption placement with the legacy ad
   })
 })
 
-test('a real source private channel completes and the caller journal restores all earlier seats and references', () => {
+test('caption seating leaves every route as drawn where the shared-trunk repair once opened a private channel, and the caller journal restores all seats and references', () => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8')
   actual(source, state => {
     const from = state.nodes.find(row => row.source.id === 'state2')!, to = state.nodes.find(row => row.source.id === 'state1')!, other = state.nodes.find(row => row.source.id === 'state3')!
@@ -214,16 +214,11 @@ test('a real source private channel completes and the caller journal restores al
     for (const at of [2, 3, 4]) { state.setRoute(at, [{ x: 20, y: 10 }, { x: 220, y: 10 }]); state.setLabel(at, { x: 120, y: 10 }) }
     state.setRoute(0, [{ x: 2000, y: 2000 }, { x: 2400, y: 2000 }, { x: 2400, y: 2400 }]); state.setLabel(0, { x: 2200, y: 2000 })
     state.setRoute(7, [{ x: 2000, y: 2000 }, { x: 2400, y: 2000 }, { x: 2400, y: 1800 }]); state.setLabel(7, { x: 2400, y: 1900 })
-    const expected = expectedDrawing(state), before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), metrics = state.preContractMetrics
-    const earlier = { ...expected.edges[0]!.labelPosition! }, oldPaths = expected.edges.map(row => row.points)
-    repairLabelsOnSharedTrunks(expected, state.graph, state.setup.style)
-    expect(expected.edges[0]!.labelPosition).not.toEqual(earlier)
-    expect([2, 3].some(at => JSON.stringify(expected.edges[at]!.points) !== JSON.stringify(oldPaths[at]))).toBe(true)
-    settleGraphEdgeLabels(expected, state.graph, state.setup.style)
-    const frame = state.checkpoint()
+    const before = state.geometry.snapshot(), refs = state.edges.map((_, at) => state.sourceReferences(at)), metrics = state.preContractMetrics
+    const routes = () => state.edges.map(row => state.pathPoints(row.path))
+    const drawn = JSON.stringify(routes()), frame = state.checkpoint()
     expect(placeRouteCaptions(state)).toEqual({ status: 'completed' })
-    expect(state.edges.map(row => ({ points: state.pathPoints(row.path), labelPosition: row.label === undefined ? undefined : state.point(row.label) })))
-      .toEqual(expected.edges.map(row => ({ points: row.points, labelPosition: row.labelPosition })))
+    expect(JSON.stringify(routes())).toBe(drawn)
     state.rollback(frame)
     const after = state.geometry.snapshot()
     expect({ ...after, revision: 0 }).toEqual({ ...before, revision: 0 })
