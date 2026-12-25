@@ -173,7 +173,7 @@ function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame
     ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
     ...(label != null && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
   }
-  return marks.graphNodeGroup(recipe, groupFieldProgram(recipe.id, role, { id: node.id, role, classNames: className.split(' ') }, channels))
+  return marks.graphNodeGroup(recipe)
 }
 /** The main label at `centre` (else the shape's label centre), then the group. */
 function labelledNode<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean, centre?: Readonly<{ x: number; y: number }>, media?: (ink: string) => T): T {

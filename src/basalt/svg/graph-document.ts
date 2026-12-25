@@ -183,7 +183,11 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   // an author may also have given a node, group, edge or note. The authored
   // name keeps the id, and the part's gets a suffix no authored id can hold, so
   // it is not taken either. Every made id has a colon.
-  const authored = new Set([...native.nodes, ...native.groups, ...native.notes, ...native.edges].flatMap(({ metadata: { id } }) => id?.includes(':') ? [id] : []))
+  const authored = new Set<string>()
+  for (const collection of [native.nodes, native.groups, native.notes]) for (const row of collection) {
+    if (row.metadata.id.includes(':')) authored.add(row.metadata.id)
+  }
+  for (const { presentation } of native.source.edges) if (presentation.id?.includes(':')) authored.add(presentation.id)
   // The paint record of a part takes the name it is written with.
   const partId = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) && authored.has(id) ? `${id}(part)` : id
   const identity = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) ? attribute('data-id', partId(id, role)) + attribute('data-role', role) : ''
@@ -520,12 +524,11 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     shape: (_marks, _reference, fields) => shape(fields as ShapeFields), text: (_marks, _reference, fields) => text(fields), leader: (_marks, _reference, recipe) => leader(recipe),
   }
   const edges: ConnectorSource<Token> = {
-    metadata: reference => native.edges[reference]?.metadata ?? refuse(),
+    metadata: reference => native.source.edges[reference]?.presentation ?? refuse(),
     points: reference => pathPoints(native.source.edges[reference]!.path),
-    sourcePoint() {},
     anchor: reference => { const label = native.source.edges[reference]!.label; return label === undefined ? undefined : native.source.point(label) },
     block: reference => native.source.edges[reference]?.labelBlock,
-    connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label, native.source.edges[reference]!.label !== undefined),
+    connector: (reference, recipe) => connector(recipe, native.source.edges[reference]!.presentation.label, native.source.edges[reference]!.label !== undefined),
     text: (_marks, _reference, fields) => text(fields),
   }
   const parts = lowerRouteRectangleDrawing<Token>(marks, { rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, title: text }, native)

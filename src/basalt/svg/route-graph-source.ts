@@ -12,7 +12,7 @@ import { paintStateNote } from '../paint/notes.ts'
 import type { ResolvedStateVisualConfig } from '../../state/config.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../../styles.ts'
 import type { RenderOptions } from '../../types.ts'
-import type { CommonDocumentRecipe, DrawingFactory, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import type { CommonDocumentRecipe, DrawingFactory, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata } from '../../scene/drawing.ts'
 import { type RouteDrawingInputs } from '../graph/route/model.ts'
 import { type RouteTitle } from '../graph/route/title.ts'
 export interface RouteRectangleDrawing {
@@ -25,7 +25,7 @@ export interface RouteRectangleDrawing {
   groupRoots: readonly number[]
   noteInputs: { notes: RouteDrawingInputs['notes'] }
   notes: Array<{ reference: number; owner: number; box: number; targetOwner: number; targetKind: 'node' | 'group'; metadata: GraphStateNoteDrawingMetadata }>
-  edges: Array<{ reference: number; owner: number; metadata: GraphEdgeDrawingMetadata }>
+  references: readonly number[]
   occurrences: readonly ConnectorOccurrence[]
   appearance: DrawingAppearance
   colors: ResolvedRenderRequest['appearance']['colors']
@@ -62,11 +62,6 @@ function prepareDrawingGroupMetadata(row: RouteDrawingInputs['groups'][number]):
     ...(source.concurrencyRegion ? { concurrencyRegion: true } : {}), ...(inlineStyle ? { inlineStyle } : {}),
     ...(source.poolLane ? { poolLane: source.poolLane } : {}), ...(source.sideHeader ? { sideHeader: source.sideHeader } : {}) }
 }
-function prepareDrawingEdgeMetadata(row: RouteDrawingInputs['edges'][number]): GraphEdgeDrawingMetadata {
-  const { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation, inlineStyle, classNames, labelContent } = row.presentation
-  return { id, source, target, label, style, hasArrowStart, hasArrowEnd, startMarker, endMarker, curve, animate, animation,
-    ...(inlineStyle ? { inlineStyle } : {}), ...(classNames ? { classNames } : {}), ...(labelContent ? { labelContent } : {}) }
-}
 /** A finished layout whose title phase is done. */
 export interface RouteDrawingData {
   readonly drawing: RouteDrawingInputs
@@ -80,11 +75,11 @@ export function prepareRouteDrawing({ drawing: source, groupRoots, canvas, title
   const groups = source.groups.map((row, reference) => ({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row), children: row.children }))
   const notes = source.notes.map((row, reference) => ({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind,
     metadata: { id: row.source.id, target: row.source.target, side: row.source.side, text: row.source.text, textBlock: row.textBlock } }))
-  const edges = source.edges.map((row, reference) => ({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row) }))
-  const occurrences = connectorOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
+  const references = source.edges.map((_, index) => index)
+  const occurrences = connectorOccurrences(references, reference => source.edges[reference]!.presentation, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
   const { width, height } = source.geometry.boxes
   const header: CommonDocumentRecipe = { id: 'prelude', width: width[canvas]!, height: height[canvas]!, colors, transparent: appearance.transparent, font: appearance.font, hasMonoFont: false }
-  return { source, header, request, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance, colors }
+  return { source, header, request, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, references, occurrences, appearance, colors }
 }
 /** How each kind of mark is drawn from its slab reference. */
 export interface RouteDrawingFactories<T> {
@@ -106,7 +101,7 @@ export interface RouteDrawingFactories<T> {
 export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: RouteDrawingFactories<T>, input: RouteRectangleDrawing): T[] {
   const { groups, notes, edges } = factories
   const { source, appearance, colors } = input, { style, transparent } = appearance
-  const references = input.edges.map(edge => edge.reference), nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
+  const references = input.references, nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
   const markers = connectorMarkers(references, edges, id => {
     const node = nodesById.get(id)
     if (!node) return undefined
