@@ -22,7 +22,7 @@ import { writtenPoint } from '../../scene/marks.ts'
 import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLiteral, type NodePathLiteralWrite } from '../../scene/node-path-literals.ts'
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
-import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
+import { claimOnePassWriterMint, paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
 import { certificationAsked } from '../../shared/certification-ask.ts'
 import { paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, isLongPathData, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
@@ -125,6 +125,10 @@ function chord(at: readonly Point[]): ConnectorContourSemantics | undefined {
 function zeroLengthDirection(contours: readonly ConnectorContourSemantics[], at: readonly Point[]): readonly ConnectorContourSemantics[] {
   return at.every(point => point.x === at[0]!.x && point.y === at[0]!.y) ? contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } })) : contours
 }
+
+// The mint is claimed once, here: only this writer's documents skip the final
+// scan in default mode.
+const ownWriterOutput = claimOnePassWriterMint()
 
 /** The bytes a render returns, after the refusal, the budgets and the final scan. */
 export interface FinishedGraphSvg { readonly svg: string; readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[] }
@@ -592,9 +596,13 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     maxAggregateSerializationBytes: serializationBytes, maxSerializationBytesPerNode: serializationBytes, maxFinalSvgBytes: serializationBytes,
     maxDepth: deepest, maxTextLength: isLongPathData(longestPath) ? Infinity : longestPath, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
   if (!withinDrawnGraphLimits(bound)) chargeDrawnGraph(parts, { header: shell.source, finalHeader, markers: defs.markers, colors: recipe.colors })
-  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, ...(paint ? { paint } : {}),
+  const output: WrittenGraphDocument = { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, ...(paint ? { paint } : {}),
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
     bound }
+  // The opt-in font import is the one external reference this writer writes,
+  // and the final scan reports it; a document with it is left unowned and
+  // scanned. Every other document is the writer's own (plan decision 64).
+  return recipe.colors.embedFontImport ? output : ownWriterOutput(output)
 
   /** The checker's records: every mark's record, and each labelled node's
    * label box and the frame it must stay in. */
@@ -634,7 +642,7 @@ export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout
     if (paint && paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
     output.admitPrecompact()
     if (output.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
-    return secureFinalGraphicalSvg(request, output.svg)
+    return secureFinalGraphicalSvg(request, output)
   })
 }
 

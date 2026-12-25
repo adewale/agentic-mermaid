@@ -15,6 +15,7 @@ import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { attribute } from '../basalt/svg/written-attributes.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import { claimOnePassWriterMint, secureFinalGraphicalSvg } from '../shared/graphical-output.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
 import type { PaintGeometryRead } from '../scene/inspection.ts'
 import { paintFailureIsDrawable, paintPathRings } from '../scene/paint-certification.ts'
@@ -208,15 +209,17 @@ describe('values past admission', () => {
   })
 
   // Admission alone settles what a value may be. The writer keeps one planted
-  // past it inside its own attribute, and the finish reads the bytes and not
-  // the writer's account of them.
+  // past it inside its own attribute. Default mode does not scan the writer's
+  // own bytes (plan decision 64), so admission must refuse the value; strict
+  // reads the bytes and not the writer's account of them, and so does the
+  // finish of bytes changed after writing.
   describe.each([
     ['flowchart', 'flowchart LR\nA[one] -->|lab| B[two]\nstyle A fill:#ab0001,stroke:#ab0002,color:#ab0003'],
     ['state', 'stateDiagram-v2\nA --> B : lab\nclassDef c fill:#ab0001,stroke:#ab0002,color:#ab0003\nclass A c'],
   ])('a hostile value planted past %s admission', (_family, source) => {
     const fetching = 'url(http://zq.example/f#a)', active = 'url(javascript:alert(1))'
 
-    test.each(['fill', 'stroke', 'color'])('as a node %s stays in its attribute and is found by the finish', property => {
+    test.each(['fill', 'stroke', 'color'])('as a node %s is refused at admission, stays in its attribute and is found by the strict finish', property => {
       const written = (hostile: string, security: 'default' | 'strict' = 'default') => {
         const value = finished(source, { security }), style = value.state.layout.nodes[0]!.inlineStyle!
         expect(style[property]).toStartWith('#ab000')
@@ -229,9 +232,9 @@ describe('values past admission', () => {
         expect(parsed.querySelectorAll('parsererror, script, [onload]')).toHaveLength(0)
         expect([...parsed.querySelectorAll('*')].some(element => ['fill', 'stroke'].some(name => element.getAttribute(name) === breaking))).toBe(true)
       } finally { dom.window.close() }
-      expect(finish(written(fetching)).diagnostics).toContainEqual({ code: 'EXTERNAL_REFERENCE', reference: expect.stringContaining(fetching) })
+      for (const hostile of [fetching, active]) expect(() => renderMermaidSVG(source.replace(new RegExp(`${property}:#ab000\\d`), `${property}:${hostile}`))).toThrow('is not a CSS color')
       expect(() => finish(written(fetching, 'strict'))).toThrow('OutputSecurityPolicy strict verification failed')
-      expect(() => finish(written(active))).toThrow('OutputSecurityPolicy rejected active content')
+      expect(() => finish(written(active, 'strict'))).toThrow('OutputSecurityPolicy rejected active content')
     })
 
     const places: [string, (svg: string, value: string) => string][] = [
@@ -290,6 +293,15 @@ describe('finishing', () => {
       expect(() => renderMermaidSVG('flowchart TD\nA', { bg })).toThrow(`render option "bg" must be a safe, non-fetching CSS paint: it contains ${code}, which SVG (XML) cannot carry`)
     for (const source of ['flowchart TD\nA:::c\nclassDef c fill:rgb(1,\v2,3)', 'flowchart TD\nA\nstyle A stroke:rgb(1,\f2,3)']) expect(() => renderMermaidSVG(source)).toThrow('is not a CSS color')
     expect(() => renderMermaidSVG('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
+  })
+  test('in default mode only the writer\'s own document skips the final scan', () => {
+    const output = write(finished('flowchart LR\nA --> B')), active = output.svg.replace('</svg>', '<script>alert(1)</script></svg>')
+    expect(secureFinalGraphicalSvg(output.request, output)).toEqual({ svg: output.svg, diagnostics: [] })
+    // Another producer's bytes, a look-alike and a copy of the writer's
+    // document are not the writer's, and the writer's cannot be changed.
+    for (const other of [active, { svg: active }, { ...output, svg: active }]) expect(() => secureFinalGraphicalSvg(output.request, other)).toThrow('OutputSecurityPolicy rejected active content')
+    expect(() => { (output as { svg: string }).svg = active }).toThrow(TypeError)
+    expect(() => claimOnePassWriterMint()).toThrow('already claimed')
   })
   test('keeps the final bytes and gives the whole-document scan\'s diagnostics, however often it runs', () => {
     const source = '---\ntitle: Protected <script> & title\n---\nflowchart LR\naccTitle: Protected "double" and \'single\' & <script>\naccDescr: Inert url(https://description.invalid)\nA["<b>Bold</b><br/>url(https://text.invalid) & 界"]\nB@{ img: "https://image.invalid/a.png", label: "Inert image URL" }\nA -->|Read| B'

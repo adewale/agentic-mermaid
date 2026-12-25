@@ -32,7 +32,11 @@ A render computes its paint certificate only when a caller asks for it:
 What a render validates does not depend on the ask. The Scene validator, the
 final whole-document security scan, the host work limits and the final family
 check, which refuses non-finite, off-canvas or content-losing geometry, run on
-every render. The drawn viewport also does not depend on it: the viewBox is
+every render. The one exception is the scan in default security mode, which
+does not walk the bytes Basalt's one-pass graph writer wrote: that writer
+escapes every value through one typed attribute writer, and values are
+checked at admission (plan decisions 55 and 64). Strict mode, PNG and every
+other producer's bytes are scanned. The drawn viewport also does not depend on it: the viewBox is
 widened from the painted envelopes on every render (see Pixel geometry), and
 an asked certificate reports the same viewport. LAYOUT_UNCERTIFIED for a
 layout no candidate certified needs no certificate either: every graphical
