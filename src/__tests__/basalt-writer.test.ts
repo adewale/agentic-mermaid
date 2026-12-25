@@ -121,8 +121,9 @@ describe('what the paint checker reads of a mark is what the mark was written wi
   })
 
   // Review finding R11-1: a certificate kept, or computed later, must not keep
-  // the layout and the request it was drawn from. The child holds every record.
-  test('finished renders release their layouts and requests while their paint records are kept', async () => {
+  // the layout and the request it was drawn from; R27-1: nor must a layout a
+  // host keeps. The child holds every record and kept layout.
+  test('finished renders release their route models and requests while their paint records and layouts are kept', async () => {
     // Concurrent compilation is off in the child: a compilation in progress can
     // hold a finished drawing through many collections, which is not a leak.
     const child = await runTestChild(process.execPath, [fileURLToPath(new URL('./children/basalt/released-drawings.ts', import.meta.url))],
