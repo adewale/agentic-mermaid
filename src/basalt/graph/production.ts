@@ -10,7 +10,7 @@ import type { MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
-import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
+import { placeRouteGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
 import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
@@ -69,8 +69,8 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
         return { input, dense: compilePlacementTopology(topology, input.elkGraph) }
       }
       const initial = build({}), owners = { identities, root, edges }
-      let placed: DirectPlacement | undefined, selectedDense = initial.dense
-      if (initial.input.singleNodePadding !== undefined) placed = placeGraph(initial.dense, owners, reuse, initial.input.singleNodePadding)
+      let placed: DirectPlacement<'raw-pixel'> | undefined, selectedDense = initial.dense
+      if (initial.input.singleNodePadding !== undefined) placed = placeRouteGraph(initial.dense, owners, reuse, initial.input.singleNodePadding)
       else {
         let lastError: unknown, reason = 'exception', at = 0
         for (const overrides of graphPlacementDegradations(candidateOptions)) {
@@ -80,7 +80,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
           try {
             // Lower-cache hits still pay this logical producer and the
             // complete route/canvas pipeline.
-            placed = measureRenderStage('elk', () => placeGraph(attempt.dense, owners, reuse))
+            placed = measureRenderStage('elk', () => placeRouteGraph(attempt.dense, owners, reuse))
             selectedDense = attempt.dense
             break
           } catch (error) {

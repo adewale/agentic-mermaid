@@ -11,8 +11,8 @@ import { type RouteStorage } from './model.ts'
 export function appendFinalRouteCanvas(state: RouteStorage): number {
 
   const { placement, geometry } = state, root = placement.nodes[placement.root]!
-  const original = placement.geometry.boxes
-  const bounds = graphCanvasBounds({ width: original.width[root.box]! / 128, height: original.height[root.box]! / 128 }, state.setup.layoutPadding, {
+  const original = placement.geometry.boxes, scale = placement.geometry.unit === 'layout-grid' ? 128 : 1
+  const bounds = graphCanvasBounds({ width: original.width[root.box]! / scale, height: original.height[root.box]! / scale }, state.setup.layoutPadding, {
     visitNodes(visit) {
       for (const node of state.nodes) visit(geometry.boxes.x[node.box]!, geometry.boxes.y[node.box]!, geometry.boxes.width[node.box]!, geometry.boxes.height[node.box]!)
     },

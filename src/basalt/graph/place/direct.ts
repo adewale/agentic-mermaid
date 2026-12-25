@@ -56,9 +56,14 @@ export interface PlacedEdge {
 }
 /** Retained placement is numeric slab geometry plus ordered local references.
  * No kernel objects, JSON result tree or PositionedGraph escapes this boundary. */
-export interface DirectPlacement {
+type PlacementUnit = 'layout-grid' | 'raw-pixel'
+/** Route-only emission keeps host-relative pieces until concurrency regions
+ * have moved. It writes each box and port directly to the candidate slab. */
+interface LocalPiece { points: Point[]; label?: Point }
+export interface DirectPlacement<Unit extends PlacementUnit = 'layout-grid'> {
+  readonly pieces?: readonly LocalPiece[]
   readonly identities: IdentityTable
-  readonly geometry: GeometrySlab<'layout-grid'>
+  readonly geometry: GeometrySlab<Unit>
   readonly root: number
   readonly nodes: readonly PlacedNode[]
   readonly ports: readonly PlacedPort[]
@@ -96,10 +101,20 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 /** Build directly from dense authored topology. The solver's floating scratch
  * and emission addition order stay unchanged; only final geometry enters slab. */
 export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
-  if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
+  return place(topology, owners, 'layout-grid', reuse, singleNodePadding)
+}
+
+/** The route producer takes exclusive ownership. Other placement consumers
+ * retain their immutable layout-grid geometry and full segment traces. */
+export function placeRouteGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement<'raw-pixel'> {
+  return place(topology, owners, 'raw-pixel', reuse, singleNodePadding)
+}
+
+function place<Unit extends PlacementUnit>(topology: DensePlacementTopology, owners: PlacementOwners, unit: Unit, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement<Unit> {
+  if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding, unit)
   assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
   const emission = directElkSolver().withParsedOptionValues(() => emitPlacement(topology, reuse))
-  return materializePlacement(topology, owners, emission)
+  return materializePlacement(topology, owners, emission, unit)
 }
 
 function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): PlacementEmission {
@@ -237,17 +252,14 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
   return ({
     events: (events),
     parents: (parentHandles),
-    nodeLabels: (nodeLabels.map(value => (value))),
-    nodePorts: (nodePorts.map(value => (value))),
-    ports: (portInputs.map(input => ({ ...input, labels: (input.labels) }))),
-    labels: (labelInputs.map(value => (value))),
-    edgeLabels: (edgeLabels.map(value => (value))),
+    nodeLabels, nodePorts, ports: portInputs, labels: labelInputs, edgeLabels,
   })
 }
 
-function materializePlacement(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementEmission): DirectPlacement {
-  const root = topology.root,
-    slab = createGeometrySlab('layout-grid', owners.identities)
+function materializePlacement<Unit extends PlacementUnit>(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementEmission, unit: Unit): DirectPlacement<Unit> {
+  const root = topology.root, slab = createGeometrySlab(unit, owners.identities)
+  const pieces: LocalPiece[] | undefined = unit === 'raw-pixel' ? [] : undefined
+  const scale = pieces ? 1 : 128
   const ownerAt = (at: number | undefined): number => {
     if (at === undefined || !Number.isSafeInteger(at) || at < 0 || at >= owners.identities.entries.length) throw new RangeError('Placement owner is outside the identity table')
     return at
@@ -275,7 +287,7 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
     const width = computed || fitSizeToLayoutGrid(value.width) !== value.width ? snapToLayoutGrid(x + value.width) - left : value.width
     const height = computed || fitSizeToLayoutGrid(value.height) !== value.height ? snapToLayoutGrid(y + value.height) - top : value.height
     finiteEmission(left, top, width, height, left + width, top + height)
-    const at = slab.appendBox({ owner, role, x: left * 128, y: top * 128, width: width * 128, height: height * 128, right: (left + width) * 128, bottom: (top + height) * 128 })
+    const at = slab.appendBox({ owner, role, x: left * scale, y: top * scale, width: width * scale, height: height * scale, right: (left + width) * scale, bottom: (top + height) * scale })
     return { at, frame: { x, y, snappedX: left, snappedY: top } }
   }
   for (const event of emission.events) {
@@ -302,7 +314,7 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
           frame = frames[input.node]!
         const placed = box(value, frame, false, nodeOwners[input.node]!, 'region')
         portBoxes[at] = placed.at
-        portPoints[at] = slab.appendPoint({ owner: nodeOwners[input.node]!, role: 'port', x: placed.frame.snappedX * 128, y: placed.frame.snappedY * 128 })
+        portPoints[at] = slab.appendPoint({ owner: nodeOwners[input.node]!, role: 'port', x: placed.frame.snappedX * scale, y: placed.frame.snappedY * scale })
         continue
       }
       const at = event.at,
@@ -315,19 +327,29 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
         owner = edgeOwner(at),
         frame = frames[event.scope]!
       let path: number | undefined
-      const point = (value: { x: number; y: number }): number => {
+      const local: Point[] = []
+      if (pieces) pieces[at] = { points: local }
+      const point = (value: { x: number; y: number }, vertex: boolean): number => {
         const x = snapToLayoutGrid(frame.x + value.x),
           y = snapToLayoutGrid(frame.y + value.y)
         finiteEmission(x, y)
-        return slab.appendPoint({ owner, role: 'route', x: x * 128, y: y * 128 })
+        if (pieces) {
+          // Preserve subtraction before addition of the new container origin.
+          if (vertex) local.push({ x: x - frame.snappedX, y: y - frame.snappedY })
+          return 0
+        }
+        return slab.appendPoint({ owner, role: 'route', x: x * scale, y: y * scale })
       }
       const junctions: number[] = []
       if (value?.points) {
         const points = value.points,
           pointStart = slab.points.length
-        for (const value of points) point(value)
-        path = slab.appendPath({ owner, pointStart, pointCount: points.length })
-        for (const junction of value.junctions ?? []) junctions.push(point(junction))
+        for (const value of points) point(value, true)
+        if (!pieces) path = slab.appendPath({ owner, pointStart, pointCount: points.length })
+        for (const junction of value.junctions ?? []) {
+          const handle = point(junction, false)
+          if (!pieces) junctions.push(handle)
+        }
       }
       placedEdges[at] = ({
         id: row.input.id,
@@ -345,8 +367,18 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
   }
   for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new Error('Direct kernel omitted an authored node')
   for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new Error('Direct kernel omitted an authored edge')
+  if (pieces) for (const [at, edge] of placedEdges.entries()) {
+    const label = edge.labels[0]
+    if (label === undefined) continue
+    const box = labelBoxes[label]!, host = frames[edge.host]!
+    pieces[at]!.label = {
+      x: slab.boxes.x[box]! - host.snappedX + slab.boxes.width[box]! / 2,
+      y: slab.boxes.y[box]! - host.snappedY + slab.boxes.height[box]! / 2,
+    }
+  }
   return ({
     identities: owners.identities,
+    pieces,
     geometry: slab,
     root,
     nodes: (topology.nodes.map((row, at) =>
@@ -368,13 +400,14 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
 }
 
 /** Same established bypass, without resolving the deferred kernel provider. */
-function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwners, padding: number): DirectPlacement {
+function placeSingleNode<Unit extends PlacementUnit>(topology: DensePlacementTopology, owners: PlacementOwners, padding: number, unit: Unit): DirectPlacement<Unit> {
   const root = topology.root, row = topology.nodes[root]!, child = row.children?.[0]
   if (child === undefined || row.children?.length !== 1 || topology.edges.length || topology.ports.length || row.input.labels?.length || topology.nodes[child]!.children?.length) throw new Error('Direct singleton placement requires one unconnected leaf')
   const input = topology.nodes[child]!, identity = input.owner.kind === 'node' ? nodeIdentity(owners, input.owner.id) : undefined
   if (identity === undefined) throw new Error('Direct singleton leaf has no semantic owner')
-  const slab = createGeometrySlab('layout-grid', owners.identities), width = fitSizeToLayoutGrid(input.input.width ?? 0), height = fitSizeToLayoutGrid(input.input.height ?? 0), outer = singleLeafOuterSize(width, height, padding)
-  const append = (owner: number, role: 'region' | 'node' | 'label', x: number, y: number, width: number, height: number): number => slab.appendBox({ owner, role, x: x * 128, y: y * 128, width: width * 128, height: height * 128, right: (x + width) * 128, bottom: (y + height) * 128 })
+  const scale = unit === 'raw-pixel' ? 1 : 128
+  const slab = createGeometrySlab(unit, owners.identities), width = fitSizeToLayoutGrid(input.input.width ?? 0), height = fitSizeToLayoutGrid(input.input.height ?? 0), outer = singleLeafOuterSize(width, height, padding)
+  const append = (owner: number, role: 'region' | 'node' | 'label', x: number, y: number, width: number, height: number): number => slab.appendBox({ owner, role, x: x * scale, y: y * scale, width: width * scale, height: height * scale, right: (x + width) * scale, bottom: (y + height) * scale })
   const rootX = row.input.x ?? 0, rootY = row.input.y ?? 0, rootLeft = snapToLayoutGrid(rootX), rootTop = snapToLayoutGrid(rootY), nodeX = rootX + padding, nodeY = rootY + padding
   const rootBox = append(owners.root, 'region', rootLeft, rootTop, snapToLayoutGrid(rootX + outer.width) - rootLeft, snapToLayoutGrid(rootY + outer.height) - rootTop), left = snapToLayoutGrid(nodeX), top = snapToLayoutGrid(nodeY)
   const childBox = append(identity, 'node', left, top, width, height)

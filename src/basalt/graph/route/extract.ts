@@ -17,15 +17,22 @@ export function extractSourceRoutes(state: RouteStorage): void {
       const edge = placement.edges[handle]!, input = topology.edges[handle]!, sourceIndex = input.sourceIndex
       if (!graph.edges[sourceIndex]) throw new Error('Placed route has no explicit source occurrence')
       const hostBox = placement.nodes[edge.host]!.box, container = origins.get(placement.nodes[edge.container]!.id) ?? edge.host
-      const oldX = original.boxes.x[hostBox]! / 128, oldY = original.boxes.y[hostBox]! / 128, origin = state.box(placement.nodes[container]!.box)
+      const origin = state.box(placement.nodes[container]!.box)
       const points: Array<{ x: number; y: number }> = []
-      if (edge.path !== undefined) {
-        const start = original.paths.pointStart[edge.path]!, count = original.paths.pointCount[edge.path]!
-        for (let i = start; i < start + count; i++) points.push({ x: original.points.x[i]! / 128 - oldX + origin.x, y: original.points.y[i]! / 128 - oldY + origin.y })
-      }
       let labelPosition: { x: number; y: number } | undefined
-      const label = edge.labels[0] === undefined ? undefined : placement.labels[edge.labels[0]]
-      if (label) labelPosition = { x: original.boxes.x[label.box]! / 128 - oldX + original.boxes.width[label.box]! / 128 / 2 + origin.x, y: original.boxes.y[label.box]! / 128 - oldY + original.boxes.height[label.box]! / 128 / 2 + origin.y }
+      const local = placement.pieces?.[handle]
+      if (local) {
+        for (const point of local.points) points.push({ x: point.x + origin.x, y: point.y + origin.y })
+        if (local.label) labelPosition = { x: local.label.x + origin.x, y: local.label.y + origin.y }
+      } else {
+        const oldX = original.boxes.x[hostBox]! / 128, oldY = original.boxes.y[hostBox]! / 128
+        if (edge.path !== undefined) {
+          const start = original.paths.pointStart[edge.path]!, count = original.paths.pointCount[edge.path]!
+          for (let i = start; i < start + count; i++) points.push({ x: original.points.x[i]! / 128 - oldX + origin.x, y: original.points.y[i]! / 128 - oldY + origin.y })
+        }
+        const label = edge.labels[0] === undefined ? undefined : placement.labels[edge.labels[0]]
+        if (label) labelPosition = { x: original.boxes.x[label.box]! / 128 - oldX + original.boxes.width[label.box]! / 128 / 2 + origin.x, y: original.boxes.y[label.box]! / 128 - oldY + original.boxes.height[label.box]! / 128 / 2 + origin.y }
+      }
       let row = segments.get(sourceIndex)
       if (!row) { row = { owner: edge.owner, parts: [], handles: [] }; segments.set(sourceIndex, row) }
       if (row.owner !== edge.owner) throw new Error('Hierarchy segments disagree on semantic owner')

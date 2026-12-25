@@ -9,7 +9,7 @@ import { extractSourceRoutes, keepRouteGroupEndsOffCorners } from './extract.ts'
 
 /** First executable stage only. Later stages are deliberately not delegated to
  * the legacy whole pipeline, nor is legacy final geometry copied into storage. */
-export function extractDirectRoutes(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
+export function extractDirectRoutes(placement: DirectPlacement | DirectPlacement<'raw-pixel'>, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
   const state = createRouteStorage(placement, topology, graph, setup, junction)
   orderRouteConcurrencyRegions(state)
   prepareRouteNodes(state)

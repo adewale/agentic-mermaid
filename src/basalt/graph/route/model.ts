@@ -142,15 +142,15 @@ export function routeFeatures(graph: Pick<MermaidGraph, 'edges'>): RouteFeatures
   return { edges: graph.edges.length > 0, fans, rankDistance }
 }
 
-export function createRouteStorage(placement: DirectPlacement, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
+export function createRouteStorage(placement: DirectPlacement | DirectPlacement<'raw-pixel'>, topology: DensePlacementTopology, graph: MermaidGraph, setup: RoutingSetup, junction?: RouteJunctionInput) {
   const pendingJunction = junction
   const features = routeFeatures(graph)
   const noteSources = graph.stateNotes ?? []
   const noteOwners = noteSources.map(source => placement.identities.intern({ id: source.id, role: 'note' }))
 
-  const geometry = createGeometrySlab('raw-pixel', placement.identities)
   const old = placement.geometry
-  for (let at = 0; at < old.boxes.length; at++) geometry.appendBox({ owner: old.boxes.owner[at]!, role: old.boxes.role[at]!, x: old.boxes.x[at]! / 128, y: old.boxes.y[at]! / 128, width: old.boxes.width[at]! / 128, height: old.boxes.height[at]! / 128, right: old.boxes.right[at]! / 128, bottom: old.boxes.bottom[at]! / 128 })
+  const geometry = old.unit === 'raw-pixel' ? old : createGeometrySlab('raw-pixel', placement.identities)
+  if (old.unit === 'layout-grid') for (let at = 0; at < old.boxes.length; at++) geometry.appendBox({ owner: old.boxes.owner[at]!, role: old.boxes.role[at]!, x: old.boxes.x[at]! / 128, y: old.boxes.y[at]! / 128, width: old.boxes.width[at]! / 128, height: old.boxes.height[at]! / 128, right: old.boxes.right[at]! / 128, bottom: old.boxes.bottom[at]! / 128 })
   const pointValues: Point[] = [], pathValues: (readonly Point[])[] = []
   const remember = geometry.recordUndo
   const appendPoint = (input: PointInput, value: Point = { x: input.x, y: input.y }): number => {
@@ -168,7 +168,11 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
     geometry.setPoint(at, input)
     retainPoint(at, value)
   }
-  const portPoints = placement.ports.map(port => appendPoint({ owner: old.points.owner[port.point]!, role: 'port', x: old.points.x[port.point]! / 128, y: old.points.y[port.point]! / 128 }))
+  const portPoints = placement.ports.map(({ point }) => {
+    if (old.unit === 'layout-grid') return appendPoint({ owner: old.points.owner[point]!, role: 'port', x: old.points.x[point]! / 128, y: old.points.y[point]! / 128 })
+    pointValues[point] = { x: old.points.x[point]!, y: old.points.y[point]! }
+    return point
+  })
   const index = createSpatialIndex(geometry), groupRoots: number[] = [], notes: RouteNote[] = []
   let nodes: RouteNode[] = [], groups: RouteGroup[] = [], edges: RouteEdge[] = []
   let bundleTokens: object[] = [], bundleMembers = new Set<number>()
