@@ -252,7 +252,7 @@ export interface GitGraphRuntimeConfig extends MermaidConfigMap {
 /**
  * Mermaid's documented classDiagram config shape (wire-or-warn, P4):
  * nodeSpacing/rankSpacing are wired into the ELK layout
- * (src/class/layout.ts resolveClassRenderOptions); every other documented
+ * (src/class/config.ts resolveClassRenderOptions); every other documented
  * key is accepted for config-shape compatibility and named by verify's
  * INEFFECTIVE_CONFIG lint (the family's config.noopKeys in src/agent/families.ts).
  */

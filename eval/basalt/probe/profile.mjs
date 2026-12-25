@@ -5,6 +5,8 @@
 // `real:<id>` profiles one real diagram by its realDiagrams() id, e.g. real:fixture/pele-100.mmd.
 //   bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { assertArm, pipelinesOf } from '../pipelines.ts'
 import { fixtures } from './fixtures.mjs'
 
 const [mode, first, second] = process.argv.slice(2)
@@ -19,11 +21,12 @@ if (mode === 'run') {
   const path = process.argv[5] ?? 'public'
   const { renderMermaidSVG } = await import('../../../src/index.ts')
   // `public` is the current pipeline (Basalt is the default since the cutover).
-  ;(await import('../../../src/render-options-snapshot.ts')).selectBasaltGraphKit('current')
-  const render = path === 'basalt'
-    ? (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
-    : path === 'public' ? renderMermaidSVG : undefined
-  if (!render) throw Error('Unknown arm; choose public or basalt')
+  const pipelines = await pipelinesOf(resolve(import.meta.dir, '../../..'), false), { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
+  pipelines.select('current')
+  if (path !== 'public' && path !== 'basalt') throw Error('Unknown arm; choose public or basalt')
+  const within = path === 'basalt' ? withBasaltPublicSvg : run => run()
+  within(() => assertArm(pipelines, path, path === 'basalt' ? 'basalt' : 'current', () => renderMermaidSVG(template.replace('@@', 'arm'))))
+  const render = source => within(() => renderMermaidSVG(source))
   for (let i = 0; i < Number(second ?? 60); i++) render(template.replace('@@', `p${i}`))
 } else if (mode === 'summary' && first) {
   const profile = JSON.parse(readFileSync(first, 'utf8'))

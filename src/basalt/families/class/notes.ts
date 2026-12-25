@@ -8,7 +8,7 @@ export const CLASS_NOTE_ADJACENT = 24
 /** How far from a side's end a connector reaching it near that end meets it. */
 const CLASS_NOTE_SIDE_INSET = 12
 
-export type ClassNoteSeat = { x: number; y: number; targetX: number; targetY: number; noteX: number; noteY: number }
+type ClassNoteSeat = { x: number; y: number; targetX: number; targetY: number; noteX: number; noteY: number }
 
 /** Clear distance between a note box and its class box. */
 function reach(note: Box, node: Box): number {

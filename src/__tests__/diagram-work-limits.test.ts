@@ -13,14 +13,12 @@ import * as preparedText from '../shared/prepared-text.ts'
 import * as cellText from '../ascii/prepared-text.ts'
 import { assertMermaidGraphWork, DIAGRAM_WORK_LIMITS, DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { assertLayoutGraphWork } from '../shared/family-work-limits.ts'
-import { parseClassDiagram } from '../class/parser.ts'
 import { parseErDiagram } from '../er/parser.ts'
-import { layoutClassDiagram } from '../class/layout.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
-import { layoutBlockDiagram } from '../block/layout.ts'
+import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseRequirementDiagram } from '../requirement/parser.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
 import { parseTreemapDiagram } from '../treemap/parser.ts'
@@ -162,9 +160,6 @@ describe('graph work admission', () => {
       for (const source of cases) {
         for (const render of [renderMermaidSVG, renderMermaidASCII]) expect(() => render(source)).toThrow(/DIAGRAM_WORK_LIMIT/)
       }
-      const classes = parseClassDiagram(['classDiagram', 'class C'])
-      classes.classes = Array.from({ length: 5001 }, (_, i) => ({ ...classes.classes[0]!, id: `C${i}` }))
-      expect(() => layoutClassDiagram(classes)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const er = parseErDiagram(['erDiagram', 'A'])
       er.groups = Array.from({ length: 5000 }, (_, i) => ({ id: `G${i}`, label: `G${i}`, entityIds: [] }))
       expect(() => layoutErDiagram(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
@@ -262,7 +257,7 @@ describe('graph work admission', () => {
     ishikawa.nodes = Array.from({ length: 5001 }, (_, i) => ({ id: `i${i}`, label: 'Cause' }))
     const measurement = spyOn(preparedText, 'preparePixelText').mockImplementation(() => { throw new Error('measurement before admission') })
     try {
-      for (const layout of [() => layoutBlockDiagram(block), () => layoutRequirementDiagram(requirement), () => layoutTreemapDiagram(treemap), () => layoutIshikawaDiagram(ishikawa)]) expect(layout).toThrow(/DIAGRAM_WORK_LIMIT/)
+      for (const layout of [() => layoutBlockOnBasalt(block), () => layoutRequirementDiagram(requirement), () => layoutTreemapDiagram(treemap), () => layoutIshikawaDiagram(ishikawa)]) expect(layout).toThrow(/DIAGRAM_WORK_LIMIT/)
       expect(measurement).not.toHaveBeenCalled()
     } finally { measurement.mockRestore() }
     const nested = `block\n${'block\n'.repeat(64)}A\n${'end\n'.repeat(64)}`

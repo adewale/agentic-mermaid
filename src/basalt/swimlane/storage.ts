@@ -2,15 +2,15 @@ import { createGeometrySlab } from '../core/slab.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import type { GeometrySlab } from '../core/geometry.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
-import { layoutFlowchartLaneGeometry } from '../../swimlane/flowchart-lanes.ts'
+import type { layoutSwimlaneGeometry } from './lanes.ts'
 import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from './controller.ts'
 import type { SwimlaneAccess, SwimlaneFrame, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions, SwimlaneFinalRead } from './access.ts'
 import type { SwimlanePartition } from '../../swimlane/model.ts'
-import { withSwimlanePlacement } from './place.ts'
+import { withFamilyPlacement } from '../graph/place-families.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-metadata.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
-import { labelTouchesGeometryRoutes } from '../../layout/passes/parallel-lanes.ts'
+import { segmentTouchesLabelBox } from '../../layout/passes/parallel-lanes.ts'
 import { translateGraphOriginGeometry } from '../../layout/route-geometry.ts'
 import { translateGraphGeometryY } from '../../layout-engine.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
@@ -84,7 +84,7 @@ class SwimlaneGeometry {
     }
   }
   #measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle): { nodes: Node[]; groups: Group[] } {
-    return withSwimlanePlacement(graph, options, placed => {
+    return withFamilyPlacement(graph, options, placed => {
       const nodes = placed.input.nodes.map((row, at) => {
         const source = placed.produced.graph.nodes.get(row.source.id)!
         const drawing = placed.drawing.nodes[at]!, text = placed.text.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined
@@ -188,10 +188,22 @@ class SwimlaneGeometry {
       setGroupContents: (value, children, members) => { this.#write(value, 'children', children); this.#write(value, 'nodeIds', members) }, setNodeIds: (value, members) => this.#write(value, 'nodeIds', members),
       copy: (edge, points) => { const value = { ...edge }, original = this.#edge(edge); this.#fields.set(value, [...this.#fields.get(edge)!]); this.#edges.set(value, { index: original.index, labelPresent: original.labelPresent, pendingLabel: this.label(edge), scratch: points, construction: {} }); return value },
       points: edge => this.points(edge), route: (edge, points, source, target) => this.route(edge, points, source, target),
-      vertex: (edge, index, field, coordinate) => { const row = this.#edge(edge); const at = this.geometry.paths.pointStart[row.path!]! + index, point = this.point(at); this.geometry.setPoint(at, { owner: row.owner!, role: 'route', x: field === 'x' ? coordinate : point.x, y: field === 'y' ? coordinate : point.y }) },
       label: edge => this.label(edge), setLabel: (edge, point) => this.#setLabel(edge, point), deleteLabel: edge => { const row = this.#edge(edge); row.labelPresent = false; row.label = undefined; row.pendingLabel = undefined; this.#fields.set(edge, this.#fields.get(edge)!.filter(key => key !== 'labelPosition')) },
       candidates: (edge, points, nodes, direction, style, admit) => bundledLabelCandidatesGeometry(edge, points, nodes, node => this.frame(node), direction, style, admit),
-      neighbor: (edge, box, peers) => labelTouchesGeometryRoutes(edge, box, peers, value => this.points(value)),
+      neighbor: (edge, box, peers) => {
+        const { points: { x, y }, paths: { pointStart, pointCount } } = this.geometry
+        for (const other of peers) {
+          if (other === edge) continue
+          const { path, scratch } = this.#edge(other)
+          // A route still to be drawn keeps the points it is expected to take.
+          if (path === undefined) {
+            if (scratch?.some((point, at) => at > 0 && segmentTouchesLabelBox(scratch[at - 1]!.x, scratch[at - 1]!.y, point.x, point.y, box))) return true
+            continue
+          }
+          for (let at = pointStart[path]! + 1, end = at + pointCount[path]! - 1; at < end; at++) if (segmentTouchesLabelBox(x[at - 1]!, y[at - 1]!, x[at]!, y[at]!, box)) return true
+        }
+        return false
+      },
       origin: (nodes, edges, groups, padding, style, halo) => translateGraphOriginGeometry(nodes, edges, groups, padding, style, halo, {
         coordinate: (subject, field) => this.frame(subject)[field], children: group => group.children, points: edge => this.points(edge), block: edge => edge.labelBlock, label: edge => this.label(edge),
         pill: (edge, actualStyle) => labelRectangle({ ...edge, labelPosition: this.label(edge) }, actualStyle), move: (subject, field, delta) => this.setFrame(subject, field, this.frame(subject)[field] + delta), translate: (edge, dx, dy) => this.#translate(edge, dx, dy),
@@ -215,7 +227,7 @@ class SwimlaneGeometry {
     this.#titleFields = title ? Object.keys(title) : undefined
     const owner = this.identities.intern({ id: 'swimlane-canvas', role: 'chrome' })
     this.#canvas = this.geometry.appendBox({ owner, role: 'region', ...rectangleFromSize(0, 0, width, height) })
-    // layoutFlowchartLaneGeometry supplies the prepared diagramTitleBand block.
+    // The lane controller supplies the prepared diagramTitleBand block.
     if (title) { const owner = this.identities.intern({ id: 'diagram-title', role: 'title' }), anchor = this.geometry.appendPoint({ owner, role: 'text-anchor', x: title.x, y: title.y }); this.#title = { owner, anchor, canvas: this.#canvas, text: title.text, block: title.block! } }
     this.#final = { nodes, groups, edges }
     this.#compact()
@@ -288,7 +300,9 @@ class SwimlaneGeometry {
   }
 }
 
-/** Every source retry owns its actual geometry and plain semantic records. */
-export function createSwimlaneStorage(graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string, source = '') {
-  return produceSwimlane(graph, (channelled, gaps) => layoutFlowchartLaneGeometry<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
+/** Every source retry owns its actual geometry and plain semantic records.
+ * The caller names the lane controller: a flowchart with `layout: swimlane`
+ * reaches it on demand in the lazy browser build, a swimlane diagram directly. */
+export function createSwimlaneStorage(lanes: typeof layoutSwimlaneGeometry, graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string, source = '') {
+  return produceSwimlane(graph, (channelled, gaps) => lanes<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
 }

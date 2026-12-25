@@ -3,7 +3,7 @@ import { parseMermaid } from '../parser.ts'
 import { layoutElkGraphPlacementSync } from '../layout-engine.ts'
 import { layoutSwimlaneGeometry } from '../basalt/swimlane/lanes.ts'
 import { positionedSwimlaneAccess } from '../swimlane/positioned-access.ts'
-import { withSwimlanePlacement } from '../basalt/swimlane/place.ts'
+import { withFamilyPlacement } from '../basalt/graph/place-families.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution, type ProfileTextMeasurementInput } from '../text-measurement-profile.ts'
 import type { PositionedNode, PositionedGroup, PositionedEdge } from '../types.ts'
@@ -18,7 +18,7 @@ test.each([source, 'flowchart TD\nsubgraph One[First actual lane]\nsubgraph Chil
       ...positionedSwimlaneAccess,
       measure(lane, options) {
         const expected = layoutElkGraphPlacementSync(lane, options)
-        withRouteStageObserver(pass => passes.push(pass), () => withSwimlanePlacement(lane, options, actual => {
+        withRouteStageObserver(pass => passes.push(pass), () => withFamilyPlacement(lane, options, actual => {
           expect(actual.read.width()).toBe(expected.width)
           expect(actual.read.height()).toBe(expected.height)
           expect(actual.input.nodes.map(row => row.source.id)).toEqual(expected.nodes.map(node => node.id))
@@ -63,7 +63,7 @@ test('lane placement retains the original post-selection text and known-icon/cus
     return withTextMeasurementExecution(createTextMeasurementExecution({ id: 'test:swimlane/placement-retention', version: '1.0.0', measure(input) { calls.push(input); return input.text.length * 8.125 } }, 'Inter'), read)
   }
   const expected = run(() => layoutElkGraphPlacementSync(parseMermaid(body), options))
-  run(() => withSwimlanePlacement(parseMermaid(body), options, actual => {
+  run(() => withFamilyPlacement(parseMermaid(body), options, actual => {
     expect(actual.read.width()).toBe(expected.width)
     expect(actual.read.height()).toBe(expected.height)
     expect(actual.text.nodes.map(row => row.labelBlock)).toEqual(expected.nodes.map(row => row.labelBlock))

@@ -1,7 +1,7 @@
 /** The graph engine's placement lifecycle for families that finish with
  * their own stages: ELK placement, bounded candidate selection and
  * post-selection text retention, read live from the selected candidate. */
-import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from '../../layout-engine.ts'
+import { graphCandidatePolicy, groupsNarrowerThanTitlesBy } from './place/candidates.ts'
 import { selectLayoutCandidateValues } from '../../layout/certification.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { resolveRenderStyle } from '../../styles.ts'
@@ -11,7 +11,7 @@ import type { MermaidGraph, PositionedNode, PositionedGroup } from '../../types.
 import { createRouteCandidateRead } from './candidate-read.ts'
 import { withPlacementRouteProductions, type ProducedRouteGeometry } from './production.ts'
 import type { RouteDrawingInputs } from './route/model.ts'
-import type { RouteProductionOptions } from './resolved-produce.ts'
+import type { RouteProductionOptions } from './prepared-producer.ts'
 
 type PlacementFacts = ReturnType<ReturnType<typeof createRouteCandidateRead>['facts']>
 type NodeText = Pick<PositionedNode, 'label' | 'labelContent' | 'labelBlock' | 'icon' | 'iconFallbackBlock'>

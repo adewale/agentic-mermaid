@@ -1,6 +1,4 @@
-import { projectGraphFields, type GraphProjectionRead, type GraphProjectionSink } from '../../../agent/layout-to-rendered.ts'
-import type { FamilyPositionedView } from '../../../agent/family-registry.ts'
-import { projectionFromEntries } from '../../../positioned-views/label-geometry.ts'
+import type { GraphProjectionRead } from '../../../agent/layout-to-rendered.ts'
 import type { RouteStorage } from './model.ts'
 
 /** The normalized graph projection's source accessors over selected slab
@@ -22,13 +20,4 @@ export function routeProjectionRead(state: RouteStorage, canvas: number, members
     children: at => input.groups[at]!.children, members: at => membership.get(at) ?? input.groups[at]!.nodeIds,
     concurrency: at => input.groups[at]!.concurrencyRegion, headerHeight: at => input.groups[at]!.headerHeight,
   }
-}
-
-const objectSink: GraphProjectionSink<unknown> = { value: value => value, record: fields => projectionFromEntries(fields), list: values => values }
-
-/** The normalized graph projection of a read, as plain records: the view
- * `projectGraphPositioned` gives for the same rows. A non-finite value throws
- * the projection's own error. */
-export function projectRouteRead<Node, Edge, Group>(read: GraphProjectionRead<Node, Edge, Group>): FamilyPositionedView {
-  return projectGraphFields(read, objectSink) as FamilyPositionedView
 }

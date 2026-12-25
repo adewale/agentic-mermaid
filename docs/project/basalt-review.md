@@ -2900,7 +2900,16 @@ not a finding. Outside `src/basalt` the layer is -9,326 lines net.
   admission tests pass; the corpus digest changes only on xmiksay-396, as
   approved; the function is gone from a `c4.md#4` profile.
 
-Response:
+Response: fixed in `210632e31` and this commit. The first, output unchanged,
+deletes `fixedLabelGeometry`, `fixedLabelSeats` and the shared pass's fixed
+mode: C4 calls `settleCaptionGeometry` on its own records from
+`families/c4/caption-seats.ts`, with a plain move counter. The second deletes
+the charge. Over the 1,312 corpus renders only `xmiksay-mermaid-396-c4`
+changes, as described above, on every pipeline; its `verify` warnings and
+passed certificate are the same, and it is the only entry of the 450 in the
+geometry baseline to change. The caption now sits clear below its arrow,
+where it covered it. `families/c4` holds no `Object.freeze` and no
+`getOwnPropertyNames`. PERF-2's C4 entry is closed.
 
 ## Round 21, 25 December 2026, 01:35–02:05 UTC
 

@@ -1,19 +1,17 @@
-
-import { describe, expect, spyOn, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidASCII } from '../ascii/index.ts'
-import * as classSurfaces from '../class/owned-surfaces.ts'
-import { lowerClassDrawing } from '../class/renderer.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
 import { certifyDirectPaint } from '../scene/paint-certification.ts'
 import { resolveDiagramColors } from '../color-resolver.ts'
-import { CLASS_STYLE_DEFAULTS, finalizeClassOwnedSurfaces, layoutClassDiagram } from '../class/layout.ts'
-import { classTextBlock } from '../class/text-block.ts'
+import { layoutClass } from './helpers/class-layout.ts'
+import { basaltDrawing } from '../basalt/families/installed.ts'
+import { getFamily } from '../agent/families.ts'
+import { DefaultBackend } from '../scene/backend.ts'
+import { ClassLayoutNotRetainedError } from '../class/errors.ts'
 import { parseClassDiagram } from '../class/parser.ts'
-import { assertClassElkSelfContactsClear, constructClassElkSelfContacts } from '../class/elk-contacts.ts'
-import { type ClassMarkerAdmissionWork, createClassMarkerAdmissionWork } from '../class/marker-admission-work.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -23,11 +21,7 @@ import { graphStressSamples } from '../../eval/layout-compare/generated.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { paintVerdictBesideUnmeasuredText } from './helpers/paint-verdict.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
-// The original Class layout also serves the input Basalt's class kit declines
-// (self contacts the ELK contact constructor builds, header-route repair).
-// Tests that inject ELK geometry reach only it: Basalt places through the ELK
-// kernel, not elkLayoutSync.
-import { onOriginalPath as onOriginalClassLayout } from './helpers/original-path.ts'
+import type { PositionedClassDiagram } from '../class/types.ts'
 
 /** The Class layout hook's own output for a source, as every public surface consumes it. */
 function positionedClass(source: string, renderOptions: Parameters<typeof renderMermaidSVGWithReceipt>[1] = {}): PositionedClassDiagram {
@@ -46,7 +40,7 @@ describe('Class layout backends', () => {
     const source = `classDiagram\ndirection ${direction}\nAnimal <|-- Dog\nAnimal <|-- Cat\nAnimal <|-- Bird`
       .replace(/Animal <\|-- (\w+)/g, (_, child: string) => reversed ? `${child} --|> Animal` : `Animal <|-- ${child}`)
     const diagram = parseClassDiagram(toMermaidLines(source)), before = structuredClone(diagram)
-    const positioned = layoutClassDiagram(diagram, elkOptions)
+    const positioned = layoutClass(diagram, elkOptions)
     expect(diagram).toEqual(before)
     const parent = positioned.classes.find(cls => cls.id === 'Animal')!
     const children = positioned.classes.filter(cls => cls.id !== 'Animal')
@@ -62,7 +56,7 @@ describe('Class layout backends', () => {
 
   test('balances a namespace-local realization fan without losing its containment', () => {
     const source = 'classDiagram\nnamespace Domain {\nclass Animal\nclass Dog\nclass Cat\nclass Bird\n}\nDog ..|> Animal\nCat ..|> Animal\nBird ..|> Animal'
-    const positioned = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), elkOptions)
+    const positioned = layoutClass(parseClassDiagram(toMermaidLines(source)), elkOptions)
     const parent = positioned.classes.find(cls => cls.id === 'Animal')!, frame = positioned.namespaces[0]!
     const children = positioned.classes.filter(cls => cls.id !== 'Animal').map(cls => cls.x + cls.width / 2)
     expect(parent.x + parent.width / 2).toBeCloseTo((Math.min(...children) + Math.max(...children)) / 2, 8)
@@ -112,9 +106,9 @@ describe('Class layout backends', () => {
     expect(rendered.svg).toContain('data-id="N127"')
     // Unit-test scene assertions use the Scene adapter. Also consume the real
     // direct emission ledger used by plain Node and browser entry points.
-    const positioned = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
+    const positioned = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
     const context = { positioned, colors: resolveDiagramColors(options, {}), resolved: { renderOptions: options } }
-    const drawing = drawDirect(factory => lowerClassDrawing(factory, context), context, 'class')
+    const drawing = drawDirect(factory => basaltDrawing<PositionedClassDiagram>('class')(factory, context), context, 'class')
     expect(certifyDirectPaint(drawing.header, drawing.paint)).toMatchObject({ status: 'passed', issues: [] })
   })
 
@@ -182,9 +176,9 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const source = fixture.replace('direction LR', `direction ${direction}`)
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
-    const placed = layoutClassDiagram(model, elkOptions)
+    const placed = layoutClass(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutClassDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutClass(model, elkOptions)).toEqual(placed)
     expect(placed.classes.map(cls => [cls.id, cls.label, cls.annotation, cls.attributes, cls.methods])).toEqual(model.classes.map(cls => [cls.id, cls.label, cls.annotation, cls.attributes, cls.methods]))
     expect(placed.relationships.map(({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label }) => ({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label }))).toEqual(
       model.relationships.map(({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label }) => ({ from, to, type, fromType, toType, markerAt, lineStyle, fromCardinality, toCardinality, label })),
@@ -231,7 +225,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
   )('retains $name with $backend', ({ source, backend }) => {
     const options = { graphLayout: {} }
     const parsed = parseClassDiagram(toMermaidLines(source)),
-      placed = layoutClassDiagram(parsed, options)
+      placed = layoutClass(parsed, options)
     expect(placed.classes.map(cls => [cls.id, cls.label, cls.isInterface])).toEqual(parsed.classes.map(cls => [cls.id, cls.label, cls.isInterface || undefined]))
     expect(placed.namespaces.map(ns => ns.id)).toEqual(source.includes('namespace Outer') ? ['Outer', 'Outer.Domain'] : source.includes('namespace Domain') ? ['Domain'] : [])
     expect(placed.notes.map(note => [note.for, note.text])).toEqual(parsed.notes.map(note => [note.for, note.text]))
@@ -260,9 +254,9 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const source = compoundFixture.replace('direction TB', `direction ${direction}`)
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
-    const placed = layoutClassDiagram(model, elkOptions)
+    const placed = layoutClass(model, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutClassDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutClass(model, elkOptions)).toEqual(placed)
     expect(new Map(placed.classes.map(cls => [cls.id, [cls.label, cls.attributes, cls.methods, cls.annotation, Boolean(cls.isInterface)]]))).toEqual(new Map(model.classes.map(cls => [cls.id, [cls.label, cls.attributes, cls.methods, cls.annotation, Boolean(cls.isInterface)]])))
     expect(placed.classes).toHaveLength(model.classes.length)
     expect(placed.classes.map(cls => cls.id)).toContain('class-namespace:Platform')
@@ -305,7 +299,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     expect(renderMermaidSVGWithReceipt(parsed.value, elkOptions).svg).toBe(result.svg)
     expect(layoutMermaidWithReceipt(compoundFixture, elkOptions).receipt.layoutDecisions).toEqual(result.receipt.layoutDecisions)
     expect(renderMermaidPNGWithReceipt(compoundFixture, elkOptions).receipt.layoutDecisions).toEqual(result.receipt.layoutDecisions)
-    const flat = layoutClassDiagram(parseClassDiagram(toMermaidLines(compoundFixture)), { ...elkOptions, class: { hierarchicalNamespaces: false } })
+    const flat = layoutClass(parseClassDiagram(toMermaidLines(compoundFixture)), { ...elkOptions, class: { hierarchicalNamespaces: false } })
     expect(flat.namespaces).toHaveLength(3)
     expect(flat.namespaces.every(ns => ns.parentId === undefined)).toBe(true)
     for (const source of ['classDiagram\nnamespace Empty {\n}', '---\ntitle: Empty namespaces\n---\nclassDiagram\nnamespace Outer {\nnamespace Inner {\n}\n}']) {
@@ -366,7 +360,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
   )('routes $name without inventing ancestors with $backend', ({ declarations, groups, backend }) => {
     const source = `classDiagram\n${declarations}\n\`ns:Domain.Left\` "1" --> "many" \`class-namespace:Domain.Right\` : first relation\n\`ns:Domain.Left\` -- \`class-namespace:Domain.Right\` : parallel relation`
     const options = { graphLayout: {} }
-    const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
+    const placed = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
     expect(placed.namespaces.map(ns => [ns.id, ns.parentId, ns.classIds])).toEqual(groups)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual([
       ['ns:Domain.Left', 'class-namespace:Domain.Right', 'first relation'],
@@ -430,23 +424,7 @@ B ..|> D : translates request payload
 B ..|> E
 C ..|> F : sends a notification payload`
     const model = parseClassDiagram(toMermaidLines(source))
-    const originalReservation = classSurfaces.classMarkerHeaderInsets
-    const reservations: Array<{ work: NonNullable<Parameters<typeof originalReservation>[3]>; operations: number; retry: boolean }> = []
-    const reservation = spyOn(classSurfaces, 'classMarkerHeaderInsets').mockImplementation((diagram, style, current, work, retry) => {
-      reservations.push({ work: work!, operations: work!.operations, retry: retry ?? false })
-      return originalReservation(diagram, style, current, work, retry)
-    })
-    const producer = spyOn(elk, 'elkLayoutSync')
-    let placed!: ReturnType<typeof layoutClassDiagram>
-    try {
-      placed = layoutClassDiagram(model, elkOptions)
-      // The cross-namespace branches cross their bands beside the titles, so
-      // no header crossing remains to spend a capacity retry on.
-      expect(producer).toHaveBeenCalledTimes(2)
-      expect(reservations.filter(entry => entry.retry)).toHaveLength(0)
-      expect(reservations.every(entry => entry.work === reservations[0]!.work)).toBe(true)
-      expect(reservations[0]!.work.exhausted).toBe(false)
-    } finally { producer.mockRestore(); reservation.mockRestore() }
+    const placed = layoutClass(model, elkOptions)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
     const result = renderMermaidSVGWithReceipt(source, elkOptions)
     const tags = scanSvgStartTags(result.svg).map(tag => Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])))
@@ -598,9 +576,9 @@ note "free note 37"
     const options = { graphLayout: {} }
     const model = parseClassDiagram(toMermaidLines(source)),
       original = structuredClone(model)
-    const placed = layoutClassDiagram(model, options)
+    const placed = layoutClass(model, options)
     expect(model).toEqual(original)
-    expect(layoutClassDiagram(model, options)).toEqual(placed)
+    expect(layoutClass(model, options)).toEqual(placed)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
     const rendered = renderMermaidSVGWithReceipt(source, options)
     expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
@@ -640,7 +618,7 @@ note "free note 37"
     const source = 'classDiagram\nnamespace Outer["Outer empty label"] {\nnamespace Inner["Inner empty label"] {\nnamespace Leaf["Leaf empty label"] {\n}\n}\n}\nnamespace Empty["Standalone empty label"] {\n}\nnote "Empty frame note"'
     for (const hierarchicalNamespaces of [true, false]) {
       const options = { ...(backend === 'default' ? {} : { graphLayout: {} }), class: { hierarchicalNamespaces } }
-      const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
+      const placed = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
       expect(placed.classes).toEqual([])
       expect(placed.namespaces.map(ns => [ns.id, ns.parentId, ns.label, ns.classIds])).toEqual([
         ['Outer', undefined, 'Outer empty label', []],
@@ -687,7 +665,7 @@ note "free note 37"
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error('notes-only Class must parse')
     const options = { graphLayout: {} }
-    const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)), options)
+    const placed = layoutClass(parseClassDiagram(toMermaidLines(source)), options)
     expect(placed.classes).toEqual([])
     expect(placed.namespaces).toEqual([])
     expect(placed.notes.map(note => note.text)).toEqual(['First standalone note', 'Second standalone note'])
@@ -704,191 +682,6 @@ note "free note 37"
   })
 })
 
-import { classCarrierEntersMarker, classMarkerEntersBox, classMarkerHeaderInsets, classNewMiterEntersMarker, classSegmentEntersBox, repairClassHeaderRoutes, repairClassNoteSeats } from '../class/owned-surfaces.ts'
-import { classMarkerPieces } from '../class/relationship-paint.ts'
-import * as elk from '../elk-instance.ts'
-import { diagramTitleBand, resolveRenderStyle } from '../styles.ts'
-
-describe('complete Class owned surfaces', () => {
-  const inside = (a: any, b: any, r: any) => (a.x === b.x ? a.x > r.x && a.x < r.x + r.width && Math.max(a.y, b.y) > r.y && Math.min(a.y, b.y) < r.y + r.height : a.y === b.y ? a.y > r.y && a.y < r.y + r.height && Math.max(a.x, b.x) > r.x && Math.min(a.x, b.x) < r.x + r.width : false)
-  function fixed(graph: any, kind: string) {
-    const children = graph.children.map((c: any) => ({ ...c })),
-      g = children.find((c: any) => c.children),
-      byId = new Map<string, any>(children.map((c: any) => [c.id, c]))
-    let points: any[]
-    if (kind === 'note') {
-      for (const [id, x] of [
-        ['S', 40],
-        ['T', 500],
-        ['U', 644],
-      ] as const)
-        Object.assign(byId.get(id), { x, y: 100 })
-      const s: any = byId.get('S'),
-        t: any = byId.get('T')
-      points = [
-        { x: s.x + s.width, y: s.y + s.height / 2 },
-        { x: t.x, y: t.y + t.height / 2 },
-      ]
-    } else if (kind === 'horizontal') {
-      Object.assign(g, { x: 240, y: 40, width: 280, height: 240 })
-      g.children = g.children.map((c: any) => ({ ...c, x: 60, y: 80 }))
-      const a: any = byId.get('A'),
-        b: any = byId.get('B')
-      Object.assign(a, { x: 40, y: 40 })
-      Object.assign(b, { x: 640, y: 40 })
-      points = [
-        { x: a.x + a.width, y: a.y + a.height / 2 },
-        { x: b.x, y: b.y + b.height / 2 },
-      ]
-    } else {
-      Object.assign(g, { x: 40, y: 40, width: 300, height: 240 })
-      const top = kind === 'marker' ? Number(/top=([\d.]+)/.exec(g.layoutOptions['elk.padding'])![1]) : 80
-      g.children = g.children.map((c: any) => ({ ...c, x: 100, y: top }))
-      const a = g.children[0],
-        b: any = byId.get('B')
-      Object.assign(b, { x: 500, y: 40 })
-      const start = { x: 40 + a.x + a.width / 2, y: 40 + a.y }
-      points = kind === 'marker' ? [start, { x: start.x, y: 69 }, { x: 480, y: 69 }, { x: 480, y: 140 }, { x: b.x + b.width / 2, y: 140 }, { x: b.x + b.width / 2, y: b.y + b.height }] : [start, { x: start.x, y: 20 }, { x: b.x + b.width / 2, y: 20 }, { x: b.x + b.width / 2, y: b.y }]
-    }
-    return { ...graph, width: 850, height: 320, children, edges: graph.edges.map((e: any) => ({ ...e, sections: [{ id: 'section', startPoint: points[0], bendPoints: points.slice(1, -1), endPoint: points.at(-1) }] })) }
-  }
-  for (const kind of ['note', 'vertical', 'horizontal', 'marker'])
-    test(`complete Class owned surfaces: ${kind}`, () => {
-      const source =
-        kind === 'note'
-          ? 'classDiagram\ndirection LR\nclass S\nclass T\nclass U\nS --> T\nnote for T "owned note"'
-          : kind === 'horizontal'
-            ? 'classDiagram\ndirection LR\nnamespace G {\nclass C\n}\nclass A\nclass B\nA --> B'
-            : `classDiagram\ndirection BT\nnamespace G {\nclass A\n}\nclass B\nA ${kind === 'marker' ? '<|--' : '-->'} B`
-      const model = parseClassDiagram(toMermaidLines(source)),
-        before = structuredClone(model),
-        calls: any[] = []
-      const spy = spyOn(elk, 'elkLayoutSync').mockImplementation((graph: any) => {
-        calls.push(structuredClone(graph))
-        return fixed(graph, kind)
-      })
-      try {
-        const p = layoutClassDiagram(model, { graphLayout: {} })
-        expect(model).toEqual(before)
-        expect(p.relationships).toHaveLength(1)
-        expect(p.relationships[0]!.from).toBe(kind === 'note' ? 'S' : 'A')
-        expect(p.relationships[0]!.to).toBe(kind === 'note' ? 'T' : 'B')
-        const points = p.relationships[0]!.points
-        // A route leaving G may cross its band edge to edge, vertically,
-        // beside the one-letter title (which ends well inside x + 40).
-        const besideTitle = (a: any, b: any, h: any) => a.x === b.x && a.x > h.x + 40 && Math.min(a.y, b.y) <= h.y && Math.max(a.y, b.y) >= h.y + h.headerHeight
-        for (const h of p.namespaces) for (let i = 1; i < points.length; i++) expect(inside(points[i - 1], points[i], { ...h, height: h.headerHeight }) && !besideTitle(points[i - 1], points[i], h)).toBe(false)
-        for (const note of p.notes) for (let i = 1; i < points.length; i++) expect(inside(points[i - 1], points[i], { x: note.x + 2, y: note.y + 2, width: note.width - 4, height: note.height - 4 })).toBe(false)
-        if (kind === 'note') {
-          expect(points).toEqual([
-            { x: 160, y: 124.45 },
-            { x: 500, y: 124.45 },
-          ])
-          expect(p.notes[0]!.for).toBe('T')
-          expect(p.notes[0]!.targetX).toBeDefined()
-        }
-        if (kind === 'marker') {
-          const a = p.classes.find((c: any) => c.id === 'A')!,
-            g = p.namespaces[0]!
-          // Actual triangle vertices extend12px along the outgoing normal, plus.75px stroke.
-          expect(a.y - 12.75).toBeGreaterThanOrEqual(g.y + g.headerHeight)
-          expect(calls.length).toBeLessThanOrEqual(3)
-        }
-      } finally {
-        spy.mockRestore()
-      }
-    })
-})
-
-test.each(['A', 'C'])('a note for %s can clear marked faces and adjacent columns through a corner seat', targetId => {
-  const classes = [
-    { id: 'A', x: 40, y: 40 }, { id: 'B', x: 40, y: 148.9 },
-    { id: 'C', x: 180, y: 40 }, { id: 'D', x: 180, y: 148.9 },
-    { id: 'E', x: 320, y: 40 }, { id: 'F', x: 320, y: 148.9 },
-  ].map(node => ({ ...node, label: node.id, width: 120, height: 48.9, headerHeight: 32.9, attrHeight: 8, methodHeight: 8, attributes: [], methods: [] }))
-  const target = classes.find(node => node.id === targetId)!
-  const diagram: import('../class/types.ts').PositionedClassDiagram = {
-    width: 634, height: 240, classes, namespaces: [],
-    relationships: [
-      { from: 'A', to: 'B', type: 'inheritance', markerAt: 'both', points: [{ x: 100, y: 88.9 }, { x: 100, y: 148.9 }] },
-      { from: 'C', to: 'D', type: 'composition', markerAt: 'both', points: [{ x: 240, y: 88.9 }, { x: 240, y: 148.9 }] },
-      { from: 'E', to: 'F', type: 'dependency', markerAt: 'both', points: [{ x: 380, y: 88.9 }, { x: 380, y: 148.9 }] },
-    ],
-    notes: [{ for: targetId, text: 'base type', x: 504, y: 40, width: 90, height: 40, targetX: target.x + target.width, targetY: 64.45, noteX: 504, noteY: 60 }],
-  }
-  const relationships = structuredClone(diagram.relationships)
-  repairClassNoteSeats(diagram, resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), 40)
-  expect(diagram.relationships).toEqual(relationships)
-  const note = diagram.notes[0]!
-  expect([note.for, note.text]).toEqual([targetId, 'base type'])
-  expect(note.targetY).toBe(target.y + target.height)
-  expect(note.targetX!).toBeGreaterThan(target.x + 66)
-  expect(note.targetX!).toBeLessThan(target.x + target.width)
-  // The gap between the two marked columns is literal independent evidence:
-  // left marker ink ends before x+66; the next marker begins after x+193.
-  expect(note.x).toBeGreaterThan(target.x + 66)
-  expect(note.x + note.width).toBeLessThan(target.x + 193)
-  expect(note.y).toBeGreaterThan(88.9)
-  expect(note.y + note.height).toBeLessThan(148.9)
-  expect(note.noteX).toBeGreaterThanOrEqual(note.x + 2)
-  expect(note.noteX).toBeLessThanOrEqual(note.x + note.width - 2)
-  expect(note.noteY).toBe(note.y)
-})
-
-test('header detour cannot cross the preserved source prefix', () => {
-  const points = [
-      { x: 30, y: 55 },
-      { x: 45, y: 55 },
-      { x: 45, y: 30 },
-      { x: 55, y: 30 },
-      { x: 55, y: 70 },
-    ],
-    diagram: any = {
-      width: 100,
-      height: 100,
-      classes: [
-        { id: 'S', x: 20, y: 50, width: 10, height: 10 },
-        { id: 'T', x: 50, y: 70, width: 10, height: 10 },
-      ],
-      namespaces: [{ id: 'G', label: 'G', x: 50, y: 50, width: 10, height: 40, headerHeight: 10, classIds: ['T'] }],
-      notes: [],
-      relationships: [{ from: 'S', to: 'T', type: 'link-solid', markerAt: 'none', points: structuredClone(points) }],
-    }
-  repairClassHeaderRoutes(diagram, resolveRenderStyle({}, CLASS_STYLE_DEFAULTS))
-  const route = diagram.relationships[0].points
-  expect(route.slice(0, 4)).toEqual(points.slice(0, 4))
-  expect(route.at(-1)).toEqual({ x: 55, y: 70 })
-  // Literal independent crossing witness: no later V may enter the unchanged
-  // first H's strict interior(30,45) at y55. The old left detour crossed x42.
-  expect(route.some((p: any, i: number) => i > 1 && p.x === route[i - 1].x && p.x > 30 && p.x < 45 && Math.min(p.y, route[i - 1].y) < 55 && Math.max(p.y, route[i - 1].y) > 55)).toBe(false)
-})
-test('canonical triangle empty AABB corner is clear, real fill/base stroke is occupied', () => {
-  const descriptor: any = {
-    id: 'triangle',
-    shape: 'triangle',
-    orient: 'auto',
-    geometry: {
-      kind: 'polygon',
-      points: [
-        { x: 0, y: 0 },
-        { x: 12, y: 5 },
-        { x: 0, y: 10 },
-      ],
-    },
-    paint: { fill: '#fff', stroke: '#000', strokeWidth: '1.5' },
-  }
-  const pieces = classMarkerPieces(descriptor, { x: 0, y: 0 }, { x: 1, y: 0 }, 'end', 1)
-  expect(classMarkerEntersBox(pieces, { x: 11, y: -28, width: 30, height: 29 })).toBe(false)
-  expect(classMarkerEntersBox(pieces, { x: 1, y: 3, width: 1, height: 2 })).toBe(true)
-  expect(classMarkerEntersBox(pieces, { x: -0.5, y: 3, width: 0.25, height: 2 })).toBe(true)
-})
-test('serialized rectangle faces use exact decimal equality, not a clearance epsilon', () => {
-  const box = { x: 398.529, y: 100, width: 135.33, height: 50 }
-  expect(classSegmentEntersBox({ x: 533.859, y: 110 }, { x: 540, y: 110 }, box)).toBe(false)
-  expect(classSegmentEntersBox({ x: 533.8589, y: 110 }, { x: 533.8589, y: 120 }, box)).toBe(true)
-  expect(classSegmentEntersBox({ x: 533.859, y: 110 }, { x: 533.859, y: 120 }, box)).toBe(false)
-})
-
 test('ELK bends one roundoff apart still leave outward card contacts on a wide tree', () => {
   // Wider cards place this tree's lower ranks near x 6500, where ELK spells one
   // vertical leg's ends 6527.03333333333 and 6527.033333333329; SVG writes
@@ -903,85 +696,15 @@ test('ELK bends one roundoff apart still leave outward card contacts on a wide t
   expect(layout.edges.map(edge => [edge.from, edge.to])).toEqual(Array.from({ length: 79 }, (_, index) => [`C${Math.floor(index / 2)}`, `C${index + 1}`]))
 })
 
-test('new orthogonal miter ink includes the corner outside both butt strips', async () => {
-  const pieces: any = [
-      {
-        kind: 'polygon',
-        points: [
-          { x: 10.2, y: -0.3 },
-          { x: 10.3, y: -0.3 },
-          { x: 10.3, y: -0.2 },
-          { x: 10.2, y: -0.2 },
-        ],
-      },
-    ],
-    route = [
-      { x: 0, y: 0 },
-      { x: 10, y: 0 },
-      { x: 10, y: 10 },
-    ]
-  expect(classCarrierEntersMarker(route[0]!, route[1]!, pieces, 1)).toBe(false)
-  expect(classCarrierEntersMarker(route[1]!, route[2]!, pieces, 1)).toBe(false)
-  expect(classNewMiterEntersMarker(route, [], pieces, 1)).toBe(true)
-  expect(classNewMiterEntersMarker(route, route, pieces, 1)).toBe(false)
-})
-
-test('rounded header detour cannot cut through a foreign card and uses the opposite lane', async () => {
-  const { projectRoundedConnectorPath } = await import('../scene/rounded-connector-path.ts')
-  const diagram: any = {
-    width: 300,
-    height: 450,
-    classes: [
-      { id: 'S', x: 90, y: 80, width: 20, height: 20 },
-      { id: 'T', x: 90, y: 360, width: 20, height: 20 },
-      { id: 'foreign', x: 90, y: 235, width: 5, height: 5 },
-    ],
-    namespaces: [{ id: 'G', label: 'G', x: 50, y: 250, width: 100, height: 100, headerHeight: 60, classIds: [] }],
-    notes: [],
-    relationships: [
-      {
-        from: 'S',
-        to: 'T',
-        type: 'link-solid',
-        markerAt: 'none',
-        points: [
-          { x: 100, y: 100 },
-          { x: 100, y: 360 },
-        ],
-      },
-    ],
-  }
-  // Old left Q: start(100,221), control(100,246), end(75,246).
-  // Its Bernstein midpoint(93.75,239.75) is strictly inside foreign.
-  expect(93.75 > 90 && 93.75 < 95 && 239.75 > 235 && 239.75 < 240).toBe(true)
-  const style = resolveRenderStyle({ styleFace: { edge: { bendRadius: 25 } } }, CLASS_STYLE_DEFAULTS)
-  repairClassHeaderRoutes(diagram, style)
-  const route = diagram.relationships[0].points,
-    projection = projectRoundedConnectorPath(route, 25, { metric: 'manhattan' })
-  const d = (projection.geometry as any).d
-  let start: any
-  for (const m of d.matchAll(/([MLQ])([^MLQ]+)/g)) {
-    const v = m[2]!.trim().split(/[ ,]+/).map(Number)
-    if (m[1] === 'Q') {
-      const point = { x: (start.x + 2 * v[0]! + v[2]!) / 4, y: (start.y + 2 * v[1]! + v[3]!) / 4 }
-      expect(point.x > 90 && point.x < 95 && point.y > 235 && point.y < 240).toBe(false)
-      start = { x: v[2], y: v[3] }
-    } else start = { x: v[0], y: v[1] }
-  }
-  expect(route.some((p: any) => p.x > 150)).toBe(true)
-  expect(route[0]).toEqual({ x: 100, y: 100 })
-  expect(route.at(-1)).toEqual({ x: 100, y: 360 })
-})
-
 test.each([false, true])('retains a proved note seat outside obstructed columns with title=%s', titled => {
   const source = 'classDiagram\nAnimal <|--|> Zebra\nWhole *--o Part\nCaller <..> Callee\nSearchable ()-- Index\nnote for Animal "base type"\nclick Animal href "https://example.com/animal"'
   const model = parseClassDiagram(toMermaidLines(source))
   if (titled) model.title = 'Owned note title'
   const before = structuredClone(model),
     options = { graphLayout: {}, embedFontImport: false }
-  const placed = layoutClassDiagram(model, options),
+  const placed = layoutClass(model, options),
     retained = structuredClone(placed)
-  expect(layoutClassDiagram(model, options)).toEqual(retained)
+  expect(layoutClass(model, options)).toEqual(retained)
   expect(placed).toEqual(retained)
   expect(model).toEqual(before)
   expect(placed.classes.map(node => [node.id, node.label, node.href, node.isInterface])).toEqual(model.classes.map(node => [node.id, node.label, node.href, node.isInterface || undefined]))
@@ -1076,7 +799,7 @@ describe('class notes sit beside their own class on a free side', () => {
   }
   test.each(cases)('$direction $name', ({ direction, name: caseName, body }) => {
     const source = `classDiagram\ndirection ${direction}\n${body}`
-    const placed = layoutClassDiagram(parseClassDiagram(toMermaidLines(source)))
+    const placed = layoutClass(parseClassDiagram(toMermaidLines(source)))
     const findings: string[] = []
     expect(placed.notes.map(note => note.for ?? null)).toEqual([...body.matchAll(/note(?: for (\w+))? "/g)].map(m => m[1] ?? null))
     for (const note of placed.notes) {
@@ -1100,243 +823,11 @@ describe('class notes sit beside their own class on a free side', () => {
   })
 })
 
-import * as classMarkerAdmission from '../class/marker-admission.ts'
-import { LayoutCertificationError, withGraphLayoutDecisionObserver } from '../layout/backend.ts'
-import { resolveRenderRequest } from '../render-contract.ts'
-
-describe('Class marker meaning before producer selection', () => {
-  const modelSource = 'classDiagram\nclass S\nclass T\nS o-- T\nS <|-- T'
-  const paths = (separation: number) => [
-    [
-      { x: 200, y: 120 },
-      { x: 180, y: 120 },
-      { x: 180, y: 80 },
-      { x: 580, y: 80 },
-      { x: 580, y: 120 },
-      { x: 600, y: 120 },
-    ],
-    [
-      { x: 200, y: 120 + separation },
-      { x: 170, y: 120 + separation },
-      { x: 170, y: 60 },
-      { x: 560, y: 60 },
-      { x: 560, y: 130 },
-      { x: 600, y: 130 },
-    ],
-  ]
-  function controlled(separation: number) {
-    let elkCalls = 0
-    const stock = spyOn(elk, 'elkLayoutSync').mockImplementation((graph: any): any => {
-      elkCalls++
-      const routes = paths(separation)
-      return {
-        ...graph,
-        width: 900,
-        height: 300,
-        children: graph.children.map((child: any, index: number) => ({ ...child, x: index ? 600 : 200, y: 100 })),
-        edges: graph.edges.map((edge: any, index: number) => ({ ...edge, sections: [{ id: 'section', startPoint: routes[index]![0], bendPoints: routes[index]!.slice(1, -1), endPoint: routes[index]!.at(-1) }] })),
-      }
-    })
-    return {
-      stock,
-      counts: () => ({ elkCalls }),
-      restore: () => {
-        stock.mockRestore()
-      },
-    }
-  }
-  test('rejects real later-fill marker loss in ELK before recording selected', () => {
-    const producer = controlled(3.865),
-      decisions: unknown[] = []
-    try {
-      // Earlier aggregation's lower-left stroke midpoint is(191,122.5).
-      // All three independent half-plane distances place it in the later
-      // triangle's opaque fill, beyond its own .75px outline.
-      const triangle = [
-          { x: 188, y: 118.865 },
-          { x: 200, y: 123.865 },
-          { x: 188, y: 128.865 },
-        ],
-        witness = { x: 191, y: 122.5 }
-      for (let i = 0; i < triangle.length; i++) {
-        const a = triangle[i]!,
-          b = triangle[(i + 1) % triangle.length]!,
-          dx = b.x - a.x,
-          dy = b.y - a.y
-        expect((dx * (witness.y - a.y) - dy * (witness.x - a.x)) / Math.hypot(dx, dy)).toBeGreaterThan(0.75)
-      }
-      expect(() =>
-        withGraphLayoutDecisionObserver(
-          d => decisions.push(d),
-          () => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }),
-        ),
-      ).toThrow(LayoutCertificationError)
-      expect(decisions).toEqual([])
-      expect(producer.counts()).toEqual({ elkCalls: 1 })
-    } finally {
-      producer.restore()
-    }
-  })
-  test('does not exempt distinct glyph meanings merely because anchors coincide in ELK', () => {
-    const producer = controlled(0)
-    try {
-      expect(() => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} })).toThrow(LayoutCertificationError)
-    } finally {
-      producer.restore()
-    }
-  })
-  test('retains separated marker ink but refuses shared positive carrier stems in ELK', async () => {
-    const separated = controlled(20)
-    try {
-      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }).relationships).toHaveLength(2)
-    } finally {
-      separated.restore()
-    }
-    const shared = controlled(0)
-    try {
-      const identical = parseClassDiagram(toMermaidLines(modelSource.replace('o--', '<|--')))
-      // Identical coincident marker repaint is sound in the marker-only proof.
-      // These controlled branches ALSO share a positive carrier stem; that
-      // unrelated scaffold is not an admission exception for the whole output.
-      const { resolveDiagramColors } = await import('../color-resolver.ts')
-      const style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS)
-      expect(() => classMarkerAdmission.assertClassMarkerMeaning({ width: 900, height: 300, classes: [], notes: [], namespaces: [], relationships: identical.relationships.map((rel, i) => ({ ...rel, points: paths(0)[i]! })) }, style, resolveDiagramColors({}, {}))).not.toThrow()
-      expect(() => layoutClassDiagram(identical, { graphLayout: {} })).toThrow('uncertified shared contact')
-    } finally {
-      shared.restore()
-    }
-  })
-  test('uses effective transparent and unknown palette paint without inventing opaque fill', () => {
-    const producer = controlled(3.865)
-    try {
-      for (const bg of ['transparent', 'rgba(255,255,255,0.5)']) {
-        const request = resolveRenderRequest(modelSource, { graphLayout: {}, style: { colors: { bg } } })
-        expect(request.renderOptions.bg).toBe(bg)
-        expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), request.renderOptions, request.appearance.face).relationships).toHaveLength(2)
-      }
-      // Direct unpainted callers can carry unresolved paint. It is not an
-      // opaque-cover proof, nor a claim this token is public Style input.
-      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {}, bg: 'var(--unknown-background)' }).relationships).toHaveLength(2)
-    } finally {
-      producer.restore()
-    }
-  })
-  test('retains canonical first-party marker authority and leaves unknown custom paint uncertain', () => {
-    const producer = controlled(3.865)
-    try {
-      for (const backend of ['backend:default', 'backend:rough', 'backend:hybrid']) expect(() => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }, undefined, backend)).toThrow(LayoutCertificationError)
-      expect(layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), { graphLayout: {} }, undefined, 'backend:unknown-host').relationships).toHaveLength(2)
-    } finally {
-      producer.restore()
-    }
-  })
-  test('resolves palette once and debits the same request ledger before the final marker proof', () => {
-    const producer = controlled(20),
-      decisions: any[] = [],
-      proofCalls: { ledger: ClassMarkerAdmissionWork; before: number; after: number }[] = []
-    const originalAdmission = classMarkerAdmission.assertClassMarkerMeaning,
-      proof = spyOn(classMarkerAdmission, 'assertClassMarkerMeaning').mockImplementation((diagram, style, colors, ledger) => {
-        const call = { ledger: ledger!, before: ledger!.operations, after: ledger!.operations }
-        proofCalls.push(call)
-        try {
-          return originalAdmission(diagram, style, colors, ledger)
-        } finally {
-          call.after = ledger!.operations
-        }
-      })
-    let paletteReads = 0
-    const options = {
-      graphLayout: {},
-      get bg() {
-        paletteReads++
-        return '#FFFFFF'
-      },
-    }
-    try {
-      const result = withGraphLayoutDecisionObserver(
-        d => decisions.push(d),
-        () => layoutClassDiagram(parseClassDiagram(toMermaidLines(modelSource)), options),
-      )
-      expect(result.relationships).toHaveLength(2)
-      expect(producer.counts()).toEqual({ elkCalls: 1 })
-      expect(decisions).toHaveLength(1)
-      expect(decisions[0].selected).toBe('elk')
-      expect(decisions[0].attempts.map((attempt: any) => [attempt.backend, attempt.outcome])).toEqual([
-        ['elk', 'selected'],
-      ])
-      expect(paletteReads).toBe(1)
-      expect(proofCalls).toHaveLength(1)
-      // Measured face reservation debits this request before its final ink proof.
-      expect(proofCalls[0]!.before).toBeGreaterThan(0)
-      expect(proofCalls[0]!.after).toBeGreaterThan(proofCalls[0]!.before)
-    } finally {
-      proof.mockRestore()
-      producer.restore()
-    }
-  })
-})
-
-import { classElkMarkerMinimums } from '../class/marker-port-capacity.ts'
-import type { PositionedClassDiagram, PositionedClassRelationship } from '../class/types.ts'
-
-describe('ELK Class measured marker face capacity', () => {
-  const card = (id: string, x: number, y: number, height: number) => ({ id, label: id, attributes: [], methods: [], x, y, width: 120, height, headerHeight: 32.9, attrHeight: 8, methodHeight: height - 40.9 })
-  const relation = (y: number, marked: boolean): PositionedClassRelationship => ({
-    from: 'ns:Domain',
-    to: 'T',
-    type: marked ? 'aggregation' : 'link-solid',
-    markerAt: marked ? 'from' : 'none',
-    lineStyle: 'solid',
-    points: [
-      { x: 220, y },
-      { x: 500, y },
-    ],
-  })
-  const placed = (height: number, relationships: PositionedClassRelationship[]): PositionedClassDiagram => ({ width: 800, height: 600, namespaces: [], notes: [], classes: [card('ns:Domain', 100, 100, height), card('T', 500, 0, 400)], relationships })
-  test('reserves real authored-card ink and all self-loop endpoint incidences without mutating the placement', () => {
-    const p = placed(48.9, [relation(110, true), relation(120, true), relation(130, false), relation(135, false)]),
-      style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS),
-      before = structuredClone(p),
-      work = createClassMarkerAdmissionWork(),
-      first = classElkMarkerMinimums(p, style, work)
-    expect(first.get('ns:Domain')!.height).toBeGreaterThan(p.classes[0]!.height)
-    expect(first.has('T')).toBe(false)
-    expect(p).toEqual(before)
-    p.relationships.push({
-      from: 'ns:Domain',
-      to: 'ns:Domain',
-      type: 'link-solid',
-      markerAt: 'none',
-      lineStyle: 'solid',
-      points: [
-        { x: 220, y: 140 },
-        { x: 260, y: 140 },
-        { x: 260, y: 145 },
-        { x: 220, y: 145 },
-      ],
-    })
-    const second = classElkMarkerMinimums(p, style, work)
-    expect(second.get('ns:Domain')!.height).toBeGreaterThan(first.get('ns:Domain')!.height)
-    expect(work.operations).toBeGreaterThan(0)
-    expect(work.exhausted).toBe(false)
-  })
-  test('retains a clear nonuniform mixed-marker face instead of imposing a common pitch', () => {
-    const p = placed(60, [relation(110, true), relation(122, true), ...Array.from({ length: 8 }, (_, index) => relation(136 + 2 * index, false))]),
-      before = structuredClone(p),
-      work = createClassMarkerAdmissionWork()
-    // Both diamond outlines fit within six pixels of their actual anchors;
-    // the remaining half-pixel stems have disjoint, deliberately denser seats.
-    expect(classElkMarkerMinimums(p, resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), work).size).toBe(0)
-    expect(p).toEqual(before)
-    expect(work.exhausted).toBe(false)
-  })
-})
-
 test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: true }, { name: 'ELK', backend: 'elk', hierarchicalNamespaces: false }] as const)('strict $name completes dense compound relationships with distinct visible markers', ({ backend, hierarchicalNamespaces }) => {
  const source = "---\ntitle: Class compact 33\n---\nclassDiagram\ndirection TB\nnamespace Root {\n  class `ns:Domain`[\"Card 33-0 WWW 👩‍💻\"] {\n    +String value0\n    +step0()\n  }\n  class `class-namespace:Domain`[\"Card 33-1 WWWWWWWWW\"] {\n    +String value1\n    +step1()\n  }\n  class `__interface_0`[\"Card 33-2 W\"] {\n    +String value2\n    +step2()\n  }\n  class `C3`[\"Card 33-3  👩‍💻\"] {\n    +String value3\n  }\n  class `C4`[\"Card 33-4 WWWW\"] {\n    +String value4\n    +step4()\n  }\n  class `C5`[\"Card 33-5 WWWWWWWWWWWW\"] {\n    +String value5\n  }\n  class `C6`[\"Card 33-6 WWWWWWWWWW 👩‍💻\"] {\n    +String value6\n    +step6()\n  }\n  class `C7`[\"Card 33-7 WWWWWWWWWWWW\"] {\n    +String value7\n  }\n  class `C8`[\"Card 33-8 \"] {\n    +String value8\n  }\n  class `C9`[\"Card 33-9 WWWWWWWWWW 👩‍💻\"] {\n    +String value9\n  }\n  class `C10`[\"Card 33-10 WWWWWWWWW\"] {\n    +String value10\n    +step10()\n  }\n  namespace Domain {\n    class `C11`[\"Card 33-11 WWW\"] {\n      +String value11\n    }\n    class `C12`[\"Card 33-12 WWWWWWWW 👩‍💻\"] {\n      +String value12\n    }\n    class `C13`[\"Card 33-13 \"] {\n      +String value13\n    }\n    class `C14`[\"Card 33-14 WWWWWWWWWWWW\"] {\n      +String value14\n      +step14()\n    }\n    class `C15`[\"Card 33-15 WWWWWWW 👩‍💻\"] {\n      +String value15\n      +step15()\n    }\n    class `C16`[\"Card 33-16 WWWWWWW\"] {\n      +String value16\n    }\n    class `C17`[\"Card 33-17 WWWWWWW\"] {\n      +String value17\n      +step17()\n    }\n    class `C18`[\"Card 33-18 WWWWWWW 👩‍💻\"] {\n      +String value18\n    }\n    class `C19`[\"Card 33-19 WWWWWWWWWWWW\"] {\n      +String value19\n    }\n    class `C20`[\"Card 33-20 WW\"] {\n      +String value20\n      +step20()\n    }\n    class `C21`[\"Card 33-21 WWWW 👩‍💻\"] {\n      +String value21\n    }\n    class `C22`[\"Card 33-22 WWWW\"] {\n      +String value22\n    }\n  }\n}\n`ns:Domain` \"1..*\" *-- `class-namespace:Domain` : edge 0 xxxxxxxx\n`ns:Domain` \"0..1\" ..> `__interface_0`\n`ns:Domain` \"1..*\" o-- `C3` : edge 2 xxxxxxxxxxxx\n`ns:Domain` \"1\" *-- `C4`\n`ns:Domain` \"1..*\" -- `C5` : edge 4 xxxxx\n`ns:Domain` \"1..*\" --> `C6`\n`ns:Domain` \"1\" <|-- `C7`\n`ns:Domain` \"0..1\" ..> `C8`\n`ns:Domain` \"*\" -- `C9` : edge 8 xxxxxxxxxxxx\n`ns:Domain` \"0..1\" *-- `C10`\n`ns:Domain` \"1\" --> `C11`\n`ns:Domain` \"0..1\" ..|> `C12`\n`ns:Domain` \"0..1\" --> `C13` : edge 12 xxxxxxxxxxxxxxx\n`ns:Domain` \"1\" ..|> `C14` : edge 13 x\n`ns:Domain` \"*\" ..|> `C15`\n`ns:Domain` \"1\" ..> `C16` : edge 15 xxxxxxxxxxxxxxxx\n`ns:Domain` \"0..1\" o-- `C17`\n`ns:Domain` \"*\" <|-- `C18`\n`ns:Domain` \"1\" *-- `C19` : edge 18 xxxxxxx\n`ns:Domain` \"0..1\" -- `C20`\n`ns:Domain` \"1\" ..|> `C21`\n`ns:Domain` \"*\" -- `C22`\n`class-namespace:Domain` \"0..1\" ..> `C22`\n`__interface_0` \"*\" ..|> `C22` : edge 23 xxxxxxxxxxxxxxxxxxxxxx\n`C3` \"*\" ..> `C22` : edge 24 \n`C4` \"1..*\" ..|> `C22` : edge 25 xxxxxxxxxxxxxxxxxxxx\n`C5` \"1..*\" -- `C22` : edge 26 xxxxxxxx\n`C6` \"1\" -- `C22` : edge 27 xxxxx\n`C7` \"0..1\" *-- `C22` : edge 28 xxxxxxxxxxxxxxxxxxxx\n`C8` \"*\" -- `C22`\n`C9` \"0..1\" ..> `C22` : edge 30 xxxx\n`C10` \"1\" ..> `C22` : edge 31 xxxxxxxxxxxxxxxxxxx\n`C11` \"1..*\" *-- `C22` : edge 32 xxxxxxxx\n`C12` \"0..1\" ..> `C22`\n`C13` \"1..*\" o-- `C22` : edge 34 xxxxxxxxxxxx\n`C14` \"1\" *-- `C22`\n`C15` \"1..*\" -- `C22` : edge 36 xxxxx\n`C16` \"1..*\" --> `C22`\n`C17` \"1\" <|-- `C22`\n`C18` \"0..1\" ..> `C22`\n`C19` \"*\" -- `C22` : edge 40 xxxxxxxxxxxx\n`C20` \"0..1\" *-- `C22`\n`C21` \"1\" --> `C22`\n`C22` \"0..1\" ..|> `C22`\nnote for `ns:Domain` \"owned note 33<br/>second line\"\nnote \"free note 33\"\n"
  const options = { ...(hierarchicalNamespaces ? { class: { hierarchicalNamespaces: true } } : {}), graphLayout: {} }
  const model = parseClassDiagram(toMermaidLines(source.slice(source.indexOf('classDiagram')))), before = structuredClone(model)
- const positioned = layoutClassDiagram(model, options)
+ const positioned = layoutClass(model, options)
  expect(model).toEqual(before)
  const actualClasses = positioned.classes.map(c => [c.id,c.label,c.attributes,c.methods] as const), authoredClasses = model.classes.map(c => [c.id,c.label,c.attributes,c.methods] as const)
  if (backend === 'elk') {
@@ -1355,354 +846,6 @@ test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: t
  expect(rendered.svg).toContain('owned note 33')
  expect(rendered.svg).toContain('free note 33')
 })
-
-
-describe('Class annotations preserve endpoint marker ink', () => {
-  test.each(['from', 'to', 'caption', 'fallback caption'] as const)('seats %s text away from actual marker outlines and retains clear seats', role => {
-    const card = (id: string, y: number) => ({ id, label: id, attributes: [], methods: [], x: 200, y, width: 120, height: 60, headerHeight: 40, attrHeight: 10, methodHeight: 10 })
-    const reversed = role === 'to',
-      caption = role === 'caption' || role === 'fallback caption'
-    const points = (x: number) =>
-      reversed
-        ? [
-            { x, y: 500 },
-            { x, y: 260 },
-          ]
-        : [
-            { x, y: 260 },
-            { x, y: 500 },
-          ]
-    const text = role === 'fallback caption' ? { label: '0..1' } : role === 'caption' ? { label: '0..1', labelPosition: { x: 250, y: 278 } } : role === 'to' ? { toCardinality: '0..1', toCardinalityPosition: { x: 250, y: 270 } } : { fromCardinality: '0..1', fromCardinalityPosition: { x: 250, y: 270 } }
-    const p: PositionedClassDiagram = {
-      width: 600,
-      height: 650,
-      namespaces: [],
-      notes: [],
-      classes: [card('S', 200), card('T', 500)],
-      relationships: [
-        { from: reversed ? 'T' : 'S', to: reversed ? 'S' : 'T', type: 'inheritance', markerAt: reversed ? 'to' : 'from', points: points(240) },
-        {
-          from: reversed ? 'T' : 'S',
-          to: reversed ? 'S' : 'T',
-          type: 'link-solid',
-          markerAt: 'none',
-          points:
-            role === 'fallback caption'
-              ? [
-                  { x: 260, y: 260 },
-                  { x: 260, y: 278 },
-                  { x: 250, y: 278 },
-                  { x: 250, y: 500 },
-                ]
-              : points(260),
-          ...text,
-        },
-        {
-          from: 'S',
-          to: 'T',
-          type: 'link-solid',
-          markerAt: 'none',
-          points: [
-            { x: 280, y: 260 },
-            { x: 280, y: 500 },
-          ],
-          fromCardinality: '1',
-          fromCardinalityPosition: { x: 300, y: 330 },
-        },
-      ],
-    }
-    const style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS),
-      relation = p.relationships[1]!,
-      block = classTextBlock('0..1', style, 'edge'),
-      before = structuredClone(p),
-      halfWidth = block.width / 2 + 1.5,
-      halfHeight = block.height / 2 + 1.5
-    // Literal inheritance edge: tip(240,260), base(235,272),(245,272).
-    // Its right-edge midpoint is actual painted ink, not an AABB corner.
-    const witness = { x: 242.5, y: 266 }
-    expect(Math.abs(witness.x - 250)).toBeLessThan(halfWidth)
-    expect(Math.abs(witness.y - 270)).toBeLessThan(halfHeight)
-    finalizeClassOwnedSurfaces(p, style)
-    const anchor = caption ? (relation.labelPosition ?? relation.points[Math.floor(relation.points.length / 2)]!) : role === 'to' ? relation.toCardinalityPosition! : relation.fromCardinalityPosition!
-    const center = { x: anchor.x, y: anchor.y - (caption ? 8 : 0) }
-    // Independently test the WHOLE measured row/halo against the literal
-    // triangle's three stroked edges by their segment bounding rectangles.
-    for (const [a, b] of [
-      [
-        { x: 240, y: 260 },
-        { x: 235, y: 272 },
-      ],
-      [
-        { x: 235, y: 272 },
-        { x: 245, y: 272 },
-      ],
-      [
-        { x: 245, y: 272 },
-        { x: 240, y: 260 },
-      ],
-    ]) {
-      const overlaps = center.x - halfWidth < Math.max(a!.x, b!.x) + 0.75 && center.x + halfWidth > Math.min(a!.x, b!.x) - 0.75 && center.y - halfHeight < Math.max(a!.y, b!.y) + 0.75 && center.y + halfHeight > Math.min(a!.y, b!.y) - 0.75
-      expect(overlaps, 'annotation halo covers actual inheritance outline').toBe(false)
-    }
-    expect(p.relationships.map(r => r.points)).toEqual(before.relationships.map(r => r.points))
-    expect(p.classes).toEqual(before.classes)
-    expect(p.relationships[2]!.fromCardinalityPosition).toEqual({ x: 300, y: 330 })
-    expect(p.relationships.map(r => [r.from, r.to, r.label, r.fromCardinality, r.toCardinality])).toEqual(before.relationships.map(r => [r.from, r.to, r.label, r.fromCardinality, r.toCardinality]))
-  })
-})
-
-test('Class annotation repair reserves the prepared title before choosing a north-side replacement', () => {
-  const p: PositionedClassDiagram = {
-    width: 700,
-    height: 650,
-    namespaces: [],
-    notes: [],
-    title: { text: 'Title', x: 270, y: 16, block: diagramTitleBand('Title', resolveRenderStyle({}, CLASS_STYLE_DEFAULTS))!.block },
-    classes: ['S', 'T'].map((id, i) => ({ id, label: id, x: 200, y: i ? 500 : 40, width: 120, height: 60, headerHeight: 40, attrHeight: 10, methodHeight: 10, attributes: [], methods: [] })),
-    relationships: [
-      {
-        from: 'S',
-        to: 'T',
-        type: 'inheritance',
-        markerAt: 'from',
-        points: [
-          { x: 240, y: 40 },
-          { x: 240, y: 0 },
-          { x: 500, y: 0 },
-          { x: 500, y: 480 },
-          { x: 240, y: 480 },
-          { x: 240, y: 500 },
-        ],
-      },
-      {
-        from: 'S',
-        to: 'T',
-        type: 'link-solid',
-        markerAt: 'none',
-        fromCardinality: '0..1',
-        fromCardinalityPosition: { x: 250, y: 30 },
-        points: [
-          { x: 260, y: 40 },
-          // A distinct lower row keeps this scaffold clear of the other
-          // relationship's y=0 trunk and the actual title text above y=30.
-          { x: 260, y: 30 },
-          { x: 520, y: 30 },
-          { x: 520, y: 470 },
-          { x: 260, y: 470 },
-          { x: 260, y: 500 },
-        ],
-      },
-    ],
-  }
-  const before = structuredClone(p),
-    style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS)
-  finalizeClassOwnedSurfaces(p, style)
-  const point = p.relationships[1]!.fromCardinalityPosition!,
-    block = classTextBlock('0..1', style, 'edge'),
-    title = p.title!,
-    titleBlock = title.block!
-  expect(Math.abs(point.x - title.x) >= block.width / 2 + 1.5 + titleBlock.width / 2 || Math.abs(point.y - title.y) >= block.height / 2 + 1.5 + titleBlock.height / 2).toBe(true)
-  expect(p.title).toEqual(before.title)
-  expect(p.relationships.map(r => r.points)).toEqual(before.relationships.map(r => r.points))
-})
-
-test('Class header repair includes the actual shaft half-width outside a header edge', () => {
-  const card = (id: string, y: number) => ({ id, label: id, x: 30, y, width: 40, height: 20, headerHeight: 12, attrHeight: 4, methodHeight: 4, attributes: [], methods: [] })
-  const p: PositionedClassDiagram = { width: 240, height: 220, classes: [card('S',0),card('T',160)], notes: [], namespaces: [{id:'G',name:'G',label:'G',classIds:[],x:50,y:50,width:100,height:100,headerHeight:60}], relationships: [{from:'S',to:'T',type:'link-solid',markerAt:'none',points:[{x:49.75,y:20},{x:49.75,y:160}]}] }
-  const original=structuredClone(p),style=resolveRenderStyle({},CLASS_STYLE_DEFAULTS)
-  repairClassHeaderRoutes(p,style)
-  for(let i=1;i<p.relationships[0]!.points.length;i++){
-    const a=p.relationships[0]!.points[i-1]!,b=p.relationships[0]!.points[i]!
-    // Literal full header inflated by the actual .5px shaft radius. The
-    // original centerline x49.75 misses x50 yet its real stroke enters it.
-    const enters=a.x===b.x ? a.x>49.5&&a.x<150.5&&Math.max(a.y,b.y)>49.5&&Math.min(a.y,b.y)<110.5 : a.y===b.y&&a.y>49.5&&a.y<110.5&&Math.max(a.x,b.x)>49.5&&Math.min(a.x,b.x)<150.5
-    expect(enters,'actual shaft ink enters the full reserved header').toBe(false)
-  }
-  const points=p.relationships[0]!.points
-  expect(points[0]).toEqual(original.relationships[0]!.points[0])
-  expect(points.at(-1)).toEqual(original.relationships[0]!.points.at(-1))
-  expect(points[1]!.x).toBe(points[0]!.x)
-  expect(points[1]!.y).toBeGreaterThan(points[0]!.y)
-  expect(points.at(-2)!.x).toBe(points.at(-1)!.x)
-  expect(points.at(-2)!.y).toBeLessThan(points.at(-1)!.y)
-  expect(p.classes).toEqual(original.classes)
-  expect(p.namespaces).toEqual(original.namespaces)
-})
-
-test.each(['elk'].flatMap(backend => [false, true].map(titled => ({ backend, titled }))))('Class contacts use the exact written rectangle face after title=$titled with $backend', ({ backend, titled }) => {
-  const source=(titled?'---\ntitle: Exact rectangle\n---\n':'')+'classDiagram\n'+(titled?'direction TB':'direction LR')+'\nclass S\nclass T\nS -- T'
-  const produce=(input:any)=>{
-    const graph=structuredClone(input),vertical=titled
-    Object.assign(graph,{width:1700,height:1700})
-    Object.assign(graph.children.find((n:any)=>n.id==='S'),{x:vertical?400:909.6033333333332,y:vertical?932.8666666666666:289.4166666666667,width:120,height:88.9})
-    Object.assign(graph.children.find((n:any)=>n.id==='T'),{x:vertical?400:1383.8199999999997,y:vertical?1383.8199999999997:289.4166666666667,width:120,height:88.9})
-    const a=graph.children.find((n:any)=>n.id==='S'),b=graph.children.find((n:any)=>n.id==='T'),points=vertical?[{x:a.x+60,y:a.y+a.height},{x:b.x+60,y:b.y}]:[{x:a.x+a.width,y:a.y+44.45},{x:b.x,y:b.y+44.45}]
-    graph.edges[0].sections=[{id:'section',startPoint:points[0],endPoint:points[1]}]
-    return graph
-  }
-  const spy = spyOn(elk, 'elkLayoutSync').mockImplementation(produce)
-  try {
-    let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-    expect(() => { rendered=onOriginalClassLayout(() => renderMermaidSVGWithReceipt(source,{graphLayout:{}})) }).not.toThrow()
-    expect(spy).toHaveBeenCalled()
-    expect(rendered.receipt.layoutCertification?.status).toBe('passed')
-    const carrier=rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/)![0],
-      points=carrier.match(/\spoints="([^"]+)"/)![1]!.trim().split(/[ ,]+/).map(Number)
-    // Exact decimal sums of the actual rectangle fields. The old independent
-    // long-tail endpoint spelling rounds inward/outward at the1000 boundary.
-    expect(points[titled?1:0]).toBe(titled?1057.166666667:1029.603333333)
-    expect(points[titled?0:1]).toBe(points[titled?2:3])
-    expect(rendered.svg).toContain('data-id="S"')
-    expect(rendered.svg).toContain('data-id="T"')
-  } finally {spy.mockRestore()}
-})
-
-describe('ELK rectangular self-loop endpoint construction', () => {
-  const fixture = (): PositionedClassDiagram => ({
-    width: 15000, height: 1000, namespaces: [], notes: [],
-    classes: [{id:'C2',label:'C2',x:13038.936000000002,y:248.7,width:464.11,height:96.7,headerHeight:32.9,attrHeight:28,methodHeight:35.8,attributes:[],methods:[]}],
-    relationships: [{from:'C2',to:'C2',type:'link-solid',markerAt:'none',points:[{x:13348.342666666667,y:248.7},{x:13348.34266666667,y:238.7},{x:13193.639333333334,y:238.7},{x:13193.639333333334,y:248.7}]}],
-  })
-  const style = () => ({...resolveRenderStyle({},CLASS_STYLE_DEFAULTS),cornerRadius:0,edgeBendRadius:0,lineWidth:1})
-  for (const transpose of [false, true]) for (const reflected of [false, true]) for (const drift of [false, true]) {
-    test(`keeps literal normal contacts transpose=${transpose} reflected=${reflected} drift=${drift}`, () => {
-      const source = `classDiagram\nnamespace G_${Number(transpose)}${Number(reflected)}${Number(drift)} {\nclass C2\n}\nC2 -- C2`
-      const solver = spyOn(elk, 'elkLayoutSync').mockImplementation((input: any) => {
-        const graph = structuredClone(input), group = graph.children[0], node = group.children[0]
-        const point = (x: number, y: number) => transpose ? { x: reflected ? 500 - y : y, y: x } : { x, y: reflected ? 500 - y : y }
-        const rectangle = (x: number, y: number, width: number, height: number) => {
-          const low = point(x, reflected ? y + height : y)
-          return { ...low, width: transpose ? height : width, height: transpose ? width : height }
-        }
-        Object.assign(graph, { width: transpose ? 1000 : 15000, height: transpose ? 15000 : 1000 })
-        Object.assign(group, transpose ? { x: 176.7, y: 4865.066000000001, width: 500, height: 9000 } : { x: 4865.066000000001, y: 176.7, width: 9000, height: 500 })
-        Object.assign(node, rectangle(8173.870000000001, 72, 464.11, 96.7))
-        group.edges[0].sections = [{ id: 'loop-section', startPoint: point(8483.276666666667, 72), bendPoints: [point(drift ? 8483.276666666668 : 8483.276666666667, 61.99999999999999), point(8328.573333333334, 61.99999999999999)], endPoint: point(8328.573333333334, 72) }]
-        return graph
-      })
-      try {
-        const options = { graphLayout: {}, style: { formatVersion: 1, name: 'self-normal', stroke: 'crisp', strokeWidth: 1 } } as const
-        const [rendered, placed] = onOriginalClassLayout(() => [renderMermaidSVGWithReceipt(source, options), positionedClass(source, options)] as const)
-        expect(solver).toHaveBeenCalled()
-        expect(rendered.receipt.layoutCertification?.status).toBe('passed')
-        const points = rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*\spoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
-        const cross = transpose ? 1 : 0, main = transpose ? 0 : 1
-        expect(points).toHaveLength(4)
-        expect(points[0]![cross]).toBe(points[1]![cross])
-        expect(points[2]![cross]).toBe(points[3]![cross])
-        expect(points[1]![main]).toBe(points[2]![main])
-        expect(Math.sign(points[1]![main]! - points[0]![main]!)).toBe(reflected ? 1 : -1)
-        expect(placed.relationships[0]!.points[0]).toEqual(transpose ? { x: reflected ? 604.7 : 248.7, y: 13348.342666666667 } : { x: 13348.342666666667, y: reflected ? 604.7 : 248.7 })
-      } finally { solver.mockRestore() }
-    })
-  }
-  test.each(['rounded-carrier','rounded-card','corner','label','marker','cardinality','nonparallel-inner','reversed-inner','narrow-loop','nonself'] as const)('retains the original unsupported %s loop', kind => {
-    const scene=fixture(),paint=style(),rel=scene.relationships[0]!,node=scene.classes[0]!
-    if(kind==='rounded-carrier')paint.edgeBendRadius=8
-    if(kind==='rounded-card')paint.cornerRadius=8
-    if(kind==='corner')rel.points[0]!.x=node.x
-    if(kind==='label')rel.label='retained spine'
-    if(kind==='marker')rel.markerAt='to'
-    if(kind==='cardinality')rel.fromCardinality='1'
-    if(kind==='nonparallel-inner')rel.points[2]!.y+=1
-    if(kind==='reversed-inner')rel.points[2]!.x=rel.points[1]!.x+1
-    if(kind==='narrow-loop'){rel.points[3]!.x=rel.points[0]!.x-.25;rel.points[2]!.x=rel.points[3]!.x}
-    if(kind==='nonself')rel.to='Other'
-    const before=structuredClone(scene),points=rel.points
-    expect(constructClassElkSelfContacts(scene,paint,createClassMarkerAdmissionWork())).toBeUndefined()
-    expect(scene).toEqual(before)
-    expect(rel.points).toBe(points)
-  })
-  test.each([0,1000])('exhaustion with %s work left publishes no candidate', remaining => {
-    const scene=fixture(),before=structuredClone(scene),work=createClassMarkerAdmissionWork()
-    work.operations=400000-remaining
-    expect(()=>constructClassElkSelfContacts(scene,style(),work)).toThrow('work limit')
-    expect(work.exhausted).toBe(true)
-    expect(scene).toEqual(before)
-  })
-  test('keeps an already-written axial original array and point records', () => {
-    const scene=fixture(),rel=scene.relationships[0]!
-    rel.points[1]!.x=rel.points[0]!.x
-    const before=structuredClone(scene),points=rel.points,bend=points[1]
-    expect(constructClassElkSelfContacts(scene,style(),createClassMarkerAdmissionWork())).toBeUndefined()
-    expect(scene).toEqual(before)
-    expect(rel.points).toBe(points)
-    expect(rel.points[1]).toBe(bend)
-  })
-  test('rechecks a newly constructed self carrier against a final foreign marker', () => {
-    const scene=fixture(),paint=style(),work=createClassMarkerAdmissionWork(),changed=constructClassElkSelfContacts(scene,paint,work)
-    expect([...changed!]).toEqual([0])
-    const x=(scene.relationships[0]!.points[0]!.x+scene.relationships[0]!.points[3]!.x)/2
-    const card=(id:string,y:number)=>({id,label:id,x:x-10,y,width:20,height:2,headerHeight:2,attrHeight:0,methodHeight:0,attributes:[],methods:[]})
-    scene.classes.push(card('F',200),card('T',244.7))
-    scene.relationships.push({from:'F',to:'T',type:'inheritance',markerAt:'to',points:[{x,y:202},{x,y:244.7}]})
-    expect(()=>assertClassElkSelfContactsClear(scene,paint,changed,work)).toThrow('unproved final support')
-  })
-})
-
-test('a Class caption follows its own repaired header spine instead of remaining free-floating', () => {
- const style=resolveRenderStyle({},CLASS_STYLE_DEFAULTS),card=(id:string,x:number,y:number,width:number,height:number)=>({id,label:id,x,y,width,height,headerHeight:height,attrHeight:0,methodHeight:0,attributes:[],methods:[]})
- const p:PositionedClassDiagram={width:600,height:600,classes:[card('S',200,40,100,60),card('T',200,400,100,60),card('B',255,180,20,20)],namespaces:[{id:'G',name:'G',label:'G',classIds:[],x:150,y:200,width:100,height:100,headerHeight:60}],notes:[],relationships:[{from:'S',to:'T',type:'inheritance',markerAt:'from',points:[{x:249,y:100},{x:249,y:400}],label:'x',labelBlock:classTextBlock('x',style,'edge'),labelPosition:{x:256,y:238}}]}
- const before=structuredClone(p.relationships[0]!)
- finalizeClassOwnedSurfaces(p,style)
- const rel=p.relationships[0]!,pos=rel.labelPosition!,block=rel.labelBlock!,left=pos.x-block.width/2-1.5-8,right=pos.x+block.width/2+1.5+8,top=pos.y-8-block.height/2-1.5-8,bottom=pos.y-8+block.height/2+1.5+8
- const associated=rel.points.some((b,i)=>{if(!i)return false;const a=rel.points[i-1]!;return a.x===b.x?a.x>left&&a.x<right&&Math.max(a.y,b.y)>top&&Math.min(a.y,b.y)<bottom:a.y===b.y&&a.y>top&&a.y<bottom&&Math.max(a.x,b.x)>left&&Math.min(a.x,b.x)<right})
- expect(associated,'occupied caption row is no longer associated with its own actual route').toBe(true)
- expect(rel.points[0]).toEqual(before.points[0])
- expect(rel.points.at(-1)).toEqual(before.points.at(-1))
- expect(rel.label).toBe(before.label)
- expect(rel.labelBlock).toEqual(before.labelBlock)
-})
-
-
-test.each([
-  { header: false, inward: true },
-  { header: true, inward: true },
-  { header: true, inward: false },
-])('Class header retry authority follows geometry with quoted IDs, header=$header inward=$inward', ({ header, inward }) => {
-  const source = 'classDiagram\nclass `A enters namespace header decoy`\nclass B\n`A enters namespace header decoy` -- B'
-  const model = parseClassDiagram(toMermaidLines(source)), style = resolveRenderStyle({}, CLASS_STYLE_DEFAULTS)
-  const positioned: PositionedClassDiagram = {
-    width: 500, height: 300, notes: [],
-    classes: model.classes.map((cls, index) => ({ ...cls, x: index ? 300 : 20, y: 100, width: 100, height: 60, headerHeight: 60, attrHeight: 0, methodHeight: 0 })),
-    namespaces: header ? [{ id: 'G', name: 'G', label: 'G', classIds: [], x: 180, y: 100, width: 40, height: 150, headerHeight: 60 }] : [],
-    relationships: [{ ...model.relationships[0]!, points: [{ x: inward ? 119 : 120, y: 130 }, { x: 300, y: 130 }] }],
-  }
-  const violations = classSurfaces.classOwnedSurfaceViolations(positioned, style)
-  // Even a contact/card failure contains this authored phrase. It cannot
-  // authorize another layout pass unless every actual finding is a header hit.
-  expect(violations.every(message => message.includes(' enters namespace header '))).toBe(true)
-  let failure: unknown
-  try { classSurfaces.classOwnedSurfaceViolations(positioned, style, true) } catch (error) { failure = error }
-  expect(failure?.constructor).toBe(inward ? LayoutCertificationError : classSurfaces.ClassHeaderRouteCapacityError)
-  expect((failure as LayoutCertificationError).attempts).toEqual([{ strategy: 'class-owned-surfaces', violations }])
-  if (header && !inward) {
-    // No bypass can move fixed endpoint contacts outside a header covering the
-    // entire drawing. The exported finalizer must retain its public error type.
-    Object.assign(positioned.namespaces[0]!, { x: 0, y: 0, width: 500, height: 300, headerHeight: 300 })
-    try { finalizeClassOwnedSurfaces(positioned, style) } catch (error) { failure = error }
-    expect(failure?.constructor).toBe(LayoutCertificationError)
-    expect((failure as LayoutCertificationError).attempts[0]!.strategy).toBe('class-owned-surfaces')
-  }
-})
-
-// A route leaving a namespace may cross its band beside the title; a title
-// spanning the band leaves these crossings no such room, so they bypass it.
-const WIDE_TITLE = 'A namespace title long enough to span the whole header band '.repeat(4)
-test('Class own-header bypass reservation measures distinct marked incidences without growing already-clear space', () => {
- const style=resolveRenderStyle({},CLASS_STYLE_DEFAULTS)
- const placement=(count:number,inset:number):PositionedClassDiagram=>{
-  const classes=Array.from({length:6},(_,i)=>({id:'S'+i,label:'S'+i,x:100+i*150,y:68+inset,width:120,height:60,headerHeight:40,attrHeight:10,methodHeight:10,attributes:[],methods:[]}))
-  return{width:1240,height:300,classes:[...classes,{id:'T',label:'T',x:0,y:0,width:1200,height:20,headerHeight:20,attrHeight:0,methodHeight:0,attributes:[],methods:[]}],namespaces:[{id:'G',name:'G',label:WIDE_TITLE,classIds:classes.map(c=>c.id),x:40,y:40,width:1100,height:220,headerHeight:28}],notes:[],relationships:Array.from({length:count},(_,i)=>({from:'S'+Math.floor(i/2),to:'T',type:'inheritance',markerAt:'from',points:[{x:100+Math.floor(i/2)*150+(i%2?80:40),y:68+inset},{x:100+Math.floor(i/2)*150+(i%2?80:40),y:20}]}))}
- }
- const crowded=placement(11,20),before=structuredClone(crowded),current=new Map([['G',20]])
- expect(classMarkerHeaderInsets(crowded,style,current).get('G')).toBeGreaterThan(20)
- expect(crowded).toEqual(before)
- expect(current.get('G')).toBe(20)
- expect(classMarkerHeaderInsets(placement(2,20),style,new Map([['G',20]])).get('G')).toBe(20)
- expect(classMarkerHeaderInsets(placement(11,32),style,new Map([['G',32]])).get('G')).toBe(32)
-})
-
 
 test('ELK seats a crowded RTL owned note with real leading vertical room and fresh contacts', () => {
  const source=readFileSync(new URL('./fixtures/class-crowded-rtl-note.mmd',import.meta.url),'utf8'),options={class:{hierarchicalNamespaces:true},graphLayout:{}}
@@ -1729,46 +872,6 @@ test('ELK seats a crowded RTL owned note with real leading vertical room and fre
  }
 })
 
-test('Class annotation connectors do not co-own an unrelated horizontal carrier', () => {
- const card=(id:string,x:number,y:number)=>({id,label:id,x,y,width:120,height:49.2,headerHeight:33.2,attrHeight:8,methodHeight:8,attributes:[],methods:[]})
- const p:PositionedClassDiagram={width:500,height:340,namespaces:[],classes:[card('S',80,100),card('U',145,40),card('V',155,240)],relationships:[{from:'U',to:'V',type:'link-solid',markerAt:'none',points:[{x:205,y:89.2},{x:205,y:124.6},{x:215,y:124.6},{x:215,y:240}]}],notes:[{for:'S',text:'two lines',x:224,y:100,width:90,height:49.2,targetX:200,targetY:124.6,noteX:224,noteY:124.6}]}
- const before=structuredClone(p)
- repairClassNoteSeats(p,resolveRenderStyle({},CLASS_STYLE_DEFAULTS),40)
- const n=p.notes[0]!,sameRow=n.targetY===124.6&&n.noteY===124.6,overlap=sameRow&&Math.min(n.targetX!,n.noteX!)<215&&Math.max(n.targetX!,n.noteX!)>205
- expect(overlap,'dashed annotation and foreign solid carrier share real ink').toBe(false)
- expect(p.relationships).toEqual(before.relationships)
- expect(p.classes).toEqual(before.classes)
- expect(n.for).toBe('S')
- expect(n.text).toBe('two lines')
-})
-
-
-test('Class header bypasses reserve tight turn spans before flexible carriers', () => {
-  const card = (id: string, x: number, y: number) => ({ id, label: id, x, y, width: 60, height: 50, headerHeight: 30, attrHeight: 10, methodHeight: 10, attributes: [], methods: [] })
-  const p: PositionedClassDiagram = {
-    width: 1100, height: 450, notes: [],
-    namespaces: [{ id: 'G', name: 'G', label: WIDE_TITLE, classIds: [], x: 100, y: 200, width: 800, height: 150, headerHeight: 28 }],
-    classes: [card('S1', 270, 300), card('S2', 370, 300), card('S3', 470, 300), card('T1', 570, 50), card('T2', 670, 50), card('T3', 770, 50)],
-    relationships: [
-      { from: 'S1', to: 'T1', type: 'link-solid', markerAt: 'none', points: [{ x: 300, y: 300 }, { x: 300, y: 150 }, { x: 600, y: 150 }, { x: 600, y: 100 }] },
-      { from: 'S2', to: 'T2', type: 'link-solid', markerAt: 'none', points: [{ x: 400, y: 300 }, { x: 400, y: 160 }, { x: 700, y: 160 }, { x: 700, y: 100 }] },
-      { from: 'S3', to: 'T3', type: 'link-solid', markerAt: 'none', points: [{ x: 500, y: 300 }, { x: 500, y: 195.5 }, { x: 800, y: 195.5 }, { x: 800, y: 100 }] },
-    ],
-  }, before = structuredClone(p), style = { ...resolveRenderStyle({}, CLASS_STYLE_DEFAULTS), lineWidth: 0.1 }
-  repairClassHeaderRoutes(p, style)
-  for (const rel of p.relationships) for (let i = 1; i < rel.points.length; i++) {
-    const a = rel.points[i - 1]!, b = rel.points[i]!, vertical = a.x === b.x
-    expect(vertical || a.y === b.y).toBe(true)
-    // Independent full-header band expanded by the real 0.05px shaft radius.
-    const enters = vertical ? a.x > 99.95 && a.x < 900.05 && Math.max(a.y, b.y) > 199.95 && Math.min(a.y, b.y) < 228.05 : a.y > 199.95 && a.y < 228.05 && Math.max(a.x, b.x) > 99.95 && Math.min(a.x, b.x) < 900.05
-    expect(enters, 'a tight old turn was stranded behind flexible bypass owners').toBe(false)
-  }
-  expect(p.classes).toEqual(before.classes)
-  expect(p.namespaces).toEqual(before.namespaces)
-  expect(p.relationships.map(r => [r.from, r.to, r.type, r.points[0], r.points.at(-1)])).toEqual(before.relationships.map(r => [r.from, r.to, r.type, r.points[0], r.points.at(-1)]))
-})
-
-
 test('ELK preserves the public Animal inheritance example and both notes', () => {
  const source = "---\ntitle: Animal example\n---\nclassDiagram\n    note \"From Duck till Zebra\"\n    Animal <|-- Duck\n    note for Duck \"can fly<br>can swim<br>can dive<br>can help in debugging\"\n    Animal <|-- Fish\n    Animal <|-- Zebra\n    Animal : +int age\n    Animal : +String gender\n    Animal: +isMammal()\n    Animal: +mate()\n    class Duck{\n        +String beakColor\n        +swim()\n        +quack()\n    }\n    class Fish{\n        -int sizeInFeet\n        -canEat()\n    }\n    class Zebra{\n        +bool is_wild\n        +run()\n    }"
  const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
@@ -1776,4 +879,39 @@ test('ELK preserves the public Animal inheritance example and both notes', () =>
  expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
  expect(result.svg.match(/class="class-relationship"/g)).toHaveLength(3)
  for (const text of ['Animal', 'Duck', 'Fish', 'Zebra', 'From Duck till Zebra', 'can help in debugging']) expect(result.svg).toContain(text)
+})
+
+// Refs #641. A plain (`--`) or dotted (`..`) end paints no marker, and with
+// no marker anywhere in the diagram the lead between a card and a route's
+// first bend was 0: the second link at a class ran along the card's outline
+// and the layout was refused. Every end keeps a stem out of its card.
+const links = (kind: string, count: number, inward: boolean, decorate = (statement: string): string => statement): string =>
+  ['B', 'C', 'D'].slice(0, count).map(other => decorate(inward ? `${other} ${kind} A` : `A ${kind} ${other}`)).join('\n')
+const PLAIN_LINKS: Array<{ name: string; body: string; look?: string }> = [
+  ...['--', '..'].flatMap(kind => [2, 3].flatMap(count => [false, true].map(inward => ({ name: `${count} of ${kind} ${inward ? 'into' : 'out of'} one class`, body: links(kind, count, inward) })))),
+  { name: 'captions', body: links('--', 2, false, statement => `${statement} : uses`) },
+  { name: 'multiplicities and captions', body: 'A "1" -- "*" B : uses\nA "1" -- "*" C : owns' },
+  { name: 'a plain and a dotted link', body: 'A -- B\nA .. C' },
+  { name: 'left to right', body: `direction LR\n${links('--', 2, false)}` },
+  { name: 'rounded bends', body: links('--', 3, false), look: 'status-dashboard' },
+]
+test.each(PLAIN_LINKS)('markerless links leave and enter their cards by a stem: $name', ({ body, look }) => {
+  const { classes, relationships } = positionedClass(`classDiagram\n${body}`, look ? { style: look } : {})
+  const cards = classes.map(({ x, y, width, height }) => ({ x, y, right: x + width, bottom: y + height }))
+  type Point = { x: number; y: number }
+  const onOutline = ({ x, y }: Point): boolean => cards.some(card => x >= card.x && x <= card.right && y >= card.y && y <= card.bottom && (x === card.x || x === card.right || y === card.y || y === card.bottom))
+  const outside = ({ x, y }: Point): boolean => cards.every(card => x < card.x || x > card.right || y < card.y || y > card.bottom)
+  expect(relationships).toHaveLength(body.split('\n').filter(line => /--|\.\./.test(line)).length)
+  for (const { points } of relationships) for (const [contact, next] of [[points[0]!, points[1]!], [points.at(-1)!, points.at(-2)!]] as const) {
+    expect(onOutline(contact)).toBe(true)
+    expect(outside(next) || points.length === 2).toBe(true)
+    expect(Math.abs(next.x - contact.x) + Math.abs(next.y - contact.y)).toBeGreaterThanOrEqual(10)
+  }
+})
+
+test('a Class drawing takes the hook\'s layout with another canvas and refuses a copy of it', () => {
+  const layout = layoutClass(parseClassDiagram(['classDiagram', 'A --> B']))
+  const draw = (positioned: PositionedClassDiagram) => getFamily('class')!.lowerScene!({ positioned, colors: { bg: '#fff', fg: '#111' }, resolved: { renderOptions: {} } })
+  expect(DefaultBackend.render(draw({ ...layout, width: 900 }), { seed: 0 })).toContain(`viewBox="0 0 900 ${layout.height}"`)
+  expect(() => draw(structuredClone(layout))).toThrow(ClassLayoutNotRetainedError)
 })

@@ -1,29 +1,25 @@
 import { isOwnedFamily } from '../../experimental/owned-family.ts'
 import { effectiveFamilyLayoutContext } from '../../layout/family-layout-context.ts'
-import { graphPlacementSetup } from './place/setup.ts'
-import { graphWithLayoutLinkCurves, prepareGraphLayoutText } from './place/candidates.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { flowchartViewportPlacementOptions, flowchartViewportSearchPolicy } from '../../layout/flowchart-viewport.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
 import { applyFlowchartLabelWrapping } from '../../flowchart-config.ts'
 import { frontmatterTitle } from '../../mermaid-source.ts'
 import { LayoutCertificationError, emitGraphLayoutDecision, withGraphLayoutDecisionObserver } from '../../layout/backend.ts'
-import { withRouteMarkerCache } from '../../layout/route-marker-clearance.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { isOriginalEnrolledDefaultBackend } from '../../scene/backend.ts'
-import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
-import { anticipateCrossingCounts } from '../../shared/edge-crossings.ts'
 import { prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../../flowchart/layout-input.ts'
 import { prepareStateLayoutGraph, stateGraphLayoutOptions } from '../../state/layout-input.ts'
 import { flowchartUsesSwimlaneLayout } from '../../swimlane/config.ts'
+import { layoutFlowchartLaneGeometry } from '../../swimlane/flowchart-lanes.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { RenderOptions, MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import type { RouteStorage } from './route/model.ts'
-import { createPreparedRouteProductions, type ProducedRouteGeometry } from './production.ts'
+import type { ProducedRouteGeometry } from './production.ts'
 import { createSwimlaneStorage } from '../swimlane/storage.ts'
+import { withPreparedRouteProducer, type RouteProductionOptions } from './prepared-producer.ts'
 
-export type RouteProductionOptions = Parameters<typeof graphPlacementSetup>[0]
 export interface ProducedRoute extends ProducedRouteGeometry { readonly request: ResolvedRenderRequest }
 export type RouteProduction = ProducedRoute
 export interface RouteGraphProducer {
@@ -49,23 +45,6 @@ export interface RouteGraphRequest {
   source(): MermaidGraph
   withProducer<T>(use: (producer: RouteGraphProducer) => T): T
   withViewportCandidateSearch<T>(place: (producer: RouteGraphProducer) => RouteProduction, read: ViewportSearchRead<RouteProduction, number>, use: (selected: RouteProduction) => T): T
-}
-
-/** The route producer for one prepared source graph under the caller's text
- * measurement scope: the source's link curves, its work bounds, prepared
- * text, the marker cache and the layout-optimization budget, as the original
- * ELK graph layout runs them. Any graph family that lays out through the
- * ordinary ELK graph pipeline (flowchart, state, agentflow, usecase) uses it. */
-export function withPreparedRouteProducer<Value>(source: MermaidGraph, familyOptions: RouteProductionOptions, request: ResolvedRenderRequest, use: (producer: RouteGraphProducer) => Value): Value {
-  // Source link curves precede marker execution and source text projection.
-  const curved = graphWithLayoutLinkCurves(source), optimization = layoutOptimization(Boolean(familyOptions.graphLayout?.quality || familyOptions.graphLayout?.viewport))
-  const prepare = (): Value => {
-    assertMermaidGraphWork(curved)
-    anticipateCrossingCounts(curved.edges.reduce((visible, edge) => edge.style === 'invisible' ? visible : visible + 1, 0))
-    const style = graphPlacementSetup(familyOptions).style, graph = prepareGraphLayoutText(curved, style)
-    return use(createPreparedRouteProductions(graph, familyOptions, style, request, optimization))
-  }
-  return withRouteMarkerCache(() => optimization ? optimization.withLayoutOptimizationBudget(curved, familyOptions.graphLayout, prepare) : prepare())
 }
 
 /** Continue an already admitted graphical request without resolving its host
@@ -104,7 +83,7 @@ export function routeGraphRequest(request: ResolvedRenderRequest, consumer: 'svg
     withSwimlane<T>(use: (drawing: ReturnType<typeof createSwimlaneStorage>) => T): T {
       if (!swimlane) unsupported()
       return withTextMeasurementExecution(plan.textMeasurement, () => {
-        return use(createSwimlaneStorage(source(), { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText))
+        return use(createSwimlaneStorage(layoutFlowchartLaneGeometry, source(), { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText))
       })
     },
     withProducer<T>(use: (producer: RouteGraphProducer) => T): T {

@@ -14,7 +14,7 @@ import { asArchitecture } from '../agent/types.ts'
 import { renderMermaidSVG } from '../agent/index.ts'
 import type { ArchitectureValidDiagram, ArchitectureMutationOp } from '../agent/types.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { renderMermaidASCII } from '../agent/index.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
@@ -29,7 +29,7 @@ test('literal service icons preserve text, reserve their full footprint and supp
   const typed = asArchitecture(parsed.value)
   expect(typed?.body.services[0]?.iconText).toBe('<b>日本 API</b>\nSecond line')
   if (!typed) throw new Error('Expected editable text icon')
-  const positioned = layoutArchitectureDiagram(parseArchitectureDiagram(source.split('\n')))
+  const positioned = layoutArchitectureOnBasalt(parseArchitectureDiagram(source.split('\n')))
   const service = positioned.services.find(item => item.id === 'a')!
   const icon = service.iconTextBlock!
   expect(service.labelPosition!.x).toBeGreaterThanOrEqual(service.x + icon.width)

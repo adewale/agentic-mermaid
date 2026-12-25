@@ -1,6 +1,6 @@
 import { resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { authoredNodeFontFamily } from '../../../shared/authored-font.ts'
-import { ELK_PORT_SPACING } from '../../../layout-engine.ts'
+import { ELK_PORT_SPACING } from '../../graph/place/setup.ts'
 import { ARRIVAL_ANGLE_MARGIN } from '../../../layout/curved-face-band.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { MAX_ARRIVAL_ANGLE } from '../../../shape-clipping.ts'

@@ -136,7 +136,7 @@ const cheaper = (a: readonly number[], b: readonly number[]): boolean => {
  * The one rule's choice, for any caption geometry: the first admitted seat, in
  * the caller's order, of least cost, compared term by term; a seat of zero
  * cost ends the search. Graph captions measure their pills (seatLabel); C4
- * measures its own painted halo (c4/pixel-labels.ts).
+ * measures its own painted halo (basalt/families/c4/labels.ts).
  */
 export function leastCostSeat(candidates: Iterable<Point>, admit: (point: Point) => boolean, cost: (point: Point) => readonly number[]): Point | undefined {
   return leastCostChoice(candidates, admit, cost)?.seat

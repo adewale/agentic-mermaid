@@ -1149,8 +1149,7 @@ function writeFinalRouteDrawing(prepared: RouteRectangleDrawing, request: Resolv
     predeclareRouteDrawing(prepared.source.identities, prepared)
   return prepared.source.withJournal(() => {
     const recorded = recordGraph(prepared, request.source.originalText) as RecordedGraphDocument
-    const output = writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
-    return { output }
+    return writeFinalGraphSvg(recorded, { idPrefix: request.renderOptions.idPrefix, compact: request.renderOptions.compact, pageBackdrop: request.appearance.styled && request.appearance.style !== undefined, title: request.source.accessibility.title, description: request.source.accessibility.descr })
   })
 }
 export { writeGraphConnectors } from './connector-writer.ts'

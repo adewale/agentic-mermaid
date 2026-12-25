@@ -9,16 +9,9 @@ import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 // ============================================================================
 
 import { containerTitleCells, paintContainerTitle } from './container-title.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
-import { basaltGraphKitSelected } from '../render-options-snapshot.ts'
+import { placeArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
-import type {
-  ArchitectureDiagram,
-  ArchitectureEdge,
-  ArchitectureEndpoint,
-  PositionedArchitectureDiagram,
-  PositionedArchitectureGroup,
-} from '../architecture/types.ts'
+import type { ArchitectureDiagram, ArchitectureEdge, ArchitectureEndpoint, PositionedArchitectureGroup } from '../architecture/types.ts'
 import type { AsciiConfig, AsciiTheme, ColorMode, Direction, GridCoord } from './types.ts'
 import { Up, Down, Left, Right, gridKey } from './types.ts'
 import { mkCanvas } from './canvas.ts'
@@ -71,14 +64,6 @@ const BASE_X_PIXELS_PER_CELL = 8
 const TERMINAL_CELL_MEASUREMENT = createTextMeasurementExecution({ id: 'agentic-mermaid:terminal-cells', version: '1.0.0', measure: ({ text }) => visualWidth(text) * BASE_X_PIXELS_PER_CELL }, 'terminal')
 const Y_PIXELS_PER_ROW = 24
 
-type ArchitecturePlacement = (diagram: ArchitectureDiagram, options: RenderOptions) => PositionedArchitectureDiagram
-let basaltPlacement: ArchitecturePlacement | undefined
-/** Install Basalt's architecture placement (services, junctions, frames and
- * title, with no routes), loaded with the graph kit (basalt/graph-kit.ts).
- * While the graph-kit switch is off, cells project the current layout. */
-export function installBasaltArchitecturePlacement(place: ArchitecturePlacement): void {
-  basaltPlacement = place
-}
 const OUTER_MARGIN = 2
 const BOX_GAP = 2
 
@@ -92,7 +77,7 @@ export function renderArchitectureTerminal(
   const diagram = parseArchitectureDiagram(lines)
   diagram.title ??= config.title === undefined ? undefined : normalizeBrTags(config.title)
   const generated = terminalIds([...diagram.services.map(service => service.id), ...diagram.groups.map(group => group.id), ...diagram.junctions.map(junction => junction.id)])
-  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => (basaltGraphKitSelected() && basaltPlacement || layoutArchitectureDiagram)(diagram, options))
+  const positioned = withTextMeasurementExecution(TERMINAL_CELL_MEASUREMENT, () => placeArchitectureOnBasalt(diagram, options))
   const terminalBudget = options.targetWidth ?? options.maxWidth ?? config.targetWidth ?? config.maxWidth
   const endpointId = (endpoint: ArchitectureEndpoint): string => endpoint.boundary === 'group' ? diagram.services.find(service => service.id === endpoint.id)?.parentId ?? endpoint.id : endpoint.id
   const faceDemand = countFaceDemand(diagram.edges.flatMap(edge => [edge.source, edge.target].map(endpoint => ({ id: endpointId(endpoint), side: endpoint.side }))))

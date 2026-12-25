@@ -26,7 +26,7 @@ import { diagramTitleBand, positionDiagramTitle, type ResolvedRenderStyle, title
 import type { Direction, Point, PositionedEdge, PositionedNode } from '../../../types.ts'
 import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels, retainedErCaptions } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
-import { erAttributeBlocks, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
+import { erGroupBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
 import { addEntity, addGroup, addRelationship, anchorOf, boxAt, canvasOf, type ErBox, type ErLayout, moveBox, placeBox, routeOf, setAnchor, setCanvas, setRouteOf } from './positioned.ts'
 
 const entityBox = (layout: ErLayout, at: number): ErBox => boxAt(layout, layout.entityBoxes[at]!)
@@ -42,13 +42,9 @@ function subjectBox(layout: ErLayout, id: string): Framed | undefined {
   return entity === undefined ? undefined : entityBox(layout, entity)
 }
 
+/** Frame headers and captions not prepared when their rows were added. */
 export function prepareErText(layout: ErLayout): void {
   const { style, styleFace } = layout.model
-  for (const entity of layout.entities) {
-    entity.labelBlock = erHeaderBlock(resolveLabelContent(entity.label, entity.labelContent), style)
-    entity.attributeBlocks = entity.attributes.map(erAttributeBlocks)
-    if (entity.attributes.length === 0) entity.emptyAttributeBlock = erEmptyAttributeBlock()
-  }
   for (const group of layout.groups) group.labelBlock ??= erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
   for (const rel of layout.relationships) rel.labelBlock ??= erRelationshipBlock(rel, style, styleFace)
 }
@@ -670,7 +666,7 @@ function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[]
 /** Project the ELK solve through the ER-owned geometry rules: the cards on
  * their own rows (the solve's rows keep the solve), frames, compound
  * separation, routes, repairs, arches and the canvas translation. */
-export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, entitySizes: EntitySizeMap, work: ErGeometryWork): void {
+export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, entitySizes: EntitySizeMap, relationshipBlocks: readonly PixelTextBlock[], work: ErGeometryWork): void {
   const { diagram } = layout.model
   const entityLookup = new Map<string, ErEntity>()
   for (const entity of diagram.entities) entityLookup.set(entity.id, entity)
@@ -683,26 +679,27 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
       const classStyle: Record<string, string> = { ...defaultStyle }
       for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
       solved.set(entity.id, child.box)
+      const measured = entitySizes.get(entity.id)!
       addEntity(layout, {
         id: entity.id,
         label: entity.label,
         ...(entity.labelContent ? { labelContent: entity.labelContent } : {}),
         attributes: entity.attributes,
-        headerHeight: entitySizes.get(entity.id)!.headerHeight,
+        headerHeight: measured.headerHeight,
         rowHeight: M.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
         ...(Object.keys(classStyle).length > 0 || entity.inlineStyle ? {
           inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
         } : {}),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
+        ...measured.text,
       }, boxAt(layout, child.box))
     }
   }
 
   const original = (id: string): ErBox | undefined => { const at = solved.get(id); return at === undefined ? undefined : boxAt(layout, at) }
-  const relationshipBlocks = diagram.relationships.map(rel => erRelationshipBlock(rel, layout.model.style, layout.model.styleFace))
   const interior = erInteriorCorridors(diagram, relationshipBlocks)
-  const framePadding = erFrameInkPadding(diagram, layout.model.style, layout.model.styleFace, work)
+  const framePadding = erFrameInkPadding(diagram, relationshipBlocks, layout.model.style, layout.model.styleFace, work)
   // Frames and sibling packing hold each card's self-relationship arches.
   applyErGroupDirections(layout, relationshipBlocks, work)
   const loopReach = diagram.groups.length ? erSelfLoopReach(layout, solve.routes, original, relationshipBlocks, work) : new Map<string, ErReach>()
@@ -752,41 +749,23 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
   // group endpoints are routed after ELK. Translate the complete geometry as
   // one unit so group frames, endpoint routes, and their labels retain a real
   // canvas margin instead of being clipped at x/y=0.
-  const entityBoxes = layout.entities.map((_, at) => entityBox(layout, at)), groupBoxes = layout.groups.map((_, at) => groupBox(layout, at))
-  const routes = relationships.map((_, index) => routeOf(layout, index))
-  const xs = [
-    ...entityBoxes.flatMap(entity => [entity.x, entity.x + entity.width]),
-    ...groupBoxes.flatMap(group => [group.x, group.x + group.width]),
-    ...routes.flatMap(points => points.map(point => point.x)),
-  ]
-  const ys = [
-    ...entityBoxes.flatMap(entity => [entity.y, entity.y + entity.height]),
-    ...groupBoxes.flatMap(group => [group.y, group.y + group.height]),
-    ...routes.flatMap(points => points.map(point => point.y)),
-  ]
+  const boxes = layout.slab.boxes, points = layout.slab.points, paths = layout.slab.paths, placed = [layout.entityBoxes, layout.groupBoxes]
+  let minX = Infinity, minY = Infinity
+  for (const rows of placed) for (const at of rows) { minX = Math.min(minX, boxes.x[at]!, boxes.x[at]! + boxes.width[at]!); minY = Math.min(minY, boxes.y[at]!, boxes.y[at]! + boxes.height[at]!) }
+  for (const route of layout.routes) for (let i = paths.pointStart[route.path]!, end = i + paths.pointCount[route.path]!; i < end; i++) { minX = Math.min(minX, points.x[i]!); minY = Math.min(minY, points.y[i]!) }
   const labelBounds = erPreferredLabelBounds(layout, relationshipBlocks)
   // Once compound packing has moved groups, ELK's entity-only canvas no
   // longer describes the drawing: a group lined up with the one it follows
   // can leave the band ELK stacked it in empty (official ER #18). The
   // drawing's own bounds set the canvas then, on every side.
   const floor = packed ? -Infinity : 0
-  const dx = Math.max(floor, xs.length ? M.padding - Math.min(...xs) : 0, ...labelBounds.map(box => -box.x0))
-  const dy = Math.max(floor, ys.length ? M.padding - Math.min(...ys) : 0, ...labelBounds.map(box => -box.y0))
+  const dx = Math.max(floor, minX === Infinity ? 0 : M.padding - minX, ...labelBounds.map(box => -box.x0))
+  const dy = Math.max(floor, minY === Infinity ? 0 : M.padding - minY, ...labelBounds.map(box => -box.y0))
   if (dx !== 0 || dy !== 0) translateEr(layout, dx, dy)
-  const width = Math.max(
-    packed ? 0 : solve.width + dx,
-    ...layout.entityBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding),
-    ...layout.groupBoxes.map(at => layout.slab.boxes.x[at]! + layout.slab.boxes.width[at]! + M.padding),
-    ...relationships.flatMap((_, index) => routeOf(layout, index).map(point => point.x + M.padding)),
-    ...labelBounds.map(box => box.x1 + dx),
-  )
-  const height = Math.max(
-    packed ? 0 : solve.height + dy,
-    ...layout.entityBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding),
-    ...layout.groupBoxes.map(at => layout.slab.boxes.y[at]! + layout.slab.boxes.height[at]! + M.padding),
-    ...relationships.flatMap((_, index) => routeOf(layout, index).map(point => point.y + M.padding)),
-    ...labelBounds.map(box => box.y1 + dy),
-  )
+  let width = packed ? 0 : solve.width + dx, height = packed ? 0 : solve.height + dy
+  for (const rows of placed) for (const at of rows) { width = Math.max(width, boxes.x[at]! + boxes.width[at]! + M.padding); height = Math.max(height, boxes.y[at]! + boxes.height[at]! + M.padding) }
+  for (const route of layout.routes) for (let i = paths.pointStart[route.path]!, end = i + paths.pointCount[route.path]!; i < end; i++) { width = Math.max(width, points.x[i]! + M.padding); height = Math.max(height, points.y[i]! + M.padding) }
+  for (const box of labelBounds) { width = Math.max(width, box.x1 + dx); height = Math.max(height, box.y1 + dy) }
   setCanvas(layout, width, height)
 }
 
@@ -961,14 +940,14 @@ function applyErGroupDirections(layout: ErLayout, relationshipBlocks: readonly P
 /** A child glyph can face any side selected by the producer. Reserve its
  * actual maximum reach plus the enclosing frame stroke, with the old 20px
  * padding as a floor. Group ownership never exempts that foreign frame ink. */
-function erFrameInkPadding(diagram: ErDiagram, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, number> {
+function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, number> {
   const parents = new Map([...diagram.entities.map(entity => [entity.id, entity.groupId] as const), ...diagram.groups.map(group => [group.id, group.parentId] as const)])
   const padding = new Map<string, number>()
   erCharge(work, parents.size)
-  for (const rel of diagram.relationships) {
+  for (const [index, rel] of diagram.relationships.entries()) {
     erCharge(work)
     if (rel.label) {
-      const block = erRelationshipBlock(rel, style, styleFace)
+      const block = captions[index]!
       const corridor = block.width + 16 + style.nodeLineWidth + 1.5 + 2 * (style.lineWidth + .25)
       for (const [ancestor, child] of [[rel.entity1, rel.entity2], [rel.entity2, rel.entity1]]) {
         for (let parent = parents.get(child!), depth = 0; parent !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; parent = parents.get(parent), depth++) {
@@ -1286,7 +1265,7 @@ export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork): void
   const { diagram, style, styleFace } = layout.model
   const blocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, blocks)
-  const framePadding = erFrameInkPadding(diagram, style, styleFace, work)
+  const framePadding = erFrameInkPadding(diagram, blocks, style, styleFace, work)
   const horizontal = (diagram.direction ?? 'LR') === 'LR' || (diagram.direction ?? 'LR') === 'RL'
   const reverse = diagram.direction === 'RL' || diagram.direction === 'BT'
   const topLevel = diagram.groups.filter(group => !group.parentId)

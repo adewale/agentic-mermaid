@@ -3,8 +3,9 @@
 ## Overview
 
 The class family follows the standard parse → layout → render pipeline:
-`src/class/parser.ts` → `src/class/layout.ts` (ELK layered) →
-`src/class/renderer.ts` (SceneGraph lowering + DefaultBackend). The agent
+`src/class/parser.ts` → Basalt's Class stages (`src/basalt/families/class`:
+ELK layered placement on the slab, finishing, marker admission) → Basalt's
+Class paint (direct marks, or SceneGraph lowering + a backend). The agent
 surface owns a separate structured body (`src/agent/class-body.ts`) with the
 structured-or-opaque contract: any line the body parser does not model makes
 the whole body a lossless opaque round-trip.
@@ -254,7 +255,7 @@ The typed `class` frontmatter section (`ClassRuntimeConfig` in
   `nodeSpacing`/`layerSpacing` (explicit RenderOptions win), plus
   `hierarchicalNamespaces` → nested compounds (`true`) or compact sibling
   frames (`false`), via
-  `resolveClassRenderOptions` in `src/class/layout.ts`, applied on both the
+  `resolveClassRenderOptions` in `src/class/config.ts`, applied on both the
   render path (`render-family-hooks.ts`) and the verify layout path
   (`family-layouts.ts`).
 - **Lint** (`INEFFECTIVE_CONFIG`, Tier-3): <!-- BEGIN GENERATED: noop-keys:class -->`arrowMarkerAbsolute`, `defaultRenderer`, `diagramPadding`, `dividerMargin`, `hideEmptyMembersBox`, `htmlLabels`, `look`, `padding`, `textHeight`, `theme`, `titleTopMargin`<!-- END GENERATED: noop-keys:class --> —
@@ -287,8 +288,8 @@ nested compounds become compact sibling frames rather than merely producing a
 warning. Terminal output draws grapheme-aware nested namespace frames with
 explicit containment gates.
 
-Cardinality labels are allocated in `src/class/layout.ts`, not offset ad hoc in
-the renderer. The dense `c5-stress` property rejects cardinality/cardinality
+Cardinality labels are allocated by Basalt's Class finishing
+(`src/basalt/families/class/route.ts`), not offset ad hoc in the renderer. The dense `c5-stress` property rejects cardinality/cardinality
 and cardinality/node overlap before SVG lowering. These residual contracts are
 pinned by `class-residual-elevation.test.ts`, `class-ascii-namespaces.test.ts`,
 and `class-er-edge-quality.test.ts`.

@@ -6,13 +6,16 @@ import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { type ParserObservation, withParserObservation } from '../shared/parser-observation.ts'
-import { layoutUsecaseDiagram } from '../usecase/layout.ts'
+import { layoutUsecaseOnBasalt } from '../basalt/families/usecase/layout.ts'
+import type { FamilyLayoutContext } from '../agent/family-registry.ts'
+import type { RenderOptions } from '../types.ts'
 import { parseUsecaseDiagram } from '../usecase/parser.ts'
 import { serializeUsecase } from '../usecase/serializer.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import fixture from './testdata/usecase/docs.json'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 
+const layoutUsecase = (source: string, renderOptions: RenderOptions = {}) => layoutUsecaseOnBasalt({ source: normalizeMermaidSource(source), renderOptions } as FamilyLayoutContext)
 const upstream = startUpstreamMermaid()
 afterAll(() => upstream.close())
 const familyBody = (source: string) => {
@@ -141,9 +144,8 @@ Early --> Inside`)
     expect(removed.value.body.relationships.map(edge => edge.type)).toEqual(['generalization'])
   })
   test('final ellipse contacts lie on drawn outlines for parallel and reciprocal boundary edges', () => {
-    const body = parseUsecaseDiagram(familyBody(fixture.sources[1]!)),
-      chart = layoutUsecaseDiagram(body)
-    expect(layoutUsecaseDiagram(body)).toEqual(chart)
+    const chart = layoutUsecase(fixture.sources[1]!)
+    expect(layoutUsecase(fixture.sources[1]!)).toEqual(chart)
     const nodes = new Map(chart.nodes.map(node => [node.id, node]))
     for (const edge of chart.edges)
       for (const [id, point] of [
@@ -190,7 +192,7 @@ Early --> Inside`)
     cases.push(['storefront', 'usecase-beta\ndirection LR\nactor Customer\nsystemBoundary Storefront\n  T("Browse catalogue")\n  Checkout("Checkout")\nend\nCustomer --> T\nCustomer --> Checkout\nCheckout ..> : include T'])
     const failures: string[] = []
     for (const [name, text] of cases) {
-      const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(text)))
+      const chart = layoutUsecase(text)
       const node = chart.nodes.find(candidate => candidate.id === 'T')!
       const cx = node.x + node.width / 2, cy = node.y + node.height / 2, rx = node.width / 2, ry = node.height / 2
       const tips = chart.edges.filter(edge => edge.target === 'T').map(edge => {
@@ -214,7 +216,7 @@ Early --> Inside`)
     // its whole paint.
     for (const direction of ['LR', 'TD']) {
       const source = `usecase-beta\ndirection ${direction}\nactor Sales\nactor Broker\nQ("Prepare quote")\nSales --> Q\nBroker --> Q`
-      const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(source)))
+      const chart = layoutUsecase(source)
       const [a, b] = chart.edges.map(edge => edge.points.at(-1)!)
       expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeLessThan(1e-6)
       const certification = (renderMermaidSVGWithReceipt(source).receipt as { layoutCertification?: { status: string; issues: unknown[] } }).layoutCertification
@@ -227,7 +229,7 @@ Early --> Inside`)
     { name: 'an include', link: ['Checkout', 'Browse'], source: 'usecase-beta\ndirection LR\nactor Customer\nactor Support\nsystemBoundary Storefront\n  Browse("Browse catalogue")\n  Checkout("Checkout")\nend\nsystemBoundary Fulfilment\n  Track("Track delivery")\nend\nCustomer --> Browse\nCustomer --> Checkout\nCustomer --> Track\nSupport --> Track\nCheckout ..> : include Browse' },
     { name: 'an unmarked association', link: ['Start', 'Finish'], source: 'usecase-beta\nactor User\nactor Support\nStart\nFinish\nUser --> Start\nStart <-- Support\nStart -- Finish\nUser --o Start\nStart o-- Support\nUser --x Finish\nFinish x-- Support' },
   ])('$name between two use cases whose faces overlap across the flow runs at one shared y', ({ link: [from, to], source }) => {
-    const chart = layoutUsecaseDiagram(parseUsecaseDiagram(familyBody(source)))
+    const chart = layoutUsecase(source)
     const [a, b] = [from, to].map(id => chart.nodes.find(node => node.id === id)!)
     expect(Math.min(a!.y + a!.height, b!.y + b!.height) - Math.max(a!.y, b!.y)).toBeGreaterThan(8)
     const edge = chart.edges.find(candidate => candidate.source === from && candidate.target === to)!
@@ -272,7 +274,7 @@ Early --> Inside`)
     expect(failures).toEqual([])
   })
   test('actor ports meet owned ink and avoid captions for parallel, reciprocal and self links in every direction', () => {
-    const disclosed = layoutUsecaseDiagram(parseUsecaseDiagram('usecase-beta\nactor A\nB\nA --> B'))
+    const disclosed = layoutUsecase('usecase-beta\nactor A\nB\nA --> B')
     expect(disclosed.actors.get('A')!.boundary).toMatchObject({ kind: 'none', reason: expect.any(String) })
     expect(disclosed.certification).toBeUndefined()
     expect(disclosed.edges[0]!.routeCertificate).toBeUndefined()
@@ -380,8 +382,7 @@ test('public UseCase construction allocates portable relationship identities', a
 
 test('actors retain one measured wrapped label through layout, projection and SVG', () => {
   const source = 'usecase-beta\nactor A("label </text><script>inert</script>\uE000")'
-  const body = parseUsecaseDiagram(source),
-    placed = layoutUsecaseDiagram(body, { style: 'crisp', seed: 0 })
+  const placed = layoutUsecase(source, { style: 'crisp', seed: 0 })
   const node = placed.nodes[0]!
   expect(node.labelBlock!.width).toBeLessThan(node.width)
   expect(node.labelBlock!.lines.length).toBeGreaterThan(1)
@@ -477,7 +478,7 @@ test('UseCase dependency stereotypes retain visibly dashed carrier paint', () =>
 test('UseCase routes meet an actor from the side without running along its strokes', () => {
   const official = extractOfficialCorpus().find(fence => fence.id === 'usecase:official-syntax/usecase.md#22')!.source
   for (const source of [official, 'usecase-beta\ndirection LR\nactor A\nB\nC\nD\nA --> B\nA --> C\nA --> D', 'usecase-beta\ndirection RL\nactor A\nB\nA --> B']) {
-    const layout = layoutUsecaseDiagram(parseUsecaseDiagram(source))
+    const layout = layoutUsecase(source)
     let checked = 0
     for (const edge of layout.edges) for (const [end, attachment] of Object.entries(layout.actorAttachments.get(edge.id!) ?? {})) {
       const points = end === 'start' ? edge.points : [...edge.points].reverse(), port = points[0]!, next = points[1]!
@@ -527,7 +528,7 @@ test.each([
 // the official #22 note printed its `**` (the note and node display paths).
 test('UseCase markdown strings format their emphasis in notes, nodes and terminal output', () => {
   const official = extractOfficialCorpus().find(fence => fence.id === 'usecase:official-syntax/usecase.md#22')!.source
-  const runsOf = (source: string, id: string) => layoutUsecaseDiagram(parseUsecaseDiagram(source)).nodes.find(node => node.id === id)!.labelBlock!.lineBlocks.flatMap(line => line.runs)
+  const runsOf = (source: string, id: string) => layoutUsecase(source).nodes.find(node => node.id === id)!.labelBlock!.lineBlocks.flatMap(line => line.runs)
   for (const [source, id, text, bold] of [
     [official, 'note-0', 'Validates the cart before payment', 'cart'],
     ['usecase-beta\nA("`Pay **now**`")', 'A', 'Pay now', 'now'],

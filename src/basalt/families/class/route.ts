@@ -11,18 +11,17 @@ import { writtenCoordinateGapLessThan } from '../../../layout/measured-route-saf
 import { simplifyOrthogonal } from '../../../layout/orthogonal-polyline.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
 import { connector } from '../../../scene/marks.ts'
-import { resolveLabelContent } from '../../../shared/display-text.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../../shared/rectangle.ts'
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import { DIAGRAM_TITLE_GAP } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
 import { assertFinalSharpContacts, assertOwnedSurfaces } from './checks.ts'
-import { CLASS_METRICS as M, cardinalityText, roleText } from './model.ts'
+import { CLASS_METRICS as M } from './model.ts'
 import { CLASS_NOTE_ADJACENT, noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, placeClassTitle, pointOf, routePoints, seatCardinalities } from './place.ts'
 import { assertHeaderPeersClear, carrierSupport, HEADER_ESCAPE_GAP, newRoundedCornersClear, repairHeaderRoutes, supportMayMeet } from './header-lanes.ts'
-import { chargeClassWork, type ClassWork, compareWrittenSum, emitted, emittedBox, emittedPoint, HEADER_DETOUR_GAP, markerEntersBox, markerPaint, segmentEntersBox } from './surfaces.ts'
+import { chargeClassWork, type ClassWork, compareWrittenSum, emitted, emittedBox, emittedPoint, expanded, HEADER_DETOUR_GAP, markerEntersBox, markerPaint, segmentEntersBox, writtenSegmentEntersBox } from './surfaces.ts'
 
 /** Basalt does not serve this input yet; the public path does. */
 type Sized = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>
@@ -57,7 +56,7 @@ export interface CardView extends Rectangle { id: string; isInterface: boolean; 
 export function cards(p: ClassPlacement): CardView[] {
   return p.cards.map(card => {
     const cls = p.model.diagram.classes[card.node]!
-    return { ...boxOf(p.slab, card.box), id: cls.id, isInterface: !!cls.isInterface, headerHeight: card.headerHeight, labelBlock: roleText(p.model, resolveLabelContent(cls.label, cls.labelContent), 'node'), ...(card.interfaceBox !== undefined ? { interfaceBox: boxOf(p.slab, card.interfaceBox) } : {}) }
+    return { ...boxOf(p.slab, card.box), id: cls.id, isInterface: !!cls.isInterface, headerHeight: card.headerHeight, labelBlock: p.model.classText[card.node]!.label, ...(card.interfaceBox !== undefined ? { interfaceBox: boxOf(p.slab, card.interfaceBox) } : {}) }
   })
 }
 const cardById = (p: ClassPlacement, id: string): CardView | undefined => cards(p).find(card => card.id === id)
@@ -66,14 +65,8 @@ function noteView(p: ClassPlacement, index: number): NoteView {
   const place = p.notes[index]!, note = p.model.diagram.notes[place.note]!, b = boxOf(p.slab, place.box), t = pointOf(p.slab, place.target), a = pointOf(p.slab, place.anchor)
   return { x: b.x, y: b.y, width: b.width, height: b.height, ...(note.for ? { for: note.for } : {}), ...(t ? { targetX: t.x, targetY: t.y } : {}), ...(a ? { noteX: a.x, noteY: a.y } : {}) }
 }
-export const captionBlock = (p: ClassPlacement, index: number): PixelTextBlock | undefined => {
-  const rel = p.model.diagram.relationships[index]!
-  return rel.label !== undefined ? roleText(p.model, resolveLabelContent(rel.label, rel.labelContent), 'edge') : undefined
-}
-export const cardinalityBlock = (p: ClassPlacement, index: number, side: 'from' | 'to'): PixelTextBlock | undefined => {
-  const rel = p.model.diagram.relationships[index]!, text = rel[`${side}Cardinality`]
-  return text !== undefined ? cardinalityText(p.model, resolveLabelContent(text, rel[`${side}CardinalityContent`])) : undefined
-}
+export const captionBlock = (p: ClassPlacement, index: number): PixelTextBlock | undefined => p.model.relationText[index]!.label
+export const cardinalityBlock = (p: ClassPlacement, index: number, side: 'from' | 'to'): PixelTextBlock | undefined => p.model.relationText[index]![side]
 export function captionAnchor(p: ClassPlacement, index: number, points: readonly Point[]): Point | undefined {
   return p.model.diagram.relationships[index]!.label && points.length >= 2 ? (pointOf(p.slab, p.routes[index]!.label) ?? points[Math.floor(points.length / 2)]) : undefined
 }
@@ -254,17 +247,31 @@ function ellipseHit(a: Point, b: Point, cx: number, cy: number, rx: number, ry: 
   const t = d ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / d)) : 0
   return (ax + t * dx) ** 2 + (ay + t * dy) ** 2 < 1
 }
+/** A route point as written, and as the rounded test clips it once asked. */
+export interface WrittenPoint { emitted: Point; clipped?: Point }
+/** A rounded surface, optionally inflated, and what the rounded test reads
+ * of it: its written box, radii, strips and corner centres, each derived on
+ * first use. One record serves every segment tested against the surface. */
+export interface WrittenRoundedBox {
+  source: Sized; inflation?: number; radius: number
+  emitted?: Rectangle; rx?: number; ry?: number; unrounded?: Rectangle; firstStrip?: Rectangle; secondStrip?: Rectangle
+  left?: number; right?: number; top?: number; bottom?: number
+}
 /** A written segment against a written rounded rectangle. */
-export function roundedHit(a0: Point, b0: Point, source: Sized, radius: number): boolean {
-  const a = emittedPoint(a0), b = emittedPoint(b0), r = emittedBox(source)
-  const rx = Math.min(Math.max(0, radius), r.width / 2), ry = Math.min(Math.max(0, radius), r.height / 2)
-  const clipA = emittedPoint(a), clipB = emittedPoint(b)
-  if (!rx || !ry) return segmentEntersBox(clipA, clipB, emittedBox(r))
-  if (segmentEntersBox(clipA, clipB, emittedBox({ x: r.x + rx, y: r.y, width: r.width - 2 * rx, height: r.height }))) return true
-  if (segmentEntersBox(clipA, clipB, emittedBox({ x: r.x, y: r.y + ry, width: r.width, height: r.height - 2 * ry }))) return true
-  const left = r.x + rx, right = r.x + r.width - rx, top = r.y + ry, bottom = r.y + r.height - ry
-  if (a.x === b.x && Math.abs((a.x - left) / rx) >= 1 && Math.abs((a.x - right) / rx) >= 1 || a.y === b.y && Math.abs((a.y - top) / ry) >= 1 && Math.abs((a.y - bottom) / ry) >= 1) return false
-  return ellipseHit(a, b, left, top, rx, ry) || ellipseHit(a, b, left, bottom, rx, ry) || ellipseHit(a, b, right, top, rx, ry) || ellipseHit(a, b, right, bottom, rx, ry)
+export function writtenRoundedHit(a: WrittenPoint, b: WrittenPoint, surface: WrittenRoundedBox): boolean {
+  const r = surface.emitted ??= emittedBox(surface.inflation === undefined ? surface.source : expanded(surface.source, surface.inflation))
+  const rx = surface.rx ??= Math.min(Math.max(0, surface.radius), r.width / 2), ry = surface.ry ??= Math.min(Math.max(0, surface.radius), r.height / 2)
+  const clipA = a.clipped ??= emittedPoint(a.emitted), clipB = b.clipped ??= emittedPoint(b.emitted)
+  if (!rx || !ry) return writtenSegmentEntersBox(clipA, clipB, surface.unrounded ??= emittedBox(r))
+  if (writtenSegmentEntersBox(clipA, clipB, surface.firstStrip ??= emittedBox({ x: r.x + rx, y: r.y, width: r.width - 2 * rx, height: r.height }))) return true
+  if (writtenSegmentEntersBox(clipA, clipB, surface.secondStrip ??= emittedBox({ x: r.x, y: r.y + ry, width: r.width, height: r.height - 2 * ry }))) return true
+  const left = surface.left ??= r.x + rx, right = surface.right ??= r.x + r.width - rx, top = surface.top ??= r.y + ry, bottom = surface.bottom ??= r.y + r.height - ry
+  const p = a.emitted, q = b.emitted
+  if (p.x === q.x && Math.abs((p.x - left) / rx) >= 1 && Math.abs((p.x - right) / rx) >= 1 || p.y === q.y && Math.abs((p.y - top) / ry) >= 1 && Math.abs((p.y - bottom) / ry) >= 1) return false
+  return ellipseHit(p, q, left, top, rx, ry) || ellipseHit(p, q, left, bottom, rx, ry) || ellipseHit(p, q, right, top, rx, ry) || ellipseHit(p, q, right, bottom, rx, ry)
+}
+function roundedHit(a: Point, b: Point, source: Sized, radius: number): boolean {
+  return writtenRoundedHit({ emitted: emittedPoint(a) }, { emitted: emittedPoint(b) }, { source, radius })
 }
 function convexOverlap(left: readonly Point[], right: readonly Point[]): boolean {
   if (left.length < 3 || right.length < 3) return false

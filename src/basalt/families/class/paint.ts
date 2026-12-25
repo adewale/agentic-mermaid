@@ -27,7 +27,7 @@ import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
 import { diagramTitleFields, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../../../theme.ts'
 import type { Point, RenderContext } from '../../../types.ts'
-import { annotationText, cardinalityText, type ClassModel, memberText, noteText, roleText } from './model.ts'
+import { type ClassModel, type ClassRelationText, roleText } from './model.ts'
 import { boxOf, type ClassPlacement, type ClassRoute, pointOf, routePoints } from './place.ts'
 
 const MEMBER_FONT_SIZE = 11
@@ -108,7 +108,7 @@ export function drawBasaltClass<T>(marks: DrawingFactory<T>, placement: ClassPla
     if (overlay != null) parts.push(overlay)
   })
   placement.notes.forEach((_, index) => parts.push(drawNote(marks, placement, index)))
-  diagram.relationships.forEach((rel, index) => parts.push(...drawRelationshipTexts(marks, placement, rel, placement.routes[index]!, keys[index]!)))
+  diagram.relationships.forEach((rel, index) => parts.push(...drawRelationshipTexts(marks, placement, rel, placement.routes[index]!, keys[index]!, placement.model.relationText[index]!)))
   parts.push(marks.documentClose())
   return { family: 'class', width, height, colors, transparent, parts }
 }
@@ -116,7 +116,7 @@ export function drawBasaltClass<T>(marks: DrawingFactory<T>, placement: ClassPla
 function drawFrame<T>(marks: DrawingFactory<T>, placement: ClassPlacement, frame: ClassPlacement['frames'][number]): T {
   const style = placement.model.style, ns = frame.namespace, b = boxOf(placement.slab, frame.box), label = ns.label ?? ns.name
   const open = `<g class="namespace" data-id="${escapeAttr(frame.path)}" data-label="${escapeDisplayAttr(label)}"${frame.parentPath ? ` data-parent-id="${escapeAttr(frame.parentPath)}"` : ''}>`
-  const stroke = style.groupBorderColor ?? 'var(--_node-stroke)', block = frame.labelBlock ?? roleText(placement.model, resolveLabelContent(label, ns.labelContent), 'group', b.width - 2 * style.groupLabelPaddingX)
+  const stroke = style.groupBorderColor ?? 'var(--_node-stroke)', block = frame.labelBlock ?? roleText(style, resolveLabelContent(label, ns.labelContent), 'group', b.width - 2 * style.groupLabelPaddingX)
   const children: Child<T>[] = [
     { indent: 2, node: marks.shape({ id: `namespace-rect:${frame.path}`, role: 'group', geometry: { kind: 'rect', x: b.x, y: b.y, width: b.width, height: b.height, rx: style.groupCornerRadius, ry: style.groupCornerRadius }, paint: { fill: style.groupFillColor ?? 'var(--_group-fill)', stroke, strokeWidth: String(style.groupLineWidth) } }) },
     { indent: 2, node: marks.shape({ id: `namespace-header:${frame.path}`, role: 'group-header', geometry: { kind: 'path', d: topRoundedRectPath(b.x, b.y, b.width, frame.headerHeight, style.groupCornerRadius) }, paint: { fill: style.groupHeaderFillColor ?? 'var(--_group-hdr)', stroke, strokeWidth: String(style.groupLineWidth) } }) },
@@ -128,7 +128,7 @@ function drawFrame<T>(marks: DrawingFactory<T>, placement: ClassPlacement, frame
 function drawCard<T>(marks: DrawingFactory<T>, placement: ClassPlacement, card: ClassPlacement['cards'][number], interaction: boolean, colors: DiagramColors): T {
   const model = placement.model, style = model.style, cls = model.diagram.classes[card.node]!
   const { x, y, width, height } = boxOf(placement.slab, card.box), { headerHeight, attrHeight } = card
-  const labelBlock = roleText(model, resolveLabelContent(cls.label, cls.labelContent), 'node')
+  const text = model.classText[card.node]!, labelBlock = text.label
   if (cls.isInterface) {
     return marks.group({
       id: `class:${cls.id}`, role: 'class-box', open: `<g class="class-interface" data-id="${escapeAttr(cls.id)}" data-label="${escapeDisplayAttr(cls.label)}" data-interface="true">`, close: '</g>',
@@ -153,15 +153,15 @@ function drawCard<T>(marks: DrawingFactory<T>, placement: ClassPlacement, card: 
   children.push({ indent: 2, node: marks.shape({ id: `class:${cls.id}:header`, role: 'group-header', geometry: { kind: 'path', d: topRoundedRectPath(x, y, width, headerHeight, style.cornerRadius ?? 0) }, paint: { fill: local.fill ?? style.groupHeaderFillColor ?? 'var(--_group-hdr)', stroke: boxStroke, strokeWidth: String(boxStrokeWidth), ...dash } }) })
   let nameY = y + headerHeight / 2
   if (cls.annotation !== undefined) {
-    children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:annotation`, role: 'label', text: `<<${cls.annotation}>>`, block: annotationText(model, cls.annotation), x: x + width / 2, y: y + 12, fontSize: ANNOTATION_FONT_SIZE, fontStyle: 'italic', anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text-muted)') } }) })
+    children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:annotation`, role: 'label', text: `<<${cls.annotation}>>`, block: text.annotation!, x: x + width / 2, y: y + 12, fontSize: ANNOTATION_FONT_SIZE, fontStyle: 'italic', anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text-muted)') } }) })
     nameY = y + headerHeight / 2 + 6
   }
   children.push({ indent: 2, node: marks.text({ id: `class:${cls.id}:name`, role: 'label', text: labelBlock.text, block: labelBlock, x: x + width / 2, y: nameY, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: headerInk(style.nodeTextColor ?? 'var(--_text)') } }) })
   const attrTop = y + headerHeight, methodTop = attrTop + attrHeight
   children.push({ indent: 2, node: drawDivider(marks, cls.id, 'attrs', x, attrTop, width, style, local['stroke-dasharray']) })
-  cls.attributes.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, x + style.nodePaddingX, attrTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${member.name}`, ink) }))
+  cls.attributes.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, text.attributes[i]!, x + style.nodePaddingX, attrTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${member.name}`, ink) }))
   children.push({ indent: 2, node: drawDivider(marks, cls.id, 'methods', x, methodTop, width, style, local['stroke-dasharray']) })
-  cls.methods.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, x + style.nodePaddingX, methodTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${member.name}`, ink) }))
+  cls.methods.forEach((member, i) => children.push({ indent: 2, node: drawMember(marks, model, member, text.methods[i]!, x + style.nodePaddingX, methodTop + 4 + i * MEMBER_ROW + MEMBER_ROW / 2, `member:${cls.id}:${member.name}`, ink) }))
   return marks.group({ id: `class:${cls.id}`, role: 'class-box', open, close: '</g>', children })
 }
 
@@ -174,8 +174,8 @@ function drawDivider<T>(marks: DrawingFactory<T>, id: string, which: 'attrs' | '
 }
 
 /** A member in highlighted runs: visibility, name, separator and type. */
-function drawMember<T>(marks: DrawingFactory<T>, model: ClassModel, member: ClassMember, x: number, y: number, id: string, ink: (tone: string) => string): T {
-  const style = model.style, block = memberText(model, member), plain = sanitizeDisplayLines(memberToString(member)), nameInk = ink(style.nodeTextColor ?? 'var(--_text-sec)')
+function drawMember<T>(marks: DrawingFactory<T>, model: ClassModel, member: ClassMember, block: PixelTextBlock, x: number, y: number, id: string, ink: (tone: string) => string): T {
+  const style = model.style, plain = sanitizeDisplayLines(memberToString(member)), nameInk = ink(style.nodeTextColor ?? 'var(--_text-sec)')
   const spans: HighlightRun[] = []
   if (!member.isMethod && member.sourceText) {
     if (member.visibility && plain.startsWith(member.visibility)) spans.push({ text: member.visibility, fill: ink('var(--_text-faint)') }, { text: plain.slice(1), fill: nameInk })
@@ -198,7 +198,6 @@ function drawNote<T>(marks: DrawingFactory<T>, placement: ClassPlacement, index:
   const stroke = style.groupBorderColor ?? 'var(--_node-stroke)', children: Child<T>[] = []
   if (target) {
     children.push({
-      indent: 2,
       node: marks.connector({
         id: `class-note:${index}:connector`, role: 'relationship',
         geometry: { kind: 'line', x1: target.x, y1: target.y, x2: anchor?.x ?? b.x, y2: anchor?.y ?? b.y + b.height / 2 },
@@ -206,10 +205,11 @@ function drawNote<T>(marks: DrawingFactory<T>, placement: ClassPlacement, index:
         ...(note.for ? { endpoints: { from: note.for, to: `class-note:${index}`, start: { owner: { id: note.for, role: 'class-box' } }, end: { owner: { id: `class-note:${index}`, role: 'note' } } } } : {}),
         attributes: { className: 'class-note-connector' },
       }),
+      indent: 2,
     })
   }
-  children.push({ indent: 2, node: marks.shape({ id: `class-note:${index}:box`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(b.x, b.y, b.width, b.height) }, paint: { fill: style.groupFillColor ?? 'var(--_group-hdr)', stroke, strokeWidth: '1' } }) })
-  children.push({ indent: 2, node: marks.text({ id: `class-note:${index}:label`, role: 'label', text: note.text, block: noteText(placement.model, note), x: b.x + b.width / 2, y: b.y + b.height / 2, fontSize: 12, anchor: 'middle', paint: { fill: style.groupTextColor ?? 'var(--_text)' } }) })
+  children.push({ node: marks.shape({ id: `class-note:${index}:box`, role: 'note', geometry: { kind: 'polygon', points: noteOutline(b.x, b.y, b.width, b.height) }, paint: { fill: style.groupFillColor ?? 'var(--_group-hdr)', stroke, strokeWidth: '1' } }), indent: 2 })
+  children.push({ node: marks.text({ id: `class-note:${index}:label`, role: 'label', text: note.text, block: placement.model.noteText[place.note]!, x: b.x + b.width / 2, y: b.y + b.height / 2, fontSize: 12, anchor: 'middle', paint: { fill: style.groupTextColor ?? 'var(--_text)' } }), indent: 2 })
   return marks.group({ id: `class-note:${index}`, role: 'note', open: `<g class="class-note" data-note-index="${index}"${note.for ? ` data-for="${escapeAttr(note.for)}"` : ''}>`, close: '</g>', children })
 }
 
@@ -260,20 +260,20 @@ function drawMarkerOverlay<T>(marks: DrawingFactory<T>, rel: Relationship, point
 
 /** Caption and cardinalities on a page-coloured halo; a relationship with
  * none keeps one empty part. */
-function drawRelationshipTexts<T>(marks: DrawingFactory<T>, placement: ClassPlacement, rel: Relationship, route: ClassRoute, key: string): T[] {
+function drawRelationshipTexts<T>(marks: DrawingFactory<T>, placement: ClassPlacement, rel: Relationship, route: ClassRoute, key: string, blocks: ClassRelationText): T[] {
   const model = placement.model, style = model.style, slab = placement.slab, points = routePoints(slab, route.path)
   if ((!rel.label && !rel.fromCardinality && !rel.toCardinality) || points.length < 2) return [marks.documentContent({ id: `rel-labels:${key}`, role: 'chrome' }, '')]
   const out: T[] = []
   const paint = { fill: style.edgeTextColor ?? 'var(--_text-muted)', stroke: 'var(--bg)', strokeWidth: String(RELATION_LABEL_HALO_WIDTH), strokeLinejoin: 'round' as const, paintOrder: 'stroke' }
   if (rel.label) {
-    const at = pointOf(slab, route.label) ?? points[Math.floor(points.length / 2)]!, block = roleText(model, resolveLabelContent(rel.label, rel.labelContent), 'edge')
+    const at = pointOf(slab, route.label) ?? points[Math.floor(points.length / 2)]!, block = blocks.label!
     out.push(marks.text({ id: `rel-label:${key}`, role: 'label', text: block.text, block, x: at.x, y: at.y - RELATION_LABEL_OFFSET_Y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
   }
   for (const side of ['from', 'to'] as const) {
     const text = rel[`${side}Cardinality`]
     if (!text) continue
     const at = pointOf(slab, route[`${side}Cardinality`]) ?? fallbackCardinality(points, side)
-    out.push(marks.text({ id: `rel-card:${key}:${side}`, role: 'cardinality', text, block: cardinalityText(model, resolveLabelContent(text, rel[`${side}CardinalityContent`])), x: at.x, y: at.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
+    out.push(marks.text({ id: `rel-card:${key}:${side}`, role: 'cardinality', text, block: blocks[side]!, x: at.x, y: at.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint }))
   }
   return out
 }

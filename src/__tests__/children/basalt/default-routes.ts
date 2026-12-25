@@ -1,27 +1,41 @@
-// Every kind of request one shipped entry serves, for a Flowchart and a State
-// diagram, in a process where only that entry installed anything and the old
-// layout hooks throw (refuse-old-graph-layout.preload.ts). Prints the requests
-// that failed.
+// Every kind of request one shipped entry serves, for a diagram of each
+// graph-kit family, in a process where only that entry installed anything and
+// the old layouts throw (refuse-old-graph-layout.preload.ts). Prints the
+// failures, `<request> <diagram>: <message>`.
 //
 //   bun default-routes.ts <entry>
 import './refuse-old-graph-layout.preload.ts'
 import { stagedGraphLayout } from '../../../basalt/scene/selection.ts'
 import { stagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 
-const SOURCES = ['flowchart LR\n  A[Start] -->|go| B{Ready?}\n  B --> C', 'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy: go']
+const SOURCES = [
+  'flowchart LR\n  A[Start] -->|go| B{Ready?}\n  B --> C',
+  '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\n  subgraph One\n    A\n  end\n  subgraph Two\n    B\n  end\n  A --> B',
+  'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy: go',
+  'classDiagram\n  Animal <|-- Duck : is a\n  class Duck {\n    +swim()\n  }',
+  'erDiagram\n  CUSTOMER ||--o{ ORDER : places',
+  'architecture-beta\n  group api(cloud)[API]\n  service db(database)[Database] in api\n  service server(server)[Server] in api\n  db:L -- R:server',
+  'C4Context\n  Person(user, "User")\n  System(app, "App")\n  Rel(user, app, "Uses")',
+  'block-beta\n  columns 2\n  A["Alpha"] B["Beta"]\n  A --> B',
+  'agentflow-beta\n  agent[Agent] --> tool[Tool]',
+  'usecase-beta\n  actor User\n  User --> Login("Log in")',
+  'swimlane-beta\n  subgraph One\n    A\n  end\n  subgraph Two\n    B\n  end\n  A --> B',
+]
 const STRICT = { layoutSafety: 'strict' } as const, SKETCH = { style: 'hand-drawn' } as const
 type Request = (source: string) => unknown
 
 const ENTRIES: Record<string, () => Promise<Record<string, Request>>> = {
   index: async () => {
     const { renderMermaidSVG, renderResolvedScene } = await import('../../../index.ts')
-    return { svg: s => renderMermaidSVG(s), strict: s => renderMermaidSVG(s, STRICT), sketch: s => renderMermaidSVG(s, SKETCH), scene: s => renderResolvedScene(s) }
+    return { svg: s => renderMermaidSVG(s), strict: s => renderMermaidSVG(s, STRICT), sketch: s => renderMermaidSVG(s, SKETCH), scene: s => renderResolvedScene(s),
+      viewport: s => renderMermaidSVG(s, { graphLayout: { viewport: { width: 420, height: 600 } } }) }
   },
   svg: async () => {
     const { renderMermaidSVG } = await import('../../../svg.ts')
     return { svg: s => renderMermaidSVG(s), strict: s => renderMermaidSVG(s, STRICT) }
   },
-  // A terminal drawing computes no pixel layout, so /ascii carries no Basalt.
+  // A terminal drawing computes no pixel layout, so /ascii installs no Basalt
+  // (Architecture's cells project Basalt's placement, which it imports).
   ascii: async () => {
     const { renderMermaidASCIIWithReceipt } = await import('../../../ascii.ts')
     return {
@@ -42,13 +56,19 @@ const ENTRIES: Record<string, () => Promise<Record<string, Request>>> = {
     const { layoutMermaid, parseRegisteredMermaid } = await import('../../../agent/core.ts')
     return { layout: s => { const result = parseRegisteredMermaid(s); if (!result.ok) throw new Error('unparsed'); return layoutMermaid(result.value) } }
   },
+  'png-wasm': async () => {
+    await import('../worker-resources.ts')
+    const { renderMermaidPNGWasm } = await import('../../../../website/src/png-wasm.ts')
+    return { png: s => renderMermaidPNGWasm(s, { scale: 0.1, minLabelPx: 0 }), sketch: s => renderMermaidPNGWasm(s, { ...SKETCH, scale: 0.1, minLabelPx: 0 }) }
+  },
   // The module the local MCP server's rendering worker runs.
   mcp: async () => {
     const { runSourceTool } = await import('../../../mcp/source-tools.ts')
-    return { render_svg: source => {
-      const result = runSourceTool('render_svg', { source, options: STRICT }) as { ok: boolean; error?: unknown }
-      if (!result.ok) throw new Error(JSON.stringify(result.error))
-    } }
+    const tool = (name: 'render_svg' | 'verify', args: object) => (source: string) => {
+      const result = runSourceTool(name, { source, ...args }) as { ok: boolean }
+      if (!result.ok) throw new Error(JSON.stringify(result))
+    }
+    return { render_svg: tool('render_svg', {}), 'render_svg strict': tool('render_svg', { options: STRICT }), verify: tool('verify', {}) }
   },
   'preview worker': async () => {
     const host = globalThis as unknown as { onmessage: (event: { data: unknown }) => Promise<void>; postMessage: (reply: { ok: boolean; error?: string }) => void }

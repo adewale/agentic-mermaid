@@ -74,7 +74,7 @@ describe('every surface gives the expected answer on both pipelines at each Scen
       const every = source => Object.fromEntries(Object.keys(surfaces).map(surface => [surface, answer(surface, source)]))
       selectBasaltGraphKit('current')
       const current = every(over)
-      selectBasaltGraphKit('flowchart-state')
+      selectBasaltGraphKit('kit')
       const basalt = every(over)
       delete surfaces.png
       console.log(JSON.stringify({ current, basalt, under: every(under) }))

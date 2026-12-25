@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { parseArchitectureDiagram } from '../architecture/parser.ts'
-import { layoutArchitectureDiagram } from '../architecture/layout.ts'
+import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 
 describe('renderMermaidSVG – architecture diagrams', () => {
   it('renders a standalone visible title as header furniture', () => {
@@ -12,7 +12,7 @@ describe('renderMermaidSVG – architecture diagrams', () => {
   })
 
   it('honors row and column alignment hints as center-coordinate constraints', () => {
-    const layout = (source: string) => layoutArchitectureDiagram(
+    const layout = (source: string) => layoutArchitectureOnBasalt(
       parseArchitectureDiagram(source.split('\n').map(line => line.trim()).filter(Boolean)),
     )
     const row = layout('architecture-beta\nservice a(server)[A]\nservice b(server)[B]\nservice c(server)[C]\nalign row a b c')

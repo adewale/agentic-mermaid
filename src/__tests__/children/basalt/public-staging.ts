@@ -14,8 +14,8 @@ import { withRenderStageObserver } from '../../../render-stages.ts'
 import { registerImmutableTextMeasurement } from '../../../text-measurement-profile.ts'
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
 
-// The private scopes are measured against the current pipeline, which is no
-// longer the default for Flowchart and State (Basalt plan decision 26).
+// The private scopes are measured against the current pipeline, which is not
+// the default (Basalt plan decision 41).
 selectBasaltGraphKit('current')
 
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'

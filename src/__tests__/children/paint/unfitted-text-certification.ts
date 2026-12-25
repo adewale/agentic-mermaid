@@ -3,7 +3,7 @@
 // production, so Basalt serves the request.
 import { PaintLayoutCertificationError, renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.ts'
 import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
-import { withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
+import { onOriginalPath } from '../../helpers/original-path.ts'
 
 const cases = JSON.parse(process.argv[2]!) as Array<[string, RenderOptions]>
 type Pipeline = <T>(run: () => T) => T
@@ -17,6 +17,6 @@ const read = (pipeline: Pipeline, source: string, options: RenderOptions) => {
   return { svg: rendered.svg, status: proof.status, strict, issues: proof.issues.map(issue => ({ code: issue.code, id: 'id' in issue ? issue.id : undefined, message: issue.message })) }
 }
 console.log(JSON.stringify(cases.map(([source, options]) => ({
-  current: read(run => withStagedGraphicalRenderer(() => undefined, run), source, options),
+  current: read(onOriginalPath, source, options),
   basalt: read(withBasaltPublicSvg, source, options),
 }))))

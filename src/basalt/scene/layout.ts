@@ -6,22 +6,9 @@ import type { NormalizedMermaidSource } from '../../mermaid-source.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { routeFinalCheck, routeFinalResult, swimlaneFinalCheck, swimlaneFinalResult } from '../graph/final-fields.ts'
-import { prepareCertifiedColdRouteGraph, type CertifiedRouteRead } from '../graph/resolved-candidate.ts'
+import { prepareCertifiedColdRouteGraph } from '../graph/resolved-candidate.ts'
 import { withResolvedRouteGraphLayoutRequest } from '../graph/resolved-produce.ts'
 import { withStagedGraphLayout, type StagedGraphLayout } from './selection.ts'
-
-type FinalMetadataKey = 'certification' | 'uncertifiedLayout' | 'layoutCost' | 'layoutDecision' | 'title'
-
-/** The selected layout's final positioned fields. A field the selection
- * never wrote stays absent rather than an own undefined. */
-function finalMetadata(read: CertifiedRouteRead): ReadonlyArray<readonly [FinalMetadataKey, unknown]> {
-  const fields: Array<readonly [FinalMetadataKey, unknown]> = []
-  for (const key of ['certification', 'uncertifiedLayout', 'layoutCost', 'layoutDecision', 'title'] as const) {
-    const value = read[key]
-    if (value !== undefined) fields.push([key, value])
-  }
-  return fields
-}
 
 /**
  * Basalt's Scene adapter for Flowchart and State: the selected, certified
@@ -49,7 +36,7 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
     }
     const search = prepareCertifiedColdRouteGraph(selected => {
       const read = selected.read()
-      return routeFinalResult(read, finalMetadata(read), routeFinalCheck(read, request, strategy))
+      return routeFinalResult(read, routeFinalCheck(read, request, strategy))
     })
     return scope.withViewportCandidateSearch(search.place, search.read, search.use)
   })))
