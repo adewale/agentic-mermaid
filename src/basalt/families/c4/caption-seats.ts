@@ -26,8 +26,9 @@ export function settleC4Captions(positioned: C4Drawing, style: LabelMetricsStyle
     access, style, route: edge => edge,
     seats: denseSeatSearch(positioned.edges, style, () => moves),
     shafts: pay => fixedShafts(style, pay),
-    // No channel: C4's routes never move for a caption.
     paint: (pay, shafts) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, true),
+    // C4's routes never move for a caption.
+    channel: () => false,
   })
 }
 

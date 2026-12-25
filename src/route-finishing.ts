@@ -383,10 +383,10 @@ export function repairLabelsOnSharedTrunks(
     (edge, paint, owner = edge) => repairSharedLabelChannel(edge, positioned, graph, style, paint, owner))
 }
 
-/** Same shared-trunk trial order over live caption handles. Without `channel`
- * a caption moves along its own route only and no route moves for it. */
+/** Same shared-trunk trial order over live caption handles. Channel construction
+ * is a required dependency; a direct caller must abort rather than skip it. */
 export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, style: LabelMetricsStyle,
-  channel?: (edge: Edge, paint: ReturnType<typeof labelGeometryPaintClearance<Node, Edge, Group>>, owner?: Edge) => boolean): void {
+  channel: (edge: Edge, paint: ReturnType<typeof labelGeometryPaintClearance<Node, Edge, Group>>, owner?: Edge) => boolean): void {
   const edges = access.edges, data = access.edge, points = access.points, label = access.label
   const shared = (edge: Edge, point = label(edge)) => sharedTrunkGeometryConflict(edge, edges, data, points, style, point)
   const segments = (edge: Edge) => orderedLabelSegments({ get points() { return points(edge) } })
@@ -418,7 +418,6 @@ export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeat
   }
   // Seat short captions before wide ones reserve the outer channels. Label-
   // only repairs retain their original order and geometry-preserving priority.
-  if (!channel) return
   channels.sort((a, b) => a.width - b.width)
   for (const { edge } of channels) {
     if (shared(edge) === null) continue
@@ -756,8 +755,8 @@ type CaptionSearch<Edge> = {
   clear(edge: Edge, x: number, y: number, maskFree: boolean, others: readonly Edge[]): boolean
   memo<A, B>(search: (a: A, b: B) => boolean): (a: A, b: B) => boolean
 }
-/** The source controller's dependencies are explicit. Without `channel` no
- * route moves for a caption; with it, it cannot be a successful no-op. */
+/** The source controller's dependencies are explicit. In particular the
+ * channel callback cannot be omitted or replaced with a successful no-op. */
 export interface CaptionSettlement<Node, Edge, Group> {
   access: CaptionSeatAccess<Node, Edge, Group>
   style: LabelMetricsStyle
@@ -767,7 +766,7 @@ export interface CaptionSettlement<Node, Edge, Group> {
   seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
   shafts(pay: (units: number) => boolean): (edge: Edge) => Rectangle[] | undefined
   paint(pay: (units: number) => boolean, shafts: (edge: Edge) => Rectangle[] | undefined, graphSeats: boolean): CaptionPaint<Edge> | undefined
-  channel?(edge: Edge, clearance: CaptionClearance<Node, Edge, Group>, owner: Edge, masking: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: CaptionPaint<Edge>['refreshRoute'] }): boolean
+  channel(edge: Edge, clearance: CaptionClearance<Node, Edge, Group>, owner: Edge, masking: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: CaptionPaint<Edge>['refreshRoute'] }): boolean
   /** Measure markers again for each caption; absent when they are fixed. */
   markerContact?(): (rect: Rectangle) => boolean
   keepsHitches?(edge: Edge, point: Point): boolean
@@ -1109,7 +1108,7 @@ function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<N
           if (accepted) break
         }
       }
-      if (accepted || !input.channel || !graph || !paint || !channelBudget.lanes || access.groups.length || !withinLayoutPreferenceBudget(graph)) continue
+      if (accepted || !graph || !paint || !channelBudget.lanes || access.groups.length || !withinLayoutPreferenceBudget(graph)) continue
       // The label-only search has found no clear seat. Move only a shaft that
       // actually touches this halo, and preserve each previously clear label.
       // A second blocker can need just a local slide after the first one moves.
