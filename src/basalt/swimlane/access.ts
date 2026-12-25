@@ -24,7 +24,10 @@ export interface SwimlaneFinalRead<Node, Group, Edge> {
  * records have no coordinate or route getters in the direct producer. */
 export interface SwimlaneAccess<Node extends SwimlaneNodeData, Group extends SwimlaneGroupData<Group>, Edge extends SwimlaneEdgeData, Result> {
   lanes?(lanes: ReturnType<typeof swimlanePartitions>): void
-  measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle): { nodes: Node[]; groups: Group[] }
+  /** A lane's tasks and nested groups, sized. The grid places them all unless
+   * `arranged`: a group holding no task then has the box an ordinary layout
+   * gives it. */
+  measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle, arranged: boolean): { nodes: Node[]; groups: Group[] }
   edge(graph: MermaidGraph, source: MermaidGraph['edges'][number], index: number, style: ResolvedRenderStyle): Edge
   group(program: (write: SwimlaneFieldWrite) => void): Group
   frame(subject: Node | Group): SwimlaneFrame

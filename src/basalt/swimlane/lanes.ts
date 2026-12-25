@@ -135,10 +135,11 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     taskSizes.set(id, size)
     ;(placementSizes as Map<string, { width: number; height: number }>).set(id, { width: size.width + reserve.W + reserve.E, height: size.height + reserve.N + reserve.S })
   }
-  // Flowchart measures each lane's tasks and lays out the groups nested in
-  // it; the grid places them.
+  // Each lane's tasks and nested groups are measured, and the grid places
+  // them. Only a group that holds no task needs an ordinary layout, for the
+  // size of its box.
   const measured = lanes.map((lane, index) => {
-    const local = access.measure(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes }, style)
+    const local = access.measure(inputs[index]!, { ...options, padding: inset, nodeSpacing: contentGap, layerSpacing: layerGap, nodeSizes: placementSizes }, style, grid.cells.some(cell => cell.lane === index && cell.group !== undefined))
     const title = graphTextBlock(resolveLabelContent(lane.label, lane.source?.labelContent), style, 'group')
     return { lane, local, title }
   })
