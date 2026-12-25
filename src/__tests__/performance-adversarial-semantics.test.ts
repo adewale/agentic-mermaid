@@ -7,7 +7,7 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { transformSvgAttributes, transformSvgCssValues } from '../svg-structure.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
-import { EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
+import { externalSceneInputSnapshotLimits, snapshotBoundedExternalData } from '../scene/external-data-snapshot.ts'
 import { prepareDisplayText, replaceDisplayTextTokens, type PreparedDisplayText } from '../shared/display-text.ts'
 import { measureSystemFontSafeTextWidth, measureTextWidth } from '../text-metrics.ts'
 import type { PositionedGraph } from '../types.ts'
@@ -151,9 +151,9 @@ test('selected optimizations keep external accessors inert and repeated UTF8 pro
   let invoked = 0
   experiments(PERFORMANCE_EXPERIMENTS, () => {
     const input = { get secret(): string { invoked++; return 'should not be read' } }
-    expect(() => snapshotBoundedExternalData(input, EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS)).toThrow()
+    expect(() => snapshotBoundedExternalData(input, externalSceneInputSnapshotLimits())).toThrow()
     expect(invoked).toBe(0)
-    const limits = { ...EXTERNAL_SCENE_INPUT_SNAPSHOT_LIMITS, maxAggregatePropertyKeyBytes: 6 }
+    const limits = { ...externalSceneInputSnapshotLimits(), maxAggregatePropertyKeyBytes: 6 }
     expect(() => snapshotBoundedExternalData([{ '界': 1 }, { '界': 2 }, { '界': 3 }], limits)).toThrow('aggregate 6-byte limit')
   })
 })

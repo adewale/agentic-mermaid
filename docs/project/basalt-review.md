@@ -2966,7 +2966,15 @@ equality is what that accounting preserved in this change.
   assert every issue `id`/`by` and every verify target resolves to the
   reported mark's `data-id`. It fails at `2952d6a6e`.
 
-Response:
+Response: partly fixed. Receipts, in eb907beb0: a shape, a text with a DOM
+identity and a note leader are recorded under the id the SVG writes, when the
+mark is built. The ids table checks every part the SVG names inside a group
+against the paint record and its owner, with both `group-rect:S` cases, an
+exact issue `id`/`by` case and a planted note leader (no State spelling tried
+reaches that id); all six fail without the fix. `verifyMermaid` targets are not
+fixed: verify draws with the original renderer, which writes the made id twice,
+and names the same targets at the base. That half goes with TRANS-19, when
+verify draws through Basalt.
 
 ### R21-2 (minor): escaping and value checks have no single entry point
 
@@ -2994,7 +3002,8 @@ Response:
 - **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
   writer escaping and planted-reference tests pass; corpus digest unchanged.
 
-Response:
+Response: open, assigned to the one-pass lane by owner decision 55, after this
+merge. It also supplies decision 47's table.
 
 ### R21-3 (minor): entry layers left behind by the writer change
 
@@ -3013,5 +3022,267 @@ Response:
   plans the rename at its merge.
 - **How to confirm:** typecheck and lint pass, the two files are gone, corpus
   digest unchanged.
+
+Response: fixed in 9334b882d. `graph-connectors.ts` and `graph-presentation.ts`
+are gone; `writeRouteGraphSvg(data, request)` in `graph-document.ts` returns the
+written document for every caller, one `prepareRouteDrawing` replaces the three
+wrappers, and `lowerRouteRectangleDrawing` takes its drawing functions as one
+object. The title phase is `withRouteTitle` in `graph/route/title.ts`, not in
+`resolved-candidate.ts`: tests plant defects by spying on it, which does not
+work within one module.
+
+## Round 22, 25 December 2026, 02:50–03:05 UTC
+
+Target: batch 6, `basalt/batch-5` at `ad4ad9399` against `46ad86596`
+(+326 / -214 lines in 14 files): port-lane slides count only the caption
+crossings they changed; the work-limit tests check every surface at a
+hundredth of each Scene limit and walk each drawing with the limits set to
+its own bounds; the byte bound counts the header and definitions once;
+`selectBasaltGraphKit` throws on an unknown pipeline name; and the two Class
+fixes of owner decision 58 (a lollipop's own end segment is exempt from the
+interface-ball refusal; label repair runs when a relationship text enters a
+note, header or card).
+
+**Correctness reviewer: no findings.** The 656 real diagrams give identical
+SVG on both revisions. The byte bound was never below the charge over every
+caller, real Swimlane and Agentflow included, and adversarial nesting, CJK,
+emoji and many-definition inputs in four option sets. A mutated limit check
+fails the divided tests. Of 5,700 generated Class diagrams, 222 refused
+before now draw, 0 drawn before are refused or changed; 1,200 generated
+flowcharts with groups and captions are byte-identical.
+
+**Design reviewer: two findings,** both confirmed in cross-examination by
+reading the code; the design reviewer's mutation runs agree with the
+correctness reviewer's on the limit tests.
+
+### R22-1 (minor): the limit tests rewrite the validator's source, one rewrite silently
+
+- **Where:** at `ad4ad9399`, `src/__tests__/helpers/drawn-limits-child.ts:17-25`
+  and `src/__tests__/scene-work-limits.test.ts:63-67`, both rewriting
+  `src/scene/scene-validation-core.ts:47` and `:124-132`.
+- **Claim:** the validator copies nine limits into `MAX_*` constants when it
+  loads, so the tests rewrite its text in two different ways. The
+  alias-inlining loop does nothing for a line its pattern misses: an alias
+  given a `;` or a type would leave that figure at its real limit, and its
+  "never below the charge" check would pass whatever the bound.
+- **Introduced by this change:** yes.
+- **Suggested change:** delete the nine aliases so each check reads
+  `SCENE_VALIDATION_LIMITS.<name>` when it runs, and share one fail-loud
+  table rewrite; at least, throw when fewer aliases are inlined than the
+  table has entries.
+- **How to confirm:** with an alias reformatted, the drawn-limits test with
+  the points bound set to 0 fails.
+
+Response: Fixed on `basalt/batch-5` by "Read each Scene limit where it is
+used (R22-1)". The nine aliases are gone, and so are two other values worked
+out from the table at load (`LONG_PATH_DATA` and the maxima in
+`DRAWN_SCENE_LIMITS`). Both tests open the table through
+`helpers/open-scene-limits.ts`, which throws when the table has moved, when a
+name is not in it, and when the validator reads a limit while it loads, however
+the copy is written. With the points alias given a `;` and the points bound set
+to 0, `basalt-drawn-limits.test.ts` passed all 18 tests at `ad4ad9399`; with
+that alias put back it now fails all 18. The corpus digest is unchanged.
+
+### R22-2 (minor): the new Class repair trigger copies the final check's text rule
+
+- **Where:** at `ad4ad9399`, `src/basalt/families/class/checks.ts:44-47`
+  (`textEntersSurface`) and the text loop of `assertOwnedSurfaces` at
+  `:56-61` and `:93-97`.
+- **Claim:** both build the same notes, header bands and non-interface cards
+  and test the same paint items against them. They agree today; one rule
+  should have one owner.
+- **Introduced by this change:** yes.
+- **Suggested change:** one `textSurfaceViolations(p)` used by
+  `assertOwnedSurfaces` and by `finishClass`'s repair decision.
+- **How to confirm:** `class-finishing-rules.test.ts` passes; corpus digest
+  unchanged.
+
+Response: fixed in this commit. One rule, `itemSurfaceViolations`, tests a
+relationship's texts and markers against headers, notes and cards.
+`assertOwnedSurfaces` runs it on both; `textSurfaceViolations(p)` runs it on
+the texts, and `finishClass` repairs when it finds any.
+
+## Round 23, 25 December 2026, 04:35–04:55 UTC
+
+Target: the one-pass SVG writer after its merge with layer 3 and batch 6,
+`basalt/one-pass` at `090a70bb9` against `0274bf3b2` (+1,718 / -5,385 lines
+of src in 46 files): the writer's own totals replace the separate drawn-graph
+limit walk, using batch 6's byte-bound shape; one `writeRouteGraphSvg` entry;
+a generated part whose id equals an authored id is written `<id>(part)`.
+
+**Correctness reviewer: no findings.** Over six sources, five option sets and
+nine limits, all 270 refusal thresholds and messages are identical to the
+base. Every unescaped interpolation is escaped, a formatted number, a checked
+paint or a closed-set value. No collision between an authored id and a
+generated id could be built, under `idPrefix` too. On 199 adversarial cases,
+cold, warm and with Scene assertions on, SVG and receipts are identical to
+the base except the intended id-collision and control-character-link cases.
+
+**Design reviewer: two findings,** both confirmed in cross-examination by
+reading the code. Heap after GC over the Flowchart and State corpus is
+64.5 MB against 66.8 MB at the base; the writer is 0.9% of a `flowchart-50`
+render.
+
+### R23-1 (minor): the marker writer keeps the deleted recording writer's modes
+
+- **Where:** at `090a70bb9`, `src/basalt/svg/marker-definitions.ts:46-51`,
+  `:75-94`, `:112`, `:124`, `:165-188`; its one caller,
+  `src/basalt/svg/graph-document.ts:521-522`.
+- **Claim:** the one caller always passes `{ compact: false, final: true }`, a
+  palette resolver, and `originals` built from the same list as `markers`.
+  So every `!final` branch and `UNPAINTED`, the palette fallback, the
+  fill/stroke branch of `markerValue`, the six `compact ?` branches and
+  `actualShadow` (definition compaction is done by `writeSvgDocument`), the
+  `!original` refusal, the constant cache-key terms and the unread `shadowId`
+  field are dead.
+- **Introduced by this change:** yes; they were live with two modes at the base.
+- **Suggested change:** `writeMarkerDefinitions(markers, palette, prefix,
+  colors)` with `colors` required; delete `final`, `compact`, `UNPAINTED`,
+  `originals` and `shadowId`; key the cache on `[marker, prefix]`. Can go with
+  owner decision 56, which changes the same marker accounting.
+- **How to confirm:** typecheck and lint pass; `basalt-writer.test.ts` passes
+  under its compact, prefixed and shadowed option set; digest unchanged.
+
+Response:
+
+### R23-2 (minor): the writer passes values through variables its callbacks set
+
+- **Where:** at `090a70bb9`, `src/basalt/svg/graph-document.ts:201-211`
+  (`paintAttrs`, "the paint attributes of the last `paintOf`", read by `piece`
+  and `text`) and `:185-186` (`recipe`, `compiled`, `capturedHeader`,
+  `colors` declared with `!` and assigned only in the `graphDocumentOpen` and
+  `graphMarkerDefinitions` callbacks at `:512-523`).
+- **Claim:** correctness rests on the paint program calling the prelude
+  before any mark, an order the `!` assertions hide from the type checker; a
+  mark drawn first would fail at run time, not at compile time. Every input
+  of `graphDocumentOpen` is in `native` before lowering.
+- **Introduced by this change:** yes.
+- **Suggested change:** `paintOf` returns `{ written, attrs }`; build
+  `recipe`, `compiled`, `capturedHeader` and `colors` from `native` before
+  `lowerRouteRectangleDrawing`; keep `definitions` as the one value a callback
+  supplies.
+- **How to confirm:** no `!`-asserted `let` and no `paintAttrs` remain in
+  `graph-document.ts`; typecheck passes; digest unchanged.
+
+Response:
+
+## Round 24, 25 December 2026, 07:35–07:50 UTC
+
+Target: `basalt-backend` at `e9be4cde2` against `090a70bb9`, the code not
+reviewed in round 23 (+152 / -122 lines of src in 7 files): R22-1 (the
+Scene validator reads its limits where used; a test helper opens the table
+and throws on a copy), R22-2 (one Class rule for texts and markers against
+surfaces) and the hand-fixed parts of the batch 7 merge.
+
+**Correctness reviewer: no findings.** Every limit check reads the same
+field with the same comparison and message; `isLongPathData` matches the old
+constant at both sites; the table is still frozen in production and is the
+object the public API exports. A destructured copy at load makes the helper
+throw; removing a check fails the divided tests. The 656 real diagrams and
+600 generated Class renders are byte-identical to the base.
+
+**Design reviewer: one finding,** confirmed in cross-examination: the
+correctness reviewer found the same gap independently, below its bar.
+
+### R24-1 (minor): two Scene modules still copy limits at load, unseen by the test helper
+
+- **Where:** at `e9be4cde2`, `src/scene/scene-validation.ts:35-36`
+  (`MAX_SCENE_NODES`, `MAX_FINAL_SVG_BYTES`, used by the external Scene's
+  byte and node checks at `:97-124`, `:219`, `:225`) and
+  `src/scene/scene-data-snapshot.ts:32-59` (the external snapshot limits);
+  the helper's guard, `src/__tests__/helpers/open-scene-limits.ts:29-30`.
+- **Claim:** the helper stops watching once `scene-validation-core.ts` has
+  loaded, so modules loaded later can copy the table unnoticed. With the
+  table opened, `maxFinalSvgBytes` set to 300 after the renderer loads lets
+  `validateSceneDoc` accept a 2,926-byte external Scene; set before, the
+  same value refuses it. No production effect: the table is frozen.
+- **Introduced by this change:** no; present at `090a70bb9`. R22-1 left these
+  copies deliberately, but its helper's message claims wider coverage.
+- **Suggested change:** read both limits at use in `scene-validation.ts`;
+  have `openSceneLimits` load the whole renderer before it stops watching;
+  then make the snapshot budgets read the table at admission, or state that
+  they are budgets of their own.
+- **How to confirm:** the design reviewer's
+  `scratchpad/review/b/stale2.ts` reports the 300-byte refusal whatever the
+  load order; a copy put back in `scene-validation.ts` makes the drawn-limits
+  test fail when the helper loads.
+
+Response: Fixed on `basalt/batch-5` by "Read the remaining Scene limits where
+they are used (R24-1)". `scene-validation.ts` reads both limits when it checks.
+The snapshot budgets are `externalSceneInputSnapshotLimits()` and
+`externalSceneDocumentSnapshotLimits()`, worked out from the table at each
+admission. `openSceneLimits` loads `src/index.ts` and `src/agent/index.ts`
+before it stops watching, and nothing they load copies a limit; a module
+loaded later, by a dynamic import, is still unseen. With the renderer loaded
+first and `maxFinalSvgBytes` set to 300, `validateSceneDoc` accepted an
+external Scene of 12 shapes before and refuses it now. A copy put back in
+either module makes the helper throw, and one in `scene-validation.ts` fails
+all 18 tests of `basalt-drawn-limits.test.ts`. The corpus digest is unchanged.
+
+## Round 25, 25 December 2026, 08:30–08:50 UTC
+
+Target: `basalt/one-pass` at `08f94959d` against `e9be4cde2` (+336 / -547
+lines of src in 11 files): owner decision 56 (the graph writer spends fixed
+work units as it writes; the recording writer's accounting replay is gone)
+and owner decision 55 (one `attribute()` spells every attribute the graph
+writer writes; the writer's re-checks of paints, widths, dashes, fonts, id
+prefix and link schemes are gone, leaving admission and the final scan).
+
+**Correctness reviewer: no findings.** No unsafe link, paint, font or id
+prefix reached the SVG or the agent action map through render options, style
+specs, registered styles, frontmatter, authored styles, links, State,
+Swimlane or Agentflow sources, or typed bodies (which render from their
+canonical source through the parser); the action map takes its links from
+analysis through `isSafeActionHref`. 4,554 real renders in nine option sets,
+cold and warm, are byte-identical to the base. The final scan refuses active
+content in every mode; fetching paints are refused in strict mode and
+reported in default mode, which the changed tests assert.
+
+**Design reviewer: two findings,** both confirmed in cross-examination; the
+integrator reproduced R25-1 (47 by 47 fan: stroke bottom 3,126.6 against a
+viewBox height of 3,102.6; at 40 by 40 the viewBox contains it).
+
+### R25-1 (important): when the writer's allowance runs out, paint is left out of the viewBox
+
+- **Where:** at `08f94959d`, `src/basalt/svg/graph-document.ts:113` (units),
+  `:166` (allowance), `:421` and `:459` (`pay`), `:567`
+  (`if (!conditional && node.captured)` gates the extents), `:581`
+  (`uncertain: work.exhausted`); `src/scene/paint-certification.ts:171`.
+- **Claim:** running out skips no work: every mark is still written and the
+  checker counts from zero. But marks written after it are left out of the
+  viewBox extents, so their paint past the canvas is clipped in the SVG
+  users receive, and the checker starts spent. Every such receipt also
+  gains a false OUTPUT_SCOPE "Emitted document context or marker resource
+  differs from retained paint evidence", because `uncertain` now copies
+  `exhausted`.
+- **Evidence:** `flowchart LR` with every `A{i} --> B{j}` for a 47 by 47 fan
+  and `style B46 stroke-width:128px`: viewBox height 3,102.6, B46's stroke
+  reaches 3,126.6, 24 px clipped; render "unverified". A zigzag route clips
+  at 12,498 points and not at 12,497. No real diagram runs out.
+- **Introduced by this change:** the clipping is already present at
+  `e9be4cde2` at a different threshold; the false OUTPUT_SCOPE is new.
+- **Suggested change:** the viewBox joins every written mark's paint,
+  paid for or not (drop `!conditional && node.captured` at `:567`); pass
+  `uncertain: false`.
+- **How to confirm:** in `basalt-writer.test.ts`, `routed(most + 1)` with a
+  128 px stroke has the same viewport as `routed(most)`, and no OUTPUT_SCOPE
+  "differs" issue; both fail at `08f94959d`.
+
+Response:
+
+### R25-2 (minor): the paint-work test restates the drawing's mark census
+
+- **Where:** at `08f94959d`, `src/__tests__/basalt-writer.test.ts:331-335`
+  (`fixed = 3 * 4 + 2 * 16 + 4 + (6 + 3 * 4) + 2 * (6 + 2 * 4)`).
+- **Claim:** the expected value copies the implementation's accounting mark
+  by mark, so a harmless change to the marks this drawing writes breaks it;
+  decision 56's contracts (32 units a point, no growth with text, palette or
+  prefix, a drawing that runs out is never certified) do not need it.
+- **Introduced by this change:** yes.
+- **Suggested change:** measure the fixed part, e.g.
+  `paintWork(routed(2)).operations - 2 * 32`, and keep the slope and the
+  `most`/`most + 1` boundary on it.
+- **How to confirm:** the test passes; changing a shape's unit cost no
+  longer breaks it, changing the 32-unit slope does.
 
 Response:

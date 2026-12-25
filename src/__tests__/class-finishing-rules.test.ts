@@ -83,6 +83,14 @@ describe('a cardinality is moved off', () => {
     expect([at.x, at.y]).toEqual(expected as [number, number])
   })
 })
+test('a plain link\'s label is seated clear of a note', () => {
+  // The label's usual seat, on the note's side of the link, is refused.
+  const p = layoutClassModel(modelOf('direction RL\nnamespace Shop {\n  class Order {\n    +field int\n    +run() void\n  }\n  class Line\n}\nLine -- Order : a longer relation label\nnote for Order "a note"', {}))
+  const link = 120.453125, noteBottom = boxOf(p.slab, p.notes[0]!.box)
+  expect(route(p, 0)).toEqual([[417.578125, link], [176, link]])
+  expect(noteBottom.y + noteBottom.height).toBeLessThan(link)
+  expect(pointOf(p.slab, p.routes[0]!.label)!.y).toBeGreaterThan(link)
+})
 
 // The header is the box 40..60; the lane left of it is nearer in order.
 describe('a namespace header bypass', () => {
@@ -119,6 +127,12 @@ describe('a namespace header bypass', () => {
     const at = (x: number) => arranged('classDiagram\nS -- T\nM -- N', { size: [1200, 1200], cards: { S: FAR, T: FAR, M: FAR, N: FAR }, routes: [DOWN, [[x, 0], [x, 100]]], style: { edgeBendRadius: 6 } })
     expect(() => assertHeaderPeersClear(at(50.5), new Set([0]), createClassWork())).toThrow('No proved final header carrier separation')
     expect(() => assertHeaderPeersClear(at(51), new Set([0]), createClassWork())).not.toThrow()
+  })
+  test('takes a lollipop around the title from its own ball', () => {
+    const p = layoutClassModel(modelOf('namespace Shop_and_orders {\n  class Order\n}\nbar ()-- Order\nCustomer --> Order', {}))
+    const right = boxOf(p.slab, p.frames[0]!.box), lane = right.x + right.width
+    expect(route(p, 0).some(([x]) => x > lane && x < lane + 20)).toBe(true)
+    expect(route(p, 0)[0]).toEqual([227.5, 88.90625])
   })
   test('does not cross its own route', () => {
     const lead: Row[] = [[0, 45], [34, 45], [34, 10], [50, 10]]

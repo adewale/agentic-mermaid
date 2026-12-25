@@ -1,10 +1,10 @@
 import { expect, spyOn, test } from 'bun:test'
 import { createFinalSvgByteBudget, assertFinalSvgByteBudget, SCENE_VALIDATION_LIMITS } from '../scene/scene-validation-core.ts'
 import { renderMermaidSVG } from '../index.ts'
-import type { RecordedGraphDocument } from '../basalt/svg/graph-connectors.ts'
-import * as graphDocument from '../basalt/svg/graph-document.ts'
-import { writeSvgDocument } from '../basalt/svg/document.ts'
+import * as svgDocument from '../basalt/svg/document.ts'
 import { onBasalt } from './helpers/basalt-public.ts'
+
+const { writeSvgDocument } = svgDocument
 
 test('style-scoped admission counts actual shell and body bytes across UTF-16 chunk joins', () => {
   const limit = SCENE_VALIDATION_LIMITS.maxFinalSvgBytes, stage = 'style-scoped SVG output'
@@ -24,22 +24,18 @@ test('style-scoped admission counts actual shell and body bytes across UTF-16 ch
 })
 
 test('a compact public render refuses a drawing whose size before compaction is over the limit', () => {
-  const write = graphDocument.writeFinalGraphSvg, stage = 'style-scoped SVG output'
-  let enlarged: RecordedGraphDocument | undefined
-  // Enlarge the first structural indent inside each of two node groups. Each
-  // group stays under the limit on one serialization; together they pass the
-  // final limit. The writer still reads its real rows, owners and blocks.
-  const indent = Math.ceil(SCENE_VALIDATION_LIMITS.maxFinalSvgBytes / 2)
-  expect(indent).toBeLessThan(SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode)
-  const seam = spyOn(graphDocument, 'writeFinalGraphSvg').mockImplementation((recorded, options) => {
-    const seams = recorded.events.flatMap((event, at) => !event.inline && recorded.events[at - 1]?.kind === 'open' ? [at] : [])
-    expect(seams).toHaveLength(2)
-    enlarged = { ...recorded, events: recorded.events.map((event, at) => seams.includes(at) ? { ...event, indent } : event) }
-    return write(enlarged, options)
+  const stage = 'style-scoped SVG output', write = svgDocument.writeSvgDocument
+  // Enlarge one structural line break, which compaction removes again.
+  let compacted: string | undefined
+  const seam = spyOn(svgDocument, 'writeSvgDocument').mockImplementation((header, source, options, precompact) => {
+    const at = source.findIndex(chunk => chunk.kind === 'plain' && chunk.value.includes('>\n<'))
+    const enlarged = source.map((chunk, index) => index === at ? { ...chunk, value: chunk.value.replace('>\n<', `>\n${' '.repeat(SCENE_VALIDATION_LIMITS.maxFinalSvgBytes)}<`) } : chunk)
+    expect(at).toBeGreaterThanOrEqual(0)
+    compacted = write(header, enlarged, options).svg
+    return write(header, enlarged, options, precompact)
   })
   try {
     expect(() => onBasalt(() => renderMermaidSVG('flowchart LR\nA[Actual target]\nB[Another target]', { embedFontImport: false, compact: true }))).toThrow(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
   } finally { seam.mockRestore() }
-  if (!enlarged) throw new Error('Expected the public render to write the enlarged programme')
-  expect(() => assertFinalSvgByteBudget(write(enlarged!, { compact: true }).svg, 'compacted SVG output')).not.toThrow()
+  expect(() => assertFinalSvgByteBudget(compacted, 'compacted SVG output')).not.toThrow()
 })

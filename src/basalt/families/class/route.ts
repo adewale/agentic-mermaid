@@ -16,7 +16,7 @@ import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangl
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import { DIAGRAM_TITLE_GAP } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
-import { assertFinalSharpContacts, assertOwnedSurfaces } from './checks.ts'
+import { assertFinalSharpContacts, assertOwnedSurfaces, textSurfaceViolations } from './checks.ts'
 import { CLASS_METRICS as M } from './model.ts'
 import { CLASS_NOTE_ADJACENT, noteFramesClear, rankedNoteSeats } from './notes.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, placeClassTitle, pointOf, routePoints, seatCardinalities } from './place.ts'
@@ -428,9 +428,9 @@ const centerOf = (point: Point, role: Role): Point => ({ x: written(point.x), y:
 
 /** Seat captions and cardinalities clear of cards, headers, notes, markers
  * and each other; no route or contact changes. */
-function repairAnnotationSeats(p: ClassPlacement, work: ClassWork, changed?: ReadonlySet<number>): void {
+function repairAnnotationSeats(p: ClassPlacement, work: ClassWork): void {
   const relationships = p.model.diagram.relationships
-  if ((!relationships.some(r => r.markerAt !== 'none') && !changed?.size) || !relationships.some(r => r.label || r.fromCardinality || r.toCardinality)) return
+  if (!relationships.some(r => r.label || r.fromCardinality || r.toCardinality)) return
   const charge = pay(work, 'class-owned-annotation', 'Class annotation proof work limit')
   const seats: Seat[] = []
   for (const [edge, rel] of relationships.entries()) {
@@ -565,20 +565,16 @@ export function finishClass(p: ClassPlacement, work: ClassWork): void {
   const seated = seatArrivalsBesideTitles(p), changed = repairHeaderRoutes(p, work)
   for (const ri of seated) changed.add(ri)
   const firstCard = (): Point | undefined => p.cards[0] ? boxOf(p.slab, p.cards[0].box) : undefined
-  const reproject = (before: Point | undefined): void => { const after = firstCard(); if (after?.x !== before?.x || after?.y !== before?.y) projectContacts(p, contacts, work) }
-  if (relationships.some(rel => rel.markerAt !== 'none')) {
-    const before = firstCard()
-    repairNoteSeats(p, work)
-    reproject(before)
-    repairAnnotationSeats(p, work, changed)
-  } else {
+  const marked = relationships.some(rel => rel.markerAt !== 'none')
+  if (!marked) {
     const extra = [...p.frames.map(frame => { const b = boxOf(p.slab, frame.box); return rectangleFromEdges(b.x, b.y, b.x + b.width, b.y + frame.headerHeight) }), ...p.notes.map(note => { const b = boxOf(p.slab, note.box); return rectangleFromEdges(b.x, b.y, b.x + b.width, b.y + b.height) })]
     seatCardinalities(p, extra, true)
-    const before = firstCard()
-    repairNoteSeats(p, work)
-    reproject(before)
-    if (changed.size) repairAnnotationSeats(p, work, changed)
   }
+  const before = firstCard()
+  repairNoteSeats(p, work)
+  const after = firstCard()
+  if (after?.x !== before?.x || after?.y !== before?.y) projectContacts(p, contacts, work)
+  if (marked || changed.size || textSurfaceViolations(p).length) repairAnnotationSeats(p, work)
   assertSelfContactsClear(p, selfContacts, work)
   assertOwnedSurfaces(p)
   if (p.model.style.edgeBendRadius !== 0) assertHeaderPeersClear(p, changed, work)

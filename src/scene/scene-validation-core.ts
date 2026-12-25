@@ -102,11 +102,11 @@ export class SceneValidationError extends Error {
   }
 }
 
-const DRAWN_SCENE_LIMITS: Readonly<Record<SceneAggregateLimit, { resource: DrawnSceneResource; maximum: number }>> = Object.freeze({
-  points: { resource: 'scenePoints', maximum: SCENE_VALIDATION_LIMITS.maxPoints },
-  nodes: { resource: 'sceneNodes', maximum: SCENE_VALIDATION_LIMITS.maxNodes },
-  textBytes: { resource: 'sceneTextBytes', maximum: SCENE_VALIDATION_LIMITS.maxTextBytes },
-  serializationBytes: { resource: 'sceneSerializationBytes', maximum: SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes },
+const DRAWN_SCENE_LIMITS: Readonly<Record<SceneAggregateLimit, { resource: DrawnSceneResource; limit: keyof typeof SCENE_VALIDATION_LIMITS }>> = Object.freeze({
+  points: { resource: 'scenePoints', limit: 'maxPoints' },
+  nodes: { resource: 'sceneNodes', limit: 'maxNodes' },
+  textBytes: { resource: 'sceneTextBytes', limit: 'maxTextBytes' },
+  serializationBytes: { resource: 'sceneSerializationBytes', limit: 'maxAggregateSerializationBytes' },
 })
 
 /** The error for a Scene that failed admission. A built-in family's own
@@ -116,20 +116,11 @@ const DRAWN_SCENE_LIMITS: Readonly<Record<SceneAggregateLimit, { resource: Drawn
 export function sceneAdmissionError(diagnostics: readonly SceneValidationDiagnostic[], ownDrawing: boolean): Error {
   const limit = ownDrawing && diagnostics.length > 0 && diagnostics.every(diagnostic => diagnostic.limit !== undefined)
     ? DRAWN_SCENE_LIMITS[diagnostics[0]!.limit!] : undefined
-  return limit
-    ? new DiagramWorkLimitError(limit.resource, limit.maximum + 1, false, limit.maximum)
-    : new SceneValidationError(diagnostics)
+  if (!limit) return new SceneValidationError(diagnostics)
+  const maximum = SCENE_VALIDATION_LIMITS[limit.limit]
+  return new DiagramWorkLimitError(limit.resource, maximum + 1, false, maximum)
 }
 
-const MAX_SCENE_EXTENT = SCENE_VALIDATION_LIMITS.maxExtent
-const MAX_SCENE_NODES = SCENE_VALIDATION_LIMITS.maxNodes
-const MAX_SCENE_DEPTH = SCENE_VALIDATION_LIMITS.maxDepth
-const MAX_TEXT_LENGTH = SCENE_VALIDATION_LIMITS.maxTextLength
-const MAX_TEXT_BYTES = SCENE_VALIDATION_LIMITS.maxTextBytes
-const MAX_SCENE_POINTS = SCENE_VALIDATION_LIMITS.maxPoints
-const MAX_SERIALIZATION_BYTES_PER_NODE = SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode
-const MAX_AGGREGATE_SERIALIZATION_BYTES = SCENE_VALIDATION_LIMITS.maxAggregateSerializationBytes
-const MAX_FINAL_SVG_BYTES = SCENE_VALIDATION_LIMITS.maxFinalSvgBytes
 const EXTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:/-]*$/
 /** External Scene documents name parts in a short safe grammar. A built-in
  * Scene's ids carry authored source identities and labels verbatim, so their
@@ -156,15 +147,18 @@ const PAINT_FIELDS = [
 
 type MutableDiagnostic = SceneValidationDiagnostic
 
-function withinFinalSvgByteBudget(value: string): boolean { return boundedUtf8ByteLength(value, MAX_FINAL_SVG_BYTES) <= MAX_FINAL_SVG_BYTES }
+function withinFinalSvgByteBudget(value: string): boolean {
+  const { maxFinalSvgBytes } = SCENE_VALIDATION_LIMITS
+  return boundedUtf8ByteLength(value, maxFinalSvgBytes) <= maxFinalSvgBytes
+}
 
 function finalSvgByteBudgetError(stage: string): RangeError {
-  return new RangeError(`${stage} exceeds the ${MAX_FINAL_SVG_BYTES}-byte final SVG limit`)
+  return new RangeError(`${stage} exceeds the ${SCENE_VALIDATION_LIMITS.maxFinalSvgBytes}-byte final SVG limit`)
 }
 
 /** The same limit/error for source-owned construction-time byte accounting. */
 export function assertFinalSvgByteLength(bytes: number, stage = 'final SVG'): void {
-  if (bytes > MAX_FINAL_SVG_BYTES) throw finalSvgByteBudgetError(stage)
+  if (bytes > SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) throw finalSvgByteBudgetError(stage)
 }
 
 /** Count an actual emission programme now; preserve its later admission point. */
@@ -174,8 +168,8 @@ export function createFinalSvgByteBudget(stage = 'final SVG'): { start(character
     start(characters) {
       // Use the same UTF-16 upper bound as ordinary string admission. Small
       // documents need no UTF-8 counter or character inspection at all.
-      if (characters * 3 <= MAX_FINAL_SVG_BYTES) return undefined
-      counter = createBoundedUtf8ByteCounter(MAX_FINAL_SVG_BYTES)
+      if (characters * 3 <= SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) return undefined
+      counter = createBoundedUtf8ByteCounter(SCENE_VALIDATION_LIMITS.maxFinalSvgBytes)
       return counter.append
     },
     assert() { if (counter) assertFinalSvgByteLength(counter.finish(), stage) },
@@ -189,7 +183,7 @@ export function assertFinalSvgByteBudget(value: unknown, stage = 'final SVG'): a
   if (typeof value !== 'string') throw new TypeError(`${stage} must be a string`)
   // A UTF-16 code unit encodes to at most three UTF-8 bytes, so a string this
   // short is within the budget without counting.
-  if (value.length * 3 <= MAX_FINAL_SVG_BYTES) return
+  if (value.length * 3 <= SCENE_VALIDATION_LIMITS.maxFinalSvgBytes) return
   if (!withinFinalSvgByteBudget(value)) {
     throw finalSvgByteBudgetError(stage)
   }
@@ -226,6 +220,7 @@ function rejectUnknownKeys(
  * bounded numbers, legal arc flags, and an initial moveto. A caller that has
  * only one typed point sequence can additionally forbid ambiguous subpaths. */
 function svgPathDataProblem(value: string, singleSubpath = false): string | undefined {
+  const { maxExtent, maxPoints } = SCENE_VALIDATION_LIMITS
   let index = 0
   let activeCommand: string | undefined
   let sawCommand = false
@@ -245,7 +240,7 @@ function svgPathDataProblem(value: string, singleSubpath = false): string | unde
     index = SVG_PATH_NUMBER.lastIndex
     const parsed = Number(match[0])
     if (!Number.isFinite(parsed)) return `path parameter ${match[0]} is not finite`
-    if (Math.abs(parsed) > MAX_SCENE_EXTENT) return `path parameter ${match[0]} exceeds ${MAX_SCENE_EXTENT} user units`
+    if (Math.abs(parsed) > maxExtent) return `path parameter ${match[0]} exceeds ${maxExtent} user units`
     return undefined
   }
 
@@ -297,7 +292,7 @@ function svgPathDataProblem(value: string, singleSubpath = false): string | unde
         }
       }
       groups++
-      if (++parameterSets > MAX_SCENE_POINTS) return `contains more than ${MAX_SCENE_POINTS} path parameter groups`
+      if (++parameterSets > maxPoints) return `contains more than ${maxPoints} path parameter groups`
     }
   }
   return sawCommand ? undefined : 'must contain an M or m moveto command'
@@ -318,7 +313,7 @@ function finite(
   }
   if (options.positive && value <= 0) add(diagnostics, 'SCENE_BOUNDS', path + suffix, 'must be positive')
   if (options.nonNegative && value < 0) add(diagnostics, 'SCENE_BOUNDS', path + suffix, 'must be non-negative')
-  if (!options.unbounded && Math.abs(value) > MAX_SCENE_EXTENT) add(diagnostics, 'SCENE_BOUNDS', path + suffix, `must not exceed ${MAX_SCENE_EXTENT} user units`)
+  if (!options.unbounded && Math.abs(value) > SCENE_VALIDATION_LIMITS.maxExtent) add(diagnostics, 'SCENE_BOUNDS', path + suffix, `must not exceed ${SCENE_VALIDATION_LIMITS.maxExtent} user units`)
   return true
 }
 
@@ -337,7 +332,7 @@ function boundedString(
   // XML write boundary (escapeAttr), not an id grammar, makes it carriable.
   const authored = options.authored ?? options.externalId === false
   if (!options.empty && value.length === 0) add(diagnostics, 'SCENE_ID', path, 'must not be empty')
-  if (value.length > (options.max ?? (authored ? MAX_TEXT_LENGTH : MAX_EXTERNAL_ID_LENGTH))) add(diagnostics, 'SCENE_ID', path, 'is too long')
+  if (value.length > (options.max ?? (authored ? SCENE_VALIDATION_LIMITS.maxTextLength : MAX_EXTERNAL_ID_LENGTH))) add(diagnostics, 'SCENE_ID', path, 'is too long')
   if (!authored && CONTROL_CHARACTER.test(value)) add(diagnostics, 'SCENE_ID', path, 'contains a control character')
   if (options.externalId && !EXTERNAL_ID.test(value)) add(diagnostics, 'SCENE_ID', path, 'must use the safe external id grammar')
   return true
@@ -420,6 +415,7 @@ function validatePaint(
 /** Writer hooks: class tokens and data-* strings, with writer-owned keys
  * reserved (see svg-writer.ts). */
 function validateMarkAttributes(value: unknown, path: string, diagnostics: MutableDiagnostic[], external: boolean): void {
+  const { maxTextLength } = SCENE_VALIDATION_LIMITS
   if (!record(value)) {
     add(diagnostics, 'SCENE_DOCUMENT', path, 'must be an attribute hook object')
     return
@@ -432,7 +428,7 @@ function validateMarkAttributes(value: unknown, path: string, diagnostics: Mutab
   if (value.tabIndex !== undefined && value.tabIndex !== 0) add(diagnostics, 'SCENE_DOCUMENT', `${path}.tabIndex`, 'must be 0 when present')
   // Built-in hooks carry authored labels and references (an empty label's
   // accessible name is empty); escapeAttr makes their characters carriable.
-  if (value.ariaLabel !== undefined) boundedString(value.ariaLabel, `${path}.ariaLabel`, diagnostics, external ? { max: MAX_TEXT_LENGTH } : { empty: true, authored: true })
+  if (value.ariaLabel !== undefined) boundedString(value.ariaLabel, `${path}.ariaLabel`, diagnostics, external ? { max: maxTextLength } : { empty: true, authored: true })
   if (value.data === undefined) return
   if (!record(value.data)) {
     add(diagnostics, 'SCENE_DOCUMENT', `${path}.data`, 'must be a string record')
@@ -440,7 +436,7 @@ function validateMarkAttributes(value: unknown, path: string, diagnostics: Mutab
   }
   for (const [key, item] of Object.entries(value.data)) {
     if (!MARK_DATA_KEY.test(key) || WRITER_OWNED_DATA_KEYS.has(key)) add(diagnostics, 'SCENE_DOCUMENT', `${path}.data.${key}`, 'must be a family data-* key the writer does not own')
-    boundedString(item, `${path}.data.${key}`, diagnostics, { empty: true, max: MAX_TEXT_LENGTH, authored: !external })
+    boundedString(item, `${path}.data.${key}`, diagnostics, { empty: true, max: maxTextLength, authored: !external })
   }
 }
 
@@ -493,15 +489,16 @@ function consumePointBudget(
   diagnostics: MutableDiagnostic[],
   count?: number,
 ): void {
+  const { maxPoints } = SCENE_VALIDATION_LIMITS
   if (!budget || budget.pointsExceeded) return
-  const remaining = MAX_SCENE_POINTS - budget.points
+  const remaining = maxPoints - budget.points
   if ((count ?? 1) <= remaining) {
     budget.points += count ?? 1
     return
   }
-  budget.points = MAX_SCENE_POINTS + 1
+  budget.points = maxPoints + 1
   budget.pointsExceeded = true
-  add(diagnostics, 'SCENE_BOUNDS', count === undefined ? path : `${path}[${remaining}]`, `Scene points exceed the aggregate ${MAX_SCENE_POINTS}-point limit`, 'points')
+  add(diagnostics, 'SCENE_BOUNDS', count === undefined ? path : `${path}[${remaining}]`, `Scene points exceed the aggregate ${maxPoints}-point limit`, 'points')
 }
 
 // `trusted` (owner decision 17): a built-in producer's own drawing is charged
@@ -561,6 +558,7 @@ function validatePoints(
   external = false,
   trusted = false,
 ): void {
+  const { maxNodes, maxPoints } = SCENE_VALIDATION_LIMITS
   if (!Array.isArray(value)) {
     add(diagnostics, 'SCENE_FINITE', path, 'must be an array of points')
     return
@@ -569,15 +567,15 @@ function validatePoints(
   if (!trusted && value.length < minimum) add(diagnostics, 'SCENE_BOUNDS', path, `must contain at least ${minimum} points`)
   if (budget?.pointCollections.has(value)) return
   budget?.pointCollections.add(value)
-  if (value.length > MAX_SCENE_NODES) add(diagnostics, 'SCENE_BOUNDS', path, 'contains too many points')
-  const count = Math.min(value.length, MAX_SCENE_NODES, budget ? Math.max(0, MAX_SCENE_POINTS - budget.points + 1) : MAX_SCENE_NODES)
+  if (value.length > maxNodes) add(diagnostics, 'SCENE_BOUNDS', path, 'contains too many points')
+  const count = Math.min(value.length, maxNodes, budget ? Math.max(0, maxPoints - budget.points + 1) : maxNodes)
   validatePointList(value, count, path, diagnostics, budget, external, trusted)
 }
 
 // Path data is bounded like a points list. A group of path parameters takes
 // at least two characters, so only data this long can hold more groups than
 // the limit, and only it is parsed again in a trusted drawing.
-export const LONG_PATH_DATA = 2 * MAX_SCENE_POINTS
+export function isLongPathData(length: number): boolean { return length >= 2 * SCENE_VALIDATION_LIMITS.maxPoints }
 
 function validateGeometry(
   value: unknown,
@@ -589,8 +587,9 @@ function validateGeometry(
   external = false,
   trusted = false,
 ): void {
-  if (depth > MAX_SCENE_DEPTH) {
-    add(diagnostics, 'SCENE_BOUNDS', path, `geometry exceeds maximum nesting depth ${MAX_SCENE_DEPTH}`)
+  const { maxDepth, maxTextLength, maxNodes } = SCENE_VALIDATION_LIMITS
+  if (depth > maxDepth) {
+    add(diagnostics, 'SCENE_BOUNDS', path, `geometry exceeds maximum nesting depth ${maxDepth}`)
     return
   }
   if (!record(value) || typeof value.kind !== 'string') {
@@ -641,9 +640,9 @@ function validateGeometry(
       validatePoints(value.points, `${path}.points`, diagnostics, 2, budget, external, trusted)
       return
     case 'path':
-      if (typeof value.d !== 'string' || value.d.length === 0 || value.d.length > MAX_TEXT_LENGTH) {
+      if (typeof value.d !== 'string' || value.d.length === 0 || value.d.length > maxTextLength) {
         add(diagnostics, 'SCENE_SECURITY', `${path}.d`, 'must use bounded SVG path data')
-      } else if (!trusted || value.d.length >= LONG_PATH_DATA) {
+      } else if (!trusted || isLongPathData(value.d.length)) {
         const problem = svgPathDataProblem(value.d, external && !marker)
         if (problem) add(diagnostics, 'SCENE_SECURITY', `${path}.d`, `must use semantic SVG path data: ${problem}`)
       }
@@ -655,7 +654,7 @@ function validateGeometry(
         if (!Array.isArray(value.subpaths) || value.subpaths.length === 0) {
           if (!trusted) add(diagnostics, 'SCENE_BOUNDS', `${path}.subpaths`, 'must be a non-empty array of typed contours')
         } else {
-          for (let index = 0; index < Math.min(value.subpaths.length, MAX_SCENE_NODES); index++) {
+          for (let index = 0; index < Math.min(value.subpaths.length, maxNodes); index++) {
             const subpath = value.subpaths[index]
             if (!record(subpath)) {
               add(diagnostics, 'SCENE_DOCUMENT', `${path}.subpaths[${index}]`, 'must be a typed contour')
@@ -672,8 +671,8 @@ function validateGeometry(
         add(diagnostics, 'SCENE_BOUNDS', `${path}.children`, 'must be a geometry array')
         return
       }
-      if (value.children.length > MAX_SCENE_NODES) add(diagnostics, 'SCENE_BOUNDS', `${path}.children`, 'contains too many geometries')
-      for (let index = 0; index < Math.min(value.children.length, MAX_SCENE_NODES); index++) {
+      if (value.children.length > maxNodes) add(diagnostics, 'SCENE_BOUNDS', `${path}.children`, 'contains too many geometries')
+      for (let index = 0; index < Math.min(value.children.length, maxNodes); index++) {
         validateGeometry(value.children[index], `${path}.children[${index}]`, diagnostics, marker, depth + 1, budget, external, trusted)
       }
       return
@@ -885,14 +884,15 @@ function validateRole(kind: string, value: unknown, path: string, state: Validat
 /** `written`: the node's bytes as the drawing already wrote them, charged in
  * place of the default serialization. */
 function validateNodeSerialization(value: SceneNode, path: string, state: ValidationState, written?: string): string | undefined {
+  const { maxSerializationBytesPerNode, maxAggregateSerializationBytes } = SCENE_VALIDATION_LIMITS
   let serialized: string | undefined
   let exactBytes: number | undefined
   try {
     serialized = written ?? sceneNodeSerialization(value)
-    const bytes = boundedUtf8ByteLength(serialized, MAX_SERIALIZATION_BYTES_PER_NODE)
+    const bytes = boundedUtf8ByteLength(serialized, maxSerializationBytesPerNode)
     // A successful count is exact for both budgets. An oversized node only
     // gave us a lower bound, so the aggregate still needs its own count.
-    if (bytes > MAX_SERIALIZATION_BYTES_PER_NODE) add(state.diagnostics, 'SCENE_DOCUMENT', path, 'has an oversized SVG serialization')
+    if (bytes > maxSerializationBytesPerNode) add(state.diagnostics, 'SCENE_DOCUMENT', path, 'has an oversized SVG serialization')
     else exactBytes = bytes
   } catch (error) {
     add(state.diagnostics, 'SCENE_DOCUMENT', path, error instanceof Error ? error.message : String(error))
@@ -905,7 +905,7 @@ function validateNodeSerialization(value: SceneNode, path: string, state: Valida
       serialized,
       path,
       state.diagnostics,
-      MAX_AGGREGATE_SERIALIZATION_BYTES,
+      maxAggregateSerializationBytes,
       'Scene serializations',
       exactBytes,
     )
@@ -914,12 +914,13 @@ function validateNodeSerialization(value: SceneNode, path: string, state: Valida
 }
 
 function validateNode(value: unknown, path: string, state: ValidationState, depth: number, enclosing?: SceneOwner, written?: string): void {
-  if (depth > MAX_SCENE_DEPTH) {
-    add(state.diagnostics, 'SCENE_BOUNDS', path, `exceeds maximum nesting depth ${MAX_SCENE_DEPTH}`)
+  const { maxDepth, maxNodes, maxTextLength, maxTextBytes, maxPoints } = SCENE_VALIDATION_LIMITS
+  if (depth > maxDepth) {
+    add(state.diagnostics, 'SCENE_BOUNDS', path, `exceeds maximum nesting depth ${maxDepth}`)
     return
   }
-  if (++state.nodeCount > MAX_SCENE_NODES) {
-    if (state.nodeCount === MAX_SCENE_NODES + 1) add(state.diagnostics, 'SCENE_BOUNDS', path, 'contains too many Scene nodes', 'nodes')
+  if (++state.nodeCount > maxNodes) {
+    if (state.nodeCount === maxNodes + 1) add(state.diagnostics, 'SCENE_BOUNDS', path, 'contains too many Scene nodes', 'nodes')
     return
   }
   if (!record(value) || typeof value.kind !== 'string') {
@@ -1048,8 +1049,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     return
   }
   if (kind === 'text') {
-    if (!trusted) boundedString(value.text, `${path}.text`, state.diagnostics, { empty: true, max: MAX_TEXT_LENGTH })
-    if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', value.text, `${path}.text`, state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
+    if (!trusted) boundedString(value.text, `${path}.text`, state.diagnostics, { empty: true, max: maxTextLength })
+    if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', value.text, `${path}.text`, state.diagnostics, maxTextBytes, 'Scene text values')
     if (!trusted) {
       finite(value.x, path, '.x', state.diagnostics); finite(value.y, path, '.y', state.diagnostics)
       finite(value.fontSize, path, '.fontSize', state.diagnostics, { positive: true })
@@ -1086,12 +1087,12 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       if (!Array.isArray(value.spans) || value.spans.length === 0) {
         if (!trusted) add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.spans`, 'must be a non-empty run list')
       } else {
-        if (value.spans.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.spans`, 'contains too many text runs')
-        for (let index = 0; index < Math.min(value.spans.length, MAX_SCENE_NODES); index++) {
+        if (value.spans.length > maxNodes) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.spans`, 'contains too many text runs')
+        for (let index = 0; index < Math.min(value.spans.length, maxNodes); index++) {
           const span = value.spans[index]
           if (!record(span)) { add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.spans[${index}]`, 'must be a painted run'); continue }
-          if (!trusted) boundedString(span.text, `${path}.spans[${index}].text`, state.diagnostics, { empty: true, max: MAX_TEXT_LENGTH })
-          if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', span.text, `${path}.spans[${index}].text`, state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
+          if (!trusted) boundedString(span.text, `${path}.spans[${index}].text`, state.diagnostics, { empty: true, max: maxTextLength })
+          if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', span.text, `${path}.spans[${index}].text`, state.diagnostics, maxTextBytes, 'Scene text values')
           validatePaint({ fill: span.fill }, `${path}.spans[${index}]`, state.diagnostics, state.external)
         }
       }
@@ -1117,8 +1118,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.children`, 'must be an array')
       return
     }
-    if (value.children.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.children`, 'contains too many Scene nodes')
-    const childCount = Math.min(value.children.length, Math.max(0, MAX_SCENE_NODES - state.nodeCount + 1))
+    if (value.children.length > maxNodes) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.children`, 'contains too many Scene nodes')
+    const childCount = Math.min(value.children.length, Math.max(0, maxNodes - state.nodeCount + 1))
     const subject = typeof value.role === 'string' && hasDomSvgIdentityRole(value.role as SceneRole)
       ? record(value.identity) && typeof value.identity.id === 'string' && value.identity.role === value.role ? { id: value.identity.id, role: value.role as SceneRole } : undefined
       : enclosing
@@ -1150,9 +1151,9 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     if (value.markerResources !== undefined) {
       if (!Array.isArray(value.markerResources)) add(state.diagnostics, 'SCENE_MARKER', `${path}.markerResources`, 'must be an array')
       else {
-        if (value.markerResources.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many marker resources')
-        for (let index = 0; index < Math.min(value.markerResources.length, MAX_SCENE_NODES); index++) {
-          if (state.direct && state.markerIds.size >= MAX_SCENE_NODES) {
+        if (value.markerResources.length > maxNodes) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many marker resources')
+        for (let index = 0; index < Math.min(value.markerResources.length, maxNodes); index++) {
+          if (state.direct && state.markerIds.size >= maxNodes) {
             add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markerResources`, 'contains too many aggregate marker resources')
             return
           }
@@ -1224,8 +1225,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
     }
     if (state.aggregateBudgets && (value.element === 'title' || value.element === 'description')) {
-      boundedString(value.text, `${path}.text`, state.diagnostics, { empty: true, max: MAX_TEXT_LENGTH })
-      consumeStringBudget(state.budget, 'textBytes', 'textExceeded', value.text, `${path}.text`, state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
+      boundedString(value.text, `${path}.text`, state.diagnostics, { empty: true, max: maxTextLength })
+      consumeStringBudget(state.budget, 'textBytes', 'textExceeded', value.text, `${path}.text`, state.diagnostics, maxTextBytes, 'Scene text values')
     }
     if (state.external && value.element === 'close' && serialized !== '</svg>') {
       add(state.diagnostics, 'SCENE_SECURITY', path, 'external document close must be canonical')
@@ -1301,16 +1302,16 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       if (!trusted) validateUnitVector(value.route.endTangent, `${path}.route.endTangent`, state.diagnostics)
     }
     if (Array.isArray(value.route.labelAnchors)) {
-      if (value.route.labelAnchors.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.route.labelAnchors`, 'contains too many points')
-      const count = Math.min(value.route.labelAnchors.length, MAX_SCENE_NODES, Math.max(0, MAX_SCENE_POINTS - state.budget.points + 1))
+      if (value.route.labelAnchors.length > maxNodes) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.route.labelAnchors`, 'contains too many points')
+      const count = Math.min(value.route.labelAnchors.length, maxNodes, Math.max(0, maxPoints - state.budget.points + 1))
       validatePointList(value.route.labelAnchors, count, `${path}.route.labelAnchors`, state.diagnostics, state.budget, state.external, trusted)
     }
     else add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.route.labelAnchors`, 'must be an array')
     if (Array.isArray(value.route.contours)) {
-      if (!trusted && (value.route.contours.length === 0 || value.route.contours.length > MAX_SCENE_NODES)) {
+      if (!trusted && (value.route.contours.length === 0 || value.route.contours.length > maxNodes)) {
         add(state.diagnostics, 'SCENE_BOUNDS', `${path}.route.contours`, 'must contain a bounded non-empty contour list')
       }
-      for (let index = 0; index < Math.min(value.route.contours.length, MAX_SCENE_NODES); index++) {
+      for (let index = 0; index < Math.min(value.route.contours.length, maxNodes); index++) {
         const contour = value.route.contours[index]
         if (!record(contour)) {
           add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.route.contours[${index}]`, 'must be typed contour semantics')
@@ -1366,8 +1367,8 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
     }
   } else add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.hit`, 'must be typed hit geometry')
   if (Array.isArray(value.labels)) {
-    if (value.labels.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.labels`, 'contains too many connector labels')
-    for (let index = 0; index < Math.min(value.labels.length, MAX_SCENE_NODES); index++) {
+    if (value.labels.length > maxNodes) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.labels`, 'contains too many connector labels')
+    for (let index = 0; index < Math.min(value.labels.length, maxNodes); index++) {
       const label = value.labels[index]
       if (!record(label)) {
         add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.labels[${index}]`, 'must be a label descriptor')
@@ -1379,9 +1380,9 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       ], `${path}.labels[${index}]`, state.diagnostics)
       if (!trusted) {
         if (label.id !== undefined) boundedString(label.id, `${path}.labels[${index}].id`, state.diagnostics, { externalId: state.external })
-        boundedString(label.text, `${path}.labels[${index}].text`, state.diagnostics, { empty: true, max: MAX_TEXT_LENGTH })
+        boundedString(label.text, `${path}.labels[${index}].text`, state.diagnostics, { empty: true, max: maxTextLength })
       }
-      if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', label.text, `${path}.labels[${index}].text`, state.diagnostics, MAX_TEXT_BYTES, 'Scene text values')
+      if (state.aggregateBudgets) consumeStringBudget(state.budget, 'textBytes', 'textExceeded', label.text, `${path}.labels[${index}].text`, state.diagnostics, maxTextBytes, 'Scene text values')
       if (label.anchor !== undefined) validatePoint(label.anchor, `${path}.labels[${index}].anchor`, state.diagnostics, state.budget, state.external, trusted)
       if (trusted) {
         validateLabelPaint(label, `${path}.labels[${index}]`, state)
@@ -1429,13 +1430,13 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
   }
   if (record(value.markers)) {
     if (!Array.isArray(value.markers.mid)) add(state.diagnostics, 'SCENE_MARKER', `${path}.markers.mid`, 'must be an array')
-    if (Array.isArray(value.markers.mid) && value.markers.mid.length > MAX_SCENE_NODES) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markers.mid`, 'contains too many mid markers')
+    if (Array.isArray(value.markers.mid) && value.markers.mid.length > maxNodes) add(state.diagnostics, 'SCENE_BOUNDS', `${path}.markers.mid`, 'contains too many mid markers')
     const markers: Array<[unknown, string]> = [
       [value.markers.start, `${path}.markers.start`],
       [value.markers.end, `${path}.markers.end`],
     ]
     if (Array.isArray(value.markers.mid)) {
-      for (let index = 0; index < Math.min(value.markers.mid.length, MAX_SCENE_NODES); index++) {
+      for (let index = 0; index < Math.min(value.markers.mid.length, maxNodes); index++) {
         markers.push([value.markers.mid[index], `${path}.markers.mid[${index}]`])
       }
     }
@@ -1480,7 +1481,7 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
           add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.terminalProjection.markerPlacements.${position}`, 'must be an array')
           continue
         }
-        for (let index = 0; index < Math.min(placements.length, MAX_SCENE_NODES); index++) {
+        for (let index = 0; index < Math.min(placements.length, maxNodes); index++) {
           const placement = placements[index]
           if (!record(placement)) {
             add(state.diagnostics, 'SCENE_DOCUMENT', `${path}.terminalProjection.markerPlacements.${position}[${index}]`, 'must be a marker placement')
@@ -1614,6 +1615,7 @@ function collectPaintResourceReferences(paint: unknown, path: string, references
 }
 
 function localPaintResourceReferences(node: unknown, path: string, references: Array<{ id: string; path: string }>): void {
+  const { maxNodes } = SCENE_VALIDATION_LIMITS
   if (!record(node)) return
   if (node.kind === 'connector') {
     if (record(node.stroke)) {
@@ -1621,7 +1623,7 @@ function localPaintResourceReferences(node: unknown, path: string, references: A
       if (id) references.push({ id, path: `${path}.stroke.color` })
     }
     if (Array.isArray(node.labels)) {
-      for (let index = 0; index < Math.min(node.labels.length, MAX_SCENE_NODES); index++) {
+      for (let index = 0; index < Math.min(node.labels.length, maxNodes); index++) {
         const label = node.labels[index]
         if (record(label)) collectPaintResourceReferences(label.paint, `${path}.labels[${index}].paint`, references)
       }
@@ -1671,6 +1673,7 @@ export function createDirectSceneValidator(
   header: Omit<SceneDoc, 'parts'>,
   options: { readonly crossChecks?: boolean; readonly trusted?: boolean; readonly costsOnly?: boolean } = {},
 ): DirectSceneValidator {
+  const { maxDepth, maxNodes, maxSerializationBytesPerNode } = SCENE_VALIDATION_LIMITS
   // A drawing written by a built-in family's own producer is trusted as built
   // (owner decision 17, extending decision 8 to the shared direct writer):
   // the mark constructors and the one SVG writer give it its shape, escaping
@@ -1691,8 +1694,8 @@ export function createDirectSceneValidator(
   }
   const depth = (value: number): void => {
     open()
-    if (!Number.isInteger(value) || value < 0 || value > MAX_SCENE_DEPTH) {
-      add(diagnostics, 'SCENE_BOUNDS', 'scene.depth', `must be an integer nesting depth between 0 and ${MAX_SCENE_DEPTH}`)
+    if (!Number.isInteger(value) || value < 0 || value > maxDepth) {
+      add(diagnostics, 'SCENE_BOUNDS', 'scene.depth', `must be an integer nesting depth between 0 and ${maxDepth}`)
       throw sceneAdmissionError(diagnostics, true)
     }
   }
@@ -1721,7 +1724,7 @@ export function createDirectSceneValidator(
       const prior = direct.enclosures.get(artworkId)
       if (prior && (prior.id !== owner.id || prior.role !== owner.role)) {
         add(diagnostics, 'SCENE_FIDELITY', 'scene.enclosure', 'artwork cannot have conflicting semantic enclosures')
-      } else if (direct.enclosures.size >= MAX_SCENE_NODES) {
+      } else if (direct.enclosures.size >= maxNodes) {
         add(diagnostics, 'SCENE_BOUNDS', 'scene.enclosure', 'contains too many semantic enclosure relations')
       } else direct.enclosures.set(artworkId, { id: owner.id, role: owner.role })
       if (diagnostics.length > 0) throw sceneAdmissionError(diagnostics, true)
@@ -1730,8 +1733,8 @@ export function createDirectSceneValidator(
       open()
       // The children already paid the aggregate. As at the final SVG gate,
       // three bytes per UTF-16 unit bound this group's composed serialization.
-      if (typeof svg === 'string' && svg.length * 3 <= MAX_SERIALIZATION_BYTES_PER_NODE) return
-      if (boundedUtf8ByteLength(svg, MAX_SERIALIZATION_BYTES_PER_NODE) > MAX_SERIALIZATION_BYTES_PER_NODE) {
+      if (typeof svg === 'string' && svg.length * 3 <= maxSerializationBytesPerNode) return
+      if (boundedUtf8ByteLength(svg, maxSerializationBytesPerNode) > maxSerializationBytesPerNode) {
         add(diagnostics, 'SCENE_DOCUMENT', 'scene.serialization', 'has an oversized SVG serialization')
         throw sceneAdmissionError(diagnostics, true)
       }
@@ -1839,6 +1842,7 @@ export interface ExternalSceneDocumentChecks {
 }
 
 export function validateSceneDocument(value: unknown, options: SceneValidationOptions, crossChecks: boolean, externalChecks?: ExternalSceneDocumentChecks): SceneValidationResult {
+  const { maxNodes } = SCENE_VALIDATION_LIMITS
   const diagnostics: MutableDiagnostic[] = []
   if (!record(value)) {
     return Object.freeze({
@@ -1857,8 +1861,8 @@ export function validateSceneDocument(value: unknown, options: SceneValidationOp
     add(diagnostics, 'SCENE_DOCUMENT', 'scene.parts', 'must be an array')
   } else {
     const state = createValidationState(diagnostics, external, crossChecks)
-    if (value.parts.length > MAX_SCENE_NODES) add(diagnostics, 'SCENE_BOUNDS', 'scene.parts', 'contains too many top-level Scene nodes')
-    for (let index = 0; index < Math.min(value.parts.length, MAX_SCENE_NODES); index++) {
+    if (value.parts.length > maxNodes) add(diagnostics, 'SCENE_BOUNDS', 'scene.parts', 'contains too many top-level Scene nodes')
+    for (let index = 0; index < Math.min(value.parts.length, maxNodes); index++) {
       validateNode(value.parts[index], `scene.parts[${index}]`, state, 0)
     }
     const externalSvg = external ? externalChecks!.document(value, state, widthOk, heightOk) : undefined

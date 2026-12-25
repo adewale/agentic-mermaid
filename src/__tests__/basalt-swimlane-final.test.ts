@@ -6,7 +6,8 @@ import { layoutSwimlane } from '../swimlane/layout.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { positionedHeaderRouteFindings } from '../layout/certification.ts'
-import { onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
+import { scenePrimitiveUntransformed } from '../scene/inspection.ts'
+import { onOriginal, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
 
 const body = 'flowchart LR\nsubgraph One[First lane]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B'
 const source = '---\nconfig:\n  layout: swimlane\n---\n' + body
@@ -30,26 +31,11 @@ test('source-filled lane groups use the original path and turned-title programme
     const expected = onOriginal(() => renderMermaidSVGWithReceipt(input, options)), result = renderOnBasalt(input, options)
     expect(result.svg).toBe(expected.svg)
     expect(result.receipt.layoutCertification!.status).toBe(expected.receipt.layoutCertification!.status)
-    const recorded = (result.output).inputs.recorded
-    for (const surface of result.output.surfaces.filter(surface => surface.geometry.kind === 'group-lane-path')) {
-      if (surface.geometry.kind !== 'group-lane-path') throw new Error('Expected actual lane programme operands')
-      expect(result.output.emission.surfaceGeometry.boxes.owner[surface.geometry.program.frame]).toBe(surface.declaredOwner)
-      expect(surface.pathData).toBeDefined()
-      expect(Object.isFrozen(surface.geometry.program)).toBe(true)
-    }
-    expect(result.output.surfaces.some(surface => surface.geometry.kind === 'group-lane-path')).toBe(true)
-    const rotated = [...result.output.components.labelLeaves?.observation.operations.entries() ?? []].filter(([, operation]) => operation.transform)
-    if (direction === 'LR' || direction === 'RL') {
-      expect(rotated.length).toBe(2)
-      for (const [at, operation] of rotated) {
-        expect(operation.transform?.angle).toBe(-90)
-        if (!operation.transform) throw new Error('Expected actual source rotation')
-        const raw = recorded.geometry.points, anchor = recorded.labelList.operations[at]!.primitive.index
-        expect(operation.transform.cx).toBe(raw.x[anchor]!)
-        expect(operation.transform.cy).toBe(raw.y[anchor]!)
-        expect(result.output.svg).toContain(`transform="${operation.transform.serialized}"`)
-      }
-    } else expect(rotated.length).toBe(0)
+    const records = paintRecords(result.output)
+    expect(records.some(({ primitive, read }) => primitive.id.startsWith('group-outline:') && read.kind === 'shape' && read.geometry.kind === 'path')).toBe(true)
+    const turned = records.filter(({ primitive }) => !scenePrimitiveUntransformed(primitive))
+    expect(turned.map(({ primitive }) => primitive.kind)).toEqual(direction === 'LR' || direction === 'RL' ? ['text', 'text'] : [])
+    expect(result.svg.match(/ transform="rotate\(-90 /g)?.length ?? 0).toBe(turned.length)
   }
 })
 
@@ -60,6 +46,6 @@ test('wide lane strokes keep the original path envelope and turned-text viewport
   // Observed from the unchanged original source, before the direct repair.
   expect(expected.svg).toContain('viewBox="-248 -248 701 823.12543554"')
   expect(result.svg).toBe(expected.svg)
-  expect(result.output.viewport.relation).toBe('source-policy-expanded')
+  expect(result.output.viewport.expanded).toBe(true)
   expect(result.receipt.layoutCertification!.status).toBe(expected.receipt.layoutCertification!.status)
 })
