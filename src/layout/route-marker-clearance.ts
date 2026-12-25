@@ -339,6 +339,10 @@ export interface GeometryMarkerPeers<Edge> {
   geometry(edge: Edge): MarkerGeometry
   shares(a: Edge, b: Edge, end: 'start' | 'end'): boolean
   query?(bounds: Rectangle): readonly GeometryMarkerPeer<Edge>[] | undefined
+  /** The marker view already measured for a roster member's current route,
+   * when the retained entry was measured from these same marker fields and
+   * coordinates under this style; otherwise undefined. */
+  view?(member: Edge, edge: MarkerGeometry, style: LabelMetricsStyle): MarkerView | undefined
 }
 
 function checkMarkers(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge, writes?: Set<number>): RouteBlocker | undefined {
@@ -361,7 +365,7 @@ export function geometryCandidateMarkerBlocker<Edge>(member: Edge, edge: MarkerG
     && knownMarker(edge.startMarker) && knownMarker(edge.endMarker)
     && (!edge.hasArrowStart || sameWrittenEndpointRay(edge.points, points, true))
     && (!edge.hasArrowEnd || sameWrittenEndpointRay(edge.points, points, false))) return undefined
-  const oldView = markerView(edge, style, false), newView = markerView({ ...edge, points }, style, false)
+  const oldView = peers.view?.(member, edge, style) ?? markerView(edge, style, false), newView = markerView({ ...edge, points }, style, false)
   const before = oldView.regions, after = newView.regions
   if (after.length !== Number(Boolean(edge.hasArrowStart)) + Number(Boolean(edge.hasArrowEnd))) return blocker(peerOwner, 'unmeasured', 'marker')
   for (const marker of after) {
@@ -420,6 +424,11 @@ export function geometryMarkerPeers<Edge>(edges: readonly Edge[], geometry: (edg
         index = markerIndex(entries); revision = recordRevision(style)
       }
       return index.query(bounds)
+    },
+    view(member, edge, current) {
+      if (!retained?.style || !sameRevision(retained.style, current)) return undefined
+      const entry = retained.entries[edges.indexOf(member)]
+      return entry?.peer === member && entry.known && sameMarker(entry.revision, edge as PositionedEdge) ? entry.view : undefined
     },
   }
 }

@@ -15,7 +15,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyRouteContracts, closeRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { createLayoutRouteEdges, laneMarkerBlocker, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { createLayoutRouteEdges, geometryCandidateMarkerBlocker, geometryMarkerPeers, laneMarkerBlocker, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache, type GeometryMarkerRetention } from '../layout/route-marker-clearance.ts'
+import { assignTerminalRoster } from '../layout/terminal-assignment.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { laneContextFor, tryStraighten } from '../layout/route-lanes.ts'
 import { routeNeighborhood } from '../layout/route-neighborhood.ts'
 import { setRoutePoints } from '../layout/route-geometry.ts'
@@ -223,6 +225,19 @@ test('marker candidates retain actual width and orientation instead of comparing
   const vertical = marked('A', 'T', [{ x: 100, y: 0 }, { x: 100, y: 20 }])
   peer.points = [{ x: 200, y: 24.3 }, { x: 100, y: 24.3 }]
   expect(routeCandidateMarkersClear(vertical, route, [vertical, peer], markerStyle)).toBe(false)
+})
+
+test('a retained marker view stands for the current route only while it was measured from that route', () => {
+  // The retained view of A's head was measured at the candidate's end; A has
+  // since moved. Its current head differs from the candidate's, so the
+  // candidate must still clear B's head beside it.
+  const edge = marked('A', 'T', [{ x: 200, y: 20 }, { x: 100, y: 20 }])
+  const peer = marked('B', 'U', [{ x: 200, y: 24.3 }, { x: 100, y: 24.3 }])
+  const edges = [edge, peer], retained: GeometryMarkerRetention<PositionedEdge> = { entries: [] }, terminals = assignTerminalRoster(edges, value => value)
+  geometryMarkerPeers(edges, value => value, markerStyle, () => true, terminals, retained).query!(rectangleFromEdges(0, 0, 300, 100))
+  edge.points = [{ x: 200, y: 10 }, { x: 100, y: 10 }]
+  const peers = geometryMarkerPeers(edges, value => value, markerStyle, () => true, terminals, retained)
+  expect(geometryCandidateMarkerBlocker(edge, edge, [{ x: 200, y: 20 }, { x: 100, y: 20 }], peers, markerStyle)?.id).toContain('peer-marker:')
 })
 
 test('exact convergent glyph repaint retains all other peer checks and never admits a different pose or paint', () => {
