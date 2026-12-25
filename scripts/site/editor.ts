@@ -192,7 +192,10 @@ async function generateEditorHtml(): Promise<string> {
       metafile: true,
       banner: `/* browser optimizer recipe ${browserOptimizerRecipe()} */`,
       outdir: runtimeDirectory,
-      naming: { entry: '[name]-[hash].js', chunk: 'chunk-[hash].js' },
+      // Bun hashes a chunk before its imports have names, so two family
+      // entries that only import the same number of chunks share a hash. Each
+      // keeps its source's folder until consolidation names it.
+      naming: { entry: '[name]-[hash].js', chunk: '[dir]/chunk-[hash].js' },
       plugins: [
         // This worker accepts render/verify/terminal requests only. The
         // main-thread adapter owns option inspection and validation.

@@ -163,8 +163,15 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   }
   const root = dirname(resolve(cwd, entry[0]))
   const entryName = graph === publicSvgGraph ? 'index' : basename(entry[0], '.js')
+  // An editor worker entry may share its file name with another folder's, so
+  // its own text, which names what it imports, gives it one here.
+  const inputName = (path: string): string => {
+    if (path === entry[0]) return entryName
+    if (graph !== editorWorkerGraph) return basename(path, '.js')
+    return 'chunk-' + createHash('sha256').update(relative(root, resolve(cwd, path))).update(files.get(resolve(cwd, path))!.text).digest('hex').slice(0, 8)
+  }
   const bundle = await rollup({
-    input: Object.fromEntries(entries.filter(([path, output]) => output.entryPoint && !groupNames.has(resolve(cwd, path))).map(([path]) => [path === entry[0] ? entryName : basename(path, '.js'), resolve(cwd, path)])),
+    input: Object.fromEntries(entries.filter(([path, output]) => output.entryPoint && !groupNames.has(resolve(cwd, path))).map(([path]) => [inputName(path), resolve(cwd, path)])),
     preserveEntrySignatures: 'strict', treeshake: false,
     plugins: [{ name: 'emitted-browser-modules',
       resolveId(source, importer) {
