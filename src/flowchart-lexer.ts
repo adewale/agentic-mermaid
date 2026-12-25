@@ -406,8 +406,10 @@ export function flowchartRegionAt(text: string, at: number): FlowchartRegion | u
  * `"` at `textQuote` is text wherever it is. */
 function lex(text: string, from: number, single: boolean, labelStrings: boolean, textQuote = -1): FlowchartScan {
   const regions: MutableRegion[] = []
-  // A single region needs no statement-level map, and must not pay for one.
-  const topLevel = single ? [] : Array<boolean>(text.length).fill(false)
+  // Only full scans expose a statement-level map. Joining physical lines
+  // and reading a single region use the lexer without this output.
+  const mapPositions = !single && !labelStrings
+  const topLevel = mapPositions ? Array<boolean>(text.length).fill(false) : []
   const separators: number[] = []
   const links: FlowchartTextRange[] = []
   // Open regions, innermost last (indices into `regions`).
@@ -502,7 +504,7 @@ function lex(text: string, from: number, single: boolean, labelStrings: boolean,
         topLevel.fill(true, index, arrow.labelStart)
         const closeStart = arrow.end - arrow.closeOp.length
         topLevel.fill(true, closeStart, arrow.end)
-        if (!single) for (let cursor = arrow.labelEnd; cursor < closeStart; cursor++) topLevel[cursor] = true
+        if (mapPositions) for (let cursor = arrow.labelEnd; cursor < closeStart; cursor++) topLevel[cursor] = true
         links.push({ start: index, end: index + opener![0].length }, { start: closeStart, end: arrow.end })
         index = arrow.end - 1
         continue
@@ -522,7 +524,7 @@ function lex(text: string, from: number, single: boolean, labelStrings: boolean,
     }
     // A `>` that no link consumed opens asymmetric shape text (`A>x]`).
     if (char === '>') { open('shape', index, index + 1); continue }
-    if (!single) topLevel[index] = true
+    if (mapPositions) topLevel[index] = true
     if (char === ';') separators.push(index)
   }
 
@@ -589,10 +591,14 @@ const STYLE_PROPERTIES_RE = new RegExp(String.raw`^[a-zA-Z][\w-]*\s*:(?!:)(?:(?!
  * stroke:#0a0`) separates them, as in CSS, and ends no statement; upstream
  * ends the statement there, and reads what follows as a node, or, after a
  * `#` color, as more of that color. */
-export function flowchartStatementSpans(text: string, scan: FlowchartScan = scanFlowchart(text)): Array<{ text: string; start: number }> {
+export function flowchartStatementSpans(text: string, scan?: FlowchartScan): Array<{ text: string; start: number }> {
+  // Semicolons are the only separator tokens. Keep the common end keyword
+  // and trimming rules even when a separator scan is unnecessary.
+  const separators = scan?.separators ?? (text.includes(';') ? scanFlowchart(text).separators : [])
   const out: Array<{ text: string; start: number }> = []
   let start = 0
-  for (const end of [...scan.separators, text.length]) {
+  for (let i = 0; i <= separators.length; i++) {
+    const end = separators[i] ?? text.length
     const raw = text.slice(start, end)
     const trimmed = raw.trim()
     const at = start + raw.length - raw.trimStart().length
