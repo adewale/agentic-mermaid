@@ -134,6 +134,16 @@ describe('what the paint checker reads of a mark is what the mark was written wi
 })
 
 describe('ids', () => {
+  /** Every part the SVG names inside a group is recorded for the paint checker
+   * under that name, with that group as its owner: what an issue calls it is
+   * what the document calls it. */
+  const expectRecordedNames = (output: WrittenGraphDocument, named: readonly Element[]) => {
+    const parts = named.filter(element => element.localName !== 'g' && element.closest('g[data-id]'))
+      .map(element => [element.getAttribute('data-id')!, element.closest('g[data-id]')!.getAttribute('data-id')!])
+    const recorded = new Set(parts.map(([id]) => id)), records = output.inspection.primitives.filter(({ id }) => recorded.has(id))
+    expect(parts.length).toBeGreaterThan(0)
+    expect(records.map(({ id, owner }) => [id, owner.id]).sort()).toEqual(parts.sort())
+  }
   // Basalt refused these from its first release as the default until its writer
   // stopped keeping an identity table (`A --> node-shape:A` crashed).
   test.each([
@@ -142,7 +152,7 @@ describe('ids', () => {
     ['a node named like a group\'s frame', 'flowchart TD\nsubgraph S\nA\nend\nA --> group-rect:S', { S: 'group', A: 'node', 'group-rect:S': 'node' }],
     ['an edge named like a node\'s outline', 'flowchart TD\nA node-shape:A@--> B', { A: 'node', B: 'node', 'node-shape:A': 'edge' }],
   ] as const)('%s keeps its authored id, and every id is unique', (_name, source, authored) => {
-    const { svg } = renderOnBasalt(source), dom = new JSDOM('')
+    const { svg, output } = renderOnBasalt(source), dom = new JSDOM('')
     try {
       const xml = new dom.window.DOMParser().parseFromString(svg, 'image/svg+xml'), named = [...xml.querySelectorAll('[data-id]')]
       const ids = named.map(element => element.getAttribute('data-id')!)
@@ -156,12 +166,30 @@ describe('ids', () => {
       const [made] = ids.filter(id => id.endsWith('(part)')), owner = Object.keys(authored)[0]!
       expect(made).toBe(`${Object.keys(authored).find(id => id.includes(':'))}(part)`)
       expect(element(made!).closest('g') === element(owner)).toBe(true)
+      expectRecordedNames(output, named)
     } finally { dom.window.close() }
     const { ok, layout } = verifyMermaid(source)
     expect(ok).toBe(true)
     expect([...layout.nodes.map(node => node.id), ...layout.groups.map(group => group.id)].sort()).toEqual(Object.entries(authored).filter(([, role]) => role !== 'edge').map(([id]) => id).sort())
     const ascii = renderMermaidASCII(source)
     for (const node of layout.nodes) expect(ascii).toContain(node.id)
+  })
+  test('an issue names the outline that lost its made id as the SVG does', () => {
+    const covered = 'flowchart LR\nA --> node-shape:A\nstyle node-shape:A stroke-width:300px'
+    expect(renderOnBasalt(covered).paint.issues.map(({ id, by }) => [id, by])).toContainEqual(['node-shape:A(part)', 'node-shape:node-shape:A'])
+    const covering = 'flowchart LR\nnode-shape:A --> A\nstyle A stroke-width:300px'
+    expect(new Set(renderOnBasalt(covering).paint.issues.map(({ by }) => by))).toEqual(new Set(['node-shape:A(part)']))
+  })
+  // No State source can hold this name (a colon starts a label), so it is planted.
+  test('a note leader whose made id is taken', () => {
+    const taken = 'state-note:note#0:connector', output = write(finished('stateDiagram-v2\nA\nB\nnote right of A : attached', {}, state => {
+      state.nodes[1] = { ...state.nodes[1]!, source: { ...state.nodes[1]!.source, id: taken } }; state.refreshInputs()
+    })), dom = new JSDOM('')
+    try {
+      const named = [...new dom.window.DOMParser().parseFromString(output.svg, 'image/svg+xml').querySelectorAll('[data-id]')]
+      expect(named.filter(element => element.getAttribute('data-id')!.startsWith(taken)).map(element => [element.localName, element.getAttribute('data-id')])).toEqual([['g', taken], ['polyline', `${taken}(part)`]])
+      expectRecordedNames(output, named)
+    } finally { dom.window.close() }
   })
 })
 

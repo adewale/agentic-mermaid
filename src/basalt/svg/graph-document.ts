@@ -214,8 +214,9 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
   // name keeps the id, and the part's gets a suffix no authored id can hold, so
   // it is not taken either. Every made id has a colon.
   const authored = new Set([...native.nodes, ...native.groups, ...native.notes, ...native.edges].flatMap(({ metadata: { id } }) => id?.includes(':') ? [id] : []))
-  const partId = (id: string): string => authored.has(id) ? `${id}(part)` : id
-  const identity = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) ? ` data-id="${esc(partId(id))}" data-role="${esc(role)}"` : ''
+  // The paint record of a part takes the name it is written with.
+  const partId = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) && authored.has(id) ? `${id}(part)` : id
+  const identity = (id: string, role: SceneRole): string => hasDomSvgIdentityRole(role) ? ` data-id="${esc(partId(id, role))}" data-role="${esc(role)}"` : ''
 
   /** One written element of a shape: its bytes, its record and its paint. */
   interface Piece { readonly svg: string; readonly geometry: PaintGeometryRead; readonly paint: LeafPaint }
@@ -251,7 +252,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
   }
   const shapeMark = (id: string, role: SceneRole, owner: SceneOwner | undefined, only: Piece, transform?: SceneTransform): Mark => {
     const hidden = !shapePaints(only.paint), bounds = hidden ? undefined : only.geometry.paintedBounds(only.paint, transform)
-    return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: only.svg, elements: 1, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+    return { group: false, kind: 'shape', id: partId(id, role), role, ...(owner ? { owner } : {}), svg: only.svg, elements: 1, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'shape', geometry: only.geometry, paint: only.paint, ...(hidden ? {} : { pieceEnvelopes: [bounds] }) },
       ...(transform ? { matrix: transformMatrix(transform) } : {}) }
   }
@@ -261,7 +262,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
     const paints = pieces.map(each => each.paint), hidden = [summary, ...paints].every(paint => !shapePaints(paint))
     const read = compoundRead(pieces.map(each => each.geometry), fields, paints)
     const bounds = hidden ? undefined : read.paintedBounds(summary, undefined)
-    return { group: false, kind: 'shape', id, role, ...(owner ? { owner } : {}), svg: pieces.map(each => each.svg).join('\n'), elements: pieces.length, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+    return { group: false, kind: 'shape', id: partId(id, role), role, ...(owner ? { owner } : {}), svg: pieces.map(each => each.svg).join('\n'), elements: pieces.length, text: false, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'shape', geometry: read, paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: pieces.map(each => each.geometry.paintedBounds(each.paint, WORLD)) }) } }
   }
   type ShapeFields = Readonly<{ id: string; role: SceneRole; owner?: SceneOwner; geometry: Geometry; paint: MarkPaint; childPaints?: readonly MarkPaint[]; attributes?: Readonly<{ className?: string }>; transform?: unknown }>
@@ -304,7 +305,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
       }
     }
     textCharacters += block.text.length
-    return { group: false, kind: 'text', id: fields.id, role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
+    return { group: false, kind: 'text', id: partId(fields.id, fields.role), role: fields.role, ...(owner ? { owner } : {}), svg, elements: 1, text: true, captured: capture(), hidden, ...(bounds ? { bounds } : {}),
       reads: { kind: 'text', paint }, costs: { text: block.text }, ...(gap ? { gaps: [gap] } : {}), ...(unmeasured ? { unmeasured } : {}),
       ...(matrix ? { matrix, ...(ownBounds ? { ownBounds } : {}) } : {}) }
   }
@@ -497,9 +498,10 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
     points += CONNECTOR_POINTS + (contour ? CONTOUR_POINTS : 0) + at.length
     const paint = colour(r.paint.stroke), width = formatSvgNumericAttribute('stroke-width', r.paint.strokeWidth), dash = r.paint.strokeDasharray
     const accessibility = relationAccessibility({ id: r.id, role: 'edge', from: r.from, to: r.to })!
-    return connectorMark({ id: r.id, captured, hidden: false, lineStyle: 'dashed', costs: { samples: at.length, contours: contour ? [contour] : [] },
+    const id = partId(r.id, 'edge')
+    return connectorMark({ id, captured, hidden: false, lineStyle: 'dashed', costs: { samples: at.length, contours: contour ? [contour] : [] },
       svg: `<polyline class="state-note-connector" points="${esc(formatSvgNumericAttribute('points', at.map(point => `${formatSvgNumber(point.x)},${formatSvgNumber(point.y)}`).join(' ')))}" fill="${colour('none').attr}" stroke="${paint.attr}" stroke-width="${esc(width)}" stroke-dasharray="${dash}"`
-        + ` data-relationship="edge" data-direction="${r.from === r.to ? 'self' : 'undirected'}" data-id="${esc(partId(r.id))}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
+        + ` data-relationship="edge" data-direction="${r.from === r.to ? 'self' : 'undirected'}" data-id="${esc(id)}" data-role="edge" data-from="${esc(r.from)}" data-to="${esc(r.to)}"`
         + ` role="${esc(accessibility.role)}" aria-roledescription="${esc(accessibility.roleDescription)}" aria-label="${esc(accessibility.label)}" />`,
       endpoints: { from: r.from, to: r.to, start: { owner: { id: r.from, role: r.targetRole } }, end: { owner: { id: r.to, role: 'note' } } },
       stroke: { color: paint.text, width, dash: { array: dash }, lineCap: 'butt', lineJoin: 'miter', miterLimit: 4, nonScaling: false },
