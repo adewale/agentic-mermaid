@@ -35,9 +35,8 @@ const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, 
 const ER_DIRECT_PAINT_NODE_CAPACITY = 256
 
 /** Lower once from the actual positioned artifact, shared by SVG, layout,
- * verification and receipt consumers. No source parse or layout is repeated.
- * With `retain` false the Scene is lowered and admitted but not kept. */
-export function retainedPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayoutResult, retain = true): SceneDoc {
+ * verification and receipt consumers. No source parse or layout is repeated. */
+export function retainedPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayoutResult): SceneDoc {
   let requests = retained.get(layout)
   if (!requests) { requests = new WeakMap(); retained.set(layout, requests) }
   const prior = requests.get(request)
@@ -50,6 +49,13 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
     return prior.scene
   }
   observeCache('positioned-scene', 'miss')
+  const scene = lowerPositionedScene(request, layout)
+  requests.set(request, { scene, crossChecks: sceneAssertionsEnabled(request) })
+  return scene
+}
+
+/** Lower and admit the Scene of a positioned artifact, keeping nothing. */
+function lowerPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayoutResult): SceneDoc {
   const plan = resolvedRenderExecutionPlanOf(request)
   if (!plan.family.lowerScene) throw new Error(`Resolved ${request.output} family has no Scene lowering`)
   const colors = graphicalOutputColors(request)
@@ -60,16 +66,14 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
     // owning boundary. Replaced/inherited hooks retain external-data copying.
     return isOwnedFamily(plan.family) && isOriginalSceneLowering(plan.family.lowerScene) ? finalizeOwnedScene(scene) : scene
   }
-  const scene = withTextMeasurementExecution(plan.textMeasurement, () => admitFamilyScene(plan.family,
+  return withTextMeasurementExecution(plan.textMeasurement, () => admitFamilyScene(plan.family,
     !assertions && !plan.family.id.startsWith('family:') ? withDeferredTerminalProjections(lower) : lower(), assertions))
-  if (retain) requests.set(request, { scene, crossChecks: assertions })
-  return scene
 }
 
-/** Direct crisp work has no Scene document/group tree. Strong evidence and
- * alternate backends deliberately retain the extension-facing Scene adapter.
- * With `retain` false the drawing is made and validated but not kept. */
-export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult, retain = true): RenderableDirectDrawing | undefined {
+/** The direct producer a request draws a positioned artifact with, or why it
+ * takes the Scene adapter instead. Strong evidence and alternate backends
+ * deliberately retain the extension-facing Scene adapter. */
+function positionedDirectProducer(request: ResolvedRenderRequest, layout: FamilyLayoutResult) {
   const plan = resolvedRenderExecutionPlanOf(request)
   let bypass = sceneAssertionsEnabled(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
@@ -77,9 +81,23 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
   const producer = bypass ? undefined : directDrawingOf(plan.family.lowerScene)
   if (!producer) bypass ??= 'no-direct-producer'
-  if (bypass) {
-    observeCache('direct-drawing', 'bypass', bypass)
-    observeFallback('direct-drawing', bypass)
+  if (bypass) observeFallback('direct-drawing', bypass)
+  return producer ? { producer, plan } : { bypass: bypass! }
+}
+
+/** Draw a positioned artifact directly, keeping nothing. */
+function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }): DirectDrawing {
+  const colors = graphicalOutputColors(request)
+  return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family)))
+}
+
+/** Direct crisp work has no Scene document/group tree: the drawing, kept per
+ * layout and request, or undefined where the Scene adapter draws. */
+export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): RenderableDirectDrawing | undefined {
+  const chosen = positionedDirectProducer(request, layout)
+  if ('bypass' in chosen) {
+    observeCache('direct-drawing', 'bypass', chosen.bypass)
     return undefined
   }
   let requests = direct.get(layout)
@@ -90,10 +108,8 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
     return prior.drawing
   }
   observeCache('direct-drawing', 'miss')
-  const colors = graphicalOutputColors(request)
-  const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer!,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family)))
-  if (retain) requests.set(request, { drawing })
+  const drawing = drawPositionedDirect(request, layout, chosen)
+  requests.set(request, { drawing })
   return drawing
 }
 
@@ -125,7 +141,10 @@ export function withUnmeasuredText(certification: PaintLayoutCertification, insp
  * The drawing is not kept: a layout the caller keeps would keep it alive
  * (review R26-3), and a late read of the certificate lays out again. */
 export function validatePositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void {
-  if (!(direct.get(layout)?.get(request)?.drawing ?? retainedDirectDrawing(request, layout, false))) retainedPositionedScene(request, layout, false)
+  if (direct.get(layout)?.get(request) || retained.get(layout)?.get(request)) return
+  const chosen = positionedDirectProducer(request, layout)
+  if ('bypass' in chosen) lowerPositionedScene(request, layout)
+  else drawPositionedDirect(request, layout, chosen)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {

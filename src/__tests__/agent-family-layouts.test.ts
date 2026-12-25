@@ -387,17 +387,44 @@ describe('a late read of a layout certificate', () => {
     const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
     const asked = JSON.stringify(withCertificationAsked('report', () => layoutMermaidWithReceipt(source)).receipt.layoutCertification)
     const work = { checked: 0, drawnAgain: 0 }
+    // The layout's drawing caches, observed until the first read: an unasked
+    // layout draws for validation without keeping or looking up a drawing
+    // (review R28-3).
+    const caches: string[] = []
+    let reading = false
     const read = withPerformanceObserver(event => {
       if (event.kind === 'work' && event.owner === 'paint-certification') work.checked += event.units
       if (event.kind === 'work' && event.owner === 'certificate-rerender') work.drawnAgain += event.units
+      if (!reading && event.kind === 'cache' && (event.owner === 'direct-drawing' || event.owner === 'positioned-scene')) caches.push(`${event.owner} ${event.outcome}`)
     }, () => {
       const unread = layoutMermaidWithReceipt(source)
+      reading = true
       // A value the caller writes on the returned layout before the first
       // read is not the receipt's certificate (review R28-2).
       Object.assign(unread.layout, { paintCertification: { status: 'passed', issues: [] } })
       const before = { ...work }
       return { before, certificate: JSON.stringify(unread.receipt.layoutCertification) }
     })
-    expect({ before: read.before, ...work, certificate: read.certificate }).toEqual({ before: { checked: 0, drawnAgain: 0 }, checked: 1, drawnAgain: 1, certificate: asked })
+    expect({ before: read.before, ...work, caches, certificate: read.certificate }).toEqual({ before: { checked: 0, drawnAgain: 0 }, checked: 1, drawnAgain: 1, caches: [], certificate: asked })
   })
+
+  // The test preload turns Scene assertions on, which takes the Scene path; the
+  // direct path runs with them off.
+  it('the direct path keeps and looks up no drawing until the read', () => {
+    const probe = `
+      const root = ${JSON.stringify(new URL('..', import.meta.url).href)};
+      const { layoutMermaidWithReceipt } = await import(root + 'agent/index.ts');
+      const { withPerformanceObserver } = await import(root + 'performance-observations.ts');
+      const events = [];
+      withPerformanceObserver(event => { if (event.kind === 'cache' && (event.owner === 'direct-drawing' || event.owner === 'positioned-scene')) events.push(event.owner + ' ' + event.outcome) }, () => {
+        const unread = layoutMermaidWithReceipt('flowchart LR\\n  A --> B');
+        events.push('read ' + unread.receipt.layoutCertification.status);
+      });
+      console.log(JSON.stringify(events));
+    `
+    const result = Bun.spawnSync([process.execPath, '-e', probe], { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
+    expect({ status: result.exitCode, error: new TextDecoder().decode(result.stderr) }).toEqual({ status: 0, error: '' })
+    // The one miss is the read's own relayout, which asks.
+    expect(JSON.parse(new TextDecoder().decode(result.stdout))).toEqual(['direct-drawing miss', 'read passed'])
+  }, 60000)
 })

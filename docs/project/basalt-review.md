@@ -3790,4 +3790,14 @@ up-front certificate and one check: red at `97c315d` (the R28-1 commit on
   `direct-drawing` or `positioned-scene` cache observation; `retain` is
   gone from `src`.
 
-Response:
+Response: fixed (construct). `lowerPositionedScene` and
+`drawPositionedDirect` draw and keep nothing; `positionedDirectProducer`
+chooses between them (observing the fallback, not the cache).
+`retainedPositionedScene` and `retainedDirectDrawing` memoise them, and
+`validatePositionedDrawing` calls the uncached ones after checking for a kept
+drawing. The `retain` flag is gone from `src`. agent-family-layouts' late-read
+table records no `direct-drawing` or `positioned-scene` cache observation
+before the read (the Scene path, as the test preload turns Scene assertions
+on). A subprocess case with them off sees only the read's own `miss`. Both are
+red at `27623ce`: `direct-drawing bypass`, `positioned-scene miss`, and a
+second `direct-drawing miss`.
