@@ -2147,6 +2147,37 @@ if a family's Basalt path is not faster than its current one.
     isolate), the CLI, MCP and Code Mode (R26-2). It is a public receipt
     addition, recorded in the CHANGELOG.
 
+64. Owner decision of 25 December 2026, about 14:05 UTC, answering "Shall
+    the final SVG security scan be skipped for output our own one-pass writer
+    produced, in default mode, for about 4% faster renders?": "yes". This is
+    the revisit decision 47 promised once the one-pass writer landed. The
+    writer escapes and checks values at the outer layer (decision 55), so
+    the scan of its own bytes repeats a guarantee made by construction;
+    skipping it measured 0.959 [0.957, 0.963] over all 656 real diagrams.
+    Output from any other producer, strict security, and hosts that ask for
+    the scan keep it. The skip must be tied to the writer's own output by
+    type, not by a flag a caller can set, and the hostile-value probes must
+    show no active content with the scan skipped.
+
+65. Owner decision of 25 December 2026, about 14:05 UTC, answering "Shall
+    Swimlane placement choose its candidate without routing it (routes are
+    still built once, for the chosen layout), for about 19% faster Swimlane
+    renders?": "yes". Placement today builds a full Flowchart routing per
+    lane only to certify its first candidate; on real input every placement
+    took the first candidate and every one certified. Selection may now
+    differ on input where routing would have rejected the first candidate;
+    the chosen layout is still routed and certified as before, and a
+    changed real drawing is reported with the change.
+
+66. Owner decision of 25 December 2026, about 14:05 UTC, answering "Shall I
+    integrate `basalt/first-render-lab` into `basalt-backend` after
+    construct and `kit-cutover` land, through the usual CI and review?":
+    "yes". The branch (first-render speed work: one-pass route candidates,
+    streamed SVG, endpoint indexing, single reads of Flowchart rows, a
+    specialised default receipt path) overlaps construct and `kit-cutover`
+    in the graph writer, the route graph source and `render-contract.ts`,
+    so it is merged after both, with one CI run and one review round.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
