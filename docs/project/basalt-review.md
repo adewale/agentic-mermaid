@@ -2839,7 +2839,7 @@ twin-link example, five plain links, stays as an example test: it is the
 only one in `route-contracts.test.ts` that fails without the port-lanes fix. 2,876 generated charts:
 0 throws, 0 pipeline differences. Digest `4bb43c9418b7690f`, unchanged.
 
-## Round 20, 24 December 2026, 22:35–23:05 UTC
+## Round 20, 24 December 2026, 22:35–22:50 UTC
 
 Target: layer 3, `basalt/kit-cutover` at `0989c38ac` against `basalt-backend`
 at `557d8f8ef`: Class, Block, Architecture, C4, Agentflow, Use Case and
@@ -2899,5 +2899,110 @@ not a finding. Outside `src/basalt` the layer is -9,326 lines net.
   from `src/basalt/families/c4`; the C4 rendering, layout-quality and
   admission tests pass; the corpus digest changes only on xmiksay-396, as
   approved; the function is gone from a `c4.md#4` profile.
+
+Response:
+
+## Round 21, 25 December 2026, 01:35–02:05 UTC
+
+Target: the one-pass SVG writer, `basalt/one-pass` at `2952d6a6e` against
+its merge base `83dc2c3d5` (+1,660 / -5,302 lines of src): Flowchart, State,
+Swimlane and Agentflow write the SVG in one walk that formats each mark once
+and gathers paint bounds, viewport, ids and limit totals as it writes; the
+recording writer, its selector and oracle scripts are deleted.
+
+**Correctness reviewer: one finding,** confirmed in cross-examination. Over
+3,549 real renders in five option sets and 1,320 hand-made cases, cold and
+warm, SVG, receipts and certification are identical to the base except the
+intended id and link changes. Every unescaped interpolation is a formatted
+number or a closed-set value, as at the base; the limit bound refuses what
+the base refused; ids do not change for sources without collisions.
+
+**Design reviewer: three findings.** Speed is not one: on `flowchart-50` the
+writer is 5.3% of a render and certification 4.3%. A fourth finding, that
+the writer still reproduces the recording writer's work accounting and
+re-reads its own header, definitions and marker literals (0 uncertain results
+in 432 real renders), is confirmed in code; its fix changes
+`checks.operations` in receipts, so it went to the owner as a proposal, as
+decision 17's did. Cross-examination noted that decision 46.4's receipt
+equality is what that accounting preserved in this change.
+
+### R21-1 (minor): after an id collision, receipts and verify name a different element from the SVG
+
+- **Where:** at `2952d6a6e`, `src/basalt/svg/graph-document.ts:216-218`
+  (`partId` applied only inside `identity()`, the written `data-id`) and
+  `:624` (`recorder.read({ id: node.id, ... })`); the State note leader at
+  `:502` has the same split.
+- **Claim:** when an authored id equals a generated part id, the SVG names
+  the part `node-shape:A(part)`, but the paint certificate's `issues[].id`
+  and `.by` and `verifyMermaid` targets still say `node-shape:A`, which in the
+  same SVG is the authored node's `<g data-role="node">`. An agent following
+  the target lands on the wrong element: our own surfaces disagree. Shape
+  pieces (node shapes, group frames, header bands, lane paths), text with a
+  DOM identity and note leaders are affected; connectors and groups are not.
+- **Evidence:** `flowchart LR / A --> node-shape:A / style node-shape:A
+  stroke-width:300px` reports `{POTENTIAL_OCCLUSION, id: "node-shape:A", by:
+  "node-shape:node-shape:A"}` where `id` means A's shape; `node-shape:A -->
+  A` gives verify targets `["edge:node-shape:A->A#0", "node-shape:A"]`. 0
+  real diagrams. Introduced by this change: the base threw "Drawing
+  diagnostic identity conflicts with an existing semantic owner" on these
+  inputs. A related older case (ids of marks with no `data-id`, e.g.
+  `node-label:B` naming B's label beside an authored node `node-label:B`) is
+  identical at the base and is not part of this finding.
+- **Suggested change:** record the id the SVG writes: `partId(node.id)` at
+  `:624` and `partId(r.id)` at `:502`, or store the written id on the mark
+  when it is built.
+- **How to confirm:** extend the ids table in
+  `src/__tests__/basalt-writer.test.ts` with the source above, a
+  `subgraph group-rect:S` beside `subgraph S`, and a note-leader case;
+  assert every issue `id`/`by` and every verify target resolves to the
+  reported mark's `data-id`. It fails at `2952d6a6e`.
+
+Response:
+
+### R21-2 (minor): escaping and value checks have no single entry point
+
+- **Where:** at `2952d6a6e`, `src/basalt/svg/graph-document.ts` (61 `esc(`
+  calls and 34 raw `="${` interpolations; `colour()` at `:191-199`;
+  `captureLeafPaint` at `:202-203`; connector stroke checks near `:410`;
+  the `idPrefix` re-check at `:169`); `written-attributes.ts:14-22`;
+  `common-header.ts:10-20`; `document.ts:45-51`;
+  `marker-definitions.ts:112-128`.
+- **Claim:** text, markers, the root and the shell each escape in their own
+  function, and raw interpolations are safe only because each is a number,
+  a pre-escaped colour or a closed value at that site. Meanwhile the writer
+  re-checks values admission or the `authoredWidthsWritable` gate already
+  guarantees (`url()` colours and huge widths refused at
+  `shared/authored-style-paint.ts:51` and `:74`; `idPrefix` at
+  `render-options-snapshot.ts:14`; negative widths turned away before
+  layout). Decision 47 lets the final scan go only once every written value
+  has "one typed entry point" shown complete; as written, completeness rests
+  on discipline at about 100 sites, not on construction. Not a defect of
+  this change: present at `83dc2c3d5`, and the scan still runs.
+- **Suggested change:** one attribute writer in `written-attributes.ts`
+  (strings escaped, numbers through `formatSvgNumber`, closed values typed
+  as literal unions) used for marks, groups, markers and the root; drop the
+  re-checks of admitted values.
+- **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
+  writer escaping and planted-reference tests pass; corpus digest unchanged.
+
+Response:
+
+### R21-3 (minor): entry layers left behind by the writer change
+
+- **Where:** at `2952d6a6e`, `src/basalt/svg/graph-connectors.ts` (32
+  lines: the title phase and one-line write wrappers; its name collides with
+  the old `src/graph-connectors.ts`); `writeFinalRouteGraphSvg` returns
+  `{ output }` that both callers unwrap (`resolved-candidate.ts:211`,
+  `families/swimlane/svg.ts:60-62`). Older, at the base:
+  `route-graph-source.ts` three `prepare*Drawing` wrappers and
+  `lowerRouteRectangleDrawing<T>` with 13 positional arguments and one
+  caller; `graph-presentation.ts`, a 2-line module holding `refuse`.
+- **Suggested change:** move the title check beside its caller in
+  `resolved-candidate.ts`; one `writeRouteGraphSvg(data, request)` returning
+  the written document; delete `graph-connectors.ts` and
+  `graph-presentation.ts`; pass the factories as one object. The lane already
+  plans the rename at its merge.
+- **How to confirm:** typecheck and lint pass, the two files are gone, corpus
+  digest unchanged.
 
 Response:
