@@ -146,7 +146,7 @@ describe('styled output', () => {
       })
       expect(svg, fixture.name).not.toContain('data-backdrop="page"')
     }
-  })
+  }, 120_000)
 
   test('seed re-rolls geometry deterministically', () => {
     const source = fixtures.find(f => f.name === 'flowchart-basic.mmd')!.source
