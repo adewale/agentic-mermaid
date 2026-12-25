@@ -146,28 +146,35 @@ function seatFace<Node, Edge>(access: TerminalGeometryAccess<Node, Edge>, group:
   const plans = banded.length ? banded : face(Math.min(at[along] - lo, hi - at[along]))
   if (plans.length < 2 && plans[0]?.every(slot => slot.offset === 0)) return
   const members = new Set(group), involved = new Set(access.edges.flatMap((edge, index) => members.has(edge) ? [index] : []))
-  const score = access.crossingScore?.(group) ?? (() => countPolylineCrossings(access.edges.map(edge => ({ points: access.points(edge), visible: access.edge(edge).style !== 'invisible' })), involved))
+  // An external scorer may observe live writes. The pure geometric scorer
+  // consumes only the points and visibility, so it reads the proposal directly.
+  const score = access.crossingScore?.(group)
   const original = new Map(group.map(edge => {
     const caption = access.label(edge)
     return [edge, { points: access.points(edge), caption: { labelPosition: caption.labelPosition, labelBlock: caption.labelBlock } }] as const
   }))
   let best: { copies: Map<Edge, TerminalGeometry>; crossings: number } | undefined
   for (const plan of plans) {
-    const rollback = access.checkpoint(), copies = new Map<Edge, TerminalGeometry>()
+    const rollback = score ? access.checkpoint() : undefined, copies = new Map<Edge, TerminalGeometry>()
     let crossings: number
     try {
       for (const { members, offset } of plan) if (offset !== 0) for (const edge of members) {
         const saved = original.get(edge)!
         const moved = slideTerminalGeometry(saved.points, saved.caption, node, along, offset, end)
         if (moved) {
-          access.setPoints(edge, moved.points)
-          access.setLabel(edge, moved.labelPosition)
+          if (score) {
+            access.setPoints(edge, moved.points)
+            access.setLabel(edge, moved.labelPosition)
+          }
           copies.set(edge, moved)
         }
       }
-      crossings = score()
+      crossings = score ? score() : countPolylineCrossings(access.edges.map(edge => ({
+        points: copies.get(edge)?.points ?? access.points(edge),
+        visible: access.edge(edge).style !== 'invisible',
+      })), involved)
     } finally {
-      rollback()
+      rollback?.()
     }
     if (!best || crossings < best.crossings) best = { copies, crossings }
     // Plans are in preference order. No later plan can beat the first

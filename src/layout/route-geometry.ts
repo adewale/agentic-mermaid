@@ -640,15 +640,14 @@ export function allocateGeometryRoutePorts<Node, Edge>(access: RoutePortGeometry
       const node = nodeMap.get(nodeId)
       if (node === undefined) continue
       const { role, side: semanticSide } = roleAndSide(routeClass, endpoint, axis)
+      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !access.edge(edge).label)
+      if (competes) bumpSideUse(nodeId, semanticSide)
+      // Semantic competition is independent of the temporary route. Delay
+      // the actual port, facet and coordinate reads until assigning slots.
+      if (!fullPlan) continue
       const point = endpoint === 'source' ? access.points(edge)[0] : access.points(edge)[access.points(edge).length - 1]
       const port = point ? portAt(access.shape(node), point) : undefined
       const side = sideForPort(port, semanticSide)
-      const competes = routeClass === 'primary-forward' || (routeClass === 'feedback' && !access.edge(edge).label)
-      if (competes) bumpSideUse(nodeId, semanticSide)
-      if (!fullPlan) {
-        sideOrderCoordinate(side, access.shape(node), point)
-        continue
-      }
       drafts.push({
         edge,
         endpoint,
