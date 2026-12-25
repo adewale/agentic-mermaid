@@ -2053,6 +2053,15 @@ if a family's Basalt path is not faster than its current one.
     the "Indicator lookups" caption moves off its own arrow. The corpus
     digest changes from 4bb43c9418b7690f to 941988ad53012461 with it.
 
+54. Owner decision of 25 December 2026, about 00:45 UTC, on the one-step layout
+    prototype (decision 50): "Keep it as a prototype on its branch, unmerged.
+    Finish the prototype using Brandes–Köpf to see if that makes a
+    difference." `basalt/direct-layout` is not merged into `basalt-backend`
+    and stays off by default. The lane adds Brandes–Köpf coordinate
+    assignment and reports the same measures as its earlier result, against
+    both today's drawing and its own earlier result. Whether it then becomes
+    a default for any scope is a further owner decision.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
