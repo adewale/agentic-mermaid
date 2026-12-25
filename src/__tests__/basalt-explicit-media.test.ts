@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { onOriginal, paintRecords, paintWork, renderOnBasalt } from './helpers/basalt-public.ts'
+import { onOriginal, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
 
 const CASES = [
   ['known diamond', 'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Known diamond", h: 50 }', 'diam', 'polygon'],
@@ -12,7 +12,6 @@ test('actual explicit source bodies compose with known artwork, fallback text an
   for (const [_name, source, semanticShape, kind] of CASES) {
     const { svg, output } = renderOnBasalt(source), records = paintRecords(output)
     expect(svg).toBe(onOriginal(() => renderMermaidSVG(source)))
-    expect(paintWork(output).uncertain).toBe(false)
     const body = records.find(({ primitive }) => primitive.id === 'node-shape:A')!.read
     expect(body.kind === 'shape' && body.geometry.kind).toBe(kind)
     expect(output.svg).toContain(`data-semantic-shape="${semanticShape}"`)

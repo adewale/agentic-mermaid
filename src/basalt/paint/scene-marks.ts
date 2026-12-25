@@ -49,8 +49,8 @@ function geometryOf<G extends Geometry>(program: (write: (key: PropertyKey, valu
 }
 const semanticPath = (program: SemanticNodePathProgram<Readonly<Point>>) => pathGeometry(collectNodePathLiteral(write => visitSemanticPathRefs(program, point => point, rawNodePathNumber, write)))
 
-/** Draw prepared rows with the Scene's marks, on a canvas of `size`. */
-export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing, size: Readonly<{ width: number; height: number }>): DrawingDocument<T> {
+/** Draw prepared rows with the Scene's marks. */
+export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing): DrawingDocument<T> {
   // A part takes the writer's name for it, in the drawing and in every report.
   const partId = partNames(native), marks: DrawingFactory<T> = { ...plain,
     shape: fields => plain.shape({ ...fields, id: partId(fields.id, fields.role) }), text: fields => plain.text({ ...fields, id: partId(fields.id, fields.role) }) }
@@ -87,5 +87,6 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
     icons: { frame, body, path, fallback: (marks, _at, fields) => marks.text(fields) }, knownIcons: { frame, body, path, artwork },
     groups, notes: { ...reads.notes, shape: refuse, text: refuse, leader: refuse }, edges, title: fields => marks.text(fields),
   }
-  return lowerRouteRectangleDrawing(sceneMarks(marks), factories, native, size)
+  const { width, height, colors, transparent } = native.header
+  return { family: 'flowchart', width, height, colors, transparent, parts: lowerRouteRectangleDrawing(sceneMarks(marks), factories, native) }
 }

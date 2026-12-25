@@ -460,7 +460,7 @@ function visitSvgOpenTagAttributes(
   for (const [key, value] of extraAttrs) write(key, value)
 }
 /** The same literal pieces write and account for an original root attribute. */
-export function visitSvgRootAttributeParts(name: string, value: string, write: (part: string) => void): void {
+function visitSvgRootAttributeParts(name: string, value: string, write: (part: string) => void): void {
   write(' '); write(name); write('="'); write(value); write('"')
 }
 

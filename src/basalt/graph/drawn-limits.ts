@@ -12,8 +12,8 @@ import { createDirectSceneValidator, SCENE_VALIDATION_LIMITS as LIMITS, sceneAdm
 import { indentLines } from '../../scene/serialization.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { buildShadowDefs, type DiagramColors } from '../../theme.ts'
-import type { CompiledCommonHeader } from '../svg/common-header.ts'
 import type { Token } from '../svg/graph-document.ts'
+import type { WrittenMarkerDefinitions } from '../svg/marker-definitions.ts'
 
 // A trusted drawing is charged for how many points it holds, not where they
 // are, so a list needs only its length and a single point only its presence.
@@ -32,8 +32,9 @@ export function withinDrawnGraphLimits(bound: DrawnGraphBounds): boolean {
 /** Describe every drawn mark to the validator, which refuses the first that
  * crosses a limit. The order is the direct Scene writer's, so both name the
  * same mark: a group follows its children, and its composed bytes follow it. */
-export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ header: CompiledCommonHeader; finalHeader: Parameters<typeof createDirectSceneValidator>[0]; resources: ReadonlyMap<string, MarkerDescriptor>; colors: DiagramColors; markerId(source: string): string }>): void {
+export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ header: string; finalHeader: Parameters<typeof createDirectSceneValidator>[0]; markers: WrittenMarkerDefinitions['markers']; colors: DiagramColors }>): void {
   const validator = createDirectSceneValidator(drawing.finalHeader, { trusted: true, costsOnly: true })
+  const resources = [...drawing.markers.values()].map(marker => marker.source)
   const charge = (node: object, svg: string): void => { validator.node(node as SceneNode, 0, svg) }
   const visit = (node: Token): { svg: string; depth: number } => {
     if (node.group) {
@@ -51,8 +52,8 @@ export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ he
     }
     const { reads, costs, svg } = node
     if (node.kind === 'document') {
-      if (node.definitions) charge({ kind: 'document', markerResources: [...drawing.resources.values()] }, definitionsSvg(drawing.resources, drawing.colors))
-      else charge({ kind: 'document' }, node.role === 'prelude' ? headerSvg(drawing.header) : '</svg>')
+      if (node.definitions) charge({ kind: 'document', markerResources: resources }, definitionsSvg(resources, drawing.colors))
+      else charge({ kind: 'document' }, node.role === 'prelude' ? drawing.header : '</svg>')
     } else if (node.kind === 'text') charge({ kind: 'text', text: costs!.text }, svg)
     else if (reads.kind === 'shape') {
       const uncharged = (read: PaintGeometryRead): Geometry => read.kind === 'polygon' ? { kind: 'polygon', points: points(read.points().length) } : UNCHARGED
@@ -63,7 +64,7 @@ export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ he
       const list = points(costs!.samples!), route = reads.route.geometry, geometry = route.kind === 'path' ? { kind: 'path', d: route.outline()[1], points: list } : { kind: 'polyline', points: list }
       const contours = costs!.contours!.map(contour => ({ ...contour, closed: false, start: POINT, end: POINT }))
       let written = svg
-      for (const marker of [node.markerStart, node.markerEnd]) if (marker) written = written.replace(`="url(#${drawing.markerId(marker.id)})"`, `="url(#${marker.id})"`)
+      for (const marker of [node.markerStart, node.markerEnd]) if (marker) written = written.replace(`="url(#${drawing.markers.get(marker.id)!.written.id})"`, `="url(#${marker.id})"`)
       charge({ kind: 'connector', endpoints: { start: { point: POINT }, end: { point: POINT } },
         route: { geometry, contours, startTangent: contours[0]?.startTangent, endTangent: contours.at(-1)?.endTangent, labelAnchors: points(costs!.anchored ? 1 : 0) },
         hit: { geometry }, markers: { start: node.markerStart, mid: [], end: node.markerEnd },
@@ -76,16 +77,10 @@ export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ he
   if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
 }
 
-// The Scene charges its header and definitions before colours are resolved,
-// and marker references before the request's id prefix.
-function headerSvg({ root, style }: CompiledCommonHeader): string {
-  let svg = ''
-  root(part => { svg += part })
-  return `${svg}\n${style}`
-}
-function definitionsSvg(resources: ReadonlyMap<string, MarkerDescriptor>, colors: DiagramColors): string {
+// The Scene charges its definitions before colours are resolved.
+function definitionsSvg(resources: readonly MarkerDescriptor[], colors: DiagramColors): string {
   let svg = ''
   const write = (part: string): void => { svg += part }
-  visitGraphMarkerDefinitionsParts(serializeMarkerResources([...resources.values()]), buildShadowDefs(colors) || undefined, write, write, write)
+  visitGraphMarkerDefinitionsParts(serializeMarkerResources(resources), buildShadowDefs(colors) || undefined, write, write, write)
   return svg
 }

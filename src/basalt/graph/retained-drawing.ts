@@ -15,5 +15,5 @@ export function retainRouteDrawing(data: RouteDrawingData, positioned: Positione
 /** Draws a view from the rows it was written from, on the view's canvas. */
 export const drawRetainedRoute: DrawingProducer<PositionedGraph> = (marks, { positioned, colors, resolved }) => {
   const data = retainedRows<RouteDrawingData>(positioned, positioned.nodes)
-  return drawRouteScene(marks, prepareRouteDrawing(data, drawingAppearance(resolved, colors)), positioned)
+  return drawRouteScene(marks, prepareRouteDrawing(data, drawingAppearance(resolved, colors), positioned))
 }

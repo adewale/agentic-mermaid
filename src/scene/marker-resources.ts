@@ -43,19 +43,6 @@ function finite(value: number, field: string): number {
  * attribute and point operand; consumers provide only scalar spelling and
  * required output collection, never arbitrary SVG or geometry. */
 export type MarkerElementTag = 'rect' | 'circle' | 'ellipse' | 'line' | 'polygon' | 'polyline' | 'path'
-/** Exact tag and roster literals used by original required serialization and
- * the typed emitter. Attribute values remain owned scalar operations. */
-export function visitMarkerTagParts<A>(tag: 'marker' | MarkerElementTag, attrs: readonly A[], indent: string, closed: boolean, literal: (part: string, indentation?: true) => void, attribute: (value: A) => void): void {
-  literal(indent, true); literal('<'); literal(tag)
-  for (const value of attrs) { literal(' '); attribute(value) }
-  literal(closed ? ' />' : '>')
-}
-export function visitMarkerCloseParts(indent: string, literal: (part: string, indentation?: true) => void): void {
-  literal(indent, true); literal('</marker>')
-}
-export function visitMarkerResourceRosterParts<R>(resources: readonly R[], literal: (part: string) => void, resource: (value: R) => void): void {
-  for (let at = 0; at < resources.length; at++) { if (at) literal('\n'); resource(resources[at]!) }
-}
 export type MarkerPointProgram = <P>(point: (x: number, y: number) => P) => readonly P[]
 export interface MarkerSerializationDriver<A, O> {
   attribute(name: string, value: string): A
@@ -173,14 +160,13 @@ export function serializeMarkerResource(
   options: MarkerSerializationOptions = {},
 ): string {
   const attribute = (name: string, value: string): string => `${name}="${escapeAttr(value)}"`
-  const lines = visitMarkerResource(marker, options, {
+  return visitMarkerResource(marker, options, {
     attribute, number: (name, value) => `${name}="${value}"`,
     points(program) { return attribute('points', program((x, y) => `${x} ${y}`).join(', ')) },
-    open(attrs, indent) { let line = ''; visitMarkerTagParts('marker', attrs, indent, false, part => { line += part }, value => { line += value }); return line },
-    element(tag, geometry, paint, indent) { let line = ''; visitMarkerTagParts(tag, [...geometry, ...paint], indent, true, part => { line += part }, value => { line += value }); return line },
-    close(indent) { let line = ''; visitMarkerCloseParts(indent, part => { line += part }); return line },
-  })
-  let result = ''; visitMarkerResourceRosterParts(lines, part => { result += part }, value => { result += value }); return result
+    open: (attrs, indent) => `${indent}<marker ${attrs.join(' ')}>`,
+    element: (tag, geometry, paint, indent) => `${indent}<${[tag, ...geometry, ...paint].join(' ')} />`,
+    close: indent => `${indent}</marker>`,
+  }).join('\n')
 }
 
 export function serializeMarkerResources(
@@ -192,6 +178,5 @@ export function serializeMarkerResources(
     if (ids.has(marker.id)) throw new Error(`Duplicate marker resource "${marker.id}"`)
     ids.add(marker.id)
   }
-  const resources = markers.map(marker => serializeMarkerResource(marker, options))
-  let result = ''; visitMarkerResourceRosterParts(resources, part => { result += part }, value => { result += value }); return result
+  return markers.map(marker => serializeMarkerResource(marker, options)).join('\n')
 }

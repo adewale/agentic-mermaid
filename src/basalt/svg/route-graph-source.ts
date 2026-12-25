@@ -16,12 +16,12 @@ import type { SceneRole } from '../../scene/ir.ts'
 import { diagramTitleFields, resolveRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
 import type { RenderOptions, ResolvedFamilyRenderContext } from '../../types.ts'
-import type { DrawingFactory, DrawingDocument, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
+import type { CommonDocumentRecipe, DrawingFactory, GraphRectangleNodeFactory, GraphDiamondNodeFactory, GraphNumericNodeFactory, GraphSemanticPathNodeFactory, GraphImageNodeFactory, GraphIconFallbackNodeFactory, GraphKnownIconNodeFactory, GraphGroupDrawingFactory, GraphGroupDrawingMetadata, GraphStateNoteDrawingFactory, GraphStateNoteDrawingMetadata, GraphEdgeDrawingMetadata } from '../../scene/drawing.ts'
 import { type RouteDrawingInputs } from '../graph/route/model.ts'
 import { type RouteTitle } from '../graph/route/title.ts'
 export interface RouteRectangleDrawing {
   source: RouteDrawingInputs
-  canvas: number
+  header: CommonDocumentRecipe
   title?: RouteTitle
   nodes: Array<{ owner: number; box: number; metadata: NodePaintSource }>
   groups: Array<{ reference: number; owner: number; box: number; metadata: GraphGroupDrawingMetadata; children: readonly number[] }>
@@ -83,14 +83,18 @@ export interface RouteDrawingData {
 export function requestAppearance(request: ResolvedRenderRequest): DrawingAppearance {
   return drawingAppearance(effectiveFamilyLayoutContext(request), graphicalOutputColors(request))
 }
-export function prepareRouteDrawing({ drawing: source, groupRoots, canvas, title }: RouteDrawingData, appearance: DrawingAppearance): RouteRectangleDrawing {
+/** The rows as their paint program reads them, on a canvas of `size` or the
+ * layout's own. */
+export function prepareRouteDrawing({ drawing: source, groupRoots, canvas, title }: RouteDrawingData, appearance: DrawingAppearance, size?: Readonly<{ width: number; height: number }>): RouteRectangleDrawing {
   const nodes = prepareDrawingNodes(source)
   const groups = source.groups.map((row, reference) => ({ reference, owner: row.owner, box: row.box, metadata: prepareDrawingGroupMetadata(row), children: row.children }))
   const notes = source.notes.map((row, reference) => ({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind,
     metadata: { id: row.source.id, target: row.source.target, side: row.source.side, text: row.source.text, textBlock: row.textBlock } }))
   const edges = source.edges.map((row, reference) => ({ reference, owner: row.owner, metadata: prepareDrawingEdgeMetadata(row) }))
   const occurrences = connectorOccurrences(edges.map(edge => edge.reference), reference => edges[reference]!.metadata, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
-  return { source, canvas, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance }
+  const { width, height } = size ?? { width: source.geometry.boxes.width[canvas]!, height: source.geometry.boxes.height[canvas]! }
+  const header: CommonDocumentRecipe = { id: 'prelude', width, height, colors: appearance.colors, transparent: appearance.transparent, font: appearance.font, hasMonoFont: false }
+  return { source, header, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, edges, occurrences, appearance }
 }
 /** The id each drawn part is written and reported with. A part's id is made
  * from its owner's (`node-shape:A`), which an author may also have given a
@@ -148,11 +152,10 @@ export interface RouteDrawingFactories<T> {
 }
 
 /** One genuine source program over numeric frame references. No legacy graph
- * or node is materialized, and all prepared blocks retain their exact identity.
- * `size` is the canvas the drawing is made on, the layout's own by default. */
-export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: RouteDrawingFactories<T>, input: RouteRectangleDrawing, size = routeCanvasSize(input)): DrawingDocument<T> {
+ * or node is materialized, and all prepared blocks retain their exact identity. */
+export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: RouteDrawingFactories<T>, input: RouteRectangleDrawing): T[] {
   const { groups, notes, edges } = factories
-  const { source, appearance } = input, { colors, style, font, transparent, interaction } = appearance, { width, height } = size
+  const { source, appearance } = input, { colors, style, transparent, interaction } = appearance
   const references = input.edges.map(edge => edge.reference), nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
   const markers = connectorMarkers(references, edges, id => {
     const node = nodesById.get(id)
@@ -162,7 +165,7 @@ export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: 
     // replaceable convenience method cannot supply marker placement geometry.
     return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]!, shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle }
   }, style)
-  const parts = [marks.graphDocumentOpen({ id: 'prelude', width, height, colors, transparent, font, hasMonoFont: false }), paintMarkerDefinitions(marks, markers, colors)]
+  const parts = [marks.graphDocumentOpen(input.header), paintMarkerDefinitions(marks, markers, colors)]
   if (input.title) {
     const title = input.title, point = source.point(title.anchor)
     parts.push(factories.title(diagramTitleFields({ text: title.text, block: title.block, x: point.x, y: point.y }, style)))
@@ -172,8 +175,5 @@ export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: 
   for (const node of input.nodes) parts.push(paintNode(marks, factories, node.box, node.metadata, style, colors, interaction))
   for (const note of input.notes) parts.push(paintStateNote(marks, notes, note.reference, style, notes.connection(note.reference)))
   parts.push(marks.documentClose())
-  return { family: 'flowchart', width, height, colors, transparent, parts }
-}
-function routeCanvasSize({ source, canvas }: RouteRectangleDrawing): Readonly<{ width: number; height: number }> {
-  return { width: source.geometry.boxes.width[canvas]!, height: source.geometry.boxes.height[canvas]! }
+  return parts
 }
