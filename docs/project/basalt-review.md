@@ -3592,3 +3592,101 @@ Response:
   Agentflow SVGs unchanged.
 
 Response:
+
+## Round 28, 25 December 2026, 16:35–17:20 UTC
+
+Target: `basalt/construct` at `2651a1359` against its merge base
+`43afeac3b`, the fixes made since round 26 reviewed the lane at
+`e96230c57`: R26-1 (a refusing ask on an output-cache hit), R26-3 (a late
+certificate read lays the layout out again under request-local caches),
+R26-4 (the drawn viewport folded as a direct drawing is inspected), and
+owner decision 63 (`uncertifiedLayout` in graphical and layout receipts,
+one `drawnLayoutWarnings` for MCP and the CLI).
+
+Three findings were proposed and all survived cross-examination; the
+integrator reran R28-1 and R28-2. Judged sound: no refusing ask draws a
+refused layout through the cache, process order, the isolate or a late
+read; `uncertifiedLayout` is identical across plain, asked, late-read and
+layout receipts on 656 real diagrams and equals the certificate's
+`geometry`; a late read's certificate is byte-equal to the base's; 168
+built-in and edge cases in three styles give identical SVG, receipts and
+layout JSON; no deleted test leaves a public contract unasserted.
+
+### R28-1 (important, 0 real diagrams): hover-only paint widens the direct drawing's viewBox, so the direct and Scene paths disagree
+
+- **Where:** at `2651a1359`, `src/scene/direct-drawing.ts:197-224`
+  (`inspectPaint`'s `extend`, called at `:220` and `:224`), against
+  `src/scene/paint-viewport.ts:35`, where `paintEnvelopeExtrema` skips
+  `visibility: 'conditional'`. The pie hover target
+  (`src/pie/renderer.ts:363`) is a leaf with `visibility: 'conditional'`
+  and a wider emphasis stroke.
+- **Claim:** the fold adds every primitive a leaf records and never reads
+  its visibility; `b6dc6d44f` dropped the `fragment.conditional` guard,
+  conflating a failed capture with conditional paint. The direct path
+  counts hover-only paint, the Scene and sketch paths (Scene assertions,
+  verify, strict) do not, so one input has two viewBoxes and two
+  certificate viewports, and public SVG differs from the base.
+- **Evidence (rerun by the integrator):** a pie with
+  `pie.highlightSlice: hover`, `pieStrokeWidth: 40px`,
+  `pieOuterStrokeWidth: 0px`, slices 50/30/20: `viewBox="-59 -39
+  494.127773676 355"` at `2651a1359` and `03950cd7e`, `-57 -37
+  488.560136789 351` at `43afeac3b`, at `efd01c0ee`, and with
+  `AGENTIC_MERMAID_SCENE_ASSERTIONS=1` at every revision. At a 2 px stroke
+  the viewBox is unchanged, so the digest cannot see it.
+- **Introduced by this change:** yes, `03950cd7e` (bisected).
+- **Suggested change:** fold only unconditional paint; keep a failed
+  capture and conditional paint as separate flags, with one predicate that
+  `extend` and `paintEnvelopeExtrema` both use.
+- **How to confirm:** a row in `basalt-viewport.test.ts` rendering this pie
+  with Scene assertions off and on: both viewBoxes equal the base's; red at
+  `2651a1359`. Digest `941988ad53012461` unchanged.
+
+Response:
+
+### R28-2 (minor): a value written on a returned layout becomes its frozen receipt's certificate
+
+- **Where:** `src/agent/core.ts:509-511`
+  (`withLazyReceiptCertification(receipt, () =>
+  renderedPaintCertification(familyLayout))`) and
+  `src/scene/paint-certification.ts:76-77` (returns
+  `layout.paintCertification` before the private table).
+- **Claim:** with no regions, actions or debug, the returned layout is
+  `familyLayout` itself, and the receipt's certificate is computed on first
+  read from a caller-writable property. Writing one before the read makes
+  the frozen receipt report it; a failed layout can read as passed. Only
+  the caller's own receipt is affected.
+- **Evidence (both reviewers; rerun by the integrator):** the 70-node,
+  120 px-stroke source: after `c.layout.paintCertification = { status:
+  'passed', issues: [] }`, `c.receipt.layoutCertification` is
+  `{"status":"passed","issues":[]}` at `2651a1359`; at `43afeac3b` the same
+  steps give the real failed certificate (the receipt was eager).
+- **Introduced by this change:** yes, `1a7fabd3d` (decision 45), before
+  round 26.
+- **Suggested change:** the receipt reads only certificate state Basalt
+  owns: a thunk returned by `positionResolvedFamilyArtifact`, or the
+  private table before the own property.
+- **How to confirm:** in the R26-3 late-read table of
+  `agent-family-layouts.test.ts`, write `paintCertification` before the
+  first read and expect the up-front certificate; red at `2651a1359`.
+
+Response:
+
+### R28-3 (minor): the "retained" drawing functions take a flag that makes them not retain
+
+- **Where:** `src/scene/positioned.ts:40-41`, `:72`, `:85-87`, and
+  `validatePositionedDrawing` at `:127` (`efd01c0ee`).
+- **Claim:** `retainedDirectDrawing` and `retainedPositionedScene` gained
+  `retain = false`, which skips only the final store: every unasked layout
+  still registers an empty per-layout map, looks up a prior entry and
+  records a `'miss'` cache observation, inflating miss counts. The split
+  that matters is between drawing and memoising.
+- **Evidence:** code read by both reviewers; no output effect.
+- **Introduced by this change:** yes, `efd01c0ee`.
+- **Suggested change:** uncached `drawPositionedDirect` and
+  `lowerPositionedScene`, memoised by the `retained*` functions;
+  `validatePositionedDrawing` calls the uncached ones; delete the flag.
+- **How to confirm:** an unasked `layoutMermaidWithReceipt` records no
+  `direct-drawing` or `positioned-scene` cache observation; `retain` is
+  gone from `src`.
+
+Response:
