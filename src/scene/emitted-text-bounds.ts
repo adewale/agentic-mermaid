@@ -59,6 +59,15 @@ export interface WrittenPreparedTextPlacement {
   readonly letterSpacing: number
   readonly emissions: readonly PreparedTextEmission[]
 }
+/** Same fitted-line arithmetic for a direct scalar cursor and for a line
+ * inside the general cursor. The advance is what the SVG actually spells. */
+export function writtenFittedBand(block: PixelTextBlock, line: PixelTextBlock['lineBlocks'][number], text: string,
+  x: number, baseline: number, advance: number, anchor: string, fontFamily: string, fontSize: number, fontWeight: number): Rectangle | undefined {
+  const retained = line.glyphWidth ?? line.width
+  const ink = preparedTextInkAllowance(block, fontSize, true, fontFamily, advance, fontSize, fontWeight, { line, text, fontFamily })
+  return emittedTextBand(line.width * (retained > 0 ? advance / retained : 1), block.lineHeight * (fontSize / block.fontSize), x, baseline, fontSize, anchor, ink)?.occupied
+}
+
 /** Read the actual text cursor, fitted advances and fragment positions. No
  * text is measured again or projected into a replacement prepared block.
  * Viewer shaping keeps only the existing allocation-envelope policy.
@@ -74,6 +83,12 @@ export function writtenPreparedTextBounds(input: WrittenPreparedTextPlacement): 
     const line = block.lineBlocks[lineIndex]
     if (!line) return false
     const advance = event.textLength === undefined ? undefined : Number(event.textLength)
+    if (advance !== undefined && !fragment && input.letterSpacing === 0) {
+      const bounds = writtenFittedBand(block, line, event.text, event.kind === 'root' ? input.x : Number(event.x), baseline, advance, event.anchor, fontFamily, fontSize, fontWeight)
+      if (!bounds) return false
+      occupied = unionSceneBounds(occupied, bounds)
+      return true
+    }
     const retained = fragment ? fragment.glyphWidth ?? fragment.width : line.glyphWidth ?? line.width
     const reserve = fragment ? fragment.width : line.width
     const scale = advance === undefined ? fontSize / block.fontSize : retained > 0 ? advance / retained : 1

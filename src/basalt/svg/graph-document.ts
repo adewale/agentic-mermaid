@@ -6,7 +6,7 @@
 // the viewBox, so the root tag is written last.
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
-import { renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
+import { renderMultilineText, writeFittedRun, type PreparedTextEmission } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
@@ -14,7 +14,7 @@ import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paint
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
-import { writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
+import { writtenFittedBand, writtenPreparedTextBounds } from '../../scene/emitted-text-bounds.ts'
 import { hasDomSvgIdentityRole } from '../../scene/identity.ts'
 import { directPaintOccurrenceMatrix, retainUnmeasuredPaintText, shapePaints, textPaints, type ConnectorPaintRead, type DirectPaintReadSource, type PaintGeometryRead, type ScenePaintGeometryInspection, type UnmeasuredPaintText } from '../../scene/inspection.ts'
 import type { ConnectorContourSemantics, ConnectorStroke, Geometry, MarkerDescriptor, MarkPaint, SceneDoc, SceneOwner, SceneRole, SceneTransform } from '../../scene/ir.ts'
@@ -254,17 +254,29 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const { written: paint, attrs: paintAttrs } = paintOf(fields.paint), className = fields.attributes?.className, icon = fields.attributes?.data?.icon
     const family = block.fontFamily ? formatSvgNumericAttribute('font-family', block.fontFamily) : undefined
     const fontSize = formatSvgNumber(block.fontSize), fontWeight = formatSvgNumber(block.fontWeight), spacing = block.letterSpacing !== 0 ? formatSvgNumber(block.letterSpacing) : undefined
-    const emissions: PreparedTextEmission[] = []
-    const svg = renderMultilineText(block, fields.x, fields.y, block.fontSize,
-      (attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
-        + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)).slice(1),
-      fields.baselineShift ?? 0.35, block.prepared.display === 'literal', emission => { emissions.push(emission) })
-    const root = emissions.find(emission => emission.kind === 'root')!, descendants = emissions.some(emission => emission.kind !== 'root')
-    const hidden = !textPaints(emissions.some(emission => (!descendants || emission.kind !== 'root') && emission.text.trim() !== ''), paint)
+    const attrs = (attribute('class', className || undefined) + attribute('data-icon', icon) + attribute('text-anchor', fields.anchor) + attribute('font-family', family) + attribute('font-size', fontSize) + attribute('font-weight', fontWeight) + attribute('letter-spacing', spacing)
+      + paintAttrs + attribute('transform', turn && formatSvgNumericAttribute('transform', serializeTransform(turn))) + identity(fields.id, fields.role)).slice(1)
+    const shift = fields.baselineShift ?? 0.35
+    const fitted = !turn && writeFittedRun(block, fields.x, fields.y, attrs, shift)
+    let svg: string, hidden: boolean, local: ReturnType<typeof writtenPreparedTextBounds>
+    if (fitted) {
+      svg = fitted.svg
+      hidden = !textPaints(block.text.trim() !== '', paint)
+      if (!hidden) {
+        const occupied = writtenFittedBand(block, block.lineBlocks[0]!, block.text, fitted.x, fitted.baseline, fitted.advance, fields.anchor ?? 'start',
+          family ?? recipe.font, Number(fontSize), Number(fontWeight))
+        if (occupied) local = { occupied }
+      }
+    } else {
+      const emissions: PreparedTextEmission[] = []
+      svg = renderMultilineText(block, fields.x, fields.y, block.fontSize, attrs, shift, block.prepared.display === 'literal', emission => { emissions.push(emission) })
+      const root = emissions.find(emission => emission.kind === 'root')!, descendants = emissions.some(emission => emission.kind !== 'root')
+      hidden = !textPaints(emissions.some(emission => (!descendants || emission.kind !== 'root') && emission.text.trim() !== ''), paint)
+      if (!hidden) local = writtenPreparedTextBounds({ block: root.block, x: Number(root.x), y: Number(root.y!), fontSize: Number(fontSize), fontWeight: Number(fontWeight), fontFamily: family ?? recipe.font, letterSpacing: Number(spacing ?? 0), emissions })
+    }
     let bounds: Rectangle | undefined, ownBounds: Rectangle | undefined, gap: string | undefined, unmeasured: Mark['unmeasured']
     if (!hidden) {
       const extent = paintedStrokeExtent(paint, false)
-      const local = writtenPreparedTextBounds({ block: root.block, x: Number(root.x), y: Number(root.y!), fontSize: Number(fontSize), fontWeight: Number(fontWeight), fontFamily: family ?? recipe.font, letterSpacing: Number(spacing ?? 0), emissions })
       if (!local) gap = 'Actual written text line/fragment placement is unfinished'
       else {
         unmeasured = local.unmeasured

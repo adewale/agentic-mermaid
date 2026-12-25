@@ -233,6 +233,27 @@ function renderPreparedLine(block: PixelTextBlock, index: number, cx: number, an
 // Multi-line text rendering
 // ============================================================================
 
+const advanceAttrs = (length: string | undefined) => length === undefined ? '' : ` textLength="${length}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"`
+
+/** A single fitted run, with the exact written cursor and advance for its
+ * paint band. The caller owns the typed attributes and has appended neither
+ * literal-text nor whitespace policy. Other text uses the full cursor below. */
+export function writeFittedRun(block: PixelTextBlock, cx: number, cy: number, attrs: string, shift: number) {
+  if (block.lines.length !== 1 || block.lineBlocks.length !== 1 || block.letterSpacing !== 0) return
+  const line = block.lineBlocks[0]!
+  if (line.fragments || line.runs.length !== 1) return
+  const run = line.runs[0]!
+  if (run.bold || run.italic || run.underline || run.strikethrough || /[^\x20-\x7e]/u.test(run.text)) return
+  if (block.prepared.display === 'literal' && HAS_FORMAT_TAGS.test(block.text)) attrs += ' data-literal-text="true"'
+  if (/^ | $| {2}/.test(run.text)) attrs += ' xml:space="preserve"'
+  const x = formatSvgNumber(cx), y = formatSvgNumber(cy), dy = formatSvgNumber(block.fontSize * shift)
+  const length = formatSvgNumber(line.glyphWidth ?? line.width)
+  return {
+    x: Number(x), baseline: Number(y) + Number(dy), advance: Number(length),
+    svg: `<text x="${x}" y="${y}" ${attrs} data-prepared-text="true" dy="${dy}"${advanceAttrs(length)}>${escapeXml(run.text)}</text>`,
+  }
+}
+
 /**
  * Render a multi-line text element with proper vertical centering.
  *
@@ -282,7 +303,6 @@ export function renderMultilineText(
   if (preserve) attrs += ' xml:space="preserve"'
   if (block) attrs += ' data-prepared-text="true"'
   const advanceLength = (i: number) => block && !fragmented && !block.lineBlocks[i]!.fragments ? formatSvgNumber(block.lineBlocks[i]!.glyphWidth ?? block.lineBlocks[i]!.width) : undefined
-  const advanceAttrs = (length: string | undefined) => length === undefined ? '' : ` textLength="${length}" lengthAdjust="spacingAndGlyphs" data-font-metrics="deterministic-fit"`
   const x = formatSvgNumber(cx), y = formatSvgNumber(cy)
   const strategy = viewerShaping ? 'viewer-shaping' : block?.lineBlocks.some(line => line.fragments) ? 'positioned-fragments' : 'continuous-fit'
   // Both byte streams share this actual payload/fragment walk. Only the
