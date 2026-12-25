@@ -2124,6 +2124,29 @@ if a family's Basalt path is not faster than its current one.
     ability, recorded in the CHANGELOG as a breaking change, and lets
     TRANS-19 delete the old renderer (decision 51).
 
+62. Owner decision of 25 December 2026, about 12:45 UTC, answering "Shall
+    decision 60 be withdrawn, so the caption route repair stays and only the
+    deletion commit is reverted, keeping the neutral single-home step?":
+    "yes". Decision 60's premise was wrong: the repair does clear captions.
+    Deleting it made 19 of 1,200 generated caption-heavy drawings worse
+    (caption conflicts 67 -> 84 by `eval/quality/score.ts`) and broke two
+    tests on `fixture/cyclic-labelled-9.mmd`, one of which states the
+    contract the repair keeps (a clear channel beside a wide caption, so
+    both relationships stay traceable). The earlier evidence used short
+    generated captions, where the repair never succeeded. The repair stays;
+    the single caption-seating home (decision 57's neutral step) stays.
+    Decision 60 is withdrawn.
+
+63. Owner decision of 25 December 2026, about 12:45 UTC, answering "Shall
+    default render receipts gain an optional public `uncertifiedLayout`
+    field, present only when the drawing is uncertified, so the warning
+    survives every path?": "yes". With certification computed only when
+    asked (decision 45), the evidence that a drawing's final family check
+    failed travels as plain receipt data (the value a certificate carries
+    as `geometry`), not in a side table, so it survives JSON (the hosted
+    isolate), the CLI, MCP and Code Mode (R26-2). It is a public receipt
+    addition, recorded in the CHANGELOG.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
