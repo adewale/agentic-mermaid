@@ -62,8 +62,6 @@ export interface WrittenGraphDocument {
   /** The body as written: an optional backdrop, then each event's own chunk,
    * after its line break and indent unless the event is inline. */
   readonly chunks: readonly SvgDocumentChunk[]
-  /** The document's UTF-16 length before compaction, when it is final. */
-  readonly characters?: number
   readonly emission: Readonly<{ surfaceGeometry: GeometryView<'raw-pixel'>; tape: readonly GraphEmittedEvent[] }>
   readonly viewport: Readonly<{
     relation: 'fixed-unrepaired' | 'source-policy-unchanged' | 'source-policy-expanded'
@@ -292,13 +290,13 @@ function body(recorded: RecordedGraphDocument, final: boolean, prefix: string, b
   return { components, chunks, surfaces: (surfaces), final,
     emission: ({ surfaceGeometry: surfaceSlab, tape: (tape) }) }
 }
-function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, admitPrecompact?: () => void, characters?: number): WrittenGraphDocument {
+function result(recorded: RecordedGraphDocument, svg: string, output: ReturnType<typeof body>, read: WrittenGraphPaintRead | undefined, header: GraphSourceHeaderRead, policy?: GraphSourceViewportPolicy, finishing?: GraphFinalOptions, admitPrecompact?: () => void): WrittenGraphDocument {
   // Bindings are complete only in Basalt's own final document. A font import
   // binds no paint, and a shadow is outside the checked output on every
   // pipeline (outputSupported in certifyWrittenGraphPaint).
   const paintRead = read && { ...read, complete: read.complete && output.final }
 
-  const written = ({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, surfaces: output.surfaces, chunks: output.chunks, ...(characters === undefined ? {} : { characters }), emission: output.emission,
+  const written = ({ svg, components: output.components, boundary: output.final ? 'final' as const : 'backend' as const, surfaces: output.surfaces, chunks: output.chunks, emission: output.emission,
     viewport: ({
       relation: policy ? policy.expanded ? 'source-policy-expanded' as const : 'source-policy-unchanged' as const : 'fixed-unrepaired' as const,
       x: policy ? Number(formatSvgNumber(policy.viewport.x)) : 0, y: policy ? Number(formatSvgNumber(policy.viewport.y)) : 0,
@@ -346,11 +344,10 @@ export function writeFinalGraphSvg(recorded: RecordedGraphDocument, options: Gra
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : common.attribute('viewBox')
   // Basalt's own output budget: the document it writes, before compaction.
   const budget = createFinalSvgByteBudget('style-scoped SVG output')
-  let characters = 0
   const written = writeSvgDocument({ xmlns: common.attribute('xmlns'), width, height, viewBox,
     style: colors.css(sourceRootStyle), css: colors.css(sourceCss), viewport: policy,
-  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, length => { characters = length; return budget.start(length) })
-  return result(recorded, written.svg, output, read, common.header, policy, options, budget.assert, characters)
+  }, output.chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, budget.start)
+  return result(recorded, written.svg, output, read, common.header, policy, options, budget.assert)
 }
 
 /** The actual checked paint is available at the original backend-cache
