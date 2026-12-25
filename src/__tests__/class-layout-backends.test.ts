@@ -13,6 +13,7 @@ import { DefaultBackend } from '../scene/backend.ts'
 import { ClassLayoutNotRetainedError } from '../class/errors.ts'
 import { parseClassDiagram } from '../class/parser.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { missingSvgLabels } from './helpers/svg-labels.ts'
@@ -48,7 +49,8 @@ describe('Class layout backends', () => {
     const centers = children.map(crossCenter)
     expect(crossCenter(parent)).toBeCloseTo((Math.min(...centers) + Math.max(...centers)) / 2, 8)
     expect(positioned.relationships.map(rel => [rel.from, rel.to, rel.markerAt])).toEqual(before.relationships.map(rel => [rel.from, rel.to, rel.markerAt]))
-    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(rendered.svg.match(/class="class-node"/g)).toHaveLength(4)
     expect(rendered.svg.match(/class="class-relationship"/g)).toHaveLength(3)
@@ -67,12 +69,12 @@ describe('Class layout backends', () => {
       expect(cls.y).toBeGreaterThanOrEqual(frame.y + frame.headerHeight)
       expect(cls.y + cls.height).toBeLessThanOrEqual(frame.y + frame.height)
     }
-    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification?.status).toBe('passed')
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions)).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test.each(['LR', 'RL', 'TB', 'BT'])('keeps nested ELK captions associated with their own final carrier in %s', direction => {
     const source = `classDiagram\ndirection ${direction}\nnamespace Root {\n class Gateway {\n  +String key\n }\n namespace Domain {\n  class Draft {\n   +String token\n  }\n  class Sink {\n   +String id\n  }\n }\n}\nGateway "1" *-- Draft : opens\nGateway "*" ..> Sink : submits\nDraft "1" --> Sink : commits\nSink "0..1" ..|> Sink : retries\nnote for Gateway "Keep authored Gateway note"`
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {}, style: { roles: { relationship: { bendRadius: 0 } } } })
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {}, style: { roles: { relationship: { bendRadius: 0 } } } }))
     const attributes = (svg: string) => Object.fromEntries(scanSvgStartTags(svg)[0]!.attributes.map(attr => [attr.name, attr.value]))
     const carriers = scanSvgStartTags(rendered.svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))).filter(attrs => attrs.class === 'class-relationship')
     expect(carriers.map(edge => [edge['data-from'], edge['data-to'], edge['data-label']])).toEqual([
@@ -98,7 +100,7 @@ describe('Class layout backends', () => {
     const source = `classDiagram\ndirection ${direction}\n` + Array.from({ length: 127 }, (_, i) => `N${i} --> N${i + 1}`).join('\n')
     const options = { graphLayout: {} }
     let rendered!: ReturnType<typeof renderMermaidSVGWithReceipt>
-    expect(() => { rendered = renderMermaidSVGWithReceipt(source, options) }).not.toThrow()
+    expect(() => { rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)) }).not.toThrow()
     expect(rendered.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', fallback: 'none' })])
     expect(rendered.svg.match(/class="class-node"/g)).toHaveLength(128)
@@ -115,7 +117,7 @@ describe('Class layout backends', () => {
   test.each([4, 5].flatMap(children => ['TB', 'BT', 'LR', 'RL'].map(direction => ({ children, direction }))))('reserves independent inheritance fan channels for $children siblings in $direction', ({ children, direction }) => {
     const ids = Array.from({ length: children }, (_, index) => `Child${children - index - 1}`)
     const source = `classDiagram\ndirection ${direction}\n${ids.map(id => `Root <|-- ${id}`).join('\n')}`
-    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const painted = (rendered.svg.match(/<polyline\b[^>]*>/g) ?? []).filter(tag => tag.includes('data-type="inheritance"'))
     expect(painted).toHaveLength(children)
@@ -169,7 +171,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     expect(quality.edgeCrossings).toBe(0)
     expect(quality.routeOverlaps).toEqual({ parallel: 0, opposing: 0 })
     // In RL the dashed note connector slants past Fish's card; the certifier must prove that clearance too.
-    expect(renderMermaidSVGWithReceipt(source, elkOptions).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions)).receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('retains member compartments, notes, cardinalities and relationship meaning in %s', direction => {
@@ -190,7 +192,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
       if (relation.fromCardinality) expect(relation.fromCardinalityPosition).toBeDefined()
       if (relation.toCardinality) expect(relation.toCardinalityPosition).toBeDefined()
     }
-    const rendered = renderMermaidSVGWithReceipt(source, elkOptions)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     for (const label of ['Account', 'Audit', 'Repository', 'Retain prepared note text', 'records', 'reviews', 'belongs', 'delegates', 'stores']) expect(rendered.svg).toContain(label)
@@ -243,7 +245,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
           const crosses = a.x === b.x ? a.x > left && a.x < right && Math.max(a.y, b.y) > top && Math.min(a.y, b.y) < bottom : a.y === b.y ? a.y > top && a.y < bottom && Math.max(a.x, b.x) > left && Math.min(a.x, b.x) < right : false
           expect(crosses, `${rel.from}->${rel.to} crosses the owned note for ${note.for}`).toBe(false)
         }
-    const result = renderMermaidSVGWithReceipt(source, options)
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     for (const cls of parsed.classes.filter(cls => !cls.isInterface)) expect(result.svg).toContain(cls.label)
     if (source.includes('owned note')) expect(result.svg).toContain('owned note')
@@ -280,10 +282,10 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const options = { ...elkOptions, nodeSpacing: 53 }
     const result = withRenderStageObserver(
       sample => stages.push(sample.stage),
-      () => renderMermaidSVGWithReceipt(source, options),
+      () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)),
     )
     expect(stages).toContain('elk')
-    const reference = renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} })
+    const reference = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { ...options, graphLayout: {} }))
     expect(reference.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', attempts: [{ backend: 'elk', outcome: 'selected' }] })])
@@ -314,7 +316,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
     const stages: string[] = []
     const result = withRenderStageObserver(
       sample => stages.push(sample.stage),
-      () => renderMermaidSVGWithReceipt(grouped, elkOptions),
+      () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(grouped, elkOptions)),
     )
     expect(stages).toContain('elk')
     expect(result.receipt.layoutCertification?.status).toBe('passed')
@@ -366,7 +368,7 @@ note for Duck "can fly<br>can swim<br>can dive<br>can help in debugging"`
       ['ns:Domain.Left', 'class-namespace:Domain.Right', 'first relation'],
       ['ns:Domain.Left', 'class-namespace:Domain.Right', 'parallel relation'],
     ])
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const shafts = rendered.svg.match(/<polyline\b[^>]*class="class-relationship"[^>]*>/g) ?? []
     expect(shafts).toHaveLength(2)
@@ -426,7 +428,7 @@ C ..|> F : sends a notification payload`
     const model = parseClassDiagram(toMermaidLines(source))
     const placed = layoutClass(model, elkOptions)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
-    const result = renderMermaidSVGWithReceipt(source, elkOptions)
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, elkOptions))
     const tags = scanSvgStartTags(result.svg).map(tag => Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])))
     const boxes = new Map(tags.filter(tag => tag['data-id']?.startsWith('class:') && tag['data-id'].endsWith(':box')).map(tag => [tag['data-id']!.slice(6, -4), { x: Number(tag.x), y: Number(tag.y), width: Number(tag.width), height: Number(tag.height) }]))
     const carriers = tags.filter(tag => tag.class === 'class-relationship')
@@ -580,7 +582,7 @@ note "free note 37"
     expect(model).toEqual(original)
     expect(layoutClass(model, options)).toEqual(placed)
     expect(placed.relationships.map(rel => [rel.from, rel.to, rel.label])).toEqual(model.relationships.map(rel => [rel.from, rel.to, rel.label]))
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     const boxes = new Map<string, { x: number; y: number; width: number; height: number }>()
@@ -638,7 +640,7 @@ note "free note 37"
           expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width)
           expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height)
         }
-      const result = renderMermaidSVGWithReceipt(source, options)
+      const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
       expect(result.receipt.layoutCertification?.status).toBe('passed')
       expect(result.svg.match(/class="namespace"/g)).toHaveLength(4)
       expect(result.svg).not.toContain('class="class-node"')
@@ -669,7 +671,7 @@ note "free note 37"
     expect(placed.classes).toEqual([])
     expect(placed.namespaces).toEqual([])
     expect(placed.notes.map(note => note.text)).toEqual(['First standalone note', 'Second standalone note'])
-    const result = renderMermaidSVGWithReceipt(source, options)
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(renderMermaidSVGWithReceipt(parsed.value, options).svg).toBe(result.svg)
     expect(result.svg).not.toContain('class="class-node"')
@@ -746,7 +748,7 @@ test.each([false, true])('retains a proved note seat outside obstructed columns 
     }
   if (model.title) expect(placed.title?.x).toBe(placed.width / 2)
   const renderSource = model.title ? `---\ntitle: ${model.title}\n---\n${source}` : source
-  const rendered = renderMermaidSVGWithReceipt(renderSource, options),
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(renderSource, options)),
     repeated = renderMermaidSVGWithReceipt(renderSource, options)
   expect(repeated.svg).toBe(rendered.svg)
   expect(repeated.receipt.graphicalProjectionDigest).toBe(rendered.receipt.graphicalProjectionDigest)
@@ -840,7 +842,7 @@ test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: t
  expect(positioned.relationships).toHaveLength(44)
  expect(positioned.namespaces).toHaveLength(2)
  expect(positioned.notes).toHaveLength(2)
- const rendered = renderMermaidSVGWithReceipt(source,options)
+ const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source,options))
  expect(paintVerdictBesideUnmeasuredText(rendered.receipt.layoutCertification)).toBe('passed')
  expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({selected:backend,role:'primary'})])
  expect(rendered.svg).toContain('owned note 33')
@@ -850,7 +852,7 @@ test.each([{ name: 'hierarchical ELK', backend: 'elk', hierarchicalNamespaces: t
 test('ELK seats a crowded RTL owned note with real leading vertical room and fresh contacts', () => {
  const source=readFileSync(new URL('./fixtures/class-crowded-rtl-note.mmd',import.meta.url),'utf8'),options={class:{hierarchicalNamespaces:true},graphLayout:{}}
  {
-  const result=renderMermaidSVGWithReceipt(source,options)
+  const result=withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source,options))
   expect(paintVerdictBesideUnmeasuredText(result.receipt.layoutCertification)).toBe('passed')
   const p=positionedClass(source,options),note=p.notes[0]!,node=p.classes.find(c=>c.id===note.for)!
   expect(p.title?.text).toBe('Class compact 15')
@@ -874,7 +876,7 @@ test('ELK seats a crowded RTL owned note with real leading vertical room and fre
 
 test('ELK preserves the public Animal inheritance example and both notes', () => {
  const source = "---\ntitle: Animal example\n---\nclassDiagram\n    note \"From Duck till Zebra\"\n    Animal <|-- Duck\n    note for Duck \"can fly<br>can swim<br>can dive<br>can help in debugging\"\n    Animal <|-- Fish\n    Animal <|-- Zebra\n    Animal : +int age\n    Animal : +String gender\n    Animal: +isMammal()\n    Animal: +mate()\n    class Duck{\n        +String beakColor\n        +swim()\n        +quack()\n    }\n    class Fish{\n        -int sizeInFeet\n        -canEat()\n    }\n    class Zebra{\n        +bool is_wild\n        +run()\n    }"
- const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+ const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
  expect(result.receipt.layoutCertification?.status).toBe('passed')
  expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
  expect(result.svg.match(/class="class-relationship"/g)).toHaveLength(3)

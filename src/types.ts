@@ -559,6 +559,15 @@ export interface RenderOptions {
   mergeEdges?: boolean
   /** Require complete built-in layout evidence, or report explicit limitations. */
   layoutSafety?: 'report' | 'strict'
+  /**
+   * Compute the paint certificate during this render, so the receipt's
+   * `layoutCertification` is ready when read. Default: `false`, which computes
+   * none unless the field is read, and then draws the render again to answer.
+   * The certificate is the one a late read returns, and it never refuses a
+   * drawing under report safety. Not part of the request: receipts, request
+   * digests and SVG bytes are the same with or without it.
+   */
+  certify?: boolean
   /** Background color → CSS variable --bg. Default: '#FFFFFF' */
   bg?: string
   /** Foreground / primary text color → CSS variable --fg. Default: '#27272A' */

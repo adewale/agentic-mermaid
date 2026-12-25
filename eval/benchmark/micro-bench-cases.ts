@@ -189,7 +189,8 @@ function receiptCase(workload: Workload, postLayout: boolean): MicroCase {
       : `Public renderMermaidSVGWithReceipt, complete artifact consumed outside timing, ${workload}`,
     async setup() {
       const { renderMermaidSVGWithReceipt } = await src.index()
-      const expected = renderMermaidSVGWithReceipt(MICRO_WORKLOADS[workload])
+      // The reference reads its certificate, so it asks up front (plan decision 52).
+      const expected = renderMermaidSVGWithReceipt(MICRO_WORKLOADS[workload], { certify: true })
       const consumer = await receiptConsumer(expected, workload)
       if (!postLayout) return { call: () => renderMermaidSVGWithReceipt(MICRO_WORKLOADS[workload]), input: MICRO_WORKLOADS[workload], ...consumer }
       const [{ resolveRenderRequest, resolvedRenderExecutionPlanOf, receiptOf }, { positionResolvedFamily }, { renderPositionedMermaidSVG, renderedSvgDigest }] = await Promise.all([src.contract(), src.positioning(), src.graphical()])

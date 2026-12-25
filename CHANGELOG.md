@@ -9,6 +9,27 @@ read **Breaking changes** before upgrading.
 
 ### Breaking changes
 
+- **Default CLI and MCP render output no longer carries a layout certificate.**
+  A render computes its paint or terminal certificate only when a caller
+  asks, so `am render --json` (every format, ASCII and Unicode included,
+  multi-input, PNG and batch render lines)
+  and the MCP `render_svg`, `render_ascii` and `render_png` receipts, summary
+  or full, have no `layoutCertification` unless asked. To ask, pass
+  `am render --certificates` (batch: `"certificates": true`; it is now valid
+  with every format) or MCP `certify: true`; `verifyMermaid`/`am verify` and
+  `layoutSafety: "strict"` still certify every render. In the library, pass
+  the new `certify: true` render option, or `receipt.layoutCertification` is
+  computed on its first read (a graphical receipt draws the same request
+  again; a terminal receipt checks the cells it kept) and is unchanged. A
+  default render no longer refuses a paint failure that saturates its checks;
+  verify and an explicit ask still do. A graphical or layout receipt now
+  records a layout no candidate certified, asked or not, in the new optional
+  `uncertifiedLayout` field (the value an asked certificate carries as
+  `geometry`; absent when the layout certified), and `am render --json`
+  (every format, multi-input included) and the MCP render tools, hosted ones
+  included, warn `LAYOUT_UNCERTIFIED` from it without a certificate. Validation (the Scene
+  validator, the final security scan, host limits and the final family check)
+  still runs on every render. Default renders take about 6-12% less CPU.
 - **Compact agent views are the defaults.** MCP `render_svg`, `render_ascii`
   and `render_png` return the summary receipt; pass `receipt: "full"` for the
   complete receipt. MCP `render_png` (local and hosted) returns an MCP image
@@ -78,6 +99,11 @@ read **Breaking changes** before upgrading.
 
 ### Added
 
+- The `certify: true` render option computes the paint certificate during the
+  render, so reading `receipt.layoutCertification` draws nothing again. It is
+  accepted by SVG, PNG, layout and terminal renders, the async browser entries
+  included, and is not part of the request: output, receipts and request
+  digests are the same with or without it. See [API](docs/api.md).
 - Host-bound `renderResolvedScene` and `renderResolvedSceneWithReceipt` on
   `createMermaidRenderer` use the host's text-measurement profile and backend
   policy. The standalone `renderResolvedSceneWithReceipt` also returns the

@@ -21,6 +21,7 @@ import { Resvg } from '@resvg/resvg-wasm'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { renderMermaidASCII, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { asFlowchart, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { FLOWCHART_V11_SHAPES, normalizeV11Shape } from '../flowchart-shapes.ts'
@@ -761,7 +762,8 @@ describe('v11 shapes — attached edges', () => {
   it.each(['doc', 'lin-doc', 'tag-doc', 'docs', 'flag'])('a %s keeps its label off its waves', shape => {
     const failures: string[] = []
     for (const direction of ['TD', 'BT', 'LR', 'RL']) {
-      const result = renderMermaidSVGWithReceipt(`flowchart ${direction}\n  B --> A@{ shape: ${shape}, label: "Alpha" }\n  A --> C\n  D --> A\n  A --> E`)
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`flowchart ${direction}\n  B --> A@{ shape: ${shape}, label: "Alpha" }\n  A --> C\n  D --> A\n  A --> E`))
       if (result.receipt.layoutCertification?.status !== 'passed') failures.push(`${direction}: ${result.receipt.layoutCertification?.status}`)
       const open = result.svg.indexOf('data-id="A" data-label'), group = result.svg.slice(open, result.svg.indexOf('</g>', open))
       // The front sheet's path: its quadratic waves, sampled densely.
@@ -795,7 +797,7 @@ describe('v11 shapes — attached edges', () => {
   // curve of the painted path, and paint certification proves it visible.
   it.each(['cloud', 'flag', 'doc', 'delay', 'stored-data', 'brace', 'brace-r', 'braces'])('a self-loop on a %s certifies in every direction', shape => {
     const statuses = ['TD', 'BT', 'LR', 'RL'].map(direction =>
-      `${direction} ${renderMermaidSVGWithReceipt(`flowchart ${direction}\n  A@{ shape: ${shape}, label: "A" }\n  A --> A`).receipt.layoutCertification?.status}`)
+      `${direction} ${withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`flowchart ${direction}\n  A@{ shape: ${shape}, label: "A" }\n  A --> A`)).receipt.layoutCertification?.status}`)
     expect(statuses).toEqual(['TD passed', 'BT passed', 'LR passed', 'RL passed'])
   })
 })

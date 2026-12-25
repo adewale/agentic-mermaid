@@ -13,6 +13,7 @@ import { withPerformanceObserver, type PerformanceObservation } from '../../../p
 import { withRenderStageObserver } from '../../../render-stages.ts'
 import { registerImmutableTextMeasurement } from '../../../text-measurement-profile.ts'
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
+import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
 // The private scopes are measured against the current pipeline, which is not
 // the default (Basalt plan decision 41).
@@ -50,7 +51,7 @@ if (scenario === 'conservative') {
   for (let repeat = 0; repeat < 3; repeat++) {
     const before = { writes: writes.mock.calls.length, checks: checks.mock.calls.length }
     let hits = 0
-    const result = withPerformanceObserver(event => { if (outputHit(event)) hits++ }, () => withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false })))
+    const result = withPerformanceObserver(event => { if (outputHit(event)) hits++ }, () => withCertificationAsked('refuse', () => withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false }))))
     const paint = result.receipt.layoutCertification
     if (!paint || paint.unit !== 'px') throw new Error('Expected actual graphical paint')
     assert.equal(paint.status, 'unverified', 'cache admission cannot promote the actual uncertainty')
@@ -134,7 +135,7 @@ if (scenario === 'conservative') {
         entered = true
         nested = renderer.renderMermaidSVGWithReceipt(source, options)
       }
-    }, () => withRenderStageObserver(value => stages.push({ stage: value.stage, depth: value.depth, parent: value.parent }), () => renderer.renderMermaidSVGWithReceipt(source, options))))
+    }, () => withRenderStageObserver(value => stages.push({ stage: value.stage, depth: value.depth, parent: value.parent }), () => withCertificationAsked('refuse', () => renderer.renderMermaidSVGWithReceipt(source, options)))))
     try { result = native ? withBasaltPublicSvg(run) : run() } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message, fields: Object.fromEntries(Object.entries(error)) } : String(error) } }
     const emitted = writes.mock.calls.length - before
     if (native) {

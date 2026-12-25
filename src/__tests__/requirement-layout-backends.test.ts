@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { readFileSync } from 'node:fs'
 import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
@@ -61,7 +62,8 @@ describe('Requirement layout backends', () => {
         for (const [other, rect] of rects.entries()) if (other !== index) expect(segmentEntersLabelRectangle(a, b, rect)).toBe(false)
       }
     }
-    const rendered = renderMermaidSVGWithReceipt(source(direction), elkOptions)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source(direction), elkOptions))
     expect(rendered.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk', role: 'primary' })])
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     for (const text of ['performance-1', 'Respond quickly', 'bench suite', 'verifies', 'traces', 'refines']) expect(rendered.svg).toContain(text)
@@ -70,7 +72,7 @@ describe('Requirement layout backends', () => {
   test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => (['elk'] as const).map(backend => ({ direction, backend }))))('keeps emitted rounded self-loop contacts normal with fractional padding in $direction using $backend', ({ direction, backend }) => {
     const input = `requirementDiagram\ndirection ${direction}\nrequirement r {\ntext: Card\n}\nr - traces -> r`
     for (const bendRadius of [0, 12]) {
-      const result = renderMermaidSVGWithReceipt(input, { padding: 32.123456789, graphLayout: {}, style: { roles: { relationship: { bendRadius } } } })
+      const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(input, { padding: 32.123456789, graphLayout: {}, style: { roles: { relationship: { bendRadius } } } }))
       expect(result.receipt.layoutCertification?.status).toBe('passed')
       expect(result.receipt.layoutDecisions?.[0]?.selected).toBe(backend)
       const tags = scanSvgStartTags(result.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])) }))
@@ -114,7 +116,7 @@ describe('Requirement layout backends', () => {
   test('paints authored dashed relationships and solid containment with ELK', () => {
     for (const type of ['contains', 'copies', 'derives', 'satisfies', 'verifies', 'refines', 'traces']) for (const bendRadius of [0, 12]) {
       const input = `requirementDiagram\nrequirement r {\ntext: Card\n}\nelement proof {\ntype: evidence\n}\nproof - ${type} -> r`
-      const result = renderMermaidSVGWithReceipt(input, { graphLayout: {}, style: { roles: { relationship: { bendRadius } } } })
+      const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(input, { graphLayout: {}, style: { roles: { relationship: { bendRadius } } } }))
       expect(result.receipt.layoutCertification?.status).toBe('passed')
       const relationships = scanSvgStartTags(result.svg).filter(tag => tag.attributes.some(attribute => attribute.name === 'data-role' && attribute.value === 'relationship'))
       expect(relationships).toHaveLength(1)
@@ -139,11 +141,11 @@ describe('Requirement layout backends', () => {
     const input = source('TB'), stages: string[] = [], parsed = parseRegisteredMermaid(input)
     const options = { ...elkOptions, padding: 33 }
     if (!parsed.ok) throw new Error('fixture must parse')
-    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => renderMermaidSVGWithReceipt(input, options))
+    const rendered = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(input, options)))
     expect(stages).toContain('elk')
     expect(renderMermaidSVGWithReceipt(parsed.value, options).svg).toBe(rendered.svg)
     expect(layoutMermaidWithReceipt(input, options).receipt.layoutDecisions).toEqual(rendered.receipt.layoutDecisions)
-    const png = renderMermaidPNGWithReceipt(input, options)
+    const png = withCertificationAsked('report', () => renderMermaidPNGWithReceipt(input, options))
     expect(png.png.length).toBeGreaterThan(0)
     expect(png.receipt.layoutDecisions).toEqual(rendered.receipt.layoutDecisions)
     const legacy = renderMermaidSVGWithReceipt(input), elk = renderMermaidSVGWithReceipt(input, { graphLayout: {} })

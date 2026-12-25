@@ -3392,7 +3392,15 @@ read in the same process; the base refuses both ways).
   renderMermaidSVGWithReceipt(src))` throws, as it does cold; fails at
   `e96230c57`.
 
-Response:
+Response: fixed in `4f4bcce` (construct). A hit holding a certificate
+decides `paintCertificationRefuses` before returning, as a cold render
+does. `certificateOnRequest` needs no change: it runs under `'report'`, and
+only for a render that did not ask. The output-cache test "a refusing ask is
+refused on a hit holding a failed certificate, as it is cold" stores the
+certificate through `certify: true` and through a late read, then asks to be
+refused. It fails at `e96230c57` ("did not throw") and passes after.
+The reproduction now throws after a late read, as cold, for both CLI
+`--certificates` and MCP `certify: true`.
 
 ### R26-2 (important): hosted `render_png` through the isolate loses the only sign of an uncertified layout
 
@@ -3424,7 +3432,34 @@ Response:
 - **How to confirm:** that hosted context in the "uncertified drawing" test
   expects one `LAYOUT_UNCERTIFIED` for `render_png`; fails at `e96230c57`.
 
-Response:
+Response: fixed (owner decision 63: a receipt field). Every graphical receipt
+carries optional `uncertifiedLayout`, present only when the drawn layout is
+uncertified. It is plain data, so it survives JSON, and it is the value an
+asked certificate carries as `geometry`; frozen, as cached receipts share
+it. `mcpDrawnLayoutWarnings` reads it, and
+`drawnLayouts` and its re-attachments are deleted. render-contract.ts, the
+Code Mode SDK declaration, docs/layout-certification.md and the CHANGELOG
+are updated.
+
+Tests, in the "uncertified drawing" test:
+- the hosted context with a JSON-round-tripping `runTool` and a projecting
+  `renderPng` expects one `LAYOUT_UNCERTIFIED` for isolated `render_png`
+  (red at `e96230c57`: warnings `[]`);
+- a library receipt's field survives `JSON.stringify`/`parse`, unasked and
+  with `certify: true`, and a certified State drawing has none (red at
+  `d0e409e`).
+
+Follow-up (integrator, against decision 63's "so the warning survives every
+path"): layout receipts lacked the field, and the CLI's `--json` warnings
+lacked the warning, while MCP's had it. Layout receipts now record
+`uncertifiedLayout` as graphical ones do. One function,
+`drawnLayoutWarnings` (src/agent/uncertified-layout.ts), replaces
+`mcpDrawnLayoutWarnings`, and the CLI's single, multi-input and PNG `--json`
+warnings and the MCP render tools all call it. Tests:
+- `layoutMermaidWithReceipt`'s receipt after JSON carries the field (red at
+  `3495d1f`);
+- unasked `am render --json` for svg, png and layout carries the field and
+  the warning (red at `3495d1f`: warnings `[]`).
 
 ### R26-3 (important): a layout nobody asked to certify keeps its whole drawing alive
 
@@ -3454,7 +3489,27 @@ Response:
 - **How to confirm:** kept layouts over those 217 diagrams are no higher
   than the base; the late-read equality cases still pass.
 
-Response:
+Response: fixed in `efd01c0` and `0752541` (construct). A late read lays
+the request out again under the ask, inside request-local caches, as
+`certificateOnRequest` draws again. `validatePositionedDrawing` still draws
+and validates every layout but keeps nothing. One `captureRenderScope()`
+serves the three late reads. The closure is built in its own function: a
+JSC closure shares its function's scope, and built inline it kept the
+`FamilyLayoutResult` alive through the projection closure beside it.
+
+heapUsed after GC, 205 real Flowchart/State diagrams (e9be4cde2 → head):
+- kept, unread: 65.2 → 63.1 MB
+- dropped, read: 64.1 → 67.3 MB
+- kept, read: 65.3 → 68.5 MB
+
+What kept layouts hold is 1.0 MB at both. The remainder survives dropping
+the results. It is the second layout's compiled code (+746
+FunctionCodeBlocks, +837 strings), bounded by work as at the base: the base
+reaches 70.1 MB after laying the corpus out three times.
+
+The agent-family-layouts test "a late read of a layout certificate" covers
+six families: unread checks nothing; the late read checks once, lays out
+once and equals an up-front ask. It fails at `e96230c57` (drawnAgain 0).
 
 ### R26-4 (minor): the drawn viewport is mended from the certificate's records, and the SVG change it makes is unrecorded
 
@@ -3483,7 +3538,32 @@ Response:
   941988ad53012461; `basalt-viewport.test.ts` passes and its exhausted case
   fails at `e9be4cde2`.
 
-Response:
+Response: fixed in `03950cd` (construct). `inspectPaint` folds the
+envelopes of every unconditional leaf into extrema as it visits them,
+whatever the allowance observed. `DirectDrawing.extrema` sizes both the
+written viewport and the certificate's (`emittedViewport`). Deleted:
+`unobservedPaint`, `retainUnobservedPaint`, `drawnPaint`, the `leafKey`
+surgery and the `paints` parameter. The SVG change is recorded in the
+commit: e9be4cde2 `0 0 938.96875 6542.625` (clipped), now
+`-60 0 999 6960.9157653`; the stroked control is byte-identical. The 822
+records are equal to e9be4cde2.
+
+After the merge of one-pass (decisions 55, 56, 59: the writer's allowance
+and units deleted), the 100-colour input no longer spends the allowance on
+either pipeline (no CHECK_BUDGET). Its
+`basalt-viewport.test.ts` row keeps the viewBox assertions and still fails
+at e9be4cde2. The writer's spent case gained the same assertion in
+basalt-writer's "a very large drawing": 40,000 routed points with a 128px
+stroke keep the small drawing's viewport.
+
+Correction (`b6dc6d4`): `03950cd` left out leaves whose capture failed, which
+are written all the same, so a Scene drawing that spent its allowance clipped
+them again (e96230c held them). They are now in the extrema; only leaves of a
+conditional or uncaptured group are left out. basalt-viewport's "once the
+Scene drawing allowance is spent" covers it with a drawing not written by a
+built-in producer (20,000 notes, then a 200px stroke past the canvas). It is
+red at `cb5a228` and, by the same probe run outside the test, at e9be4cde2.
+No author-written diagram spends this allowance through a built-in producer.
 
 ## Round 27, 25 December 2026, 13:35–14:10 UTC
 
@@ -3641,7 +3721,19 @@ layout JSON; no deleted test leaves a public contract unasserted.
   with Scene assertions off and on: both viewBoxes equal the base's; red at
   `2651a1359`. Digest `941988ad53012461` unchanged.
 
-Response:
+Response: fixed (construct). `conditionalPaint(node, conditional,
+groupOpacity)` in `src/scene/paint-viewport.ts` is the one predicate for
+paint shown only in some state. The recorder sets a primitive's
+`visibility` from it, or from a failed capture, now passed as its own
+`uncaptured` flag (the recorded visibility is unchanged). `inspectPaint`
+folds a leaf unless the predicate holds; a failed capture no longer
+decides. A Scene inspection records no failed capture, so
+`paintEnvelopeExtrema`'s visibility test is the same predicate. The pie
+is `-57 -37 488.560136789 351` with Scene assertions off and on (it was
+`-59 -39 494.127773676 355` off). The test is basalt-viewport's "hover-only
+paint does not widen the viewBox", red at `2651a13`. The 822 records equal
+`cb5a228` apart from the R26-2 `uncertifiedLayout` field on fail4#3, whose
+SVG hash is unchanged.
 
 ### R28-2 (minor): a value written on a returned layout becomes its frozen receipt's certificate
 
@@ -3669,7 +3761,16 @@ Response:
   `agent-family-layouts.test.ts`, write `paintCertification` before the
   first read and expect the up-front certificate; red at `2651a1359`.
 
-Response:
+Response: fixed (construct). `retainedPaintCertification(layout)` reads only
+the table Basalt fills (`renderedCertificates`), never the layout's own
+`paintCertification`. `hasRetainedPaintCertification` replaces
+`hasRenderedPaintCertification`. `layoutMermaidWithReceipt`'s receipt and
+`enrichRenderedLayout`'s copy read them. `renderedPaintCertification` keeps
+reading the own property first, for layouts a caller hands back (quality,
+verify). The R26-3 late-read table now writes `{ status: 'passed', issues: []
+}` on the returned layout before the first read, and still expects the
+up-front certificate and one check: red at `97c315d` (the R28-1 commit on
+`2651a13`; the forged value came back with 0 checks).
 
 ### R28-3 (minor): the "retained" drawing functions take a flag that makes them not retain
 
@@ -3689,4 +3790,14 @@ Response:
   `direct-drawing` or `positioned-scene` cache observation; `retain` is
   gone from `src`.
 
-Response:
+Response: fixed (construct). `lowerPositionedScene` and
+`drawPositionedDirect` draw and keep nothing; `positionedDirectProducer`
+chooses between them (observing the fallback, not the cache).
+`retainedPositionedScene` and `retainedDirectDrawing` memoise them, and
+`validatePositionedDrawing` calls the uncached ones after checking for a kept
+drawing. The `retain` flag is gone from `src`. agent-family-layouts' late-read
+table records no `direct-drawing` or `positioned-scene` cache observation
+before the read (the Scene path, as the test preload turns Scene assertions
+on). A subprocess case with them off sees only the read's own `miss`. Both are
+red at `27623ce`: `direct-drawing bypass`, `positioned-scene miss`, and a
+second `direct-drawing miss`.

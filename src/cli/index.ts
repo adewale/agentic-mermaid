@@ -20,6 +20,7 @@ import { DESCRIBE_FORMATS, describeMermaid, describeMermaidTree, isDescribeForma
 import { describeMermaidFacts } from '../agent/facts.ts'
 import type { BuiltinFamilyId, FamilyConformanceReport } from '../agent/families.ts'
 import { BUILTIN_FAMILY_METADATA, builtinFamilyMetadata, getFamily, getFamilyConformanceReport, isBuiltinFamilyId, knownFamilies } from '../agent/families.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { layoutMermaidWithReceipt, renderMermaidASCII, renderMermaidASCIIWithReceipt, renderMermaidPNG, renderMermaidPNGWithReceipt, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../agent/index.ts'
 import { verifyMutationResult } from '../agent/apply.ts'
 import { mutateChecked } from '../agent/mutate.ts'
@@ -36,6 +37,8 @@ import { WARNING_CATALOG } from '../agent/warning-catalog.ts'
 import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import type { CliRenderFormat, RenderRequestReceipt } from '../render-contract.ts'
 import { CLI_RENDER_FORMATS, DEFAULT_CLI_RENDER_FORMAT, isCliRenderFormat, renderOutputForCliFormat, validateSerializableRenderOptions } from '../render-contract.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { parseFailedDiagnostic, projectRenderErrorDiagnostic, type ParseFailedDiagnostic, type RenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { StyleInput, StyleSpec } from '../scene/style-registry.ts'
 import { inferBackend, knownStyleDescriptors, resolveStyleStack, validateStyleSpec } from '../scene/style-registry.ts'
@@ -221,9 +224,6 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   }
   const certificates = flagEnabled(args, 'certificates')
   const watch = flagEnabled(args, 'watch')
-  if (certificates && output.id !== 'layout') {
-    throw new CliArgumentError('am render: --certificates is valid only with --format layout')
-  }
   if (watch && args.positional.length > 1) {
     throw new CliArgumentError('am render --watch accepts exactly one input file')
   }
@@ -269,7 +269,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
         const warnings = renderConfigWarningsForMermaid(src, formatOptions)
         emitConfigWarnings(warnings, `am render ${file}`)
         const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(formatOptions, warnings))
-        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings }
+        const drawn = drawnLayoutWarnings(rendered.receipt)
+        if (!json) emitConfigWarnings(drawn, `am render ${file}`)
+        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings: [...warnings, ...drawn] }
       } catch (e) {
         return {
           index,
@@ -339,15 +341,21 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
     const loadSystemFonts = flagEnabled(args, 'no-system-fonts') ? false : flagEnabled(args, 'system-fonts') ? true : undefined
     // PNG render is native-sync via resvg; keep bytes off stdout and write the
     // raster artifact explicitly to the requested output path.
-    const { certificates: _certificates, targetWidth: _targetWidth, ...sharedOptions } = reportingConfigDiagnosticsOnce(formatOptions, configWarnings)
-    return renderPngSync(source, { ...sharedOptions, scale, background, fitTo, minLabelPx, fontDirs, loadSystemFonts }, outFile, json, configWarnings)
+    const { certificates: asked, targetWidth: _targetWidth, ...sharedOptions } = reportingConfigDiagnosticsOnce(formatOptions, configWarnings)
+    return renderPngSync(source, { ...sharedOptions, scale, background, fitTo, minLabelPx, fontDirs, loadSystemFonts }, outFile, json, configWarnings, asked === true)
   }
   // Loop 9 M3/M4, #7645: layout = layout shape; unicode is the default text
   // renderer; `--security strict` enforces the shared SVG output-security policy.
   emitConfigWarnings(configWarnings, 'am render')
   const rendered = renderPreflightedSourceToFormatWithReceipt(source, format, reportingConfigDiagnosticsOnce(formatOptions, configWarnings))
   const out = rendered.output
-  const layoutWarnings = configWarnings.length > 0 ? { warnings: configWarnings } : {}
+  // The receipt's uncertified layout is reported as the MCP render tools report it.
+  const warnings = [...configWarnings, ...drawnLayoutWarnings(rendered.receipt)]
+  const layoutWarnings = warnings.length > 0 ? { warnings } : {}
+  // Without --json the drawn layout's warnings go to stderr, once, as for
+  // every format, multi-input and PNG included; --json carries them in the
+  // envelope.
+  if (!json) emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render')
   // The artifact is what plain stdout carries. --output writes it for every
   // single-shot format, matching the documented
   // `am render --format svg --output diagram.svg`; --json never changes the
@@ -355,19 +363,24 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   const artifact = typeof out === 'string' ? (out.endsWith('\n') ? out : out + '\n') : JSON.stringify({ ...out, receipt: rendered.receipt, ...layoutWarnings }) + '\n'
   if (outFile) {
     writeFileSync(outFile, artifact)
-    if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings: configWarnings }) + '\n')
+    if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings }) + '\n')
     return EXIT_OK
   }
   if (!json) {
     process.stdout.write(artifact)
     return EXIT_OK
   }
-  const envelope = typeof out === 'string' ? { ok: true, [format]: out, receipt: rendered.receipt, warnings: configWarnings } : { ok: true, ...out, receipt: rendered.receipt, ...layoutWarnings }
+  const envelope = typeof out === 'string' ? { ok: true, [format]: out, receipt: rendered.receipt, warnings } : { ok: true, ...out, receipt: rendered.receipt, ...layoutWarnings }
   process.stdout.write(JSON.stringify(envelope) + '\n')
   return EXIT_OK
 }
 
 export interface RenderFormatOptions extends RenderOptions {
+  /** Ask for certification (plan decision 45): the render computes its paint
+   * certificate, may refuse a saturated failure as verify does, and its
+   * receipt carries `layoutCertification`; with --format layout it also adds
+   * the route/family certificates. Without it the receipt has no certificate
+   * and none is computed. */
   certificates?: boolean
   targetWidth?: number
 }
@@ -387,7 +400,22 @@ export function renderSourceToFormatWithReceipt(source: string, format: string, 
   return renderPreflightedSourceToFormatWithReceipt(source, format, opts)
 }
 
+/** The render runs asking for certification when `asked`. */
+function askedIf<T>(asked: boolean, run: () => T): T { return asked ? withCertificationAsked('refuse', run) : run() }
+
+/** The receipt a CLI caller receives: with its certificate only when asked;
+ * otherwise copied without reading the field, so nothing is certified. */
+function cliReceipt(receipt: RenderRequestReceipt, asked: boolean): RenderRequestReceipt {
+  return asked ? receipt : receiptWithoutCertification(receipt)
+}
+
 function renderPreflightedSourceToFormatWithReceipt(source: string, format: string, opts: RenderFormatOptions = {}): RenderFormatResult {
+  const asked = opts.certificates === true
+  const rendered = askedIf(asked, () => renderPreflightedSourceToFormat(source, format, opts))
+  return { output: rendered.output, receipt: cliReceipt(rendered.receipt, asked) }
+}
+
+function renderPreflightedSourceToFormat(source: string, format: string, opts: RenderFormatOptions): RenderFormatResult {
   const { certificates, targetWidth, ...sharedOptions } = opts
   const descriptor = renderOutputForCliFormat(format)
   if (!descriptor) throw new Error(`unsupported render format: ${format}`)
@@ -412,10 +440,6 @@ function renderPreflightedSourceToFormatWithReceipt(source: string, format: stri
   throw new Error(`unsupported render format: ${format}`)
 }
 
-function renderSourceToFormat(source: string, format: string, opts: RenderFormatOptions = {}): string | object {
-  return renderSourceToFormatWithReceipt(source, format, opts).output
-}
-
 /**
  * #930: one `--watch` frame for the file's current contents — the rendered
  * output (absent after a failed render) and the stderr lines the watcher
@@ -429,7 +453,11 @@ export function renderWatchFrame(file: string, format: string, opts: RenderForma
     const src = readFileSync(file, 'utf8')
     const warnings = renderConfigWarningsForMermaid(src, opts)
     emitConfigWarnings(warnings, 'am render --watch', write)
-    const out = renderSourceToFormat(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    // A watch frame's JSON carries no warnings, so they go to stderr with
+    // --json too, as its config warnings do.
+    emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render --watch', write)
+    const out = rendered.output
     return { output: typeof out === 'string' ? out : JSON.stringify(out), stderr }
   } catch (e) {
     const structured = cliStructuredRenderFailure(e)
@@ -546,18 +574,21 @@ function emitConfigWarnings(warnings: LayoutWarning[], prefix: string, write: (l
 
 /** PNG failures surface through the same render envelope and exit codes as
  * every other format (reportCliFailure). */
-function renderPngSync(source: string, opts: PngOptions, outFile: string, json: boolean, configWarnings: LayoutWarning[] = []): number {
+function renderPngSync(source: string, opts: PngOptions, outFile: string, json: boolean, configWarnings: LayoutWarning[] = [], certificates = false): number {
   // Glyph-coverage and legibility warnings (CJK/emoji without a covering
   // font; text rasterized below the minLabelPx floor) go to stderr — the
   // PNG itself can't show what silently became tofu or unreadable — and
   // ride along in the --json envelope for programmatic callers.
   const rasterWarnings: PngRasterWarning[] = []
-  const rendered = renderMermaidPNGWithReceipt(source, { ...opts, onWarning: w => rasterWarnings.push(w) })
+  const rendered = askedIf(certificates, () => renderMermaidPNGWithReceipt(source, { ...opts, onWarning: w => rasterWarnings.push(w) }))
   const png = rendered.png
-  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings]
+  const drawn = drawnLayoutWarnings(rendered.receipt)
+  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings, ...drawn]
   writeFileSync(outFile, png)
-  for (const w of warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
-  if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: png.length, receipt: rendered.receipt, runtime: rendered.runtime, warnings }) + '\n')
+  // The drawn layout's warnings go to stderr only without --json, as for
+  // every other format; --json carries them in the envelope.
+  for (const w of json ? [...configWarnings, ...rasterWarnings] : warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
+  if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: png.length, receipt: cliReceipt(rendered.receipt, certificates), runtime: rendered.runtime, warnings }) + '\n')
   return EXIT_OK
 }
 
@@ -1404,9 +1435,6 @@ export function runBatchLine(rawLine: string, lineIndex = 0): BatchOutput {
         const output = renderOutputForCliFormat(format)!
         if (certificates !== undefined && typeof certificates !== 'boolean') {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: 'batch render option "certificates" must be a boolean' } }
-        }
-        if (certificates === true && output.id !== 'layout') {
-          return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: 'batch render option "certificates" is valid only with format "layout"' } }
         }
         if (targetWidth !== undefined && (!Number.isInteger(targetWidth) || targetWidth <= 0)) {
           return { ok: false, op, error: { code: 'INVALID_OPTIONS', message: 'batch render option "targetWidth" must be a positive integer' } }

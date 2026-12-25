@@ -33,10 +33,13 @@ try {
   assert.equal(off.resolveAsync, undefined)
   const expected = await renderMermaidSVGWithReceiptAsync(source, options)
   const result = await withStagedGraphicalRenderer(() => { calls++; return undefined }, () => renderMermaidSVGWithReceiptAsync(source, options))
+  assert.equal(calls, 1)
+  // Reading the receipt's certificate re-renders under the captured selection,
+  // which answers once more (plan decision 45).
   assert.deepEqual(result, expected)
   const explicitOff = await withBasaltAsyncPublicSvg(() => renderLoadedFamilySvgWithReceipt(source, options, descriptor, null, resolveNativeGraphicalRenderer))
   assert.deepEqual(explicitOff, expected)
-  assert.equal(calls, 1)
+  assert.equal(calls, 2)
   assert.equal(inherited, 0)
   assert.equal(load.mock.calls.length, 0)
 } finally {

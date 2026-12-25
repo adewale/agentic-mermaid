@@ -88,7 +88,10 @@ export * from './render-output-metadata.ts'
 
 export const NON_SERIALIZABLE_RENDER_OPTION_FIELDS = ['onConfigDiagnostic'] as const satisfies readonly (keyof RenderOptions)[]
 type NonSerializableRenderOptionField = typeof NON_SERIALIZABLE_RENDER_OPTION_FIELDS[number]
-type SerializableRenderOptionField = Exclude<keyof RenderOptions, NonSerializableRenderOptionField>
+/** How a caller asks for evidence, not what is drawn: admitted and carried
+ * with the request, but outside its receipts and digests (plan decision 52). */
+export const RENDER_CONTROL_OPTION_FIELDS = ['certify'] as const satisfies readonly (keyof RenderOptions)[]
+type SerializableRenderOptionField = Exclude<keyof RenderOptions, NonSerializableRenderOptionField | typeof RENDER_CONTROL_OPTION_FIELDS[number]>
 
 export type TerminalFieldApplicability = 'consumed' | 'projected' | 'not-applicable'
 type JsonSchemaNode = Readonly<Record<string, unknown>>
@@ -369,7 +372,7 @@ export function applicableFamilyScopedRenderOptions(
   }))
 }
 
-type AllRenderFieldsAccountedFor = Exclude<keyof RenderOptions, SharedRenderOptionField | typeof NON_SERIALIZABLE_RENDER_OPTION_FIELDS[number]> extends never
+type AllRenderFieldsAccountedFor = Exclude<keyof RenderOptions, SharedRenderOptionField | typeof NON_SERIALIZABLE_RENDER_OPTION_FIELDS[number] | typeof RENDER_CONTROL_OPTION_FIELDS[number]> extends never
   ? true
   : never
 
@@ -612,6 +615,11 @@ export interface ResolvedRenderRequest {
 export interface RenderRequestReceipt {
   /** Actual graph geometry decisions, retained outside caller-owned metadata. */
   layoutDecisions?: readonly GraphLayoutDecision[]
+  /** Present only when the drawn layout is uncertified: no layout candidate
+   * certified, or the final family check failed drawably. The same value an
+   * asked certificate carries as `geometry`, recorded on every graphical and
+   * layout render, asked or not, so it survives serialization (owner decision 63). */
+  uncertifiedLayout?: import('./layout/uncertified-layout.ts').UncertifiedLayoutReceipt
   /** Bounded evidence from the actual pixel or terminal-cell projection. */
   layoutCertification?: import('./scene/paint-certification.ts').PaintLayoutCertification | import('./ascii/terminal-certification.ts').TerminalLayoutCertification
   version: typeof RENDER_CONTRACT_VERSION
@@ -687,6 +695,9 @@ export interface InternalRenderExecutionPlan {
   /** Captured separately from the serializable request. The callback is a
    * trusted in-process observer, never receipt or family-normalizer data. */
   readonly onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>
+  /** The caller's `certify: true`: this render computes its paint
+   * certificate (plan decision 52). Not request data, so not digested. */
+  readonly certify?: true
   readonly capabilityDecision: CapabilityDecision
   readonly executionDecision?: RenderExecutionDecision
   readonly textMeasurement?: TextMeasurementExecution
@@ -1391,6 +1402,7 @@ function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: 
 interface AdmittedRenderOptions {
   readonly serializable: Readonly<RenderOptions>
   readonly onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>
+  readonly certify?: true
   readonly capturedStyle?: ReturnType<typeof resolveStyleStackWithFace>
 }
 
@@ -1411,7 +1423,7 @@ export function captureRenderOptions(options: RenderOptions): Readonly<RenderOpt
   const problems = validateSerializableRenderOptions(admitted.serializable)
   if (problems.length) throw new RenderConfigError(`Invalid RenderOptions: ${problems.join('; ')}`)
   const references = asyncStyle?.references ?? resolveNamedStyleReferences(admitted.serializable.style)
-  const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}) })
+  const captured = Object.freeze({ ...admitted.serializable, ...(admitted.onConfigDiagnostic ? { onConfigDiagnostic: admitted.onConfigDiagnostic } : {}), ...(admitted.certify ? { certify: admitted.certify } : {}) })
   CAPTURED_OPTIONS.set(captured, Object.freeze({ ...admitted, capturedStyle }))
   CAPTURED_STYLE_REFERENCES.set(admitted.serializable, references)
   return captured
@@ -1434,9 +1446,12 @@ function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOption
   if (prior) return prior
   const serializableEntries: Array<[string, unknown]> = []
   let onConfigDiagnostic: unknown
+  let certify: unknown
   for (const [field, value] of Object.entries(untrusted)) {
     if (field === 'onConfigDiagnostic') {
       onConfigDiagnostic = value
+    } else if (field === 'certify') {
+      certify = value
     } else if (value !== undefined) {
       serializableEntries.push([field, value])
     }
@@ -1444,7 +1459,10 @@ function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOption
   if (onConfigDiagnostic !== undefined && typeof onConfigDiagnostic !== 'function') {
     throw new RenderConfigError('Invalid RenderOptions: onConfigDiagnostic must be a function')
   }
-  if (serializableEntries.length === 0 && onConfigDiagnostic === undefined) return EMPTY_ADMITTED_OPTIONS
+  if (certify !== undefined && typeof certify !== 'boolean') {
+    throw new RenderConfigError('Invalid RenderOptions: certify must be a boolean')
+  }
+  if (serializableEntries.length === 0 && onConfigDiagnostic === undefined && certify !== true) return EMPTY_ADMITTED_OPTIONS
   const candidate = Object.fromEntries(serializableEntries)
   let serializable: Readonly<RenderOptions>
   try {
@@ -1459,6 +1477,7 @@ function admitRenderOptionsInput(untrusted: RenderOptions): AdmittedRenderOption
     ...(onConfigDiagnostic === undefined
       ? {}
       : { onConfigDiagnostic: onConfigDiagnostic as NonNullable<RenderOptions['onConfigDiagnostic']> }),
+    ...(certify === true ? { certify } : {}),
   })
 }
 
@@ -1813,6 +1832,7 @@ function resolveExecutionPlan(
   onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>,
   fontMetrics?: RenderOptions['fontMetrics'],
   stagedRenderer?: StagedGraphicalRenderer | null,
+  certify?: true,
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
   let backend: BackendDescriptor | undefined
@@ -1882,6 +1902,7 @@ function resolveExecutionPlan(
     ...(requestedBackendId ? { requestedBackendId } : {}),
     ...(configDiagnostics === undefined ? {} : { configDiagnostics }),
     ...(onConfigDiagnostic ? { onConfigDiagnostic } : {}),
+    ...(certify ? { certify } : {}),
     capabilityDecision,
     ...(executionDecision ? { executionDecision } : {}),
     ...(textMeasurement ? { textMeasurement } : {}),
@@ -2123,6 +2144,7 @@ export function resolveRenderRequestForExecution(
     admitted.onConfigDiagnostic,
     admittedOptions.fontMetrics,
     stagedRenderer,
+    admitted.certify,
   )
   const capabilityDecision = executionPlan.capabilityDecision
 

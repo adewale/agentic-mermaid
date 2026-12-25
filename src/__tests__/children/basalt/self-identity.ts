@@ -17,6 +17,7 @@ import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import { readFileSync } from 'node:fs'
 import type { RenderOptions } from '../../../types.ts'
 import { onOriginalPath } from '../../helpers/original-path.ts'
+import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
 const [pipeline, order, file] = process.argv.slice(2) as [string, string, string]
 const PIPELINES: Record<string, <T>(run: () => T) => T> = {
@@ -26,8 +27,10 @@ const PIPELINES: Record<string, <T>(run: () => T) => T> = {
 }
 const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'default' : 'current']!
 
+// Each output is serialized whole, certificate included, so it is rendered
+// asking for it (plan decision 45) rather than drawn again when read.
 const outcome = <T>(run: () => T): { value?: T; text: string } => {
-  try { const value = run(); return { value, text: JSON.stringify(value) } } catch (error) { return { text: `error: ${(error as Error).name}: ${(error as Error).message}` } }
+  try { const value = withCertificationAsked('report', run); return { value, text: JSON.stringify(value) } } catch (error) { return { text: `error: ${(error as Error).name}: ${(error as Error).message}` } }
 }
 /** A caller that writes into everything it was handed. */
 function scribble(value: unknown, seen = new Set<object>()): void {

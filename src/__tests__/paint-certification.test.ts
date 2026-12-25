@@ -18,6 +18,7 @@ import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { drawDirect } from '../scene/direct-drawing.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { directDrawingOf, type DrawingFactory, type DrawingProducer } from '../scene/drawing.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
@@ -170,6 +171,7 @@ test('a cold public render draws every built-in family once, with its own produc
     import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
+    import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')};
     import {selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
     let drawn = [];
     if (${current}) selectBasaltGraphKit('current');
@@ -184,9 +186,9 @@ test('a cold public render draws every built-in family once, with its own produc
     console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
       drawn = [];
       const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
-      const render = () => renderMermaidSVGWithReceipt(source, options);
+      const render = () => withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options));
       const svg = withPerformanceObserver(observe, () => writer ? withStagedGraphicalRenderer(recorded, render) : render()).receipt.layoutCertification;
-      return {name, drawn, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
+      return {name, drawn, svg: proof(svg), layout: proof(withCertificationAsked('refuse', () => layoutMermaidWithReceipt(source, options)).receipt.layoutCertification)};
     })));
   `)
   const result = Bun.spawnSync([process.execPath, probe], { env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'pipe', stderr: 'pipe' })
@@ -230,6 +232,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
     import {positionResolvedFamily} from ${entry('../positioning.ts')}
     import {renderPositionedMermaidSVG} from ${entry('../graphical-render.ts')}
     import {assertScenesOf} from ${entry('../scene/assertions.ts')}
+    import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')}
     const rows=[];
     for(const count of [256,257]) {
       const source='erDiagram\\nN0 ||--|| N1 : owns\\n'+Array.from({length:count},(_,i)=>'N'+i).join('\\n');
@@ -237,7 +240,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
       let previous;
       for(const phase of ['cold','warm']) {
         const events=[];
-        const rendered=withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options));
+        const rendered=withCertificationAsked('refuse',()=>withPerformanceObserver(e=>events.push(e),()=>renderMermaidSVGWithReceipt(source,options)));
         rows.push({count,phase,sameSvg:previous===undefined||previous===rendered.svg,proof:rendered.receipt.layoutCertification,
           entities:(rendered.svg.match(/class="entity"/g)||[]).length,
           preflight:events.some(e=>e.kind==='cache'&&e.owner==='direct-drawing'&&e.outcome==='bypass'&&e.reason==='paint-proof-capacity'),
@@ -247,7 +250,7 @@ test('the public ER custody boundary selects immutable Scene proof before direct
       }
       const request=resolveRenderRequestForExecution(source,options,'svg');
       assertScenesOf(request);
-      const scene=renderPositionedMermaidSVG(request,positionResolvedFamily('er',request),[]);
+      const scene=withCertificationAsked('refuse',()=>renderPositionedMermaidSVG(request,positionResolvedFamily('er',request),[]));
       rows.push({count,phase:'scene',sameSvg:previous===scene.svg,proof:scene.layoutCertification});
     }
     console.log(JSON.stringify(rows));
@@ -353,7 +356,8 @@ test.each([
   ['a thick arrow whose end has a long binary tail', 'flowchart LR\n   A == text ==> B'],
   ['arrows meeting a cylinder side whose far edge is a written sum', readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url), 'utf8')],
 ] as const)('%s certifies against the coordinates it writes', (_name, source) => {
-  const result = renderMermaidSVGWithReceipt(source, { embedFontImport: false })
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false }))
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   const request = resolveRenderRequestForExecution(source, { embedFontImport: false }, 'svg')
   let checked = 0
@@ -378,7 +382,7 @@ test.each([
   ['a translucent tab', 'rgba(255,255,255,0.4)'],
 ] as const)('a fragment title over lifelines with %s (fill %s) is legible', (_name, fill) => {
   const source = 'sequenceDiagram\n  participant A\n  participant B\n  participant C\n  loop a long loop title that spans every lifeline\n  A->>C: tick\n  end'
-  const proof = renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...(fill ? { style: { roles: { group: { headerFillColor: fill } } } } : {}) }).receipt.layoutCertification!
+  const proof = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false, ...(fill ? { style: { roles: { group: { headerFillColor: fill } } } } : {}) })).receipt.layoutCertification!
   expect({ status: proof.status, issues: proof.issues }).toEqual({ status: 'passed', issues: [] })
 })
 
@@ -464,7 +468,7 @@ test.each(['plain', 'transformed', 'cancelled'] as const)('the added axial marke
 
 test('public ELK thick-arrow and borderless-state markers retain clipping and actual meaning', () => {
   for (const source of ['flowchart LR\nA ==> B', 'stateDiagram-v2\nstate fork_state <<fork>>\n[*] --> fork_state\nfork_state --> State2\nfork_state --> State3\nstate join_state <<join>>\nState2 --> join_state\nState3 --> join_state\njoin_state --> State4\nState4 --> [*]']) {
-    const result = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+    const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
     expect(result.receipt.layoutCertification?.status).toBe('passed')
     expect(result.svg).toContain('marker-end="url(#arrowhead)"')
     expect(result.svg).toContain('refX="8"')
@@ -542,7 +546,7 @@ test.each([1, 2, 4, 6, 8, 10].flatMap(width => ([
   ['circle end', `flowchart LR\n  A --o B\n  style B stroke-width:${width}px`, width <= 1],
   ['circle start', `flowchart LR\n  A o--o B\n  style A stroke-width:${width}px`, width <= 1],
 ] as const satisfies readonly (readonly [string, string, boolean])[]).map(([name, source, visible]) => [name, width, source, visible] as const)))('a %s against a %ipx border is proved only while the border hides less than its line', (_, _width, source, visible) => {
-  const certificate = renderMermaidSVGWithReceipt(source, { embedFontImport: false }).receipt.layoutCertification
+  const certificate = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false })).receipt.layoutCertification
   if (visible) expect(certificate?.status).toBe('passed')
   else expect(certificate?.issues).toContainEqual(expect.objectContaining({ code: 'POTENTIAL_OCCLUSION', message: expect.stringContaining('endpoint marker') }))
 })
@@ -596,7 +600,7 @@ test.each([
   ...['mermaid-7492.mmd', 'mermaid-v13-1177.mmd', 'mermaid-v13-674-agentflow-markers.mmd', 'mermaid-v13-674-flowchart-markers.mmd',
     'mermaid-3856.mmd', 'pele-3-grouped-fan-in.mmd', 'xmiksay-mermaid-396-c4.mmd'],
 ])('real diagram %s certifies its actual paint', id => {
-  const proof = renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false }).receipt.layoutCertification!
+  const proof = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(realPaintSource(id), { embedFontImport: false })).receipt.layoutCertification!
   expect(proof.status).toBe('passed')
   expect(proof.issues).toEqual([])
 })
@@ -789,7 +793,7 @@ test('built-in families expose request-bound graphical, verification, layout and
 
 test('strict layout safety rejects unverified graphical states and certifies every built-in terminal family', () => {
   const source = 'pie\n"A": 4\n"B": 6'
-  expect(renderMermaidSVGWithReceipt(source, { interactive: true }).receipt.layoutCertification?.status).toBe('unverified')
+  expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { interactive: true })).receipt.layoutCertification?.status).toBe('unverified')
   expect(() => renderMermaidSVGWithReceipt(source, { interactive: true, layoutSafety: 'strict' })).toThrow('Final paint certification failed')
   for (const family of knownBuiltinFamilies()) expect(renderMermaidASCIIWithReceipt(getFamily(family)!.example, { layoutSafety: 'strict' }).receipt.layoutCertification?.status, family).toBe('passed')
 })
@@ -798,11 +802,11 @@ test('palette and crisp role styling retain direct-drawing proof while shadows r
   const source = 'flowchart LR\nA[Visible]-->B[Read]'
   const proof = renderMermaidSVGWithReceipt(source, { style: 'paper', layoutSafety: 'strict' }).receipt.layoutCertification
   expect(proof?.status).toBe('passed')
-  expect(renderMermaidSVGWithReceipt(source, { shadow: true }).receipt.layoutCertification?.status).toBe('unverified')
+  expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { shadow: true })).receipt.layoutCertification?.status).toBe('unverified')
 })
 
 test('Sankey thick cubic ribbons retain compact direct paint bounds', () => {
-  const rendered = renderMermaidSVGWithReceipt('sankey-beta\nA,B,100\nB,C,50\nB,D,50')
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('sankey-beta\nA,B,100\nB,C,50\nB,D,50'))
   const proof = rendered.receipt.layoutCertification!
   expect(proof.status).toBe('passed')
   if (proof.unit === 'px') {
@@ -825,7 +829,7 @@ test('the production render boundary reports newly occluded text and verify fail
   } })
   try {
     const source = 'flowchart LR\nA[Visible] --> B[Read]'
-    const rendered = renderMermaidSVGWithReceipt(source)
+    const rendered = withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source))
     expect(rendered.svg).toContain('Visible')
     expect(rendered.receipt.layoutCertification?.status).toBe('failed')
     const verification = verifyMermaid(source)
@@ -850,7 +854,7 @@ test('inline connector text participates in actual final paint order and prepare
 
 
 test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s direct outlines preserve the final viewport', stroke => {
-  const rendered = renderMermaidSVGWithReceipt(`flowchart LR\nA[Visible]\nstyle A stroke:${stroke},stroke-width:1000px`)
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`flowchart LR\nA[Visible]\nstyle A stroke:${stroke},stroke-width:1000px`))
   const proof = rendered.receipt.layoutCertification!
   expect(proof.status).toBe('passed')
   if (proof.unit === 'px') {
@@ -1279,7 +1283,7 @@ test('concurrent State labels retain visible own and neighboring endpoint marker
         ScrollLockOff --> ScrollLockOn : EvScrollLockPressed
         ScrollLockOn --> ScrollLockOff : EvScrollLockPressed
     }`
-  const rendered = renderMermaidSVGWithReceipt(source)
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
   expect(rendered.receipt.layoutCertification?.status).toBe('passed')
   expect(rendered.receipt.layoutCertification?.issues).toEqual([])
   expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).not.toThrow()
@@ -1607,7 +1611,7 @@ test.each([
 })
 
 test('a Venn diagram with solid authored fills declares its sets and regions overlap', () => {
-  const issues = renderMermaidSVGWithReceipt('venn-beta\nset A:20\nset B:12\nunion A,B:3\nstyle A,B fill:#00ff00, fill-opacity:1', { layoutSafety: 'report' }).receipt.layoutCertification?.issues ?? []
+  const issues = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('venn-beta\nset A:20\nset B:12\nunion A,B:3\nstyle A,B fill:#00ff00, fill-opacity:1', { layoutSafety: 'report' })).receipt.layoutCertification?.issues ?? []
   expect(issues.filter(issue => 'id' in issue && String(issue.id).startsWith('circle:'))).toEqual([])
 })
 
@@ -1728,7 +1732,7 @@ test('a downscaled non-scaling two-point polyline still reports actual stroke/ca
 // refuse it: the proof holds every clearance check and names only that text.
 test('the retained Class clearance witness certifies with the sole ELK backend', () => {
   const { source } = JSON.parse(readFileSync(new URL('./fixtures/class-clearance-witness.json', import.meta.url), 'utf8')) as { source: string }
-  const rendered = renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, idPrefix: 'class-clearance-' })
+  const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { class: { hierarchicalNamespaces: true }, graphLayout: {}, idPrefix: 'class-clearance-' }))
   const proof = rendered.receipt.layoutCertification!
   expect(proof).toMatchObject({ status: 'unverified', issues: [{ code: 'OUTPUT_SCOPE', message: expect.stringContaining("U+1F469 '👩'") }] })
   expect(proof.issues).toHaveLength(1)
@@ -2459,7 +2463,7 @@ test.each(['clear', 'hidden-overlap', 'unknown-view', 'aspect-mismatch', 'round-
 
 test.each(['LR', 'RL'] as const)('ELK cyclic15 uses the serialized terminal pose for shared markers in %s', direction => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-15.mmd', import.meta.url), 'utf8').replace(/^flowchart LR/, `flowchart ${direction}`)
-  const result = renderMermaidSVGWithReceipt(source, { graphLayout: {}, security: 'strict', embedFontImport: false })
+  const result = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {}, security: 'strict', embedFontImport: false }))
   expect(result.receipt.layoutCertification?.status).toBe('passed')
   expect(result.receipt.layoutCertification?.issues).toEqual([])
   expect(result.svg.match(/data-role="edge"/g)).toHaveLength(31)
@@ -2533,7 +2537,7 @@ test('a fixed canvas leaves sketched paint past its edge unverified instead of r
 })
 
 test.each(['hand-drawn', 'freehand', 'watercolor', 'chalkboard'])('a %s render is certified from the ink it draws', look => {
-  const proof = renderMermaidSVGWithReceipt('flowchart LR\nA[Start] --- B[End]', { embedFontImport: false, style: [look] }).receipt.layoutCertification!
+  const proof = withCertificationAsked('report', () => renderMermaidSVGWithReceipt('flowchart LR\nA[Start] --- B[End]', { embedFontImport: false, style: [look] })).receipt.layoutCertification!
   expect(proof).toMatchObject({ status: 'passed', issues: [] })
 })
 

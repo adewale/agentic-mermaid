@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 import {
   DefaultBackend,
@@ -65,18 +66,19 @@ describe('host-selected graphical backend parity', () => {
     } as const satisfies RenderOptions
     try {
       const svgArtifact = svg.renderMermaidSVGWithReceipt(source, options)
-      const nativeArtifact = native.renderMermaidPNGWithReceipt(source, {
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const nativeArtifact = withCertificationAsked('report', () => native.renderMermaidPNGWithReceipt(source, {
         ...options,
         scale: 0.1,
         background: '#fefefe',
         fitTo: { width: 64 },
         onWarning: () => {},
-      })
-      const browserArtifact = await browser.renderMermaidPNGWithReceipt(source, options, {
+      }))
+      const browserArtifact = await withCertificationAsked('report', () => browser.renderMermaidPNGWithReceipt(source, options, {
         scale: 0.1,
         background: '#fefefe',
         fitTo: { width: 64 },
-      })
+      }))
 
       expect(backendRenders).toBe(3)
       expect(svgArtifact.svg).toContain(`data-host-backend="${id}"`)

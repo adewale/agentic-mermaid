@@ -6,7 +6,8 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { projectMcpRenderOptions } from './tool-surface.ts'
 import { mcpDescribePayload, mcpVerificationSummary } from './describe-payload.ts'
 import { editToolEnvelope } from './edit-tools.ts'
-import { mcpRenderReceipt } from './receipt-summary.ts'
+import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
 import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
@@ -22,12 +23,12 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
   const source = args.source as string
   switch (name) {
     case 'render_svg': {
-      const rendered = renderStrictSvg(source, args)
+      const rendered = withMcpCertification(args, () => renderStrictSvg(source, args))
       return {
         ok: true as const,
         svg: rendered.svg,
         receipt: mcpRenderReceipt(rendered.receipt, args),
-        warnings: sourceConfigWarnings(source, args),
+        warnings: [...sourceConfigWarnings(source, args), ...drawnLayoutWarnings(rendered.receipt)],
       }
     }
     case 'render_ascii': {
@@ -37,12 +38,12 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
       // Terminal projection diagnostics (TERMINAL_*) are receipt evidence, in
       // receipt.diagnostics, as on the CLI; `warnings` carries the same
       // catalogued source/config warnings every render surface reports.
-      const rendered = renderMermaidASCIIWithReceipt(source, {
+      const rendered = withMcpCertification(args, () => renderMermaidASCIIWithReceipt(source, {
         ...projectMcpRenderOptions(args),
         useAscii: args.useAscii === true,
         targetWidth: args.targetWidth as number | undefined,
         colorMode: 'none',
-      })
+      }))
       return {
         ok: true as const,
         text: rendered.text,

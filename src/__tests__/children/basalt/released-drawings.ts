@@ -7,6 +7,7 @@ import { withResolvedRouteGraphRequest } from '../../../basalt/graph/resolved-pr
 import { withRouteTitle } from '../../../basalt/graph/route/title.ts'
 import { writeRouteGraphSvg, type WrittenGraphDocument } from '../../../basalt/svg/graph-document.ts'
 import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
+import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
 const SOURCES = ['flowchart LR\nA --> B\nB <--> C', 'flowchart TD\nsubgraph S[Group]\nA@{ icon: "book", label: "Known" } -->|label| B@{ shape: docs, label: "Docs" }\nend\nB --> C[(Data)]',
   'stateDiagram-v2\n[*] --> A\nA --> B\nnote right of A : attached', '---\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[First]\nA\nend\nsubgraph Two[Second]\nB\nend\nA --> B']
@@ -14,13 +15,14 @@ const SOURCES = ['flowchart LR\nA --> B\nB <--> C', 'flowchart TD\nsubgraph S[Gr
 const records: unknown[] = []
 const draw = (source: string, idPrefix: string): WeakRef<object>[] => {
   const request = resolveRenderRequestForExecution(source, { idPrefix }, 'svg'), refs = [new WeakRef<object>(request)]
-  const keep = ({ header, inspection, gaps, labels, viewport, shadow }: WrittenGraphDocument) => { records.push({ header, inspection, gaps, labels, viewport, shadow }) }
-  withResolvedRouteGraphRequest(request, scope => {
+  const keep = ({ paint, viewport }: WrittenGraphDocument) => { records.push({ ...paint!, viewport }) }
+  // Asked, so the writer keeps the records a certificate reads.
+  withCertificationAsked('report', () => withResolvedRouteGraphRequest(request, scope => {
     if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => { refs.push(new WeakRef(drawing.drawing.geometry)); keep(writeRouteGraphSvg(drawing, request)) })
     const { state, canvas } = scope.withProducer(producer => producer.produce())
     refs.push(new WeakRef(state.geometry))
     withRouteTitle(state, canvas, request, title => keep(writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request)))
-  })
+  }))
   return refs
 }
 const drawings = Array.from({ length: 8 }, (_, at) => draw(SOURCES[at % SOURCES.length]!, `released-${at}-`))

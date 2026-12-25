@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { renderMermaidSVGWithReceipt, renderResolvedScene } from '../index.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
@@ -76,10 +77,11 @@ describe('Basalt Scene adapter', () => {
   // layout and the projection its final check certified.
   const surfaces: ReadonlyArray<readonly [string, string, (source: string) => unknown]> = [
     ['strict SVG and receipt', fixture('mermaid-3739.mmd'), source => renderMermaidSVGWithReceipt(source, { embedFontImport: false, layoutSafety: 'strict' })],
-    ['PNG and receipt', official('official/state:stateDiagram.md#16'), source => { const rendered = renderMermaidPNGWithReceipt(source); return { png: Buffer.from(rendered.png).toString('base64'), receipt: rendered.receipt } }],
+    // The certificate is read, so the render asks for it (plan decision 45).
+    ['PNG and receipt', official('official/state:stateDiagram.md#16'), source => { const rendered = withCertificationAsked('report', () => renderMermaidPNGWithReceipt(source)); return { png: Buffer.from(rendered.png).toString('base64'), receipt: rendered.receipt } }],
     ['resolved Scene', fixture('mermaid-660.mmd'), source => renderResolvedScene(source)],
     ['verify', official('official/state:stateDiagram.md#15'), source => verifyMermaid(source)],
-    ['a sketch look', fixture('mermaid-6337.mmd'), source => renderMermaidSVGWithReceipt(source, { embedFontImport: false, style: 'look:hand-drawn' })],
+    ['a sketch look', fixture('mermaid-6337.mmd'), source => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false, style: 'look:hand-drawn' }))],
     ['layout JSON', official('official/flowchart:flowchart.md#83'), source => layoutMermaidWithReceipt(source)],
   ]
   for (const [name, source, render] of surfaces) test(`the staged scope serves ${name} from Basalt's layout, identical to the public path`, () => {

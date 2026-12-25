@@ -489,6 +489,13 @@ for precedence and custom looks. This table is generated from runtime descriptor
 
 Inapplicable family-scoped fields produce `RENDER_OPTION_NOT_APPLICABLE` in a
 receipt. `onConfigDiagnostic` is a library callback outside serializable options.
+`certify: true` is also outside them: it computes the paint certificate during
+the render, so `receipt.layoutCertification` is ready when read. Without it a
+render computes none, and the first read of that field draws the same request
+again to answer. The certificate is the same either way and never refuses a
+drawing under `layoutSafety: 'report'`. SVG, PNG, layout and terminal renders
+accept it, the async browser entries included; their output, receipts and
+request digests do not change with it.
 For untrusted JSON, use `validateSerializableRenderOptions` or the
 [render-options JSON Schema](https://agentic-mermaid.dev/schemas/render-options.schema.json).
 Terminal-only controls are in the [ASCII reference](./ascii.md).

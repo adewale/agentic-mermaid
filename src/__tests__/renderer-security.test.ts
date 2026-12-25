@@ -432,7 +432,7 @@ describe('built-in direct writers keep hostile authored text inert', () => {
     const finish = (security: 'default' | 'strict') => {
       const request = resolveRenderRequestForExecution('pie\n  "a" : 1', { security }, 'svg')
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" width="9" height="9"><rect width="9" height="9" fill="url(http://zq.example/f#a)" /></svg>'
-      return finishBackendGraphicalDrawing(request, svg, true, undefined, { bg: '#fff', fg: '#111' }, false, [], undefined, true).diagnostics
+      return finishBackendGraphicalDrawing(request, svg, true, undefined, undefined, { bg: '#fff', fg: '#111' }, false, [], undefined, true).diagnostics
     }
     expect(() => finish('strict')).toThrow('OutputSecurityPolicy strict verification failed')
     expect(finish('default')).toEqual([{ code: 'EXTERNAL_REFERENCE', reference: 'fill=url(http://zq.example/f#a)' }])

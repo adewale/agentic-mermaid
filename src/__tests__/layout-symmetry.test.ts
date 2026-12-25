@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import type { Point, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
@@ -31,7 +32,8 @@ G --> H`
   const root = node(positioned, 'A'), isolated = node(positioned, 'F'), otherRoot = node(positioned, 'G')
   expect(isolated.x - root.x - root.width).toBeGreaterThanOrEqual(28)
   expect(otherRoot.x - isolated.x - isolated.width).toBeGreaterThanOrEqual(28)
-  expect(renderMermaidSVGWithReceipt(source).receipt.layoutCertification?.status).toBe('passed')
+  // The certificate is read, so the render asks for it (plan decision 45).
+  expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)).receipt.layoutCertification?.status).toBe('passed')
 })
 
 const C_FIVE_WAY_FAN_IN = `flowchart TD

@@ -11,6 +11,9 @@ import { runSourceToolIsolated, SourceToolExecutor, type RenderProcess } from '.
 import { sourceToolMessage, SourceToolMessageLimitError, type SourceToolRequest } from '../mcp/source-tool-message.ts'
 import { SourceRenderProcess } from '../mcp/source-render-process.ts'
 import { SOURCE_TOOL_RESULT_BYTES } from '../mcp/source-worker-limits.ts'
+import { runSourceTool } from '../mcp/source-tools.ts'
+import { runLocalPngTool } from '../mcp/png-tool.ts'
+import { withPerformanceObserver } from '../performance-observations.ts'
 
 const temp = useTempDirs('am-source-tools-')
 const runHeapChild = useTestChildren(10_000)
@@ -521,5 +524,28 @@ describe('render process message and generation boundaries', () => {
     const renderer = renderers[1]!
     renderer.reply(renderer.sent[0]!.id, { ok: true })
     expect(await recovered).toEqual({ ok: true })
+  })
+})
+
+// Certification is opt-in (plan decision 45): a render tool computes none
+// unless the caller passes certify: true, and its JSON result, which
+// serializes the receipt, cannot compute one by accident.
+describe('MCP render tools certify only when asked', () => {
+  const certified = (run: () => unknown): [Record<string, any>, number] => {
+    let checked = 0
+    const value = withPerformanceObserver(event => { if (event.kind === 'work' && (event.owner === 'paint-certification' || event.owner === 'terminal-certification')) checked += event.units }, run)
+    return [JSON.parse(JSON.stringify(value)), checked]
+  }
+  const tools = {
+    render_svg: (args: Record<string, unknown>) => runSourceTool('render_svg', args),
+    render_png: (args: Record<string, unknown>) => runLocalPngTool(args),
+    render_ascii: (args: Record<string, unknown>) => runSourceTool('render_ascii', args),
+  }
+  for (const [tool, run] of Object.entries(tools)) for (const receipt of ['summary', 'full']) for (const certify of [false, true]) test(`${tool} receipt ${receipt}${certify ? ' certify' : ''}`, () => {
+    // A source of its own, so no earlier render's cache entry answers.
+    const [payload, checked] = certified(() => run({ source: `flowchart LR\n  Mcp${tool}${receipt}${certify} --> B`, receipt, ...certify ? { certify } : {} }))
+    expect(payload.ok).toBe(true)
+    expect(checked > 0).toBe(certify)
+    expect(payload.receipt.layoutCertification?.status).toBe(certify ? 'passed' : undefined)
   })
 })

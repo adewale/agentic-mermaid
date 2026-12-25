@@ -39,7 +39,8 @@ Flags:
   --system-fonts         For render png: load every OS font, so diagrams can name installed families
   --suppress <CODES>     For verify: comma-separated WarningCodes to suppress
   --label-cap <N>        For verify: LABEL_OVERFLOW char cap (default 40)
-  --certificates         For render --format layout: include route/family certificates
+  --certificates         For render: compute the paint certificate and include it in the receipt
+                         (with --format layout, also route/family certificates)
   --gantt-today <DATE>   For render: draw the gantt today marker at DATE (rendering never reads the wall clock)
   --target-width <CELLS> Hard terminal-cell bound for ASCII/Unicode output
   --timeout <SECONDS>    For render, verify, mutate, describe, preview, render-markdown: stop the
@@ -72,7 +73,9 @@ export const COMMAND_HELP: Record<string, string> = {
   render: `am render <file|-> [--format ${CLI_RENDER_FORMATS.join('|')}] [--json]
 Render a diagram. Default is ${DEFAULT_CLI_RENDER_FORMAT.toUpperCase()}.
 ${cliRenderFormatHelpLines()}
-  --certificates     With --format layout, include route/family certificates
+  --certificates     Compute the paint certificate and include it in --json
+                    receipts (default: none is computed); with --format layout,
+                    also route/family certificates
   --style <S>       Style stack: comma-separated names and/or .json spec files,
                     merged left → right (e.g. --style hand-drawn,dracula or
                     --style ./brand.json). Applies to graphical and terminal

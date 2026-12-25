@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, layoutMermaid, layoutMermaidWithReceipt, parseRegisteredMermaid, describeMermaidFacts, verifyMermaid } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { getFamily, replaceFamilyForTest } from '../agent/families.ts'
@@ -641,7 +642,8 @@ describe('C4 measured pixel layout quality', () => {
     ['the bottom cap, two parallel and one reciprocal', 'C4Container\n  UpdateLayoutConfig($c4ShapeInRow="1")\n  ContainerDb(db, "DB")\n  Container(api, "API")\n  Rel(api, db, "Writes")\n  Rel(api, db, "Reads")\n  Rel(db, api, "Notifies")', 2],
     ['a bidirectional start marker', 'C4Context\n  SystemDb(db, "Store")\n  System(app, "App")\n  BiRel(db, app, "Syncs")', 1],
   ] as const)('an arrowhead on %s of a database stays in its outline band and certifies', (_name, source, count) => {
-    const { receipt, svg } = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const { receipt, svg } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source)), layout = layoutMermaidWithReceipt(source)
     expect(receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
     expect(layout.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [] })
     const db = layout.layout.nodes.find(node => node.id === 'db')!

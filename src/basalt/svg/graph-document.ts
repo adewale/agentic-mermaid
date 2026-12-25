@@ -23,6 +23,7 @@ import { imageLandscapePathLiteral, roundedHeaderPathLiteral, squareHeaderPathLi
 import { PaintLayoutCertificationError, type PaintLabelVisitor, type PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import { composeGeometryCertification } from '../../scene/geometry-certification.ts'
 import { paintCertificationRefuses, secureFinalGraphicalSvg } from '../../shared/graphical-output.ts'
+import { certificationAsked } from '../../shared/certification-ask.ts'
 import { paintViewportFromExtrema } from '../../scene/paint-viewport.ts'
 import { assertFinalSvgByteBudget, createFinalSvgByteBudget, SCENE_VALIDATION_LIMITS as LIMITS, isLongPathData, validateDirectSceneHeader } from '../../scene/scene-validation-core.ts'
 import { topRoundedRectOperands } from '../../scene/svg-writer.ts'
@@ -135,15 +136,22 @@ export interface WrittenGraphDocument {
   readonly admitPrecompact: () => void
   /** The header the Scene validator admits and the one paint is checked against. */
   readonly finalHeader: Omit<SceneDoc, 'parts'>
-  readonly header: Omit<SceneDoc, 'parts'>
   readonly viewport: Readonly<{ expanded: boolean; viewport: Readonly<{ x: number; y: number; width: number; height: number }> }>
-  /** What the paint checker reads: every mark's record, in paint order. */
+  /** The records the paint checker reads, kept only when the request asked
+   * for certification when it was written (plan decision 45). */
+  readonly paint?: WrittenGraphPaint
+  readonly bound: DrawnGraphBounds
+}
+
+/** What the paint checker reads of a written drawing. */
+export interface WrittenGraphPaint {
+  readonly header: Omit<SceneDoc, 'parts'>
+  /** Every mark's record, in paint order. */
   readonly inspection: ScenePaintGeometryInspection
   readonly gaps: readonly Readonly<{ id: string; message: string }>[]
   readonly labels: PaintLabelVisitor
   /** Whether the theme's shadow, which the checker does not describe, is drawn. */
   readonly shadow: boolean
-  readonly bound: DrawnGraphBounds
 }
 
 /** Write a finished layout, whose title phase is done. */
@@ -151,6 +159,9 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const native = prepareRouteDrawing(data, request), { title, descr: description } = request.source.accessibility
   const prefix = request.renderOptions.idPrefix ?? '', compact = request.renderOptions.compact ?? false
   const slab = native.source.geometry, boxes = slab.boxes
+  // The paint records only the certificate reads are kept for a request that
+  // asks for it; a late read of an unasked render draws again.
+  const asked = certificationAsked(request)
   // The running totals the Scene validator's limits are judged against.
   let points = 0, textCharacters = 0, longestPath = 0
 
@@ -358,7 +369,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const connectorMark = ({ lineStyle, endpoints, stroke, markers, route, at, contours, oriented, singleCubic, ...mark }: Connector): Mark => {
     const joins = route.kind === 'path' || at.length !== 2, anchors = { starts: [at[0]!], ends: [at.at(-1)!] }
     const written = { lineStyle, endpoints, stroke, markers, labels: [], route: { closed: false, contours } }
-    const regions = mark.hidden || !oriented ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
+    const regions = mark.hidden || !oriented || !asked ? [] : connectorMarkerReadRegions(written, { endpoints: anchors, midpoints: [], geometrySignature: (): never => { throw new TypeError('Known marker orientation must not read a geometry signature') } }, WORLD)
     const bounds = mark.hidden ? undefined : connectorPaintReadBounds(written, { bounds: () => route.bounds(), hasJoins: () => joins, anchors: () => anchors, midpoints: () => [], singleCubic: singleCubic ?? (() => undefined) }, undefined)
     return { ...mark, group: false, kind: 'connector', role: 'edge', elements: 1, text: false, ...(bounds ? { bounds } : {}),
       reads: connectorRead(lineStyle, endpoints, stroke, markers, { geometry: route, closed: false }, joins, regions) }
@@ -546,7 +557,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
     const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
     const has = !node.hidden && measured(node.bounds)
-    recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
+    if (asked) recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
       ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}),
       ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
     if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
@@ -559,9 +570,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   if (backdrop) plain += `\n<rect${attribute('width', recipe.width) + attribute('height', recipe.height) + attribute('fill', colour('var(--bg)')) + attribute('data-backdrop', 'page')} />`
   for (let at = 0; at < parts.length; at++) visit(parts[at]!, `scene.${at}`, 0, NO_ANCESTORS)
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
-  const inspection = recorder.finish()
-  retainUnmeasuredPaintText(inspection, unmeasured)
-  retainDirectPaintReadEmission(inspection, { uncertain: false, header })
+  const paint = asked ? writtenPaint() : undefined
 
   // The viewBox: the canvas joined with every painted envelope, unless some
   // paint is unmeasured.
@@ -572,15 +581,6 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const written = writeSvgDocument({ ...shell.attributes, viewBox, style: colors.css(shell.attributes.style), css: colors.css(shell.css), viewport: policy },
     chunks, { idPrefix: prefix, compact, title, description }, budget.start)
 
-  // Each labelled node's label box and the frame it must stay in.
-  const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
-  const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
-  for (const node of native.nodes) {
-    if (!node.metadata.label.trim()) continue
-    const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
-    const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
-    labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
-  }
   // Each part is counted once: the body's chunks hold every mark, except that
   // the header and definitions are charged as the source declares them, not as
   // written. A compound shape joins its parts with fewer breaks than elements.
@@ -592,20 +592,46 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     maxAggregateSerializationBytes: serializationBytes, maxSerializationBytesPerNode: serializationBytes, maxFinalSvgBytes: serializationBytes,
     maxDepth: deepest, maxTextLength: isLongPathData(longestPath) ? Infinity : longestPath, maxExtent: Math.max(finalHeader.width, finalHeader.height) }
   if (!withinDrawnGraphLimits(bound)) chargeDrawnGraph(parts, { header: shell.source, finalHeader, markers: defs.markers, colors: recipe.colors })
-  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, header,
+  return { svg: written.svg, request, compact, admitPrecompact: budget.assert, finalHeader, ...(paint ? { paint } : {}),
     viewport: { expanded: policy?.expanded ?? false, viewport: { x: policy ? n(policy.viewport.x) : 0, y: policy ? n(policy.viewport.y) : 0, width: n(policy?.viewport.width ?? recipe.width), height: n(policy?.viewport.height ?? recipe.height) } },
-    inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow, bound }
+    bound }
+
+  /** The checker's records: every mark's record, and each labelled node's
+   * label box and the frame it must stay in. */
+  function writtenPaint(): WrittenGraphPaint {
+    const inspection = recorder.finish()
+    retainUnmeasuredPaintText(inspection, unmeasured)
+    retainDirectPaintReadEmission(inspection, { uncertain: false, header })
+    const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
+    const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
+    for (const node of native.nodes) {
+      if (!node.metadata.label.trim()) continue
+      const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
+      const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
+      labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
+    }
+    return { header, inspection, gaps, labels: labelVisitor(labels), shadow: !!recipe.colors.shadow }
+  }
 }
 
-/** The checked paint, then the refusal and security the finished bytes pass
- * before they are returned. */
-export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: Readonly<{ uncertifiedLayout?: PaintLayoutCertification['geometry']; layoutCost?: PaintLayoutCertification['layoutCost'] }> | undefined,
-  use: (paint: PaintLayoutCertification, secure: () => FinishedGraphSvg) => T): T {
+type GraphLayoutPaint = Readonly<{ uncertifiedLayout?: PaintLayoutCertification['geometry']; layoutCost?: PaintLayoutCertification['layoutCost'] }>
+
+/** A written drawing's certificate: computed once, on the first ask, from the
+ * paint records the writer kept, and the same answer on every later ask. */
+export function writtenGraphCertificate(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined): () => PaintLayoutCertification {
+  let certificate: PaintLayoutCertification | undefined
+  return () => certificate ??= composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
+}
+
+/** The checked paint, for a caller who asked (plan decision 45), then the
+ * refusal and security the finished bytes pass before they are returned. */
+export function withWrittenGraphSvgPaint<T>(output: WrittenGraphDocument, layout: GraphLayoutPaint | undefined,
+  use: (paint: PaintLayoutCertification | undefined, secure: () => FinishedGraphSvg) => T): T {
   const request = output.request
   validateDirectSceneHeader(output.finalHeader)
-  const paint = composeGeometryCertification(certifyWrittenGraphPaint(output), layout?.uncertifiedLayout, layout?.layoutCost)
+  const paint = certificationAsked(request) ? writtenGraphCertificate(output, layout)() : undefined
   return use(paint, () => {
-    if (paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
+    if (paint && paintCertificationRefuses(request, paint)) throw new PaintLayoutCertificationError(paint)
     output.admitPrecompact()
     if (output.compact) assertFinalSvgByteBudget(output.svg, 'compacted SVG output')
     return secureFinalGraphicalSvg(request, output.svg)

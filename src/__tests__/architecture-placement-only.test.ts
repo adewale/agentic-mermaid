@@ -5,6 +5,7 @@ import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layo
 import { architectureLayoutMetrics, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { RenderOptions } from '../types.ts'
@@ -28,7 +29,8 @@ describe('Architecture placement-only ownership', () => {
     const model = parseArchitectureDiagram(toMermaidLines(source))
     const placed = layoutArchitectureOnBasalt(model, options, architectureLayoutMetrics(visual))
     const groups = placed.groups.flatMap(group => [group, ...group.children])
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     const tags = scanSvgStartTags(rendered.svg).map(tag => Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])))
     const bands = tags.filter(tag => tag.class === 'architecture-group-band')
     const titles = tags.filter(tag => tag.class === 'architecture-group-label')
@@ -70,7 +72,7 @@ for (const [name, backend] of backends) for (const [from, to] of [['R', 'L'], ['
   test(`custom Architecture rings reserve space, contact authored sides and retain family proof: ${name}/${from}`, () => {
     const source = `architecture-beta\njunction j\njunction unused\nservice b(server)[B]\nj:${from}<-->${to}:b`
     const options: RenderOptions = { ...backend, architecture: { visual: { junctionOuterRadius: 40 } } }
-    const rendered = renderMermaidSVGWithReceipt(source, options)
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     expect(rendered.receipt.layoutCertification?.status).toBe('passed')
     const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
     const junction = layout.nodes.find(node => node.id === 'j')!, unused = layout.nodes.find(node => node.id === 'unused')!

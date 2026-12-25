@@ -151,8 +151,9 @@ Response shape:
 The PNG travels as an MCP image content block, which clients hand to a model as
 an image; the JSON block carries its byte count and pixel dimensions. `receipt`
 is the summary view of the render request receipt (request digest, acceptance,
-any capability that was not selected, the layout certification verdict and
-diagnostics grouped by code); pass `receipt: "full"` for the complete receipt
+any capability that was not selected, the layout certification verdict when
+the call passed `certify: true`, and diagnostics grouped by code); pass
+`receipt: "full"` for the complete receipt
 with its appearance digest and execution decisions. `runtime` records rasterizer
 provenance (engine, binding, font sources, reproducibility). Both are also
 present on base64, file and URL responses. `warnings` always appears.

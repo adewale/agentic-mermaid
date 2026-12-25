@@ -1,8 +1,12 @@
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
+import { captureRenderScope } from '../shared/render-scope.ts'
+import { observeWork } from '../performance-observations.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { frameContains, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
-import { positionedPaintCertification } from '../scene/positioned.ts'
+import { positionedPaintCertification, validatePositionedDrawing } from '../scene/positioned.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
-import { PaintLayoutCertificationError, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { PaintLayoutCertificationError, retainRenderedPaintCertification, type PaintLayoutCertification } from '../scene/paint-certification.ts'
 // ============================================================================
 // Canonical positioned-artifact → RenderedLayout projections.
 //
@@ -131,12 +135,38 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
   }
   const rendered = stampFamilyKind(d.kind, view)
   if (descriptor.lowerScene && !d.kind.startsWith('family:')) {
-    const certification = positionedPaintCertification(request, result)
-    if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
-    retainRenderedPaintCertification(rendered, certification)
-    if (options.debug) rendered.paintCertification = certification
+    // Computed for a caller who asks (verify, strict, debug); otherwise on the
+    // first read of the layout's certificate (plan decision 45). The drawing
+    // is validated on every call either way.
+    if (certificationAsked(request) || options.debug) {
+      const certification = positionedPaintCertification(request, result)
+      if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
+      retainRenderedPaintCertification(rendered, certification)
+      if (options.debug) rendered.paintCertification = certification
+    } else {
+      validatePositionedDrawing(request, result)
+      // A read lays the request out again, asking, as a graphical render's
+      // late read draws it again (certificateOnRequest): keeping this
+      // layout's drawing for it would keep the drawing alive as long as the
+      // caller keeps the layout (review R26-3). Layout is deterministic, so
+      // the certificate describes the layout returned.
+      retainRenderedPaintCertification(rendered, lateLayoutCertificate(d.kind, request, options))
+    }
   }
   return { request, layoutResult: result, positioned: result.positioned, rendered }
+}
+
+/** A layout's certificate read late: the request laid out again under the
+ * ask (review R26-3), with request-local caches as the layout had, so the
+ * relayout fills no process-wide cache. Its own function, so the closure
+ * holds only these arguments and not the layout result its caller's other
+ * closures capture. */
+function lateLayoutCertificate(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions): () => PaintLayoutCertification {
+  const scope = captureRenderScope()
+  return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+    observeWork('certificate-rerender', 1)
+    return positionedPaintCertification(request, positionResolvedFamily(kind, request, request.source, options))
+  })))
 }
 
 /** Reject unsupported action projection before any drawing hook can run. */

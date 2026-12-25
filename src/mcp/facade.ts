@@ -13,6 +13,7 @@ import { BUILTIN_FAMILY_METADATA } from '../agent/family-registry.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { ParsedDiagramFamilyMismatchError, RenderCapabilityError } from '../render-contract.ts'
 import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import type { CodeModeHostPolicy } from '../render-host-policy.ts'
 
 export type ExecutionTraceCall =
@@ -616,7 +617,12 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
           cloned!.onProjectionDiagnostic = (diagnostic: unknown) => projectionDiagnostics.push(diagnostic)
         }
         const rawInput = rawOf(input)
-        const rendered = hostCall(() => ((target as any)[prop] as (diagram: any, options?: any) => unknown)(rawInput, cloned), typeof rawInput === 'string' ? { source: rawInput } : {})
+        const render = () => ((target as any)[prop] as (diagram: any, options?: any) => unknown)(rawInput, cloned)
+        // A receipt crosses the boundary below as data, its certificate
+        // included, so a call that returns one asks for it in the same render
+        // instead of drawing again when the clone reads it (plan decision 45).
+        // A call that returns no receipt is not charged a certificate.
+        const rendered = hostCall(String(prop).endsWith('WithReceipt') ? () => withCertificationAsked('report', render) : render, typeof rawInput === 'string' ? { source: rawInput } : {})
         for (const diagnostic of configDiagnostics) configCallback(harden(jsonClone(diagnostic)))
         for (const diagnostic of projectionDiagnostics) projectionCallback(harden(jsonClone(diagnostic)))
         // Render artifacts/receipts are immutable host records. Clone to an

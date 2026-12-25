@@ -24,6 +24,7 @@ import type { AnyPort, Point, PositionedEdge, PositionedGraph, PositionedGroup, 
 import { EDGE_FORMS, renderEdgeLine } from './helpers/edge-vocabulary.ts'
 import { gen } from '../../eval/overlap-audit/generators.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { labelRectangle } from '../route-contracts.ts'
 import { LABEL_PILL_PADDING } from '../shared/edge-label-geometry.ts'
 import { resolveRenderStyle } from '../styles.ts'
@@ -223,7 +224,8 @@ describe('outward exact endpoint approaches', () => {
     const seats = layoutMermaid(parsed.value, look ? { style: [look] } : {}).edges.filter(edge => edge.to === 'B' && ['A', 'C', 'M'].includes(edge.from)).map(edge => edge.path.at(-1)![1]!).sort((a, b) => a - b)
     expect(seats).toHaveLength(3)
     expect(Math.min(seats[1]! - seats[0]!, seats[2]! - seats[1]!)).toBeGreaterThanOrEqual(apart)
-    expect(renderMermaidSVGWithReceipt(source, look ? { style: [look] } : {}).receipt.layoutCertification?.status).toBe('passed')
+    // The certificate is read, so the render asks for it (plan decision 45).
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, look ? { style: [look] } : {})).receipt.layoutCertification?.status).toBe('passed')
   })
   // A seat the arrival rule gives an end keeps a last run long enough for
   // its whole marker (terminalHookLength): a thick arrowhead, or one in a
@@ -850,7 +852,7 @@ describe('label candidate endpoint clearance', () => {
   it.each(['BT', 'TD'])('keeps duplicate terminal occurrences visible after shared-trunk label repair in %s', direction => {
     const source = [`flowchart ${direction}`, 'A[(Node 2-3)]', 'B{Node 2-5}', 'C(Node 2-0)', 'D((Node 2-7))',
       'A -->|edge 4 xxxxxxx| B', 'D -->|another long label xxxxxxxxxxxxx| B', 'A --> C', 'B --> C', 'A --> B', 'D --> B'].join('\n')
-    const rendered = renderMermaidSVGWithReceipt(source, { graphLayout: {} })
+    const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
     const tags = scanSvgStartTags(rendered.svg).map(tag => ({ name: tag.name, attrs: Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value])) }))
     const connectors = tags.filter(tag => tag.attrs.class?.split(/\s+/).includes('edge'))
     expect(connectors.map(tag => [tag.attrs['data-from'], tag.attrs['data-to']])).toEqual([
@@ -3656,7 +3658,7 @@ it('new terminal detour never changes a simple route into selfcontact',()=>{
 })
 it('website Cloud source retains all authored nodes, groups, markers and literal bands crossed only beside their titles',async()=>{
  const source="graph TD\n  subgraph Cloud\n    subgraph us-east [US East Region]\n      A[Web Server] --> B[App Server]\n    end\n    subgraph us-west [US West Region]\n      C[Web Server] --> D[App Server]\n    end\n  end\n  E[Load Balancer] --> A\n  E --> C"
- const result=renderMermaidSVGWithReceipt(source,{idPrefix:'cloud-owner-'})
+ const result=withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source,{idPrefix:'cloud-owner-'}))
  expect(result.receipt.layoutCertification?.status).toBe('passed')
  const tags=[...result.svg.matchAll(/<polyline\b[^>]*data-from="([^"]+)"[^>]*data-to="([^"]+)"[^>]*>/g)]
  expect(tags.map(m=>`${m[1]}->${m[2]}`).sort()).toEqual(['A->B','C->D','E->A','E->C']);expect(tags.every(m=>m[0].includes('marker-end='))).toBe(true)

@@ -12,6 +12,7 @@ import * as assertions from '../../scene/assertions.ts'
 import type { PaintLayoutCertification } from '../../scene/paint-certification.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import type { RenderOptions } from '../../types.ts'
+import { withCertificationAsked } from '../../shared/certification-ask.ts'
 import { withoutCertificationOperations } from './certification-operations.ts'
 import { onOriginalPath } from './original-path.ts'
 
@@ -25,11 +26,12 @@ function directly<T>(run: () => T): T {
   try { return uncached(run) } finally { crossChecks.mockRestore() }
 }
 
-/** Public renders on Basalt's pipeline. */
-export function onBasalt<T>(run: () => T): T { return directly(() => withBasaltPublicSvg(run)) }
+/** Public renders on Basalt's pipeline. They ask for certification (plan
+ * decision 45), as these helpers compare and read certificates. */
+export function onBasalt<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => withBasaltPublicSvg(run))) }
 
 /** The same renders on the original pipeline. */
-export function onOriginal<T>(run: () => T): T { return directly(() => onOriginalPath(run)) }
+export function onOriginal<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => onOriginalPath(run))) }
 
 export interface BasaltRender extends ReturnType<typeof renderMermaidSVGWithReceipt> {
   /** The drawing this render's one paint certification read, and its result. */
@@ -37,16 +39,17 @@ export interface BasaltRender extends ReturnType<typeof renderMermaidSVGWithRece
   readonly paint: PaintLayoutCertification
 }
 
-/** A finished layout's title phase, then its bytes. */
-export function writeFinished({ state, canvas, request }: { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest }): WrittenGraphDocument {
-  return routeTitle.withRouteTitle(state, canvas, request, title => writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request))
+/** A finished layout's title phase, then its bytes, with the paint records a
+ * certificate reads unless `asked` is false. */
+export function writeFinished({ state, canvas, request }: { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest }, asked = true): WrittenGraphDocument {
+  const write = () => routeTitle.withRouteTitle(state, canvas, request, title => writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request))
+  return asked ? withCertificationAsked('report', write) : write()
 }
 
 /** What the paint checker reads of each written mark, in paint order. */
 export function paintRecords(output: WrittenGraphDocument) {
-  return output.inspection.primitives.map(primitive => ({ primitive, read: paintPrimitiveReadSource(primitive)! }))
+  return output.paint!.inspection.primitives.map(primitive => ({ primitive, read: paintPrimitiveReadSource(primitive)! }))
 }
-/** The writer's paid paint work, and whether any of it stayed uncertain. */
 
 /** One public render, with the document Basalt wrote for it. */
 export function renderOnBasalt(source: string, options: RenderOptions = {}, render: typeof renderMermaidSVGWithReceipt = renderMermaidSVGWithReceipt): BasaltRender {

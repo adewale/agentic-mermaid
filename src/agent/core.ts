@@ -2,7 +2,8 @@ export { ResolvedSceneError, type ResolvedSceneFeature } from '../scene/resolved
 export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResolvedScene } from '../resolved-scene.ts'
 export { RESOLVED_SCENE_VERSION, type ResolvedScene } from '../scene/resolved-types.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
-import { renderedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { hasRetainedPaintCertification, retainedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 // ============================================================================
 // agentic-mermaid — runtime-neutral agent surface (v4).
 // Everything here is pure JS/TS (elkjs bundled build included) and safe to
@@ -436,7 +437,8 @@ import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
-import { layoutResolvedFamilyToRendered } from './family-layouts.ts'
+import { positionResolvedFamilyArtifact } from './family-layouts.ts'
+import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
@@ -492,11 +494,21 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
     diagram = parsed.value
   }
   const family = kind ?? diagram.kind
-  const familyLayout = layoutResolvedFamilyToRendered({ kind: family }, request, { debug })
-  if (!familyLayout) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  const artifact = positionResolvedFamilyArtifact({ kind: family }, request, { debug })
+  if (!artifact) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  const familyLayout = artifact.rendered
+  // An uncertified drawn layout is recorded as a graphical receipt records it
+  // (owner decision 63), asked or not.
+  const uncertified = artifact.layoutResult.uncertifiedLayout
+  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ..._receiptOf(request), uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : _receiptOf(request)
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
-    receipt: { ..._receiptOf(request), ...(renderedPaintCertification(familyLayout) ? { layoutCertification: renderedPaintCertification(familyLayout) } : {}) },
+    // The certificate is read when the receipt's field is (plan decision 45),
+    // from what Basalt retained, never from the returned layout's writable
+    // `paintCertification` (review R28-2).
+    receipt: hasRetainedPaintCertification(familyLayout)
+      ? withLazyReceiptCertification(receipt, () => retainedPaintCertification(familyLayout))
+      : receipt,
   }
 }
 
@@ -516,8 +528,7 @@ function enrichRenderedLayout(d: ParsedDiagram, layout: RenderedLayout, opts: La
     const renderedIds = new Set<string>([...layout.nodes, ...layout.groups, ...layout.edges].map(element => element.id))
     next.actions = (d.body.kind === 'extension' || d.body.kind === 'preserved' ? [] : collectRenderedActionRecords(d as ValidDiagram)).filter(a => renderedIds.has(a.target)).map(a => ({ ...a, regionId: a.regionId ?? `node:${a.target}` }))
   }
-  const certification = renderedPaintCertification(layout)
-  if (certification) retainRenderedPaintCertification(next, certification)
+  if (hasRetainedPaintCertification(layout)) retainRenderedPaintCertification(next, () => retainedPaintCertification(layout)!)
   return next
 }
 

@@ -62,7 +62,9 @@ if (scenario === 'normal' || scenario === 'deferred') {
       assert.equal(nativeResolutions.mock.calls.length - before.nativeResolutions, lazy && input === source ? 1 : 0, 'resolve one actual native operation across dependency retries')
       const emitted = writes.mock.calls.length - before.writes
       assert.equal(emitted, native && repeat === 0 ? 1 : 0)
-      assert.equal(checks.mock.calls.length - before.checks, emitted)
+      assert.equal(checks.mock.calls.length - before.checks, 0, 'a render that does not ask computes no certificate')
+      assert.ok(result.receipt.layoutCertification)
+      assert.equal(checks.mock.calls.length - before.checks, emitted, 'asking certifies the written drawing once; a later ask on a hit reuses it')
       assert.equal(stages.mock.calls.length > before.stages, native && repeat === 0, 'positive native execution, including after dependency awaits')
       rows.push(result)
     }
@@ -103,7 +105,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
   assert.ok(result.svg.length > 0)
   assert.equal(policies, 1)
   assert.equal(writes.mock.calls.length, 1)
-  assert.equal(checks.mock.calls.length, 1)
+  assert.equal(checks.mock.calls.length, 0)
   assert.ok(stages.mock.calls.length > 0)
   assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ policy: true }))
@@ -116,7 +118,7 @@ if (scenario === 'normal' || scenario === 'deferred') {
     assert.ok(result.svg.length > 0)
     assert.equal(inheritedReads, 0)
     assert.equal(writes.mock.calls.length, 1, 'absent captured selection preserves the actual synchronous scope')
-    assert.equal(checks.mock.calls.length, 1)
+    assert.equal(checks.mock.calls.length, 0)
   } finally { delete (Object.prototype as { stagedGraphicalRenderer?: unknown }).stagedGraphicalRenderer }
   console.log(JSON.stringify({ inherited: true }))
 } else throw new Error(`Unknown scenario ${scenario}`)

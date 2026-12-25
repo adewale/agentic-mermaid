@@ -162,7 +162,9 @@ Gantt has no implicit clock read: pass `ganttToday` to draw today's marker.
 Results are compact by default: MCP render tools return a summary receipt,
 `render_png` returns an MCP image content block, `am verify` prints the compact
 verify payload and `am capabilities` the index. Pass `receipt: "full"`,
-`output: "base64"` or `--full` when you need the complete result.
+`output: "base64"` or `--full` when you need the complete result. Render
+receipts carry no layout certificate unless you ask: pass MCP `certify: true`
+or `am render --certificates`, or run verify, which certifies.
 
 Flowchart labels containing punctuation should be quoted. In a quoted label,
 `\n` is a line break and canonical serialization uses `<br>`. A group is

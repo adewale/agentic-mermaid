@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -202,7 +203,8 @@ describe('canonical PNG output-option authority', () => {
 
   test('the hosted PNG parity helper bootstraps built-in families in a fresh process', async () => {
     const source = 'flowchart LR\n  A[Start 漢] --> B[Finish]'
-    const rendered = renderMermaidPNGWithReceipt(source, {
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const rendered = withCertificationAsked('report', () => renderMermaidPNGWithReceipt(source, {
       style: ['watercolor', 'paper'],
       seed: 13,
       padding: 19,
@@ -211,7 +213,7 @@ describe('canonical PNG output-option authority', () => {
       background: '#123456',
       fitTo: { width: 96 },
       onWarning: () => {},
-    })
+    }))
     const projection = renderPortablePngGraphicalProjection(source, {
       style: ['watercolor', 'paper'],
       seed: 13,
@@ -337,8 +339,8 @@ describe('canonical PNG output-option authority', () => {
 
   test('all graphical PNG substrates share a concrete artifact background and receipt identity', () => {
     const options = { bg: 'hsl(0 100% 50%)', security: 'strict' } as const
-    const native = renderPngGraphicalProjection(SOURCE, options, { scale: 0.1 })
-    const portable = renderPortablePngGraphicalProjection(SOURCE, options, { scale: 0.1 })
+    const native = withCertificationAsked('report', () => renderPngGraphicalProjection(SOURCE, options, { scale: 0.1 }))
+    const portable = withCertificationAsked('report', () => renderPortablePngGraphicalProjection(SOURCE, options, { scale: 0.1 }))
 
     expect(native.rasterBackground).toBe('#ff0000')
     expect(portable.rasterBackground).toBe(native.rasterBackground)
@@ -355,7 +357,7 @@ describe('canonical PNG output-option authority', () => {
     ['an 8px fit width', { fitTo: { width: 8 } }, 'unverified'],
   ] as const)('a PNG rasterized at %s (%o) carries a %s paint certificate', (_name, output, status) => {
     const source = 'flowchart LR\n  A --> B'
-    for (const projection of [renderPngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 }), renderPortablePngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 })]) {
+    for (const projection of [withCertificationAsked('report', () => renderPngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 })), withCertificationAsked('report', () => renderPortablePngGraphicalProjection(source, {}, { ...output, minLabelPx: 0 }))]) {
       const certification = projection.receipt.layoutCertification as unknown as { status: string; minimumDeviceScale: number; issues: { code: string }[] }
       const viewBox = projection.svg.match(/viewBox="[^"]*? [^"]*? ([^" ]+) ([^" ]+)"/)!.slice(1).map(Number)
       const scale = Math.min(projection.rasterDimensions.width / viewBox[0]!, projection.rasterDimensions.height / viewBox[1]!)

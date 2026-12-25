@@ -9,6 +9,7 @@
 // every mechanism and are HARD-clean for nodeOverlaps/edgeThroughNode with the
 // fix; each shows nodeOverlaps and/or edgeThroughNode without it.
 import { describe, test, expect } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { parseMermaid } from '../parser.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import { convertToElkFormat, LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
@@ -79,7 +80,8 @@ describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocke
     expect([edge.source, edge.target]).toEqual(relationship.startsWith('G') ? ['G', 'A'] : ['A', 'G'])
     expect(invalidEndpointApproaches(edge, edge.source === 'A' ? leaf : undefined, edge.target === 'A' ? leaf : undefined)).toBe(0)
     for (let index = 1; index < edge.points.length; index++) expect(segmentEntersBox(edge.points[index - 1]!, edge.points[index]!, rectangleFromSize(leaf.x, leaf.y, leaf.width, leaf.height))).toBe(false)
-    expect(renderMermaidSVGWithReceipt(source, { graphLayout: {} }).receipt.layoutCertification?.status).toBe('passed')
+    // The certificate is read, so the render asks for it (plan decision 45).
+    expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} })).receipt.layoutCertification?.status).toBe('passed')
   })
 
   test('a no-move containing-frame constraint preserves its owned route and label; a real shove still reconnects', () => {
@@ -195,7 +197,7 @@ describe('rank reconnection preserves owned header-safe geometry', () => {
       const corpus = JSON.parse(readFileSync(join(import.meta.dir, '../../eval/mermaid-docs-corpus/corpus.json'), 'utf8')) as Array<{ family: string; index: number; source: string }>
       const source = corpus.find(sample => sample.family === 'flowchart' && sample.index === 98)!.source
       expect(() => renderMermaidSVGWithReceipt(source, options)).not.toThrow()
-      const rendered = renderMermaidSVGWithReceipt(source, options)
+      const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
       expect(rendered.receipt.layoutCertification?.status).toBe('passed')
       const tags = scanSvgStartTags(rendered.svg).map(tag => Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])))
       expect(tags.filter(tag => tag.class === 'node').map(tag => tag['data-id']).sort()).toEqual(['bottom1', 'bottom2', 'outside', 'top1', 'top2'])

@@ -1,4 +1,5 @@
 import { buildInkTree, type InkTree } from '../shared/ink-index.ts'
+import { observeWork } from '../performance-observations.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { expandSceneBounds, paintedStrokeExtent, unionSceneBounds, transformedBounds, type TypedPathSegment } from './bounds.ts'
 import { convexPolygonsOverlap, type Point2D } from '../shared/transformed-bounds.ts'
@@ -11,7 +12,7 @@ import { composeMatrices, inverseMatrix, transformMatrix, transformPoint } from 
 import { type MarkerPaintPiece } from './marker-paint-pieces.ts'
 import { createPaintWork, directEmissionWorkOf, hasDirectEmissionOccurrence, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
 import { leastStretch, MIN_DEVICE_SCALE, skippableSegment } from './stroke-joins.ts'
-import { paintEnvelopeExtrema, paintViewportFromExtrema, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
+import { paintViewport, PAINT_ARITHMETIC_NOISE as ARITHMETIC_NOISE, type PaintViewport } from './paint-viewport.ts'
 import { CLIPPED_MARKER_PAINT, CLIPPED_RETAINED_PAINT, FIXED_VIEWPORT_PAINT, MAX_ISSUES, MAX_OCCLUSION_PAIRS, TOLERANCE, box, boxCorners, compareMarkerPaintSeparation, compareMarkerStrokeInk, contains, emittedEndpointMarker, lineCrossesInterior, markerHasInk, markerInkWitnesses, markerMayHaveOpaqueFill, markerPaintIdentity, openPolylineReach, orderedPaintQuery, outsideFilledBody, outsideMarkerPolygon, overlaps, paintPathSegments, pointBounds, possibleShapeFill, prepareReadMarkerPolygonInk, roundedCover, separatedCubicStroke, separatedStraightStroke, solidInteriors, tree, viewportBox, type DirectPaintHeader, type MarkerPolygonProof, type Surface, type Tree } from './paint-kernels.ts'
 export { MAX_OCCLUSION_PAIRS, MAX_ISSUES, TOLERANCE, contains, readPaintPathRing, paintPathRings, markerInkWitnesses, markerHasInk, prepareMarkerPolygonInk, compareMarkerStrokeInk } from './paint-kernels.ts'
 export type { DirectPaintHeader, PaintPathRingSegments, MarkerPolygonProof } from './paint-kernels.ts'
@@ -67,9 +68,28 @@ export function paintCertificationAtDeviceScale(certification: PaintLayoutCertif
   })
 }
 
-const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertification>()
-export function retainRenderedPaintCertification(layout: RenderedLayout, certification: PaintLayoutCertification): void { renderedCertificates.set(layout, certification) }
-export function renderedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined { return layout.paintCertification ?? renderedCertificates.get(layout) }
+const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertification | (() => PaintLayoutCertification)>()
+/** Retain a layout's certificate, or how to compute it on its first read
+ * (plan decision 45). */
+export function retainRenderedPaintCertification(layout: RenderedLayout, certification: PaintLayoutCertification | (() => PaintLayoutCertification)): void { renderedCertificates.set(layout, certification) }
+/** Whether Basalt retained a certificate for a layout it returned. */
+export function hasRetainedPaintCertification(layout: RenderedLayout): boolean { return renderedCertificates.has(layout) }
+/** A layout's certificate as it stands: its own `paintCertification` (a debug
+ * layout, or one a caller hands back), else the retained one. */
+export function renderedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined {
+  return layout.paintCertification ?? retainedPaintCertification(layout)
+}
+/** The certificate Basalt retained for a layout it returned, never the
+ * layout's own `paintCertification`, which its caller can write: a receipt
+ * reads this, so a write before its first read cannot forge it (review
+ * R28-2). */
+export function retainedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined {
+  const retained = renderedCertificates.get(layout)
+  if (typeof retained !== 'function') return retained
+  const certification = retained()
+  renderedCertificates.set(layout, certification)
+  return certification
+}
 
 
 const CARD_ROLES = new Set(['node', 'service', 'class-box', 'entity'])
@@ -100,10 +120,6 @@ export interface PaintCertificationOptions {
   /** The writer has already chosen and emitted this viewport. Check it in
    * place; certification must not calculate another repair after emission. */
   readonly emittedViewport?: { readonly expanded: boolean; readonly viewport: PaintViewport }
-  /** The caller counts the checker's own work (decision 15): the count starts
-   * from zero rather than from the emission's paid prefix. A check the shared
-   * limits stop is reported as CHECK_BUDGET and never certified. */
-  readonly ownWork?: Readonly<Record<string, never>>
 }
 
 /** Compatibility adapter for the existing projection's declaration order. The
@@ -119,6 +135,7 @@ export function certifyDirectPaint(scene: DirectPaintHeader, inspection: ScenePa
 /** The full existing predicate/receipt controller. Its input remains subject
  * to the same emission binding; a scalar label visitor is not paint evidence. */
 export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePaintGeometryInspection, visitLabels?: PaintLabelVisitor, options: PaintCertificationOptions = {}): PaintLayoutCertification {
+  observeWork('paint-certification', 1)
   const issues: PaintCertificationIssue[] = []
   let failed = false, unverified = false
   const issue = (value: PaintCertificationIssue, failure = false): void => {
@@ -144,10 +161,10 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   if (conditional) issue({ code: 'CONDITIONAL_PAINT', message: `${conditional} primitives depend on unresolved paint or interaction state` })
   if (options.outputSupported === false || scene.family.startsWith('family:')) outputScope('Selected backend, style or external family has no built-in final-paint proof')
   for (const gap of options.outputGaps ?? []) issue({ code: 'OUTPUT_SCOPE', id: gap.id, message: gap.message })
-  const emitted = options.emittedViewport, extrema = emitted ? undefined : paintEnvelopeExtrema(scene.width, scene.height, inspection.primitives)
+  const emitted = options.emittedViewport
   const { repaired, viewport } = emitted
     ? { repaired: emitted.expanded, viewport: Object.freeze({ x: emitted.viewport.x, y: emitted.viewport.y, width: emitted.viewport.width, height: emitted.viewport.height }) }
-    : paintViewportFromExtrema(scene.width, scene.height, extrema!.x0, extrema!.y0, extrema!.x1, extrema!.y1, options.fixedViewport)
+    : paintViewport(scene.width, scene.height, inspection, options.fixedViewport)
   const finalBounds = viewportBox(viewport)
   if (repaired && inspection.primitives.some(primitive => {
     const node = paintPrimitiveReadSource(primitive)
@@ -164,11 +181,12 @@ export function certifyPaintReads(scene: DirectPaintHeader, inspection: ScenePai
   visitLabels?.(label)
   if (emissionWork?.uncertain) outputScope('Emitted document context or marker resource differs from retained paint evidence')
   let pairs = 0
-  // The original retained-Scene path starts this same predicate controller
-  // without a direct-drawing capture prefix; a caller counting its own work
-  // starts from zero too, though a spent emission stays spent. Context and
-  // occurrence uncertainty above remains binding in every model.
-  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, options.ownWork ? { operations: 0, exhausted: emissionWork?.exhausted ?? false } : emissionWork?.workModel === 'retained-scene' ? undefined : emissionWork), work = budget.step
+  // The checker continues from the work the original renderer's capture paid,
+  // if it recorded any; a drawing whose emission recorded none (the Basalt
+  // writer's, decision 15) starts from zero. A check the shared limits stop
+  // is reported as CHECK_BUDGET and never certified. Context and occurrence
+  // uncertainty above remains binding either way.
+  const budget = createPaintWork(MAX_OCCLUSION_OPERATIONS, emissionWork), work = budget.step
   const surfaces = tree(solidInteriors(scene, inspection.primitives), work)
   type TextBatch = { bounds: Rectangle; order: number; count: number; surfaces?: Surface[] | null }
   const textBatches = new Map<readonly SceneOwner[], TextBatch>(), texts: ScenePaintPrimitive[] = [], connectors: ScenePaintPrimitive[] = []

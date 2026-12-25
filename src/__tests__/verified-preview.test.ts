@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getFamily, knownBuiltinFamilies, replaceFamilyForTest } from '../agent/families.ts'
@@ -81,7 +82,8 @@ describe('one positioned artifact for preview and verification', () => {
       : `flowchart TB\nsubgraph One\n A --> B\nend\nsubgraph Two\n C --> D\nend\n${frame ? 'One' : 'B'} -->|handoff| C`
     const options = { security: 'strict' as const, embedFontImport: false,
       graphLayout: {} }
-    const expected = renderMermaidSVGWithReceipt(source, options)
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
     const expectedVerification = verifyMermaid(source, { renderOptions: options })
     const descriptor = getFamily('flowchart')!, stages: string[] = []
     let calls = 0
@@ -105,7 +107,7 @@ describe('one positioned artifact for preview and verification', () => {
     for (const id of knownBuiltinFamilies()) {
       const descriptor = getFamily(id)!, source = descriptor.example
       const options = { security: 'strict' as const, style: ['crisp', 'paper'], idPrefix: 'preview-test-' }
-      const expected = renderMermaidSVGWithReceipt(source, options)
+      const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
       const expectedVerification = verifyMermaid(source, { renderOptions: options })
       let calls = 0
       const restore = replaceFamilyForTest(id, { ...descriptor, layout: context => { calls++; return descriptor.layout!(context) } })

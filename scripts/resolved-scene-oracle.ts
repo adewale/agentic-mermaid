@@ -51,10 +51,10 @@ function marked(spec: Spec): { svg: string; marked: string; family: string; doc:
   const request = resolveRenderRequestForExecution(spec.source, options, 'svg')
   const plan = resolvedRenderExecutionPlanOf(request)
   const capture = createScenePartCapture()
-  const { svg, layoutCertification } = renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), [], capture)
+  // The drawing's own viewport repair, decided on every render; a certificate
+  // is computed only when asked (plan decision 45).
+  const { svg, repairedViewport: viewport } = renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), [], capture)
   if (svg !== am.renderMermaidSVG(spec.source, options)) throw new Error('Part capture changed the output')
-  const viewport = plan.backend?.inputName === 'default' && layoutCertification?.repairs.length
-    ? layoutCertification.viewport : undefined
   const doc = viewport ? { ...capture.scene!, width: viewport.width, height: viewport.height } : capture.scene!
   const parts: SceneNode[] = doc.parts.filter(node => node.kind !== 'document')
   const tags = scanSvgStartTags(svg)

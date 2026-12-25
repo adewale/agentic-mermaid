@@ -12,11 +12,49 @@ const result = renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })
 console.log(result.receipt.layoutCertification)
 ```
 
+## Certification is computed when asked
+
+A render computes its paint certificate only when a caller asks for it:
+
+- `layoutSafety: 'strict'`, `verifyMermaid` and `renderAndVerifyMermaid`
+  certify every render;
+- a debug layout (`layoutMermaid(d, { debug: true })`) carries
+  `paintCertification`;
+- reading `receipt.layoutCertification` asks: the field is computed on its
+  first read by drawing the same request again, which draws the same bytes
+  (layout is deterministic, and the render checks it), and the answer is
+  stored with the cached output, so a later read or cache hit pays nothing;
+- `am render --certificates` (batch: `"certificates": true`) and the MCP
+  render tools' `certify: true` ask and return the certificate. Without them
+  the CLI and MCP receipts carry no `layoutCertification` and none is
+  computed.
+
+What a render validates does not depend on the ask. The Scene validator, the
+final whole-document security scan, the host work limits and the final family
+check, which refuses non-finite, off-canvas or content-losing geometry, run on
+every render. The drawn viewport also does not depend on it: the viewBox is
+widened from the painted envelopes on every render (see Pixel geometry), and
+an asked certificate reports the same viewport. LAYOUT_UNCERTIFIED for a
+layout no candidate certified needs no certificate either: every graphical
+and layout receipt records the drawn layout's failed checks as
+`uncertifiedLayout` (present only when the layout is uncertified; the same
+value an asked certificate carries as `geometry`), and the `am render --json`
+warnings and the MCP render tools' warnings report it.
+
+A paint failure that saturates its checks is refused by `verifyMermaid` and
+by an explicit CLI or MCP ask for a drawing (SVG or PNG), as before. A render
+that does not ask draws it; reading its receipt's certificate later reports
+the failure without refusing. Layout output never refuses it, asked or not:
+`layoutMermaid` and `am render --format layout` (with or without
+`--certificates`) return the layout with the failed certificate, as they did
+before certification became opt-in, because they emit coordinates, not the
+painted drawing the failure describes.
+
 The default `report` policy preserves explicit limitations and enforces
 production layout-pass contracts. When no layout candidate certifies, or the
 final paint proof fails, it still draws the diagram if the failures are
 drawable (routes, title bands, overlaps, containment, covered text or
-markers, a connector across an unrelated card) and nothing is lost or clipped: `layoutCertification.geometry` names the
+markers, a connector across an unrelated card) and nothing is lost or clipped: the receipt's `uncertifiedLayout`, and an asked certificate's `layoutCertification.geometry`, name the
 candidate drawn and its failed checks, `status` stays the paint verdict, and
 `verifyMermaid` fails with `LAYOUT_UNCERTIFIED` (or `GROUP_BREACH`). A
 candidate that would change authored content, and paint outside the final
@@ -36,6 +74,9 @@ envelopes. Unknown artwork and lowering-time text fallback are explicit.
 
 One outward viewport expansion can contain these envelopes without moving
 nodes, changing data values, rerouting relationships or changing membership.
+The expansion is decided from every measured, visible primitive as the
+drawing is written, on every render; the work budget below limits only the
+certificate, so a drawing whose checks run out of budget is not clipped.
 The final viewport is checked again. The SVG keeps its requested display
 dimensions and aspect ratio; its viewBox describes the expanded user-unit region. The receipt
 binds the proof to the secured SVG digest also used for PNG rasterization.
@@ -72,7 +113,10 @@ ANSI/HTML output is compared with the same retained cells. A renderer returning
 text without a cell document is unverified.
 
 Receipt evaluation remains lazy under `report`: text-only callers do not pay
-for a certificate. Strict callers require it before receiving output. The scan
+for a certificate, and a receipt computes it only when its
+`layoutCertification` is read, as for graphical receipts (`am render
+--certificates`, MCP `certify: true` and verify ask). Strict callers require it
+before receiving output. The scan
 has explicit operation, output-size and issue limits. Terminal representation
 choices, such as replacing a continuous curve with cells, are reported
 separately from cell-layout correctness. Unrelated edge shafts may share cells

@@ -71,6 +71,9 @@ const { renderMermaidSVGWithReceiptAsync } = await import('../../src/browser-laz
 const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../src/render-options-snapshot.ts')
 const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 const { withBasaltGraphLayout } = await import('../../src/basalt/scene/layout.ts')
+// Certification is opt-in (plan decision 45): the oracle asks, so default
+// receipts carry the certificate the asked render computed.
+const { withCertificationAsked } = await import('../../src/shared/certification-ask.ts')
 const { basaltFamily, installBasaltFamily } = await import('../../src/basalt/families/installed.ts')
 const pipelines = await pipelinesOf(join(import.meta.dir, '..', '..'), pipeline === 'basalt')
 const { resolvedRenderExecutionPlanOf, resolveRenderRequestForExecution } = await import('../../src/render-contract.ts')
@@ -126,7 +129,7 @@ const svgFacets = (result: { svg: string; receipt: object }): Facets => {
 const SVG_FACETS = ['svg', 'cert', 'receipt'] as const
 const svgKind = (id: string, options: Record<string, unknown>): Kind => ({
   id, facets: SVG_FACETS, scope: 'sync',
-  public: source => guarded(SVG_FACETS, () => svgFacets(renderMermaidSVGWithReceipt(source, options))),
+  public: source => guarded(SVG_FACETS, () => withCertificationAsked('refuse', () => svgFacets(renderMermaidSVGWithReceipt(source, options)))),
 })
 const KINDS: Kind[] = [
   svgKind('svg:default', {}),
@@ -296,7 +299,7 @@ async function runG1a(): Promise<number> {
     familyHard: (layout: unknown) => familyHardViolations(assessRenderedLayout(layout as Parameters<typeof assessRenderedLayout>[0])).map(v => `${v.metric} ${JSON.stringify(v.targets ?? v.detail ?? '')}`),
     routeHard: (source: string, positioned: unknown) => hardViolations(assessLayout(graphOf(source), positioned as Parameters<typeof assessLayout>[1])).map(v => `${v.metric} ${JSON.stringify(v.targets ?? v.detail ?? '')}`),
   }
-  const render = (source: string, options: RenderOptions) => renderMermaidSVGWithReceipt(source, options)
+  const render = (source: string, options: RenderOptions) => withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options))
   const positionedOf = (source: string, options: RenderOptions) => {
     const input = prepareRenderInput(source)
     return positionFamilyForDirectRender(resolveRenderRequestForExecution(input.source, options, 'svg', undefined, input.resolutionOptions)).positioned

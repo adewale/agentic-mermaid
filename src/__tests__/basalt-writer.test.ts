@@ -2,6 +2,7 @@
 // public path and from finished layouts with a seeded value: its bytes and
 // receipts against the original pipeline's, its records against its own bytes,
 // and what it refuses.
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { describe, expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
@@ -32,7 +33,8 @@ function finished(source: string, options: RenderOptions = {}, seed?: (state: Ro
     return value
   }))
 }
-const finish = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (paint, secure) => ({ ...secure(), paint }))
+// Asks for certification, as verify does (plan decision 45).
+const finish = (output: WrittenGraphDocument) => withCertificationAsked('refuse', () => withWrittenGraphSvgPaint(output, undefined, (paint, secure) => ({ ...secure(), paint: paint! })))
 
 // Every mark the writer draws, under the presentation options that change its
 // bytes. The original pipeline is the oracle: same SVG, same receipt.
@@ -138,7 +140,7 @@ describe('ids', () => {
   const expectRecordedNames = (output: WrittenGraphDocument, named: readonly Element[]) => {
     const parts = named.filter(element => element.localName !== 'g' && element.closest('g[data-id]'))
       .map(element => [element.getAttribute('data-id')!, element.closest('g[data-id]')!.getAttribute('data-id')!])
-    const recorded = new Set(parts.map(([id]) => id)), records = output.inspection.primitives.filter(({ id }) => recorded.has(id))
+    const recorded = new Set(parts.map(([id]) => id)), records = output.paint!.inspection.primitives.filter(({ id }) => recorded.has(id))
     expect(parts.length).toBeGreaterThan(0)
     expect(records.map(({ id, owner }) => [id, owner.id]).sort()).toEqual(parts.sort())
   }
@@ -339,7 +341,23 @@ describe('a very large drawing', () => {
     const paint = certifyWrittenGraphPaint(routed(40_000))
     expect(paint.status).toBe('unverified')
     expect(paint.issues.map(issue => issue.code)).toEqual(['CHECK_BUDGET'])
+    // The viewBox still holds a stroke past the canvas: the allowance belongs
+    // to the certificate, never to the drawing (plan decision 45).
+    const wide = 'style B stroke-width:128px'
+    expect(routed(40_000, wide).viewport).toEqual(routed(3, wide).viewport)
   })
+})
+
+// Plan decision 45: the records only a certificate reads are kept for a
+// request that asks for one, and asking changes no byte and no viewport.
+test('a drawing keeps its paint records only for a request that asks for certification', () => {
+  // A swimlane drawing is not produced through `finished`.
+  for (const [source, seed] of [...Object.values(SOURCES).filter(source => !source.includes('layout: swimlane')).map(source => [source] as const), ['flowchart LR\nA -->|Caption| B', (state: RouteStorage) => zigzag(state, 13_000)] as const]) {
+    const unasked = write(finished(source, {}, seed), false), asked = write(finished(source, {}, seed))
+    expect(unasked.paint).toBeUndefined()
+    expect(asked.paint?.inspection.primitives.length).toBeGreaterThan(0)
+    expect({ svg: unasked.svg, viewport: unasked.viewport }).toEqual({ svg: asked.svg, viewport: asked.viewport })
+  }
 })
 
 test('the viewBox grows past the canvas only for paint beyond layout arithmetic noise', () => {

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { agentflowStagingEligible, renderAgentflowSvg } from '../basalt/families/agentflow/svg.ts'
 import { withStagedGraphicalRenderer } from '../render-options-snapshot.ts'
@@ -35,12 +36,13 @@ const cases: Array<[string, RenderOptions]> = [
 ]
 
 test.each(cases)('the internal Agentflow entry draws %p byte-identically with the same certificate', (source, options) => {
-  const expected = renderMermaidSVGWithReceipt(source, options)
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const expected = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   let family: string | undefined
   const actual = withStagedGraphicalRenderer((request, diagnostics) => {
     family = resolvedRenderExecutionPlanOf(request).family.id
     return renderAgentflowSvg(request, diagnostics)
-  }, () => renderMermaidSVGWithReceipt(source, options))
+  }, () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
   expect(family).toBe('agentflow')
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutCertification?.status).toBe(expected.receipt.layoutCertification?.status)

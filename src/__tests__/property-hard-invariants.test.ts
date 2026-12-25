@@ -42,6 +42,7 @@ import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { LayoutCertificationError } from '../layout/certification.ts'
 import type { PaintLayoutCertification } from '../scene/paint-certification.ts'
 import type { PositionedGraph, PositionedGroup } from '../types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const SEED = 0x0decaf
 
@@ -269,7 +270,8 @@ describe('authored group frames hold their members in every look', () => {
     fc.assert(fc.property(groupedFlowchartArb, ({ source, members, look, mustCertify }) => {
       const options = look === 'default' ? {} : { style: look }
       // Issue A7: valid source always renders, whether or not a candidate certifies.
-      const { result: { svg, receipt }, rollbacks } = passRollbacks(() => renderMermaidSVGWithReceipt(source, options))
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const { result: { svg, receipt }, rollbacks } = passRollbacks(() => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)))
       expect(rollbacks, `${look}\n${source}`).toEqual([])
       expect(svg.startsWith('<svg'), `${look}\n${source}`).toBe(true)
       const request = resolveRenderRequestForExecution(source, options, 'svg')

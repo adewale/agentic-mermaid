@@ -3,11 +3,13 @@ import { withUnmeasuredText } from '../../scene/positioned.ts'
 import type { WrittenGraphDocument } from './graph-document.ts'
 
 /** The shared checker over the records the writer kept, checking the viewport
- * it emitted and counting its own work (decision 15). A gap in those records
+ * it emitted; the checker counts its own work from zero (decision 15). A gap in those records
  * keeps its scope: failures and unknowns are never promoted. */
 export function certifyWrittenGraphPaint(output: WrittenGraphDocument): PaintLayoutCertification {
-  const result = withUnmeasuredText(certifyPaintReads(output.header, output.inspection, output.labels, { outputGaps: output.gaps, outputSupported: !output.shadow, emittedViewport: output.viewport, ownWork: {} }), output.inspection)
-  if (!output.gaps.length) return result
+  const paint = output.paint
+  if (!paint) throw new TypeError('A drawing written without a certification ask kept no paint records')
+  const result = withUnmeasuredText(certifyPaintReads(paint.header, paint.inspection, paint.labels, { outputGaps: paint.gaps, outputSupported: !paint.shadow, emittedViewport: output.viewport }), paint.inspection)
+  if (!paint.gaps.length) return result
   const message = 'Written operation binding and final output-security/digest qualification are incomplete'
   const issues = result.status !== 'failed' && result.issues.length < MAX_ISSUES ? [...result.issues, { code: 'OUTPUT_SCOPE' as const, id: 'written-graph', message }] : result.issues
   return { ...result, status: result.status === 'passed' ? 'unverified' : result.status, issues, limitations: [...result.limitations, message] }

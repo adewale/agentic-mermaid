@@ -15,6 +15,7 @@ import { HOSTED_FONT_RESOURCES } from '../font-manifest.ts'
 import { measureFormattedTextWidth, measureMonospaceTextWidth, measureTextWidth } from '../text-metrics.ts'
 import { decodePng, inkColumns } from './helpers/png-pixels.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const BUNDLED_FONT_FAMILIES = [...new Set(HOSTED_FONT_RESOURCES.map(resource => resource.family))]
 
@@ -156,7 +157,8 @@ style A font-family:Missing Font\, Inter`
     }
     const cjk = 'flowchart TB\nA[漢字漢字 漢字漢字] --> B[Done]\nstyle A font-family:monospace'
     const warnings: Array<{ code: string }> = []
-    const output = renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, loadSystemFonts: false, onWarning: warning => warnings.push(warning) })
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const output = withCertificationAsked('report', () => renderMermaidPNGWithReceipt(cjk, { wrappingWidth: 60, loadSystemFonts: false, onWarning: warning => warnings.push(warning) }))
     expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'PNG_FONT_COVERAGE' })]))
     // No bundled face draws these glyphs, so their ink was never measured.
     expect(output.receipt.layoutCertification).toMatchObject({ status: 'unverified', issues: [{ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+6F22 '漢'") }] })

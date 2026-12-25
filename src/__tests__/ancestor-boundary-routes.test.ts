@@ -5,6 +5,7 @@ import { scoreMeasuredRouteCrossings } from '../layout/measured-route-safety.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 test.each(['G --> A', 'A --> G'])('public ELK retains a real containing-frame contact and leaf contact for %s', relationship => {
   const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`
@@ -28,7 +29,8 @@ test.each(['G --> A', 'A --> G'])('public ELK retains a real containing-frame co
   expect(Math.abs(last[0] - previous[0]) + Math.abs(last[1] - previous[1])).toBeGreaterThanOrEqual(8)
   for (let cursor = 1; cursor < points.length; cursor++) expect(segmentEntersBox({ x: points[cursor - 1]![0], y: points[cursor - 1]![1] }, { x: points[cursor]![0], y: points[cursor]![1] }, rectangleFromSize(group.x, group.y, group.w, 28))).toBe(false)
   expect(rendered.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ selected: 'elk' }))
-  const svg = renderMermaidSVGWithReceipt(source, options)
+  // The certificate is read, so the render asks for it (plan decision 45).
+  const svg = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
   expect(svg.svg).toContain('data-from="' + edge.from + '" data-to="' + edge.to + '"')
   expect(svg.receipt.layoutCertification?.status).toBe('passed')
 })
@@ -58,5 +60,5 @@ C --> G`
   for (const [index, route] of routes.entries()) expect(scoreMeasuredRouteCrossings(route.points, index, routes, measured)).toBeDefined()
   expect(layoutMermaidWithReceipt(source, options).layout).toEqual(layout)
   expect(output.receipt.layoutDecisions).toContainEqual(expect.objectContaining({ selected: 'elk' }))
-  expect(renderMermaidSVGWithReceipt(source, options).receipt.layoutCertification?.status).toBe('passed')
+  expect(withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification?.status).toBe('passed')
 })

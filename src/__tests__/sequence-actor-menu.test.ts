@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const LINK_FORMS = [
   'link Alice: Dashboard @ https://example.com/alice',
@@ -10,11 +11,12 @@ const LINK_FORMS = [
 describe('Sequence actor menu glyph allocation', () => {
   for (const style of ['crisp', 'watercolor', 'excalidraw'] as const) {
     test.each([...LINK_FORMS])(`${style} draws measured menu dots for %s`, link => {
-      const { svg, receipt } = renderMermaidSVGWithReceipt(`sequenceDiagram
+      // The certificate is read, so the render asks for it (plan decision 45).
+      const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`sequenceDiagram
         participant Alice
         participant Bob
         ${link}
-        Alice->>Bob: Hello`, { style, embedFontImport: false })
+        Alice->>Bob: Hello`, { style, embedFontImport: false }))
       const menus = svg.match(/<text\b[^>]*class="sequence-actor-menu"[^>]*>[\s\S]*?<\/text>/g) ?? []
       expect(menus).toHaveLength(1)
       const menu = menus[0]!

@@ -1,5 +1,6 @@
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
@@ -274,8 +275,9 @@ describe('public mergeEdges control', () => {
   const points = (route: Record<string, string>) => route.points!.split(/\s+/).map(token => token.split(',').map(Number))
 
   test('false removes optional fan-in trunks from actual output while preserving the six authored edges', () => {
-    const on = renderMermaidSVGWithReceipt(realSource, { mergeEdges: true, idPrefix: 'bundle-control' })
-    const off = renderMermaidSVGWithReceipt(realSource, { mergeEdges: false, idPrefix: 'bundle-control' })
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const on = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(realSource, { mergeEdges: true, idPrefix: 'bundle-control' }))
+    const off = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(realSource, { mergeEdges: false, idPrefix: 'bundle-control' }))
     const omitted = renderMermaidSVGWithReceipt(realSource, { idPrefix: 'bundle-control' })
     expect(omitted.svg).toBe(on.svg)
     expect(off.svg).not.toBe(on.svg)
@@ -301,7 +303,7 @@ describe('public mergeEdges control', () => {
   test('State fan-out uses separate source seats when optional bundling is disabled', () => {
     const source = 'stateDiagram-v2\nA --> B\nA --> C\nA --> D'
     const yes = renderMermaidSVGWithReceipt(source, { mergeEdges: true, idPrefix: 'state-bundle-control' })
-    const no = renderMermaidSVGWithReceipt(source, { mergeEdges: false, idPrefix: 'state-bundle-control' })
+    const no = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { mergeEdges: false, idPrefix: 'state-bundle-control' }))
     const seats = (svg: string) => renderedRoutes(svg).map(route => points(route)[0]!.join(','))
     expect(new Set(seats(yes.svg)).size).toBe(1)
     expect(new Set(seats(no.svg)).size).toBe(3)
@@ -313,7 +315,7 @@ describe('public mergeEdges control', () => {
     { family: 'Agentflow', source: realSource.replace('graph TD', 'agentflow-beta TB') },
   ])('$family consumers retain the option without an inapplicability diagnostic', ({ source }) => {
     const yes = renderMermaidSVGWithReceipt(source, { idPrefix: 'consumer-control' })
-    const no = renderMermaidSVGWithReceipt(source, { mergeEdges: false, idPrefix: 'consumer-control' })
+    const no = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { mergeEdges: false, idPrefix: 'consumer-control' }))
     expect(no.svg).not.toBe(yes.svg)
     const arrivals = (svg: string) => renderedRoutes(svg).filter(route => route['data-to'] === 'A').map(route => points(route).at(-1)!.join(','))
     expect(new Set(arrivals(yes.svg)).size).toBe(1)
@@ -327,12 +329,12 @@ describe('public mergeEdges control', () => {
     const graph = parseMermaid(source), selected = layoutGraphSync(graph, { mergeEdges: false })
     expect(selected.edges.map(edge => [edge.edgeIndex, edge.source, edge.target, edge.label, edge.startMarker, edge.endMarker, edge.hasArrowStart, edge.hasArrowEnd])).toEqual(
       graph.edges.map((edge, i) => [i, edge.source, edge.target, edge.label, edge.startMarker, edge.endMarker, edge.hasArrowStart, edge.hasArrowEnd]))
-    const output = renderMermaidSVGWithReceipt(source, { mergeEdges: false })
+    const output = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { mergeEdges: false }))
     expect(renderedRoutes(output.svg)).toHaveLength(4)
     expect(output.svg).toContain('first')
     // Circle markers already have a bounded unverified ink check in report mode.
     // The option must preserve that evidence rather than silently claiming a pass.
-    const baseline = renderMermaidSVGWithReceipt(source)
+    const baseline = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source))
     expect(output.receipt.layoutCertification).toMatchObject({
       status: baseline.receipt.layoutCertification?.status, issues: baseline.receipt.layoutCertification?.issues,
     })

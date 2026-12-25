@@ -5,7 +5,7 @@ import { architectureSvgMetrics } from './architecture-metrics.ts'
 test('the SVG audit rejects a clipped contact even when its shaft and unclipped tip reach the card', () => {
   const source = 'architecture-beta\nservice a(server)[A]\nservice b(database)[B]\na:R-->L:b'
   const options = { embedFontImport: false, architecture: { visual: { edgeLineWidth: 3 } } }
-  const { svg, receipt } = renderMermaidSVGWithReceipt(source, options)
+  const { svg, receipt } = renderMermaidSVGWithReceipt(source, { ...options, certify: true })
   const layout = layoutMermaidWithReceipt(source, { ...options, debug: true }).layout
   const certification = receipt.layoutCertification
   if (!certification || certification.scope !== 'builtin-scene') throw new Error('Missing builtin-scene paint certificate')

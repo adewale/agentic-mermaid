@@ -30,7 +30,7 @@ test('the real unresolved icon preserves its body, prepared fallback, primary la
   expect(fallback?.attributes['data-id']).toBeUndefined()
   expect(fallback?.attributes['data-role']).toBeUndefined()
   expect(rows.map(row => row.text)).toEqual(['US', 'User Icon'])
-  const occurrence = output.inspection.primitives.find(row => row.id === 'node:A:icon')
+  const occurrence = output.paint!.inspection.primitives.find(row => row.id === 'node:A:icon')
   expect(occurrence?.owner).toEqual({ id: 'A', role: 'node' })
   expect(occurrence?.role).toBe('icon')
 })

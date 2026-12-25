@@ -23,6 +23,7 @@ import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-c
 import { terminalHookLength } from '../layout/route-geometry.ts'
 import { labelHaloExtension, labelRectangle } from '../shared/edge-label-geometry.ts'
 import type { Point, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const LINEAGE = `flowchart TD
   subgraph MermaidFamily[Mermaid lineage]
@@ -290,7 +291,8 @@ describe('arrivals on one state face keep their arrowheads apart', () => {
     { name: 'six sources into one state', source: 'stateDiagram\n  direction LR\n' + ['A', 'B', 'C', 'D', 'E', 'F'].map(id => `  ${id} --> T: ${id.toLowerCase()}`).join('\n') },
     { name: 'nine labelled links into one choice', source: `stateDiagram\n  direction LR\n  state c <<choice>>\n  c --> A: return\n${labelled(9)}` },
   ])('$name', ({ source }) => {
-    const certification = renderMermaidSVGWithReceipt(source, { embedFontImport: false }).receipt.layoutCertification
+    // The certificate is read, so the render asks for it (plan decision 45).
+    const certification = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { embedFontImport: false })).receipt.layoutCertification
     expect(certification?.issues.filter(issue => /endpoint-marker/.test(issue.message)).map(issue => 'by' in issue ? `${issue.id} ${issue.by}` : issue.message)).toEqual([])
     expect(certification?.status).toBe('passed')
   })

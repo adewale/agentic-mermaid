@@ -48,6 +48,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { certificationAskAt } from '../shared/certification-ask.ts'
 import type { RenderedLayout } from '../../src/agent/types.ts'
 import type { PaintLayoutCertification } from '../../src/scene/paint-certification.ts'
 import type { Painting } from '../shared/painted-text.ts'
@@ -233,6 +234,7 @@ async function capture(argv: string[]) {
   const pipelines = await pipelinesOf(root, pipeline === 'basalt')
   pipelines.select(pipeline)
   const index = await import(`${root}/src/index.ts`), agent = await import(`${root}/src/agent/index.ts`)
+  const ask = await certificationAskAt(root, 'refuse')
   const paint = await (await import('../shared/painted-text.ts')).paintedTextApi(root)
   const sourcesFile = value('--sources')
   let diagrams: Array<{ id: string; family?: string; source: string }>
@@ -255,7 +257,7 @@ async function capture(argv: string[]) {
     const entry: Entry & { file?: string } = { id, cell, family: d.family, source: d.source }
     try {
       let rendered!: ReturnType<typeof index.renderMermaidSVGWithReceipt>
-      entry.drawnBy = pipelines.servedByBasalt(() => { rendered = index.renderMermaidSVGWithReceipt(d.source, options) }) ? 'basalt' : 'current'
+      entry.drawnBy = pipelines.servedByBasalt(() => { rendered = ask(() => index.renderMermaidSVGWithReceipt(d.source, options)) }) ? 'basalt' : 'current'
       const { svg, receipt } = rendered
       const file = safeName(id, at)
       writeFileSync(join(out, file), svg)
