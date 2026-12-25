@@ -159,8 +159,11 @@ export function groupFieldProgram(id: string, role: SceneRole, identity: SvgSema
 function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame, shape: T, label: T | null, media: T | undefined, includeInteraction: boolean): T {
   // Authored class names (#81) follow the structural `node` class, reduced to
   // CSS identifier characters.
-  const userClasses = (node.classNames ?? []).map(c => c.replace(/[^A-Za-z0-9_-]/g, '')).filter(Boolean)
-  const className = ['node', ...(node.shape === 'state-note' ? ['state-note'] : []), ...userClasses].join(' ')
+  let className = node.shape === 'state-note' ? 'node state-note' : 'node'
+  if (node.classNames) for (const name of node.classNames) {
+    const safe = name.replace(/[^A-Za-z0-9_-]/g, '')
+    if (safe) className += ' ' + safe
+  }
   const channels: SemanticChannels | undefined = node.shape === 'state-start' ? { status: 'start' } : node.shape === 'state-end' ? { status: 'end' } : undefined
   const children: Array<{ node: T; indent: number }> = [{ indent: 2, node: shape }]
   if (media != null) children.push({ indent: 2, node: media })
@@ -173,7 +176,7 @@ function nodeGroup<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame
     ...(floatingNoteId !== undefined ? { floatingNoteId } : {}), children, channels,
     ...(label != null && node.label.trim() ? { labelChild: label, frameChild: shape, labelObligation: { id: node.id, frame: 'node', available: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } } } : {}),
   }
-  return marks.graphNodeGroup(recipe, groupFieldProgram(recipe.id, role, { id: node.id, role, classNames: className.split(' ') }, channels))
+  return marks.graphNodeGroup(recipe)
 }
 /** The main label at `centre` (else the shape's label centre), then the group. */
 function labelledNode<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Frame, shape: T, style: ResolvedRenderStyle, colors: DiagramColors, includeInteraction: boolean, centre?: Readonly<{ x: number; y: number }>, media?: (ink: string) => T): T {

@@ -17,7 +17,6 @@ import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { FLOWCHART_DOTTED_DASH, type ResolvedRenderStyle } from '../../styles.ts'
 import { edgeMarker, type ConnectorMarkers } from './markers.ts'
 import type { BasaltMarks } from './marks.ts'
-import { groupFieldProgram } from './nodes.ts'
 
 // The writer reads a straight or orthogonal route from the winning path
 // itself. Only a curved connector needs projected drawing commands.
@@ -97,13 +96,16 @@ export function paintConnectorLabel<T>(marks: BasaltMarks<T>, edges: ConnectorSo
   const text = edges.text(marks, reference, { id: ids.text, role: 'label', text: block.text, block, x: mid.x, y: mid.y, fontSize: style.edgeLabelFontSize, anchor: 'middle', paint: { fill: style.edgeTextColor ?? 'var(--_text-sec)' } })
   return marks.graphEdgeLabelGroup({ id, connectorSceneId: occurrence.sceneId, connector, from: edge.source, to: edge.target, label: edge.label!,
     children: [{ indent: 2, node: halo }, { indent: 2, node: pill }, { indent: 2, node: text }],
-  }, groupFieldProgram(id, 'edge-label', { id, role: 'edge-label', from: edge.source, to: edge.target, classNames: ['edge-label'] }))
+  })
 }
 
-/** Every drawn edge's connector, then every labelled edge's label, appended
- * to `parts` in that order. */
-export function paintConnectors<T>(marks: BasaltMarks<T>, edges: ConnectorSource<T>, occurrences: readonly ConnectorOccurrence[], style: ResolvedRenderStyle, markers: ConnectorMarkers, parts: T[]): void {
-  const connectors: T[] = []
-  for (const occurrence of occurrences) { const token = paintConnector(edges, occurrence, style, markers); connectors.push(token); parts.push(token) }
-  occurrences.forEach((occurrence, at) => { if (edges.metadata(occurrence.reference).label) parts.push(paintConnectorLabel(marks, edges, occurrence, style, connectors[at]!)) })
+/** Emit each connector immediately. Only labelled connectors have a second consumer. */
+export function paintConnectors<T>(marks: BasaltMarks<T>, edges: ConnectorSource<T>, occurrences: readonly ConnectorOccurrence[], style: ResolvedRenderStyle, markers: ConnectorMarkers, emit: (part: T) => void): void {
+  const labelled: { occurrence: ConnectorOccurrence; connector: T }[] = []
+  for (const occurrence of occurrences) {
+    const connector = paintConnector(edges, occurrence, style, markers)
+    emit(connector)
+    if (edges.metadata(occurrence.reference).label) labelled.push({ occurrence, connector })
+  }
+  for (const { occurrence, connector } of labelled) emit(paintConnectorLabel(marks, edges, occurrence, style, connector))
 }

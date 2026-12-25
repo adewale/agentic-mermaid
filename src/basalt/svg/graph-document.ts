@@ -1,9 +1,9 @@
 // Basalt's graph writer, in one pass. Each paint call writes its mark: the
 // call formats the mark's numbers once and puts them in the mark's SVG and in
-// the read record the paint checker reads. A group holds its opening tag and
-// its children. One walk then appends the strings in draw order, gives each
-// mark its key, owner and ancestors, and joins the painted envelopes that size
-// the viewBox, so the root tag is written last.
+// the read record the paint checker reads. Each completed top-level item
+// contributes its bytes, occurrence records and viewport extrema immediately.
+// Groups share a single ancestor list among siblings. Only the validator
+// needs the original grouped order if the aggregate bound cannot decide.
 import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { renderMultilineText, writeFittedRun, type PreparedTextEmission } from '../../multiline-utils.ts'
@@ -544,11 +544,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     connector,
     text: (_marks, _reference, fields) => text(fields),
   }
-  const parts = lowerRouteRectangleDrawing<Token>(marks, { rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, title: text }, native)
-  if (!definitions) return refuse()
-  const defs = definitions
-
-  // The one walk: bytes in draw order, and each mark's paint record.
+  const parts: Token[] = []
   const recorder = createReadPaintRecorder(header), chunks: SvgDocumentChunk[] = []
   const gaps: Array<Readonly<{ id: string; message: string }>> = [], unmeasured: UnmeasuredPaintText[] = []
   let plain = '', elements = 0, occurrences = 0, depth = 0, deepest = 0
@@ -572,9 +568,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
     const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
     const has = !node.hidden && measured(node.bounds)
-    recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
-      ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}),
-      ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
+    recorder.read(key, node, owner, ancestors, has, node.matrix ?? IDENTITY)
     if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
     else if (!node.hidden) enclosed = false
     if (node.elements === 0) return
@@ -583,7 +577,12 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   }
   const backdrop = request.appearance.styled && request.appearance.style !== undefined && !recipe.transparent
   if (backdrop) plain += `\n<rect${attribute('width', recipe.width) + attribute('height', recipe.height) + attribute('fill', colour('var(--bg)')) + attribute('data-backdrop', 'page')} />`
-  for (let at = 0; at < parts.length; at++) visit(parts[at]!, `scene.${at}`, 0, NO_ANCESTORS)
+  lowerRouteRectangleDrawing<Token>(marks, { rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, title: text }, native, part => {
+    visit(part, `scene.${parts.length}`, 0, NO_ANCESTORS)
+    parts.push(part)
+  })
+  if (!definitions) return refuse()
+  const defs = definitions
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
   const inspection = recorder.finish()
   retainUnmeasuredPaintText(inspection, unmeasured)

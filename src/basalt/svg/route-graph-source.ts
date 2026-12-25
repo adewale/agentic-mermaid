@@ -103,7 +103,7 @@ export interface RouteDrawingFactories<T> {
 
 /** One genuine source program over numeric frame references. No legacy graph
  * or node is materialized, and all prepared blocks retain their exact identity. */
-export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: RouteDrawingFactories<T>, input: RouteRectangleDrawing): T[] {
+export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: RouteDrawingFactories<T>, input: RouteRectangleDrawing, emit: (part: T) => void): void {
   const { groups, notes, edges } = factories
   const { source, appearance, colors } = input, { style, transparent } = appearance
   const references = input.edges.map(edge => edge.reference), nodesById = new Map(input.nodes.map(node => [node.metadata.id, node]))
@@ -115,16 +115,16 @@ export function lowerRouteRectangleDrawing<T>(marks: BasaltMarks<T>, factories: 
     // replaceable convenience method cannot supply marker placement geometry.
     return { x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]!, right: boxes.right[at]!, bottom: boxes.bottom[at]!, shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle }
   }, style)
-  const parts = [marks.graphDocumentOpen(input.header), paintMarkerDefinitions(marks, markers, colors)]
+  emit(marks.graphDocumentOpen(input.header))
+  emit(paintMarkerDefinitions(marks, markers, colors))
   if (input.title) {
     const title = input.title, point = source.point(title.anchor)
-    parts.push(factories.title(diagramTitleFields({ text: title.text, block: title.block, x: point.x, y: point.y }, style)))
+    emit(factories.title(diagramTitleFields({ text: title.text, block: title.block, x: point.x, y: point.y }, style)))
   }
-  parts.push(...paintGroups(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent))
-  paintConnectors(marks, edges, input.occurrences, style, markers, parts)
+  for (const part of paintGroups(marks, input.groupRoots, groups, style, colors, !appearance.stateVisual, transparent)) emit(part)
+  paintConnectors(marks, edges, input.occurrences, style, markers, emit)
   const interaction = input.request.renderOptions.security !== 'strict'
-  for (const node of input.nodes) parts.push(paintNode(marks, factories, node.box, node.metadata, style, colors, interaction))
-  for (const note of input.notes) parts.push(paintStateNote(marks, notes, note.reference, style, notes.connection(note.reference)))
-  parts.push(marks.documentClose())
-  return parts
+  for (const node of input.nodes) emit(paintNode(marks, factories, node.box, node.metadata, style, colors, interaction))
+  for (const note of input.notes) emit(paintStateNote(marks, notes, note.reference, style, notes.connection(note.reference)))
+  emit(marks.documentClose())
 }
