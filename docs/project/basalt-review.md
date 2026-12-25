@@ -3803,3 +3803,57 @@ before the read (the Scene path, as the test preload turns Scene assertions
 on). A subprocess case with them off sees only the read's own `miss`. Both are
 red at `27623ce`: `direct-drawing bypass`, `positioned-scene miss`, and a
 second `direct-drawing miss`.
+
+## Round 30 — 2026-12-25 — Swimlane placement plus the direct-render port
+
+Target: a combined candidate, 905c9c204 (basalt-backend 290d0115a, merged with
+`basalt/swimlane-placement` d1df25a4c, then `basalt/construct` 44520cae4, the
+owner's direct-render lab merged under decision 69; src tree d8ff39044).
+Base: 290d0115a. Reviewers found no output difference: SVG, receipts, layout
+JSON, strict, looks, ASCII and `verify` byte-identical over 656 real diagrams,
+hostile and generated inputs (956 and 669 inputs, 600 random label sets, 145
+parser and source edge cases). Neither reproduced the heap rise to 4.1 KB per
+render, nor found the cause of the ~1% slower repeat renders of other families.
+All four findings are second copies the lab adds as fast paths; none changes
+output today, and which part of the lab's first-render gain each carries is not
+measured.
+
+### R30-1. Important. The request receipt's character budget is kept twice, and a second source snapshot adds freezing
+
+- Where: `src/render-contract.ts` `GRAPH_RECEIPT_FIELDS`, `rememberGraphReceiptFields`, `graphDigest` (1273-1303), the two branches at 2222-2262, and `normalizedSourceSnapshot` (1688-1709); `EMPTY_BASE` in `src/mermaid-source.ts`.
+- Claim: every part of the receipt is already admitted (options, normalized source, appearance digest, capability decision; source length checked at 2184), so `admittedRequestReceipt`'s walk only checks the combined character limit. The lab keeps that walk for every family and, for Flowchart and State SVG, caches its result per appearance context with a remaining budget derived from it, resting on the claim that only the two source strings vary. `normalizedSourceSnapshot` is a second, cheaper `immutableSnapshot` for the same two families: `freezeSnapshot(` calls in non-test src outside `src/basalt` go from 4 to 13, `Object.freeze(` from 688 to 691. Plan §4.5 and decision 8 remove both kinds.
+- Evidence: the limit's boundary is equal on both revisions (Flowchart renders at a 1,995,003-character comment and fails at 1,995,004 with the same `DiagramWorkLimitError`; Sequence 1,994,972 / 1,994,973), so the copy does not diverge today. Counts by `git grep` at both revisions (checked by the integrator). Introduced by `5284dac3e`.
+- Suggested change: charge the receipt's non-source text once when the appearance context is resolved, check `sourceCharacters + that` against the limit for every family, and delete the internal receipt walks, `GRAPH_RECEIPT_FIELDS` and `normalizedSourceSnapshot`.
+- How to confirm: no hits for the two names; `freezeSnapshot(` back to 4 outside `src/basalt`; request digests unchanged over the corpus; the boundary above unchanged for Flowchart and one other family.
+
+Response:
+
+### R30-2. Important. A second source reader and parser front end for Flowchart and State, with no test tying it to the general one
+
+- Where: `src/mermaid-source.ts` `plainGraphRows` and `directGraphSource` (641-695) and their dispatch (729-734); `src/parser.ts` 157-165 (`coalesceStatementLines` shortcut) and 1503-1515 (`A-->B` regex in `parseEdgeLine`); `src/flowchart-lexer.ts` `closedRow` (660-699), 846, 881.
+- Claim: `directGraphSource` is a second producer of the normalized source for two families, kept equal to `normalizeSource` by hand. `plainGraphRows` runs a regex and a whole-text `split('\n')` before reading the header, on the first render of every family, and the result is discarded for all but Flowchart and State. A wholly independent Flowchart's rows are walked twice (normalization's `flowchartStatementEnds`, then `coalesceStatementLines`); otherwise `coalesceFlowchartLines` then calls `closedRow` per row, a third walk. No test names `independentFlowchartRows`, `directGraphSource` or `plainGraphRows`. None of this is in `src/basalt`, so no cutover deletes it. (Cross-examination: the shortcuts inside `normalizeSource`, `extractInitDirectives` and `coalesceFlowchartLines` serve other inputs, so they are layered fast paths, not dead copies.)
+- Evidence: 0 differences over 656 real diagrams plus 22 normalization edge cases, 4,270 parse inputs and 103 parser edge cases; 95 of the 170 real flowcharts pass `independentFlowchartRows`. A 40-render flowchart-50 profile shows no front-end function above 0.5%. Introduced by `5284dac3e`, `2b7fb661f`, `ed28e5b12`.
+- Suggested change: time each fast path alone; keep one only where it carries a measured share of the gain, with a property test equating it to the general path; otherwise delete it (or compute the row classification once in normalization and hand it to the parser).
+- How to confirm: per-piece timing on the timing machine; corpus digest unchanged; `closedRow` calls per render at most the row count.
+
+Response:
+
+### R30-3. Minor. The caption mask rule and the fitted-text writer each have a second copy
+
+- Where: `src/layout/label-seat.ts` `fixedCaptionQueries` (58-96, `hitsShaft`) beside `captionGeometryMasksLine` (39-47) and the pill loop in `route-finishing.ts` 842-848; `src/basalt/svg/continuous-text.ts` `writeContinuousText` beside `renderMultilineText` and `writtenPreparedTextBounds`.
+- Claim: the compiled caption query restates the knockout rule (`labelHaloRectangle(pill, halo + stroke/2)`, invisible peers skipped, each segment tested), and is chosen by `ownsInputs()`. `writeContinuousText` restates the fitted-line `data-literal-text`/`xml:space` rules and band arithmetic for ASCII, unfragmented text. Each pair is kept equal by hand. (The trunk part of the reviewer's claim was refuted: `fixedTrunkTest` and `sharedTrunkGeometryConflict` share `visitSharedRuns`.)
+- Evidence: byte-identical output over 956 inputs; line-by-line reading by both reviewers. Introduced by `fe6cffc18`, `b6433b653`.
+- Suggested change: one implementation of each: the compiled query built per call for borrowed inputs, and the continuous writer as the common-case body of the one text writer, not a gate before it.
+- How to confirm: one definition each; corpus digest unchanged.
+
+Response:
+
+### R30-4. Minor. `placeLinearRanks` equals ELK on everything it accepts, but no test holds it
+
+- Where: `src/basalt/graph/place/linear.ts:15`, called at `src/basalt/graph/production.ts:127`.
+- Claim: it places one-node-per-rank chains without ELK (35 of the 217 real Flowchart and State diagrams) by copying kernel conventions (`Math.ceil(width)/2` and `(Math.ceil(height)+1)/2` caption offsets, the 40 px padding, `2 × edgeNode ≤ nodeNodeBetweenLayers`). A kernel change would move every other graph and leave these chains on the old geometry, and no test would notice.
+- Evidence: both reviewers ran a differential: 680 and 839 accepted placements, 0 differing (semantic placement and raw slab). Its acceptance test rejects every input either reviewer found it should. No committed test names it. Introduced by `1b2d66d11`.
+- Suggested change: a property test at the placement boundary: whenever `placeLinearRanks(t, owners)` is defined it equals `placeGraph(t, owners)`; sweep direction, node and caption size around the breadth limit, and `rankSpacing` in {31, 32, 33, 4096, 5000}.
+- How to confirm: perturbing a caption offset in `linear.ts` fails the test.
+
+Response:
