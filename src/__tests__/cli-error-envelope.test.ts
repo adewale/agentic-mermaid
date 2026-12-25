@@ -7,6 +7,7 @@ import { replaceFamilyForTest } from '../agent/family-registry.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { renderMarkdownBlocks, runCli } from '../cli/index.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { handleHostedRequest } from '../mcp/hosted-server.ts'
@@ -298,6 +299,10 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
       expect(JSON.parse(JSON.stringify(receiptWithoutCertification(plain))).uncertifiedLayout).toEqual(geometry)
       expect(JSON.parse(JSON.stringify(renderMermaidSVGWithReceipt(source, { certify: true }).receipt))).toMatchObject({ uncertifiedLayout: geometry, layoutCertification: { geometry } })
       expect(JSON.parse(JSON.stringify(renderMermaidSVGWithReceipt('stateDiagram-v2\n  A --> B').receipt))).not.toHaveProperty('uncertifiedLayout')
+      // A layout receipt records it exactly as a graphical one: the final
+      // family check runs on every layout.
+      expect(JSON.parse(JSON.stringify(receiptWithoutCertification(layoutMermaidWithReceipt(source).receipt))).uncertifiedLayout).toEqual(geometry)
+      expect(JSON.parse(JSON.stringify(layoutMermaidWithReceipt('stateDiagram-v2\n  A --> B').receipt))).not.toHaveProperty('uncertifiedLayout')
 
       const input = tmp(source)
       for (const format of ['svg', 'png', 'layout']) {
@@ -305,6 +310,12 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
         const result = capture(() => runCli(args))
         expect({ format, code: result.code }).toEqual({ format, code: 0 })
         expect(JSON.parse(result.out).receipt.layoutCertification.geometry, `cli ${format}`).toEqual(geometry)
+        // Unasked, the CLI computes no certificate, yet its receipt records the
+        // uncertified layout and its warnings name it as the MCP tools' do.
+        const plain = capture(() => runCli(args.filter(arg => arg !== '--certificates')))
+        const payload = JSON.parse(plain.out)
+        expect({ format, code: plain.code, certificate: payload.receipt.layoutCertification, uncertifiedLayout: payload.receipt.uncertifiedLayout, warnings: payload.warnings.filter((warning: { code: string }) => warning.code === 'LAYOUT_UNCERTIFIED') })
+          .toEqual({ format, code: 0, certificate: undefined, uncertifiedLayout: geometry, warnings: library.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'nodeOverlaps') })
       }
       const cli = capture(() => runCli(['verify', input, '--json']))
       expect(cli.code).toBe(3)

@@ -1,7 +1,8 @@
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderConfigWarningsForMermaid } from '../agent/verify.ts'
 import { projectNativePngOutputPolicyInput } from '../png-contract.ts'
-import { mcpDrawnLayoutWarnings, mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { projectMcpRenderOptions } from './tool-surface.ts'
 
 /** The local render_png payload, computed in the supervised renderer. The
@@ -16,7 +17,7 @@ export function runLocalPngTool(args: Record<string, unknown>): { ok: true; png_
     ...projectNativePngOutputPolicyInput(args),
     onWarning: warning => fontWarnings.push(warning as unknown as Record<string, unknown>),
   }))
-  const warnings = [...renderConfigWarningsForMermaid(source, renderOptions), ...fontWarnings, ...mcpDrawnLayoutWarnings(rendered.receipt) as unknown as Array<Record<string, unknown>>]
+  const warnings = [...renderConfigWarningsForMermaid(source, renderOptions), ...fontWarnings, ...drawnLayoutWarnings(rendered.receipt) as unknown as Array<Record<string, unknown>>]
     .filter((warning, index, all) => all.findIndex(candidate => JSON.stringify(candidate) === JSON.stringify(warning)) === index)
   return {
     ok: true,

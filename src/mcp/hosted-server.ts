@@ -41,7 +41,8 @@ import {
   type McpServerSurface,
 } from './tool-surface.ts'
 import { SDK_CORE_DECLARATION, createDescribeSdkTool, describeSdkPayload } from './sdk-discovery.ts'
-import { mcpDrawnLayoutWarnings, mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { isDescribeFormat } from '../agent/describe.ts'
 import type { ExecuteResult } from './sandbox.ts'
 import type { PngRasterResult } from '../shared/png-font-warnings.ts'
@@ -466,7 +467,7 @@ async function handleRenderPng(id: number | string | null, args: Record<string, 
         message: `hosted PNG output exceeds the ${MAX_HOSTED_PNG_BYTES}-byte response cap; ${LOCAL_FALLBACK_HINT}`,
       } }, true)
     }
-    const warnings = [...renderConfigWarningsForMermaid(source, normalized.render), ...result.warnings, ...mcpDrawnLayoutWarnings(result.receipt)]
+    const warnings = [...renderConfigWarningsForMermaid(source, normalized.render), ...result.warnings, ...drawnLayoutWarnings(result.receipt)]
       .filter((warning, index, all) => all.findIndex(candidate => JSON.stringify(candidate) === JSON.stringify(warning)) === index)
     const receipt = mcpRenderReceipt(result.receipt, args)
     if (args.output !== 'base64') return mcpPngImageResult(id, result.png, base64Encode(result.png), { receipt, runtime: result.runtime, warnings })

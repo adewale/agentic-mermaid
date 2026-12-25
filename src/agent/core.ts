@@ -437,7 +437,8 @@ import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
-import { layoutResolvedFamilyToRendered } from './family-layouts.ts'
+import { positionResolvedFamilyArtifact } from './family-layouts.ts'
+import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
@@ -493,14 +494,19 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
     diagram = parsed.value
   }
   const family = kind ?? diagram.kind
-  const familyLayout = layoutResolvedFamilyToRendered({ kind: family }, request, { debug })
-  if (!familyLayout) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  const artifact = positionResolvedFamilyArtifact({ kind: family }, request, { debug })
+  if (!artifact) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  const familyLayout = artifact.rendered
+  // An uncertified drawn layout is recorded as a graphical receipt records it
+  // (owner decision 63), asked or not.
+  const uncertified = artifact.layoutResult.uncertifiedLayout
+  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ..._receiptOf(request), uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : _receiptOf(request)
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
     // The certificate is read when the receipt's field is (plan decision 45).
     receipt: hasRenderedPaintCertification(familyLayout)
-      ? withLazyReceiptCertification(_receiptOf(request), () => renderedPaintCertification(familyLayout))
-      : _receiptOf(request),
+      ? withLazyReceiptCertification(receipt, () => renderedPaintCertification(familyLayout))
+      : receipt,
   }
 }
 

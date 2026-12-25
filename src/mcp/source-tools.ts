@@ -6,7 +6,8 @@ import { verifyNoExternalRefs } from '../output-security.ts'
 import { projectMcpRenderOptions } from './tool-surface.ts'
 import { mcpDescribePayload, mcpVerificationSummary } from './describe-payload.ts'
 import { editToolEnvelope } from './edit-tools.ts'
-import { mcpDrawnLayoutWarnings, mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
 import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
@@ -27,7 +28,7 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
         ok: true as const,
         svg: rendered.svg,
         receipt: mcpRenderReceipt(rendered.receipt, args),
-        warnings: [...sourceConfigWarnings(source, args), ...mcpDrawnLayoutWarnings(rendered.receipt)],
+        warnings: [...sourceConfigWarnings(source, args), ...drawnLayoutWarnings(rendered.receipt)],
       }
     }
     case 'render_ascii': {

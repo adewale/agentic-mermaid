@@ -34,7 +34,7 @@ import { emitResolvedConfigDiagnostics } from './render-config-diagnostics.ts'
 import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertification, positionedPaintRepair, retainedSketchRender, sceneBackendContext } from './scene/positioned.ts'
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
-import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
+import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, retainGraphicalOutput, type GraphicalOutput } from './output-cache.ts'
 import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
@@ -441,12 +441,6 @@ function graphicalReceipt(receipt: RenderRequestReceipt, svg: string, executionD
     const layoutCertification = certificate()
     return layoutCertification ? Object.freeze({ ...layoutCertification, outputDigest }) : undefined
   })
-}
-
-/** A frozen copy: receipts served from the output cache share it, so no
- * caller can change what a later receipt reports. */
-function frozenUncertifiedLayout(layout: UncertifiedLayoutReceipt): UncertifiedLayoutReceipt {
-  return Object.freeze({ ...layout, violations: Object.freeze(layout.violations.map(violation => Object.freeze({ ...violation, targets: Object.freeze([...violation.targets]) }))) })
 }
 
 /** Keep the getter in a separate closure so a consumed artifact releases the

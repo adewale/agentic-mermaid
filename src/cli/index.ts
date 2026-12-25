@@ -20,6 +20,7 @@ import { DESCRIBE_FORMATS, describeMermaid, describeMermaidTree, isDescribeForma
 import { describeMermaidFacts } from '../agent/facts.ts'
 import type { BuiltinFamilyId, FamilyConformanceReport } from '../agent/families.ts'
 import { BUILTIN_FAMILY_METADATA, builtinFamilyMetadata, getFamily, getFamilyConformanceReport, isBuiltinFamilyId, knownFamilies } from '../agent/families.ts'
+import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { layoutMermaidWithReceipt, renderMermaidASCII, renderMermaidASCIIWithReceipt, renderMermaidPNG, renderMermaidPNGWithReceipt, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../agent/index.ts'
 import { verifyMutationResult } from '../agent/apply.ts'
 import { mutateChecked } from '../agent/mutate.ts'
@@ -268,7 +269,7 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
         const warnings = renderConfigWarningsForMermaid(src, formatOptions)
         emitConfigWarnings(warnings, `am render ${file}`)
         const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(formatOptions, warnings))
-        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings }
+        return { index, file, ok: true, output: rendered.output, receipt: rendered.receipt, warnings: [...warnings, ...drawnLayoutWarnings(rendered.receipt)] }
       } catch (e) {
         return {
           index,
@@ -346,7 +347,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   emitConfigWarnings(configWarnings, 'am render')
   const rendered = renderPreflightedSourceToFormatWithReceipt(source, format, reportingConfigDiagnosticsOnce(formatOptions, configWarnings))
   const out = rendered.output
-  const layoutWarnings = configWarnings.length > 0 ? { warnings: configWarnings } : {}
+  // The receipt's uncertified layout is reported as the MCP render tools report it.
+  const warnings = [...configWarnings, ...drawnLayoutWarnings(rendered.receipt)]
+  const layoutWarnings = warnings.length > 0 ? { warnings } : {}
   // The artifact is what plain stdout carries. --output writes it for every
   // single-shot format, matching the documented
   // `am render --format svg --output diagram.svg`; --json never changes the
@@ -354,14 +357,14 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   const artifact = typeof out === 'string' ? (out.endsWith('\n') ? out : out + '\n') : JSON.stringify({ ...out, receipt: rendered.receipt, ...layoutWarnings }) + '\n'
   if (outFile) {
     writeFileSync(outFile, artifact)
-    if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings: configWarnings }) + '\n')
+    if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: Buffer.byteLength(artifact), receipt: rendered.receipt, warnings }) + '\n')
     return EXIT_OK
   }
   if (!json) {
     process.stdout.write(artifact)
     return EXIT_OK
   }
-  const envelope = typeof out === 'string' ? { ok: true, [format]: out, receipt: rendered.receipt, warnings: configWarnings } : { ok: true, ...out, receipt: rendered.receipt, ...layoutWarnings }
+  const envelope = typeof out === 'string' ? { ok: true, [format]: out, receipt: rendered.receipt, warnings } : { ok: true, ...out, receipt: rendered.receipt, ...layoutWarnings }
   process.stdout.write(JSON.stringify(envelope) + '\n')
   return EXIT_OK
 }
@@ -573,7 +576,7 @@ function renderPngSync(source: string, opts: PngOptions, outFile: string, json: 
   const rasterWarnings: PngRasterWarning[] = []
   const rendered = askedIf(certificates, () => renderMermaidPNGWithReceipt(source, { ...opts, onWarning: w => rasterWarnings.push(w) }))
   const png = rendered.png
-  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings]
+  const warnings: Array<PngRasterWarning | LayoutWarning> = [...configWarnings, ...rasterWarnings, ...drawnLayoutWarnings(rendered.receipt)]
   writeFileSync(outFile, png)
   for (const w of warnings) process.stderr.write(`am render --format png: warning ${w.code}: ${'message' in w ? w.message : 'configuration has no effect'}\n`)
   if (json) process.stdout.write(JSON.stringify({ ok: true, path: outFile, bytes: png.length, receipt: cliReceipt(rendered.receipt, certificates), runtime: rendered.runtime, warnings }) + '\n')

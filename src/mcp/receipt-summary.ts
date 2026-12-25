@@ -37,14 +37,6 @@ export function withMcpCertification<T>(args: Readonly<Record<string, unknown>>,
   return args.certify === true ? withCertificationAsked('refuse', run) : run()
 }
 
-/** LAYOUT_UNCERTIFIED (and GROUP_BREACH) warnings for a drawing whose layout
- * candidate selection or final family check left uncertified. Every graphical
- * receipt records that evidence (`uncertifiedLayout`), so the warning needs no
- * certificate and survives a JSON round trip. */
-export function mcpDrawnLayoutWarnings(receipt: Pick<RenderRequestReceipt, 'uncertifiedLayout'>): LayoutWarning[] {
-  return uncertifiedLayoutWarnings(receipt.uncertifiedLayout, undefined)
-}
-
 export interface RenderReceiptSummary {
   readonly view: 'summary'
   readonly version: RenderRequestReceipt['version']

@@ -36,9 +36,10 @@ every render. The drawn viewport also does not depend on it: the viewBox is
 widened from the painted envelopes on every render (see Pixel geometry), and
 an asked certificate reports the same viewport. LAYOUT_UNCERTIFIED for a
 layout no candidate certified needs no certificate either: every graphical
-receipt records the drawn layout's failed checks as `uncertifiedLayout`
-(present only when the layout is uncertified; the same value an asked
-certificate carries as `geometry`), and the MCP render tools warn from it.
+and layout receipt records the drawn layout's failed checks as
+`uncertifiedLayout` (present only when the layout is uncertified; the same
+value an asked certificate carries as `geometry`), and the `am render --json`
+warnings and the MCP render tools' warnings report it.
 
 A paint failure that saturates its checks is refused by `verifyMermaid` and
 by an explicit CLI or MCP ask, as before. A render that does not ask draws it;

@@ -16,6 +16,15 @@ import type { LayoutWarning } from './types.ts'
 
 const MAX_MESSAGE_DETAILS = 3
 
+/** LAYOUT_UNCERTIFIED (and GROUP_BREACH) warnings for a drawing whose layout
+ * candidate selection or final family check left uncertified. Every graphical
+ * and layout receipt records that evidence (`uncertifiedLayout`), so the
+ * warning needs no certificate and survives a JSON round trip. The CLI and
+ * MCP render surfaces both report it from here. */
+export function drawnLayoutWarnings(receipt: { readonly uncertifiedLayout?: UncertifiedLayoutReceipt }): LayoutWarning[] {
+  return uncertifiedLayoutWarnings(receipt.uncertifiedLayout, undefined)
+}
+
 /** `geometry` is the uncertified geometry receipt; `paintFailure` a failed
  * paint proof report safety drew anyway. Output order follows the receipts. */
 export function uncertifiedLayoutWarnings(geometry: UncertifiedLayoutReceipt | undefined, paintFailure: PaintLayoutCertification | undefined): LayoutWarning[] {

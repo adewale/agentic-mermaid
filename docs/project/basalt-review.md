@@ -3449,6 +3449,18 @@ Tests, in the "uncertified drawing" test:
   with `certify: true`, and a certified State drawing has none (red at
   `d0e409e`).
 
+Follow-up (integrator, against decision 63's "so the warning survives every
+path"): layout receipts lacked the field, and the CLI's `--json` warnings
+lacked the warning, while MCP's had it. Layout receipts now record
+`uncertifiedLayout` as graphical ones do. One function,
+`drawnLayoutWarnings` (src/agent/uncertified-layout.ts), replaces
+`mcpDrawnLayoutWarnings`, and the CLI's single, multi-input and PNG `--json`
+warnings and the MCP render tools all call it. Tests:
+- `layoutMermaidWithReceipt`'s receipt after JSON carries the field (red at
+  `3495d1f`);
+- unasked `am render --json` for svg, png and layout carries the field and
+  the warning (red at `3495d1f`: warnings `[]`).
+
 ### R26-3 (important): a layout nobody asked to certify keeps its whole drawing alive
 
 - **Where:** at `e96230c57`, `src/agent/family-layouts.ts:146-150` (the

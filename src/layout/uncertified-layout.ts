@@ -34,3 +34,9 @@ export function mergeUncertifiedLayout(earlier: UncertifiedLayoutReceipt | undef
   return { status: 'uncertified', strategy: earlier?.strategy ?? strategy, attempts: earlier?.attempts ?? attempts, violations: merged }
 }
 
+
+/** A frozen copy for a receipt: receipts served from the output cache share
+ * it, so no caller can change what a later receipt reports. */
+export function frozenUncertifiedLayout(layout: UncertifiedLayoutReceipt): UncertifiedLayoutReceipt {
+  return Object.freeze({ ...layout, violations: Object.freeze(layout.violations.map(violation => Object.freeze({ ...violation, targets: Object.freeze([...violation.targets]) }))) })
+}

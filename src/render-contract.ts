@@ -617,8 +617,8 @@ export interface RenderRequestReceipt {
   layoutDecisions?: readonly GraphLayoutDecision[]
   /** Present only when the drawn layout is uncertified: no layout candidate
    * certified, or the final family check failed drawably. The same value an
-   * asked certificate carries as `geometry`, recorded on every graphical
-   * render, asked or not, so it survives serialization (owner decision 63). */
+   * asked certificate carries as `geometry`, recorded on every graphical and
+   * layout render, asked or not, so it survives serialization (owner decision 63). */
   uncertifiedLayout?: import('./layout/uncertified-layout.ts').UncertifiedLayoutReceipt
   /** Bounded evidence from the actual pixel or terminal-cell projection. */
   layoutCertification?: import('./scene/paint-certification.ts').PaintLayoutCertification | import('./ascii/terminal-certification.ts').TerminalLayoutCertification
