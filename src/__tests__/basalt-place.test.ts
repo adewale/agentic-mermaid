@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import fc from 'fast-check'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import { elkSolver, directElkSolver } from '../elk-solver.ts'
 import { DeferredDependencyError } from '../layout/certification-error.ts'
 
@@ -198,4 +200,54 @@ test('actual placement input diagnostics isolate reuse, nesting, reentrancy and 
   expect(() => withGraphPlacementInputObserver(async () => {}, () => layoutGraphSync(parseMermaid('flowchart TD\nChristmas')))).toThrow()
   layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
   expect(outer).toBe(seen)
+})
+
+// placeLinearRanks restates the kernel's conventions for one-node-per-rank
+// chains (caption offsets, padding, rank gaps). Whenever it accepts a
+// topology its placement must be the kernel's, rows and slab alike, so a
+// kernel change cannot leave these chains on the old geometry.
+test('linear rank placement equals kernel placement on every chain it accepts', async () => {
+  const { parseMermaid } = await import('../parser.ts')
+  const { prepareGraphPlacement } = await import('../basalt/graph/place/setup.ts')
+  const { createPlacementTopology, compilePlacementTopology } = await import('../basalt/graph/place/topology.ts')
+  const { placeGraph } = await import('../basalt/graph/place/direct.ts')
+  const { placeLinearRanks } = await import('../basalt/graph/place/linear.ts')
+  const { createIdentityTable } = await import('../basalt/core/ids.ts')
+  // Widths vary per glyph, so captions land on both sides of the node
+  // breadth, where the linear path must hand the shift back to the kernel.
+  const word = fc.array(fc.constantFrom('a', 'i', 'W', 'm', ' ', 'é', '東'), { minLength: 1, maxLength: 22 })
+    .map(glyphs => glyphs.join('').trim()).filter(text => text.length > 0)
+  const caption = fc.option(fc.tuple(word, fc.option(word, { nil: undefined })).map(([first, second]) => second ? `${first}<br>${second}` : first), { nil: undefined })
+  const chain = fc.record({
+    direction: fc.constantFrom('TD', 'BT', 'LR', 'RL'),
+    nodes: fc.array(word, { minLength: 2, maxLength: 6 }),
+    captions: fc.array(caption, { minLength: 5, maxLength: 5 }),
+    layerSpacing: fc.constantFrom(undefined, 31, 32, 33, 4096, 5000),
+  })
+  let accepted = 0
+  fc.assert(fc.property(chain, ({ direction, nodes, captions, layerSpacing }) => {
+    const lines = nodes.slice(1).map((label, at) => {
+      const text = captions[at]
+      return `n${at}["${nodes[at]}"] -->${text ? `|${text}|` : ''} n${at + 1}["${label}"]`
+    })
+    const source = `flowchart ${direction}\n${lines.join('\n')}`
+    const graph = parseMermaid(source), identities = createIdentityTable(source)
+    const root = identities.intern({ id: 'root', role: 'chrome' })
+    for (const [id] of graph.nodes) identities.intern({ id, role: 'node' })
+    const edges = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'node'), to: identities.find(edge.target, 'node') }))
+    const { target, topology } = createPlacementTopology()
+    const dense = compilePlacementTopology(topology, prepareGraphPlacement(graph, layerSpacing === undefined ? {} : { layerSpacing }, target).elkGraph)
+    const owners = { identities, root, edges }
+    const linear = placeLinearRanks(dense, owners)
+    if (!linear) return
+    accepted++
+    const kernel = placeGraph(dense, owners)
+    const { geometry: linearSlab, ...linearRows } = linear, { geometry: kernelSlab, ...kernelRows } = kernel
+    expect(linearRows).toEqual(kernelRows)
+    // Each slab carries its own identity symbol; the stored geometry must match.
+    const { identity: _linear, ...linearGeometry } = linearSlab.snapshot(), { identity: _kernel, ...kernelGeometry } = kernelSlab.snapshot()
+    expect(linearGeometry).toEqual(kernelGeometry)
+  }), fcParameters({ numRuns: 200 }))
+  // The sweep must reach the linear path, or the property says nothing.
+  expect(accepted).toBeGreaterThan(20)
 })
