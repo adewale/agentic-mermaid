@@ -11,7 +11,7 @@ import { retainedGroupEmission } from './marks.ts'
 
 // Immutable operands make this a finite field walk, without allocating a
 // second descriptor array or JSON representation before its work is paid.
-export function sameDirectPaintData(a: unknown, b: unknown, pay: (count?: number) => boolean, owned: boolean): boolean {
+function sameDirectPaintData(a: unknown, b: unknown, pay: (count?: number) => boolean, owned: boolean): boolean {
   if (!pay()) return false
   if (typeof a === 'string' && typeof b === 'string') return pay(a.length + b.length) && a === b
   // Preserve the same conservative logical work ledger when owned records
@@ -34,17 +34,17 @@ export function sameDirectPaintData(a: unknown, b: unknown, pay: (count?: number
 }
 // Upper bound for one resource serialization. Fields are already inert and
 // immutable; pay the walk and resulting markup BEFORE calling the writer.
-export function directPaintMarkupScalarCost(value: unknown): number | undefined {
+function directPaintMarkupScalarCost(value: unknown): number | undefined {
   if (typeof value === 'string') return value.length * 6 + 2
   if (typeof value === 'number') return 32
   if (!value || typeof value !== 'object') return 8
 }
-export function directPaintMarkupObjectCost(): number { return 64 }
-export function directPaintMarkupChildCost(cost: number, key: string, child: number, maxOperations: number): number | undefined {
+function directPaintMarkupObjectCost(): number { return 64 }
+function directPaintMarkupChildCost(cost: number, key: string, child: number, maxOperations: number): number | undefined {
   cost += key.length + 16 + child
   return Number.isSafeInteger(cost) && cost <= maxOperations ? cost : undefined
 }
-export function directPaintMarkupCost(value: unknown, pay: (count?: number) => boolean, maxOperations: number): number | undefined {
+function directPaintMarkupCost(value: unknown, pay: (count?: number) => boolean, maxOperations: number): number | undefined {
   if (!pay()) return undefined
   if (typeof value === 'string' || typeof value === 'number' || !value || typeof value !== 'object') return directPaintMarkupScalarCost(value)
   let cost = directPaintMarkupObjectCost()
@@ -66,8 +66,8 @@ export function directPaintMarkupCost(value: unknown, pay: (count?: number) => b
 
 /** Original occurrence and marker-reference reservation, independent of a
  * Scene representation. Source adapters keep their actual lazy property reads. */
-export function reserveDirectPaintOccurrence(labelCount: number, pay: (count?: number) => boolean): boolean { return pay(2 * (1 + labelCount)) }
-export function retainDirectPaintMarkerReferences(
+function reserveDirectPaintOccurrence(labelCount: number, pay: (count?: number) => boolean): boolean { return pay(2 * (1 + labelCount)) }
+function retainDirectPaintMarkerReferences(
   read: { start(): MarkerDescriptor | undefined; mid(): readonly MarkerDescriptor[]; end(): MarkerDescriptor | undefined },
   references: MarkerDescriptor[], pay: (count?: number) => boolean,
 ): void {
@@ -76,18 +76,18 @@ export function retainDirectPaintMarkerReferences(
   for (const marker of read.mid()) { if (!pay()) break; reference(marker) }
   reference(read.end())
 }
-export interface DirectPaintDefinitionTag<R> {
+interface DirectPaintDefinitionTag<R> {
   readonly name: string
   readonly attributeCount: number
   marker(): { readonly id: string | undefined; readonly ended: boolean; bytes(): R }
 }
-export interface DirectPaintDefinitionsRead<R> {
+interface DirectPaintDefinitionsRead<R> {
   readonly characters: number
   tags(): Iterable<DirectPaintDefinitionTag<R>>
 }
 /** Character and tag work stays in the original order. A typed emitter can
  * supply its actual closed events; the existing lexical adapter remains below. */
-export function captureDirectPaintDefinitions<R>(
+function captureDirectPaintDefinitions<R>(
   read: DirectPaintDefinitionsRead<R>, resources: Map<string, R | undefined>,
   pay: (count?: number) => boolean, uncertain: () => void,
 ): boolean {
@@ -105,12 +105,10 @@ export function captureDirectPaintDefinitions<R>(
 }
 /** Existing resource verification controller. Expected literal programs are
  * produced by the same original resource writer, never caller-supplied costs. */
-export function verifyDirectPaintMarkerResources<R, E>(
+function verifyDirectPaintMarkerResources<R, E>(
   references: readonly MarkerDescriptor[], resources: ReadonlyMap<string, R | undefined>,
   pay: (count?: number) => boolean, maxOperations: number, owned: boolean, uncertain: () => void,
-  read: { expected(marker: MarkerDescriptor): E; characters(expected: E): number; same(actual: R | undefined, expected: E): boolean;
-    sameData?(a: MarkerDescriptor, b: MarkerDescriptor, pay: (count?: number) => boolean, owned: boolean): boolean;
-    markupCost?(value: MarkerDescriptor, pay: (count?: number) => boolean, maxOperations: number): number | undefined },
+  read: { expected(marker: MarkerDescriptor): E; characters(expected: E): number; same(actual: R | undefined, expected: E): boolean },
 ): void {
   const checked = new Map<string, MarkerDescriptor>()
   for (const marker of references) {
@@ -118,8 +116,8 @@ export function verifyDirectPaintMarkerResources<R, E>(
     try {
       if (!pay(2)) break
       const prior = checked.get(marker.id)
-      if (prior && (read.sameData ?? sameDirectPaintData)(prior, marker, pay, owned)) continue
-      const cost = (read.markupCost ?? directPaintMarkupCost)(marker, pay, maxOperations)
+      if (prior && sameDirectPaintData(prior, marker, pay, owned)) continue
+      const cost = directPaintMarkupCost(marker, pay, maxOperations)
       if (cost === undefined || !pay(cost * 2)) { uncertain(); break }
       const expected = read.expected(marker)
       if (!pay(read.characters(expected) * 3) || !read.same(resources.get(marker.id), expected)) uncertain()
@@ -164,14 +162,14 @@ export function createPaintWork(maxOperations: number, prefix?: Pick<DirectEmiss
 /** Scalar root read used by the existing lexer and constructor-owned root
  * program. It does not authorize an output or computed CSS. Attribute order
  * and decoded values belong to the actual source emitter/lexical adapter. */
-export interface PaintRootRead {
+interface PaintRootRead {
   attribute(name: 'viewBox' | 'width' | 'height' | 'style'): string | undefined
   attributes(visit: (name: string) => boolean): boolean
 }
 
 /** Preserve the original root/style checks and their exact shared allowance.
  * The root is read only AFTER its character reservation succeeds. */
-export function readDirectPaintHeader(
+function readDirectPaintHeader(
   header: Omit<SceneDoc, 'parts'>, characters: number, readRoot: () => PaintRootRead | undefined,
   maxWidth: unknown, work: Pick<PaintWork, 'pay'>, uncertain: () => void,
 ): Omit<SceneDoc, 'parts'> {
@@ -218,7 +216,7 @@ export function readDirectPaintHeader(
 /** Original part-roster reservation and slot read. The source counter can
  * visit genuine owned handles without retaining another child roster; the
  * lexical drawing adapter retains the very same returned slot values. */
-export function reserveDirectPaintParts(items: readonly unknown[], max: number, pay: PaintWork['pay'], uncertain: () => void): number | undefined {
+function reserveDirectPaintParts(items: readonly unknown[], max: number, pay: PaintWork['pay'], uncertain: () => void): number | undefined {
   if (!pay()) { uncertain(); return undefined }
   if (!Array.isArray(items)) { uncertain(); return undefined }
   const length = Object.getOwnPropertyDescriptor(items, 'length')?.value
@@ -226,17 +224,19 @@ export function reserveDirectPaintParts(items: readonly unknown[], max: number, 
   if (!pay(length * 4)) { uncertain(); return undefined }
   return length
 }
-export function readDirectPaintPart<T>(items: readonly T[], index: number, uncertain: () => void): T {
+function readDirectPaintPart<T>(items: readonly T[], index: number, uncertain: () => void): T {
   const descriptor = Object.getOwnPropertyDescriptor(items, String(index))
   if (!descriptor || !('value' in descriptor)) { uncertain(); return items[index]! }
   return descriptor.value as T
 }
 
 /** The original normalized shell's fixed custody comparison reservation. */
-export function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
+function reserveDirectPaintGroup(pay: PaintWork['pay']): boolean { return pay(3) }
 
 type Leaf = Exclude<SceneNode, { kind: 'group' }>
-export interface DirectEmissionWork { readonly operations: number; readonly exhausted: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'>; readonly workModel?: 'direct-emission' | 'retained-scene' }
+/** `operations` and `exhausted` are the capture's own work, which the checker
+ * goes on from; a writer that counts none leaves them out. */
+export interface DirectEmissionWork { readonly operations?: number; readonly exhausted?: boolean; readonly uncertain: boolean; readonly header: Omit<SceneDoc, 'parts'>; readonly workModel?: 'direct-emission' | 'retained-scene' }
 const emittedOccurrences = new WeakSet<ScenePaintGeometry>()
 export function hasDirectEmissionOccurrence(primitive: ScenePaintGeometry): boolean { return emittedOccurrences.has(primitive) }
 const emissionWork = new WeakMap<ScenePaintGeometryInspection, DirectEmissionWork>()
@@ -249,8 +249,8 @@ export function directEmissionWorkOf(inspection: ScenePaintGeometryInspection): 
 /** Bind the original paid emission prefix and observed logical occurrences to
  * an inspection produced from authentic written operations. This reuses the
  * existing context/occurrence authority; it does not run or reset a budget. */
-export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInspection, work: DirectEmissionWork, observed: (primitive: ScenePaintGeometry) => boolean): void {
-  for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional' && observed(primitive)) emittedOccurrences.add(primitive)
+export function retainDirectPaintReadEmission(inspection: ScenePaintGeometryInspection, work: DirectEmissionWork): void {
+  for (const primitive of inspection.primitives) if (primitive.visibility !== 'conditional') emittedOccurrences.add(primitive)
   emissionWork.set(inspection, Object.freeze({ operations: work.operations, exhausted: work.exhausted, uncertain: work.uncertain, header: work.header, ...(work.workModel ? { workModel: work.workModel } : {}) }))
 }
 
@@ -417,7 +417,7 @@ export function createDirectPaintEmission(maxOperations: number, owned = false) 
       })
       // Paid in observe before these immutable occurrences were created.
       // Conditional fallback occurrences already prohibit P, even if rewrapped.
-      retainDirectPaintReadEmission(inspection, { operations: budget.operations, exhausted: budget.exhausted, uncertain, header }, () => true)
+      retainDirectPaintReadEmission(inspection, { operations: budget.operations, exhausted: budget.exhausted, uncertain, header })
     },
   }
 }

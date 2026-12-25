@@ -3002,8 +3002,50 @@ verify draws through Basalt.
 - **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
   writer escaping and planted-reference tests pass; corpus digest unchanged.
 
-Response: open, assigned to the one-pass lane by owner decision 55, after this
-merge. It also supplies decision 47's table.
+Response: done on `basalt/one-pass` (owner decision 55). `attribute(name,
+value)` in `written-attributes.ts` spells every attribute of marks, groups,
+markers, the root and the page backdrop; no other file in `src/basalt/svg`
+writes `="${`. The writer no longer checks a value admission has settled:
+palette and authored paints, stroke widths and dashes, fonts, the id prefix
+and link schemes.
+
+Two of the removed checks were not the same check as admission's:
+
+- Paints were checked again after palette resolution, on the substituted
+  text. Admission checks the authored paint and the palette separately. The
+  two could differ only if substitution made a value neither side held.
+- The writer took any `safeCssPaint`; authored styles are admitted by a
+  narrower rule, so that check was only ever looser.
+
+A copy that logged each refusal ran 5,785 constructed inputs (hostile
+paints, widths, dashes, links, prefixes and fonts in every slot of Flowchart,
+State, Swimlane and Agentflow), 898 harvested sources and 4,052 tests. No
+check fired except in the tests that plant a value past admission. That is a
+sample, not a proof.
+
+What changed for a planted value: a fetching or active paint is now found by
+the final scan instead of refused by the writer. A `javascript:` link planted
+past the parser is written, escaped, in `data-href`, which nothing follows;
+the parser's rule is the only check on it.
+
+Decision 47's table, for the four families this writer serves:
+
+| Written value | Entry point | Made safe by |
+|---|---|---|
+| every string attribute | `attribute` | escaped; characters XML cannot carry replaced |
+| every numeric or boolean attribute | `attribute` | formatted |
+| root `style` (palette, font) | `attribute`, as `EncodedValue` | already XML; `"` and `<` encoded again |
+| label text and its `tspan`s | `renderMultilineText` (`multiline-utils.ts`) | its own escaping of each run |
+| title and description text | `escapeDisplayText` | escaped |
+| stylesheet | `commonHeader`, `scopeCss` | fixed text and the admitted font; not escaped as a whole |
+| shadow filter | `buildShadowDefs` | fixed text, two constant colours |
+| tag names | literal unions | closed set |
+
+So attributes are complete by construction, but the document is not: label
+text and the stylesheet have their own ways in. Well-formed is also not the
+same as non-fetching: only admission and the final scan rule out `url(...)`.
+Class, ER, C4, Block and Use Case do not use this writer. The table does not
+support dropping the final scan yet.
 
 ### R21-3 (minor): entry layers left behind by the writer change
 
@@ -3143,7 +3185,13 @@ render.
 - **How to confirm:** typecheck and lint pass; `basalt-writer.test.ts` passes
   under its compact, prefixed and shadowed option set; digest unchanged.
 
-Response:
+Response: fixed with owner decision 56. `writeMarkerDefinitions(markers,
+palette, prefix, colors)` writes each marker once and returns the definitions'
+bytes, their length in the source's spelling (which the Scene limits charge)
+and each marker's source and written descriptor by id. The modes, `originals`,
+the source-accounting tags and `shadowId` are gone, and builds are keyed on
+`[marker, prefix]`. The marker literal visitors only that writer shared are
+folded into `serializeMarkerResource`.
 
 ### R23-2 (minor): the writer passes values through variables its callbacks set
 
@@ -3164,7 +3212,10 @@ Response:
 - **How to confirm:** no `!`-asserted `let` and no `paintAttrs` remain in
   `graph-document.ts`; typecheck passes; digest unchanged.
 
-Response:
+Response: fixed with owner decision 56. `prepareRouteDrawing` returns the
+document header, so the recipe, shell, colours and headers are built before
+lowering; `paintOf` returns `{ written, attrs }`. `definitions` is the one
+value a callback sets, and its type is `| undefined`.
 
 ## Round 24, 25 December 2026, 07:35–07:50 UTC
 
@@ -3268,7 +3319,12 @@ viewBox height of 3,102.6; at 40 by 40 the viewBox contains it).
   128 px stroke has the same viewport as `routed(most)`, and no OUTPUT_SCOPE
   "differs" issue; both fail at `08f94959d`.
 
-Response:
+Response: fixed on `basalt/one-pass`. The viewBox joins every written mark's
+paint, and the writer passes `uncertain: false`; running out is still recorded
+as `exhausted`, so such a drawing is never certified. A route one point past
+the allowance, beside a 128 px stroke, now keeps the viewport of the route
+that fits, and its receipt has no OUTPUT_SCOPE issue. Both tests fail at
+`08f94959d`.
 
 ### R25-2 (minor): the paint-work test restates the drawing's mark census
 
@@ -3285,7 +3341,8 @@ Response:
 - **How to confirm:** the test passes; changing a shape's unit cost no
   longer breaks it, changing the 32-unit slope does.
 
-Response:
+Response: done on `basalt/one-pass`. The test measures the fixed part from a
+two-point route. It passes with a mark at 5 units and fails with a point at 33.
 
 ## Round 26, 25 December 2026, 10:35–11:10 UTC
 
