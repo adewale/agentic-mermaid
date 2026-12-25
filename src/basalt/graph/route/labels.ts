@@ -78,6 +78,7 @@ export type RouteCaptionContext = ReturnType<typeof createRouteCaptionContext>
 /** Actual source16 sequence, including its genuine required private channels.
  * It adds no enclosing transaction; the caller owns candidate/trial lifetime. */
 export function placeRouteCaptions(state: RouteStorage): CaptionPlacementResult {
+  if (!state.lanes.edges.some(edge => edge.data.label)) return { status: 'completed' }
   const context = createRouteCaptionContext(state), { access, input } = context
   {
     repairSharedTrunkCaptions(access, input.style, (edge, paint, owner) => repairRouteCaptionChannel(context, edge, paint, owner))
@@ -111,6 +112,8 @@ export function repairRouteCaptionChannel(context: RouteCaptionContext, at: numb
 
 export function settleRouteCaptionContext(context: RouteCaptionContext, clippedOnly = false): void {
   const { access, input } = context
+  // The settler's only subjects are captions with an existing anchor.
+  if (!input.edges.some(edge => edge.data.label && edge.label !== undefined)) return
   let hitches: number | undefined
   settleCaptionGeometry({ access, style: input.style, graph: context.state.graph, route: context.route, options: clippedOnly ? { clippedOnly: true } : undefined,
     shafts: context.shafts, paint: context.paint,
