@@ -350,6 +350,9 @@ function cmdRender(args: ParsedArgs, json: boolean): number {
   // The receipt's uncertified layout is reported as the MCP render tools report it.
   const warnings = [...configWarnings, ...drawnLayoutWarnings(rendered.receipt)]
   const layoutWarnings = warnings.length > 0 ? { warnings } : {}
+  // Without --json the drawn layout's warnings go to stderr, once, as the PNG
+  // path prints its warnings; --json carries them in the envelope.
+  if (!json) emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render')
   // The artifact is what plain stdout carries. --output writes it for every
   // single-shot format, matching the documented
   // `am render --format svg --output diagram.svg`; --json never changes the
@@ -434,10 +437,6 @@ function renderPreflightedSourceToFormat(source: string, format: string, opts: R
   throw new Error(`unsupported render format: ${format}`)
 }
 
-function renderSourceToFormat(source: string, format: string, opts: RenderFormatOptions = {}): string | object {
-  return renderSourceToFormatWithReceipt(source, format, opts).output
-}
-
 /**
  * #930: one `--watch` frame for the file's current contents — the rendered
  * output (absent after a failed render) and the stderr lines the watcher
@@ -451,7 +450,9 @@ export function renderWatchFrame(file: string, format: string, opts: RenderForma
     const src = readFileSync(file, 'utf8')
     const warnings = renderConfigWarningsForMermaid(src, opts)
     emitConfigWarnings(warnings, 'am render --watch', write)
-    const out = renderSourceToFormat(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    const rendered = renderSourceToFormatWithReceipt(src, format, reportingConfigDiagnosticsOnce(opts, warnings, write))
+    emitConfigWarnings(drawnLayoutWarnings(rendered.receipt), 'am render --watch', write)
+    const out = rendered.output
     return { output: typeof out === 'string' ? out : JSON.stringify(out), stderr }
   } catch (e) {
     const structured = cliStructuredRenderFailure(e)

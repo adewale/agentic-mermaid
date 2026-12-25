@@ -8,7 +8,7 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
-import { renderMarkdownBlocks, runCli } from '../cli/index.ts'
+import { renderMarkdownBlocks, renderWatchFrame, runCli } from '../cli/index.ts'
 import { LayoutCertificationError } from '../layout/certification-error.ts'
 import { handleHostedRequest } from '../mcp/hosted-server.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
@@ -317,6 +317,13 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
         expect({ format, code: plain.code, certificate: payload.receipt.layoutCertification, uncertifiedLayout: payload.receipt.uncertifiedLayout, warnings: payload.warnings.filter((warning: { code: string }) => warning.code === 'LAYOUT_UNCERTIFIED') })
           .toEqual({ format, code: 0, certificate: undefined, uncertifiedLayout: geometry, warnings: library.warnings.filter(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'nodeOverlaps') })
       }
+      // Without --json the warning goes to stderr once, after the render, for
+      // every format, and for each --watch frame.
+      for (const format of ['svg', 'layout', 'png']) {
+        const result = capture(() => runCli(['render', input, '--format', format, ...(format === 'png' ? ['--output', `${input}.png`] : [])]))
+        expect({ format, code: result.code, lines: result.err.split('\n').filter(line => line.includes('LAYOUT_UNCERTIFIED')).length }).toEqual({ format, code: 0, lines: 1 })
+      }
+      expect(renderWatchFrame(input, 'svg', {}, false).stderr.filter(line => line.includes('LAYOUT_UNCERTIFIED'))).toHaveLength(1)
       const cli = capture(() => runCli(['verify', input, '--json']))
       expect(cli.code).toBe(3)
       expect(JSON.parse(cli.out).warnings, 'cli verify').toEqual(library.warnings)
