@@ -13,6 +13,9 @@
 import { describe, expect, it } from 'bun:test'
 import type { RenderedLayout } from '../agent/index.ts'
 import { layoutCertificateProof, layoutMermaid, layoutMermaidWithReceipt, measureQuality, parseRegisteredMermaid as parseMermaid, renderMermaidASCIIWithReceipt, renderMermaidSVGWithReceipt, verifyMermaid } from '../agent/index.ts'
+import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
+import { withPerformanceObserver } from '../performance-observations.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 
 const EPS = 1
 
@@ -372,4 +375,25 @@ describe('QUAL-1: opaque family layout outcomes stay explicit', () => {
       expect(() => verifyMermaid(p.value)).not.toThrow()
     })
   }
+})
+
+// Review R26-3: a layout returned without an ask keeps no drawing for its
+// certificate. Reading the certificate later lays the request out again,
+// asking, as a graphical render's late read draws again, and reports the
+// certificate an up-front ask reports.
+describe('a late read of a layout certificate', () => {
+  it.each(['flowchart', 'state', 'er', 'block', 'class', 'sequence'])('%s lays out again and equals an up-front ask', id => {
+    const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
+    const asked = JSON.stringify(withCertificationAsked('report', () => layoutMermaidWithReceipt(source)).receipt.layoutCertification)
+    const work = { checked: 0, drawnAgain: 0 }
+    const read = withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'paint-certification') work.checked += event.units
+      if (event.kind === 'work' && event.owner === 'certificate-rerender') work.drawnAgain += event.units
+    }, () => {
+      const unread = layoutMermaidWithReceipt(source)
+      const before = { ...work }
+      return { before, certificate: JSON.stringify(unread.receipt.layoutCertification) }
+    })
+    expect({ before: read.before, ...work, certificate: read.certificate }).toEqual({ before: { checked: 0, drawnAgain: 0 }, checked: 1, drawnAgain: 1, certificate: asked })
+  })
 })

@@ -14,8 +14,7 @@ import type { ResolvedScene } from './scene/resolved-types.ts'
 import { scanSvgStartTags } from './svg-structure.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { withCertificationAsked } from './shared/certification-ask.ts'
-import { captureStagingScope } from './render-options-snapshot.ts'
-import { captureStagedGraphLayoutScope } from './basalt/scene/selection.ts'
+import { captureRenderScope } from './shared/render-scope.ts'
 
 export interface RenderedResolvedScene {
   scene: ResolvedScene
@@ -69,13 +68,13 @@ export function executeResolvedScene(
     }
     // A receipt read that asks for the certificate draws the request again,
     // asking, on this same path (plan decision 45).
-    const scope = captureStagingScope(), layoutScope = captureStagedGraphLayoutScope()
-    const certificate = () => scope(() => layoutScope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+    const scope = captureRenderScope()
+    const certificate = () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
       observeWork('certificate-rerender', 1)
       const again = draw().rendered
       if (again.svg !== svg) throw new Error('A render asked for its certificate drew different output; rendering is not deterministic')
       return again.layoutCertification
-    }))))
+    })))
     return resolvedSceneArtifact(resolveSvgScene(svg, scene, capture.owners), graphicalSvgArtifact(request, rendered, securityDiagnostics, { certificate }))
   })
 }

@@ -32,8 +32,9 @@ const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, 
 const ER_DIRECT_PAINT_NODE_CAPACITY = 256
 
 /** Lower once from the actual positioned artifact, shared by SVG, layout,
- * verification and receipt consumers. No source parse or layout is repeated. */
-export function retainedPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayoutResult): SceneDoc {
+ * verification and receipt consumers. No source parse or layout is repeated.
+ * With `retain` false the Scene is lowered and admitted but not kept. */
+export function retainedPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayoutResult, retain = true): SceneDoc {
   let requests = retained.get(layout)
   if (!requests) { requests = new WeakMap(); retained.set(layout, requests) }
   const prior = requests.get(request)
@@ -58,13 +59,14 @@ export function retainedPositionedScene(request: ResolvedRenderRequest, layout: 
   }
   const scene = withTextMeasurementExecution(plan.textMeasurement, () => admitFamilyScene(plan.family,
     !assertions && !plan.family.id.startsWith('family:') ? withDeferredTerminalProjections(lower) : lower(), assertions))
-  requests.set(request, { scene, crossChecks: assertions })
+  if (retain) requests.set(request, { scene, crossChecks: assertions })
   return scene
 }
 
 /** Direct crisp work has no Scene document/group tree. Strong evidence and
- * alternate backends deliberately retain the extension-facing Scene adapter. */
-export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): RenderableDirectDrawing | undefined {
+ * alternate backends deliberately retain the extension-facing Scene adapter.
+ * With `retain` false the drawing is made and validated but not kept. */
+export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult, retain = true): RenderableDirectDrawing | undefined {
   const plan = resolvedRenderExecutionPlanOf(request)
   let bypass = sceneAssertionsEnabled(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
@@ -88,7 +90,7 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   const colors = graphicalOutputColors(request)
   const drawing = withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer!,
     { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family)))
-  requests.set(request, { drawing })
+  if (retain) requests.set(request, { drawing })
   return drawing
 }
 
@@ -116,9 +118,11 @@ export function withUnmeasuredText(certification: PaintLayoutCertification, insp
 
 /** Draw the layout once, as its certificate would, so the drawing's
  * validation (the Scene validator and its host limits) answers for a surface
- * that returns a layout without asking for its certificate (plan decision 45). */
+ * that returns a layout without asking for its certificate (plan decision 45).
+ * The drawing is not kept: a layout the caller keeps would keep it alive
+ * (review R26-3), and a late read of the certificate lays out again. */
 export function validatePositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void {
-  if (!(direct.get(layout)?.get(request)?.drawing ?? retainedDirectDrawing(request, layout))) retainedPositionedScene(request, layout)
+  if (!(direct.get(layout)?.get(request)?.drawing ?? retainedDirectDrawing(request, layout, false))) retainedPositionedScene(request, layout, false)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {

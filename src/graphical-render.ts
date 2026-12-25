@@ -35,11 +35,11 @@ import { retainedPositionedScene, retainedDirectDrawing, positionedPaintCertific
 import { certificationAsked, withCertificationAsked } from './shared/certification-ask.ts'
 import { retainDrawnUncertifiedLayout, withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
-import { capturePerformanceExperimentScope } from './experimental-performance.ts'
+import { captureRenderScope } from './shared/render-scope.ts'
 import { cachedGraphicalOutput, graphicalOutputKey, retainGraphicalOutput, type GraphicalOutput } from './output-cache.ts'
 import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
-import { captureStagedGraphLayoutScope, stagedGraphLayout } from './basalt/scene/selection.ts'
+import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
@@ -52,7 +52,7 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { basaltGraphKitSelected, captureStagingScope, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { basaltGraphKitSelected, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -380,8 +380,8 @@ const positionedRender: GraphicalLayoutConsumer = { validate() {}, consume() {} 
 function certificateOnRequest(request: ResolvedRenderRequest, svg: string, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): (() => PaintLayoutCertification | undefined) | undefined {
   // Only a Scene render has a certificate; a family's own SVG has none.
   if (resolvedRenderExecutionPlanOf(request).mode !== 'scene') return undefined
-  const scope = captureStagingScope(), layoutScope = captureStagedGraphLayoutScope(), experiments = capturePerformanceExperimentScope()
-  return () => scope(() => layoutScope(() => experiments(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+  const scope = captureRenderScope()
+  return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
     const key = graphicalRequestKey(request, staged, consumeLayout)
     const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
     if (cached?.layoutCertification) return cached.layoutCertification
@@ -393,7 +393,7 @@ function certificateOnRequest(request: ResolvedRenderRequest, svg: string, stage
     if (rendered.svg !== svg) throw new Error('A render asked for its certificate drew different output; rendering is not deterministic')
     if (key !== undefined) retainRenderedOutput(request, key, rendered, securityDiagnostics)
     return rendered.layoutCertification
-  })))))
+  })))
 }
 
 /** Complete an already-rendered private request without positioning again. */
