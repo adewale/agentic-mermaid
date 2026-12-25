@@ -31,33 +31,36 @@ if (backend !== undefined && backend !== 'current' && backend !== 'default' && b
   throw new Error(`AM_TEST_BACKEND must be 'current', 'default', 'basalt' or unset, got: ${JSON.stringify(backend)}`)
 }
 
+// The synchronous entries install Basalt when a test loads them. A test that
+// renders through a lower module gets the same, loaded on first use so the
+// preload adds no render modules to a test's graph. Loading
+// basalt/graph-kit.ts installs the real family layouts, drawings and Scene
+// adapter in place of these, and its staged writers after this one, which
+// declines.
+const require = createRequire(import.meta.url)
+const load = () => { require('../basalt/graph-kit.ts') }
+// A stand-in fills a slot only while it is empty: a file that imports the
+// preload as a module may have loaded the real kit first. One still in place
+// after loading has nothing to hand over to, and says so.
+const installedAfterLoad = <T>(standIn: T, installed: () => T | undefined, slot: string): T => {
+  load()
+  const real = installed()
+  if (!real || real === standIn) throw new BasaltStandInError(slot)
+  return real
+}
+// These families have no other layout, so `current` needs them too. This runs
+// before the selection: basaltServes answers for the selected pipeline.
+for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'usecase', 'swimlane'] as const) {
+  if (basaltServes(id)) continue
+  const real = () => installedAfterLoad(standIn, () => basaltFamily<PositionedDiagram>(id), id)
+  const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }
+  installBasaltFamily(id, standIn)
+}
 if (backend === 'current') selectBasaltGraphKit('current')
 else {
-  // The synchronous entries install Basalt when a test loads them. A test that
-  // renders through a lower module gets the same, loaded on first use so the
-  // preload adds no render modules to a test's graph. Loading
-  // basalt/graph-kit.ts installs the real family layouts and Scene adapter in
-  // place of these, and its staged writers after this one, which declines.
-  const require = createRequire(import.meta.url)
-  const load = () => { require('../basalt/graph-kit.ts') }
-  // A stand-in fills a slot only while it is empty: a file that imports the
-  // preload as a module may have loaded the real kit first. One still in place
-  // after loading has nothing to hand over to, and says so.
-  const installedAfterLoad = <T>(standIn: T, installed: () => T | undefined, slot: string): T => {
-    load()
-    const real = installed()
-    if (!real || real === standIn) throw new BasaltStandInError(slot)
-    return real
-  }
   installStagedGraphicalRenderer(() => { load(); return undefined })
   if (!stagedGraphLayout()) {
     const standIn: StagedGraphLayout = (request, source) => installedAfterLoad(standIn, stagedGraphLayout, 'the Scene adapter')(request, source)
     installStagedGraphLayout(standIn, basaltGraphKitSelected)
-  }
-  for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'usecase', 'swimlane'] as const) {
-    if (basaltServes(id)) continue
-const real = () => installedAfterLoad(standIn, () => basaltFamily<PositionedDiagram>(id), id)
-    const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }
-    installBasaltFamily(id, standIn)
   }
 }
