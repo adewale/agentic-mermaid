@@ -125,7 +125,8 @@ const pointAt = (slab: GeometrySlab<'raw-pixel'>, at: number) => ({ x: slab.poin
 /** The positioned er diagram whose geometry is the slab's. */
 export function positionedErView(layout: ErLayout): PositionedErDiagram {
   const { slab } = layout, canvas = canvasOf(layout), diagram = layout.model.diagram
-  const place = <T extends object>(face: T, at: number): T & ErBox => ({ ...face, ...boxAt(layout, at) })
+  const b = slab.boxes
+  const place = <T extends object>(face: T, at: number): T & ErBox => ({ ...face, x: b.x[at]!, y: b.y[at]!, width: b.width[at]!, height: b.height[at]! })
   return {
     width: canvas.width, height: canvas.height,
     accessibilityTitle: diagram.accessibilityTitle,

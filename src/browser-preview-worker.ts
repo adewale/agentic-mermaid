@@ -11,6 +11,18 @@ const host = globalThis as unknown as { onmessage: (event: MessageEvent<PreviewW
 let busy = false
 let raster: { id: number; resolve: (result: BrowserPngRasterResult) => void; reject: (error: Error) => void } | undefined
 
+const BASALT_FAMILY_LOADERS: { readonly [family: string]: (() => Promise<unknown>) | undefined } = {
+  flowchart: () => import('./basalt/flowchart-state.ts'),
+  state: () => import('./basalt/flowchart-state.ts'),
+  agentflow: () => import('./basalt/families/agentflow/install.ts'),
+  architecture: () => import('./basalt/families/architecture/install.ts'),
+  block: () => import('./basalt/families/block/install.ts'),
+  c4: () => import('./basalt/families/c4/install.ts'),
+  class: () => import('./basalt/families/class/install.ts'),
+  swimlane: () => import('./basalt/families/swimlane/install.ts'),
+  usecase: () => import('./basalt/families/usecase/install.ts'),
+}
+
 class DependencyLoadError extends Error {
   constructor(cause: unknown) {
     super('Diagram code could not load. Check your connection and retry, or reload the editor.', { cause })
@@ -26,10 +38,10 @@ async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtif
   const { source, options } = request
   const family = detectBuiltinFamilyFromFirstLine(normalizeMermaidRenderSource(source, options.mermaidConfig ?? {}).firstLine)
   if (family) await loadDependency(VERIFIED_FAMILY_LOADERS[family])
-  // Basalt renders Flowchart and State (Basalt plan decision 26). The worker
-  // renders synchronously, so it installs Basalt before the first render
-  // rather than when a later mutation happens to load the family registry.
-  if (family === 'flowchart' || family === 'state') await loadDependency(() => import('./basalt/flowchart-state.ts'))
+  // The worker renders synchronously, so it installs the family's Basalt
+  // before the first render rather than when a later mutation happens to load
+  // the family registry.
+  if (family && Object.hasOwn(BASALT_FAMILY_LOADERS, family)) await loadDependency(BASALT_FAMILY_LOADERS[family]!)
   const graphicalOptions = request.operation === 'ascii' || request.operation === 'unicode' ? sharedRenderOptionsOf(options) : options
   if (capturedRenderBackend(captureRenderOptions(graphicalOptions)) !== 'default') await loadDependency(() => import('./scene/builtin-backends.ts'))
   const loaded = new Set<() => Promise<void>>()

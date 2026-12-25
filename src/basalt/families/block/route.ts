@@ -4,10 +4,9 @@
  * kit's orthogonal router finds each route around the other cells, and its
  * label search seats the captions. The finished routes and caption centres
  * are written to the slab, the drawing is moved clear of the margin there,
- * and the canvas and title are fitted last. Moved from src/block/layout.ts
- * (layoutBlockDiagram's routing and fitting steps). */
+ * and the canvas and title are fitted last. */
 import { arrowMask, blockArrowPoints } from '../../../block/arrows.ts'
-import { blockShapeNode as shapeOf } from '../../../block/layout.ts'
+import { blockShapeNode as shapeOf } from '../../../block/shapes.ts'
 import type { Block } from '../../../block/types.ts'
 import { simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { routeStraight, type OrthogonalRouteRequest, type RouterDirection } from '../../../layout/orthogonal-router.ts'
@@ -18,7 +17,7 @@ import { rectangleFromEdges } from '../../../shared/rectangle.ts'
 import { positionDiagramTitle } from '../../../styles.ts'
 import type { NodeShape, Point, PositionedEdge } from '../../../types.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
-import { boxOf, pathPoints, translatePlaced, writeCanvas, writeCaption, writeRoute } from '../../kits/placed/layout.ts'
+import { boxOf, translatePlaced, writeCanvas, writeCaption, writeRoute } from '../../kits/placed/layout.ts'
 import { routeRelaxing, seatCaptionOnRoute, slabObstacles } from '../../kits/placed/route.ts'
 import type { BlockModel } from './model.ts'
 import type { BlockCell, BlockPlacement } from './place.ts'
@@ -35,12 +34,12 @@ const LABEL_HALO = 8
 
 /** A placed cell as the router reads it: its slab box with its authored parts. */
 interface Placed extends BlockCell { row: number; x: number; y: number; width: number; height: number }
-type Routed = Block & { points: Point[]; labelBlock: PixelTextBlock; labelPosition: Point }
+type Routed = Pick<Block, 'start' | 'end' | 'label'> & { points: Point[]; labelBlock: PixelTextBlock; labelPosition: Point }
 
 /** Route every connector, seat every caption and fit the canvas, on the slab. */
 export function routeBlocks(model: BlockModel, placement: BlockPlacement): void {
   const { body, style } = model, { layout, edgeLabels, pad, band, bounds, width } = placement, titleHeight = band?.height ?? 0
-  const nodes: Placed[] = placement.cells.map((cell, index) => { const row = layout.boxes[index]!; return { ...cell, row, ...boxOf(layout, row) } })
+  const nodes: Placed[] = placement.cells.map((cell, index) => { const row = layout.boxes[index]!, { x, y, width, height } = boxOf(layout, row); return { id: cell.id, block: cell.block, parentId: cell.parentId, label: cell.label, style: cell.style, row, x, y, width, height } })
   const byId = new Map(nodes.map(n => [n.id, n])), idAt = new Map(nodes.map(n => [n.row, n.id])),
     drawn = nodes.filter(node => node.block.type !== 'space'),
     shapeNodes = drawn.map(shapeOf),
@@ -192,7 +191,7 @@ export function routeBlocks(model: BlockModel, placement: BlockPlacement): void 
       const a = points[best]!,
         b = points[best + 1]!,
         labelPosition = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-      return { ...edge, points, labelBlock, labelPosition }
+      return { start: edge.start, end: edge.end, label: edge.label, points, labelBlock, labelPosition }
     })
     // Every cell face that a connector end touches, by the cell and the side.
     const faceUse = new Map<string, number>()
@@ -239,7 +238,7 @@ export function routeBlocks(model: BlockModel, placement: BlockPlacement): void 
     // final clearance protects actual opaque halos, nearby cards and terminal
     // markers; the longest segment alone can put text over a neighboring input.
     if (edges.some(edge => edge.label)) {
-      const labelRoutes: PositionedEdge[] = edges.map(edge => ({ ...edge, source: edge.start!, target: edge.end!, style: 'solid', hasArrowStart: false, hasArrowEnd: false }))
+      const labelRoutes: PositionedEdge[] = edges.map(edge => ({ label: edge.label, labelBlock: edge.labelBlock, points: edge.points, labelPosition: edge.labelPosition, source: edge.start!, target: edge.end!, style: 'solid', hasArrowStart: false, hasArrowEnd: false }))
       for (let index = 0; index < edges.length; index++) {
         const edge = edges[index]!
         if (!edge.label) continue
@@ -292,23 +291,19 @@ export function routeBlocks(model: BlockModel, placement: BlockPlacement): void 
     for (const index of crowded) turns[index] = (turns[index] ?? 0) + 1
     placed = place(new Set(), turns)
   }
-  placed.edges.forEach((edge, index) => {
-    writeRoute(layout, index, model.edgeOwners[index]!, edge.points)
-    writeCaption(layout, index, model.edgeOwners[index]!, edge.labelPosition)
-  })
   // Move the drawing so no route runs into the margin or the title band.
-  const routes = layout.routes.map(path => pathPoints(layout, path))
-  const minX = Math.min(pad, ...routes.flatMap(points => points.map(q => q.x))),
-    minY = Math.min(pad + titleHeight, ...routes.flatMap(points => points.map(q => q.y))),
-    dx = Math.max(0, pad - minX),
-    dy = Math.max(0, pad + titleHeight - minY)
+  const { edges } = placed
+  let minX = pad, minY = pad + titleHeight
+  for (const { points } of edges) for (const q of points) { minX = Math.min(minX, q.x); minY = Math.min(minY, q.y) }
+  const dx = pad - minX, dy = pad + titleHeight - minY
   if (dx || dy) translatePlaced(layout, dx, dy)
-  let height = bounds.height + pad * 2 + titleHeight + dy,
-    finalWidth = width + dx
-  for (const path of layout.routes)
-    for (const q of pathPoints(layout, path)) {
-      height = Math.max(height, q.y + pad)
-      finalWidth = Math.max(finalWidth, q.x + pad)
-    }
+  const moved = (q: Point): Point => ({ x: q.x + dx, y: q.y + dy })
+  let height = bounds.height + pad * 2 + titleHeight + dy, finalWidth = width + dx
+  edges.forEach((edge, index) => {
+    const owner = model.edgeOwners[index]!, points = edge.points.map(moved)
+    for (const q of points) { height = Math.max(height, q.y + pad); finalWidth = Math.max(finalWidth, q.x + pad) }
+    writeRoute(layout, index, owner, points)
+    writeCaption(layout, index, owner, moved(edge.labelPosition))
+  })
   writeCanvas(layout, finalWidth, height, band && positionDiagramTitle(band, finalWidth, pad))
 }

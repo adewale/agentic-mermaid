@@ -6,7 +6,6 @@ import { labelPaintInputsStable, labelSeatPaintContext, measureLabelGeometryPain
 import { positionedCaptionAccess, type CaptionSeatAccess } from './layout/caption-geometry.ts'
 import { measureLabelGeometryConflicts, measureLabelConflicts } from './layout/label-conflicts.ts'
 import type { PortLanePresentation } from './layout/passes/port-access.ts'
-import type { LabelSeatSearch, fixedLabelSeats } from './layout/label-seat-search.ts'
 import { besideGeometrySeatMasks, captionGeometryMasksLine, labelHaloPadding, labelGeometryPaintClearance, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatLayoutLabelGeometry, seatOnRoute } from './layout/label-seat.ts'
 import {
   CLEARANCE,
@@ -688,9 +687,7 @@ function segmentHitsLoopLabel(a: Point, b: Point, rect: Rectangle): boolean {
 }
 
 type LabelDrawing = { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }
-type LabelInputs = { positioned: LabelDrawing; style: LabelMetricsStyle }
-type LabelOptions = { preserveRouteClearance?: boolean; seats?: LabelSeatSearch }
-type FixedSeats = NonNullable<ReturnType<typeof fixedLabelSeats>>
+type LabelOptions = { preserveRouteClearance?: boolean }
 
 /**
  * Post-freeze label repair for pill-vs-pill collisions ACROSS edges. The
@@ -714,18 +711,13 @@ export function separateEdgeLabelPills(
   style: LabelMetricsStyle = resolveRenderStyle({}),
   options?: LabelOptions,
 ): void {
-  settleEdgeLabelPills({ mode: 'borrowed', positioned, style, options })
-}
-
-/** Only the C4 producer supplies detached geometry and its seat writer. */
-export function separateFixedLabelPills(view: FixedSeats): void {
-  settleEdgeLabelPills({ mode: 'fixed', view })
+  settleEdgeLabelPills(positioned, style, undefined, options)
 }
 
 /** Only the settled graph pipeline can give a foreign shaft a private channel.
  * The label-only entry point also serves C4 and retains its fixed routes. */
 export function settleGraphEdgeLabels(positioned: LabelDrawing, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills({ mode: 'graph', positioned, style, graph, options: undefined })
+  settleEdgeLabelPills(positioned, style, graph)
 }
 
 /** After the final route closure, a graph caption whose halo cuts its own
@@ -735,26 +727,13 @@ export function settleGraphEdgeLabels(positioned: LabelDrawing, graph: MermaidGr
  * could block a fold the old seat left room for (cyclic-labelled-9-chains'
  * n1 --> n8 keeps its three-leg route to the allocated NE contact). */
 export function seatClippedGraphCaptions(positioned: LabelDrawing, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills({ mode: 'graph', positioned, style, graph, options: { clippedOnly: true } })
+  settleEdgeLabelPills(positioned, style, graph, { clippedOnly: true })
 }
 
-// The fixed view supplies the entire label pass. Only graph settlement
-// can open a channel, and borrowed searches retain their options receiver.
-function settleEdgeLabelPills(input:
-  | { mode: 'fixed'; view: FixedSeats }
-  | LabelInputs & { mode: 'borrowed'; options: LabelOptions | undefined }
-  | LabelInputs & { mode: 'graph'; graph: MermaidGraph; options: { clippedOnly: true } | undefined },
-): void {
-  const detached = input.mode === 'fixed'
-  const { positioned, style }: LabelInputs = detached ? input.view : input
-  const graph = input.mode === 'graph' ? input.graph : undefined
-  const options: LabelOptions & { clippedOnly?: boolean } | undefined = detached ? { seats: input.view.search } : input.options
-  const access = positionedCaptionAccess(positioned, style), fixedView = detached ? input.view : undefined
+// Only graph settlement can open a channel.
+function settleEdgeLabelPills(positioned: LabelDrawing, style: LabelMetricsStyle, graph?: MermaidGraph, options?: LabelOptions & { clippedOnly?: boolean }): void {
   let hitches: number | undefined
-  settleCaptionGeometryBody({ access: detached ? { ...access, setLabel(edge, point) { if (point) fixedView!.commit(edge, point) } } : access, style, graph,
-    options, route: edge => edge,
-    seats: (labeled, clear, rect, intersects) => options?.seats?.(positioned, style, labeled, clear, rect, intersects),
-    fixedRescue: detached ? pay => fixedView!.rescue(pay) : undefined,
+  settleCaptionGeometryBody({ access: positionedCaptionAccess(positioned, style), style, graph, options, route: edge => edge,
     shafts: pay => labelShafts(positioned.edges, style, pay, 'route-finishing'),
     paint: (pay, shafts, graphSeats) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined),
     channel: (edge, clearance, owner, masking) => repairSharedLabelChannel(edge, positioned, graph!, style, clearance, owner, masking),
@@ -767,7 +746,7 @@ function settleEdgeLabelPills(input:
       edge.labelPosition = incumbent
       return after <= hitches
     },
-  }, detached ? undefined : pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay))
+  }, pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay))
 }
 
 type CaptionPaint<Edge> = NonNullable<ReturnType<typeof measureLabelGeometryPaint<unknown, Edge, unknown, unknown>>>
@@ -785,11 +764,11 @@ export interface CaptionSettlement<Node, Edge, Group> {
   route(edge: Edge): ReturnType<CaptionSeatAccess<Node, Edge, Group>['edge']> & { points: readonly Point[]; labelPosition?: Point }
   options?: { preserveRouteClearance?: boolean; clippedOnly?: boolean }
   seats?(labeled: Edge[], clear: CaptionClearance<Node, Edge, Group>['clearPaintRectangle'], rect: (edge: Edge) => Rectangle | null, intersects: (a: Rectangle, b: Rectangle) => boolean): CaptionSearch<Edge> | undefined
-  fixedRescue?(pay: (units: number) => boolean): { shafts(edge: Edge): Rectangle[] | undefined; measureClearance(): CaptionPaint<Edge>['clear'] | undefined } | undefined
   shafts(pay: (units: number) => boolean): (edge: Edge) => Rectangle[] | undefined
   paint(pay: (units: number) => boolean, shafts: (edge: Edge) => Rectangle[] | undefined, graphSeats: boolean): CaptionPaint<Edge> | undefined
   channel(edge: Edge, clearance: CaptionClearance<Node, Edge, Group>, owner: Edge, masking: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: CaptionPaint<Edge>['refreshRoute'] }): boolean
-  markerContact(): (rect: Rectangle) => boolean
+  /** Measure markers again for each caption; absent when they are fixed. */
+  markerContact?(): (rect: Rectangle) => boolean
   keepsHitches?(edge: Edge, point: Point): boolean
 }
 
@@ -982,11 +961,9 @@ function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<N
       return true
     }
     if (!pay(8)) return
-    const fixed = input.fixedRescue?.(pay)
-    if (input.fixedRescue && !fixed) return
     if (borrowedPaintStable && !borrowedPaintStable(pay)) return
     const owned = access.ownsInputs()
-    const shafts = fixed?.shafts ?? input.shafts(pay)
+    const shafts = input.shafts(pay)
     const foreignRouteContacts = function* (subject: Edge, rect: Rectangle): Generator<{ edge: Edge; box: Rectangle } | true, undefined> {
       for (const other of access.edges) {
         if (!pay(1)) return
@@ -1047,13 +1024,13 @@ function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<N
       if (!rect) continue
       if (!owned) paint = undefined
       const contacts = foreignRouteContacts(edge, rect)
-      const markerContact = paint?.markerContact ?? (owned || fixed ? overlapsMarker : input.markerContact())
+      const markerContact = paint?.markerContact ?? (owned || !input.markerContact ? overlapsMarker : input.markerContact())
       const contact = markerContact(rect) || contacts.next().value
       if (!contact) continue
       if (!pay(points(edge).length + 2)) return
       if (data(edge).curve || (style.edgeBendRadius ?? 0) !== 0 || points(edge).some((p, i) => i > 0 && p.x !== points(edge)[i - 1]!.x && p.y !== points(edge)[i - 1]!.y)) continue
-      if (!fixed) paint ??= input.paint(pay, shafts, graphSeats)
-      const clearSeat = fixed ? fixed.measureClearance() : paint?.clear
+      paint ??= input.paint(pay, shafts, graphSeats)
+      const clearSeat = paint?.clear
       if (!clearSeat || !pay(8)) return
       if (typeof contact === 'object' && slideBeside(edge, rect, contact.box, clearSeat)) continue
       const blockers = new Set<Edge>(), single = new Map<Edge, Point>()

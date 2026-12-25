@@ -331,12 +331,6 @@ a legacy value that consumers still read, a model only partly migrated. List it
 here when a change leaves one, and remove the entry only when the old form is
 gone from code and current docs. Dated documents may keep old words.
 
-- [ ] **PERF-2 — C4 Phase A metadata charge.** The fixed-label rescue keeps
-  the former metadata walk's budget units, computed once without validation
-  (`c4MetadataCompatibilityUnits` in `layout/graph-paint-support.ts`). Remove
-  this compatibility charge at C4 cutover after the owner reviews the resulting
-  G1 geometry difference (Basalt plan, decision 11).
-
 - [ ] **TRANS-17 — The `AGENTIC_MERMAID_ELK_CACHE` switch in benchmark harnesses** (`todo`).
   The ELK layout cache is gone, so the switch does nothing in the current
   source. Harnesses that also load older revisions (`eval/quality/impact.ts`,
@@ -347,37 +341,12 @@ gone from code and current docs. Dated documents may keep old words.
   now times identical arms for the current source: drop that dimension and
   the cache-on/off wording in `docs/testing-strategy.md`.
 
-- [ ] **TRANS-15 — `withSwimlanePlacement`, the old name of the family
-  placement routine** (`todo`). The graph engine's placement lifecycle for
-  families that finish with their own stages moved from
-  `src/basalt/swimlane/place.ts` to `withFamilyPlacement` in
-  `src/basalt/graph/place-families.ts`; Architecture calls the new name.
-  `swimlane/place.ts` re-exports it as `withSwimlanePlacement` for
-  `swimlane/storage.ts` and `basalt-swimlane-placement.test.ts`. Point
-  those at `withFamilyPlacement`, then delete `swimlane/place.ts`.
-
-- [ ] **TRANS-14 — Basalt Block placement beside the positioned Block layout**
-  (`todo`). `src/basalt/families/block/{place,route}.ts` hold moved copies
-  of `layoutBlockDiagram`'s sizing, routing and fitting steps
-  (`src/block/layout.ts`) on the placed-graph kit's slab
-  (`src/basalt/kits/placed/**`), until the graph-kit cutover (decision 14)
-  switches Block's hook and deletes them from `layout.ts`; `BLOCK_SHAPES`
-  and `blockShapeNode` stay shared with ASCII and the renderer.
-  `basalt-block.test.ts` fails if the copies diverge. Block's paint
-  (`src/block/renderer.ts`) is still the original's, drawing the view read
-  from the slab.
-
-- [ ] **TRANS-13 — Basalt c4 kit beside the positioned c4 pipeline**
-  (`todo`). `src/basalt/families/c4/**` holds moved copies of the c4
-  family's pixel stages until the graph-kit cutover (decision 14) deletes
-  `src/c4/layout.ts`, `routing.ts`, `compaction.ts`, `pixel-labels.ts` and
-  `renderer.ts`. `paint.ts` repeats the part of `lowerGraphDrawing`
-  (`src/renderer.ts`) that C4 reaches: header, marker definitions, title and
-  routed connectors. `PositionedC4Diagram` is declared in both layouts, and
-  `positioned-views/c4.ts` reads `c4BoundaryTitleAnchor` from the original
-  `routing.ts`. The stages still compute on the positioned graph shape, not
-  slab rows. The semantic modules (parser, config, projection, identity,
-  legend, placement) stay shared with ASCII and the agent surfaces.
+- [ ] **TRANS-13 — C4's own connector drawing** (`todo`). `relationshipFields`
+  in `src/basalt/families/c4/paint.ts` repeats the part of `renderGraphEdge`
+  (`src/renderer.ts`) that a C4 relationship reaches: route projection, stroke,
+  markers and labels. `src/renderer.ts` is not in C4's lazy payload, so one
+  builder for both needs a module that carries no other graph drawing. C4's
+  stages also still compute on the positioned graph shape, not slab rows.
 
 - [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
   (`todo`). `src/basalt/families/er/**` holds moved copies of the er
@@ -388,21 +357,6 @@ gone from code and current docs. Dated documents may keep old words.
   ELK solve on, every stage (`route.ts`, the caption search in `labels.ts`)
   reads and writes the slab rows, and the positioned view is read from them
   (`positioned.ts`); only these duplicated copies remain.
-
-- [ ] **TRANS-11 — Basalt class kit beside the positioned class pipeline**
-  (`todo`). `src/basalt/families/class/**` holds moved copies of the class
-  layout's stages until the graph-kit cutover (decision 14) deletes
-  `src/class/layout.ts`, `owned-surfaces.ts`, `header-lanes.ts`,
-  `elk-contacts.ts` and `annotation-seats.ts`: `CLASS_METRICS` duplicates
-  `CLS`, `HeaderRouteCapacityError` duplicates `ClassHeaderRouteCapacityError`,
-  and `header-lanes.ts` and the self-loop contact construction in `route.ts`
-  repeat their positioned counterparts on the slab. The class model's
-  `ambientTextTable` measures under the request's installed measurement
-  profile rather than installing its own; it goes when Basalt owns the
-  request's measurement profile. The marker-ink
-  verdict (`ClassPlacement.markerInk`) is not yet read by any receipt; at
-  cutover an `'unverified'` verdict must make the layout certification
-  unverified, never passed (decision 15).
 
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
@@ -423,36 +377,62 @@ gone from code and current docs. Dated documents may keep old words.
   `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
   `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
   `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
-  `basalt/graph/place-families.ts`, `basalt/graph/route/ports.ts` and
-  `usecase/layout.ts`. Point those at the
-  new modules, then drop the re-exports. Basalt's placement cache still keys
+  `basalt/graph/route/ports.ts` and tests. Point those at the new modules, then drop the re-exports. Basalt's placement cache still keys
   and stores through `elk-instance.ts`, shared with the old path so a public
   render and a Basalt render of one graph reuse one ELK result; give Basalt
   its own store only when the old graph path is gone.
 
+- [ ] **TRANS-11 — The Class marker-ink verdict nothing reads** (`todo`).
+  `ClassPlacement.markerInk` is `'unverified'` when the marker-ink check stops
+  before every pair (its work ledger, a rounded bend), and no receipt says so;
+  the layout it replaced did not either. An `'unverified'` verdict must make
+  the layout certification unverified, never passed (decision 15).
+  Until something reads it, it is paid for and unused. On the 39 real Class
+  diagrams a render takes 0.978 [0.968, 0.988] of its time without the
+  marker-ink check and 0.986 [0.981, 0.991] without `assertOwnedSurfaces`
+  (controls 0.997 to 1.000; reviewer's figures on 87fb31cef).
+
 - [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
   (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
-  controller and access contract beside it) is Basalt's. The Swimlane family
-  and flowcharts with `layout: swimlane` still draw through the original
-  path, `swimlane/layout.ts`, which runs that controller on positioned
-  records (`swimlane/positioned-access.ts`). At the Swimlane cutover delete
-  both, then specialize the controller to Basalt's slab and drop the generic
+  controller and access contract beside it) is Basalt's, and so is the
+  Swimlane family's layout. The original path, `swimlane/layout.ts`, which
+  runs that controller on positioned records
+  (`swimlane/positioned-access.ts`), is held only by flowcharts with
+  `layout: swimlane` under the `'current'` selection
+  (`swimlane/flowchart-lanes.ts`). Delete both with that selection, then
+  specialize the controller to Basalt's slab and drop the generic
   `SwimlaneAccess` contract.
+
+- [ ] **TRANS-19 — Two graph writers behind Swimlane and Agentflow**
+  (`todo`). Default drawings use Basalt's SVG writer (`src/basalt/svg/`);
+  Scene, sketch looks, strict layout safety, layout JSON and `verify` still
+  use `src/renderer.ts`. The target is one drawing path per family and less
+  code; this ends when those surfaces draw from Basalt's records and
+  `renderer.ts` is gone from both families (owner, Basalt plan decision 51).
+  The download saving is small: about 1.5% (gzip) of each family's lazy
+  payload, measured by building with `renderer.ts` stubbed out. The growth the
+  owner accepted in decision 46 (Swimlane +14.5%, Agentflow +14.7%) is almost
+  all Basalt's own layout, writer and paint code, which a default drawing runs.
+  Use Case +7.2% and Architecture +6.8% also pass the 2% gate, for other
+  reasons, so the cutover's pull request needs the `payload-growth-approved`
+  label for all four.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`) defaults to `'flowchart-state'` since the
-  Flowchart and State cutover: every entry that draws or positions them
-  installs Basalt's Flowchart and State writer and Scene adapter
-  (`src/basalt/flowchart-state.ts`); `/ascii` does neither. `'kit'`
-  adds Swimlane, Agentflow, Use Case and Block (staged SVG producers) and
-  Class, ER, Architecture and C4 (hook-level kits), installed only by
-  `src/basalt/graph-kit.ts` for the Basalt unit run and the kit oracle;
-  `'current'` selects the current pipeline for comparisons
-  (`AM_TEST_BACKEND=current`). The earlier private scopes remain:
+  `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
+  cutover: every entry that draws or positions a diagram installs Basalt for
+  the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
+  `install.ts` in the lazy entry). ER has not: no entry
+  imports its `install.ts`, so it stays on the current pipeline
+  (`src/basalt/graph-kit-pending.ts`, for tests and gates). Class,
+  Architecture, C4, Block, Use Case, Agentflow and Swimlane have no other layout. `'current'`
+  selects the current pipeline for the other three, and the direct drawing of
+  Agentflow and Swimlane, for comparisons (`AM_TEST_BACKEND=current`;
+  `AM_TEST_BACKEND=basalt` puts ER on Basalt).
+  The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
-  the per-family staging predicates and their hook-identity checks. When the
-  rest of the kit cuts over and the current graph-kit path is deleted (W4.6),
+  the per-family staging predicates and their hook-identity checks. When
+  the current graph-kit path is deleted (W4.6),
   delete the scopes and the switch with them, and point the tests that open a
   scope at the default path.
 
@@ -467,13 +447,9 @@ gone from code and current docs. Dated documents may keep old words.
     `pipeline-self-identity.test.ts` and `onOriginalPath`. Delete them with
     that selection. A descriptor must still have a `layout`, because
     `familyLayoutPolicy` and the public projection checks require one.
-  - `layoutGraphSync`: also held by Agentflow
-    (`src/svg-family-hooks/agentflow.ts`) and Use Case
-    (`src/usecase/layout.ts`), which have not cut over, and by the tests listed
+  - `layoutGraphSync`: held by the same selection and by the tests listed
     below.
-  - `layoutElkGraphPlacementSync`: held by Architecture
-    (`src/architecture/layout.ts`) and Swimlane
-    (`src/swimlane/positioned-access.ts`).
+  - `layoutElkGraphPlacementSync`: held by `src/swimlane/positioned-access.ts`.
   - `src/layout-engine.ts`, `LAYOUT_PIPELINE` and `runPipeline`
     (`src/layout/pass.ts`): held by those two functions. Basalt still imports
     helpers from `layout-engine.ts` (`orderPlacementConcurrencyRegions`,
@@ -484,9 +460,8 @@ gone from code and current docs. Dated documents may keep old words.
     adapter does not use it (it projects through `projectGraphFields`). On the
     default path only debug layout JSON (`layoutMermaid` with `debug: true`)
     reaches it, through the Flowchart and State hooks' `projectPositioned`. Its
-    importers are those two hooks, the Swimlane and Agentflow hooks and
-    `src/agent/family-layouts.ts`: it goes when those two families cut over
-    and the debug projection has another source.
+    importers are those two hooks, the Swimlane and Agentflow hooks, whose
+    public layout it projects, and `src/agent/family-layouts.ts`.
   - Not dead: `lowerGraphScene` (`src/renderer.ts`). Strict and sketch renders,
     `verify` and the resolved-Scene API lower the positioned result that the
     Scene adapter returns. `src/layout/flowchart-viewport.ts` and

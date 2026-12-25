@@ -16,7 +16,7 @@ test.each(['native', 'owned'])('the %s initial edge preserves spread descriptors
   let gets = 0
   Object.defineProperty(source, 'sourcePayload', { enumerable: true, get() { gets++; return payload } })
   const native = mode === 'native' ? layoutSwimlane(graph) : undefined
-  const owned = mode === 'owned' ? createSwimlaneStorage(graph) : undefined
+  const owned = mode === 'owned' ? createSwimlaneStorage(layoutSwimlaneGeometry, graph) : undefined
   const result = native ? native.edges[0]! : owned!.edges[0]!
   expect(gets).toBe(1)
   expect(Object.getPrototypeOf(result)).toBe(Object.prototype)

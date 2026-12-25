@@ -22,10 +22,11 @@ import { directDrawingOf, type DrawingFactory, type DrawingProducer } from '../s
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
+import '../basalt/graph-kit-pending.ts'
 import * as basaltEr from '../basalt/families/er/index.ts'
 import { setRouteOf } from '../basalt/families/er/positioned.ts'
+import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
 import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
-import { installBasaltErKit } from '../svg-family-hooks/er.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import type { RenderOptions } from '../types.ts'
@@ -159,8 +160,8 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
   ['architecture visual paint', 'architecture-beta\n  group app(cloud)[App]\n  service api(server)[API] in app\n  service db(database)[DB] in app\n  junction j in app\n  api:R --> L:db', { architecture: { visual: { groupSurface: '#ffeeee', groupBorder: '#aa0000', serviceSurface: '#eeeeff', edgeStroke: '#333333', edgeText: '#222222' } } }],
 ]
 
-// Flowchart and State are drawn by Basalt's writer, which makes no direct
-// drawing, unless the run selects the current pipeline.
+// Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
+// makes no direct drawing, unless the run selects the current pipeline.
 test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
   const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
@@ -169,21 +170,22 @@ test('a cold public render draws every built-in family once, with its own produc
     import {layoutMermaidWithReceipt} from ${entry('../agent/core.ts')};
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
-    import {installBasaltFlowchartState, selectBasaltGraphKit} from ${entry('../render-options-snapshot.ts')};
-    import {renderStagedGraph} from ${entry('../basalt/flowchart-state.ts')};
+    import {selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
     let drawn = [];
-    installBasaltFlowchartState((request, diagnostics) => {
-      const written = renderStagedGraph(request, diagnostics);
+    if (${current}) selectBasaltGraphKit('current');
+    const writer = stagedGraphicalRenderer();
+    const recorded = (request, diagnostics) => {
+      const written = writer(request, diagnostics);
       if (written) drawn.push('basalt writer');
       return written;
-    });
-    if (${current}) selectBasaltGraphKit('current');
+    };
     const rows = [...knownBuiltinFamilies().map(family => [family, getFamily(family).example]), ...${JSON.stringify(DIRECT_DRAWING_CONTEXTS)}];
     const proof = certification => ({status: certification?.status, issues: (certification?.issues ?? []).map(issue => issue.code + ': ' + issue.message)});
     console.log(JSON.stringify(rows.map(([name, source, options = {}]) => {
       drawn = [];
       const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
-      const svg = withPerformanceObserver(observe, () => renderMermaidSVGWithReceipt(source, options)).receipt.layoutCertification;
+      const render = () => renderMermaidSVGWithReceipt(source, options);
+      const svg = withPerformanceObserver(observe, () => writer ? withStagedGraphicalRenderer(recorded, render) : render()).receipt.layoutCertification;
       return {name, drawn, svg: proof(svg), layout: proof(layoutMermaidWithReceipt(source, options).receipt.layoutCertification)};
     })));
   `)
@@ -192,7 +194,7 @@ test('a cold public render draws every built-in family once, with its own produc
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  const producer = (name: string) => !current && (name === 'flowchart' || name === 'state') ? 'basalt writer' : 'direct drawing miss'
+  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
@@ -1549,18 +1551,19 @@ test.each(['current', 'basalt'] as const)('final ER certification rejects a grou
   try {
     if (pipeline === 'current') onOriginalPath(reject)
     else {
-      // Basalt draws its layout's slab, not the positioned view, so the defect
-      // goes into the slab's route before the drawing reads it.
-      installBasaltErKit({ ...basaltEr, layoutBasaltEr(context) {
+      // Basalt's layout is its slab, and the view it draws is read from there,
+      // so the defect goes into the slab's route and a new view is made.
+      const installed = basaltFamily<PositionedErDiagram>('er')
+      installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
         const made = basaltEr.layoutBasaltEr(context)
         setRouteOf(made.layout, 0, throughCard(made.positioned))
-        return { ...made, positioned: basaltEr.positionedErView(made.layout) }
+        return basaltEr.positionedErView(made.layout)
       } })
       const selected = basaltGraphKitSelection()
       selectBasaltGraphKit('kit')
-      try { reject() } finally { selectBasaltGraphKit(selected) }
+      try { reject() } finally { selectBasaltGraphKit(selected); installBasaltFamily('er', installed) }
     }
-  } finally { installBasaltErKit(basaltEr); restore() }
+  } finally { restore() }
 })
 
 test.each(['solid', 'dashed'] as const)('an open two-point %s polyline has the same join-free clearance as a line', lineStyle => {

@@ -151,8 +151,8 @@ localized, deterministic-safe, and they inherit the rest of the house style for 
 1. **Move each family's signature glyph off `chrome`/`raw`/`<defs>` onto a
    `sketch:'shape'`/`point` role** (L1) — the single most cross-cutting gap.
    Ordered: mindmap node body (`mindmap/renderer.ts:108`), class UML markers
-   (`class/renderer.ts:159-170`, visually dominant), gitgraph commit markers
-   (`gitgraph/renderer.ts:129`), architecture icons (`architecture/renderer.ts:505`),
+   (`basalt/families/class/paint.ts`, visually dominant), gitgraph commit markers
+   (`gitgraph/renderer.ts:129`), architecture icons (`basalt/families/architecture/paint.ts`),
    er crow's-foot (`er/renderer.ts:639`). Decide each opt-out *on purpose*.
 2. **Give quadrant points categorical color** from the shared palette (L3) —
    `quadrant/renderer.ts:229`; add a restrained `legend`.

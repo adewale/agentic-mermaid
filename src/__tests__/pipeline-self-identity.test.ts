@@ -53,7 +53,7 @@ const RUNS: Run[] = [
 const AT_ONCE = 6
 type Row = { source: number; step: string; output: Output; hash: string; error: boolean }
 
-test.each(['current', 'flowchart-state', 'kit', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
+test.each(['current', 'default', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
   const start = ({ order, inputs }: Run) => run(process.execPath, [child, pipeline, order, temp.file('inputs.json', JSON.stringify(inputs))], options)
   const results: Awaited<ReturnType<typeof run>>[] = []
   for (let at = 0; at < RUNS.length; at += AT_ONCE) results.push(...await Promise.all(RUNS.slice(at, at + AT_ONCE).map(start)))

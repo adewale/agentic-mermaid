@@ -658,9 +658,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const sourceStyle = attribute('style'), sourceCss = compiled.style.slice(7, -8)
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : attribute('viewBox')
   const budget = createFinalSvgByteBudget('style-scoped SVG output')
-  let characters = 0
   const written = writeSvgDocument({ xmlns: attribute('xmlns'), width: attribute('width'), height: attribute('height'), viewBox, style: colors.css(sourceStyle), css: colors.css(sourceCss), viewport: policy },
-    chunks, { idPrefix: prefix, compact, title, description }, length => { characters = length; return budget.start(length) })
+    chunks, { idPrefix: prefix, compact, title, description }, budget.start)
 
   // Each labelled node's label box and the frame it must stay in.
   const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
@@ -671,7 +670,11 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
     labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
   }
-  const serializationBytes = (characters + elements + compiled.source.characters + defs.source.characters) * BYTES_PER_CHARACTER
+  // Each part is counted once: the body's chunks hold every mark, except that
+  // the header and definitions are charged as the source declares them, not as
+  // written. A compound shape joins its parts with fewer breaks than elements.
+  const body = chunks.reduce((sum, chunk) => sum + chunk.value.length, 0) - defs.svg.length
+  const serializationBytes = (body + elements + compiled.source.characters + defs.source.characters) * BYTES_PER_CHARACTER
   // The body holds every group less its own indent, and text is not measured
   // in a trusted drawing, only path data long enough for its reader.
   const bound: DrawnGraphBounds = { maxPoints: points, maxNodes: elements + occurrences, maxTextBytes: textCharacters * BYTES_PER_CHARACTER,

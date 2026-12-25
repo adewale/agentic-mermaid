@@ -226,8 +226,8 @@ describe('authored style color admission (#303, source/typed slice)', () => {
 
 // Review R8-1: node outlines, edge hit strokes and the viewport all read an
 // authored width, so one past the Scene extent is refused by directive where
-// the style is checked, on the default path and with the graph-kit switch on
-// (AM_TEST_BACKEND=basalt), instead of crashing (1.7e308px) or drawing (2e6px).
+// the style is checked, on the default path and on the current pipeline
+// (AM_TEST_BACKEND=current), instead of crashing (1.7e308px) or drawing (2e6px).
 describe('authored stroke width bound (R8-1)', () => {
   const WIDTH_SOURCES = [
     { directive: 'style A', make: (value: string) => `flowchart LR\n  A --> B\n  style A stroke-width:${value}` },
@@ -303,7 +303,7 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
   const onEverySelection = (source: string): string => {
     const selected = basaltGraphKitSelection()
     try {
-      const [current, ...basalt] = (['current', 'flowchart-state', 'kit'] as const).map(selection => { selectBasaltGraphKit(selection); return answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })) })
+      const [current, ...basalt] = (['current', 'kit'] as const).map(selection => { selectBasaltGraphKit(selection); return answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })) })
       for (const other of basalt) expect(other, source).toBe(current!)
       return current!
     } finally { selectBasaltGraphKit(selected) }
@@ -348,10 +348,8 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
       return counts
     }
     try {
-      for (const selection of ['flowchart-state', 'kit'] as const) {
-        selectBasaltGraphKit(selection)
-        expect({ selection, ...passes('var(--w)') }).toEqual({ selection, ...passes('3px') })
-      }
+      selectBasaltGraphKit('kit')
+      expect(passes('var(--w)')).toEqual(passes('3px'))
     } finally { selectBasaltGraphKit(selected) }
   })
 })

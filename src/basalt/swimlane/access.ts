@@ -36,7 +36,6 @@ export interface SwimlaneAccess<Node extends SwimlaneNodeData, Group extends Swi
   copy(edge: Edge, points: Point[]): Edge
   points(edge: Edge): Point[]
   route(edge: Edge, points: Point[], source: Node | Group, target: Node | Group): void
-  vertex(edge: Edge, index: number, field: 'x' | 'y', value: number): void
   label(edge: Edge): Point | undefined
   setLabel(edge: Edge, value: Point | undefined): void
   deleteLabel(edge: Edge): void

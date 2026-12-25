@@ -58,8 +58,10 @@
 // holds each SVG itself, so a kept SVG reads 0 before render 256. `text-spans`
 // turns the output cache off in both arms, so what still grows is kept elsewhere.
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { assertArm, pipelinesOf } from '../pipelines.ts'
 
-const [path, mode, third] = process.argv.slice(2)
+const [path, mode, third] = process.argv.slice(2), ROOT = resolve(import.meta.dir, '../../..')
 // These cloud environments set BUN_OPTIONS=--smol (Bun's small-heap mode, which collects far more
 // often). Users do not run that way, so a number taken in it is not the gate's: say so on every run.
 if (/(^|\s)--smol(\s|$)/.test(process.env.BUN_OPTIONS ?? '')) {
@@ -165,19 +167,14 @@ if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   const { LARGE_DIAGRAM, optionCells } = await import('../option-matrix.ts')
   const { realDiagrams } = await import('../../quality/real-diagrams.ts')
   const { renderMermaidSVG } = await import('../../../src/index.ts')
-  const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  const pipelines = await pipelinesOf(ROOT, false)
   const { source } = (await realDiagrams()).find(diagram => diagram.id === LARGE_DIAGRAM), [cell] = optionCells(['id-prefix'])
   const label = source.match(/\["([^"]+)"\]/)
   if (!label) throw Error(`${LARGE_DIAGRAM} has no quoted label to vary`)
   const render = at => renderMermaidSVG(source.replace(label[0], `["${label[1]} ${at}"]`), cell.options(at))
-  if (third === 'public') selectBasaltGraphKit('current')
-  else {
-    // Two arms on one pipeline would always agree: Basalt must serve this diagram.
-    const selected = stagedGraphicalRenderer()
-    let served = false
-    withStagedGraphicalRenderer((request, diagnostics) => { const output = selected?.(request, diagnostics); served = output !== undefined; return output }, () => render(0))
-    if (!served) throw Error(`Basalt did not serve ${LARGE_DIAGRAM} by default`)
-  }
+  pipelines.select(third === 'public' ? 'current' : 'default')
+  // Two arms on one pipeline would always agree.
+  assertArm(pipelines, `${third} ${LARGE_DIAGRAM}`, third === 'public' ? 'current' : 'basalt', () => render(0))
   const last = Number(mode), heap = []
   for (let at = 1; at <= last; at++) {
     render(at)
@@ -219,10 +216,11 @@ if (path === 'paired') {
   if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
   const { renderMermaidSVG } = await import('../../../src/index.ts')
   const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-  const { selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
+  const pipelines = await pipelinesOf(ROOT, false)
   // The public arm is the current pipeline: Basalt is the default for
   // Flowchart and State since the cutover (Basalt plan decision 26).
-  selectBasaltGraphKit('current')
+  pipelines.select('current')
   const basalt = source => withBasaltPublicSvg(() => renderMermaidSVG(source))
   // Verify actual native selection outside the timed arms; equal output alone
   // could otherwise measure an ineligible request's legacy fallback.
@@ -256,6 +254,10 @@ if (path === 'paired') {
   const ratioOf = (t, k, over, under) => clock
     ? median(t[under].map((sample, round) => t[over][round][k] / sample[k]))
     : median(t[over].map(s => s[k])) / median(t[under].map(s => s[k]))
+  for (const { id, source } of diagrams.slice(0, 1)) {
+    assertArm(pipelines, `public ${id}`, 'current', () => renderMermaidSVG(source))
+    withBasaltPublicSvg(() => assertArm(pipelines, `basalt ${id}`, 'basalt', () => renderMermaidSVG(source)))
+  }
   // The first diagrams would otherwise be timed while the process is still compiling both paths.
   if (clock) for (const diagram of diagrams.slice(0, 10)) for (let i = 0; i < 3; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
   const rows = [], errors = {}, cpu = { public: [0, 0], basalt: [0, 0] }
@@ -334,9 +336,11 @@ process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 const { renderMermaidSVG } = await import('../../../src/index.ts')
 // `public` is the current pipeline (Basalt is the default since the cutover).
-;(await import('../../../src/render-options-snapshot.ts')).selectBasaltGraphKit('current')
-const render = path === 'public' ? renderMermaidSVG
-  : (m => source => m.withBasaltPublicSvg(() => renderMermaidSVG(source)))(await import('../../../src/basalt/graph/public-staging.ts'))
+const pipelines = await pipelinesOf(ROOT, false), { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
+pipelines.select('current')
+const within = path === 'public' ? run => run() : withBasaltPublicSvg
+const render = source => within(() => renderMermaidSVG(source))
+within(() => assertArm(pipelines, path, path === 'public' ? 'current' : 'basalt', () => renderMermaidSVG('flowchart LR\n  A --> B')))
 const out = {}
 let peakRss = 0
 const record = (id, run) => {

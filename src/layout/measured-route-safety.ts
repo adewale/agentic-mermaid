@@ -4,10 +4,6 @@ import { countPolylineCrossings, crossingPoint, retainCrossingLocation, distinct
 import { formatSvgNumber, SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
-export function segmentEntersMeasuredBox(a: Point, b: Point, box: Rectangle): boolean {
-  return a.x === b.x ? a.x > box.x && a.x < box.right && Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.bottom : a.y > box.y && a.y < box.bottom && Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.right
-}
-
 function sharesShaft(a: Point, b: Point, c: Point, d: Point): boolean {
   return (
     (a.x === b.x && c.x === d.x && Math.abs(a.x - c.x) <= 0.5 && Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) - Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) > 0.01) ||
@@ -19,27 +15,11 @@ function sharesShaft(a: Point, b: Point, c: Point, d: Point): boolean {
  * stops immediately; the caller's exhausted ledger remains authoritative. */
 export type MeasuredContactCharge = (amount: number) => boolean | void
 
-/** Caller-owned scratch, reset before each query. Only exact sharp refusal
- * fills these 1-based ending-point segment indices; never a retained proof. */
-export interface MeasuredSharpContactWitness {
-  candidateSegment: number
-  peerIndex: number
-  peerSegment: number
-}
-
-function sharpRefusal(witness: MeasuredSharpContactWitness | undefined, i:number, other:number, j:number, charge?:MeasuredContactCharge):false|undefined {
-  if(witness){
-    if(charge?.(3)===false)return undefined
-    witness.candidateSegment=i;witness.peerIndex=other;witness.peerSegment=j
-  }
-  return false
-}
-
 /** Base work reserved by the caller for each segment pair. Complete sharp
  * admission first proves conservative support separation; only remaining
- * pairs execute the other two predicates. Proposals retain the old metric. */
-export function measuredRouteContactPairBudget(input:MeasuredRouteGraph,phase:'complete'|'proposal'='complete'):1|3 {
-  return phase==='complete'&&input.maximumEdgeStrokeWidth!==undefined&&input.maximumEdgeBendRadius===0?1:3
+ * pairs execute the other two predicates. */
+export function measuredRouteContactPairBudget(input:MeasuredRouteGraph):1|3 {
+  return input.maximumEdgeStrokeWidth!==undefined&&input.maximumEdgeBendRadius===0?1:3
 }
 
 function separatedSharpSupports(a:Point,b:Point,c:Point,d:Point,width:number):boolean|undefined {
@@ -228,7 +208,6 @@ function sharpPoint(p: Point, charge?: MeasuredContactCharge, reserve?: Measured
 }
 
 /** Internal paid projection for owned numeric snapshots; integer inputs may be borrowed. */
-export { sharpPoint as projectMeasuredRoutePoint }
 
 function sharpStrip(a: Point, b: Point, reserve?: MeasuredContactCharge): SharpBox | undefined {
   if (reserve?.(9) === false) return undefined
@@ -332,7 +311,7 @@ function straightThrough(points: readonly Point[], segment: number, p: Point, wr
     ||a.y===p.y&&b.y===p.y&&Math.min(a.x,b.x)<p.x&&p.x<Math.max(a.x,b.x)
 }
 
-function sharpContactsClear(points: Point[], index: number, routes: readonly {points:Point[];style:string}[], input: MeasuredRouteGraph, width:number, widthText:string, visiblePeers:readonly number[], charge?:MeasuredContactCharge,reserve?:MeasuredContactCharge,witness?:MeasuredSharpContactWitness,projection?:SharpProjectionRows,selected?:readonly (readonly number[]|undefined)[]):boolean|undefined {
+function sharpContactsClear(points: Point[], index: number, routes: readonly {points:Point[];style:string}[], input: MeasuredRouteGraph, width:number, widthText:string, visiblePeers:readonly number[], charge?:MeasuredContactCharge,reserve?:MeasuredContactCharge,projection?:SharpProjectionRows,selected?:readonly (readonly number[]|undefined)[]):boolean|undefined {
   const edge=input.edges[index]!
   let servedPair:[{points:Point[]},{points:Point[]}]|undefined,servedSegments:[{a:Point;b:Point;edgeIndex:number;pointIndex:number},{a:Point;b:Point;edgeIndex:number;pointIndex:number}]|undefined
   // Numeric projection is local to this synchronous read-only score. Reuse
@@ -386,11 +365,11 @@ function sharpContactsClear(points: Point[], index: number, routes: readonly {po
         if(lo<hi){
           const first=actualAv?A.x:A.y,second=actualAv?C.x:C.y,
             overlap=sharpOffsetLess(Math.max(first,second),-2,Math.min(first,second),0,widthText,charge,reserve,projection)
-          if(overlap!==false)return overlap===undefined?undefined:sharpRefusal(witness,i,other,j,charge)
+          if(overlap!==false)return overlap===undefined?undefined:false
         }
       }else if(actualAv===actualBv&&(a.x!==b.x&&a.y!==b.y||c.x!==d.x&&c.y!==d.y)){
         const overlap=sharpBoxesOverlap(stripA,stripB,widthText,charge,reserve,projection)
-        if(overlap!==false)return overlap===undefined?undefined:sharpRefusal(witness,i,other,j,charge)
+        if(overlap!==false)return overlap===undefined?undefined:false
       }
       if(actualAv!==actualBv){
         const overlap=sharpBoxesOverlap(stripA,stripB,widthText,charge,reserve,projection)
@@ -430,7 +409,7 @@ function sharpContactsClear(points: Point[], index: number, routes: readonly {po
             ||i===1&&j===peer.points.length-1&&edge.source===peerEdge.target&&sameSharpPoint(raw,first)&&sameSharpPoint(raw,pl)
             ||i===points.length-1&&j===1&&edge.target===peerEdge.source&&sameSharpPoint(raw,last)&&sameSharpPoint(raw,pf)
             ||i===points.length-1&&j===peer.points.length-1&&edge.target===peerEdge.target&&sameSharpPoint(raw,last)&&sameSharpPoint(raw,pl)
-          if(!proper&&!common)return sharpRefusal(witness,i,other,j,charge)
+          if(!proper&&!common)return false
         }
       }
       let joinA:SharpBox|false=false,joinB:SharpBox|false=false
@@ -438,9 +417,9 @@ function sharpContactsClear(points: Point[], index: number, routes: readonly {po
       if(j+1<peer.points.length){if(projection){const join=ownedSharpJoin(peer.points,other,j,C,D,projection,charge,reserve);if(join===undefined)return undefined;joinB=join}else{if(charge?.(1)===false)return undefined;const next=writtenPeer[j+1]??(writtenPeer[j+1]=sharpPoint(peer.points[j+1]!,charge,reserve));if(!next)return undefined;const join=sharpJoin(C,D,next,charge,reserve);if(join===undefined)return undefined;joinB=join}}
       // An actual quarter is additional ink, never excused by a remote common
       // endpoint or an unrelated proper crossing elsewhere on these routes.
-      if(joinA){const hit=sharpBoxesOverlap(joinA,stripB,widthText,charge,reserve,projection);if(hit!==false)return hit===undefined?undefined:sharpRefusal(witness,i,other,j,charge)}
-      if(joinB){const hit=sharpBoxesOverlap(stripA,joinB,widthText,charge,reserve,projection);if(hit!==false)return hit===undefined?undefined:sharpRefusal(witness,i,other,j,charge)}
-      if(joinA&&joinB){const hit=sharpBoxesOverlap(joinA,joinB,widthText,charge,reserve,projection);if(hit!==false)return hit===undefined?undefined:sharpRefusal(witness,i,other,j,charge)}
+      if(joinA){const hit=sharpBoxesOverlap(joinA,stripB,widthText,charge,reserve,projection);if(hit!==false)return hit===undefined?undefined:false}
+      if(joinB){const hit=sharpBoxesOverlap(stripA,joinB,widthText,charge,reserve,projection);if(hit!==false)return hit===undefined?undefined:false}
+      if(joinA&&joinB){const hit=sharpBoxesOverlap(joinA,joinB,widthText,charge,reserve,projection);if(hit!==false)return hit===undefined?undefined:false}
     }
   }
   return true
@@ -459,8 +438,8 @@ function orthogonal(points: readonly Point[]): boolean {
  * Only an authored common endpoint may be an unmarked contact. The private
  * final Class owner may reuse support separation only while geometry, input
  * metadata and its charge/reserve callbacks cannot mutate the query. */
-export function scoreMeasuredRouteCrossings(points: Point[], index: number, routes: readonly { points: Point[]; style: string }[], input: MeasuredRouteGraph, charge?: MeasuredContactCharge, reserve?: MeasuredContactCharge,witness?:MeasuredSharpContactWitness,prepaidPairBudget:1|3=3,reuseSharpSupports=false): number | undefined {
-  return scoreMeasuredRouteCrossingsWithAdmission(points,index,routes,input,charge,reserve,true,witness,prepaidPairBudget,reuseSharpSupports)
+export function scoreMeasuredRouteCrossings(points: Point[], index: number, routes: readonly { points: Point[]; style: string }[], input: MeasuredRouteGraph, charge?: MeasuredContactCharge, reserve?: MeasuredContactCharge,prepaidPairBudget:1|3=3,reuseSharpSupports=false): number | undefined {
+  return scoreMeasuredRouteCrossingsWithAdmission(points,index,routes,input,charge,reserve,prepaidPairBudget,reuseSharpSupports)
 }
 
 // Cardinal route sets from this many segments use the prepared traversal. The
@@ -526,7 +505,7 @@ function prepareOwnedNumericSeed(routes:readonly {points:Point[];style:string}[]
  * fixed/end-point indices, refreshed AFTER every Class geometry write. Input
  * topology, width/radius and point arrays stay immutable; only visibility may
  * change during this synchronous traversal. No contact result escapes. */
-export function createOwnedMeasuredRouteContactValidator(routes:readonly {points:Point[];style:string}[],input:MeasuredRouteGraph,charge?:MeasuredContactCharge,reserve?:MeasuredContactCharge,validateSegments=false,seed?:OwnedMeasuredRouteNumericSeed):((index:number,witness?:MeasuredSharpContactWitness)=>boolean)|false|undefined {
+export function createOwnedMeasuredRouteContactValidator(routes:readonly {points:Point[];style:string}[],input:MeasuredRouteGraph,charge?:MeasuredContactCharge,reserve?:MeasuredContactCharge,validateSegments=false,seed?:OwnedMeasuredRouteNumericSeed):((index:number)=>boolean)|false|undefined {
   if(!seed&&input.maximumEdgeStrokeWidth!==undefined&&input.maximumEdgeBendRadius===0){
     const prepared=prepareOwnedNumericSeed(routes,charge,reserve)
     if(prepared===undefined)return undefined
@@ -545,13 +524,13 @@ export function createOwnedMeasuredRouteContactValidator(routes:readonly {points
       }
     }
     if(reserve?.(1)===false)return undefined
-    return (index,witness)=>{
+    return index=>{
       if(charge?.(routes.length)===false)return false
       let peerSegments=0
       for(let other=0;other<routes.length;other++)if(other!==index&&routes[other]!.style!=='invisible')peerSegments+=Math.max(0,routes[other]!.points.length-1)
       const points=routes[index]!.points,basis=measuredRouteContactPairBudget(input)
       if(charge?.(basis*Math.max(0,points.length-1)*peerSegments+points.length+peerSegments+routes.length)===false)return false
-      return scoreMeasuredRouteCrossings(points,index,routes,input,charge,reserve,witness,basis,true)!==undefined
+      return scoreMeasuredRouteCrossings(points,index,routes,input,charge,reserve,basis,true)!==undefined
     }
   }
   if(charge?.(routes.length+1)===false)return undefined
@@ -596,7 +575,7 @@ export function createOwnedMeasuredRouteContactValidator(routes:readonly {points
     if(full){if(reserve?.(1)===false||charge?.(1)===false)return undefined;fullCandidates[offsets[entry.piece.owner]!+entry.piece.segment]=1;(axis?driftHorizontal:driftVertical).push(entry)}
   }
   const projection:SharpProjectionRows={rows,rangeStarts:new Map(),parts:new Map(),texts:new Map(),strips:new Array(routes.length),joins:new Array(routes.length),numericSeed:seed,width,widthText,margin,offsets,driftHorizontal,driftVertical,seen:new Uint32Array(segments),fullCandidates,epoch:0,contactOnly:true}
-  return (index,witness)=>scoreMeasuredRouteCrossingsWithAdmission(routes[index]!.points,index,routes,input,charge,reserve,true,witness,1,false,projection)!==undefined
+  return index=>scoreMeasuredRouteCrossingsWithAdmission(routes[index]!.points,index,routes,input,charge,reserve,1,false,projection)!==undefined
 }
 
 /** A remote whole-route endpoint still owns the shared crossing primitive's
@@ -675,7 +654,7 @@ function seededSharpPairs(points:readonly Point[],index:number,routes:readonly {
   return selected??null
 }
 
-function scoreMeasuredRouteCrossingsWithAdmission(points:Point[],index:number,routes:readonly {points:Point[];style:string}[],input:MeasuredRouteGraph,charge:MeasuredContactCharge|undefined,reserve:MeasuredContactCharge|undefined,sharp:boolean,witness?:MeasuredSharpContactWitness,prepaidPairBudget:1|3=3,reuseSharpSupports=false,projection?:SharpProjectionRows):number|undefined {
+function scoreMeasuredRouteCrossingsWithAdmission(points:Point[],index:number,routes:readonly {points:Point[];style:string}[],input:MeasuredRouteGraph,charge:MeasuredContactCharge|undefined,reserve:MeasuredContactCharge|undefined,prepaidPairBudget:1|3=3,reuseSharpSupports=false,projection?:SharpProjectionRows):number|undefined {
   let score = 0
   let width: number | undefined, widthText: string | undefined
   if(projection){
@@ -706,7 +685,7 @@ function scoreMeasuredRouteCrossingsWithAdmission(points:Point[],index:number,ro
     if(charge?.(2)===false)return undefined
     contactAdmission=projection.contactOnly&&width!==undefined&&input.maximumEdgeBendRadius===0
   }
-  if(sharp&&width!==undefined&&input.maximumEdgeBendRadius===0){
+  if(width!==undefined&&input.maximumEdgeBendRadius===0){
     if(reserve?.(1)===false)return undefined
     visiblePeers=[]
   }
@@ -739,7 +718,7 @@ function scoreMeasuredRouteCrossingsWithAdmission(points:Point[],index:number,ro
       }
       if(projection&&!indexed&&charge?.(prepaidPairBudget)===false)return undefined
       const a = points[i - 1]!, b = points[i]!, c = route.points[j - 1]!, d = route.points[j]!
-      if(!indexed&&sharp&&width!==undefined&&input.maximumEdgeBendRadius===0){
+      if(!indexed&&width!==undefined&&input.maximumEdgeBendRadius===0){
         // The caller reserved the first support-bound predicate. Only a
         // strict proof omits the old shaft/contact predicates and their fee.
         const separated=separatedSharpSupports(a,b,c,d,width)
@@ -835,6 +814,6 @@ function scoreMeasuredRouteCrossingsWithAdmission(points:Point[],index:number,ro
     if (crossings < (contacts?.size ?? 0)) return undefined
     score += crossings
   }
-  if (sharp && width !== undefined && input.maximumEdgeBendRadius === 0 && visiblePeers!.length && sharpContactsClear(points,index,routes,input,width,widthText!,visiblePeers!,charge,reserve,witness,projection,indexed||undefined) !== true) return undefined
+  if (width !== undefined && input.maximumEdgeBendRadius === 0 && visiblePeers!.length && sharpContactsClear(points,index,routes,input,width,widthText!,visiblePeers!,charge,reserve,projection,indexed||undefined) !== true) return undefined
   return score
 }

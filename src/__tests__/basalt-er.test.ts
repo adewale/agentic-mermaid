@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { bundledInterMetrics } from '../builtin-font-metrics.ts'
-import { basaltErDrawing, layoutErModel, positionedErView } from '../basalt/families/er/index.ts'
+import { layoutErModel, positionedErView } from '../basalt/families/er/index.ts'
+import { drawBasaltEr } from '../basalt/families/er/paint.ts'
 import { erModel } from '../basalt/families/er/model.ts'
 import { layoutErDiagram } from '../er/layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
@@ -72,7 +73,7 @@ for (const { name, source, title, options = {}, styleFace } of CASES) {
   test(`er drawing on Basalt writes the positioned renderer's bytes: ${name}`, () => {
     const diagram = parse(source, title), ctx = { colors, resolved: { renderOptions: options, ...(styleFace ? { styleFace } : {}) } }
     const [basaltLayout, positionedLayout] = withTextMeasurementExecution(INTER, () => [layoutErModel(erModel(diagram, options, source, styleFace)), layoutErDiagram(structuredClone(diagram), options, styleFace)])
-    const basalt = sceneLowering(basaltErDrawing(basaltLayout))({ ...ctx, positioned: undefined } as never)
+    const basalt = sceneLowering((marks, paint) => drawBasaltEr(marks, positionedErView(basaltLayout), paint as never))({ ...ctx, positioned: undefined } as never)
     const positioned = lowerErScene({ ...ctx, positioned: positionedLayout } as never)
     expect(DefaultBackend.render(basalt, { seed: 0 })).toBe(DefaultBackend.render(positioned, { seed: 0 }))
   })

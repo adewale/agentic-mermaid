@@ -63,12 +63,13 @@ let basaltDraw: typeof publicDraw | undefined
 drawing.inheritDirectDrawing(drawing.sceneLowering((marks, context) => (basaltDraw ?? publicDraw)(marks, context)), installed)
 const { renderMermaidSVG } = await import('../../src/index.ts')
 const { withPerformanceExperiments } = await import('../../src/experimental-performance.ts')
-const { layoutBasaltEr, basaltErDrawing } = await import('../../src/basalt/families/er/index.ts')
+const { layoutBasaltEr } = await import('../../src/basalt/families/er/index.ts')
+const { drawBasaltEr } = await import('../../src/basalt/families/er/paint.ts')
 const { renderErSvg } = await import('../../src/er/renderer.ts')
 const { projectErPositioned } = await import('../../src/positioned-views/er.ts')
 const { DefaultBackend } = await import('../../src/scene/backend.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
-type PaintCtx = Parameters<ReturnType<typeof basaltErDrawing>>[1]
+type PaintCtx = Parameters<typeof drawBasaltEr>[2]
 type DrawingFactory<T> = import('../../src/scene/drawing.ts').DrawingFactory<T>
 
 type Input = { id: string; source: string; options?: Parameters<typeof renderMermaidSVG>[1] }
@@ -99,10 +100,9 @@ function sameRefusal(ctx: Ctx): string | undefined {
 
 /** Render once more with Basalt's layout drawing every mark. */
 function basaltSvg(input: Input, ctx: Ctx): { svg: string; paint?: PaintCtx } {
-  const { layout } = layoutBasaltEr(ctx)
+  const { positioned } = layoutBasaltEr(ctx)
   let paint: PaintCtx | undefined
-  const draw = basaltErDrawing(layout)
-  basaltDraw = (<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return draw(marks, context) }) as typeof publicDraw
+  basaltDraw = (<T,>(marks: DrawingFactory<T>, context: PaintCtx) => { paint = context; return drawBasaltEr(marks, positioned, context) }) as typeof publicDraw
   basaltLower = drawing.sceneLowering(basaltDraw) as never
   // The output cache would answer with the public render of the same source.
   try { return { svg: withPerformanceExperiments(['text-spans'], () => renderMermaidSVG(input.source, input.options)), paint } } finally {
@@ -188,6 +188,6 @@ report('layout+paint', painted.length, compare(painted.map(row => {
   const ctx = row.ctx!, paint = row.paint!
   return {
     A: () => renderErSvg({ ...paint, positioned: original(ctx).positioned as Positioned }),
-    B: () => DefaultBackend.render(drawing.sceneLowering<Positioned>(basaltErDrawing(layoutBasaltEr(ctx).layout))({ ...paint, positioned: undefined as never }), { seed: 0 }),
+    B: () => DefaultBackend.render(drawing.sceneLowering<Positioned>((marks, context) => drawBasaltEr(marks, context.positioned, context))({ ...paint, positioned: layoutBasaltEr(ctx).positioned as Positioned }), { seed: 0 }),
   }
 })), 'A = layout hook + er renderer, B = Basalt layout + paint, both serialized by the default backend')
