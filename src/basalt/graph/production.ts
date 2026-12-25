@@ -11,7 +11,7 @@ import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
 import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
-import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
+import { extractDirectRoutes, runRouteGraphStages, runRoutePlacementStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions } from './prepared-producer.ts'
@@ -46,12 +46,41 @@ export function withPlacementRouteProductions<T>(graph: MermaidGraph, options: R
   const selected = production.options, style = resolveRenderStyle(selected, selected.stateVisual?.styleDefaults, selected.styleFace)
   return use(createProductions(graph, production, style, undefined, () => layoutOptimization()?.recordLayoutProducer()))
 }
+/** Placements alone, for a family that draws every route itself (Swimlane):
+ * each candidate's nodes and groups, without the ordinary routes a selection
+ * could be certified by. */
+export function withUnroutedPlacements<T>(graph: MermaidGraph, options: RouteProductionOptions, use: (producer: ReturnType<typeof createPlacements>) => T): T {
+  const production = graphCandidateProduction(graph, options)
+  const selected = production.options, style = resolveRenderStyle(selected, selected.stateVisual?.styleDefaults, selected.styleFace)
+  return use(createPlacements(graph, production, style, undefined, () => layoutOptimization()?.recordLayoutProducer()))
+}
 function createProductions<Request extends ResolvedRenderRequest | undefined>(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: Request,
+  recordLayoutProducer: () => void) {
+  const placements = createPlacements(graph, production, style, request, recordLayoutProducer)
+  return { ...placements, request,
+    produce(candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) {
+      const { routes, tracks, style, contraction } = placements.place(candidateOptions, reuse)
+      const routed = runRouteGraphStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
+      if (contraction) (routes).publishJunctionExpansion()
+      return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style }
+    },
+  }
+}
+/** The placement half of a production: the graph placed, its direct routes
+ * extracted, and nothing routed. */
+function createPlacements(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: ResolvedRenderRequest | undefined,
   recordLayoutProducer: () => void) {
   const contraction = production.contraction, working = contraction?.graph ?? graph
   const base = production.options
-  return { graph, options: base, style, request,
-    produce(candidateOptions: RouteProductionOptions = base, reuse?: LayerReuse) {
+  return { graph, options: base, style,
+    /** One candidate's nodes and groups as the routing stages would leave them. */
+    placed(candidateOptions: RouteProductionOptions, reuse?: LayerReuse): RouteStorage {
+      const { routes, contraction } = this.place(candidateOptions, reuse)
+      runRoutePlacementStages(routes)
+      if (contraction) routes.publishJunctionExpansion()
+      return routes
+    },
+    place(candidateOptions: RouteProductionOptions, reuse?: LayerReuse) {
       const identities = createIdentityTable(request?.source.originalText ?? ''), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
       const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
       groups(working.subgraphs)
@@ -95,9 +124,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       // Keep the original first preparation's tracks, as the source does.
       const setup = graphPlacementRoutingSetup(initial.input.setup.opts, initial.input.setup.style, initial.input.singleNodePadding !== undefined ? 'single-node' : 'kernel', initial.input.setup.mergeEdges, candidateOptions.linkRankFallback)
       const { state: routes } = extractDirectRoutes(placed, selectedDense, working, setup, contraction ? { authored: graph, contraction, owners: (authoredOwners) } : undefined)
-      const routed = runRouteGraphStages(routes, initial.input.tracks), canvas = appendFinalRouteCanvas(routes)
-      if (contraction) (routes).publishJunctionExpansion()
-      return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style: setup.style }
+      return { routes, tracks: initial.input.tracks, style: setup.style, contraction }
     },
   }
 }

@@ -6,7 +6,7 @@ import type { layoutSwimlaneGeometry } from './lanes.ts'
 import { assembleSwimlaneFinal, produceSwimlane, swimlaneEdgeFields } from './controller.ts'
 import type { SwimlaneAccess, SwimlaneFrame, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions, SwimlaneFinalRead } from './access.ts'
 import type { SwimlanePartition } from '../../swimlane/model.ts'
-import { withFamilyPlacement } from '../graph/place-families.ts'
+import { withUnroutedPlacement } from '../graph/place-families.ts'
 import { graphNodeMetadata, graphGroupMetadata } from '../../layout/positioned-metadata.ts'
 import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
@@ -84,10 +84,10 @@ class SwimlaneGeometry {
     }
   }
   #measure(graph: MermaidGraph, options: SwimlaneOptions, style: ResolvedRenderStyle): { nodes: Node[]; groups: Group[] } {
-    return withFamilyPlacement(graph, options, placed => {
-      const nodes = placed.input.nodes.map((row, at) => {
-        const source = placed.produced.graph.nodes.get(row.source.id)!
-        const drawing = placed.drawing.nodes[at]!, text = placed.text.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined
+    return withUnroutedPlacement(graph, options, ({ graph: placedGraph, state: { final: input, drawing: rows, geometry: { boxes: columns } }, text: placedText, membership }) => {
+      const nodes = input.nodes.map((row, at) => {
+        const source = placedGraph.nodes.get(row.source.id)!
+        const drawing = rows.nodes[at]!, text = placedText.nodes[at]!, classes = drawing.classNames ? [...drawing.classNames] : undefined
         const metadata = graphNodeMetadata(source.id, source, drawing.inlineStyle, classes)
         const node: Node = { ...metadata.beforeGeometry, ...metadata.afterGeometry }
         const fields = [...Object.keys(metadata.beforeGeometry), 'x', 'y', 'width', 'height', ...Object.keys(metadata.afterGeometry)]
@@ -95,24 +95,24 @@ class SwimlaneGeometry {
         if (!source.labelBlock) this.#write(node, 'labelBlock', text.labelBlock)
         if (text.iconFallbackBlock) this.#write(node, 'iconFallbackBlock', text.iconFallbackBlock)
         const owner = this.identities.intern({ id: node.id, role: 'node', parent: this.#parents.get(node.id), ...(classes ? { classNames: classes } : {}) })
-        const columns = placed.geometry.boxes, box = row.box
+        const box = row.box
         this.#bodies.set(node, { owner, box: this.geometry.appendBox({ owner, role: 'node', ...rectangleFromSize(columns.x[box]!, columns.y[box]!, columns.width[box]!, columns.height[box]!) }) })
         return node
       })
       const group = (at: number): Group => {
-        const row = placed.input.groups[at]!, drawing = placed.drawing.groups[at]!, text = placed.text.groups[at]!
+        const row = input.groups[at]!, drawing = rows.groups[at]!, text = placedText.groups[at]!
         const metadata = graphGroupMetadata(row.id, drawing.source, text.labelBlock, drawing.inlineStyle)
         const children = row.children.map(group)
         const value: Group = { ...metadata.beforeGeometry, children, ...metadata.afterGeometry, headerHeight: text.headerHeight }
         this.#fields.set(value, [...Object.keys(metadata.beforeGeometry), 'x', 'y', 'width', 'height', 'children', ...Object.keys(metadata.afterGeometry), 'headerHeight'])
-        const members = placed.retained.membership.get(at)
+        const members = membership.get(at)
         if (members) this.#write(value, 'nodeIds', [...members])
         const owner = this.#groupOwners.get(row.id)!
-        const columns = placed.geometry.boxes, box = row.box
+        const box = row.box
         this.#bodies.set(value, { owner, box: this.geometry.appendBox({ owner, role: 'group', ...rectangleFromSize(columns.x[box]!, columns.y[box]!, columns.width[box]!, columns.height[box]!) }) })
         return value
       }
-      const groups = placed.input.groupRoots.map(group)
+      const groups = input.groupRoots.map(group)
       // The family wrapper's second original retention uses its outer style.
       retainGraphTextRead<Node, Edge, Group>({ nodes: () => nodes, edges: () => [], groups: () => groups,
         node: value => value, edge: value => value, group: value => value, children: value => value.children,
