@@ -9,7 +9,7 @@ import { escapeWrittenAttr } from './written-attributes.ts'
 import { safeCssPaint } from '../../shared/css-color.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { buildShadowDefs, createCommonPaletteCssResolver, type DiagramColors } from '../../theme.ts'
-import { refuse } from './graph-presentation.ts'
+import { refuse } from '../paint/marks.ts'
 
 export type Marker = MarkerDescriptor & Readonly<{ shape: 'arrow' | 'circle' | 'cross' }>
 export type WrittenMarkerPaint = Readonly<Pick<MarkPaint, 'fill' | 'stroke' | 'strokeWidth' | 'strokeLinecap' | 'strokeLinejoin'>>

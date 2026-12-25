@@ -4,8 +4,8 @@
 // for as long as it runs, which under load is seconds.
 import '../../../index.ts'
 import { withResolvedRouteGraphRequest } from '../../../basalt/graph/resolved-produce.ts'
-import type { WrittenGraphDocument } from '../../../basalt/svg/graph-document.ts'
-import { withRouteGraphSvgTitleCheck, writeFinalRouteGraphSvg } from '../../../basalt/svg/graph-connectors.ts'
+import { withRouteTitle } from '../../../basalt/graph/route/title.ts'
+import { writeRouteGraphSvg, type WrittenGraphDocument } from '../../../basalt/svg/graph-document.ts'
 import { resolveRenderRequestForExecution } from '../../../render-contract.ts'
 
 const SOURCES = ['flowchart LR\nA --> B\nB <--> C', 'flowchart TD\nsubgraph S[Group]\nA@{ icon: "book", label: "Known" } -->|label| B@{ shape: docs, label: "Docs" }\nend\nB --> C[(Data)]',
@@ -16,10 +16,10 @@ const draw = (source: string, idPrefix: string): WeakRef<object>[] => {
   const request = resolveRenderRequestForExecution(source, { idPrefix }, 'svg'), refs = [new WeakRef<object>(request)]
   const keep = ({ header, inspection, gaps, labels, viewport, shadow }: WrittenGraphDocument) => { records.push({ header, inspection, gaps, labels, viewport, shadow }) }
   withResolvedRouteGraphRequest(request, scope => {
-    if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => { refs.push(new WeakRef(drawing.drawing.geometry)); keep(writeFinalRouteGraphSvg(drawing, request).output) })
-    const value = scope.withProducer(producer => producer.produce())
-    refs.push(new WeakRef(value.state.geometry))
-    withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => keep(write()))
+    if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => { refs.push(new WeakRef(drawing.drawing.geometry)); keep(writeRouteGraphSvg(drawing, request)) })
+    const { state, canvas } = scope.withProducer(producer => producer.produce())
+    refs.push(new WeakRef(state.geometry))
+    withRouteTitle(state, canvas, request, title => keep(writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request)))
   })
   return refs
 }

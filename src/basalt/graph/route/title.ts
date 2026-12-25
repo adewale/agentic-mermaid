@@ -70,14 +70,12 @@ export function applyRouteTitle(state: RouteStorage, canvas: number, request: Re
   }
 }
 
-
-export interface RouteTitleProjection { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest; readonly title: RouteTitle | undefined }
-
-export function projectRouteGraphTitle(state: RouteStorage, canvas: number, request: ResolvedRenderRequest): RouteTitleProjection {
+/** The title phase of a finished layout, undone if its consumer fails. */
+export function withRouteTitle<T>(state: RouteStorage, canvas: number, request: ResolvedRenderRequest, use: (title: RouteTitle | undefined) => T): T {
   const checkpoint = state.checkpoint()
   try {
-    const title = applyRouteTitle(state, canvas, request)
+    const result = use(applyRouteTitle(state, canvas, request))
     state.commit(checkpoint)
-    return { state, canvas, request, title }
+    return result
   } catch (error) { state.rollback(checkpoint); throw error }
 }

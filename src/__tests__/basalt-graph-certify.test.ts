@@ -5,7 +5,6 @@ import { parseRegisteredMermaid } from '../agent/core.ts'
 import { positionFamilyArtifact, projectGraphPositioned } from '../agent/family-layouts.ts'
 import { withResolvedRouteGraphRequest, type ProducedRoute } from '../basalt/graph/resolved-produce.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
-import { withRouteGraphSvgTitleCheck } from '../basalt/svg/graph-connectors.ts'
 import type { WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
@@ -16,6 +15,7 @@ import { hasDefaultPixelTextMeasurement, preparePixelText, transferRetainedPixel
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { Point, PositionedGraph, PositionedNode, RenderContext, RenderOptions } from '../types.ts'
+import { writeFinished } from './helpers/basalt-public.ts'
 
 type SeedContext = RenderContext<PositionedGraph> & ProducedRoute
 function context(source: string, renderOptions: RenderOptions = {}): SeedContext {
@@ -29,7 +29,7 @@ function context(source: string, renderOptions: RenderOptions = {}): SeedContext
   const positioned = { ...original, nodes: original.nodes.map(node => ({ ...node })), edges: original.edges.map(edge => ({ ...edge, points: edge.points.map(point => ({ ...point })) })) }
   return withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, renderOptions, 'svg'), scope => scope.withProducer(producer => ({ ...producer.produce(), positioned, colors: artifact.request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(artifact.request) })))
 }
-const write = (ctx: SeedContext, _source: string): WrittenGraphDocument => withRouteGraphSvgTitleCheck(ctx.state, ctx.canvas, ctx.request, (_title, write) => write())
+const write = (ctx: SeedContext, _source: string): WrittenGraphDocument => writeFinished(ctx)
 type Frame = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
 function nodeFrame(ctx: SeedContext, id: string): Frame {
   return ctx.state.box(ctx.state.nodes.find(node => node.source.id === id)!.box)
@@ -388,7 +388,7 @@ test('source-frame canvas uncertainty and noncanvas failures survive genuine non
     state.geometry.setBox(node.box, { owner: node.owner, role: 'node', ...rectangleFromSize(0, 0, Math.ceil(block.width) - 6, Math.ceil(block.height) + 30) })
     const canvas = appendFinalRouteCanvas(state), body = state.box(node.box), owner = state.geometry.boxes.owner[canvas]!
     state.geometry.setBox(canvas, { owner, role: 'region', ...rectangleFromSize(0, 0, body.width + (wholeCanvas ? 0 : 40), body.height + (wholeCanvas ? 0 : 40)) })
-    const final = withRouteGraphSvgTitleCheck(state, canvas, request, (_title, write) => write())
+    const final = writeFinished({ state, canvas, request })
     expect(final.viewport.expanded).toBe(true)
     expect(final.viewport.viewport.x).toBeLessThan(0); expect(final.viewport.viewport.y).toBeLessThan(0)
     const expected = context(source), node0 = expected.positioned.nodes[0]!, region = state.box(canvas)

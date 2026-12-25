@@ -4,8 +4,7 @@ import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidate
 import { withRequestLayoutOptimization, familyLayoutPolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
-import { withRouteGraphSvgTitleCheck, writeProjectedRouteGraphSvg, writeFinalRouteGraphSvg } from '../svg/graph-connectors.ts'
-import type { WrittenGraphDocument } from '../svg/graph-document.ts'
+import { writeRouteGraphSvg, type WrittenGraphDocument } from '../svg/graph-document.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
@@ -15,7 +14,7 @@ import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphP
 import { type RouteStorage } from './route/model.ts'
 import { authoredWidthsWritable } from './authored-widths.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
-import { projectRouteGraphTitle, type RouteTitleProjection, type RouteTitle } from './route/title.ts'
+import { applyRouteTitle, withRouteTitle, type RouteTitle } from './route/title.ts'
 
 export interface CertifiedRouteRead {
   readonly state: RouteStorage
@@ -99,11 +98,15 @@ function selectRouteCandidateProduction<T>(producer: RouteGraphProducer, consume
   }, handle)
 }
 
+/** The selected layout's bytes, once its title phase is done. */
+function writeSelected({ state, canvas }: ProducedRoute, title: RouteTitle | undefined, request: ResolvedRenderRequest): WrittenGraphDocument {
+  return writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request)
+}
 
 interface ViewportTrial {
   readonly producer: RouteGraphProducer
   readonly produced: ProducedRoute
-  readonly operation: RouteTitleProjection
+  readonly title: RouteTitle | undefined
   readonly layout: CertifiedRouteLayoutEvidence
   readonly selected: () => CertifiedRouteSelection
   readonly nodes: readonly number[]
@@ -137,10 +140,10 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
   return {
     place(producer: RouteGraphProducer): RouteProduction {
       return selectRouteCandidateProduction(producer, (produced, checkTitle, selected, handle) => {
-        const operation = projectRouteGraphTitle(produced.state, produced.canvas, produced.request)
-        const layout = checkTitle(operation.title)
+        const title = applyRouteTitle(produced.state, produced.canvas, produced.request)
+        const layout = checkTitle(title)
         const input = (produced.state).final
-        trials.set(handle, { producer, produced, operation, layout, selected, nodes: input.nodes.map((_, at) => at) })
+        trials.set(handle, { producer, produced, title, layout, selected, nodes: input.nodes.map((_, at) => at) })
         return handle
       })
     },
@@ -167,10 +170,10 @@ export function withCheckedColdRouteGraph<T>(producer: RouteGraphProducer,
   use: (layout: CertifiedRouteLayoutEvidence, write: () => WrittenGraphDocument) => T): T {
   const request = producer.request
   return selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
-    withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
+    withRouteTitle(produced.state, produced.canvas, request, title => {
       const checked = checkTitle(title), uncertifiedLayout = check(selected().read())
       return use({ ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout,
-        layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }, write)
+        layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }, () => writeSelected(produced, title, request))
     }))
 }
 
@@ -208,22 +211,22 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
     if (scope.layoutKind === 'swimlane') return withGraphLayoutDecisionObserver(observe, () => scope.withSwimlane(drawing => {
       const layout = { uncertifiedLayout: swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout }
       const evidence = () => ({ ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) })
-      return use({ layout, write: () => ({ output: writeFinalRouteGraphSvg(drawing, request).output, layout: evidence() }) })
+      return use({ layout, write: () => ({ output: writeRouteGraphSvg(drawing, request), layout: evidence() }) })
     }))
     if (!request.renderOptions.graphLayout?.viewport) return scope.withProducer(producer => withGraphLayoutDecisionObserver(observe,
       () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
-        withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
+        withRouteTitle(produced.state, produced.canvas, request, title => {
           const checked = checkTitle(title)
           const uncertifiedLayout = routeFinalCheck(selected().read(), request, strategy).uncertifiedLayout
           const layout = { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
           const evidence = () => ({ ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) })
-          return use({ layout, write: () => ({ output: write(), layout: evidence() }) })
+          return use({ layout, write: () => ({ output: writeSelected(produced, title, request), layout: evidence() }) })
         }))))
     const search = viewportCandidateBindings(trial => {
       const uncertifiedLayout = routeFinalCheck(trial.selected().read(), request, strategy).uncertifiedLayout
       const layout = { ...trial.layout, certification: uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout }
       const evidence = () => ({ ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) })
-      return use({ layout, write: () => ({ output: writeProjectedRouteGraphSvg(trial.operation, request), layout: evidence() }) })
+      return use({ layout, write: () => ({ output: writeSelected(trial.produced, trial.title, request), layout: evidence() }) })
     })
     return withGraphLayoutDecisionObserver(observe, () => scope.withViewportCandidateSearch(search.place, search.read, search.use))
   })

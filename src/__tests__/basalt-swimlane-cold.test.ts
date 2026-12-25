@@ -77,17 +77,17 @@ test.each([basic.replace('swimlane-beta', 'flowchart'), nested.replace('swimlane
   const { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } = await import('../render-contract.ts')
   const { withTextMeasurementExecution } = await import('../text-measurement-profile.ts')
   const { frontmatterTitle } = await import('../mermaid-source.ts')
-  const { writeFinalRouteGraphSvg } = await import('../basalt/svg/graph-connectors.ts')
+  const { writeRouteGraphSvg } = await import('../basalt/svg/graph-document.ts')
   const source = `---\ntitle: Actual single-pass lane title\nconfig:\n  layout: swimlane\n---\n${body}`, options = { embedFontImport: false, padding: 13.125 }
   const expected = renderMermaidSVG(source, options)
   const request = resolveRenderRequestForExecution(source, options, 'svg'), context = effectiveFamilyLayoutContext(request)
   const actual = withTextMeasurementExecution(resolvedRenderExecutionPlanOf(request).textMeasurement, () => {
     const produced = createSwimlaneStorage(prepareFlowchartLayoutGraph(context), { ...context.renderOptions, styleFace: context.styleFace }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
     const title = produced.title!, before = produced.geometry.revision, point = produced.drawing.point(title.anchor)
-    const written = writeFinalRouteGraphSvg(produced, request)
+    const written = writeRouteGraphSvg(produced, request)
     expect(produced.drawing.point(title.anchor)).toEqual(point)
     expect(produced.geometry.revision).toBe(before)
-    return written.output.svg
+    return written.svg
   })
   expect(actual).toBe(expected)
 })

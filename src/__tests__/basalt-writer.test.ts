@@ -10,7 +10,6 @@ import { verifyMermaid } from '../agent/index.ts'
 import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { captureCommonHeader } from '../basalt/svg/common-header.ts'
-import { withRouteGraphSvgTitleCheck } from '../basalt/svg/graph-connectors.ts'
 import { withWrittenGraphSvgPaint, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
@@ -20,7 +19,7 @@ import type { PaintGeometryRead } from '../scene/inspection.ts'
 import { paintFailureIsDrawable, paintPathRings } from '../scene/paint-certification.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { RenderOptions } from '../types.ts'
-import { expectOriginalRender, onBasalt, paintRecords, paintWork, renderOnBasalt } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onBasalt, paintRecords, paintWork, renderOnBasalt, writeFinished as write } from './helpers/basalt-public.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runTestChild = useTestChildren(30_000)
@@ -33,7 +32,6 @@ function finished(source: string, options: RenderOptions = {}, seed?: (state: Ro
     return value
   }))
 }
-const write = (value: ReturnType<typeof finished>): WrittenGraphDocument => withRouteGraphSvgTitleCheck(value.state, value.canvas, value.request, (_title, write) => write())
 const finish = (output: WrittenGraphDocument) => withWrittenGraphSvgPaint(output, undefined, (paint, secure) => ({ ...secure(), paint }))
 
 // Every mark the writer draws, under the presentation options that change its

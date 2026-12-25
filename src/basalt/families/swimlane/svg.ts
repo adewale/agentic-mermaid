@@ -20,8 +20,7 @@ import { applyFlowchartLabelWrapping } from '../../../flowchart-config.ts'
 import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
-import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
-import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
+import { withWrittenGraphSvgPaint, writeRouteGraphSvg } from '../../svg/graph-document.ts'
 import { createSwimlaneStorage } from '../../swimlane/storage.ts'
 
 /** The original staging predicate, for the Swimlane family's own hooks. */
@@ -55,11 +54,11 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         const drawing = createSwimlaneStorage(graph, { ...context.renderOptions, ...(context.styleFace ? { styleFace: context.styleFace } : {}) }, frontmatterTitle(context.source.frontmatter), request.source.originalText)
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
-        const value = measureRenderStage('drawing', () => {
+        const output = measureRenderStage('drawing', () => {
           observeCache('direct-drawing', 'miss')
-          return writeFinalRouteGraphSvg(drawing, request)
+          return writeRouteGraphSvg(drawing, request)
         })
-        return { output: value.output, layout: { uncertifiedLayout } }
+        return { output, layout: { uncertifiedLayout } }
       })))
     if (!written) return undefined
     const layout = { ...written.layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }

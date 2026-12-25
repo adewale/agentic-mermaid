@@ -41,18 +41,17 @@ import { createCommonPaletteCssResolver } from '../../theme.ts'
 import { serializeTransform, transformMatrix, type AffineMatrix } from '../../scene/transforms.ts'
 import { chargeDrawnGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from '../graph/drawn-limits.ts'
 import type { ConnectorSource } from '../paint/connectors.ts'
-import type { BasaltMarks } from '../paint/marks.ts'
+import { refuse, type BasaltMarks } from '../paint/marks.ts'
 import { captureCommonHeader, compileCommonHeaderSource, type CompiledCommonHeader } from './common-header.ts'
 import { visitGraphConnectorPathLiteral, type GraphConnectorPathLiteral } from './connector-literal.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
-import { refuse } from './graph-presentation.ts'
 import { captureLeafPaint, escapeWrittenAttr as esc, type LeafPaint } from './written-attributes.ts'
 import { writeMarkerDefinitions, writtenMarkerDescriptor, type Marker, type SourceMarkerLiteral, type WrittenMarkerDefinition, type WrittenMarkerDefinitions } from './marker-definitions.ts'
 import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
-import { lowerRouteRectangleDrawing, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { lowerRouteRectangleDrawing, prepareRouteDrawing, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
@@ -142,7 +141,6 @@ function zeroLengthDirection(contours: readonly ConnectorContourSemantics[], at:
   return at.every(point => point.x === at[0]!.x && point.y === at[0]!.y) ? contours.map(contour => ({ ...contour, startTangent: { x: 1, y: 0 }, endTangent: { x: 1, y: 0 } })) : contours
 }
 
-export interface GraphFinalOptions { readonly pageBackdrop?: boolean; readonly idPrefix?: string; readonly compact?: boolean; readonly title?: string; readonly description?: string }
 /** The bytes a render returns, after the refusal, the budgets and the final scan. */
 export interface FinishedGraphSvg { readonly svg: string; readonly diagnostics: readonly Readonly<OutputSecurityDiagnostic>[] }
 export interface WrittenGraphDocument {
@@ -164,8 +162,10 @@ export interface WrittenGraphDocument {
   readonly bound: DrawnGraphBounds
 }
 
-export function writeGraphDocument(native: RouteRectangleDrawing, options: GraphFinalOptions): WrittenGraphDocument {
-  const request = native.request, prefix = options.idPrefix ?? '', compact = options.compact ?? false
+/** Write a finished layout, whose title phase is done. */
+export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRenderRequest): WrittenGraphDocument {
+  const native = prepareRouteDrawing(data, request), { title, descr: description } = request.source.accessibility
+  const prefix = request.renderOptions.idPrefix ?? '', compact = request.renderOptions.compact ?? false
   if (typeof prefix !== 'string' || prefix && !/^[A-Za-z0-9_.:-]+$/.test(prefix) || typeof compact !== 'boolean') throw new TypeError('Invalid graph finishing option')
   const slab = native.source.geometry, boxes = slab.boxes
   // One allowance spans the capture below and the checker's predicates. A
@@ -563,7 +563,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
     for (let at = start; at < start + count; at++) out.push(native.source.point(at))
     return out
   }
-  const notes: Parameters<typeof lowerRouteRectangleDrawing<Token>>[9] = {
+  const notes: RouteDrawingFactories<Token>['notes'] = {
     metadata: reference => note(reference).metadata, frame: reference => frame(note(reference).box),
     anchor: reference => { const at = native.noteInputs.notes[reference]!.textAnchor; return at === undefined ? refuse() : native.source.point(at) },
     connection: reference => { const path = native.noteInputs.notes[reference]!.leader; return path === undefined ? undefined : { points: pathPoints(path), role: note(reference).targetKind } },
@@ -578,7 +578,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
     connector: (_marks, reference, recipe) => connector(recipe, native.edges[reference]!.metadata.label, native.source.edges[reference]!.label !== undefined),
     text: (_marks, _reference, fields) => text(fields),
   }
-  const lowered = lowerRouteRectangleDrawing<Token>(marks, rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, (_title, fields) => text(fields), native)
+  const lowered = lowerRouteRectangleDrawing<Token>(marks, { rectangles, diamonds, numerics, paths, images, icons, knownIcons, groups, notes, edges, title: text }, native)
   slots(lowered.parts.length)
   if (!definitions) return refuse()
   const defs = definitions
@@ -635,7 +635,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
     const svg = indent && node.svg.includes('\n') ? node.svg.replace(/\n/g, pad) : node.svg
     if (node.text && compact) { chunks.push({ kind: 'plain', value: plain + pad }, { kind: 'text', value: svg }); plain = '' } else plain += pad + svg
   }
-  const backdrop = (options.pageBackdrop ?? false) && !recipe.transparent
+  const backdrop = request.appearance.styled && request.appearance.style !== undefined && !recipe.transparent
   if (backdrop) plain += `\n<rect width="${n(recipe.width)}" height="${n(recipe.height)}" fill="${esc(colors.attribute('var(--bg)') ?? 'var(--bg)')}" data-backdrop="page" />`
   for (let at = 0; at < lowered.parts.length; at++) visit(lowered.parts[at]!, `scene.${at}`, 0, NO_ANCESTORS, false)
   chunks.push({ kind: 'plain', value: plain + '\n</svg>' })
@@ -660,7 +660,7 @@ export function writeGraphDocument(native: RouteRectangleDrawing, options: Graph
   const budget = createFinalSvgByteBudget('style-scoped SVG output')
   let characters = 0
   const written = writeSvgDocument({ xmlns: attribute('xmlns'), width: attribute('width'), height: attribute('height'), viewBox, style: colors.css(sourceStyle), css: colors.css(sourceCss), viewport: policy },
-    chunks, { idPrefix: prefix, compact, title: options.title, description: options.description }, length => { characters = length; return budget.start(length) })
+    chunks, { idPrefix: prefix, compact, title, description }, length => { characters = length; return budget.start(length) })
 
   // Each labelled node's label box and the frame it must stay in.
   const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
