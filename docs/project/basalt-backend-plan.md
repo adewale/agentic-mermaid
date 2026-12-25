@@ -2095,6 +2095,35 @@ if a family's Basalt path is not faster than its current one.
     note in a right-to-left namespace) are fixed as their own change, routing
     around the header rather than accepting the overlap.
 
+59. Owner decision of 25 December 2026, about 09:40 UTC, answering "Shall
+    the graph writer's work allowance be deleted, since it bounds no work,
+    leaving the checker's own allowance as the only bound?": "yes". Review
+    round 25 showed the writer writes every mark whether or not its
+    allowance is spent, and the checker counts its own work from zero, so
+    the allowance bounded nothing; its only effects were a clipped viewBox
+    (R25-1) and a checker that starts spent. The writer's units, allowance
+    and `captured` flag go; the checker's allowance is the only paint-work
+    bound. Receipts of drawings large enough to have spent the writer's
+    allowance are checked instead of marked unverified at once.
+
+60. Owner decision of 25 December 2026, about 09:40 UTC, answering "Shall
+    the caption step's route repair be deleted?": "yes". The channel repair
+    reached through `repairRouteCaptionChannel` ran on 0 of 656 real
+    diagrams; on 3,200 generated ones it rewrote a route in 332 and changed
+    no quality measure (bends, clipped captions, misleading items). Caption
+    seating writes captions only. The 332 generated drawings change.
+
+61. Owner decision of 25 December 2026, about 09:40 UTC, answering "Shall a
+    host that hands back an edited graph layout for drawing, whether it
+    replaced parts or edited them in place, get a named error, documented as
+    a breaking change in the CHANGELOG, so the old renderer can be
+    deleted?": "yes". Scene lowering draws a positioned graph from Basalt's
+    retained records; a layout whose nodes, edges or groups were replaced,
+    or edited in place (detected by comparing with the records, about
+    0.05 ms), raises `GraphLayoutNotRetainedError`. This removes a host
+    ability, recorded in the CHANGELOG as a breaking change, and lets
+    TRANS-19 delete the old renderer (decision 51).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
