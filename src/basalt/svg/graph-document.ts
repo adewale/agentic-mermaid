@@ -4,7 +4,7 @@
 // its children. One walk then appends the strings in draw order, gives each
 // mark its key, owner and ancestors, and joins the painted envelopes that size
 // the viewBox, so the root tag is written last.
-import { projectedNodeLabelPoint, retainedLabelGeometry } from '../../agent/layout-to-rendered.ts'
+import { toFinite } from '../../agent/types.ts'
 import { graphGroupHeader } from '../../graph-group-header.ts'
 import { renderMultilineText, type PreparedTextEmission } from '../../multiline-utils.ts'
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
@@ -47,7 +47,7 @@ import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorPathRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
-import { lowerRouteRectangleDrawing, prepareRouteDrawing, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
+import { lowerRouteRectangleDrawing, prepareRouteDrawing, type RouteDrawingData, type RouteDrawingFactories } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
 type PieceKind = 'command' | 'number' | 'separator'
@@ -98,7 +98,6 @@ const PATH_FIELDS = ['kind', 'd'] as const
 const DOCUMENT: DirectPaintReadSource = { kind: 'document' }
 const NO_ANCESTORS: readonly SceneOwner[] = []
 const WORLD: SceneTransform = { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
-const IDENTITY = [1, 0, 0, 1, 0, 0] as const
 const measured = (bounds: Rectangle | undefined): bounds is Rectangle => !!bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) && Number.isFinite(bounds.right) && Number.isFinite(bounds.bottom) && bounds.x <= bounds.right && bounds.y <= bounds.bottom
 const n = (value: number): number => Number(formatSvgNumber(value))
 // The Scene's limits on a drawing (drawn-limits.ts): a UTF-16 code unit
@@ -469,7 +468,18 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       markers: { mid: [] }, route: pointsRead('polyline', at), at, contours: zeroLengthDirection(written ? [written] : [], at), oriented: true })
   }
 
+  // Keep only the two regions the certificate reads. The label painter
+  // already selected the centre (including image and semantic offsets).
+  type Region = Parameters<Parameters<PaintLabelVisitor>[0]>[1]
+  const labels: Array<readonly [string, Region, Region]> = []
   const marks: BasaltMarks<Token> = {
+    projectedLabel(id, block, centre, frame) {
+      if (!block) { labels.push([id, undefined, undefined]); return }
+      labels.push([id, {
+        x: toFinite(centre.x - block.width / 2), y: toFinite(centre.y - block.height / 2),
+        w: toFinite(block.width), h: toFinite(block.height),
+      }, { x: toFinite(frame.x), y: toFinite(frame.y), w: toFinite(frame.width), h: toFinite(frame.height) }])
+    },
     graphDocumentOpen: () => document('prelude', 'prelude'),
     graphMarkerDefinitions({ id, markerResources, colors: palette }) {
       if (definitions || id !== 'defs') refuse()
@@ -557,11 +567,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     elements += node.elements
     if (node.gaps) for (const message of node.gaps) gaps.push({ id: node.id, message })
     if (node.unmeasured) unmeasured.push({ id: node.id, ...node.unmeasured })
-    const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
     const has = !node.hidden && measured(node.bounds)
-    recorder.read({ key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors, coverage: node.hidden ? 'non-painting' : has ? 'measured' : 'unmeasured',
-      ...(has ? { bounds: node.bounds } : {}), ...(!node.hidden && !has ? { reason: 'missing-paint-geometry' } : {}),
-      ...(node.kind === 'text' ? { text: { measurement: 'prepared' as const } } : {}) }, node.reads, node.matrix ?? IDENTITY, !node.matrix, node.ownBounds && (() => node.ownBounds))
+    recorder.read(node, key, ancestors, has)
     if (has) { const { x, y, right, bottom } = node.bounds!; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, right); y1 = Math.max(y1, bottom) }
     else if (!node.hidden) enclosed = false
     if (node.elements === 0) return
@@ -585,15 +592,6 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const written = writeSvgDocument({ ...shell.attributes, viewBox, style: colors.css(shell.attributes.style), css: colors.css(shell.css), viewport: policy },
     chunks, { idPrefix: prefix, compact, title, description }, budget.start)
 
-  // Each labelled node's label box and the frame it must stay in.
-  const labels: Array<readonly [string, ReturnType<typeof retainedLabelGeometry>['labelBounds'], ReturnType<typeof retainedLabelGeometry>['labelContainer']]> = []
-  const labelFrame = (node: RouteRectangleDrawing['nodes'][number]) => ({ ...frame(node.box), shape: node.metadata.shape, semanticShape: node.metadata.semanticShape, borders: node.metadata.borders, inlineStyle: node.metadata.inlineStyle })
-  for (const node of native.nodes) {
-    if (!node.metadata.label.trim()) continue
-    const at = projectedNodeLabelPoint({ nodeFrame: labelFrame, nodeBlock: each => each.metadata.labelBlock, image: each => each.metadata.image, icon: each => each.metadata.icon, imageFrame: each => each.metadata.imageFrame }, node)
-    const fields = retainedLabelGeometry(node.metadata.labelBlock, at.x, at.y, labelFrame(node))
-    labels.push([node.metadata.id, fields.labelBounds, fields.labelContainer])
-  }
   // Each part is counted once: the body's chunks hold every mark, except that
   // the header and definitions are charged as the source declares them, not as
   // written. A compound shape joins its parts with fewer breaks than elements.

@@ -182,6 +182,7 @@ function labelledNode<T>(marks: BasaltMarks<T>, node: NodePaintSource, frame: Fr
   if (nodeHasLabel(node)) {
     const block = node.labelBlock ?? graphTextBlock(resolveLabelContent(node.label, node.labelContent), style, 'node')
     const at = centre ?? (node.semanticShape === undefined ? rectangleLabelCenter(frame.x, frame.y, frame.width, frame.height) : shapeLabelCenter({ ...frame, semanticShape: node.semanticShape }, block))
+    if (node.label.trim()) marks.projectedLabel?.(node.id, node.labelBlock, at, frame)
     label = marks.text({ id: nodeChildIds(node.id).label, role: 'label', text: block.text, block, x: at.x, y: at.y, fontSize: style.nodeLabelFontSize, anchor: 'middle', paint: { fill: ink } })
   }
   return nodeGroup(marks, node, frame, shape, label, media?.(ink), includeInteraction)
