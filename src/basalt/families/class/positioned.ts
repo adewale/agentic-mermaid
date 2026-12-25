@@ -1,7 +1,8 @@
 /** The positioned class diagram of a Basalt placement: the public layout
  * shape that the layout JSON projection, the agent surfaces and the paint
  * certification read. A view built once from the slab after finishing; the
- * placement stays the owner of the geometry. */
+ * placement stays the owner of the geometry. The view goes to hosts while the
+ * drawing reads the placement, so it shares no object a host could change. */
 import type { PositionedClassDiagram, PositionedClassNamespace, PositionedClassNode, PositionedClassNote, PositionedClassRelationship } from '../../../class/types.ts'
 import { cardPaint } from './paint.ts'
 import { boxOf, type ClassPlacement, frameTitleBlock, pointOf, routePoints } from './place.ts'
@@ -18,8 +19,8 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       label: cls.label,
       ...(cls.labelContent ? { labelContent: cls.labelContent } : {}),
       annotation: cls.annotation,
-      attributes: cls.attributes,
-      methods: cls.methods,
+      attributes: cls.attributes.map(member => ({ ...member })),
+      methods: cls.methods.map(member => ({ ...member })),
       x: b.x, y: b.y, width: b.width, height: b.height,
       headerHeight: card.headerHeight, attrHeight: card.attrHeight, methodHeight: card.methodHeight,
       ...(cls.className ? { className: cls.className } : {}),
@@ -27,8 +28,8 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
       ...(cls.tooltip !== undefined ? { tooltip: cls.tooltip } : {}),
       ...(paint ? { inlineStyle: paint } : {}),
       labelBlock: text.label,
-      attributeBlocks: text.attributes,
-      methodBlocks: text.methods,
+      attributeBlocks: [...text.attributes],
+      methodBlocks: [...text.methods],
       ...(text.annotation ? { annotationBlock: text.annotation } : {}),
       ...(glyph ? { interfaceBox: { x: glyph.x, y: glyph.y, width: glyph.width, height: glyph.height } } : {}),
     }
@@ -81,6 +82,6 @@ export function positionedClassView(placement: ClassPlacement): PositionedClassD
     width: placement.width, height: placement.height,
     accessibilityTitle: diagram.accessibilityTitle, accessibilityDescription: diagram.accessibilityDescription,
     classes, relationships, notes, namespaces,
-    ...(placement.title ? { title: placement.title } : {}),
+    ...(placement.title ? { title: { ...placement.title } } : {}),
   }
 }

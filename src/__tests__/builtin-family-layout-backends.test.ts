@@ -121,6 +121,23 @@ describe.each([
       expect(() => draw(view), path.join('.')).toThrow(GraphLayoutNotRetainedError)
     }
   })
+  // Each value reads as it was the first time and edited after that, so no
+  // comparison can notice; the drawing must not read the host's objects.
+  if (id !== 'agentflow') test('and never an edit that hides from the comparison', () => {
+    const hide = (value: Fields): Fields => {
+      for (const [key, child] of Object.entries(value)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) value[key] = hide(child as Fields)
+      const read = new Set<PropertyKey>()
+      return new Proxy(value, { get(target, key) {
+        const own = Reflect.get(target, key)
+        if (typeof own === 'string' && read.has(key)) return 'EDITED'
+        read.add(key)
+        return own
+      } })
+    }
+    const view = layout() as unknown as Fields
+    for (const part of parts) if (typeof view[part] === 'object') for (const [key, child] of Object.entries(view[part] as Fields)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) (view[part] as Fields)[key] = hide(child as Fields)
+    expect(draw(view as unknown as PositionedDiagram)).not.toContain('EDITED')
+  })
 })
 
 // `node-shape:A` is an authored node here, and also the id made for A's outline.
