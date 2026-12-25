@@ -380,7 +380,8 @@ describe('QUAL-1: opaque family layout outcomes stay explicit', () => {
 // Review R26-3: a layout returned without an ask keeps no drawing for its
 // certificate. Reading the certificate later lays the request out again,
 // asking, as a graphical render's late read draws again, and reports the
-// certificate an up-front ask reports.
+// certificate an up-front ask reports, whatever the caller wrote on the
+// layout meanwhile (review R28-2).
 describe('a late read of a layout certificate', () => {
   it.each(['flowchart', 'state', 'er', 'block', 'class', 'sequence'])('%s lays out again and equals an up-front ask', id => {
     const source = BUILTIN_FAMILY_METADATA.find(family => family.id === id)!.example!
@@ -391,6 +392,9 @@ describe('a late read of a layout certificate', () => {
       if (event.kind === 'work' && event.owner === 'certificate-rerender') work.drawnAgain += event.units
     }, () => {
       const unread = layoutMermaidWithReceipt(source)
+      // A value the caller writes on the returned layout before the first
+      // read is not the receipt's certificate (review R28-2).
+      Object.assign(unread.layout, { paintCertification: { status: 'passed', issues: [] } })
       const before = { ...work }
       return { before, certificate: JSON.stringify(unread.receipt.layoutCertification) }
     })

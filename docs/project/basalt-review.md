@@ -3761,7 +3761,16 @@ SVG hash is unchanged.
   `agent-family-layouts.test.ts`, write `paintCertification` before the
   first read and expect the up-front certificate; red at `2651a1359`.
 
-Response:
+Response: fixed (construct). `retainedPaintCertification(layout)` reads only
+the table Basalt fills (`renderedCertificates`), never the layout's own
+`paintCertification`. `hasRetainedPaintCertification` replaces
+`hasRenderedPaintCertification`. `layoutMermaidWithReceipt`'s receipt and
+`enrichRenderedLayout`'s copy read them. `renderedPaintCertification` keeps
+reading the own property first, for layouts a caller hands back (quality,
+verify). The R26-3 late-read table now writes `{ status: 'passed', issues: []
+}` on the returned layout before the first read, and still expects the
+up-front certificate and one check: red at `97c315d` (the R28-1 commit on
+`2651a13`; the forged value came back with 0 checks).
 
 ### R28-3 (minor): the "retained" drawing functions take a flag that makes them not retain
 

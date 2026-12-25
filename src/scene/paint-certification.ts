@@ -72,9 +72,18 @@ const renderedCertificates = new WeakMap<RenderedLayout, PaintLayoutCertificatio
 /** Retain a layout's certificate, or how to compute it on its first read
  * (plan decision 45). */
 export function retainRenderedPaintCertification(layout: RenderedLayout, certification: PaintLayoutCertification | (() => PaintLayoutCertification)): void { renderedCertificates.set(layout, certification) }
-export function hasRenderedPaintCertification(layout: RenderedLayout): boolean { return !!layout.paintCertification || renderedCertificates.has(layout) }
+/** Whether Basalt retained a certificate for a layout it returned. */
+export function hasRetainedPaintCertification(layout: RenderedLayout): boolean { return renderedCertificates.has(layout) }
+/** A layout's certificate as it stands: its own `paintCertification` (a debug
+ * layout, or one a caller hands back), else the retained one. */
 export function renderedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined {
-  if (layout.paintCertification) return layout.paintCertification
+  return layout.paintCertification ?? retainedPaintCertification(layout)
+}
+/** The certificate Basalt retained for a layout it returned, never the
+ * layout's own `paintCertification`, which its caller can write: a receipt
+ * reads this, so a write before its first read cannot forge it (review
+ * R28-2). */
+export function retainedPaintCertification(layout: RenderedLayout): PaintLayoutCertification | undefined {
   const retained = renderedCertificates.get(layout)
   if (typeof retained !== 'function') return retained
   const certification = retained()

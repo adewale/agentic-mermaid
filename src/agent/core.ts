@@ -2,7 +2,7 @@ export { ResolvedSceneError, type ResolvedSceneFeature } from '../scene/resolved
 export { renderResolvedScene, renderResolvedSceneWithReceipt, type RenderedResolvedScene } from '../resolved-scene.ts'
 export { RESOLVED_SCENE_VERSION, type ResolvedScene } from '../scene/resolved-types.ts'
 export { PaintLayoutCertificationError, type PaintLayoutCertification } from '../scene/paint-certification.ts'
-import { hasRenderedPaintCertification, renderedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
+import { hasRetainedPaintCertification, retainedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
 import { withLazyReceiptCertification } from '../shared/receipt-certification.ts'
 // ============================================================================
 // agentic-mermaid — runtime-neutral agent surface (v4).
@@ -503,9 +503,11 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
   const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ..._receiptOf(request), uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : _receiptOf(request)
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
-    // The certificate is read when the receipt's field is (plan decision 45).
-    receipt: hasRenderedPaintCertification(familyLayout)
-      ? withLazyReceiptCertification(receipt, () => renderedPaintCertification(familyLayout))
+    // The certificate is read when the receipt's field is (plan decision 45),
+    // from what Basalt retained, never from the returned layout's writable
+    // `paintCertification` (review R28-2).
+    receipt: hasRetainedPaintCertification(familyLayout)
+      ? withLazyReceiptCertification(receipt, () => retainedPaintCertification(familyLayout))
       : receipt,
   }
 }
@@ -526,7 +528,7 @@ function enrichRenderedLayout(d: ParsedDiagram, layout: RenderedLayout, opts: La
     const renderedIds = new Set<string>([...layout.nodes, ...layout.groups, ...layout.edges].map(element => element.id))
     next.actions = (d.body.kind === 'extension' || d.body.kind === 'preserved' ? [] : collectRenderedActionRecords(d as ValidDiagram)).filter(a => renderedIds.has(a.target)).map(a => ({ ...a, regionId: a.regionId ?? `node:${a.target}` }))
   }
-  if (hasRenderedPaintCertification(layout)) retainRenderedPaintCertification(next, () => renderedPaintCertification(layout)!)
+  if (hasRetainedPaintCertification(layout)) retainRenderedPaintCertification(next, () => retainedPaintCertification(layout)!)
   return next
 }
 
