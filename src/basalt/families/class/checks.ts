@@ -39,12 +39,21 @@ function paintItems(p: ClassPlacement, includeMarkers: boolean): PaintItem[] {
   return items
 }
 
-/** Whether a relationship text enters a note, namespace header or card, which
- * `assertOwnedSurfaces` refuses. */
-export function textEntersSurface(p: ClassPlacement): boolean {
-  const boxes: Sized[] = [...p.notes.map(note => boxOf(p.slab, note.box)), ...p.frames.map(frame => ({ ...boxOf(p.slab, frame.box), height: frame.headerHeight })), ...p.cards.filter(card => !p.model.diagram.classes[card.node]!.isInterface).map(card => boxOf(p.slab, card.box))]
-  return paintItems(p, false).some(item => boxes.some(box => overlapsWritten(item.box, box)))
+/** Where a relationship's text or marker enters a namespace header, note or card. */
+function itemSurfaceViolations(p: ClassPlacement, items: readonly PaintItem[]): string[] {
+  const { model: { diagram }, slab } = p, violations: string[] = []
+  const headers = p.frames.map(frame => ({ id: frame.path, box: { ...boxOf(slab, frame.box), height: frame.headerHeight } }))
+  const notes = p.notes.map(place => ({ for: diagram.notes[place.note]!.for, box: boxOf(slab, place.box) }))
+  const cards = p.cards.map(card => ({ cls: diagram.classes[card.node]!, box: boxOf(slab, card.box) })).filter(card => !card.cls.isInterface)
+  for (const item of items) {
+    for (const { id, box } of headers) if (item.kind === 'marker' ? markerEntersBox(item.pieces ?? [], box) : overlapsWritten(item.box, box)) violations.push(`${item.kind} enters namespace header ${id}`)
+    for (const note of notes) if (item.kind === 'marker' ? markerEntersNote(item.pieces ?? [], note.box) : overlapsWritten(item.box, note.box)) violations.push(`${item.kind} enters note ${note.for ?? ''}`)
+    if (item.kind !== 'marker') for (const { cls, box } of cards) if (overlapsWritten(item.box, box)) violations.push(`${item.kind} enters card ${cls.id}`)
+  }
+  return violations
 }
+/** The text part of what `assertOwnedSurfaces` refuses. */
+export function textSurfaceViolations(p: ClassPlacement): string[] { return itemSurfaceViolations(p, paintItems(p, false)) }
 
 /** A refusal whose every violation is a route entering a namespace header:
  * the sizing loop may retry it with wider header insets. */
@@ -90,11 +99,7 @@ export function assertOwnedSurfaces(p: ClassPlacement): void {
       }
     }
   })
-  for (const item of paint) {
-    for (const { id, box } of headers) if (item.kind === 'marker' ? markerEntersBox(item.pieces ?? [], box) : overlapsWritten(item.box, box)) violations.push(`${item.kind} enters namespace header ${id}`)
-    for (const note of notes) if (item.kind === 'marker' ? markerEntersNote(item.pieces ?? [], note.box) : overlapsWritten(item.box, note.box)) violations.push(`${item.kind} enters note ${note.for ?? ''}`)
-    if (item.kind !== 'marker') for (const { cls, box } of cards) if (!cls.isInterface && overlapsWritten(item.box, box)) violations.push(`${item.kind} enters card ${cls.id}`)
-  }
+  violations.push(...itemSurfaceViolations(p, paint))
   if (violations.length) throw new (headerFailures === violations.length ? HeaderRouteCapacityError : LayoutCertificationError)([{ strategy: 'class-owned-surfaces', violations }])
 }
 

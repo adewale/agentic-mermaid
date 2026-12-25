@@ -3074,4 +3074,7 @@ Response:
 - **How to confirm:** `class-finishing-rules.test.ts` passes; corpus digest
   unchanged.
 
-Response:
+Response: fixed in this commit. One rule, `itemSurfaceViolations`, tests a
+relationship's texts and markers against headers, notes and cards.
+`assertOwnedSurfaces` runs it on both; `textSurfaceViolations(p)` runs it on
+the texts, and `finishClass` repairs when it finds any.
