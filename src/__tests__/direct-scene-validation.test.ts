@@ -424,6 +424,11 @@ test.each([false, true])('direct admission enforces per-fragment and aggregate s
   for (let index = 0; index < 3; index++) validator.node(content(`metadata:${index}`, perNode))
   validator.node(content('metadata:last', total - 3 * perNode))
   expectDrawnSceneLimit(() => validator.node(content('metadata:over', 1)), 'sceneSerializationBytes', total)
+  // Fragments charged by their bound (three bytes per UTF-16 unit) alone
+  // still reach the aggregate at its exact byte count.
+  const small = createDirectSceneValidator(header, { trusted })
+  for (let index = 0; index < 16; index++) small.node(content(`small:${index}`, total / 16))
+  expectDrawnSceneLimit(() => small.node(content('small:over', 1)), 'sceneSerializationBytes', total)
 
   // An oversized fragment can also exceed the aggregate by more than the
   // per-node counter can see. Both diagnostics must survive in order.

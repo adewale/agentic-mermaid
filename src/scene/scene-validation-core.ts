@@ -450,6 +450,10 @@ function localPaintResourceId(value: unknown): string | undefined {
 interface ValidationBudget {
   textBytes: number
   serializationBytes: number
+  /** Serializations charged by their bound alone, three bytes per UTF-16
+   * unit, and that bound's sum; counted exactly once it could pass the limit. */
+  readonly uncountedSerializations: string[]
+  uncountedSerializationBound: number
   points: number
   textExceeded: boolean
   serializationExceeded: boolean
@@ -889,15 +893,33 @@ function validateNodeSerialization(value: SceneNode, path: string, state: Valida
   let exactBytes: number | undefined
   try {
     serialized = written ?? sceneNodeSerialization(value)
-    const bytes = boundedUtf8ByteLength(serialized, maxSerializationBytesPerNode)
-    // A successful count is exact for both budgets. An oversized node only
-    // gave us a lower bound, so the aggregate still needs its own count.
-    if (bytes > maxSerializationBytesPerNode) add(state.diagnostics, 'SCENE_DOCUMENT', path, 'has an oversized SVG serialization')
-    else exactBytes = bytes
+    // Three bytes per UTF-16 unit bound the UTF-8 size, so only a node whose
+    // bound passes a limit is counted. A successful count is exact for both
+    // budgets. An oversized node only gave us a lower bound, so the aggregate
+    // still needs its own count.
+    if (serialized.length * 3 > maxSerializationBytesPerNode) {
+      const bytes = boundedUtf8ByteLength(serialized, maxSerializationBytesPerNode)
+      if (bytes > maxSerializationBytesPerNode) add(state.diagnostics, 'SCENE_DOCUMENT', path, 'has an oversized SVG serialization')
+      else exactBytes = bytes
+    }
   } catch (error) {
     add(state.diagnostics, 'SCENE_DOCUMENT', path, error instanceof Error ? error.message : String(error))
   }
   if (state.aggregateBudgets && serialized !== undefined) {
+    const { budget } = state
+    const bound = exactBytes ?? serialized.length * 3
+    if (budget.serializationBytes + budget.uncountedSerializationBound + bound <= maxAggregateSerializationBytes) {
+      if (exactBytes === undefined) {
+        budget.uncountedSerializations.push(serialized)
+        budget.uncountedSerializationBound += bound
+      } else budget.serializationBytes += exactBytes
+      return serialized
+    }
+    // The bound could pass the limit: count what it charged, then charge
+    // this node exactly, so the refusal falls on the same node as a count.
+    for (const text of budget.uncountedSerializations) budget.serializationBytes += boundedUtf8ByteLength(text, Infinity)
+    budget.uncountedSerializations.length = 0
+    budget.uncountedSerializationBound = 0
     consumeStringBudget(
       state.budget,
       'serializationBytes',
@@ -1792,6 +1814,8 @@ function createValidationState(diagnostics: MutableDiagnostic[], external: boole
     budget: {
       textBytes: 0,
       serializationBytes: 0,
+      uncountedSerializations: [],
+      uncountedSerializationBound: 0,
       points: 0,
       textExceeded: false,
       serializationExceeded: false,
