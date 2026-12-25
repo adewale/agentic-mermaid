@@ -348,16 +348,6 @@ gone from code and current docs. Dated documents may keep old words.
   builder for both needs a module that carries no other graph drawing. C4's
   stages also still compute on the positioned graph shape, not slab rows.
 
-- [ ] **TRANS-12 — Basalt er kit beside the positioned er pipeline**
-  (`todo`). `src/basalt/families/er/**` holds moved copies of the er
-  family's stages until the graph-kit cutover (decision 14) deletes
-  `src/er/layout.ts`, `label-layout.ts` and `renderer.ts`: `ER_METRICS` and
-  `ER_STYLE` duplicate `ER` and `ER_STYLE_DEFAULTS`, and the text blocks,
-  caption seats and drawing repeat their positioned counterparts. From the
-  ELK solve on, every stage (`route.ts`, the caption search in `labels.ts`)
-  reads and writes the slab rows, and the positioned view is read from them
-  (`positioned.ts`); only these duplicated copies remain.
-
 - [ ] **TRANS-7 — Basalt writer imports of moved path and work helpers**
   (`todo`). The shared browser core no longer holds the header, lane and node
   path templates, the rounded connector projection, or the per-family work
@@ -419,14 +409,14 @@ gone from code and current docs. Dated documents may keep old words.
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
   cutover: every entry that draws or positions a diagram installs Basalt for
-  the families that have cut over (`src/basalt/graph-kit.ts`, or a family's
-  `install.ts` in the lazy entry). ER has not: no entry
-  imports its `install.ts`, so it stays on the current pipeline
-  (`src/basalt/graph-kit-pending.ts`, for tests and gates). Class,
-  Architecture, C4, Block, Use Case, Agentflow and Swimlane have no other layout. `'current'`
-  selects the current pipeline for the other three, and the direct drawing of
-  Agentflow and Swimlane, for comparisons (`AM_TEST_BACKEND=current`;
-  `AM_TEST_BACKEND=basalt` puts ER on Basalt).
+  all ten graph-kit families (`src/basalt/graph-kit.ts`, or a family's
+  `install.ts` in the lazy entry). Class, ER, Architecture, C4, Block,
+  Use Case, Agentflow and Swimlane have no other layout. `'current'`
+  selects the current pipeline for Flowchart and State, and the direct drawing
+  of Agentflow and Swimlane, for comparisons (`AM_TEST_BACKEND=current`).
+  `AM_TEST_BACKEND=basalt` and the gates' `basalt` pipeline select what ships
+  since ER, the last family, cut over: the unit-basalt job repeats the default
+  run and can go.
   The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When

@@ -15,7 +15,7 @@ import { assertMermaidGraphWork, DIAGRAM_WORK_LIMITS, DiagramWorkLimitError } fr
 import { assertLayoutGraphWork } from '../shared/family-work-limits.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
@@ -162,7 +162,7 @@ describe('graph work admission', () => {
       }
       const er = parseErDiagram(['erDiagram', 'A'])
       er.groups = Array.from({ length: 5000 }, (_, i) => ({ id: `G${i}`, label: `G${i}`, entityIds: [] }))
-      expect(() => layoutErDiagram(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
+      expect(() => layoutEr(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const architecture = parseArchitectureDiagram(['architecture-beta', 'service S[Service]'])
       architecture.services = Array.from({ length: 5001 }, (_, i) => ({ id: `S${i}`, label: 'Service' }))
       expect(() => architectureToMermaidGraph(architecture)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)

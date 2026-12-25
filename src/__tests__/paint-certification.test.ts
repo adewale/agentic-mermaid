@@ -23,12 +23,8 @@ import { directDrawingOf, type DrawingFactory, type DrawingProducer } from '../s
 import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
-import '../basalt/graph-kit-pending.ts'
-import * as basaltEr from '../basalt/families/er/index.ts'
-import { setRouteOf } from '../basalt/families/er/positioned.ts'
 import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
 import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import type { RenderOptions } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
@@ -1522,7 +1518,7 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
   expect(certifyScenePaint(scene([frame, attached, card])).status).toBe('passed')
 })
 
-test.each(['current', 'basalt'] as const)('final ER certification rejects a group route corrupted through a same-named sibling entity after layout (%s pipeline)', pipeline => {
+test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
   const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
   const family = getFamily('er')!
   const throughCard = (positioned: PositionedErDiagram) => {
@@ -1534,9 +1530,7 @@ test.each(['current', 'basalt'] as const)('final ER certification rejects a grou
   const restore = replaceFamilyForTest('er', { ...family, lowerScene(context) {
     const value = context.positioned
     const positioned = ('positioned' in value ? value.positioned : value) as PositionedErDiagram
-    const relationship = positioned.relationships[0]!
-    if (pipeline === 'current') relationship.points = throughCard(positioned)
-    const { points } = relationship
+    const { points } = positioned.relationships[0]!
     const lowered = family.lowerScene!(context)
     const primitive = inspectScenePrimitives(lowered).primitives.find(primitive => primitive.role === 'relationship')!
     const connector = scenePrimitiveSource(primitive)!
@@ -1546,28 +1540,18 @@ test.each(['current', 'basalt'] as const)('final ER certification rejects a grou
     expect(connector.endpoints).toMatchObject({ from: 'p', to: 'q', start: { point: written(points[0]!), owner: { id: 'p', role: 'group' } }, end: { point: written(points.at(-1)!), owner: { id: 'q', role: 'group' } } })
     return lowered
   } })
-  const reject = () => {
+  const installed = basaltFamily<PositionedErDiagram>('er')
+  installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
+    const positioned = installed.layout(context)
+    positioned.relationships[0]!.points = throughCard(positioned)
+    return positioned
+  } })
+  try {
     expect(() => renderMermaidSVGWithReceipt(source, { layoutSafety: 'strict' })).toThrow('Final connector shaft crosses')
     const verified = verifyMermaid(source)
     expect(verified.layoutCertification?.status).toBe('failed')
     expect(verified.layoutCertification?.issues).toContainEqual(expect.objectContaining({ code: 'CONNECTOR_CARD_CROSSING', by: expect.stringContaining('q') }))
-  }
-  try {
-    if (pipeline === 'current') onOriginalPath(reject)
-    else {
-      // Basalt's layout is its slab, and the view it draws is read from there,
-      // so the defect goes into the slab's route and a new view is made.
-      const installed = basaltFamily<PositionedErDiagram>('er')
-      installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
-        const made = basaltEr.layoutBasaltEr(context)
-        setRouteOf(made.layout, 0, throughCard(made.positioned))
-        return basaltEr.positionedErView(made.layout)
-      } })
-      const selected = basaltGraphKitSelection()
-      selectBasaltGraphKit('kit')
-      try { reject() } finally { selectBasaltGraphKit(selected); installBasaltFamily('er', installed) }
-    }
-  } finally { restore() }
+  } finally { installBasaltFamily('er', installed); restore() }
 })
 
 test.each(['solid', 'dashed'] as const)('an open two-point %s polyline has the same join-free clearance as a line', lineStyle => {

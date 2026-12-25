@@ -18,7 +18,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { parseErDiagram } from '../er/parser.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
@@ -27,7 +27,7 @@ const AB = (direction?: string) => toMermaidLines(
   ['erDiagram', ...(direction ? [`direction ${direction}`] : []), 'A ||--o{ B : has'].join('\n'))
 
 const positioned = (direction?: string) => {
-  const pos = layoutErDiagram(parseErDiagram(AB(direction)))
+  const pos = layoutEr(parseErDiagram(AB(direction)))
   const a = pos.entities.find(e => e.id === 'A')!
   const b = pos.entities.find(e => e.id === 'B')!
   return { a, b }
@@ -72,8 +72,8 @@ describe('er direction statement', () => {
 describe('er spacing render options', () => {
   it('layerSpacing widens the gap between layers', () => {
     const lines = AB()
-    const near = layoutErDiagram(parseErDiagram(lines), { layerSpacing: 90 })
-    const far = layoutErDiagram(parseErDiagram(lines), { layerSpacing: 260 })
+    const near = layoutEr(parseErDiagram(lines), { layerSpacing: 90 })
+    const far = layoutEr(parseErDiagram(lines), { layerSpacing: 260 })
     const gap = (pos: typeof near) => {
       const a = pos.entities.find(e => e.id === 'A')!
       const b = pos.entities.find(e => e.id === 'B')!
@@ -84,8 +84,8 @@ describe('er spacing render options', () => {
 
   it('nodeSpacing widens the gap between siblings', () => {
     const lines = toMermaidLines('erDiagram\nA ||--o{ B : x\nA ||--o{ C : y')
-    const near = layoutErDiagram(parseErDiagram(lines), { nodeSpacing: 70 })
-    const far = layoutErDiagram(parseErDiagram(lines), { nodeSpacing: 220 })
+    const near = layoutEr(parseErDiagram(lines), { nodeSpacing: 70 })
+    const far = layoutEr(parseErDiagram(lines), { nodeSpacing: 220 })
     const gap = (pos: typeof near) => {
       const [t, u] = [pos.entities.find(e => e.id === 'B')!, pos.entities.find(e => e.id === 'C')!]
         .sort((p, q) => p.y - q.y)

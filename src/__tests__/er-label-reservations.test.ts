@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { layoutErDiagram, ER_STYLE_DEFAULTS, erRelationshipBlock } from '../er/layout.ts'
+import { erRelationshipBlock, separateRelationshipLabels as separateLabels } from '../basalt/families/er/labels.ts'
+import { ER_STYLE } from '../basalt/families/er/model.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
-import { separateRelationshipLabels, lowerErScene } from '../er/renderer.ts'
+import { ER_SVG_HOOKS } from '../svg-family-hooks/er.ts'
 import { projectErPositioned } from '../positioned-views/er.ts'
 import { f } from '../positioned-views/geometry.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
@@ -12,7 +14,8 @@ import { resolveRenderStyle } from '../styles.ts'
 import { visitSceneNodes } from '../scene/walk.ts'
 import type { SceneNode } from '../scene/ir.ts'
 
-const style = resolveRenderStyle({}, ER_STYLE_DEFAULTS)
+const style = resolveRenderStyle({}, ER_STYLE)
+const separateRelationshipLabels = (placed: PositionedErDiagram) => new Map([...separateLabels(placed, style)].map(([index, center]) => [placed.relationships[index]!, center]))
 const relationship = (points: PositionedErRelationship['points'], label = 'owns'): PositionedErRelationship => ({
   entity1: 'A', entity2: 'B', cardinality1: 'one', cardinality2: 'zero-many', identifying: true, label, points,
 })
@@ -21,7 +24,7 @@ const diagram = (relationships: PositionedErRelationship[]): PositionedErDiagram
 })
 
 function foreignConflicts(placed: PositionedErDiagram): number {
-  const positions = separateRelationshipLabels(placed, style)
+  const positions = separateRelationshipLabels(placed)
   let conflicts = 0
   for (const [owner, center] of positions) {
     const rect = pillRectangle(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
@@ -37,7 +40,7 @@ describe('ER label reservations and foreign shafts', () => {
     const foreign = relationship([{ x: 300, y: 30 }, { x: 300, y: 270 }], '')
     const placed = diagram([owner, foreign])
     delete placed.labelPlacement
-    expect(separateRelationshipLabels(placed, style).get(owner)).toEqual({ x: 300, y: 150 })
+    expect(separateRelationshipLabels(placed).get(owner)).toEqual({ x: 300, y: 150 })
   })
 
   test.each([0, 64])('moves a label clear of an unrelated shaft among %s distant routes', distant => {
@@ -45,7 +48,7 @@ describe('ER label reservations and foreign shafts', () => {
     const foreign = relationship([{ x: 300, y: 30 }, { x: 300, y: 270 }], '')
     const remote = Array.from({ length: distant }, (_, i) => relationship([{ x: 1000 + i * 40, y: -600 }, { x: 1000 + i * 40, y: -100 }], ''))
     const placed = diagram([owner, foreign, ...remote]), original = structuredClone(placed)
-    const center = separateRelationshipLabels(placed, style).get(owner)!
+    const center = separateRelationshipLabels(placed).get(owner)!
     expect(center.x).not.toBe(300)
     expect(center.y).toBe(150)
     expect(foreignConflicts(placed)).toBe(0)
@@ -56,9 +59,9 @@ describe('ER label reservations and foreign shafts', () => {
     const owner = relationship([{ x: 20, y: 150 }, { x: 580, y: 150 }])
     owner.labelPosition = { x: 180, y: 150 }
     const placed = diagram([owner])
-    expect(separateRelationshipLabels(placed, style).get(owner)).toEqual({ x: 180, y: 150 })
+    expect(separateRelationshipLabels(placed).get(owner)).toEqual({ x: 180, y: 150 })
     owner.points = [{ x: 20, y: 200 }, { x: 580, y: 200 }]
-    expect(separateRelationshipLabels(placed, style).get(owner)).toEqual({ x: 300, y: 200 })
+    expect(separateRelationshipLabels(placed).get(owner)).toEqual({ x: 300, y: 200 })
   })
 
   test('rejects a reserved label that covers a cardinality endpoint or a foreign shaft', () => {
@@ -67,7 +70,7 @@ describe('ER label reservations and foreign shafts', () => {
     const placed = diagram([owner, foreign])
     for (const x of [24, 300]) {
       owner.labelPosition = { x, y: 150 }
-      expect(separateRelationshipLabels(placed, style).get(owner)!.x).not.toBe(x)
+      expect(separateRelationshipLabels(placed).get(owner)!.x).not.toBe(x)
       expect(foreignConflicts(placed)).toBe(0)
     }
   })
@@ -83,7 +86,7 @@ describe('ER label reservations and foreign shafts', () => {
     const source = `erDiagram\ndirection ${direction}\nA ||--o{ B : owns\nB ||--o{ C : contains`
     const parsed = parseErDiagram(toMermaidLines(source))
     parsed.title = 'Account ownership'
-    const placed = layoutErDiagram(parsed, { graphLayout: {} })
+    const placed = layoutEr(parsed, { graphLayout: {} })
     expect(placed.title!.text).toBe('Account ownership')
     const bottom = placed.title!.y + placed.title!.block!.height / 2
     for (const entity of placed.entities) expect(entity.y).toBeGreaterThan(bottom)
@@ -97,7 +100,7 @@ describe('ER label reservations and foreign shafts', () => {
 
   test('keeps ELK label placement separate from optional shaft reservations', () => {
     const source = 'erDiagram\nA ||--o{ B : owns'
-    const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })
+    const placed = layoutEr(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })
     expect(placed.labelPlacement).toBeUndefined()
     expect(placed.relationships.every(rel => rel.labelPosition === undefined)).toBe(true)
   })
@@ -114,10 +117,10 @@ describe('ER label reservations and foreign shafts', () => {
   test.each(styleFaces)('shares final label centers between projection and paint with %s', (_, styleFace) => {
     const source = 'erDiagram\nA ||--o{ B : owns\nA ||..o{ C : references\nB ||--o{ D : contains\nC ||..o{ D : finds'
     const options = { graphLayout: {} }
-    const placed = layoutErDiagram(parseErDiagram(toMermaidLines(source)), options, styleFace)
+    const placed = layoutEr(parseErDiagram(toMermaidLines(source)), options, styleFace)
     const original = structuredClone(placed)
     const projected = projectErPositioned({ positioned: placed, options: {} })
-    const scene = lowerErScene({ positioned: placed, colors: { bg: '#ffffff', fg: '#222222' }, resolved: { renderOptions: options, styleFace } })
+    const scene = ER_SVG_HOOKS.lowerScene({ positioned: placed, colors: { bg: '#ffffff', fg: '#222222' }, resolved: { renderOptions: options, styleFace } })
     for (const [index, rel] of placed.relationships.entries()) {
       let mark: SceneNode | undefined
       visitSceneNodes(scene.parts, part => { if (!mark && part.kind === 'text' && part.id.startsWith('rel-label:') && part.text === rel.label) mark = part })
@@ -134,7 +137,7 @@ describe('ER label reservations and foreign shafts', () => {
       ...(i > 0 ? [`  E${Math.floor((i - 1) / 2)} ||--o{ E${i} : has`] : []),
     ]).flat()].join('\n')
     const parsed = parseErDiagram(toMermaidLines(source))
-    const placed = layoutErDiagram(parsed, { graphLayout: {} })
+    const placed = layoutEr(parsed, { graphLayout: {} })
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(parsed.relationships)
     expect(foreignConflicts(placed)).toBe(0)
   })

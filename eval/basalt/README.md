@@ -271,7 +271,7 @@ Every gate and probe here that takes a pipeline takes one of three values
 |---|---|
 | `current` | the graph-kit switch at `'current'`. A family whose old layout is deleted has no current pipeline, so Basalt serves it here too. |
 | `default` | what ships: the switch and the installed families as a package entry leaves them. |
-| `basalt` | all ten graph-kit families on Basalt: the default, plus the families in `src/basalt/graph-kit-pending.ts`. |
+| `basalt` | all ten graph-kit families on Basalt: the default, plus, in a checkout older than ER's cutover, the families no entry loads. |
 
 They are the values of `g1b.ts capture --pipeline`, `kit-oracle.ts --pipeline`
 (arm B: `default` or `basalt`), `ci/digest.ts <checkout> <pipeline>` and the

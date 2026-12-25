@@ -1,11 +1,12 @@
 // The unit run's graph-kit selection (render-options-snapshot.ts), loaded by
 // fc-seed.preload.ts in every run:
-//   AM_TEST_BACKEND=default  (or unset) Basalt serves the families the shipped entries
-//                            load (basalt/graph-kit.ts).
-//   AM_TEST_BACKEND=basalt   Basalt serves those not cut over too
-//                            (basalt/graph-kit-pending.ts; the unit-basalt job).
-//   AM_TEST_BACKEND=current  the current pipeline serves every family, for
-//                            comparing a failure with it.
+//   AM_TEST_BACKEND=default  (or unset) Basalt serves the ten graph-kit
+//                            families, as in every shipped entry
+//                            (basalt/graph-kit.ts).
+//   AM_TEST_BACKEND=basalt   the same since ER cut over (the unit-basalt job).
+//   AM_TEST_BACKEND=current  the current pipeline serves Flowchart and State,
+//                            for comparing a failure with it. The other
+//                            families have only Basalt.
 // A request Basalt declines takes the current pipeline, as do the other
 // families and ASCII. A scope a test opens itself (`withBasaltPublicSvg`, a
 // probe renderer, the async native selection) still wins, and `onOriginalPath`
@@ -37,8 +38,8 @@ else {
   // preload adds no render modules to a test's graph. Loading
   // basalt/graph-kit.ts installs the real family layouts and Scene adapter in
   // place of these, and its staged writers after this one, which declines.
-  const pending = backend === 'basalt', require = createRequire(import.meta.url)
-  const load = () => { require('../basalt/graph-kit.ts'); if (pending) require('../basalt/graph-kit-pending.ts') }
+  const require = createRequire(import.meta.url)
+  const load = () => { require('../basalt/graph-kit.ts') }
   // A stand-in fills a slot only while it is empty: a file that imports the
   // preload as a module may have loaded the real kit first. One still in place
   // after loading has nothing to hand over to, and says so.
@@ -53,9 +54,10 @@ else {
     const standIn: StagedGraphLayout = (request, source) => installedAfterLoad(standIn, stagedGraphLayout, 'the Scene adapter')(request, source)
     installStagedGraphLayout(standIn, basaltGraphKitSelected)
   }
-  for (const id of ['agentflow', 'architecture', 'c4', 'class', 'usecase', 'swimlane', ...(pending ? ['er'] as const : [])] as const) {
+  for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'usecase', 'swimlane'] as const) {
     if (basaltServes(id)) continue
-    const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => installedAfterLoad(standIn, () => basaltFamily<PositionedDiagram>(id), id).layout(ctx) }
+const real = () => installedAfterLoad(standIn, () => basaltFamily<PositionedDiagram>(id), id)
+    const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }
     installBasaltFamily(id, standIn)
   }
 }

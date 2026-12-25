@@ -360,8 +360,8 @@ read **Breaking changes** before upgrading.
   suite and the built-package check now do it. `registerBackend` still checks
   a host backend at registration, and reading a built-in descriptor's
   `conformance` still returns its report.
-- Nine diagram families render through Basalt, the new rendering pipeline:
-  Flowchart, State, Class, Architecture, C4, Block, Use Case, Agentflow and Swimlane. Every
+- Ten diagram families render through Basalt, the new rendering pipeline:
+  Flowchart, State, Class, ER, Architecture, C4, Block, Use Case, Agentflow and Swimlane. Every
   entry that draws or positions them uses it: SVG and its receipt, PNG, sketch
   looks, `layoutSafety: 'strict'`, `verify`, layout JSON (with or without debug
   certificates), the resolved-Scene API, the synchronous and lazy browser
@@ -373,12 +373,13 @@ read **Breaking changes** before upgrading.
   drawing spends none of the paint check's work allowance, so a very large
   drawing is checked further before the check stops. The other families are
   unchanged.
-- The previous layouts of Class, Architecture, C4, Block, Use Case and Agentflow are
+- The previous layouts of Class, ER, Architecture, C4, Block, Use Case and Agentflow are
   removed. Against the last revision before Basalt the `agentic-mermaid` and
   `/svg` entries and the browser bundle grow by 126–136 KB gzip, and `/ascii`
   shrinks by 22 KB: it loads no pixel layout for those families except the
-  placement an Architecture diagram needs. The lazy browser entry fetches a
-  family's Basalt code only with a diagram of that family.
+  placement an Architecture diagram needs. Moving ER then added 2 KB to the
+  first three and took another 24 KB off `/ascii`. The lazy browser entry
+  fetches a family's Basalt code only with a diagram of that family.
 - SVG (State and Flowchart): self-loops on a box card take one free face
   each (a face no other transition uses); where a free face would take a
   second loop, those loops nest on it, each enclosing the one before, with
@@ -578,6 +579,13 @@ read **Breaking changes** before upgrading.
   are unchanged.
 
 ### Fixed
+
+- **An ER diagram keeps its layout when it is rendered again in the same
+  process.** Moving a finished ER drawing could also move a connection point
+  that later renders reuse, so a diagram with captioned relationships to a
+  subgraph could route differently the second or third time, and could affect
+  another diagram with a box in the same place. No real diagram in the quality
+  corpus was affected.
 
 - **A decision with one arrow inside its group and one leaving it renders.**
   In a left-to-right or right-to-left Flowchart,

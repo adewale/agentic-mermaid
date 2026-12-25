@@ -153,7 +153,7 @@ localized, deterministic-safe, and they inherit the rest of the house style for 
    Ordered: mindmap node body (`mindmap/renderer.ts:108`), class UML markers
    (`basalt/families/class/paint.ts`, visually dominant), gitgraph commit markers
    (`gitgraph/renderer.ts:129`), architecture icons (`basalt/families/architecture/paint.ts`),
-   er crow's-foot (`er/renderer.ts:639`). Decide each opt-out *on purpose*.
+   er crow's-foot (`basalt/families/er/paint.ts`). Decide each opt-out *on purpose*.
 2. **Give quadrant points categorical color** from the shared palette (L3) —
    `quadrant/renderer.ts:229`; add a restrained `legend`.
 3. **Default timeline section colors** from `pieSliceColors` when unconfigured (L3) —

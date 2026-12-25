@@ -4,8 +4,9 @@
 //             deleted has no current pipeline: Basalt serves it here too.
 //   default   what ships: the switch and the installed families as a
 //             package entry leaves them.
-//   basalt    all ten graph-kit families on Basalt: the default, plus the
-//             families no entry loads yet (src/basalt/graph-kit-pending.ts).
+//   basalt    all ten graph-kit families on Basalt: the default, plus,
+//             in a checkout older than ER's cutover, the families no entry
+//             loads (src/basalt/graph-kit-pending.ts).
 //
 // A gate that compares two of them asks `servedByBasalt` which pipeline drew
 // each side, because the switch's name does not say: a comparison whose two
