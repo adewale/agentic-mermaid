@@ -39,6 +39,13 @@ function paintItems(p: ClassPlacement, includeMarkers: boolean): PaintItem[] {
   return items
 }
 
+/** Whether a relationship text enters a note, namespace header or card, which
+ * `assertOwnedSurfaces` refuses. */
+export function textEntersSurface(p: ClassPlacement): boolean {
+  const boxes: Sized[] = [...p.notes.map(note => boxOf(p.slab, note.box)), ...p.frames.map(frame => ({ ...boxOf(p.slab, frame.box), height: frame.headerHeight })), ...p.cards.filter(card => !p.model.diagram.classes[card.node]!.isInterface).map(card => boxOf(p.slab, card.box))]
+  return paintItems(p, false).some(item => boxes.some(box => overlapsWritten(item.box, box)))
+}
+
 /** A refusal whose every violation is a route entering a namespace header:
  * the sizing loop may retry it with wider header insets. */
 export class HeaderRouteCapacityError extends LayoutCertificationError {}
