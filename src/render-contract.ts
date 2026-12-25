@@ -1257,49 +1257,42 @@ function canonicalJson(value: unknown, depth = 0): string {
 }
 
 /** Stable, browser-safe FNV-1a-64 receipt (not a security primitive). */
-/** A request receipt that overflows the digest budget is a source too large
- * for this host, even when the source alone fit the sourceCharacters check. */
-function admittedRequestReceipt(receipt: unknown, source: { readonly originalText: string; readonly text: string }): unknown {
+/** The characters the request-data walk would charge for an internal
+ * receipt part: string lengths and object keys. An admitted snapshot charges
+ * its recorded total. Internal parts are small; only source text is large,
+ * and it is charged by length. */
+function receiptCharacters(value: unknown): number {
+  if (typeof value === 'string') return value.length
+  if (value === null || typeof value !== 'object') return 0
+  const admitted = ADMITTED_FAMILY_DATA.get(value)
+  if (admitted) return admitted.chars
+  let chars = 0
+  if (Array.isArray(value)) for (const item of value) chars += receiptCharacters(item)
+  else for (const [key, child] of Object.entries(value)) chars += key.length + receiptCharacters(child)
+  return chars
+}
+
+/** Output options are the one caller-supplied part of a request receipt.
+ * Admit them once, as the receipt's `outputOptions` field, so depth, node and
+ * path diagnostics read as they did inside the whole receipt. A capture that
+ * overflows the character budget is a source too large for this host. */
+function admittedOutputOptions(outputOptions: unknown, sourceCharacters: number): { readonly value: unknown; readonly chars: number } {
+  let wrapped: unknown
   try {
-    return admitRenderContractDigestInput(receipt)
+    wrapped = admitRenderContractDigestInput({ outputOptions })
   } catch (error) {
     if (error instanceof TypeError && /aggregate limit/.test(error.message)) {
-      throw new DiagramWorkLimitError('sourceCharacters', source.originalText.length + source.text.length, true)
+      throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
     }
     throw error
   }
+  const value = (wrapped as { readonly outputOptions?: unknown }).outputOptions
+  return { value, chars: receiptCharacters(value) }
 }
 
-/** After the first ordinary SVG request, only the two source strings vary
- * for one exact immutable appearance and capability decision. Retain the
- * admitted constants without any source text. The same aggregate guard
- * covers any substitution that fits. Larger inputs go through the original
- * walk for exact failure ordering. */
-interface GraphReceiptFields {
-  readonly decision: CapabilityDecision
-  readonly remainingCharacters: number
-  readonly shared: object
-  readonly full: object
-}
-const GRAPH_RECEIPT_FIELDS = new WeakMap<ResolvedAppearanceContext, GraphReceiptFields>()
-
-function rememberGraphReceiptFields(context: ResolvedAppearanceContext, decision: CapabilityDecision,
-  shared: object, full: object, sourceCharacters: number): void {
-  const a = ADMITTED_FAMILY_DATA.get(shared)
-  const b = ADMITTED_FAMILY_DATA.get(full)
-  if (!a || !b || FAMILY_DATA_MAX_CHARS > JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextCharacters
-    || FAMILY_DATA_MAX_CHARS * 3 > JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextBytes) return
-  GRAPH_RECEIPT_FIELDS.set(context, {
-    decision,
-    remainingCharacters: FAMILY_DATA_MAX_CHARS - Math.max(a.chars, b.chars) + sourceCharacters,
-    shared: Object.freeze({ ...shared, authoredSource: '', source: '' }),
-    full: Object.freeze({ ...full, authoredSource: '', source: '' }),
-  })
-}
-
-function graphDigest(fields: object, authoredSource: string, source: string): () => string {
+function lazyDigest(receipt: () => object): () => string {
   let digest: string | undefined
-  return () => digest ??= canonicalTextDigest(canonicalJson({ ...fields, authoredSource, source }))
+  return () => digest ??= canonicalTextDigest(canonicalJson(receipt()))
 }
 
 export function renderContractDigest(value: unknown): string {
@@ -1685,28 +1678,6 @@ function rememberNormalizedSource(text: string, descriptor: FamilyDescriptor | u
   NORMALIZED_SOURCES.set(text, { revision: familyRoutingRevision(), descriptor, source, classification }, text.length * 18 + 4096)
 }
 
-/** A first-party, configuration-free graph source consists of freshly built
- * string lists, small envelope records and the cleanup module's frozen
- * identity mapping. Seal it at that producer boundary. Configuration,
- * transport rewrites and non-owned family hooks keep full snapshot capture. */
-function normalizedSourceSnapshot(source: NormalizedMermaidSource, family?: FamilyDescriptor): NormalizedMermaidSource {
-  const cleanup = source.cleanup
-  if (!family || (family.id !== 'flowchart' && family.id !== 'state') || !isOwnedFamily(family)
-    || !cleanup || typeof source.originalText !== 'string' || cleanup.changes.length || source.authoredFamilyLines
-    || source.initDirectives.length || Object.keys(source.config).length || Object.keys(source.frontmatter).length) {
-    return immutableSnapshot(source)
-  }
-  freezeSnapshot(source.lines)
-  freezeSnapshot(source.familyLines)
-  freezeSnapshot(source.frontmatter)
-  freezeSnapshot(source.config)
-  freezeSnapshot(source.initDirectives)
-  freezeSnapshot(source.accessibility)
-  for (const comment of source.comments) freezeSnapshot(comment)
-  freezeSnapshot(source.comments)
-  return freezeSnapshot(source)
-}
-
 function requestSourceSnapshot(shared: NormalizedMermaidSource): NormalizedMermaidSource {
   return freezeSnapshot({ ...shared })
 }
@@ -2042,6 +2013,10 @@ export interface ResolvedAppearanceContext {
   readonly renderOptions: Readonly<RenderOptions>
   readonly appearance: ResolvedAppearance
   readonly familyConfig?: Readonly<Record<string, unknown>>
+  /** What its share of a request receipt charges against the request-data
+   * character budget: the options receipt, appearance digest and family
+   * config, with their keys. Charged once, here. */
+  readonly receiptCharacters: number
 }
 
 /**
@@ -2108,10 +2083,16 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
     ...appearanceReceipt,
     digest: renderContractDigest(appearanceReceipt),
   })
+  const renderOptions = immutableSnapshot(normalized.renderOptions)
+  const familyConfig = normalized.familyConfig
+  const characters = 'options'.length + receiptCharacters(optionsReceiptOf(renderOptions))
+    + 'appearance'.length + appearance.digest.length
+    + (familyConfig ? 'familyConfig'.length + receiptCharacters(familyConfig) : 0)
   return immutableSnapshot({
-    renderOptions: immutableSnapshot(normalized.renderOptions),
+    renderOptions,
     appearance,
-    ...(normalized.familyConfig ? { familyConfig: normalized.familyConfig } : {}),
+    ...(familyConfig ? { familyConfig } : {}),
+    receiptCharacters: characters,
   })
 }
 
@@ -2161,7 +2142,7 @@ export function resolveRenderRequestForExecution(
       classification = classifyMermaidFamilyDescriptorFromFirstLine(firstLine)
       return classification.kind === 'registered' ? classification.family : null
     })
-    detectedSource = normalizedSourceSnapshot(normalizedSource, classification?.kind === 'registered' ? classification.family : undefined)
+    detectedSource = immutableSnapshot(normalizedSource)
     const resolved = resolutionOptions.familyDescriptor ?? (classification?.kind === 'registered' ? classification.family : undefined)
     if (memoable && resolved && isOwnedFamily(resolved)) {
       rememberNormalizedSource(text, resolutionOptions.familyDescriptor, detectedSource, classification)
@@ -2219,47 +2200,45 @@ export function resolveRenderRequestForExecution(
   )
   const capabilityDecision = executionPlan.capabilityDecision
 
-  // The authority for this specialization is the captured execution plan.
-  // Registry lookups, host policy, color validation and diagnostics run first.
-  const ordinary = admitted === EMPTY_ADMITTED_OPTIONS && output === 'svg' && outputOptions === undefined
-    && !executionPlan.textMeasurement && (family.id === 'flowchart' || family.id === 'state')
-    && isOwnedFamily(family) && typeof source.originalText === 'string'
-  const retained = ordinary ? GRAPH_RECEIPT_FIELDS.get(resolvedContext) : undefined
+  // Every part of the receipt but the source is internal and already admitted,
+  // or (output options) admitted here. The request-data budget is then a sum:
+  // the source by length, the appearance context's share charged once when
+  // it was resolved, and the per-request parts by their recorded totals.
   const sourceCharacters = source.originalText.length + source.text.length
-  let sharedRequestDigest: () => string
-  let requestDigest: () => string
-  if (retained?.decision === capabilityDecision && sourceCharacters <= retained.remainingCharacters) {
-    sharedRequestDigest = graphDigest(retained.shared, source.originalText, source.text)
-    requestDigest = graphDigest(retained.full, source.originalText, source.text)
-  } else {
-    // The shared receipt deliberately excludes the output-specific resolution:
-    // callers use its digest to prove that SVG, PNG, terminal and layout
-    // transports received the same source and appearance request. The full
-    // request receipt below restores the exact output negotiation decision.
-    const sharedRequestReceipt = {
-      version: RENDER_CONTRACT_VERSION,
-      authoredSource: source.originalText,
-      source: source.text,
-      options: optionsReceiptOf(renderOptions),
-      appearance: appearance.digest,
-      ...(familyConfig ? { familyConfig } : {}),
-      ...(executionPlan.textMeasurement ? { textMeasurement: executionPlan.textMeasurement.identity } : {}),
-      capabilities: sharedCapabilityDecisionOf(capabilityDecision),
-    }
-    const sharedAdmitted = admittedRequestReceipt(sharedRequestReceipt, source) as Readonly<Record<string, unknown>>
-    sharedRequestDigest = deferredAdmittedDigest(sharedAdmitted)
-    // The full receipt restores the output negotiation over the shared fields
-    // as admitted above, so admission charges them instead of walking them again.
-    const requestReceipt = {
-      ...sharedAdmitted,
-      output,
-      outputOptions,
-      capabilities: capabilityDecision,
-    }
-    const full = admittedRequestReceipt(requestReceipt, source) as object
-    requestDigest = deferredAdmittedDigest(full)
-    if (ordinary) rememberGraphReceiptFields(resolvedContext, capabilityDecision, sharedAdmitted, full, sourceCharacters)
+  const textMeasurement = executionPlan.textMeasurement?.identity
+  const sharedCapabilities = sharedCapabilityDecisionOf(capabilityDecision)
+  const sharedCharacters = sourceCharacters + resolvedContext.receiptCharacters
+    + 'version'.length + 'authoredSource'.length + 'source'.length + 'capabilities'.length
+    + (textMeasurement ? 'textMeasurement'.length + receiptCharacters(textMeasurement) : 0)
+  if (sharedCharacters + receiptCharacters(sharedCapabilities) > FAMILY_DATA_MAX_CHARS) {
+    throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
   }
+  const admittedOutput = admittedOutputOptions(outputOptions, sourceCharacters)
+  if (sharedCharacters + receiptCharacters(capabilityDecision) + 'output'.length + output.length
+    + 'outputOptions'.length + admittedOutput.chars > FAMILY_DATA_MAX_CHARS) {
+    throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
+  }
+  // The shared receipt deliberately excludes the output-specific resolution:
+  // callers use its digest to prove that SVG, PNG, terminal and layout
+  // transports received the same source and appearance request. The full
+  // request receipt restores the exact output negotiation decision.
+  const sharedRequestReceipt = () => ({
+    version: RENDER_CONTRACT_VERSION,
+    authoredSource: source.originalText,
+    source: source.text,
+    options: optionsReceiptOf(renderOptions),
+    appearance: appearance.digest,
+    ...(familyConfig ? { familyConfig } : {}),
+    ...(textMeasurement ? { textMeasurement } : {}),
+    capabilities: sharedCapabilities,
+  })
+  const sharedRequestDigest = lazyDigest(sharedRequestReceipt)
+  const requestDigest = lazyDigest(() => ({
+    ...sharedRequestReceipt(),
+    output,
+    outputOptions: admittedOutput.value,
+    capabilities: capabilityDecision,
+  }))
   const request: ResolvedRenderRequest = Object.freeze({
     version: RENDER_CONTRACT_VERSION,
     output,
