@@ -22,7 +22,7 @@ function textRows(svg: string) {
 
 test('the real unresolved icon preserves its body, prepared fallback, primary label and source occurrence order', () => {
   expect(resolveMindmapIcon('fa:user')).toBeNull()
-  const { svg, output } = renderOnBasalt(real, { embedFontImport: false }), recorded = output.inputs.recorded
+  const { svg, output } = renderOnBasalt(real, { embedFontImport: false })
   expect(svg).toBe(onOriginal(() => renderMermaidSVG(real, { embedFontImport: false })))
   const rows = textRows(output.svg), fallback = rows.find(row => row.attributes.class === 'flowchart-icon-fallback')
   expect(fallback?.text).toBe('US')
@@ -30,10 +30,7 @@ test('the real unresolved icon preserves its body, prepared fallback, primary la
   expect(fallback?.attributes['data-id']).toBeUndefined()
   expect(fallback?.attributes['data-role']).toBeUndefined()
   expect(rows.map(row => row.text)).toEqual(['US', 'User Icon'])
-  const op = recorded.labelList.operations.find(row => row.kind === 'prepared-text' && row.dataIcon === 'fa:user')
-  if (!op || op.kind !== 'prepared-text') throw new Error('Missing actual fallback leaf')
-  expect(op.baselineShift).toBe(0)
-  const occurrence = recorded.paint.program.occurrences.find(row => row.id === 'node:A:icon')
+  const occurrence = output.inspection.primitives.find(row => row.id === 'node:A:icon')
   expect(occurrence?.owner).toEqual({ id: 'A', role: 'node' })
   expect(occurrence?.role).toBe('icon')
 })

@@ -22,8 +22,7 @@ import { iconFallbackToken } from '../../shared/icon-fallback.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
 import type { PositionedNode } from '../../types.ts'
-import { refuse } from '../svg/graph-presentation.ts'
-import type { BasaltMarks } from './marks.ts'
+import { refuse, type BasaltMarks } from './marks.ts'
 import { nodeRole } from '../graph/node-role.ts'
 
 /** A node's source declarations, without coordinates: the frame is the writer's. */

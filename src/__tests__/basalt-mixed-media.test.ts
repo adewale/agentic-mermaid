@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { writeGraphDocument } from '../basalt/svg/graph-document.ts'
-import { onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
+import { scenePrimitiveMatrix } from '../scene/inspection.ts'
+import { onOriginal, paintRecords, paintWork, renderOnBasalt } from './helpers/basalt-public.ts'
 
 /** The public drawing, which has the original's bytes. */
 function original(source: string) {
@@ -26,11 +26,11 @@ test('actual mixed icon/image inputs retain captured declaration-order frames an
     const output = original(source)
     expect(output.svg).not.toContain('flowchart-image-placeholder')
     expect(output.svg).not.toContain('data-image-src=')
-    expect(output.inputs.creation.uncertain).toBe(false)
+    expect(paintWork(output).uncertain).toBe(false)
     if (!source.includes('Then image')) {
       const iconOnly = source.replace(`img: "${IMAGE}", `, ''), control = renderOnBasalt(iconOnly).output
       expect(output.svg).toBe(control.svg)
-      expect(output.inputs.creation.operations).toBe(control.inputs.creation.operations)
+      expect(paintWork(output).operations).toBe(paintWork(control).operations)
     }
   }
   const imageOnly = `flowchart TD\nA@{ img: "${IMAGE}", label: "Image only", w: 80, h: 40, constraint: "off" }`
@@ -39,20 +39,13 @@ test('actual mixed icon/image inputs retain captured declaration-order frames an
   expect(output.svg).not.toContain('class="flowchart-icon"')
 })
 
-// This branch predates mixed admission: its repeating final scale must still
-// pass the same original numeric-attribute finisher.
-test('plain known icons preserve raw source pose and formatted final transform observations', () => {
+test('a known icon is measured with the scale it is written with', () => {
   const source = 'flowchart LR\nA@{ icon: "book", form: "rounded", label: "Known repeating scale", h: 50 }'
   const output = original(source)
-  const iconWrapper = (written: typeof output) => written.emission.tape.find(event => event.ancestors?.wrapper.presentation.kind === 'icon')?.ancestors?.wrapper
-  expect(iconWrapper(output)?.presentation.icon?.scale).toBe(2.08333333333)
-  const backend = writeGraphDocument(output.inputs.recorded)
-  expect(backend.svg).toContain(`scale(${50 / 24})`)
-  expect(iconWrapper(backend)?.presentation.icon?.scale).toBe(50 / 24)
-  const glyph = output.surfaces.find(surface => surface.geometry.kind === 'curated-icon')
-  if (!glyph || glyph.geometry.kind !== 'curated-icon') throw new Error('Missing original raw glyph pose')
-  expect(output.emission.surfaceGeometry.boxes.width[glyph.geometry.pose]).toBe(50)
-  expect(output.viewport.relation).not.toBe('fixed-unrepaired')
+  expect(output.svg).toContain('scale(2.08333333333)')
+  const glyphs = paintRecords(output).filter(({ primitive }) => primitive.ancestors.at(-1)?.role === 'icon')
+  expect(glyphs.length).toBeGreaterThan(0)
+  for (const { primitive } of glyphs) expect(scenePrimitiveMatrix(primitive)![0]).toBe(2.08333333333)
 })
 
 test('an ignored image leaves the icon output and its work unchanged, and its raw string out of the SVG', () => {
@@ -62,9 +55,9 @@ test('an ignored image leaves the icon output and its work unchanged, and its ra
     const mixed = original(source)
     const iconOnly = renderOnBasalt(source.replace(`img: "${image}", `, '')).output
     expect(mixed.svg).toBe(iconOnly.svg)
-    expect(mixed.inputs.creation.operations).toBe(iconOnly.inputs.creation.operations)
+    expect(paintWork(mixed).operations).toBe(paintWork(iconOnly).operations)
     expect(mixed.svg).not.toContain('data-image-src=')
     expect(mixed.svg).not.toContain(image)
-    expect(mixed.inputs.creation.uncertain).toBe(false)
+    expect(paintWork(mixed).uncertain).toBe(false)
   }
 })

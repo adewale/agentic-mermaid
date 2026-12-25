@@ -45,7 +45,9 @@ import type { SceneNode } from '../scene/ir.ts'
 import { semanticChildId } from '../scene/identity.ts'
 import { escapeAttr } from '../multiline-utils.ts'
 
-import { semanticPathData } from '../basalt/svg/semantic-path.ts'
+import { collectNodePathLiteral } from '../scene/node-path-literals.ts'
+import { visitSemanticPathRefs } from '../basalt/svg/semantic-path.ts'
+const semanticPathData = (program: Parameters<typeof visitSemanticPathRefs<{ x: number; y: number }>>[0]): string => collectNodePathLiteral(write => visitSemanticPathRefs(program, point => point, String, write))
 const sourcePathShape: GraphKnownIconNodeFactory<SceneNode, number>['path'] = (marks, _reference, fields) => {
   const program = fields.geometry
   return marks.shape({ ...fields, geometry: program.kind === 'document-stack-paths' ? { kind: 'compound', children: program.sheets.map(sheet => ({ kind: 'path' as const, d: semanticPathData(sheet) })) } : { kind: 'path', d: semanticPathData(program) } })
@@ -87,12 +89,17 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
   expect(nodePaintProgram(unknown)).toBe('unknown-icon')
 })
 
-import { onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
-
-import { readWrittenGraphPath } from '../basalt/svg/paint-path.ts'
+import { onOriginal, paintRecords, paintWork, renderOnBasalt } from './helpers/basalt-public.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { paintPathRings } from '../scene/paint-certification.ts'
 import type { TypedPathSegment } from '../scene/bounds.ts'
+
+/** The path reads of a drawing's icon glyphs, in paint order. */
+const glyphPaths = (output: Parameters<typeof paintRecords>[0]) => paintRecords(output).flatMap(({ primitive, read }) => {
+  if (primitive.ancestors.at(-1)?.role !== 'icon' || read.kind !== 'shape' || read.geometry.kind !== 'path') return []
+  const path = read.geometry.path()
+  return path.kind === 'owned' ? [path] : []
+})
 
 test('known artwork in actual final SVG retains literal paths, source viewport and original bounded path reads', () => {
   const names = ['book', 'book-open', 'skull', 'skull-outline', ...architectureIconManifest().map(icon => icon.canonicalName), 'logos:aws-lambda']
@@ -100,17 +107,14 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
     const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
     const output = renderOnBasalt(source).output
     expect(output.svg).toBe(onOriginal(() => renderMermaidSVG(source)))
-    const binding = output.inputs
-    expect(binding.creation.uncertain).toBe(false)
-    const glyphs = output.surfaces.flatMap((surface, index) => surface.geometry.kind === 'curated-icon' ? [{ surface, index }] : [])
+    expect(paintWork(output).uncertain).toBe(false)
+    const glyphs = glyphPaths(output)
     const programs = resolveMindmapIconArtwork(name)!.programs
     expect(glyphs.length).toBe(programs.length)
-    for (const [at, { surface, index }] of glyphs.entries()) {
-      expect(surface.geometry.kind).toBe('curated-icon')
-      const d = surface.pathData!
+    for (const [at, read] of glyphs.entries()) {
+      const d = read.signature
       expect(d).toBe(iconPathLiteral(programs[at]!))
-      const read = readWrittenGraphPath(output, index)
-      expect(read.signature).toBe(d)
+      expect(output.svg).toContain(` d="${d}"`)
       expect(read.moveCount).toBe((d.match(/[Mm]/g) ?? []).length)
       for (const limit of [0, 1, Math.floor(d.length / 2), d.length - 1, d.length, d.length + 1]) {
         for (const stop of [false, true]) {
@@ -129,15 +133,14 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
       }
 
     }
-    const icons = [...new Set(output.emission.tape.flatMap(event => event.ancestors?.wrapper.presentation.kind === 'icon' ? [event.ancestors.wrapper] : []))]
-    expect(icons.length).toBe(1)
-    expect(icons[0]!.presentation.icon?.source).toBe(name)
+    expect(output.svg.match(/<g class="flowchart-icon"/g)).toHaveLength(1)
+    expect(output.svg).toContain(`data-icon="${name}"`)
     expect(Object.isFrozen(programs[0]!.events)).toBe(true)
   }
   const source = 'flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unknown fallback" }'
   const fallback = renderOnBasalt(source).output
   expect(fallback.svg).toBe(onOriginal(() => renderMermaidSVG(source)))
-  expect(fallback.surfaces.some(surface => surface.geometry.kind === 'curated-icon')).toBe(false)
+  expect(glyphPaths(fallback)).toEqual([])
   const diamond = 'flowchart LR\nA@{ shape: diamond, icon: "book", form: "square", label: "Mixed" }'
   expect(renderOnBasalt(diamond).svg).toBe(onOriginal(() => renderMermaidSVG(diamond)))
 })
@@ -149,9 +152,8 @@ test('known media keeps original grouped/top-label/transformed text and explicit
     const output = renderOnBasalt(source, options).output
     expect(output.svg).toBe(onOriginal(() => renderMermaidSVG(source, options)))
     expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
-    expect(output.surfaces.filter(surface => surface.geometry.kind === 'curated-icon')).toHaveLength(2)
-    expect(output.inputs.creation.uncertain).toBe(false)
-    expect(output.viewport.relation).not.toBe('fixed-unrepaired')
+    expect(glyphPaths(output)).toHaveLength(2)
+    expect(paintWork(output).uncertain).toBe(false)
   }
   for (const source of [
     'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',

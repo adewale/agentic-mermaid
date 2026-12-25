@@ -2966,7 +2966,15 @@ equality is what that accounting preserved in this change.
   assert every issue `id`/`by` and every verify target resolves to the
   reported mark's `data-id`. It fails at `2952d6a6e`.
 
-Response:
+Response: partly fixed. Receipts, in eb907beb0: a shape, a text with a DOM
+identity and a note leader are recorded under the id the SVG writes, when the
+mark is built. The ids table checks every part the SVG names inside a group
+against the paint record and its owner, with both `group-rect:S` cases, an
+exact issue `id`/`by` case and a planted note leader (no State spelling tried
+reaches that id); all six fail without the fix. `verifyMermaid` targets are not
+fixed: verify draws with the original renderer, which writes the made id twice,
+and names the same targets at the base. That half goes with TRANS-19, when
+verify draws through Basalt.
 
 ### R21-2 (minor): escaping and value checks have no single entry point
 
@@ -2994,7 +3002,8 @@ Response:
 - **How to confirm:** no `="${` left in `src/basalt/svg` outside the helper;
   writer escaping and planted-reference tests pass; corpus digest unchanged.
 
-Response:
+Response: open, assigned to the one-pass lane by owner decision 55, after this
+merge. It also supplies decision 47's table.
 
 ### R21-3 (minor): entry layers left behind by the writer change
 
@@ -3014,7 +3023,13 @@ Response:
 - **How to confirm:** typecheck and lint pass, the two files are gone, corpus
   digest unchanged.
 
-Response:
+Response: fixed in 9334b882d. `graph-connectors.ts` and `graph-presentation.ts`
+are gone; `writeRouteGraphSvg(data, request)` in `graph-document.ts` returns the
+written document for every caller, one `prepareRouteDrawing` replaces the three
+wrappers, and `lowerRouteRectangleDrawing` takes its drawing functions as one
+object. The title phase is `withRouteTitle` in `graph/route/title.ts`, not in
+`resolved-candidate.ts`: tests plant defects by spying on it, which does not
+work within one module.
 
 ## Round 22, 25 December 2026, 02:50–03:05 UTC
 

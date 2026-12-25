@@ -1,10 +1,15 @@
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
-import { withRouteGraphSvgTitleCheck } from '../svg/graph-connectors.ts'
-import type { WrittenGraphDocument } from '../svg/graph-document.ts'
+import { writeRouteGraphSvg, type WrittenGraphDocument } from '../svg/graph-document.ts'
 import { selectRouteCandidateProduction, type CertifiedRouteLayoutEvidence, type CertifiedRouteRead } from './candidate-selection.ts'
-import type { createPreparedRouteProductions } from './production.ts'
+import type { createPreparedRouteProductions, ProducedRouteGeometry } from './production.ts'
+import { withRouteTitle, type RouteTitle } from './route/title.ts'
+
+/** The selected layout's bytes, once its title phase is done. */
+export function writeSelectedRoute({ state, canvas }: Pick<ProducedRouteGeometry, 'state' | 'canvas'>, title: RouteTitle | undefined, request: ResolvedRenderRequest): WrittenGraphDocument {
+  return writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request)
+}
 
 /** One cold production through the default candidate selection and its
  * title, then the family's own final check on the selected post-title rows,
@@ -18,9 +23,9 @@ export function withCheckedColdRouteGraph<T>(producer: ReturnType<typeof createP
   use: (layout: CertifiedRouteLayoutEvidence, write: () => WrittenGraphDocument) => T): T {
   const request = producer.request
   return selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
-    withRouteGraphSvgTitleCheck(produced.state, produced.canvas, request, (title, write) => {
+    withRouteTitle(produced.state, produced.canvas, request, title => {
       const checked = checkTitle(title), uncertifiedLayout = check(selected().read())
       return use({ ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout,
-        layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }, () => write())
+        layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) }, () => writeSelectedRoute(produced, title, request))
     }))
 }
