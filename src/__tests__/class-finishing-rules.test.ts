@@ -120,6 +120,12 @@ describe('a namespace header bypass', () => {
     expect(() => assertHeaderPeersClear(at(50.5), new Set([0]), createClassWork())).toThrow('No proved final header carrier separation')
     expect(() => assertHeaderPeersClear(at(51), new Set([0]), createClassWork())).not.toThrow()
   })
+  test('takes a lollipop around the title from its own ball', () => {
+    const p = layoutClassModel(modelOf('namespace Shop_and_orders {\n  class Order\n}\nbar ()-- Order\nCustomer --> Order', {}))
+    const right = boxOf(p.slab, p.frames[0]!.box), lane = right.x + right.width
+    expect(route(p, 0).some(([x]) => x > lane && x < lane + 20)).toBe(true)
+    expect(route(p, 0)[0]).toEqual([227.5, 88.90625])
+  })
   test('does not cross its own route', () => {
     const lead: Row[] = [[0, 45], [34, 45], [34, 10], [50, 10]]
     expect(bypass([...lead, [50, 100]], AWAY)).toEqual([...lead, [50, 35.5], [68.5, 35.5], [68.5, 64.5], [50, 64.5], [50, 100]])

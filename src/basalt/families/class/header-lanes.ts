@@ -338,12 +338,12 @@ export function repairHeaderRoutes(p: ClassPlacement, work: ClassWork): Set<numb
   const style = p.model.style, relationships = p.model.diagram.relationships, pay = payer(work, 'Class header proof work limit'), tick = payer(work, 'Class header carrier proof work limit')
   const frameHeaders = p.frames.map(frame => frameHeader(p, frame))
   const headers = frameHeaders.map(header => { pay(); return expanded({ x: header.x, y: header.y, width: header.width, height: header.headerHeight }, style.lineWidth / 2) })
-  const markers = markerPaint(p, pay), all = cards(p), solid = all.filter(c => { pay(); return !c.isInterface }), furniture: Rectangle[] = []
+  const markers = markerPaint(p, pay), all = cards(p), solid = all.filter(c => { pay(); return !c.isInterface }), furniture: Rectangle[] = [], balls = new Map<string, Rectangle>()
   let titleFloor = 0
   for (const node of all) {
     pay()
     if (!node.isInterface) continue
-    if (node.interfaceBox) furniture.push(rectangleFromSize(node.interfaceBox.x, node.interfaceBox.y, node.interfaceBox.width, node.interfaceBox.height))
+    if (node.interfaceBox) balls.set(node.id, rectangleFromSize(node.interfaceBox.x, node.interfaceBox.y, node.interfaceBox.width, node.interfaceBox.height))
     const block = node.labelBlock
     furniture.push(rectangleFromSize(node.x + (node.width - block.width) / 2, node.y + node.headerHeight / 2 - block.height / 2, block.width, block.height))
   }
@@ -353,7 +353,7 @@ export function repairHeaderRoutes(p: ClassPlacement, work: ClassWork): Set<numb
     furniture.push(rectangleFromSize(title.x - block.width / 2, title.y - block.height / 2, block.width, block.height))
     titleFloor = title.y + block.height / 2 + style.lineWidth / 2
   }
-  const detourBoxes = [...solid.map(c => { pay(); return expanded(c, style.lineWidth / 2) }), ...furniture.map(c => { pay(); return expanded(c, style.lineWidth / 2) })]
+  const detourBoxes = [...solid.map(c => { pay(); return expanded(c, style.lineWidth / 2) }), ...[...furniture, ...balls.values()].map(c => { pay(); return expanded(c, style.lineWidth / 2) })]
   const localBoxes = [...detourBoxes, ...headers], markerPieces = markers.map(m => m.pieces)
   const gap = Math.max(HEADER_DETOUR_GAP, style.lineWidth / 2), escape = Math.max(HEADER_ESCAPE_GAP, style.edgeBendRadius + style.lineWidth / 2)
   let peerContext: HeaderPeerContext | undefined
@@ -407,6 +407,8 @@ export function repairHeaderRoutes(p: ClassPlacement, work: ClassWork): Set<numb
           if (!simpleRoute(trial) || (style.edgeBendRadius <= 0 && markers.some(m => { pay(); return newMiterEntersMarker(trial, points, m.pieces, style.lineWidth) }))) continue
           if (style.edgeBendRadius > 0 && !newRoundedCornersClear(trial, points, localBoxes, markerPieces, style, pay)) continue
           if (!same(trial[0]!, points[0]!) || !same(trial.at(-1)!, points.at(-1)!)) continue
+          // A lollipop's relationship starts at its own ball: that end segment touches it.
+          if ([...balls].some(([id, ball]) => { pay(); return routeEnters(trial.slice(rel.from === id ? 1 : 0, rel.to === id ? -1 : undefined), ball) })) continue
           if ([...solid, ...furniture].some(box => { pay(); return routeEnters(trial, box) }) || headers.some((h, other) => { pay(); return h !== header && !routeBreaksHeader(frameHeaders[other]!, h, points, style) && routeBreaksHeader(frameHeaders[other]!, h, trial, style) })) continue
           tick()
           if (!trialPeerClear(trial, ri, candidate.context, tick)) continue
