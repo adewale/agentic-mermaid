@@ -2,13 +2,16 @@ import { expect, spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../../index.ts'
 import { withBasaltPublicSvg } from '../../basalt/graph/public-staging.ts'
 import * as routeCanvas from '../../basalt/graph/route/canvas.ts'
+import * as routeTitle from '../../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../../basalt/graph/route/model.ts'
-import * as graphWriter from '../../basalt/svg/graph-connectors.ts'
-import type { WrittenGraphDocument } from '../../basalt/svg/graph-document.ts'
 import * as paintReader from '../../basalt/svg/paint-read.ts'
+import { writeRouteGraphSvg, type WrittenGraphDocument } from '../../basalt/svg/graph-document.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../../experimental-performance.ts'
+import { directEmissionWorkOf } from '../../scene/direct-paint-emission.ts'
+import { paintPrimitiveReadSource } from '../../scene/inspection.ts'
 import * as assertions from '../../scene/assertions.ts'
 import type { PaintLayoutCertification } from '../../scene/paint-certification.ts'
+import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import type { RenderOptions } from '../../types.ts'
 import { withoutCertificationOperations } from './certification-operations.ts'
 import { onOriginalPath } from './original-path.ts'
@@ -35,6 +38,18 @@ export interface BasaltRender extends ReturnType<typeof renderMermaidSVGWithRece
   readonly paint: PaintLayoutCertification
 }
 
+/** A finished layout's title phase, then its bytes. */
+export function writeFinished({ state, canvas, request }: { readonly state: RouteStorage; readonly canvas: number; readonly request: ResolvedRenderRequest }): WrittenGraphDocument {
+  return routeTitle.withRouteTitle(state, canvas, request, title => writeRouteGraphSvg({ drawing: state.drawing, groupRoots: state.groupRoots, canvas, ...(title ? { title } : {}) }, request))
+}
+
+/** What the paint checker reads of each written mark, in paint order. */
+export function paintRecords(output: WrittenGraphDocument) {
+  return output.inspection.primitives.map(primitive => ({ primitive, read: paintPrimitiveReadSource(primitive)! }))
+}
+/** The writer's paid paint work, and whether any of it stayed uncertain. */
+export function paintWork(output: WrittenGraphDocument) { return directEmissionWorkOf(output.inspection)! }
+
 /** One public render, with the document Basalt wrote for it. */
 export function renderOnBasalt(source: string, options: RenderOptions = {}, render: typeof renderMermaidSVGWithReceipt = renderMermaidSVGWithReceipt): BasaltRender {
   const certify = spyOn(paintReader, 'certifyWrittenGraphPaint')
@@ -54,14 +69,13 @@ export function withCandidateDefect<T>(plant: (state: RouteStorage) => void, run
 }
 
 /** Plant a defect in the selected route rows, after layout selection and
- * before the writer records them: nothing writes the slab between recording
- * and writing. */
+ * before the writer writes them. */
 export function withSelectedDefect<T>(plant: (state: RouteStorage, canvas: number) => void, run: () => T): T {
-  const write = graphWriter.withRouteGraphSvgTitleCheck
-  const seam = spyOn(graphWriter, 'withRouteGraphSvgTitleCheck').mockImplementation(((state, canvas, request, use) => {
+  const phase = routeTitle.withRouteTitle
+  const seam = spyOn(routeTitle, 'withRouteTitle').mockImplementation(((state, canvas, request, use) => {
     plant(state, canvas)
-    return write(state, canvas, request, use)
-  }) as typeof write)
+    return phase(state, canvas, request, use)
+  }) as typeof phase)
   try { return run() } finally { seam.mockRestore() }
 }
 

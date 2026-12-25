@@ -56,15 +56,15 @@ const ROOT = `${import.meta.dir}/../..`
 
 /** What each surface answers to a limit's two sources, in a process of its
  * own: the unit run's Scene cross-checks would replace the current pipeline's
- * direct drawing, and the table is read once, when the renderer loads. */
+ * direct drawing, and a changed limit must not reach other tests. */
 async function answers({ under, over }: Sources, svgOnly: boolean, divide?: string): Promise<Record<'current' | 'basalt' | 'under', Record<string, string>>> {
   const child = Bun.spawn([process.execPath, '-e', `
     const { divide, divisor, svgOnly, under, over } = JSON.parse(await Bun.stdin.text())
-    if (divide) Bun.plugin({ name: 'smaller-limit', setup: build => build.onLoad({ filter: /scene-validation-core\\.ts$/ }, async ({ path }) => {
-      const table = await Bun.file(path).text(), contents = table.replace(new RegExp('^(  ' + divide + ': [0-9_]+),$', 'm'), '$1 / ' + divisor + ',')
-      if (contents === table) throw new Error(divide + ' is not in the limit table')
-      return { contents, loader: 'ts' }
-    }) })
+    if (divide) {
+      const { openSceneLimits } = await import('./src/__tests__/helpers/open-scene-limits.ts')
+      const limits = await openSceneLimits()
+      limits[divide] = limits[divide] / divisor
+    }
     const { renderMermaidSVG, renderResolvedScene } = await import('./src/index.ts')
     const { layoutMermaid, parseRegisteredMermaid, renderMermaidPNG, verifyMermaid } = await import('./src/agent/index.ts')
     const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')

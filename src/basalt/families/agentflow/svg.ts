@@ -18,7 +18,6 @@ import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { withPreparedRouteProducer } from '../../graph/prepared-producer.ts'
 import { withCheckedColdRouteGraph } from '../../graph/checked-route.ts'
 import { routeFinalCheck } from '../../graph/final-fields.ts'
-import { assertDrawnGraphLimits } from '../../graph/drawn-limits.ts'
 import { agentflowRouteSource } from './layout.ts'
 
 /** The original staging predicate, for the Agentflow family's own hooks.
@@ -51,11 +50,7 @@ export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: 
         read => routeFinalCheck(read, request, 'agentflow:final').uncertifiedLayout,
         (layout, write) => {
           closeLayout()
-          const output = measureRenderStage('drawing', () => {
-            const written = write()
-            assertDrawnGraphLimits(written)
-            return written
-          })
+          const output = measureRenderStage('drawing', write)
           return withRenderStageContinuation('paint-certification', closePaint => {
             observeCache('paint-certification', 'miss', undefined, 'direct')
             return withWrittenGraphSvgPaint(output, layout, (paint, secure) => {

@@ -16,9 +16,7 @@ import { observeCache } from '../../../performance-observations.ts'
 import { SWIMLANE_SVG_HOOKS } from '../../../svg-family-hooks/swimlane.ts'
 import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
-import { writeFinalRouteGraphSvg } from '../../svg/graph-connectors.ts'
-import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
-import { assertDrawnGraphLimits } from '../../graph/drawn-limits.ts'
+import { withWrittenGraphSvgPaint, writeRouteGraphSvg } from '../../svg/graph-document.ts'
 import { swimlaneDrawing, swimlaneGraph } from './layout.ts'
 
 /** The original staging predicate, for the Swimlane family's own hooks. */
@@ -49,11 +47,7 @@ export function renderSwimlaneSvg(request: ResolvedRenderRequest, diagnostics: O
         const drawing = swimlaneDrawing(context, graph)
         const uncertifiedLayout = swimlaneFinalCheck(drawing, request, strategy).uncertifiedLayout
         closeLayout()
-        const output = measureRenderStage('drawing', () => {
-          const output = writeFinalRouteGraphSvg(drawing, request)
-          assertDrawnGraphLimits(output)
-          return output
-        })
+        const output = measureRenderStage('drawing', () => writeRouteGraphSvg(drawing, request))
         return { output, layout: { uncertifiedLayout } }
       })))
     if (!written) return undefined

@@ -14,7 +14,7 @@ export type NumericColumn = Float64Array
 
 export type BoxRole = 'node' | 'group' | 'label' | 'marker' | 'region'
 /** Curve controls locate off-curve construction data, not painted route ink. */
-export type PointRole = 'route' | 'curve-control' | 'shape-vertex' | 'port' | 'text-anchor'
+export type PointRole = 'route' | 'port' | 'text-anchor'
 export type PrimitiveRef =
   | { kind: 'box'; index: number }
   | { kind: 'point'; index: number }
