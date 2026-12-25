@@ -16,8 +16,14 @@
 // make the shipped default.
 import { createRequire } from 'node:module'
 import { basaltGraphKitSelected, installStagedGraphicalRenderer, selectBasaltGraphKit } from '../render-options-snapshot.ts'
-import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
-import { installStagedGraphLayout, stagedGraphLayout } from '../basalt/scene/selection.ts'
+import { type BasaltFamily, basaltFamily, basaltServes, installBasaltFamily } from '../basalt/families/installed.ts'
+import { installStagedGraphLayout, type StagedGraphLayout, stagedGraphLayout } from '../basalt/scene/selection.ts'
+import type { PositionedDiagram } from '../types.ts'
+
+class BasaltStandInError extends Error {
+  override name = 'BasaltStandInError'
+  constructor(slot: string) { super(`basalt/graph-kit.ts is loaded but installed nothing for ${slot}`) }
+}
 
 if (process.env.AM_TEST_BACKEND === 'current') selectBasaltGraphKit('current')
 else {
@@ -28,9 +34,23 @@ else {
   // place of these, and its staged writers after this one, which declines.
   const pending = process.env.AM_TEST_BACKEND === 'basalt', require = createRequire(import.meta.url)
   const load = () => { require('../basalt/graph-kit.ts'); if (pending) require('../basalt/graph-kit-pending.ts') }
+  // A stand-in fills a slot only while it is empty: a file that imports the
+  // preload as a module may have loaded the real kit first. One still in place
+  // after loading has nothing to hand over to, and says so.
+  const installedAfterLoad = <T>(standIn: T, installed: () => T | undefined, slot: string): T => {
+    load()
+    const real = installed()
+    if (!real || real === standIn) throw new BasaltStandInError(slot)
+    return real
+  }
   installStagedGraphicalRenderer(() => { load(); return undefined })
-  installStagedGraphLayout((request, source) => { load(); return stagedGraphLayout()!(request, source) }, basaltGraphKitSelected)
+  if (!stagedGraphLayout()) {
+    const standIn: StagedGraphLayout = (request, source) => installedAfterLoad(standIn, stagedGraphLayout, 'the Scene adapter')(request, source)
+    installStagedGraphLayout(standIn, basaltGraphKitSelected)
+  }
   for (const id of ['agentflow', 'architecture', 'c4', 'class', 'usecase', 'swimlane', ...(pending ? ['er'] as const : [])] as const) {
-    installBasaltFamily(id, { layout: ctx => { load(); return basaltFamily(id).layout(ctx) } })
+    if (basaltServes(id)) continue
+    const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => installedAfterLoad(standIn, () => basaltFamily<PositionedDiagram>(id), id).layout(ctx) }
+    installBasaltFamily(id, standIn)
   }
 }
