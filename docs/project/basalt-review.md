@@ -3058,7 +3058,15 @@ correctness reviewer's on the limit tests.
 - **How to confirm:** with an alias reformatted, the drawn-limits test with
   the points bound set to 0 fails.
 
-Response:
+Response: Fixed on `basalt/batch-5` by "Read each Scene limit where it is
+used (R22-1)". The nine aliases are gone, and so are two other values worked
+out from the table at load (`LONG_PATH_DATA` and the maxima in
+`DRAWN_SCENE_LIMITS`). Both tests open the table through
+`helpers/open-scene-limits.ts`, which throws when the table has moved, when a
+name is not in it, and when the validator reads a limit while it loads, however
+the copy is written. With the points alias given a `;` and the points bound set
+to 0, `basalt-drawn-limits.test.ts` passed all 18 tests at `ad4ad9399`; with
+that alias put back it now fails all 18. The corpus digest is unchanged.
 
 ### R22-2 (minor): the new Class repair trigger copies the final check's text rule
 

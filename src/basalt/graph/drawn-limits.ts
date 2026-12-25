@@ -8,7 +8,7 @@ import { visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } fr
 import { visitGraphMarkerDefinitionsParts } from '../../scene/drawing.ts'
 import type { Geometry, MarkerDescriptor, SceneNode } from '../../scene/ir.ts'
 import { serializeMarkerResources } from '../../scene/marker-resources.ts'
-import { createDirectSceneValidator, LONG_PATH_DATA, SCENE_VALIDATION_LIMITS as LIMITS, sceneAdmissionError } from '../../scene/scene-validation-core.ts'
+import { createDirectSceneValidator, isLongPathData, SCENE_VALIDATION_LIMITS as LIMITS, sceneAdmissionError } from '../../scene/scene-validation-core.ts'
 import { indentLines } from '../../scene/serialization.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
@@ -94,7 +94,7 @@ export function boundDrawnGraph(output: WrittenGraphDocument): DrawnGraphBounds 
     maxDepth: deepest,
     // Text is not measured in a trusted drawing, only path data, whose
     // commands the validator reads from this length on.
-    maxTextLength: longestPath < LONG_PATH_DATA ? longestPath : Infinity,
+    maxTextLength: isLongPathData(longestPath) ? Infinity : longestPath,
     // The header, and the path data read above.
     maxExtent: Math.max(width, height),
   }
