@@ -89,7 +89,7 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
   expect(nodePaintProgram(unknown)).toBe('unknown-icon')
 })
 
-import { onOriginal, paintRecords, paintWork, renderOnBasalt } from './helpers/basalt-public.ts'
+import { onOriginal, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { paintPathRings } from '../scene/paint-certification.ts'
 import type { TypedPathSegment } from '../scene/bounds.ts'
@@ -107,7 +107,6 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
     const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
     const output = renderOnBasalt(source).output
     expect(output.svg).toBe(onOriginal(() => renderMermaidSVG(source)))
-    expect(paintWork(output).uncertain).toBe(false)
     const glyphs = glyphPaths(output)
     const programs = resolveMindmapIconArtwork(name)!.programs
     expect(glyphs.length).toBe(programs.length)
@@ -153,7 +152,6 @@ test('known media keeps original grouped/top-label/transformed text and explicit
     expect(output.svg).toBe(onOriginal(() => renderMermaidSVG(source, options)))
     expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
     expect(glyphPaths(output)).toHaveLength(2)
-    expect(paintWork(output).uncertain).toBe(false)
   }
   for (const source of [
     'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',

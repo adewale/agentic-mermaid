@@ -9,9 +9,9 @@ import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { captureCommonHeader } from '../basalt/svg/common-header.ts'
 import { withWrittenGraphSvgPaint, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
+import { attribute } from '../basalt/svg/written-attributes.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.ts'
@@ -19,7 +19,7 @@ import type { PaintGeometryRead } from '../scene/inspection.ts'
 import { paintFailureIsDrawable, paintPathRings } from '../scene/paint-certification.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { RenderOptions } from '../types.ts'
-import { expectOriginalRender, onBasalt, paintRecords, paintWork, renderOnBasalt, writeFinished as write } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onBasalt, paintRecords, renderOnBasalt, writeFinished as write } from './helpers/basalt-public.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 const runTestChild = useTestChildren(30_000)
@@ -191,34 +191,45 @@ describe('ids', () => {
   })
 })
 
-describe('what the writer refuses', () => {
-  test('only the typed document recipe can introduce shell or resource bytes', () => {
-    const recipe = { id: 'prelude', width: 100, height: 80, colors: { bg: '#fff', fg: '#111' }, transparent: false, font: 'Inter', hasMonoFont: false }
-    expect(() => captureCommonHeader({ ...recipe, extraCss: '</style><script>run()</script>' } as never)).toThrow('Unsupported common header field')
-    expect(() => captureCommonHeader({ ...recipe, colors: { bg: 'url(https://untrusted.invalid)', fg: '#111' } })).toThrow('safe palette')
-  })
-  test('an active link planted past admission', () => {
-    const value = finished('flowchart TD\nA[Box]\nclick A "https://example.test/safe"', {}, state => {
-      state.nodes[0] = { ...state.nodes[0]!, source: { ...state.nodes[0]!.source, href: 'javascript:alert(1)' } }; state.refreshInputs()
-    })
-    expect(() => write(value)).toThrow('safe inert href')
-    expect(renderMermaidSVG('flowchart TD\nA[Box]\nclick A "javascript:alert(1)"')).not.toContain('data-href="javascript:')
+describe('values past admission', () => {
+  test.each<[string, Parameters<typeof attribute>[1], string]>([
+    ['a string', `a"b'c<d>&\n\u0001\ud83c`, ' data-x="a&quot;b&#39;c&lt;d&gt;&amp;&#10;?\ufffd"'],
+    ['a number', 1 / 3, ' data-x="0.333333333333"'],
+    ['a boolean', false, ' data-x="false"'],
+    ['an empty string', '', ' data-x=""'],
+    ['encoded text, which can end neither its attribute nor its tag', { xml: `font:'A &amp; B'"></svg><script>` }, ` data-x="font:'A &amp; B'&quot;>&lt;/svg>&lt;script>"`],
+    ['nothing', undefined, ''],
+  ])('an attribute holding %s', (_kind, value, written) => { expect(attribute('data-x', value)).toBe(written) })
+
+  test('an active link is refused by admission', () => {
+    expect(renderMermaidSVG('flowchart TD\nA[Box]\nclick A "javascript:alert(1)"')).not.toContain('data-href')
   })
 
-  // Admission refuses these values. Planted past it, a paint is refused by the
-  // writer as it draws the mark; whatever still reached the bytes is found by
-  // the finish, which reads them and not the writer's account of them.
+  // Admission alone settles what a value may be. The writer keeps one planted
+  // past it inside its own attribute, and the finish reads the bytes and not
+  // the writer's account of them.
   describe.each([
     ['flowchart', 'flowchart LR\nA[one] -->|lab| B[two]\nstyle A fill:#ab0001,stroke:#ab0002,color:#ab0003'],
     ['state', 'stateDiagram-v2\nA --> B : lab\nclassDef c fill:#ab0001,stroke:#ab0002,color:#ab0003\nclass A c'],
   ])('a hostile value planted past %s admission', (_family, source) => {
     const fetching = 'url(http://zq.example/f#a)', active = 'url(javascript:alert(1))'
 
-    test.each(['fill', 'stroke', 'color'])('is refused by the writer as a node %s', property => {
-      const value = finished(source), style = value.state.layout.nodes[0]!.inlineStyle!
-      expect(style[property]).toStartWith('#ab000')
-      Object.assign(style, { [property]: fetching })
-      expect(() => write(value)).toThrow('Writer paint must be non-fetching safe CSS')
+    test.each(['fill', 'stroke', 'color'])('as a node %s stays in its attribute and is found by the finish', property => {
+      const written = (hostile: string, security: 'default' | 'strict' = 'default') => {
+        const value = finished(source, { security }), style = value.state.layout.nodes[0]!.inlineStyle!
+        expect(style[property]).toStartWith('#ab000')
+        Object.assign(style, { [property]: hostile })
+        return write(value)
+      }
+      const breaking = `red" onload="alert(1)"><script>`, dom = new JSDOM('')
+      try {
+        const parsed = new dom.window.DOMParser().parseFromString(written(breaking).svg, 'image/svg+xml')
+        expect(parsed.querySelectorAll('parsererror, script, [onload]')).toHaveLength(0)
+        expect([...parsed.querySelectorAll('*')].some(element => ['fill', 'stroke'].some(name => element.getAttribute(name) === breaking))).toBe(true)
+      } finally { dom.window.close() }
+      expect(finish(written(fetching)).diagnostics).toContainEqual({ code: 'EXTERNAL_REFERENCE', reference: expect.stringContaining(fetching) })
+      expect(() => finish(written(fetching, 'strict'))).toThrow('OutputSecurityPolicy strict verification failed')
+      expect(() => finish(written(active))).toThrow('OutputSecurityPolicy rejected active content')
     })
 
     const places: [string, (svg: string, value: string) => string][] = [
@@ -313,20 +324,21 @@ describe('finishing', () => {
   })
 })
 
-describe('the paint work a drawing pays for', () => {
-  // The unit preload cross-checks every Scene, which has no paint allowance.
-  const routed = (points: number) => onBasalt(() => write(finished('flowchart LR\nA -->|Caption| B', {}, state => zigzag(state, points))))
-  test('grows with its routed points, and a drawing that spends it is never certified', () => {
-    expect(paintWork(routed(1002)).operations - paintWork(routed(1001)).operations).toBe(32)
-    const spent = routed(28_005)
-    expect(paintWork(spent)).toMatchObject({ exhausted: true, uncertain: true })
-    expect(spent.inspection.primitives.some(primitive => primitive.visibility === 'conditional')).toBe(true)
-    const paint = certifyWrittenGraphPaint(spent)
-    expect(paint.status).not.toBe('passed')
-    expect(paint.issues.map(issue => issue.code)).toContain('CHECK_BUDGET')
+describe('a very large drawing', () => {
+  const routed = (points: number, style = '') => onBasalt(() => write(finished(`flowchart LR\nA -->|Caption| B\n${style}`, {}, state => zigzag(state, points))))
+  test('is drawn and checked as a small one is while the checker has work left', () => {
+    // The stroke reaches past the canvas and covers the arrowhead.
+    const wide = 'style B stroke-width:128px', small = routed(3, wide), large = routed(13_000, wide)
+    const paint = certifyWrittenGraphPaint(small)
+    expect(small.viewport.expanded).toBe(true)
+    expect(large.viewport).toEqual(small.viewport)
+    expect(paint.issues.map(issue => issue.code)).toContain('MARKER_OCCLUDED')
+    expect(certifyWrittenGraphPaint(large)).toMatchObject({ status: paint.status, issues: paint.issues, coverage: paint.coverage })
   })
-  test('is certain for every mark the writer draws', () => {
-    for (const source of Object.values(SOURCES)) expect(paintWork(renderOnBasalt(source).output)).toMatchObject({ exhausted: false, uncertain: false })
+  test('is never certified once the checker allowance is spent', () => {
+    const paint = certifyWrittenGraphPaint(routed(40_000))
+    expect(paint.status).toBe('unverified')
+    expect(paint.issues.map(issue => issue.code)).toEqual(['CHECK_BUDGET'])
   })
 })
 
