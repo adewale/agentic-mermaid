@@ -313,6 +313,21 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     pieceLists.set(plan, list)
   }
 
+  // Straight edges as members of the fans and buses they share a terminal
+  // with: a fan's or bus's track runs mid-way along the straight member's
+  // span, where the house bundles them (stage 7's reference).
+  const straightsByGap = new Map<number, Piece[]>()
+  for (const plan of plans) {
+    if (!plan.straight || plan.gaps.length !== 1) continue
+    const sm = anchorOf(plan.source, plan.ends[0], 1), em = anchorOf(plan.target, plan.ends[1], -1)
+    if (sm === undefined || em === undefined) continue
+    const c = plan.ends[0], g = plan.gaps[0]!
+    const piece: Piece = { edge: plan.edge, nodes: [plan.source, plan.target], from: c, to: c, lo: c, hi: c, min: sm, max: em, prefer: (sm + em) / 2, prev: sm, next: em,
+      start: `${plan.source}:1:straight:${c}`, end: `${plan.target}:-1:straight:${c}`, along: [], track: -1 }
+    const list = straightsByGap.get(g)
+    if (list) list.push(piece); else straightsByGap.set(g, [piece])
+  }
+
   // Tracks, gap by gap (Pele's layered.ts assignTracks with the house rules).
   // An edge whose own run has no room in its gap keeps its route, which then
   // becomes a fixed run the others keep a pitch off, and the gaps are planned
@@ -331,16 +346,18 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     })
     const before = failed.size
     report.pieces = 0; report.tracks = 0
-    for (const [, all] of byGap) {
+    for (const [g, all] of byGap) {
       const pieces = all.filter(piece => routed.has(piece.edge))
       for (const piece of pieces) { piece.at = undefined; piece.track = -1; piece.bus = undefined }
       const moving = pieces.filter(piece => Math.abs(piece.from - piece.to) > TOL)
       if (!moving.length) continue
       report.pieces += moving.length
-      markBuses(moving)
+      const straights = straightsByGap.get(g) ?? []
+      for (const piece of straights) piece.bus = undefined
+      markBuses([...moving, ...straights])
       const count = assignTracks(moving)
       report.tracks += count
-      const result = placeTracks(moving, count, obstacles, fixedRuns)
+      const result = placeTracks(moving, count, obstacles, fixedRuns, straights)
       if (result === true) continue
       for (const edge of result.length ? result : moving.map(piece => piece.edge)) failed.add(edge)
     }
@@ -573,7 +590,7 @@ function assignTracks(pieces: Piece[]): number {
  * mid-gap; tracks whose pieces meet keep a pitch apart; no run or lane enters
  * a blocked area. Returns the pieces that have no admissible track even
  * alone when the gap cannot be planned. */
-function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacle[], fixed: readonly { m: number; lo: number; hi: number }[]): true | number[] {
+function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacle[], fixed: readonly { m: number; lo: number; hi: number }[], straights: readonly Piece[] = []): true | number[] {
   const tracks = Array.from({ length: count }, (_, t) => pieces.filter(piece => piece.track === t)).filter(members => members.length)
   const n = tracks.length
   const meet = (a: Piece, b: Piece) => a.lo < b.hi + PITCH && b.lo < a.hi + PITCH
@@ -581,7 +598,10 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
   const preds = tracks.map((members, t) => tracks.slice(0, t).flatMap((other, u) => other.some(a => members.some(b => meet(a, b))) ? [u] : []))
   const succs = tracks.map((_, t) => preds.flatMap((list, v) => list.includes(t) ? [v] : []))
   const limits = tracks.map(members => [Math.max(...members.map(piece => piece.min)), Math.min(...members.map(piece => piece.max))] as const)
-  const prefer = tracks.map(members => members.length > 1 ? (Math.max(...members.map(piece => piece.prev)) + Math.min(...members.map(piece => piece.next))) / 2 : members[0]!.prefer)
+  const prefer = tracks.map(members => {
+    const all = [...members, ...straights.filter(straight => members.some(piece => mates(piece, straight)))]
+    return all.length > 1 ? (Math.max(...all.map(piece => piece.prev)) + Math.min(...all.map(piece => piece.next))) / 2 : members[0]!.prefer
+  })
   /** The areas a piece's run or lanes would enter, as blocked track intervals. */
   const blockedOf = (piece: Piece, pitch: number): [number, number][] => {
     const list: [number, number][] = []
