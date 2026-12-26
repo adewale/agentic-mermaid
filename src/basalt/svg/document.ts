@@ -17,6 +17,8 @@ export interface SvgDocumentHeader {
   readonly css: string
   /** The existing source policy inserts an expanded viewBox after style. */
   readonly viewport?: Readonly<{ expanded: boolean }>
+  /** scopeCss of `css` for a scope, when the caller holds it as a template. */
+  readonly scoped?: (scope: string) => string
 }
 interface SvgDocumentOptions {
   readonly idPrefix: string
@@ -52,11 +54,12 @@ export function writeSvgDocument(header: SvgDocumentHeader, source: readonly Svg
   const description = options.description ? `<desc${attribute('id', `${prefix}svg-desc`)}>${text(options.description)}</desc>` : '', accessibility = title + description
   if (accessibility) attrs += attribute('role', 'img') + (title && attribute('aria-labelledby', `${prefix}svg-title`)) + (description && attribute('aria-describedby', `${prefix}svg-desc`))
   const hash = createSvgStyleScopeHash()
-  hash.append(`<svg${attrs}>${accessibility}\n<style>${css}</style>`)
+  // The unscoped head, in its pieces: the hash reads characters in order.
+  hash.append('<svg'); hash.append(attrs); hash.append('>'); hash.append(accessibility); hash.append('\n<style>'); hash.append(css); hash.append('</style>')
   let bodyCharacters = 0
   for (const chunk of body) { const value = chunk.value; hash.append(value); if (precompact) bodyCharacters += value.length }
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs}${attribute('class', scope)}>`
-  const scopedCss = scopeCss(css, scope), stylesheet = `<style>${scopedCss}</style>`
+  const scopedCss = header.scoped && css === header.css ? header.scoped(scope) : scopeCss(css, scope), stylesheet = `<style>${scopedCss}</style>`
   const append = precompact?.(root.length + accessibility.length + 1 + stylesheet.length + bodyCharacters, root, accessibility, stylesheet, attrs.slice(baseAttributesLength))
   append?.(root); append?.(accessibility); append?.('\n'); append?.(stylesheet)
   let svg: string

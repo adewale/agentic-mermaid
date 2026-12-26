@@ -86,6 +86,41 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — Batch 7: per-render style work and on-demand certificate records
+
+- Merge of `basalt/batch-7` `fa473318b` (identical-output programme work):
+  the default theme's root style and stylesheet are written once from module
+  constants on first use, with a constant colour-phase key and a scoping
+  template, and checked once (Agent I); Scene drawings build certificate
+  records only when a certificate is read (Agent G). A Venn admission change
+  was taken out (it refused valid Mermaid that drew before; see the 3px fix
+  separately). One CI run on the integration machine and review round 33
+  (R33-1, R33-2: design, no output effect). Output: digest unchanged in
+  three modes, G1a/G1b 0 differences, 656 diagrams × 53 theme and look
+  settings byte-equal (34,768 SVGs, shuffled order too), certified and late
+  receipts equal, PNG equal, Venn matrix equal. Units 21,245/0 in three
+  modes. Speed: Flowchart/State first render 0.984 [0.963, 1.012] here,
+  0.987 / 0.984 in Agent I's twin panels; the other 439 real diagrams
+  0.972 [0.970, 0.975]. Heap flat over 2,400 renders. Payload: index +769 B
+  gzip (style work +447, deferred records +322).
+
+### 2026-12-26 — Batch 6: PNG chunk CRC table and the editor's PNG receipts
+
+- Merge of `basalt/batch-6` `cfae917c5` (decision 76 programme, identical-output
+  work). The PNG chunk CRC-32 uses a 256-entry table; the editor worker posts
+  PNG receipts without the certificate the caller did not ask for (posting
+  copied the receipt, which read the lazy certificate and redrew the diagram).
+  Text receipts keep their terminal certificate (the editor's text contract).
+  One CI run on the integration machine plus Agent H in Chromium; review
+  round 32 (no correctness finding; R32-1 below). Output: SVG digest
+  unchanged in three modes, G1a/G1b 0 differences; PNG bytes identical on
+  651 real diagrams in two styles, every chunk CRC equal to zlib's. Editor in
+  Chromium: PNG redraws 51 → 0, exported bytes equal, editor e2e 55/0,
+  browser 22/0. Units 21,243/0 in three modes. PNG render 0.893
+  [0.890, 0.897] of base (twins, repeat renders); SVG first render 1.004
+  (no change, as expected). Heap flat over 2,400 renders. Payload +66 B gzip
+  at most.
+
 ### 2026-12-26 — The direct-render port and Swimlane placement (decision 73)
 
 - Merge of `basalt/construct` `d48279711` (decision 73): the direct-render port
@@ -95,7 +130,9 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   values, 9,500 + 6,808 generated inputs, 0 differences. Units 21,241/0 in
   three modes; ci-local fails only the four Firefox/WebKit rows. Speed against
   `290d0115a`: first render 0.957, repeat 0.806, with receipt 0.967 (eight
-  orders); Agent H's twin harness 0.937 [0.920, 0.954] on the 217. Payload:
+  orders, but two base copies beside one candidate copy, a design that reads
+  the lone copy about 5% slow, so these understate the gain); Agent H's twin
+  harness 0.937 [0.920, 0.954] on the 217 is the unbiased figure. Payload:
   Flowchart and State +1.7 kB gzip (accepted by decision 73), request counts
   unchanged; 100 of 217 Flowchart/State diagrams and all 21 Swimlanes no longer
   load the layered solver. Heap: the 600-render gate figure rises 1.4 kB a
