@@ -53,6 +53,8 @@ interface Piece {
   start?: string; end?: string; bus?: number
   /** Straight edges whose lane it shares a terminal with, and may run along. */
   along: readonly number[]
+  /** A spread Z's first piece: its run passes beside its own diamond. */
+  spread?: boolean
   track: number
   at?: number
 }
@@ -204,8 +206,10 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
   const lanes = createRouteProducerLanes(state)
   for (const plan of plans) {
-    if (plan.lanes.length) continue
     const p = presentation(plan.edge)
+    // A long edge runs straight through the ranks between where one lane is
+    // clear of them all; a captioned one keeps its label layer's seat.
+    if (plan.lanes.length && p.label) continue
     // The house's port ranking and spans (route-lanes.ts laneSearch): a
     // reciprocal pair straddles its centre line, a diamond side carrying one
     // line emits from its vertex and one carrying several spreads over its
@@ -221,7 +225,10 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       const pill = p.label ? pillAt(plan.edge, (a + b) / 2, c) : undefined
       if (p.label && !pill) continue
       if (!clear([[a, c], [b, c]], plan, pill)) continue
-      plan.ends = [c, c]; plan.straight = true
+      // Through the ranks between, the house's lane proof: a node's border clearance too.
+      // A long edge straightens only through a port.
+      if (plan.lanes.length && (!search.isPortLane(c) || lanes.blocked(plan.edge, c, Math.min(sign * a, sign * b), Math.max(sign * a, sign * b), axis))) continue
+      plan.ends = [c, c]; plan.straight = true; plan.lanes = plan.lanes.map(() => c)
       claim(plan.source, 1, c, plan.edge); claim(plan.target, -1, c, plan.edge)
       obstacles.push({ mLo: a, mHi: b, cLo: c - TOL, cHi: c + TOL, edge: plan.edge })
       if (pill) { plan.pill = pill; plan.seat = 'straight'; plan.caption = c; obstacles.push({ ...pill, edge: plan.edge }) }
@@ -258,6 +265,20 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       sets.set(`${plan.edge}:${face.facing}`, straight ? `${key}:straight:${straight.c}` : `${key}:${index}`)
     })
   }
+  // A diamond forking into several lines spreads them over its facets, each
+  // a Z into its target's port that turns one hook after the source
+  // (route-lanes.ts diamondSpreadTargetPortConstraint), where no straight
+  // lane serves.
+  const jogAtSource = new Set<number>()
+  for (const plan of plans) {
+    if (plan.straight || plan.lanes.length) continue
+    const spread = lanes.spreadConstraint(plan.edge, plan.source, plan.target, axis)
+    if (!spread) continue
+    plan.ends = [spread.sourceLane, spread.targetLane]
+    jogAtSource.add(plan.edge)
+    sets.set(`${plan.edge}:1`, `${plan.source}:1:spread:${spread.sourceLane}`)
+    sets.set(`${plan.edge}:-1`, `${plan.target}:-1:port`)
+  }
 
   // Seats of the other captions, before any track: a Z carries its pill on
   // its target's leg, with its jog one hook after the source; else on the
@@ -290,7 +311,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const list: Piece[] = []
     let from = plan.ends[0], prev = sm
     const push = (g: number, to: number, next: number, min: number, max: number, prefer: 'min' | 'max', startSet?: string, endSet?: string): void => {
-      const piece: Piece = { edge: plan.edge, nodes: [plan.source, plan.target], from, to, lo: Math.min(from, to), hi: Math.max(from, to), min, max, prefer: prefer === 'min' ? min : max, prev, next, start: startSet, end: endSet, along: plan.along, track: -1 }
+      const piece: Piece = { edge: plan.edge, nodes: [plan.source, plan.target], from, to, lo: Math.min(from, to), hi: Math.max(from, to), min, max, prefer: prefer === 'min' ? min : max, prev, next, start: startSet, end: endSet, along: plan.along, spread: jogAtSource.has(plan.edge) && !list.length, track: -1 }
       list.push(piece)
       const pieces = byGap.get(g)
       if (pieces) pieces.push(piece); else byGap.set(g, [piece])
@@ -298,7 +319,9 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     }
     plan.gaps.forEach((g, k) => {
       const gap = gaps[g]!, firstGap = k === 0, lastGap = k === plan.gaps.length - 1
-      const lo = firstGap ? Math.max(sm + hookS, gap.lo + BAND_CLEAR) : gap.lo + BAND_CLEAR
+      // A spread Z turns one hook after its diamond, which leaves the rank
+      // band there (its run is proved against the boxes it passes).
+      const lo = firstGap ? jogAtSource.has(plan.edge) ? sm + hookS : Math.max(sm + hookS, gap.lo + BAND_CLEAR) : gap.lo + BAND_CLEAR
       const hi = lastGap ? Math.min(em - hookT, gap.hi - BAND_CLEAR) : gap.hi - BAND_CLEAR
       const startSet = firstGap ? sets.get(`${plan.edge}:1`) : undefined, endSet = lastGap ? sets.get(`${plan.edge}:-1`) : undefined
       const to = lastGap ? plan.ends[1] : plan.lanes[k]!, next = lastGap ? em : gap.hi
@@ -309,7 +332,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
         push(g, to, next, pill.mHi + CLEAR, hi, 'max', undefined, endSet)
       } else if (plan.seat === 'target') push(g, to, next, lo, Math.min(hi, pill!.mLo - CLEAR), 'min', startSet, endSet)
       else if (plan.seat === 'source') push(g, to, next, Math.max(lo, pill!.mHi + CLEAR), hi, 'max', startSet, endSet)
-      else push(g, to, next, lo, hi, 'max', startSet, endSet)
+      else push(g, to, next, lo, hi, jogAtSource.has(plan.edge) ? 'min' : 'max', startSet, endSet)
       if (!lastGap) prev = gap.hi
     })
     pieceLists.set(plan, list)
@@ -612,7 +635,12 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
   const limits = tracks.map(members => [Math.max(...members.map(piece => piece.min)), Math.min(...members.map(piece => piece.max))] as const)
   const prefer = tracks.map(members => {
     const all = [...members, ...straights.filter(straight => members.some(piece => mates(piece, straight)))]
-    return all.length > 1 ? (Math.max(...all.map(piece => piece.prev)) + Math.min(...all.map(piece => piece.next))) / 2 : members[0]!.prefer
+    // A shared trunk, merge or bus runs mid-gap, and so do pieces that only
+    // happen to share a row, except the Zs of one diamond fork, which turn
+    // together one hook after it.
+    const forks = members.every(piece => piece.spread && Math.abs(piece.prefer - members[0]!.prefer) <= TOL)
+    if (all.length > 1 && !(forks && !all.every(a => all.some(b => b !== a && mates(a, b))))) return (Math.max(...all.map(piece => piece.prev)) + Math.min(...all.map(piece => piece.next))) / 2
+    return members[0]!.prefer
   })
   /** The areas a piece's run or lanes would enter, as blocked track intervals. */
   const blockedOf = (piece: Piece, pitch: number): [number, number][] => {
@@ -627,7 +655,7 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
         if (Math.abs(piece.to - c) < MIN_PITCH && o.mLo < piece.next - TOL) list.push([Number.NEGATIVE_INFINITY, Math.min(o.mHi, piece.next)])
         continue
       }
-      if (o.cLo < piece.hi + CLEAR && o.cHi > piece.lo - CLEAR) list.push([o.mLo - CLEAR, o.mHi + CLEAR])
+      if (o.cLo < piece.hi + CLEAR && o.cHi > piece.lo - CLEAR && !(piece.spread && o.node === piece.nodes[0])) list.push([o.mLo - CLEAR, o.mHi + CLEAR])
       if (o.node !== undefined && piece.nodes.includes(o.node)) continue
       if (o.cLo < piece.from + CLEAR && o.cHi > piece.from - CLEAR && o.mHi > piece.prev + TOL) list.push([Math.max(o.mLo - CLEAR, piece.prev), Number.POSITIVE_INFINITY])
       if (o.cLo < piece.to + CLEAR && o.cHi > piece.to - CLEAR && o.mLo < piece.next - TOL) list.push([Number.NEGATIVE_INFINITY, Math.min(o.mHi + CLEAR, piece.next)])
