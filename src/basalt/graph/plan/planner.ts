@@ -233,6 +233,22 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const claimed = new Map<string, { c: number; edge: number }[]>()
   const claim = (node: number, facing: 1 | -1, c: number, edge: number) => { const key = `${node}:${facing}`; const list = claimed.get(key); if (list) list.push({ c, edge }); else claimed.set(key, [{ c, edge }]) }
   const terminals = assignTerminalRoster(state.edges.map((_, at) => at), presentation)
+  // The ends of the routes the plan keeps (feedback routes included) hold
+  // their seats on whichever face they meet, before any planned end is
+  // chosen: a planned end on one would share an arrowhead the terminal
+  // roster does not allow, and the certificate refuses the candidate
+  // (indistinctOccurrences; xmiksay-mermaid-397 rendered twice).
+  const routed = new Set(plans.map(plan => plan.edge)), kept = new Set<number>()
+  state.edges.forEach((edge, at) => {
+    const [source, target] = proofInput.ends[at]!, points = state.pathPoints(edge.path)
+    if (routed.has(at) || !proofInput.visible[at] || source === undefined || target === undefined || source === target || points.length < 2) return
+    kept.add(at)
+    for (const [node, point] of [[source, points[0]!], [target, points.at(-1)!]] as const) {
+      const r = rects[node]!
+      if (Math.abs(M(point) - r.mHi) <= 1) claim(node, 1, C(point), at)
+      else if (Math.abs(M(point) - r.mLo) <= 1) claim(node, -1, C(point), at)
+    }
+  })
   const exits = new Map<number, number>()
   for (const plan of plans) exits.set(plan.source, (exits.get(plan.source) ?? 0) + 1)
   const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
@@ -268,18 +284,6 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     }
   }
 
-  // The ends of the routes the plan keeps hold their places on their faces.
-  const planned = new Set(plans.map(plan => plan.edge))
-  state.edges.forEach((edge, at) => {
-    const status = report.status[at]!
-    if (planned.has(at) || !status.startsWith('kept') || status === 'kept:backward' || status === 'kept:loop' || status === 'kept:group' || status === 'kept:invisible') return
-    const source = nodeIndex.get(edge.presentation.source), target = nodeIndex.get(edge.presentation.target)
-    const points = state.pathPoints(edge.path)
-    if (source === undefined || target === undefined || points.length < 2) return
-    const first = points[0]!, last = points.at(-1)!
-    if (Math.abs(M(first) - rects[source]!.mHi) <= 1) claim(source, 1, C(first), at)
-    if (Math.abs(M(last) - rects[target]!.mLo) <= 1) claim(target, -1, C(last), at)
-  })
   // Side entry: a Z whose target's flow port is held by an end it may not
   // share, and whose source lane passes beside the target, enters by the
   // target's side port instead, one bend from the source (the house's
@@ -331,6 +335,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       let c = port + (slots ? slots[index]!.offset : 0)
       const straight = held.find(other => Math.abs(other.c - c) < PITCH && terminals.shares(other.edge, plan.edge, end))
       if (straight) { c = straight.c; plan.along.push(straight.edge) }
+      else if (held.some(other => kept.has(other.edge) && Math.abs(other.c - c) < MIN_PITCH)) report.status[plan.edge] = 'kept:terminal'
       plan.ends[face.facing === 1 ? 0 : 1] = c
       sets.set(`${plan.edge}:${face.facing}`, straight ? `${key}:straight:${straight.c}` : `${key}:${index}`)
     })
@@ -374,7 +379,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const byGap = new Map<number, Piece[]>()
   const pieceLists = new Map<Plan, Piece[]>()
   for (const plan of plans) {
-    if (report.status[plan.edge] === 'kept:seat' || plan.fixed) continue
+    if (report.status[plan.edge] === 'kept:seat' || report.status[plan.edge] === 'kept:terminal' || plan.fixed) continue
     const [hookS, hookT] = hooks(plan.edge)
     const sm = anchorOf(plan.source, plan.ends[0], 1), em = anchorOf(plan.target, plan.ends[1], -1)
     if (sm === undefined || em === undefined) { report.status[plan.edge] = 'kept:anchor'; continue }

@@ -61,3 +61,32 @@ test('apply mode keeps the side of each self-loop the construction pass proved',
     else process.env.AGENTIC_MERMAID_GAP_PLANNER = previous
   }
 })
+
+// A planned end must not land on the arrowhead of a route the plan keeps
+// unless the two may share it: the certificate refuses that candidate and
+// the whole layout is drawn again (xmiksay-mermaid-397, the most expensive
+// real diagram, drew twice in every planner mode).
+test('a planned end leaves the arrowheads of kept routes alone, so the first candidate certifies', () => {
+  const cases: Array<[string, string, Record<string, string>]> = [
+    ['xmiksay-mermaid-397, skip', 'xmiksay-mermaid-397', { AGENTIC_MERMAID_GAP_PLANNER: 'skip', AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT: 'declined,postfreeze,captions,clipped,finish' }],
+    ['xmiksay-mermaid-397, apply', 'xmiksay-mermaid-397', { AGENTIC_MERMAID_GAP_PLANNER: 'apply' }],
+  ]
+  const observer = Symbol.for('agentic-mermaid.performance-observer.v1'), host = globalThis as Record<symbol, unknown>
+  const saved = { observer: host[observer], planner: process.env.AGENTIC_MERMAID_GAP_PLANNER, construct: process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT }
+  const fallbacks: string[] = []
+  host[observer] = (event: { kind: string; reason?: string }) => { if (event.kind === 'fallback') fallbacks.push(event.reason ?? '') }
+  try {
+    for (const [name, fixture, env] of cases) {
+      delete process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT
+      Object.assign(process.env, env)
+      fallbacks.length = 0
+      renderMermaidSVG(readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8'))
+      expect(fallbacks, name).toEqual([])
+    }
+  } finally {
+    host[observer] = saved.observer
+    for (const [key, value] of [['AGENTIC_MERMAID_GAP_PLANNER', saved.planner], ['AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT', saved.construct]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value
+    }
+  }
+})
