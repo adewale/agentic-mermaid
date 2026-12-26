@@ -21,6 +21,7 @@ import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
+import { planRouteGaps } from '../plan/planner.ts'
 
 /** Run a stage that has a metric budget. One that worsens its own metric throws
  * after its writes; the journal undoes them and the drawing goes on from the
@@ -104,6 +105,8 @@ export function runRoutePlacementStages(state: RouteStorage): void {
  * straight-line orchestration of the numeric consumers, not a graph adapter
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
+  const planner = gapPlannerMode()
+  if (planner !== 'off' && state.features.edges) return runPlannedRouteGraphStages(state, planner, tracks)
   runRoutePlacementStages(state)
   const { edges } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
@@ -123,6 +126,74 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   observeRouteStage('settleEdgeLabels', state, edges)
   if (edges) stage(() => runRouteFinishingStage(state))
   observeRouteStage('closeRouteContracts', state, edges)
+  translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
+  observeRouteStage('translateGeometryToNonNegativeOrigin', state)
+  const notes = runRouteStateNoteStage(state)
+  observeRouteStage('placeStateNotes', state, notes.ran)
+  return { tracksSeated: parallel.tracksSeated, titleBandRepairs, notes }
+}
+
+/** The per-gap planner (decision 75, investigation 1 §8): an experiment, off
+ * unless selected. `apply` plans the routes, then runs the stages it replaces
+ * as before, so they repair what the plan leaves; `measure` runs them on the
+ * plan and undoes their writes, so the drawing is the plan's and an observer
+ * can count what each would still rewrite; `skip` does not run them. */
+export type GapPlannerMode = 'off' | 'apply' | 'measure' | 'skip'
+const GAP_PLANNER_DEFAULT: GapPlannerMode = 'off'
+export function gapPlannerMode(): GapPlannerMode {
+  const value = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AGENTIC_MERMAID_GAP_PLANNER
+  return value === 'apply' || value === 'measure' || value === 'skip' || value === 'off' ? value : GAP_PLANNER_DEFAULT
+}
+
+/** Stages 2-6 place nodes as before; the planner then decides every end, track
+ * and caption seat and writes the routes once (with stage 8's clip as part of
+ * that write); parallel and duplicate lanes stay constructive. The stages the
+ * plan replaces (7, 9, 12-17) follow as detectors. */
+function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlannerMode, 'off'>, tracks?: ParallelTracks) {
+  const { fans, rankDistance } = state.features
+  const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
+  stage(() => alignRouteLayers(state))
+  observeRouteStage('alignLayerNodes', state)
+  if (fans) equalizeRoutePeers(state)
+  observeRouteStage('equalizePeerNodeDimensions', state, fans)
+  stage(() => alignRoutePorts(state))
+  observeRouteStage('alignPortLanes', state)
+  if (fans) centerRoutePeers(state)
+  observeRouteStage('centerPeerBarycenters', state, fans)
+  if (rankDistance) honorRouteRanks(state)
+  observeRouteStage('honorLinkRankDistance', state, rankDistance)
+  // Fan-out emission moves nodes: it is placement, so it runs before the plan.
+  if (fans) stage(() => emitRouteFanouts(state))
+  observeRouteStage('applySymmetricFanoutEmissions', state, fans)
+  planRouteGaps(state)
+  stage(() => clipRouteShapes(state))
+  observeRouteStage('gapPlanner', state)
+  const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })
+  observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
+  const duplicate = keepingRoutes<ReturnType<typeof routeDuplicateLanes>>(state, () => routeDuplicateLanes(state, parallel), { ran: true })
+  observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
+  let titleBandRepairs = 0
+  if (mode !== 'skip') {
+    const frame = state.checkpoint()
+    if (fans) bundleRoutePaths(state)
+    observeRouteStage('detect:bundleEdgePaths', state, fans)
+    if (fans) stage(() => emitRouteFanouts(state))
+    observeRouteStage('detect:applySymmetricFanoutEmissions', state, fans)
+    stage(() => seatRouteSourceLanes(state))
+    observeRouteStage('detect:seatArrivalsOnSourceLanes', state)
+    stage(() => exchangeRouteArrivals(state))
+    observeRouteStage('detect:exchangeCrossedArrivals', state)
+    stage(() => runRouteContractStage(state, parallel))
+    observeRouteStage('detect:applyRouteContracts', state)
+    titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs
+    observeRouteStage('detect:rerouteEdgesThroughNodes', state)
+    placeRouteCaptions(state)
+    observeRouteStage('detect:settleEdgeLabels', state)
+    stage(() => runRouteFinishingStage(state))
+    observeRouteStage('detect:closeRouteContracts', state)
+    if (mode === 'measure') { state.rollback(frame); titleBandRepairs = 0; observeRouteStage('detect:rollback', state) }
+    else state.commit(frame)
+  }
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
   const notes = runRouteStateNoteStage(state)
