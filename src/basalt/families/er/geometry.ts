@@ -21,8 +21,8 @@ export function subjectBox(layout: ErLayout, id: string): Framed | undefined {
   return entity === undefined ? undefined : entityBox(layout, entity)
 }
 
-/** Whether a relationship joins a card to itself. */
-export const erSelfLoop = (layout: ErLayout, rel: { entity1: string; entity2: string }): boolean => rel.entity1 === rel.entity2 && layout.entityIndex.has(rel.entity1)
+/** Whether a relationship joins a card or a frame to itself. */
+export const erSelfLoop = (layout: ErLayout, rel: { entity1: string; entity2: string }): boolean => rel.entity1 === rel.entity2 && (layout.entityIndex.has(rel.entity1) || layout.groupIndex.has(rel.entity1))
 
 export function rectBoundaryToward(box: { x: number; y: number; width: number; height: number }, target: Point): { point: Point; horizontal: boolean } {
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }

@@ -1,6 +1,6 @@
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 
-// The lazy browser build's stand-in for ./arches.ts, which only a card joined
+// The lazy browser build's stand-in for ./arches.ts, which only a card or frame joined
 // to itself reaches. The async entry then replays the render with the same
 // layout as Node.
 type Arches = typeof import('./arches.ts')

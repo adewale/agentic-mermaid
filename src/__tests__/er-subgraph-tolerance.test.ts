@@ -61,6 +61,18 @@ describe('er subgraph rendering (#103)', () => {
     await expect(renderLoadedFamilySvg(source, {}, browser)).rejects.toMatchObject({ name: 'ErRouteWorkLimitError', code: 'ER_ROUTE_WORK_LIMIT' })
   })
 
+  it('refuses a frame related to itself with no clear side, naming the frame', () => {
+    expect(() => renderMermaidSVG(`erDiagram
+direction BT
+subgraph outer
+subgraph inner
+end
+end
+inner ||--o| inner : ""
+inner }|..|{ inner : r
+outer ||..o{ E : r`)).toThrow('ER_ROUTE_BLOCKED: no clear frame corridor from inner to inner')
+  })
+
   it('eager and lazy rendering expose exhausted retained-label work', async () => {
     const source = ['erDiagram', ...Array.from({ length: 500 }, (_, i) => `N${i} ||--|| N${i + 1} : links`)].join('\n')
     expect(() => renderMermaidSVG(source)).toThrow(/ER_LABEL_WORK_LIMIT/)
@@ -209,6 +221,24 @@ B
 end
 end
 p ||--|| c : contains`,
+    'frames related to themselves beside self-related members': `erDiagram
+subgraph sales
+CUSTOMER ||--o{ ORDER : places
+end
+subgraph org
+TEAM
+subgraph hr
+EMPLOYEE ||--o{ EMPLOYEE : manages
+end
+end
+sales ||--o{ sales : audits
+hr ||--o| hr : reviews
+org ||--|{ sales : runs`,
+    'an empty frame related to itself twice': `erDiagram
+subgraph g
+end
+g ||--o{ g : has
+g }o--|| g : belongs`,
     'tracked repeated ancestor labels': `erDiagram
 subgraph p
 subgraph c

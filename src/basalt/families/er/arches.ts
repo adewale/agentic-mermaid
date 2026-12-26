@@ -1,6 +1,6 @@
-/** er self-relationships: the arches a card's relationships to itself take, and
- * the reach a frame has to leave them. The lazy browser build loads them on
- * demand (arches.lazy.ts). */
+/** er self-relationships: the arches that a card's or a frame's relationships
+ * to itself take, and the reach a frame has to leave its cards' arches. The
+ * lazy browser build loads them on demand (arches.lazy.ts). */
 import { erCardinalityEnvelope, erCardinalityInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
 import { ErRouteGeometryError } from '../../../er/errors.ts'
 import { erInkIndex } from '../../../er/ink-index.ts'
@@ -29,12 +29,12 @@ function erOverlaps(a: Rectangle, b: Rectangle): boolean {
 /** How far a card's planned arches reach beyond each of its sides. */
 export type ErReach = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 
-/** Each entity's self-relationships with their glyph and caption metrics. */
-function erSelfLoops(entityIds: ReadonlySet<string>, relationships: readonly Pick<PositionedErRelationship, 'entity1' | 'entity2' | 'cardinality1' | 'cardinality2' | 'label' | 'identifying'>[], blocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, ErLoop[]> {
+/** Each subject's self-relationships with their glyph and caption metrics. */
+function erSelfLoops(subjects: ReadonlySet<string>, relationships: readonly Pick<PositionedErRelationship, 'entity1' | 'entity2' | 'cardinality1' | 'cardinality2' | 'label' | 'identifying'>[], blocks: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, ErLoop[]> {
   const loops = new Map<string, ErLoop[]>()
   for (const [index, rel] of relationships.entries()) {
     erCharge(work)
-    if (rel.entity1 !== rel.entity2 || !entityIds.has(rel.entity1)) continue
+    if (rel.entity1 !== rel.entity2 || !subjects.has(rel.entity1)) continue
     const role = erRelationshipStyle(rel, styleFace)
     const bounds = [erCardinalityEnvelope(rel.cardinality1, style.lineWidth), erCardinalityEnvelope(rel.cardinality2, style.lineWidth)]
     erCharge(work, 24)
@@ -221,12 +221,22 @@ function erGrownFrames(layout: ErLayout, content: Rectangle, chain: readonly num
  * re-enters one face clear of the entity's other terminals (see
  * planErArches). Foreign routes may cross an arch's middle, never its glyphs
  * or caption. An entity whose arches would meet a foreign card, frame, glyph
- * or caption keeps the producer's routes for the existing repair. */
+ * or caption keeps the producer's routes for the existing repair. A frame has
+ * no producer route to keep, so its relationship is refused instead. */
 export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, framePadding: ReadonlyMap<string, number> = new Map(), bottomPadding: ReadonlyMap<string, number> = new Map()): Set<number> {
   const { style, styleFace } = layout.model, { entities, groups, relationships } = layout
   const parents = new Map<string, string | undefined>([...entities.map(entity => [entity.id, entity.groupId] as const), ...groups.map(group => [group.id, group.parentId] as const)])
-  const byId = layout.entityIndex
-  const loops = erSelfLoops(new Set(byId.keys()), relationships, blocks, style, styleFace, work)
+  const byId = layout.entityIndex, groupById = layout.groupIndex
+  const ancestors = (id: string | undefined): string[] => {
+    const chain: string[] = []
+    for (let at = id === undefined ? undefined : groupById.get(id); at !== undefined && chain.length < DIAGRAM_WORK_LIMITS.nesting; at = groups[at]!.parentId === undefined ? undefined : groupById.get(groups[at]!.parentId!)) chain.push(groups[at]!.id)
+    return chain
+  }
+  // Cards settle first, then frames from the innermost out, because an arch may
+  // grow the frames around it.
+  const depth = (id: string) => byId.has(id) ? Number.MAX_SAFE_INTEGER : ancestors(id).length
+  const loops = new Map([...erSelfLoops(new Set([...byId.keys(), ...groupById.keys()]), relationships, blocks, style, styleFace, work)]
+    .sort(([a], [b]) => depth(b) - depth(a)))
   const arched = new Set<number>()
   if (!loops.size) return arched
   // The current routes; every arch written below is written to both.
@@ -267,20 +277,14 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
   const fixedSolid: Rectangle[] = [...cards.values(), ...[...frameInk.values()].flat(), ...fixed.flatMap(entry => entry.solid)]
   const solidQuery = erInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = erInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)
   const settledSolid: Rectangle[] = [], settledShafts: Rectangle[] = [], stale = new Set<Rectangle>()
-  const groupById = layout.groupIndex
-  const ancestors = (id: string | undefined): string[] => {
-    const chain: string[] = []
-    for (let at = id === undefined ? undefined : groupById.get(id); at !== undefined && chain.length < DIAGRAM_WORK_LIMITS.nesting; at = groups[at]!.parentId === undefined ? undefined : groupById.get(groups[at]!.parentId!)) chain.push(groups[at]!.id)
-    return chain
-  }
   for (const [id, members] of loops) {
-    const card = byId.get(id)!, box = entityBox(layout, card), { preferred, faces } = erArchFaces(id, box, members, relationships, routes, work)
+    const card = byId.get(id), box = card === undefined ? groupBox(layout, groupById.get(id)!) : entityBox(layout, card), { preferred, faces } = erArchFaces(id, box, members, relationships, routes, work)
     // Broad phase: no stack of these arches can reach beyond this bound.
     const reach = members.reduce((sum, loop) => sum + loop.depth + 2 * loop.radius + 4 * loop.lineWidth + 4 * gap + 20 + (loop.caption ? loop.caption.width + loop.caption.height : 0), 0)
     const near = rectangleFromEdges(box.x - reach, box.y - reach, box.x + box.width + reach, box.y + box.height + reach)
     charge(settledSolid.length + settledShafts.length)
-    const ownCard = cards.get(id)
-    const solid = [...solidQuery(near).filter(part => part !== ownCard && !stale.has(part)), ...settledSolid.filter(part => erOverlaps(part, near))]
+    const own = new Set(card === undefined ? frameInk.get(id) : [cards.get(id)!])
+    const solid = [...solidQuery(near).filter(part => !own.has(part) && !stale.has(part)), ...settledSolid.filter(part => !own.has(part) && erOverlaps(part, near))]
     const shafts = [...shaftQuery(near), ...settledShafts.filter(part => erOverlaps(part, near))]
     const clearOf = (blocking: readonly Rectangle[]) => (body: readonly Rectangle[], exposed: readonly Rectangle[]) => {
       charge((body.length + exposed.length) * (blocking.length + shafts.length))
@@ -291,10 +295,10 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
     // final routes took a planned face, grow the card's own frames around the
     // arches instead, if every grown frame keeps clear of foreign cards,
     // frames, glyphs and captions and of the routes attached to it.
-    const chain = ancestors(entities[card]!.groupId)
+    const chain = ancestors(parents.get(id))
     if (!plan && chain.length) {
-      const own = new Set(chain.flatMap(group => frameInk.get(group)!))
-      const grown = planErArches(box, members, preferred, faces, style, work, clearOf(solid.filter(part => !own.has(part))))
+      const around = new Set(chain.flatMap(group => frameInk.get(group)!))
+      const grown = planErArches(box, members, preferred, faces, style, work, clearOf(solid.filter(part => !around.has(part))))
       const frames = grown && erGrownFrames(layout, grown.content, chain.map(group => groupById.get(group)!), framePadding, bottomPadding)
       if (grown && frames && frames.every(({ group: at, frame }) => {
         const group = groups[at]!
@@ -328,6 +332,7 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
         }
       }
     }
+    if (!plan && card === undefined) throw new ErRouteGeometryError(id, id)
     for (const { index, points, apex } of plan?.arches ?? []) {
       const rel = relationships[index]!
       arched.add(index)

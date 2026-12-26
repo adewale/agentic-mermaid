@@ -86,7 +86,7 @@ function canonicalErContacts(layout: ErLayout, work: ErGeometryWork): boolean {
  * headers and has room for its glyphs, and detour the others. Returns the
  * contact work when nothing moved, so that the same check on the same layout
  * need only be charged. */
-export function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, caption?: { indices: ReadonlySet<number>; admit: (index: number, points: Point[]) => boolean }, scope?: (index: number) => boolean): number | undefined {
+function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, caption?: { indices: ReadonlySet<number>; admit: (index: number, points: Point[]) => boolean }, scope?: (index: number) => boolean): number | undefined {
   const { style, styleFace } = layout.model, { entities, groups, relationships } = layout
   const before = work.operations
   let settled = canonicalErContacts(layout, work)
@@ -140,6 +140,18 @@ export function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelText
     settled = false
   }
   return settled ? contactWork : undefined
+}
+
+/** Repair every route, and arch the relationships of a card or frame to itself.
+ * Other routes settle first so arches keep clear of their final ink; only
+ * loops left on producer routes then take the generic repair. */
+export function settleErRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, framePadding?: ReadonlyMap<string, number>, bottomPadding?: ReadonlyMap<string, number>): { looped: boolean; contactWork?: number } {
+  const loop = (index: number) => erSelfLoop(layout, layout.relationships[index]!)
+  const contactWork = repairErFrameRoutes(layout, blocks, work, undefined, index => !loop(index))
+  if (!layout.relationships.some((_, index) => loop(index))) return { looped: false, contactWork }
+  const arched = erSelfLoopArches(layout, blocks, work, framePadding, bottomPadding)
+  repairErFrameRoutes(layout, blocks, work, undefined, index => loop(index) && !arched.has(index))
+  return { looped: true }
 }
 
 /** Project the ELK solve through the ER-owned geometry rules: the cards on
@@ -204,14 +216,8 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
     }, points, solvedPath)
   }
 
-  // Other routes settle first so arches keep clear of their final ink; only
-  // loops left on producer routes then take the generic repair.
-  const loop = (index: number) => erSelfLoop(layout, layout.relationships[index]!)
-  const contactWork = repairErFrameRoutes(layout, relationshipBlocks, work, undefined, index => !loop(index))
-  if (layout.relationships.some((_, index) => loop(index))) {
-    const arched = erSelfLoopArches(layout, relationshipBlocks, work, frames?.framePadding, frames?.bottomPadding)
-    repairErFrameRoutes(layout, relationshipBlocks, work, undefined, index => loop(index) && !arched.has(index))
-  } else {
+  const { looped, contactWork } = settleErRoutes(layout, relationshipBlocks, work, frames?.framePadding, frames?.bottomPadding)
+  if (!looped) {
     erCharge(work, layout.relationships.length)
     if (contactWork === undefined) canonicalErContacts(layout, work)
     else erCharge(work, contactWork)

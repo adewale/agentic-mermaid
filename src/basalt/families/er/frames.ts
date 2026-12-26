@@ -514,9 +514,9 @@ function erMemberEntryRoute(layout: ErLayout, entity1: string, entity2: string):
   return frameId === entity1 ? points : points.reverse()
 }
 
-/** A diagram of frames alone, which the solve never sees. `repair` is the
- * layout's own route repair. */
-export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork, repair: (layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork) => void): void {
+/** A diagram of frames alone, which the solve never sees. `settle` is
+ * the layout's own route repair. */
+export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork, settle: (layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, framePadding: ReadonlyMap<string, number>, bottomPadding: ReadonlyMap<string, number>) => void): void {
   const { diagram, style, styleFace } = layout.model
   const blocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, blocks)
@@ -558,7 +558,7 @@ export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork, repai
     }
     addRelationship(layout, { entity1: relation.entity1, entity2: relation.entity2, cardinality1: relation.cardinality1, cardinality2: relation.cardinality2, label: relation.label, ...(relation.labelContent ? { labelContent: relation.labelContent } : {}), identifying: relation.identifying }, points)
   }
-  repair(layout, blocks, work)
+  settle(layout, blocks, work, framePadding, interior.padding)
   const groups = layout.groupBoxes.map(at => boxAt(layout, at))
   const points = layout.relationships.flatMap((_, index) => routeOf(layout, index))
   const labelBounds = erPreferredLabelBounds(layout, blocks)
