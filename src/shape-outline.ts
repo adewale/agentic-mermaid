@@ -353,41 +353,10 @@ function buildShapeOutline(node: ShapeRoutingInput, paint: Paint, cornerRadius?:
 export function shapeRoutingProfile(node: ShapeRoutingInput): ShapeRoutingProfile {
   const cached = ROUTING_PROFILE_CACHE.get(node)
   if (cached && (!cached.revision || sameRevision(cached.revision, node))) return cached.profile
-  // A node revised in a field the outline does not read (a label, a route
-  // hint) or a copy of a node keeps the same outline: share its profile, and
-  // with it the flattened ink and the ink queries remembered on it.
-  const key = outlineKey(node)
-  let profile = key === undefined ? undefined : PROFILE_BY_OUTLINE.get(key)
-  if (!profile) {
-    profile = buildRoutingProfile(node)
-    if (key !== undefined) {
-      if (PROFILE_BY_OUTLINE.size >= PROFILE_BY_OUTLINE_LIMIT) PROFILE_BY_OUTLINE.delete(PROFILE_BY_OUTLINE.keys().next().value!)
-      PROFILE_BY_OUTLINE.set(key, profile)
-    }
-  }
+  const profile = buildRoutingProfile(node)
   ROUTING_PROFILE_CACHE.set(node, FIXED_SHAPES.has(node) ? { profile } : { revision: recordRevision(node), profile })
   return profile
 }
-
-/** Authored strings can contain separators or spell "undefined". Frame them
- * by length and keep numbers distinct under the same Object.is rule as the
- * per-node revision. Unexpected values bypass sharing across nodes. */
-function outlineKey(node: ShapeRoutingInput): string | undefined {
-  let key = ''
-  for (const value of [node.shape, node.semanticShape, node.x, node.y, node.width, node.height, node.borders, node.inlineStyle?.rx, node.inlineStyle?.ry]) {
-    if (value === undefined) key += '?'
-    else if (typeof value === 'string') key += `${value.length}:${value}`
-    else if (typeof value === 'number') key += Object.is(value, -0) ? '-0;' : `${value};`
-    else return undefined
-  }
-  return key
-}
-
-/** Profiles by the node fields the outline reads, oldest dropped first past
- * the limit. Each is a pure function of its key, so what is remembered never
- * changes a result. */
-const PROFILE_BY_OUTLINE = new Map<string, ShapeRoutingProfile>()
-const PROFILE_BY_OUTLINE_LIMIT = 4096
 
 /** Actual boundary choice without realizing cardinal-side or envelope-ink
  * projections. Consumers needing those projections still use the full profile. */
