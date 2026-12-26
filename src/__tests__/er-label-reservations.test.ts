@@ -17,7 +17,7 @@ import type { SceneNode } from '../scene/ir.ts'
 const style = resolveRenderStyle({}, ER_STYLE)
 /** The centres the caption search finds for a hand-built diagram. */
 const searched = (placed: PositionedErDiagram) => new Map([...placeRelationshipLabels({
-  width: placed.width, height: placed.height, ink: () => erCaptionInk(placed.entities, placed.groups, style), relationships: placed.relationships,
+  width: placed.width, height: placed.height, ink: () => erCaptionInk(placed.entities, placed.groups), relationships: placed.relationships,
   points: index => placed.relationships[index]!.points, preferred: index => placed.relationships[index]!.labelPosition,
 }, style, undefined, { operations: 0 })].map(([index, center]) => [placed.relationships[index]!, center]))
 /** The centres a layout settled. */

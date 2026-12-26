@@ -12,6 +12,7 @@ import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
 import { entityBox, erExteriorRoute, groupBox } from './geometry.ts'
+import { erCardInk, erFrameInk } from './ink.ts'
 import { erCharge, erRelationshipStyle } from './labels.ts'
 import { pathPoints } from './place.ts'
 import { anchorOf, boxAt, type ErBox, type ErLayout, placeBox, routeOf, setAnchor, setRouteOf } from './positioned.ts'
@@ -260,19 +261,14 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
         ...(rel.label && at ? [rectangleFromEdges(at.x - block.width / 2 - 8, at.y - block.height / 2 - 8, at.x + block.width / 2 + 8, at.y + block.height / 2 + 8)] : [])],
     }
   }
-  const cards = new Map(entities.map((entity, at) => {
-    const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-    const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
-    return [entity.id, rectangleFromEdges(box.x - half, box.y - half, box.x + box.width + half, box.y + box.height + half)] as const
-  }))
+  const cards = new Map(entities.map((entity, at) => [entity.id, erCardInk(entityBox(layout, at), entity.borderWidth)] as const))
   // Fixed ink is indexed once; each entity's settled loops join it afterwards.
   const fixed = relationships.map((rel, index) => rel.entity1 === rel.entity2 && loops.has(rel.entity1) ? { shafts: [], solid: [] } : ink(index))
-  const strips = (group: ErBox, headerHeight: number): Rectangle[] => [
-    rectangleFromEdges(group.x - .75, group.y - .75, group.x + group.width + .75, group.y + headerHeight),
-    rectangleFromEdges(group.x - .75, group.y - .75, group.x + .75, group.y + group.height + .75),
-    rectangleFromEdges(group.x + group.width - .75, group.y - .75, group.x + group.width + .75, group.y + group.height + .75),
-    rectangleFromEdges(group.x - .75, group.y + group.height - .75, group.x + group.width + .75, group.y + group.height + .75),
-  ]
+  // The header band and the top border are one strip here.
+  const strips = (group: ErBox, headerHeight: number): Rectangle[] => {
+    const { header, left, right, top, bottom } = erFrameInk(group, headerHeight)
+    return [rectangleFromEdges(top.x, top.y, top.right, header.bottom), left, right, bottom]
+  }
   const frameInk = new Map(groups.map((group, at) => [group.id, strips(groupBox(layout, at), group.headerHeight)]))
   const fixedSolid: Rectangle[] = [...cards.values(), ...[...frameInk.values()].flat(), ...fixed.flatMap(entry => entry.solid)]
   const solidQuery = erInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = erInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)

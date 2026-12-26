@@ -26,8 +26,7 @@ export function detourErRoute(layout: ErLayout, blocks: readonly PixelTextBlock[
   const obstacles: PositionedNode[] = [
     ...entities.map((entity, at) => {
       const id = generated(`er-entity:${entity.id}`, ['er', 'entity', entity.id]); entityIds.set(id, entity.id)
-      const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
+      const half = entity.borderWidth / 2, box = entityBox(layout, at)
       return { ...entity, id, x: box.x - half, y: box.y - half, width: box.width + 2 * half, height: box.height + 2 * half, shape: 'rectangle' as const }
     }),
     ...groups.map((group, at) => { const id = generated(`er-header:${group.id}`, ['er', 'header', group.id]); headerIds.set(id, group.id); return { ...group, ...groupBox(layout, at), id, height: group.headerHeight, shape: 'rectangle' as const } }),

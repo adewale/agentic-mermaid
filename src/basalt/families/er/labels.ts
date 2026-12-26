@@ -14,6 +14,7 @@ import { resolveRoleStyle, type InternalStyleFace } from '../../../scene/style-r
 import { visitTypedPathSegments } from '../../../scene/bounds.ts'
 import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-path.ts'
 import { erCardinalityInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
+import { erCardInk, erFrameInk } from './ink.ts'
 
 /** One request's er geometry ledger. Every check charges it; past the
  * limit the layout is refused, never passed. */
@@ -47,20 +48,13 @@ export interface ErCaptionScene {
 export type ErCaptionFields = Pick<PositionedErRelationship, 'label' | 'labelContent' | 'labelBlock' | 'identifying' | 'cardinality1' | 'cardinality2'>
 
 /** Card and frame ink as the caption search avoids it. */
-export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; inlineStyle?: Record<string, string> }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>, style: ResolvedRenderStyle): Rectangle[] {
+export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; borderWidth: number }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>): Rectangle[] {
   const ink: Rectangle[] = []
-  for (const e of entities) {
-    const authored = Number.parseFloat(e.inlineStyle?.['stroke-width'] ?? '')
-    const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-    ink.push(rectangleFromEdges(e.x - half, e.y - half, e.x + e.width + half, e.y + e.height + half))
+  for (const entity of entities) ink.push(erCardInk(entity, entity.borderWidth))
+  for (const group of groups) {
+    const { header, left, right, top, bottom } = erFrameInk(group, group.headerHeight)
+    ink.push(header, left, right, top, bottom)
   }
-  for (const g of groups) ink.push(
-    rectangleFromEdges(g.x, g.y, g.x + g.width, g.y + g.headerHeight),
-    rectangleFromEdges(g.x - .75, g.y - .75, g.x + .75, g.y + g.height + .75),
-    rectangleFromEdges(g.x + g.width - .75, g.y - .75, g.x + g.width + .75, g.y + g.height + .75),
-    rectangleFromEdges(g.x - .75, g.y - .75, g.x + g.width + .75, g.y + .75),
-    rectangleFromEdges(g.x - .75, g.y + g.height - .75, g.x + g.width + .75, g.y + g.height + .75),
-  )
   return ink
 }
 

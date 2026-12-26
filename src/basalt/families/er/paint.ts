@@ -180,8 +180,6 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
   const ink = inkOnNodeFill(entity.inlineStyle, colors, styleText ? undefined : style.nodeFillColor ?? 'var(--_node-fill)')
   const rectFill = local.fill ?? style.nodeFillColor ?? 'var(--_node-fill)'
   const rectStroke = local.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)'
-  const parsedStrokeWidth = Number.parseFloat(local['stroke-width'] ?? '')
-  const rectStrokeWidth = Number.isFinite(parsedStrokeWidth) && parsedStrokeWidth > 0 ? parsedStrokeWidth : style.nodeLineWidth
   const dasharray = local['stroke-dasharray']
   const authoredDash = dasharray === undefined ? {} : { strokeDasharray: dasharray }
   children.push({
@@ -190,7 +188,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
       id: `entity-rect:${id}`,
       role: 'entity',
       geometry: { kind: 'rect', x, y, width, height, rx: style.cornerRadius ?? 0, ry: style.cornerRadius ?? 0 },
-      paint: { fill: rectFill, stroke: rectStroke, strokeWidth: String(rectStrokeWidth), ...authoredDash },
+      paint: { fill: rectFill, stroke: rectStroke, strokeWidth: String(entity.borderWidth), ...authoredDash },
     }),
   })
 
@@ -203,7 +201,7 @@ function renderEntityBox<T>(marks: DrawingFactory<T>, entity: PositionedErEntity
       id: `entity-header:${id}`,
       role: 'group-header',
       geometry: { kind: 'path', d: headerPath },
-      paint: { fill: headerFill, stroke: rectStroke, strokeWidth: String(rectStrokeWidth), ...authoredDash },
+      paint: { fill: headerFill, stroke: rectStroke, strokeWidth: String(entity.borderWidth), ...authoredDash },
     }),
   })
 

@@ -24,6 +24,7 @@ import { erSelfLoopArches } from './arches.ts'
 import { detourErRoute } from './detours.ts'
 import { deriveErFrames } from './frames.ts'
 import { entityBox, erExteriorRoute, erPreferredLabelBounds, erSelfLoop, erSimpleRoute, groupBox, subjectBox } from './geometry.ts'
+import { ER_FRAME_HALF, erCardInk, erFrameInk } from './ink.ts'
 import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
 import { erGroupBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
@@ -95,8 +96,7 @@ function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[]
   // frame is not its end.
   const obstacles = [
     ...entities.map((entity, at) => {
-      const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
+      const half = entity.borderWidth / 2, box = entityBox(layout, at)
       return { card: layout.groupIndex.has(entity.id) ? undefined : entity.id, header: undefined, x: box.x - half, y: box.y - half, width: box.width + 2 * half, height: box.height + 2 * half }
     }),
     ...groups.map((group, at) => { const box = groupBox(layout, at); return { card: undefined, header: group.id, x: box.x, y: box.y, width: box.width, height: group.headerHeight } }),
@@ -158,7 +158,7 @@ export function settleErRoutes(layout: ErLayout, blocks: readonly PixelTextBlock
  * their own rows (the solve's rows keep the solve), frames, compound
  * separation, routes, repairs, arches and the canvas translation. */
 export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, entitySizes: EntitySizeMap, relationshipBlocks: readonly PixelTextBlock[], work: ErGeometryWork): void {
-  const { diagram } = layout.model
+  const { diagram, style } = layout.model
   const entityLookup = new Map<string, ErEntity>()
   for (const entity of diagram.entities) entityLookup.set(entity.id, entity)
 
@@ -169,6 +169,9 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
     if (entity) {
       const classStyle: Record<string, string> = { ...defaultStyle }
       for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
+      const inlineStyle = Object.keys(classStyle).length > 0 || entity.inlineStyle
+        ? { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) } : undefined
+      const strokeWidth = Number.parseFloat(inlineStyle?.['stroke-width'] ?? '')
       solved.set(entity.id, child.box)
       const measured = entitySizes.get(entity.id)!
       addEntity(layout, {
@@ -179,9 +182,8 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
         headerHeight: measured.headerHeight,
         rowHeight: M.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
-        ...(Object.keys(classStyle).length > 0 || entity.inlineStyle ? {
-          inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
-        } : {}),
+        ...(inlineStyle ? { inlineStyle } : {}),
+        borderWidth: Number.isFinite(strokeWidth) && strokeWidth > 0 ? strokeWidth : style.nodeLineWidth,
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
         ...measured.text,
       }, boxAt(layout, child.box))
@@ -293,7 +295,7 @@ function erLayoutCaptionScene(layout: ErLayout, size: { width: number; height: n
   const routes = layout.relationships.map((_, index) => index === candidate?.index ? candidate.points : routeOf(layout, index))
   return {
     width: size.width, height: size.height,
-    ink: () => erCaptionInk(layout.entities.map((entity, at) => ({ ...entityBox(layout, at), inlineStyle: entity.inlineStyle })), layout.groups.map((group, at) => ({ ...groupBox(layout, at), headerHeight: group.headerHeight })), layout.model.style),
+    ink: () => erCaptionInk(layout.entities.map((entity, at) => ({ ...entityBox(layout, at), borderWidth: entity.borderWidth })), layout.groups.map((group, at) => ({ ...groupBox(layout, at), headerHeight: group.headerHeight }))),
     relationships: layout.relationships,
     points: index => routes[index]!,
     preferred: index => anchorOf(layout, index, 'preferred'),
@@ -344,8 +346,8 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
   }
   // Cards and frames stay where they are while finishing; only routes and
   // caption centres move. A frame's id names it before a card's.
-  const subjects = new Map<string, ErBox & { headerHeight?: number; inlineStyle?: Record<string, string> }>([
-    ...layout.entities.map((entity, at) => [entity.id, { ...entityBox(layout, at), ...(entity.inlineStyle ? { inlineStyle: entity.inlineStyle } : {}) }] as const),
+  const subjects = new Map<string, ErBox & { headerHeight?: number; borderWidth?: number }>([
+    ...layout.entities.map((entity, at) => [entity.id, { ...entityBox(layout, at), borderWidth: entity.borderWidth }] as const),
     ...layout.groups.map((group, at) => [group.id, { ...groupBox(layout, at), headerHeight: group.headerHeight }] as const),
   ])
   const groupIds = new Set(layout.groups.map(group => group.id))
@@ -354,20 +356,10 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
   let routes = relationships.map((_, index) => routeOf(layout, index))
   const reread = () => { routes = relationships.map((_, index) => routeOf(layout, index)) }
   const obstacles: Array<{ id: string; box: Rectangle; border?: boolean; group?: boolean }> = [
-    ...layout.entities.map((entity, at) => {
-      const authored = Number.parseFloat(entity.inlineStyle?.['stroke-width'] ?? '')
-      const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2, box = entityBox(layout, at)
-      return { id: entity.id, box: rectangleFromEdges(box.x - half, box.y - half, box.x + box.width + half, box.y + box.height + half) }
-    }),
+    ...layout.entities.map((entity, at) => ({ id: entity.id, box: erCardInk(entityBox(layout, at), entity.borderWidth) })),
     ...layout.groups.flatMap((group, at) => {
-      const box = groupBox(layout, at), x0 = box.x, y0 = box.y, x1 = x0 + box.width, y1 = y0 + box.height, half = .75
-      return [
-        { id: group.id, group: true, box: rectangleFromEdges(x0, y0, x1, y0 + group.headerHeight) },
-        { id: group.id, group: true, border: true, box: rectangleFromEdges(x0 - half, y0 - half, x0 + half, y1 + half) },
-        { id: group.id, group: true, border: true, box: rectangleFromEdges(x1 - half, y0 - half, x1 + half, y1 + half) },
-        { id: group.id, group: true, border: true, box: rectangleFromEdges(x0 - half, y0 - half, x1 + half, y0 + half) },
-        { id: group.id, group: true, border: true, box: rectangleFromEdges(x0 - half, y1 - half, x1 + half, y1 + half) },
-      ]
+      const { header, left, right, top, bottom } = erFrameInk(groupBox(layout, at), group.headerHeight)
+      return [{ id: group.id, group: true, box: header }, ...[left, right, top, bottom].map(box => ({ id: group.id, group: true, border: true, box }))]
     }),
   ]
   charge(obstacles.length + subjects.size)
@@ -676,8 +668,7 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       if (obstacle.border) continue
       const box = subjects.get(obstacle.id)!
       if (obstacle.group && box.headerHeight! <= 0) continue
-      const authored = obstacle.group ? NaN : Number.parseFloat(box.inlineStyle?.['stroke-width'] ?? '')
-      const half = obstacle.group ? .75 : (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
+      const half = obstacle.group ? ER_FRAME_HALF : box.borderWidth! / 2
       if (intersects(shaft.box, obstacle.box) && !terminalBorderContact(shaft, obstacle.id, box, half, obstacle.group ? 6 : Math.min(style.cornerRadius ?? 0, box.width / 2, box.height / 2), !!obstacle.group)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
     }
   }

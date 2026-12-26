@@ -16,6 +16,7 @@ import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { Direction, Point } from '../../../types.ts'
 import { type ErReach, erSelfLoopReach } from './arches.ts'
 import { entityBox, erExteriorRoute, ER_DIRECT_SPAN, erPreferredLabelBounds, erSelfLoop, type Framed, groupBox, rectBoundaryToward, subjectBox } from './geometry.ts'
+import { ER_FRAME_HALF } from './ink.ts'
 import { erCharge, erRelationshipBlock, erRelationshipStyle } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
 import { erGroupBlock } from './place.ts'
@@ -282,10 +283,9 @@ function separateErCompounds(layout: ErLayout, relationshipBlocks: readonly Pixe
     }
     const itemBorder = (item: Item) => Math.max(0, ...[...item.ids].map(id => {
       erCharge(work)
-      if (byId.has(id)) return .75
-      const at = layout.entityIndex.get(id), entity = at === undefined ? undefined : entities[at]
-      const authored = Number.parseFloat(entity?.inlineStyle?.['stroke-width'] ?? '')
-      return (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
+      if (byId.has(id)) return ER_FRAME_HALF
+      const at = layout.entityIndex.get(id)
+      return (at === undefined ? style.nodeLineWidth : entities[at]!.borderWidth) / 2
     }))
     const owner = new Map<string, Item>()
     const exits = new Map(items.map(item => [item, Math.max(0, ...[...item.ids].map(id => exitPadding.get(id) ?? 0))]))
