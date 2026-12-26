@@ -3,11 +3,11 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../..
 import type { CertifiedRouteRead } from './candidate-selection.ts'
 import { assembledGraphFields, graphNodeMetadata, graphGroupMetadata, stateNoteMetadata } from '../../layout/positioned-metadata.ts'
 import { routeProjectionRead } from './route/projection.ts'
-import { projectGraphFields } from '../../agent/layout-to-rendered.ts'
+import { projectGraphFields, projectedNodeLabelPoint } from '../../agent/layout-to-rendered.ts'
 import type { FinalSourceValue } from '../../layout/positioned-values.ts'
 import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../../agent/families.ts'
-import { assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
+import { assessFamilyLayoutRead, assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
 import { projectionFromEntries } from '../../positioned-views/label-geometry.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
@@ -75,9 +75,59 @@ function finalResult(positioned: PositionedGraph, check: FinalCheck, records = f
   return { result: records.record(result) as unknown as FamilyLayoutResult, projection: check.projection }
 }
 
-/** The final family check of the selected route slab. */
+/** The final family check of the selected route slab, with the projection
+ * the layout result keeps. */
 export function routeFinalCheck(read: CertifiedRouteRead, request: ResolvedRenderRequest, strategy: string): FinalCheck {
-  return finalCheck(routeProjectionRead(read.state, read.canvas, read.membership), request, strategy, () => read.uncertifiedLayout)
+  const projected = routeProjectionRead(read.state, read.canvas, read.membership)
+  if (!routeFoldNeeded(read, request, projected)) return { projection: withFinalFamilyCheck(strategy, () => projectGraphFields(projected, objectSink) as FamilyPositionedView), uncertifiedLayout: undefined }
+  return finalCheck(projected, request, strategy, () => read.uncertifiedLayout)
+}
+
+/** The final family check's receipt for the selected route slab, without a
+ * projection: what a drawing that keeps no layout result needs. */
+export function routeFinalReceipt(read: CertifiedRouteRead, request: ResolvedRenderRequest, strategy: string): UncertifiedLayoutReceipt | undefined {
+  const projected = routeProjectionRead(read.state, read.canvas, read.membership)
+  return routeFoldNeeded(read, request, projected) ? finalCheck(projected, request, strategy, () => read.uncertifiedLayout).uncertifiedLayout : undefined
+}
+
+/** Whether the family hard fold can find anything the selected candidate's
+ * evidence has not already ruled out. A certified candidate read this same
+ * slab (a production owns its slab, and nothing but the title writes it
+ * after certification) and passed, at the fold's tolerances or tighter:
+ * finite, in-canvas nodes, groups, route points and edge-label pills (each
+ * pill holds its label's bounds); no two node boxes overlapping, over every
+ * node, not only box shapes; every group inside its authored parent and
+ * every authored member inside its group. So for a certified, untitled
+ * selection the fold reduces to what the candidate does not read: node label
+ * bounds, finite group headers, and partial overlaps between groups. A title
+ * translates every row after the candidate's pairwise checks, and an
+ * uncertified candidate merges the fold's own findings, so both run the
+ * complete fold. */
+function routeFoldNeeded(read: CertifiedRouteRead, request: ResolvedRenderRequest, projected: ReturnType<typeof routeProjectionRead>): boolean {
+  if (read.certification === undefined || read.uncertifiedLayout !== undefined || read.title !== undefined) return true
+  const groups: number[] = [], parents = new Map<number, string>()
+  let unprojectable = false
+  const visit = (at: number, parent?: string): void => {
+    groups.push(at)
+    if (parent !== undefined) parents.set(at, parent)
+    // The projection writes a positive header height only as a finite number.
+    const header = projected.concurrency(at) ? undefined : projected.headerHeight(at)
+    if (header !== undefined && header > 0 && !Number.isFinite(header)) unprojectable = true
+    for (const child of projected.children(at)) visit(child, projected.groupId(at))
+  }
+  for (const at of projected.groups()) visit(at)
+  if (unprojectable) return true
+  const unread = (): never => { throw new TypeError('The certified candidate already read this') }
+  const frame = (at: number) => { const value = projected.groupFrame(at); return { x: value.x, y: value.y, w: value.width, h: value.height } }
+  return assessFamilyLayoutRead<number, number, number, number>({
+    nodes: () => [], edges: () => [], groups: () => groups, labels: () => projected.nodes().filter(at => projected.nodeBlock(at) !== undefined),
+    width: projected.width, height: projected.height, kind: () => resolvedRenderExecutionPlanOf(request).family.id,
+    nodeId: unread, nodeRect: unread, nodeLabelBounds: unread, nodeLabelVisibility: unread, nodeIsBox: unread, edgeId: unread, edgeLabelBounds: unread, points: unread,
+    // The projection's labelBounds: the block centred on the node's label point.
+    labelId: projected.nodeId, labelVisibility: () => undefined,
+    labelBounds(at) { const block = projected.nodeBlock(at)!, point = projectedNodeLabelPoint(projected, at); return { x: point.x - block.width / 2, y: point.y - block.height / 2, w: block.width, h: block.height } },
+    groupId: projected.groupId, groupRect: frame, parent: at => parents.get(at), members: () => [],
+  }).violations.length > 0
 }
 
 /** The checked route slab's post-title fields, as the layout result. */

@@ -67,13 +67,14 @@ test('nodes that overlap in every candidate are drawn with an uncertified layout
   expect(() => render({ embedFontImport: false, layoutSafety: 'strict' })).toThrow('default: nodeOverlaps: A overlaps B')
 })
 
-test('the final family check reports an overlap that appears after selection', () => {
+// The final family check trusts the selected candidate's own overlap
+// finding; the paint certificate does not, and fails what it draws.
+test('the paint certificate fails an overlap that appears after selection', () => {
   const source = 'flowchart LR\nActualVetoAlpha --> ActualVetoBeta'
   const paint = withSelectedDefect(overlap, () => onBasalt(() => renderMermaidSVGWithReceipt(source, { embedFontImport: false }))).receipt.layoutCertification
   if (paint?.unit !== 'px') throw new Error('Expected actual graphical paint receipt')
-  expect(paint.geometry?.strategy).toBe('flowchart:final')
-  expect(paint.geometry?.violations.map(violation => violation.kind)).toContain('nodeOverlaps')
-  expect(paint.status).not.toBe('passed')
+  expect(paint.issues.map(issue => issue.code)).toContain('TEXT_OCCLUDED')
+  expect(paint.status).toBe('failed')
 })
 
 test('custom and nested title measurement stays inside the original request and failed title construction does not leak', () => {
