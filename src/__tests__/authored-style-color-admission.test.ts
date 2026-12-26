@@ -258,7 +258,9 @@ describe('authored stroke width bound (R8-1)', () => {
 // `main`. Each row is what main (78dc57487) does with VALUES in turn after
 // `fill:#f96`: R refuses with SCENE_VALIDATION_FAILED, W by the font-weight's
 // name, P in the grammar; `=` draws as if the property were not written, and D
-// draws it. T is the one departure: main's untyped RangeError is typed here.
+// draws it. T departs: main's untyped RangeError is typed here. So does Venn's
+// bare `stroke-width:3px`, which main read as `3 px` and refused; it draws as
+// `stroke-width:"3px"` does (docs/project/divergences.md).
 describe('an authored value that cannot be drawn is refused as on main', () => {
   const VALUES = ['zqx', '-5px', '41em', '50%', '5 5zqx', 'url(#zq)', 'var(--zq)', 'calc(1px + 2px)', '3PX', '3.', '3px !important', '3px', '1.5', 'none', 'bold', '0.5', '4 4']
   const FLOW = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '========DDDDD==DD' }
@@ -266,7 +268,7 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
   const CARD = { 'stroke-width': '==DDD===DDDDD==DD', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD' }
   const BLOCK = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD', 'font-size': '=TDDD===DDDDD==DD', 'font-weight': 'WWWWWWWWWDWWDWDWW' }
   const REQUIREMENT = { 'stroke-width': 'RRRPRRDRRPPDPRRPR', 'stroke-dasharray': 'RRRPRRRRRPPRPDRPD', 'font-size': '=TDPD===DPPDP==PD', 'font-weight': 'WWWPWWWWWPPWPWDPW' }
-  const VENN = { 'stroke-width': 'RRRPRPPPRPPRDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
+  const VENN = { 'stroke-width': 'RRRPRPPPRPPDDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
   const NONE = { 'stroke-width': '=================' }
   const TODAY = { 'stroke-width': 'R=RRRRD=RR=DDRRDR', 'stroke-dasharray': 'R=RRRRR=RR=RDDRDD', opacity: 'R=RRRRD=RR=RRRRDR' }
   const ROWS: [string, Record<string, string>, (paint: string) => string][] = [
