@@ -145,13 +145,21 @@ describe.each([
   })
 })
 
-// `node-shape:A` is an authored node here, and also the id made for A's outline.
-test.each(['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'agentflow-beta LR\nnode-shape:A --> A'])('a part whose made id an author took has one name in every drawing and in verify: %s', body => {
+// `node-shape:A` is an authored node or edge here, and also the id made for
+// A's outline; `group-rect:S` is likewise the id made for S's rectangle.
+test.each([
+  ['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'node-shape:A(part)'],
+  ['agentflow-beta LR\nnode-shape:A --> A', 'node-shape:A(part)'],
+  ['flowchart LR\nnode-shape:A --> A', 'node-shape:A(part)'],
+  ['flowchart LR\nA node-shape:A@--> B', 'node-shape:A(part)'],
+  ['flowchart LR\nsubgraph S\ngroup-rect:S --> B\nend', 'group-rect:S(part)'],
+])('a part whose made id an author took has one name in every drawing and in verify: %s', (body, part) => {
   for (const options of [{}, { layoutSafety: 'strict' }, { style: 'hand-drawn' }] as const) {
     const ids = [...renderMermaidSVGWithReceipt(body, options).svg.matchAll(/ data-id="([^"]*)"/g)].map(match => match[1]!)
-    expect(ids).toContain('node-shape:A(part)')
-    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids, JSON.stringify(options)).toContain(part)
+    expect(new Set(ids).size, JSON.stringify(options)).toBe(ids.length)
   }
+  if (!body.includes('node-shape:A --> A')) return
   // A's thick outline covers the arrowhead of the edge that reaches it.
   const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
   expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])
