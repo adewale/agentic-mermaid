@@ -202,12 +202,13 @@ export function closeDeclinedRoutes(state: RouteStorage, subjects: ReadonlySet<n
    * painted title move beside it, with the runs beside them in the band that
    * share their end: the set keeps its order, a slot pitch apart, on the
    * first side of the title (after it, then before it) where every moved
-   * route proves clear and the set adds no crossing (the house's obstacle router: mermaid-6131's six captioned
-   * X --> Z routes into B, whose title spans their lanes). */
+   * route proves clear and the set adds no crossing (the house's obstacle
+   * router: mermaid-6131's six captioned X --> Z routes into B, whose title
+   * spans their lanes). A title painted on a group's side is not crossed. */
   const besideTitles = (): void => {
     const sets = new Map<string, { at: number; run: number; end: 'start' | 'end' | 'middle'; title: { x0: number; x1: number; lo: number; hi: number } }[]>()
     state.groups.forEach((group, g) => {
-      if (!(group.headerHeight > 0) || group.source.concurrencyRegion) return
+      if (!(group.headerHeight > 0) || group.source.concurrencyRegion || state.lanes.groups[g]?.sideHeader) return
       const b = state.box(group.box), x0 = groupTitleStartX(b.x, style), title = { x0, x1: x0 + group.labelBlock.width, lo: b.x, hi: b.x + b.width }
       const y0 = b.y, y1 = b.y + group.headerHeight
       for (const at of state.edges.keys()) {
@@ -282,8 +283,8 @@ export function closeDeclinedRoutes(state: RouteStorage, subjects: ReadonlySet<n
       const r = state.box(state.nodes[node]!.box)
       return r.x >= b.x && r.x + r.width <= b.x + b.width && r.y >= band && r.y + r.height <= b.y + b.height
     }
-    state.groups.forEach(group => {
-      if (!(group.headerHeight > 0) || group.source.concurrencyRegion || (group.source as { sideHeader?: unknown }).sideHeader) return
+    state.groups.forEach((group, g) => {
+      if (!(group.headerHeight > 0) || group.source.concurrencyRegion || state.lanes.groups[g]?.sideHeader) return
       const b = state.box(group.box), band = b.y + group.headerHeight, right = b.x + b.width
       const titleLo = groupTitleStartX(b.x, style), titleHi = titleLo + group.labelBlock.width
       const content = [...state.nodes.flatMap((node, at) => insideNode(at, b, band) ? [state.box(node.box)] : []),
