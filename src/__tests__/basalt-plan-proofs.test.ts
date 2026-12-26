@@ -3,10 +3,11 @@ import { createPlanProofs, type PlanProofInput } from '../basalt/graph/plan/proo
 
 // Planner coordinates: m along the flow, c across it. Node 0 is the source,
 // node 1 the target, node 2 a foreign box between them; edge 1 is another
-// route already written, running along the flow at c = 100 and across it at m = 150.
+// route already written, running along the flow at c = 100 and across it at
+// m = 150. A group frame holds the target.
 const input: PlanProofInput = {
   nodes: [{ mLo: 0, mHi: 20, cLo: 0, cHi: 40 }, { mLo: 200, mHi: 220, cLo: 0, cHi: 40 }, { mLo: 90, mHi: 110, cLo: 50, cHi: 70 }, { mLo: 0, mHi: 20, cLo: 90, cHi: 110 }],
-  groups: [], titles: [],
+  groups: [{ frame: { mLo: 185, mHi: 240, cLo: -10, cHi: 60 }, holds: new Set([1]) }], titles: [],
   bands: [{ lo: 0, hi: 20, nodes: [0, 3] }, { lo: 90, hi: 110, nodes: [2] }, { lo: 200, hi: 220, nodes: [1] }],
   ends: [[0, 1], [3, undefined]], visible: [true, true],
 }
@@ -22,6 +23,8 @@ test('planner-native proofs refuse a run or hop through a foreign box, its clear
     ['run along another route within the clearance', [20, 98], [140, 98], false],
     ['hop along another route\'s run across the flow', [152, 110], [152, 200], false],
     ['a run inside its own end boxes', [0, 10], [220, 10], true],
+    ['hop inside the target\'s group, beside its frame', [188, 0], [188, 40], false],
+    ['hop inside the target\'s group, clear of its frame', [192, 0], [192, 40], true],
   ]
   for (const [name, a, b, clear] of cases) expect(proofs.segmentClear(0, a, b), name).toBe(clear)
   expect(proofs.crossings(0, [[20, 20], [120, 20], [120, 140], [200, 140]])).toBe(2)

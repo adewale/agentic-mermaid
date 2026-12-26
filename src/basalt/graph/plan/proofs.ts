@@ -15,6 +15,9 @@
 // a crossing cache, and it never writes.
 import { CLEARANCE, EPS } from '../../../layout/route-geometry.ts'
 
+/** The shortest run alongside a border that reads as running along it (route-clearance.ts). */
+const BORDER_RUN = 6
+
 export interface PlanRect { mLo: number; mHi: number; cLo: number; cHi: number }
 type Seg = { edge: number; at: number; lo: number; hi: number }
 export type PlanRoute = readonly (readonly [number, number])[]
@@ -79,6 +82,12 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
   const overlaps = (r: PlanRect, mLo: number, mHi: number, cLo: number, cHi: number, grow: number): boolean =>
     meets(mLo, mHi, r.mLo - grow, r.mHi + grow) && meets(cLo, cHi, r.cLo - grow, r.cHi + grow)
 
+  /** A run parallel to a frame side, within the clearance of it, for longer than a border run. */
+  const alongFrame = (mLo: number, mHi: number, cLo: number, cHi: number, f: PlanRect): boolean => {
+    if (cHi - cLo <= EPS) return (Math.abs(cLo - f.cLo) < CLEARANCE || Math.abs(cLo - f.cHi) < CLEARANCE) && Math.min(mHi, f.mHi) - Math.max(mLo, f.mLo) > BORDER_RUN
+    if (mHi - mLo <= EPS) return (Math.abs(mLo - f.mLo) < CLEARANCE || Math.abs(mLo - f.mHi) < CLEARANCE) && Math.min(cHi, f.cHi) - Math.max(cLo, f.cLo) > BORDER_RUN
+    return false
+  }
   const boxesClear = (edge: number, mLo: number, mHi: number, cLo: number, cHi: number): boolean => {
     const [source, target] = input.ends[edge]!
     for (const band of input.bands) {
@@ -87,8 +96,13 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
     }
     for (const title of input.titles) if (overlaps(title, mLo, mHi, cLo, cHi, 0)) return false
     for (const group of input.groups) {
-      if ((source !== undefined && group.holds.has(source)) || (target !== undefined && group.holds.has(target))) continue
       const f = group.frame
+      if ((source !== undefined && group.holds.has(source)) || (target !== undefined && group.holds.has(target))) {
+        // Inside a group the route belongs to, a run beside the frame still
+        // reads as the frame (route-clearance's borderRun): only crossing it is free.
+        if (alongFrame(mLo, mHi, cLo, cHi, f)) return false
+        continue
+      }
       // A run through the frame, or along it within the clearance, reads as entering the group.
       if (meets(mLo, mHi, f.mLo + 1, f.mHi - 1) && meets(cLo, cHi, f.cLo - CLEARANCE, f.cHi + CLEARANCE)) return false
     }
