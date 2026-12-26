@@ -410,7 +410,9 @@ jobs:
         shell: bash # pipefail: tee must not hide a failure
         run: |
           sets="$RUNNER_TEMP/g1b" kit=swimlane,agentflow,usecase,class,er,c4,block,architecture
-          bun eval/basalt/g1b.ts capture --out "$sets/reference" --root "$(bun eval/basalt/reference.ts)" --pipeline current --families flowchart,state
+          # Its own line, so a failed fetch stops the step with its own error.
+          ref=$(bun eval/basalt/reference.ts)
+          bun eval/basalt/g1b.ts capture --out "$sets/reference" --root "$ref" --pipeline current --families flowchart,state
           bun eval/basalt/g1b.ts capture --out "$sets/basalt-reference" --pipeline basalt --families flowchart,state
           bun eval/basalt/g1b.ts classify "$sets/reference" "$sets/basalt-reference" | tee "$LAYOUT_REVIEW/g1b-flowchart-state.txt"
           bun eval/basalt/g1b.ts capture --out "$sets/current" --root "$LAYOUT_BASE_ROOT" --pipeline current --families "$kit"
