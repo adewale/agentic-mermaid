@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { layoutElkGraphPlacementSync } from '../layout-engine.ts'
+import { placeArchitectureGraph } from '../basalt/families/architecture/place.ts'
+import { createArchitectureLayout } from '../basalt/families/architecture/positioned.ts'
+import type { RouteProductionOptions } from '../basalt/graph/prepared-producer.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { architectureLayoutMetrics, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
@@ -10,13 +12,26 @@ import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import type { RenderOptions } from '../types.ts'
 
+// Architecture's placement stage: the graph engine's placement lifecycle,
+// written to the family's slab. Read back as each placed unit's box.
+function placeArchitecture(source: string, mutate: (graph: ReturnType<typeof architectureToMermaidGraph>) => void = () => {}) {
+  const diagram = parseArchitectureDiagram(toMermaidLines(source)), graph = architectureToMermaidGraph(diagram)
+  mutate(graph)
+  const original = structuredClone(graph)
+  const place = (options: RouteProductionOptions = {}) => {
+    const layout = createArchitectureLayout(diagram), placed = placeArchitectureGraph(graph, options, layout), boxes = layout.slab.boxes
+    const box = (at: number) => ({ x: boxes.x[at]!, y: boxes.y[at]!, width: boxes.width[at]!, height: boxes.height[at]! })
+    return { placed, nodes: placed.nodes.map(node => ({ id: node.id, ...box(node.box) })) }
+  }
+  return { graph, original, place }
+}
+
 describe('Architecture placement-only ownership', () => {
   test('returns only placement and preserves family-owned junction sizing', () => {
-    const graph = architectureToMermaidGraph(parseArchitectureDiagram(toMermaidLines('architecture-beta\njunction j\nservice b(server)[B]\nj:R-->L:b')))
-    const original = structuredClone(graph)
-    const placed = layoutElkGraphPlacementSync(graph, { nodeSizes: new Map([['j', { width: 92, height: 92 }]]) })
+    const { graph, original, place } = placeArchitecture('architecture-beta\njunction j\nservice b(server)[B]\nj:R-->L:b')
+    const { placed, nodes } = place({ nodeSizes: new Map([['j', { width: 92, height: 92 }]]) })
     expect(Object.keys(placed).sort()).toEqual(['groups', 'height', 'nodes', 'width'])
-    expect(placed.nodes.find(node => node.id === 'j')).toEqual(expect.objectContaining({ width: 92, height: 92 }))
+    expect(nodes.find(node => node.id === 'j')).toEqual(expect.objectContaining({ width: 92, height: 92 }))
     expect(graph).toEqual(original)
   })
 
@@ -54,14 +69,13 @@ describe('Architecture placement-only ownership', () => {
   })
 
   test('preserves placement ownership and propagates invalid hints and endpoint defects', () => {
-    const graph = architectureToMermaidGraph(parseArchitectureDiagram(toMermaidLines('architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na:R-->L:b')))
-    const original = structuredClone(graph)
-    const plain = layoutElkGraphPlacementSync(graph)
-    expect(layoutElkGraphPlacementSync(graph, { layoutHints: { ranks: { a: 0 } } })).toEqual(plain)
+    const source = 'architecture-beta\nservice a(server)[A]\nservice b(server)[B]\na:R-->L:b'
+    const { graph, original, place } = placeArchitecture(source)
+    const plain = place()
+    expect(place({ layoutHints: { ranks: { a: 0 } } })).toEqual(plain)
     expect(graph).toEqual(original)
-    expect(() => layoutElkGraphPlacementSync(graph, { layoutHints: { ranks: { absent: 1 } } })).toThrow('LAYOUT_HINT_INVALID: unknown node')
-    graph.edges[0]!.target = 'missing'
-    expect(() => layoutElkGraphPlacementSync(graph)).toThrow('Referenced shape does not exist: missing')
+    expect(() => place({ layoutHints: { ranks: { absent: 1 } } })).toThrow('LAYOUT_HINT_INVALID: unknown node')
+    expect(() => placeArchitecture(source, broken => { broken.edges[0]!.target = 'missing' }).place()).toThrow('Referenced shape does not exist: missing')
   })
 })
 

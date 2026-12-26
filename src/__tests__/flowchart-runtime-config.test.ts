@@ -18,19 +18,15 @@ import { describe, it, expect } from 'bun:test'
 import { decodeXML } from 'entities'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { renderMermaidSVG, renderMermaidASCII } from '../index.ts'
 import { resolveLabelContent, preparedDisplayTextValue } from '../shared/display-text.ts'
-import { resolveRenderRequest } from '../render-contract.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { renderConfigWarningsForMermaid } from '../agent/verify.ts'
 import { getFamily } from '../agent/families.ts'
 import { replaceFamilyForTest } from '../agent/family-registry.ts'
-import {
-  applyFlowchartLabelWrapping,
-  resolveFlowchartRenderOptions,
-} from '../flowchart-config.ts'
+import { resolveFlowchartRenderOptions } from '../flowchart-config.ts'
 import { preprocessMermaidSource } from '../mermaid-source.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const AB = 'flowchart TD\n  A --> B\n'
 
@@ -107,17 +103,17 @@ describe('flowchart INEFFECTIVE_CONFIG lint (fix stage, P4)', () => {
 describe('flowchart nodeSpacing/rankSpacing wiring (feature stage)', () => {
   const SIBLINGS = 'flowchart TD\n  A --> B\n  A --> C\n'
 
-  const gapY = (source: string, options: ReturnType<typeof resolveFlowchartRenderOptions>) => {
-    const positioned = layoutGraphSync(parseGraph(source), options)
+  const gapY = (source: string) => {
+    const positioned = graphLayout(source).layout.positioned
     const a = positioned.nodes.find(n => n.id === 'A')!
     const b = positioned.nodes.find(n => n.id === 'B')!
     return b.y - (a.y + a.height)
   }
 
-  it('rankSpacing widens the layer gap through resolveFlowchartRenderOptions', () => {
-    const near = resolveFlowchartRenderOptions(frontmatterOf(`---\nconfig:\n  flowchart:\n    rankSpacing: 40\n---\n${AB}`), {})
-    const far = resolveFlowchartRenderOptions(frontmatterOf(`---\nconfig:\n  flowchart:\n    rankSpacing: 220\n---\n${AB}`), {})
-    expect(gapY(AB, far)).toBeGreaterThan(gapY(AB, near) + 150)
+  it('rankSpacing widens the layer gap', () => {
+    const near = `---\nconfig:\n  flowchart:\n    rankSpacing: 40\n---\n${AB}`
+    const far = `---\nconfig:\n  flowchart:\n    rankSpacing: 220\n---\n${AB}`
+    expect(gapY(far)).toBeGreaterThan(gapY(near) + 150)
   })
 
   it('nodeSpacing widens the sibling gap', () => {
@@ -125,10 +121,10 @@ describe('flowchart nodeSpacing/rankSpacing wiring (feature stage)', () => {
     // symmetric-fanout passes (their gap is pass-owned), so the honest probe
     // of the ELK nodeNode threading is sibling components/lanes.
     const CHAINS = 'flowchart TD\n  A --> B\n  C --> D\n'
-    const near = resolveFlowchartRenderOptions(frontmatterOf(`---\nconfig:\n  flowchart:\n    nodeSpacing: 24\n---\n${AB}`), {})
-    const far = resolveFlowchartRenderOptions(frontmatterOf(`---\nconfig:\n  flowchart:\n    nodeSpacing: 200\n---\n${AB}`), {})
-    const siblingGap = (options: ReturnType<typeof resolveFlowchartRenderOptions>) => {
-      const positioned = layoutGraphSync(parseGraph(CHAINS), options)
+    const near = `---\nconfig:\n  flowchart:\n    nodeSpacing: 24\n---\n${CHAINS}`
+    const far = `---\nconfig:\n  flowchart:\n    nodeSpacing: 200\n---\n${CHAINS}`
+    const siblingGap = (source: string) => {
+      const positioned = graphLayout(source).layout.positioned
       const [a, c] = ['A', 'C'].map(id => positioned.nodes.find(n => n.id === id)!)
       const [left, right] = a!.x < c!.x ? [a!, c!] : [c!, a!]
       return right.x - (left.x + left.width)
@@ -165,12 +161,8 @@ describe('flowchart wrappingWidth (feature stage)', () => {
     const source = `flowchart LR\nA["${payload}"]`
     const options = { wrappingWidth: 40, style: { roles: { node: { textTransform: 'uppercase' as const, fontSize: 16, letterSpacing: 1 } } } }
     const graph = parseGraph(source)
-    const original = graph.nodes.get('A')!.label
-    const styleFace = resolveRenderRequest(source, options, 'svg').appearance.face
-    applyFlowchartLabelWrapping(graph, options, styleFace)
-    const positioned = layoutGraphSync(graph, { ...options, styleFace }).nodes[0]!
+    const positioned = graphLayout(source, options).layout.positioned.nodes[0]!
     const block = positioned.labelBlock!
-    expect(graph.nodes.get('A')!.label).toBe(original)
     expect(block.prepared.source).toBe(payload)
     expect(block.prepared.transform).toBe('uppercase')
     expect(block.letterSpacing).toBe(1)
@@ -191,11 +183,8 @@ describe('flowchart wrappingWidth (feature stage)', () => {
   })
 
   it('an explicit wrappingWidth wraps a sentence-length diamond label under the width budget', () => {
-    const options = resolveFlowchartRenderOptions(frontmatterOf(`---\nconfig:\n  flowchart:\n    wrappingWidth: 180\n---\n${LONG}`), {})
-    const unwrapped = layoutGraphSync(parseGraph(LONG), {})
-    const wrappedGraph = parseGraph(LONG)
-    applyFlowchartLabelWrapping(wrappedGraph, options)
-    const wrapped = layoutGraphSync(wrappedGraph, options)
+    const unwrapped = graphLayout(LONG).layout.positioned
+    const wrapped = graphLayout(`---\nconfig:\n  flowchart:\n    wrappingWidth: 180\n---\n${LONG}`).layout.positioned
     const before = unwrapped.nodes.find(n => n.id === 'A')!
     const after = wrapped.nodes.find(n => n.id === 'A')!
     expect(after.width).toBeLessThan(before.width)

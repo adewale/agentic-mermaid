@@ -152,12 +152,6 @@ export function indistinctGeometryPairs<Edge>(edges: readonly Edge[], data: (edg
   return pairs
 }
 
-/** Count of `indistinctOccurrencePairs`; passes that move terminals may not
- * increase it. */
-export function misleadingSharedArrivals(edges: readonly PositionedEdge[]): number {
-  return indistinctOccurrencePairs(edges).length
-}
-
 type MarkerView = ReturnType<typeof markerView>
 interface MarkerIndexEntry { known: boolean; view: MarkerView; first: number; order: number }
 interface MarkerPeerIndex<Entry> { replace(entry: Entry): void; query(bounds: Rectangle): Entry[] }
@@ -201,14 +195,6 @@ export function withRouteMarkerCache<T>(run: () => T): T {
     markerExecutions = new WeakMap()
     try { return run() } finally { markerExecutions = previous }
   })
-}
-
-/** ELK extraction fills this fresh array with positioned edges, copied paint
- * and route points. Caller-provided rosters always use the live validator. */
-export function createLayoutRouteEdges(style: LabelMetricsStyle): PositionedEdge[] {
-  const edges: PositionedEdge[] = []
-  markerExecutions?.set(edges, { entries: [], layoutStyle: style })
-  return edges
 }
 
 /** Bind genuinely request-owned geometry to this exact live execution.

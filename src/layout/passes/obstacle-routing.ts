@@ -2,58 +2,21 @@ import type { MermaidGraph, Point, PositionedEdge, PositionedNode, PositionedGro
 import { countEdgeCrossings, onShapeOutline } from '../../layout-rubric.ts'
 import { routeBounds, routeMissesShapeBox, segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { recertifyReroutedEdge, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
-import { calculatePathMidpoint, layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
-import { seatCaption, type SeatGraph } from '../label-seat.ts'
+import { layoutFlow, nodeCrossSize, nodeCrossStart } from '../geometry.ts'
+import { seatCaption } from '../label-seat.ts'
 import { resolveRenderStyle } from '../../styles.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { doglegBetween, hookedElbow, routeClearOfNodes, segmentClearOfNodes } from './shared.ts'
-import { invalidEndpointApproaches, PORT_TOLERANCE, steepArrivals, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
+import { PORT_TOLERANCE, terminalHookLength, simpleOrthogonal, type LabelMetricsStyle } from '../route-geometry.ts'
 import { pointOnRoutingBoundary, shapeRoutingProfile, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { isOutwardShapeApproach } from '../../shape-clipping.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
 import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
 import { compactnessFindings, type CompactnessGroup } from '../compactness.ts'
-import { measureLabelConflicts } from '../label-conflicts.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
-import { runsAlongOwnBorder } from '../own-border-runs.ts'
 
 const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
-
-/**
- * Post-freeze safety net for STALE edge endpoints. A pass that MOVES a node is
- * responsible for re-anchoring the edges incident to it (honorLinkRankDistance,
- * above, rebuilds its own); but equalizePeerNodeDimensions repositions a fan-in
- * peer without touching a cone edge INTO it (an upstream `U --> S` where S also
- * fans into a hub), so that edge is left pointing at S's pre-move position and
- * its endpoint dangles OFF the moved outline — offOutlineEndpoints (or, if it
- * grazes a neighbour, edgeThroughNode). applyRouteContracts certifies the stale
- * route rather than re-anchoring it. After the freeze, re-route any edge whose
- * endpoint sits off its node's outline as an orthogonal dogleg between the two
- * nodes' flow-side ports, landing the endpoint back on the outline.
- *
- * Fires ONLY on an already-off-outline endpoint — which the HARD-clean corpus
- * never has — so it is a strict no-op there and byte-exact equivalence holds. A
- * rebuilt route is adopted only when it clears every other node (an on-outline
- * endpoint is not worth trading for an edgeThroughNode); self-loops are skipped
- * (their stub is the renderer's). Deterministic; the caption is seated on the new
- * route by the one seat rule.
- */
-export function reanchorOffOutlineEndpoints(nodes: PositionedNode[], edges: PositionedEdge[], graph: Pick<MermaidGraph, 'direction'>, style: LabelMetricsStyle = DEFAULT_STYLE, seatGraph: SeatGraph = { nodes, edges }): void {
-  const nodeMap = new Map(nodes.map(n => [n.id, n]))
-  for (const edge of edges) {
-    if (edge.source === edge.target || edge.points.length < 2) continue
-    const source = nodeMap.get(edge.source), target = nodeMap.get(edge.target)
-    if (!source || !target) continue
-    const route = offOutlineRoute(source, target, edge.points, graph.direction, edge, style,
-      points => routeClearOfNodes(points, nodes, new Set([edge.source, edge.target])))
-    if (!route) continue
-    const savedCert = edge.routeCertificate
-    edge.points = route
-    recertifyReroutedEdge(edge, savedCert, source, target)
-    seatCaption(edge, seatGraph, style)
-  }
-}
 
 /** Existing point proposal, independent of label seating and certification.
  * Those default consumers only update their own label/certificate fields. */
@@ -630,72 +593,6 @@ const TERMINAL_STUB = 12
  * read as a difference across one layout; layout never reads it. */
 export const endpointRepairMoves = { broken: 0, tooSteep: 0, wrapped: 0 }
 
-/**
- * Post-freeze repair for an endpoint whose terminal shaft approaches its card
- * from inside or along the border (the rubric's endpointApproaches check).
- * ELK can hook a route around a card and end it with a short stub from inside
- * the card's box, and a non-rectangular outline can turn its rectangular port
- * into an inward or tangent approach. Keeping the rest of the route, the tail
- * is rebuilt from the first route point outside the card: an elbow onto the
- * endpoint's own side (or a cardinal port) that arrives along the outward
- * normal, with a stub of at least TERMINAL_STUB when the point is not already
- * beyond the side. A rebuilt tail is adopted only when the whole route stays
- * orthogonal and simple, clears every card (exact shapes) and its own card's
- * box, clears every title band, and has fewer invalid approaches than before.
- * Bundle-owned routes and self-loops keep their own owners. Fires only on an
- * invalid approach, which no certified layout has. Runs after marker
- * terminals are repaired, and also tries a halfway jog that keeps the clear
- * point's own arrival axis (the point may be the far endpoint). A marked end
- * on a curved face that its route wraps round its own node to reach moves
- * only to a seat that crosses fewer routes and adds nothing else the rubric
- * counts.
- *
- * Work: an end with a fault tries at most its own point, four cardinal ports
- * and 40 spread seats (five faces, four steps, two signs), each with at most
- * two tails per route point; an end inside a curved face's band has no fault
- * and tries none. A trial's exact measures run only on the routes, captions,
- * groups and nodes its box meets (localTrialScope), after one box test of
- * each, and stop once the trial crosses or touches more than it may; a seat
- * that cannot rank before a best route without crossings is not tried.
- * `chargeWork` counts trials and measured items.
- */
-export function repairInwardEndpointApproaches(nodes: PositionedNode[], edges: PositionedEdge[], groups: readonly PositionedGroup[], skipEdge: (edge: PositionedEdge) => boolean = () => false, style: LabelMetricsStyle = DEFAULT_STYLE, terminals: TerminalAssignment = terminalAssignment(edges), mergeEdges = true, chargeWork?: (operations: number) => void): number {
-  return repairInwardApproachGeometry<PositionedNode, PositionedEdge, PositionedGroup>({ nodes, edges, groups, style, chargeWork, mergeEdges,
-    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition, pointsReference: points => points, anchorReference: point => point,
-    group: group => group, children: group => group.children, key: edge => edge,
-    skip: skipEdge, shares: (edge, other, end) => terminals.shares(edge, other, end),
-    invalid: (edge, points, source, target) => invalidEndpointApproaches(points === undefined ? edge : { ...edge, points }, source, target),
-    steep: (edge, points, source, target) => steepArrivals({ ...edge, points: [...points] }, source, target),
-    clearNodes: (points, near, except) => routeClearOfNodes(points, near, except),
-    ownBorder: (points, source, target) => runsAlongOwnBorder(points, source, target),
-    hook: (edge, end) => terminalHookLength(style, edge, end),
-    captionTrial(edge, route: Point[]) {
-      const trial = { ...edge, points: route, labelPosition: calculatePathMidpoint(route) }
-      return rest => measureLabelConflicts({ nodes, edges: [trial, ...rest] }, style, TRIAL_ROUTE).labelLabel
-    },
-    approachTrial(edge, points) {
-      const one = { ...edge, points }
-      return (source, target) => invalidEndpointApproaches(one, source, target)
-    },
-    pill(edge) { return labelRectangle(edge.labelPosition ? edge : { ...edge, labelPosition: calculatePathMidpoint(edge.points) }, style) },
-    pairCrossings: (edge, route, other) => countEdgeCrossings([{ ...edge, points: [...route] }, other]),
-    captionFindingsTrial(edge, route: Point[]) {
-      const moved = { ...edge, points: route, label: undefined, labelPosition: undefined }
-      return captioned => measureLabelConflicts({ nodes: [], edges: [moved, ...captioned] }, style, TRIAL_ROUTE).total
-    },
-    farFaults(edge, first, last, far) {
-      return invalidEndpointApproaches({ ...edge, points: [first, last] }, undefined, far) + steepArrivals({ ...edge, points: [first, last] }, undefined, far)
-    },
-    moved(kind) { endpointRepairMoves[kind]++ },
-    publish(edge, points: Point[], source, target) {
-      const savedCert = edge.routeCertificate
-      edge.points = points
-      recertifyReroutedEdge(edge, savedCert, source, target)
-      seatCaption(edge, { nodes, edges, groups }, style)
-    },
-  })
-}
-
 /** Actual producer reads and query/publication authority. This supplies no
  * positioned graph facade, bundle proof, default fallback or numeric entry. */
 export interface InwardApproachRead<Node, Edge, Group> {
@@ -1103,9 +1000,6 @@ function localTrialScope<Node, Edge, Group>(read: InwardApproachRead<Node, Edge,
     },
   }
 }
-
-/** The trial route's index in a scope's measured routes. */
-const TRIAL_ROUTE: ReadonlySet<number> = new Set([0])
 
 const JOG_LEVEL_GAP = 6
 

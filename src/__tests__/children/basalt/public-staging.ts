@@ -15,8 +15,9 @@ import { registerImmutableTextMeasurement } from '../../../text-measurement-prof
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
 import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
-// The private scopes are measured against the current pipeline, which is not
-// the default (Basalt plan decision 41).
+// The private scopes are measured against the hook pipeline, which is not the
+// default (Basalt plan decision 41). There Flowchart and State take Basalt's
+// layout and draw its retained rows as a Scene (decision 71).
 selectBasaltGraphKit('current')
 
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
@@ -115,13 +116,16 @@ if (scenario === 'conservative') {
   console.log(JSON.stringify(rows))
 } else if (scenario === 'nested') {
   const source = 'flowchart LR\nNestedAlpha --> NestedBeta'
+  // Both paths run Basalt's route stages; only the staged one writes with
+  // Basalt's SVG writer.
+  const written = (run: () => unknown) => { const before = writes.mock.calls.length; run(); return writes.mock.calls.length - before }
   let nestedStages = 0, legacyStages = 0
   withBasaltPublicSvg(() => {
     assert.throws(() => withBasaltPublicSvg(() => { throw new Error('nested scope') }), /nested scope/)
-    withRouteStageObserver(() => nestedStages++, () => renderMermaidSVG(source, { embedFontImport: false }))
+    nestedStages = written(() => renderMermaidSVG(source, { embedFontImport: false }))
   })
   assert.ok(nestedStages > 0, 'a throwing nested scope restores the enclosing selection')
-  withRouteStageObserver(() => legacyStages++, () => renderMermaidSVG('flowchart LR\nLegacyAlpha --> LegacyBeta', { embedFontImport: false }))
+  legacyStages = written(() => renderMermaidSVG('flowchart LR\nLegacyAlpha --> LegacyBeta', { embedFontImport: false }))
   assert.equal(legacyStages, 0, 'the default path is restored after the scope ends')
   console.log(JSON.stringify({ nestedStages: nestedStages > 0, legacyStages }))
 } else {
@@ -146,7 +150,7 @@ if (scenario === 'conservative') {
       // tasks is measured without a layout, so no ordinary route stage runs.
       assert.equal(routeStages > 0, (repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered') && !source.includes('layout: swimlane'), 'each cold request genuinely runs native stages')
       assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on finished hits')
-    } else assert.equal(routeStages, 0)
+    }
     rows.push({ source, options, repeat, result, nested, events, stages, policies, queries: queries.slice(beforeQueries), routeStages, emitted, checked: checks.mock.calls.length - beforeChecks })
   }
   writes.mockRestore()

@@ -6,12 +6,14 @@ import { verifyMermaid } from '../agent/verify.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { describe, expect, test } from 'bun:test'
-import { certifyCandidate, compareLayoutPreference, positionedGeometryViolations, positionedHeaderRouteViolations, certifyLayoutCandidates, LayoutCertificationError, MAX_LAYOUT_CANDIDATES } from '../layout/certification.ts'
+import { compareLayoutPreference, LayoutCertificationError, MAX_LAYOUT_CANDIDATES } from '../layout/certification.ts'
+import { certifyCandidate, certifyLayoutCandidates, positionedGeometryViolations, positionedHeaderRouteViolations } from './helpers/positioned-certification.ts'
 import { LayoutMetricBudgetError } from '../layout/pass.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { DeferredDependencyError } from '../layout/backend.ts'
-import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
+import { layoutParsed as basaltLayout, parseMermaid } from './helpers/parsed-layout.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -22,8 +24,19 @@ import { assessLayout, countEdgeCrossings, hardViolations } from '../layout-rubr
 import { retainComparisonMetrics, nonRegressingAlternative } from '../layout/non-regressing-alternative.ts'
 import { withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
 import { invalidEndpointApproaches, laneContextFor, directLaneBlockers } from '../route-contracts.ts'
-import type { MermaidGraph, PositionedGraph, PositionedGroup } from '../types.ts'
+import type { MermaidGraph, PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
+
+/** Run `render` counting Basalt candidate productions (first route stage
+ * observations); `fail` throws in the chosen ones. */
+function countingProductions<T>(render: () => T, fail: (production: number) => boolean = () => false): { value: T; productions: number } {
+  let first: string | undefined, productions = 0
+  const value = withRouteStageObserver(pass => {
+    first ??= pass
+    if (pass === first && fail(++productions)) throw new Error('primary geometry producer failed')
+  }, render)
+  return { value, productions }
+}
 
 
 const source = 'flowchart LR\nA -- first --> B\nB -- second --> A'
@@ -83,14 +96,14 @@ describe('bounded final layout certification', () => {
 
   test('strict candidate correspondence failures remain engine defects', () => {
     const graph = parseMermaid('flowchart TD\nA --> B')
-    const changed = structuredClone(layoutGraphSync(graph))
+    const changed = structuredClone(basaltLayout(graph))
     changed.nodes[0]!.label = 'changed meaning'
     expect(() => certifyCandidate(graph, resolveRenderStyle({}), { strategy: 'owned', produce: () => changed }, true)).toThrow(TypeError)
   })
 
   test('strict candidate geometry rejection stays classified', () => {
     const graph = parseMermaid('flowchart TD\nA --> B')
-    const rejected = structuredClone(layoutGraphSync(graph))
+    const rejected = structuredClone(basaltLayout(graph))
     rejected.edges[0]!.points = []
     const actual = certifyCandidate(graph, resolveRenderStyle({}), { strategy: 'owned', produce: () => rejected }, true)
     expect(actual.certified).toBeUndefined()
@@ -99,7 +112,7 @@ describe('bounded final layout certification', () => {
 
   test('a rejected conditional solver preserves all four fallbacks', () => {
     const graph = parseMermaid('flowchart LR\nA --> B')
-    const clean = { ...layoutGraphSync(graph) }
+    const clean = { ...basaltLayout(graph) }
     const invalid = structuredClone(clean)
     invalid.edges[0]!.points = []
     const candidates = [
@@ -148,47 +161,14 @@ describe('bounded final layout certification', () => {
   N0 -.->|"yes"| N7
   N3 --->|"no"| N7`],
   ])('a grouped mixed-label fan-in certifies (%s)', (_name, mermaid) => {
-    expect(layoutGraphSync(parseMermaid(mermaid)).certification).toMatchObject({ status: 'passed', hardViolations: 0 })
+    expect(basaltLayout(parseMermaid(mermaid)).certification).toMatchObject({ status: 'passed', hardViolations: 0 })
   })
 
   test('a failing primary producer is contained before separate hierarchy within the public fallback budget', () => {
-    const firstPass = LAYOUT_PIPELINE[0]!
-    const run = firstPass.run
-    let calls = 0
-    firstPass.run = context => {
-      if (++calls === 1) throw new Error('primary geometry producer failed')
-      run(context)
-    }
-    try {
-      const positioned = withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA --> B')))
-      expect(calls).toBe(2)
-      expect(positioned.certification).toMatchObject({ status: 'passed', strategy: 'separate-hierarchy', attempts: 2, hardViolations: 0 })
-      expect(positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B'])
-    } finally {
-      firstPass.run = run
-    }
-  })
-
-  test.each([false, true])('optional order search preserves the last mandatory recovery with balanced=%s', balanced => {
-    const first = LAYOUT_PIPELINE[0]!, run = first.run
-    let mandatory = 0, optional = 0
-    first.run = context => {
-      const relaxed = context.elkResult?.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder'] === 'false'
-      if (relaxed) optional++
-      else mandatory++
-      if (relaxed || mandatory < 3) throw new Error('rejected geometry candidate')
-      run(context)
-    }
-    try {
-      // LAYOUT_PIPELINE is the original pipeline's pass list.
-      const result = onOriginalPath(() => withPerformanceExperiments([], () => renderMermaidSVGWithReceipt('flowchart LR\nA --> B', {
-        graphLayout: { ...(balanced ? { quality: 'balanced' as const } : {}) },
-      })))
-      expect(mandatory).toBe(3)
-      expect(optional).toBe(0)
-      expect(result.svg).toContain('data-id="A"')
-      if (balanced) expect(result.receipt.layoutOptimization?.additionalProducerCalls).toBe(0)
-    } finally { first.run = run }
+    const { value: positioned, productions } = countingProductions(() => withPerformanceExperiments([], () => basaltLayout(parseMermaid('flowchart LR\nA --> B'))), production => production === 1)
+    expect(productions).toBe(2)
+    expect(positioned.certification).toMatchObject({ status: 'passed', strategy: 'separate-hierarchy', attempts: 2, hardViolations: 0 })
+    expect(positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B'])
   })
 
   test('optional geometry cannot cross a published symmetry rounding boundary', () => {
@@ -217,7 +197,7 @@ describe('bounded final layout certification', () => {
 
   test('an invalid first route yields to a certified deterministic alternative', () => {
     const graph = parseMermaid(source)
-    const clean = { ...layoutGraphSync(graph) }
+    const clean = { ...basaltLayout(graph) }
     const invalid = structuredClone(clean)
     invalid.edges[0]!.points = []
     const selected = certifyLayoutCandidates(graph, resolveRenderStyle({}), [
@@ -426,24 +406,18 @@ describe('bounded final layout certification', () => {
   })
 
   test('ordinary zero-crossing graphs and no-op strategies do not produce a cosmetic alternative', () => {
-    const firstPass = LAYOUT_PIPELINE[0]!, run = firstPass.run
-    let calls = 0
-    firstPass.run = context => { calls++; run(context) }
-    try {
-      const ordinary = layoutGraphSync(parseMermaid('flowchart LR\nA --> B --> C'))
-      expect(calls).toBe(1)
-      expect(ordinary.certification?.preference.reason).toBe('first-certified')
-      expect(ordinary.certification?.preference.selectedScore).not.toHaveProperty('routeContacts')
-      calls = 0
-      const crossing = layoutGraphSync(parseMermaid('flowchart TD\nA[Start] --> B{Is it?}\nB -->|Yes| C[OK]\nC --> D[Rethink]\nD --> B\nB ---->|No| E[End]'))
-      expect(calls).toBe(1)
-      expect(crossing.certification?.preference.compared).toHaveLength(1)
-    } finally { firstPass.run = run }
+    const ordinary = countingProductions(() => basaltLayout(parseMermaid('flowchart LR\nA --> B --> C')))
+    expect(ordinary.productions).toBe(1)
+    expect(ordinary.value.certification?.preference.reason).toBe('first-certified')
+    expect(ordinary.value.certification?.preference.selectedScore).not.toHaveProperty('routeContacts')
+    const crossing = countingProductions(() => basaltLayout(parseMermaid('flowchart TD\nA[Start] --> B{Is it?}\nB -->|Yes| C[OK]\nC --> D[Rethink]\nD --> B\nB ---->|No| E[End]')))
+    expect(crossing.productions).toBe(1)
+    expect(crossing.value.certification?.preference.compared).toHaveLength(1)
   })
 
   test('a real crossing graph bounds comparisons while retaining authored endpoints', () => {
     const graph = parseMermaid('flowchart TB\nc1-->a2\nsubgraph one\na1\nend\na1-->a2\nsubgraph two\nb1-->b2\nend\nsubgraph three\nc2\nend\nc1-->c2\none --> two\nthree --> two\ntwo --> c2')
-    const positioned = layoutGraphSync(graph), certification = positioned.certification!, preference = certification.preference
+    const positioned = basaltLayout(graph), certification = positioned.certification!, preference = certification.preference
     expect(certification).toMatchObject({ status: 'passed', hardViolations: 0 })
     // Rejected proposals consume the existing fallback budget; only certified
     // placements appear in the comparison evidence below.
@@ -508,10 +482,15 @@ describe('bounded final layout certification', () => {
   // the drawing may cross no more than that alternative (crossings counted by
   // the rubric on each published drawing).
   test('a title-band detour is judged by the objective, not as an unreadable title', () => {
-    const graph = parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd'), 'utf8'))
-    const selected = layoutGraphSync(graph), separate = layoutGraphSync(graph, { separateHierarchy: true })
+    const text = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/pele-3-grouped-fan-in.mmd'), 'utf8')
+    const selected = basaltLayout(parseMermaid(text))
+    // The separate-hierarchy placement, as Basalt's producer completes it.
+    const separate = withResolvedRouteGraphRequest(resolveRenderRequestForExecution(text, {}, 'svg'), scope => scope.withProducer(producer => {
+      const { state } = producer.produce({ ...producer.options, separateHierarchy: true })
+      return state.final.edges.map(row => ({ style: row.presentation.style, points: state.final.pathPoints(row.path) }))
+    }))
     expect(selected.certification?.preference.compared.every(candidate => candidate.score.unreadableTitles === 0)).toBe(true)
-    expect(countEdgeCrossings(selected.edges)).toBeLessThan(countEdgeCrossings(separate.edges))
+    expect(countEdgeCrossings(selected.edges)).toBeLessThan(countEdgeCrossings(separate))
   })
 
   // mermaid#7822's ten-subgraph graph drawn as a flowchart (its authored bare
@@ -533,21 +512,21 @@ describe('bounded final layout certification', () => {
 
   test('no candidate succeeds on non-finite geometry, even when an outline checker could miss it', () => {
     const graph = parseMermaid('flowchart LR\nA --> B')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     invalid.nodes[0]!.x = Number.NaN
     expect(() => certifyLayoutCandidates(graph, resolveRenderStyle({}), [{ strategy: 'invalid', produce: () => invalid }])).toThrow(LayoutCertificationError)
   })
 
   test.each(['labelBlock', 'labelPosition'] as const)('a visible edge label requires retained %s before certification', field => {
     const graph = parseMermaid(source)
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     delete invalid.edges[0]![field]
     expect(() => certifyLayoutCandidates(graph, resolveRenderStyle({}), [{ strategy: 'missing-label-geometry', produce: () => invalid }])).toThrow(/missing retained geometry/)
   })
 
   test.each(['node', 'edge', 'marker', 'label', 'node-label', 'group-label', 'parent'] as const)('a candidate cannot pass by losing or changing an authored %s', field => {
     const graph = parseMermaid('flowchart LR\nsubgraph S\nA -- meaningful --> B\nend')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     if (field === 'node') invalid.nodes.pop()
     if (field === 'edge') invalid.edges.pop()
     if (field === 'marker') invalid.edges[0]!.hasArrowEnd = false
@@ -564,7 +543,7 @@ describe('bounded final layout certification', () => {
   // a candidate that changed authored meaning is never drawn.
   test('report safety draws the best drawable candidate when none certifies', () => {
     const graph = parseMermaid('flowchart LR\n  A --> B\n  C')
-    const base = layoutGraphSync(graph)
+    const base = basaltLayout(graph)
     const detour = (positioned: PositionedGraph): void => {
       const [a, b] = positioned.edges[0]!.points
       const mid = (a!.x + b!.x) / 2
@@ -627,7 +606,7 @@ describe('bounded final layout certification', () => {
 
   test('a candidate cannot exchange authored members between intact group frames', () => {
     const graph = parseMermaid('flowchart LR\nsubgraph S[Left]\nA[Alpha]\nend\nsubgraph T[Right]\nB[Beta]\nend')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     const a = invalid.nodes.find(node => node.id === 'A')!
     const b = invalid.nodes.find(node => node.id === 'B')!
     const { x, y } = a
@@ -640,7 +619,7 @@ describe('bounded final layout certification', () => {
 
   test('public group membership retains authored identities instead of inferring ownership from coordinates', () => {
     const graph = parseMermaid('flowchart LR\nsubgraph S[Left]\nA[Alpha]\nend\nsubgraph T[Right]\nB[Beta]\nend')
-    const positioned = structuredClone(layoutGraphSync(graph))
+    const positioned = structuredClone(basaltLayout(graph))
     const a = positioned.nodes.find(node => node.id === 'A')!
     const b = positioned.nodes.find(node => node.id === 'B')!
     const { x, y } = a
@@ -654,7 +633,7 @@ describe('bounded final layout certification', () => {
 
   test.each(['node', 'group', 'edge'] as const)('a retained %s text block cannot replace the authored label', kind => {
     const graph = parseMermaid('flowchart LR\nsubgraph S[Alpha]\nA[Alpha] -- Alpha --> B[Beta]\nend')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     const style = resolveRenderStyle({})
     const owner = kind === 'node' ? invalid.nodes[0]! : kind === 'group' ? invalid.groups[0]! : invalid.edges[0]!
     owner.labelBlock = graphTextBlock('Zebra', style, kind)
@@ -663,10 +642,10 @@ describe('bounded final layout certification', () => {
 
   test('retained formatted and transformed labels preserve their authored source', () => {
     const graph = parseMermaid('flowchart LR\nsubgraph S[<b>Outer</b>]\nA[<i>Alpha</i>] -- mixed case --> B[Beta]\nend')
-    const request = resolveRenderRequestForExecution('flowchart LR\nA --> B', { style: { roles: { node: { textTransform: 'uppercase' }, group: { textTransform: 'lowercase' }, edge: { textTransform: 'capitalize' } } } }, 'svg')
-    const options = { styleFace: request.appearance.face }
-    const style = resolveRenderStyle(options)
-    const clean = { ...layoutGraphSync(graph, options) }
+    const rendered: RenderOptions = { style: { roles: { node: { textTransform: 'uppercase' }, group: { textTransform: 'lowercase' }, edge: { textTransform: 'capitalize' } } } }
+    const request = resolveRenderRequestForExecution('flowchart LR\nA --> B', rendered, 'svg')
+    const style = resolveRenderStyle({ styleFace: request.appearance.face })
+    const clean = { ...basaltLayout(graph, rendered) }
     expect(clean.nodes[0]!.labelBlock!.prepared.source).toBe('<i>Alpha</i>')
     expect(clean.nodes[0]!.labelBlock!.text).not.toBe(clean.nodes[0]!.label)
     expect(certifyLayoutCandidates(graph, style, [{ strategy: 'styled', produce: () => clean }]).certification?.status).toBe('passed')
@@ -674,10 +653,10 @@ describe('bounded final layout certification', () => {
 
   test.each(['node', 'group', 'edge'] as const)('retained %s text preserves decoded literal meaning through certification', kind => {
     const graph = parseMermaid('flowchart LR\nsubgraph S["#lt;b#gt;Outer#lt;/b#gt;"]\nA["#lt;i#gt;Alpha#lt;/i#gt;"] -- "#lt;b#gt;mixed case#lt;/b#gt;" --> B[Beta]\nend')
-    const request = resolveRenderRequestForExecution('flowchart LR\nA --> B', { style: { roles: { node: { textTransform: 'uppercase' }, group: { textTransform: 'lowercase' }, edge: { textTransform: 'capitalize' } } } }, 'svg')
-    const options = { styleFace: request.appearance.face }
-    const style = resolveRenderStyle(options)
-    const clean = { ...layoutGraphSync(graph, options) }
+    const rendered: RenderOptions = { style: { roles: { node: { textTransform: 'uppercase' }, group: { textTransform: 'lowercase' }, edge: { textTransform: 'capitalize' } } } }
+    const request = resolveRenderRequestForExecution('flowchart LR\nA --> B', rendered, 'svg')
+    const style = resolveRenderStyle({ styleFace: request.appearance.face })
+    const clean = { ...basaltLayout(graph, rendered) }
     const owner = kind === 'node' ? clean.nodes[0]! : kind === 'group' ? clean.groups[0]! : clean.edges[0]!
     const expected = kind === 'node' ? '<I>ALPHA</I>' : kind === 'group' ? '<b>outer</b>' : '<B>Mixed Case</B>'
     expect(owner.labelBlock!.text).toBe(expected)
@@ -694,7 +673,7 @@ describe('bounded final layout certification', () => {
 
   test.each(['display', 'transform'] as const)('retained text cannot change its prepared %s interpretation', field => {
     const graph = parseMermaid('flowchart LR\nA[<b>Alpha</b>] --> B')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     const block = invalid.nodes[0]!.labelBlock!
     invalid.nodes[0]!.labelBlock = { ...block, prepared: { ...block.prepared, [field]: field === 'display' ? 'literal' : 'uppercase' } }
     expect(() => certifyLayoutCandidates(graph, resolveRenderStyle({}), [{ strategy: 'changed-interpretation', produce: () => invalid }])).toThrow(/prepared.*text/)
@@ -702,7 +681,7 @@ describe('bounded final layout certification', () => {
 
   test('an authored child frame cannot escape its parent with its members', () => {
     const graph = parseMermaid('flowchart LR\nsubgraph S[Outer]\nsubgraph T[Inner]\nA[Alpha]\nend\nend')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     const outer = invalid.groups[0]!, inner = outer.children[0]!
     const dx = outer.x + outer.width + 30 - inner.x
     inner.x += dx
@@ -713,7 +692,7 @@ describe('bounded final layout certification', () => {
 
   test('exhaustion stops after four attempts and never returns the least-bad candidate', () => {
     const graph = parseMermaid('flowchart LR\nA --> B')
-    const invalid = structuredClone(layoutGraphSync(graph))
+    const invalid = structuredClone(basaltLayout(graph))
     invalid.edges[0]!.points = []
     let calls = 0
     const candidates = Array.from({ length: MAX_LAYOUT_CANDIDATES + 3 }, (_, index) => ({
@@ -737,7 +716,7 @@ describe('bounded final layout certification', () => {
 
   test('a title preference preflight exception stays inside its candidate attempt', () => {
     const graph = parseMermaid(source)
-    const clean = { ...layoutGraphSync(graph) }
+    const clean = { ...basaltLayout(graph) }
     let calls = 0
     const positioned = certifyLayoutCandidates(graph, resolveRenderStyle({}), [
       {
@@ -803,7 +782,7 @@ describe('bounded final layout certification', () => {
     new DeferredDependencyError('ELK', async () => {}),
   ])('a non-recoverable %s cannot be hidden by an otherwise clean fallback', error => {
     const graph = parseMermaid(source)
-    const clean = layoutGraphSync(graph)
+    const clean = basaltLayout(graph)
     let alternateCalls = 0
     expect(() =>
       certifyLayoutCandidates(graph, resolveRenderStyle({}), [

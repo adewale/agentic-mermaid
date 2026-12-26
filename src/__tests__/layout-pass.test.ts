@@ -3,12 +3,14 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { complicatedFixtures, simpleFixtures } from '../../eval/visual-rubric/fixtures.ts'
-import type { LayoutPass, MetricBudget, PassContextBase, PassEffect, RubricMetric } from '../layout/pass.ts'
-import * as passContract from '../layout/pass.ts'
-import { DeferredDependencyError } from '../layout/certification-error.ts'
-const { LayoutMetricBudgetError, LayoutPassContractError, runPipeline } = passContract
-import { LAYOUT_PIPELINE, convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
+import { spyOn } from 'bun:test'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import * as routeContractStage from '../basalt/graph/route/contracts.ts'
+import * as layerAlignment from '../layout/passes/layer-alignment.ts'
+import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-layout.ts'
+import { routeStageSnapshot } from './helpers/route-stage-snapshot.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
@@ -18,12 +20,12 @@ const { assessLayout, countOpposingRouteOverlaps, countParallelRouteOverlaps, ha
 import { resolveRenderStyle } from '../styles.ts'
 import { labelRectangle } from '../route-contracts.ts'
 import * as routeContracts from '../route-contracts.ts'
-import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes } from '../layout/passes/index.ts'
+import { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes, alignLayerNodes, bundleEdgePaths } from './helpers/positioned-route-stages.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
 import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
-import type { PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import type { MermaidGraph, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import type { MetricBudget, RubricMetric } from '../layout/pass.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
@@ -32,6 +34,9 @@ import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 // Pass-effect enforcement runs only under the test preload's assertions
 // (AGENTIC_MERMAID_SCENE_ASSERTIONS=1), which the Basalt run turns off.
 const assertionsTest = test.skipIf(process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS !== '1')
+
+// The ELK input Basalt's placement stage builds for a graph.
+const convertToElkFormat = (graph: MermaidGraph) => prepareGraphPlacement(graph, {}, elkPlacementTarget).elkGraph
 
 describe('source-aware ELK child order', () => {
   test.each([
@@ -46,6 +51,45 @@ describe('source-aware ELK child order', () => {
     const elk = convertToElkFormat(parseMermaid('flowchart TD\nsubgraph Z\nB\nA\nA --> B\nend\nC\nC --> A'))
     expect(elk.children!.map(node => node.id)).toEqual(['C', 'Z'])
     expect(elk.children!.find(node => node.id === 'Z')!.children!.map(node => node.id)).toEqual(['A', 'B'])
+  })
+})
+
+// The route-contract stage keeps its routes only within these budgets
+// (ROUTE_CONTRACT_METRIC_BUDGETS); a failure rolls the stage back. Each
+// expected allowance is worked out from the rule, not read from the code.
+describe('route-contract budget arithmetic', () => {
+  const { routeContractBudgetFailure, routeContractMetricChange } = routeContractStage
+  const base = { hard: 3, crossings: 4, endpointApproaches: 2, opposingOverlaps: 1, parallelOverlaps: 2, straight: 6, bends: 10, portRate: 5 }
+  type Metrics = Partial<typeof base>
+  const parallelBudget = { crossings: { worsenBy: 1, whenImproves: 'parallelOverlaps', perImprovement: true } } as const
+  const cases: Array<{ name: string; change: Metrics; fails: { metric: RubricMetric; allowance: number } | null; budgets?: Partial<Record<RubricMetric, MetricBudget>> }> = [
+    { name: 'nothing changes', change: {}, fails: null },
+    { name: 'rate improvements are allowed', change: { portRate: 7, straight: 8 }, fails: null },
+    { name: 'an unbudgeted metric may worsen', change: { crossings: 9, opposingOverlaps: 4 }, fails: null },
+    { name: 'a lost straight run with nothing better', change: { straight: 5 }, fails: { metric: 'straight', allowance: 0 } },
+    { name: 'one straight run per crossing removed', change: { straight: 4, crossings: 2 }, fails: null },
+    { name: 'two straight runs for one crossing', change: { straight: 4, crossings: 3 }, fails: { metric: 'straight', allowance: 1 } },
+    { name: 'only the best improvement counts, not their sum', change: { straight: 3, crossings: 3, hard: 2 }, fails: { metric: 'straight', allowance: 1 } },
+    { name: 'four bends per endpoint approach repaired', change: { bends: 14, endpointApproaches: 1 }, fails: null },
+    { name: 'five bends for one approach', change: { bends: 15, endpointApproaches: 1 }, fails: { metric: 'bends', allowance: 4 } },
+    { name: 'ports yield to fewer bends', change: { portRate: 4, bends: 9 }, fails: null },
+    { name: 'ports yield to fewer opposing overlaps', change: { portRate: 4, opposingOverlaps: 0 }, fails: null },
+    { name: 'ports yield one unit whatever the bends saved', change: { portRate: 3, bends: 6 }, fails: { metric: 'portRate', allowance: 1 } },
+    { name: 'ports do not yield to nothing', change: { portRate: 4 }, fails: { metric: 'portRate', allowance: 0 } },
+    { name: 'improve-only allows no worsening', change: { portRate: 4, bends: 0 }, fails: { metric: 'portRate', allowance: 0 }, budgets: { portRate: 'improve-only' } },
+    { name: 'each extra crossing needs a repaired parallel overlap', change: { crossings: 6, parallelOverlaps: 0 }, fails: null, budgets: parallelBudget },
+    { name: 'two crossings for one overlap', change: { crossings: 6, parallelOverlaps: 1 }, fails: { metric: 'crossings', allowance: 1 }, budgets: parallelBudget },
+    { name: 'bend reduction does not pay for a crossing', change: { crossings: 5, bends: 0 }, fails: { metric: 'crossings', allowance: 0 }, budgets: parallelBudget },
+  ]
+  test.each(cases)('$name', ({ change, fails, budgets }) => {
+    const failure = routeContractBudgetFailure(base, { ...base, ...change }, budgets)
+    expect(failure ? { metric: failure.metric, allowance: failure.allowance } : null).toEqual(fails)
+  })
+
+  test('a missing or non-finite reading fails closed', () => {
+    expect(() => routeContractMetricChange(base, { ...base, straight: Number.NaN }, 'straight')).toThrow(/no finite measurement for straight/)
+    const { hard: _missing, ...noHard } = base
+    expect(() => routeContractBudgetFailure(noHard, { ...noHard, straight: 5 })).toThrow(/no finite measurement for hard/)
   })
 })
 
@@ -80,68 +124,6 @@ describe('a pass that worsens its own metric keeps its earlier routes', () => {
 })
 
 describe('declared pass budgets on actual ELK geometry', () => {
-  test('duplicate lane repair cannot precede symmetric parallel repair', () => {
-    const graph = parseMermaid(`flowchart TD
-N0((ok))
-N1((warnings))
-N2(["same word ok"])
-N3(["validate input"])
-N4[(warnings)]
-N4 --->|ok| N1
-N4 ---> N1
-N4 ===>|same word ok| N1
-N0 ===> N2
-N0 -->|warnings| N2
-N1 --> N3
-N1 -->|process the request| N3
-N1 ---> N3
-N2 --->|a longer label goes here| N4`)
-    const pipeline = LAYOUT_PIPELINE as Array<(typeof LAYOUT_PIPELINE)[number]>
-    const symmetric = pipeline.findIndex(pass => pass.id === 'applySymmetricParallelEdgeLanes')
-    const duplicate = pipeline.findIndex(pass => pass.id === 'applyParallelDuplicateLanes')
-    const first = pipeline[symmetric]!, second = pipeline[duplicate]!
-    pipeline[symmetric] = second
-    pipeline[duplicate] = first
-    try {
-      expect(() => withPerformanceExperiments([], () => layoutGraphSync(graph))).toThrow(/applyParallelDuplicateLanes.*must run after.*applySymmetricParallelEdgeLanes/)
-    } finally {
-      pipeline[symmetric] = first
-      pipeline[duplicate] = second
-    }
-  })
-
-  test.each(['LR', 'RL', 'TD', 'BT'] as const)('%s: final closure repairs a late false bundle certificate before public output', direction => {
-    // LAYOUT_PIPELINE is the original pipeline's pass list.
-    onOriginalPath(() => withPerformanceExperiments(['text-spans'], () => {
-      const source = `flowchart ${direction}\nA[Start] --> B[Done]`
-      const baseline = renderMermaidSVG(source, { embedFontImport: false })
-      // The injected route fault must originate at a route-writing owner.
-      const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'settleEdgeLabels')!, run = pass.run
-      let injected = 0
-      pass.run = context => {
-        run(context)
-        const edge = context.edges[0]!, a = edge.points[0]!, b = edge.points.at(-1)!
-        const horizontal = direction === 'LR' || direction === 'RL'
-        const first = horizontal ? a.x + (b.x - a.x) / 3 : a.y + (b.y - a.y) / 3
-        const second = horizontal ? a.x + (b.x - a.x) * 2 / 3 : a.y + (b.y - a.y) * 2 / 3
-        edge.points = horizontal
-          ? [a, { x: first, y: a.y }, { x: first, y: a.y + 12 }, { x: second, y: a.y + 12 }, { x: second, y: b.y }, b]
-          : [a, { x: a.x, y: first }, { x: a.x + 12, y: first }, { x: a.x + 12, y: second }, { x: b.x, y: second }, b]
-        const { straightened: _straightened, ...saved } = edge.routeCertificate!
-        edge.routeCertificate = { ...saved, invariant: 'bundle', bendCount: 4 }
-        injected++
-      }
-      try {
-        expect(renderMermaidSVG(source, { embedFontImport: false })).toBe(baseline)
-        const verified = verifyMermaid(source)
-        expect(verified.ok).toBe(true)
-        expect(verified.warnings).toEqual([])
-        expect(verified.layout.edges[0]!.path).toHaveLength(2)
-        expect(injected).toBeGreaterThanOrEqual(2)
-      } finally { pass.run = run }
-    }))
-  })
-
   test.each([
     ['canonical reciprocal ports', `flowchart LR
 N0{{warnings}}
@@ -182,55 +164,57 @@ S1["same word ok"] --> D`],
     ['detached feedback endpoint', 'flowchart TD\nS0["warnings"] --> H["hub"]\nS1["ok"] --> H\nS2["same word ok"] --> H\nS3["a longer label goes here"] --> H\nH --> T["out"]\nT --> S3'],
   ])('route certification may repair an infeasible early route: %s', (_name, source) => {
     const graph = parseMermaid(source)
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'applyRouteContracts')!, run = pass.run
     const repairs: Array<{ bundled: boolean; placement: unknown; before: number; after: number }> = []
-    pass.run = context => {
-      const measure = () => measureRubricMetrics(graph, { nodes: context.nodes, edges: context.edges, groups: context.groups, width: 0, height: 0 }, ['hard', 'endpointApproaches'], context.style)
-      const before = measure()
-      run(context)
-      const after = measure()
-      repairs.push({
-        bundled: context.mergeEdges,
-        placement: context.elkResult,
-        before: before.hard! + before.endpointApproaches!,
-        after: after.hard! + after.endpointApproaches!,
-      })
+    // Basalt's contract stage runs between these two observations.
+    let before: number | undefined
+    const measure = (state: Parameters<Parameters<typeof withRouteStageObserver>[0]>[1]) => {
+      const snapshot = routeStageSnapshot(state)
+      const metrics = measureRubricMetrics(state.graph, { ...snapshot, width: 0, height: 0 }, ['hard', 'endpointApproaches'], state.setup.style)
+      return metrics.hard! + metrics.endpointApproaches!
     }
-    try {
-      const positioned = layoutGraphSync(graph)
-      expect(positioned.edges).toHaveLength(graph.edges.length)
-      expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
-      // These feasible fixtures need at most two placement strategies, followed
-      // by one unbundled proposal on the selected placement. Every producer must
-      // independently repair an infeasible route or preserve an already clean
-      // route before its completed geometry is scored.
-      const bundled = repairs.filter(repair => repair.bundled)
-      const unbundled = repairs.filter(repair => !repair.bundled)
-      expect(bundled.length).toBeGreaterThanOrEqual(1)
-      expect(bundled.length).toBeLessThanOrEqual(2)
-      expect(unbundled.length).toBeLessThanOrEqual(1)
-      for (const repair of repairs) {
-        expect(repair.after).toBe(0)
-        if (repair.before > 0) expect(repair.after).toBeLessThan(repair.before)
-      }
-      for (const repair of unbundled) {
-        expect(bundled.some(previous => previous.placement === repair.placement)).toBe(true)
-        expect(repairs.at(-1)).toBe(repair)
-      }
-    } finally { pass.run = run }
+    const positioned = withRouteStageObserver((pass, state, ran) => {
+      if (pass === 'exchangeCrossedArrivals') before = measure(state)
+      if (pass === 'applyRouteContracts' && ran) repairs.push({ bundled: state.setup.mergeEdges, placement: state.placement, before: before!, after: measure(state) })
+    }, () => layoutGraphSync(graph))
+    expect(positioned.edges).toHaveLength(graph.edges.length)
+    expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
+    // These feasible fixtures need at most two placement strategies, followed
+    // by one unbundled proposal on the selected placement. Every producer must
+    // independently repair an infeasible route or preserve an already clean
+    // route before its completed geometry is scored.
+    const bundled = repairs.filter(repair => repair.bundled)
+    const unbundled = repairs.filter(repair => !repair.bundled)
+    expect(bundled.length).toBeGreaterThanOrEqual(1)
+    expect(bundled.length).toBeLessThanOrEqual(2)
+    expect(unbundled.length).toBeLessThanOrEqual(1)
+    for (const repair of repairs) {
+      expect(repair.after).toBe(0)
+      if (repair.before > 0) expect(repair.after).toBeLessThan(repair.before)
+    }
+    for (const repair of unbundled) {
+      expect(bundled.some(previous => previous.placement === repair.placement)).toBe(true)
+      expect(repairs.at(-1)).toBe(repair)
+    }
   })
 
   // Both draw A --> B as ELK placed it: one straight arrow, port to port.
   test('canonical contacts cannot yield without a measured higher-priority repair', () => {
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'applyRouteContracts')!, run = pass.run
-    let calls = 0, drawn: ReturnType<typeof passRollbacks<PositionedGraph>> | undefined
-    pass.run = context => {
-      calls++; run(context)
-      context.edges[0]!.points = context.edges[0]!.points.map(point => ({ x: point.x, y: point.y + 3 }))
-    }
+    // Basalt's contract stage, with its route producer moving A --> B 3px
+    // off its canonical contacts inside the stage's measured interval.
+    const stage = routeContractStage.runRouteContractStage, produce = routeContracts.applyRouteContractGeometry
+    let calls = 0, inStage = false, drawn: ReturnType<typeof passRollbacks<PositionedGraph>> | undefined
+    const stages = spyOn(routeContractStage, 'runRouteContractStage').mockImplementation((state, parallel) => {
+      calls++; inStage = true
+      try { return stage(state, parallel) } finally { inStage = false }
+    })
+    const producers = spyOn(routeContracts, 'applyRouteContractGeometry').mockImplementation((access, options) => {
+      const result = produce(access, options)
+      if (inStage) { const edge = access.edges[0]!; access.setPoints(edge, access.points(edge).map(point => ({ x: point.x, y: point.y + 3 }))) }
+      return result
+    })
     // Pin ELK's canonical straight contact rather than the forest's dogleg.
     const draw = () => withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA-->B')))
-    try { drawn = passRollbacks(draw) } finally { pass.run = run }
+    try { drawn = passRollbacks(draw) } finally { stages.mockRestore(); producers.mockRestore() }
     expect(drawn.rollbacks).toEqual(['applyRouteContracts:portRate'])
     expect(drawn.result.edges[0]!.points).toEqual(draw().edges[0]!.points)
     expect(drawn.result.certification?.status).toBe('passed')
@@ -283,46 +267,29 @@ S1["same word ok"] --> D`],
     expect(bundled.has(subject)).toBe(false)
   })
   test('the engine undoes actual detour bends without another candidate or audit options', () => {
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'alignLayerNodes')!
-    const run = pass.run
+    // Basalt's layer stage, with its controller adding detour bends to A --> B.
+    const align = layerAlignment.alignLayerGeometry
     let producerCalls = 0
-    pass.run = context => {
+    const spy = spyOn(layerAlignment, 'alignLayerGeometry').mockImplementation((access, direction) => {
       producerCalls++
-      run(context)
-      const edge = context.edges[0]!
-      const start = edge.points[0]!, end = edge.points.at(-1)!
-      edge.points = [
+      align(access, direction)
+      const edge = access.edges[0]!, points = access.points(edge)
+      const start = points[0]!, end = points.at(-1)!
+      access.setPoints(edge, [
         start,
         { x: start.x + 8, y: start.y },
         { x: start.x + 8, y: start.y + 12 },
         { x: end.x - 8, y: start.y + 12 },
         { x: end.x - 8, y: end.y },
         end,
-      ]
-    }
+      ])
+    })
     const draw = () => withPerformanceExperiments([], () => layoutGraphSync(parseMermaid('flowchart LR\nA --> B')))
     let drawn: ReturnType<typeof passRollbacks<PositionedGraph>> | undefined
-    try { drawn = passRollbacks(draw) } finally { pass.run = run }
+    try { drawn = passRollbacks(draw) } finally { spy.mockRestore() }
     expect(drawn.rollbacks).toEqual(['alignLayerNodes:bends'])
     expect(drawn.result.edges[0]!.points).toEqual(draw().edges[0]!.points)
     expect(producerCalls).toBe(1)
-  })
-
-  test('a late edge pass moving a frozen node is a production contract failure, not a fallback candidate', () => {
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'settleEdgeLabels')!
-    const run = pass.run
-    let calls = 0, failure: unknown
-    pass.run = context => { calls++; run(context); context.nodes[0]!.x += 9 }
-    try {
-      layoutGraphSync(parseMermaid('flowchart LR\nA --> B'))
-    } catch (error) {
-      failure = error
-    } finally {
-      pass.run = run
-    }
-    expect(failure).toBeInstanceOf(LayoutPassContractError)
-    expect(failure).toMatchObject({ pass: 'settleEdgeLabels', contract: 'freeze' })
-    expect(calls).toBe(1)
   })
 
   // frankenmermaid#14 in accessible-high-contrast: E, in an LR group of a TB
@@ -402,7 +369,7 @@ S1["same word ok"] --> D`],
     if (retained) for (const edge of edges) expect(edge.labelBlock).toBe(block)
   })
 
-  test.each([false, true])('mixed duplicate admission proves the label seat it publishes (label preservation: %s)', preserveLabels => {
+  test('mixed duplicate admission proves the label seat it publishes', () => {
     const graph = parseMermaid('flowchart LR\nA-->B\nA-->|first<br/>second<br/>third|B\nO\nP\nQ')
     const nodes: PositionedNode[] = [
       { id: 'A', label: 'A', shape: 'rectangle', x: 0, y: 0, width: 120, height: 160 },
@@ -420,7 +387,7 @@ S1["same word ok"] --> D`],
       ...(edge.label ? { labelPosition: { x: 260, y: 80 } } : {}),
     }))
     const style = resolveRenderStyle()
-    applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style, preserveLabels ? style : undefined)
+    applyParallelDuplicateLanes(nodes, edges, [], graph, new Set(), style)
     expect(countParallelRouteOverlaps(edges)).toBe(0)
     const box = labelRectangle(edges[1]!, style)!
     expect(box.x).toBeGreaterThan(285)
@@ -629,29 +596,27 @@ S1["same word ok"] --> D`],
     ['unmarked twins only', 'graph RL\n  Top -.- Bot\n  Top -.- Bot\n  Top -.- Bot'],
     ['another marker kind', 'graph RL\n  Bot --> Top\n  Bot -.- Top\n  Bot --o Top'],
   ])('port-lane centering preserves contacts and route simplicity across placement proposals: %s', (_name, source) => {
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'alignPortLanes')!, run = pass.run
     const samples: Array<{ before: ReturnType<typeof measureRubricMetrics>; after: ReturnType<typeof measureRubricMetrics> }> = []
-    pass.run = context => {
-      const metrics = () => measureRubricMetrics(context.graph, { nodes: context.nodes, edges: context.edges, groups: context.groups, width: 0, height: 0 }, ['portRate', 'bends', 'straight'], context.style, context.bundled)
-      const before = metrics(), rollback = run(context)
-      samples.push({ before, after: metrics() })
-      return rollback
+    // Basalt's port-lane stage runs between these two observations.
+    let before: ReturnType<typeof measureRubricMetrics> | undefined
+    const metrics = (state: Parameters<Parameters<typeof withRouteStageObserver>[0]>[1]) => {
+      const snapshot = routeStageSnapshot(state)
+      return measureRubricMetrics(state.graph, { ...snapshot, width: 0, height: 0 }, ['portRate', 'bends', 'straight'], state.setup.style, snapshot.bundled)
     }
-    try {
-      // Under the Basalt run, the public render lays the graph out through
-      // Basalt's port of the pass.
-      expect(passRollbacks(() => renderMermaidSVG(source)).rollbacks).toEqual([])
-      expect(verifyMermaid(source).ok).toBe(true)
-      const positioned = layoutGraphSync(parseMermaid(source))
-      expect(positioned.certification?.status).toBe('passed')
-      expect(samples.length).toBeGreaterThan(0)
-      for (const { before, after } of samples) {
-        expect(after.portRate!).toBeGreaterThanOrEqual(before.portRate!)
-        expect(after.portRate!).toBeGreaterThanOrEqual(0.25)
-        expect(after.bends!).toBeLessThanOrEqual(before.bends!)
-        expect(after.straight!).toBeGreaterThanOrEqual(before.straight!)
-      }
-    } finally { pass.run = run }
+    expect(passRollbacks(() => renderMermaidSVG(source)).rollbacks).toEqual([])
+    expect(verifyMermaid(source).ok).toBe(true)
+    const positioned = withRouteStageObserver((pass, state, ran) => {
+      if (pass === 'equalizePeerNodeDimensions') before = metrics(state)
+      if (pass === 'alignPortLanes' && ran) samples.push({ before: before!, after: metrics(state) })
+    }, () => layoutGraphSync(parseMermaid(source)))
+    expect(positioned.certification?.status).toBe('passed')
+    expect(samples.length).toBeGreaterThan(0)
+    for (const { before, after } of samples) {
+      expect(after.portRate!).toBeGreaterThanOrEqual(before.portRate!)
+      expect(after.portRate!).toBeGreaterThanOrEqual(0.25)
+      expect(after.bends!).toBeLessThanOrEqual(before.bends!)
+      expect(after.straight!).toBeGreaterThanOrEqual(before.straight!)
+    }
   })
 
   test('canonical contacts can yield when route certification repairs an actual diagonal', () => {
@@ -672,19 +637,18 @@ S1["same word ok"] --> D`],
 
   test('canonical contacts may yield to separating actual opposing shared ink', () => {
     const graph = parseMermaid('flowchart LR\nN2-->N3\nN4-->N0\nN2-.-N0\nN0-->N2\nN4-->N1')
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'applyRouteContracts')!, run = pass.run
     const overlaps: number[] = []
-    pass.run = context => { overlaps.push(countOpposingRouteOverlaps(context.edges)); run(context); overlaps.push(countOpposingRouteOverlaps(context.edges)) }
-    try {
-      const positioned = layoutGraphSync(graph)
-      expect(positioned.certification?.status).toBe('passed')
-      // The generic bundler no longer admits a junction that lays N4's
-      // fan-out elbow along N0->N2, so contracts receive no opposing ink here.
-      // N4->N0 then enters N0 on its own lane instead of N0's centre port.
-      expect(overlaps).toEqual([0, 0])
-      expect(assessLayout(graph, positioned).metrics.portEndpointRate).toBeGreaterThanOrEqual(0.5)
-      expect(assessLayout(graph, positioned).metrics.edgeCrossings).toBe(0)
-    } finally { pass.run = run }
+    // Basalt's contract stage runs between these two observations.
+    const positioned = withRouteStageObserver((pass, state, ran) => {
+      if (pass === 'exchangeCrossedArrivals' || pass === 'applyRouteContracts' && ran) overlaps.push(countOpposingRouteOverlaps(routeStageSnapshot(state).edges))
+    }, () => layoutGraphSync(graph))
+    expect(positioned.certification?.status).toBe('passed')
+    // The generic bundler no longer admits a junction that lays N4's
+    // fan-out elbow along N0->N2, so contracts receive no opposing ink here.
+    // N4->N0 then enters N0 on its own lane instead of N0's centre port.
+    expect(overlaps).toEqual([0, 0])
+    expect(assessLayout(graph, positioned).metrics.portEndpointRate).toBeGreaterThanOrEqual(0.5)
+    expect(assessLayout(graph, positioned).metrics.edgeCrossings).toBe(0)
     // Contracts still own the repair when handed that shared lane: the straight
     // reciprocal gives up its canonical contacts to leave the bundled elbow.
     const box = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 60, height: 36.9 })
@@ -705,433 +669,6 @@ S1["same word ok"] --> D`],
   test.each([...simpleFixtures(), ...complicatedFixtures()])('$id', fixture => {
     const positioned = layoutGraphSync(parseMermaid(fixture.source))
     expect(positioned.certification?.status).toBe('passed')
-  })
-})
-
-describe('runPipeline invariant enforcement', () => {
-  interface TestCtx extends PassContextBase {
-    log: string[]
-    edges?: Array<{ points: Array<{ x: number; y: number }>; labelPosition?: { x: number; y: number }; routeCertificate?: unknown }>
-  }
-  // Routes are values between passes (frozen under test assertions): a fake
-  // pass publishes a new points array or label position, as real passes do.
-  const movePoint = (c: TestCtx, index: number, y: number): void => {
-    const edge = c.edges![0]!
-    edge.points = edge.points.map((point, at) => (at === index ? { ...point, y } : point))
-  }
-  const moveLabel = (c: TestCtx, y: number): void => {
-    const edge = c.edges![0]!
-    edge.labelPosition = { ...edge.labelPosition!, y }
-  }
-  const mkPass = (over: Partial<LayoutPass<TestCtx>> & { id: string }): LayoutPass<TestCtx> => ({
-    doc: '',
-    after: [],
-    mutates: ['edges'],
-    run: c => {
-      c.log.push(over.id)
-    },
-    ...over,
-  })
-  const checkpoint = (c: TestCtx) => {
-    const nodes = c.nodes.map(node => ({ node, before: { ...node } }))
-    return () => { for (const { node, before } of nodes) Object.assign(node, before) }
-  }
-  const moveFirstNode = (c: TestCtx) => {
-    const n = c.nodes[0]
-    if (n) n.x = 9
-  }
-
-  test('captures ordered own budget entries and keeps allowance conditions live', () => {
-    const reads: string[] = []
-    const budget = { worsenBy: 0, whenImproves: 'bends' as RubricMetric }
-    const budgets = Object.create({ hard: 'improve-only' }) as Partial<Record<RubricMetric, MetricBudget>>
-    Object.defineProperties(budgets, {
-      symErr: { enumerable: true, get: () => { reads.push('symErr'); return budget } },
-      bends: { enumerable: true, get: () => { reads.push('bends'); return 'improve-only' } },
-    })
-    const requested: RubricMetric[][] = []
-    const context: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    runPipeline(context, [mkPass({ id: 'live-budget', mutates: ['positions'], mayChangeMetrics: budgets, run: c => {
-      c.nodes[0]!.x = 1
-      budget.worsenBy = 1
-      budget.whenImproves = 'crossings'
-      budgets.portRate = 'improve-only'
-    } })], { checkpoint, measureMetrics: (c, metrics) => {
-      requested.push([...metrics])
-      return { symErr: c.nodes[0]!.x, bends: 0, crossings: 1 - c.nodes[0]!.x }
-    } })
-    expect(reads).toEqual(['symErr', 'bends'])
-    expect(requested).toEqual([['symErr', 'bends'], ['symErr', 'bends']])
-  })
-
-  test('a provider suspended during measurement escapes for the async entry to replay', () => {
-    // The lazy browser build's indexed crossing counter first suspends inside
-    // a pass budget measurement; a contract failure would end the render.
-    const suspended = new DeferredDependencyError('Indexed crossings', async () => {})
-    const pass = mkPass({ id: 'suspended-measurement', mayChangeMetrics: { crossings: 'improve-only' } })
-    let failure: unknown
-    try { runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { checkpoint, measureMetrics: () => { throw suspended } }) } catch (error) { failure = error }
-    expect(failure).toBe(suspended)
-    expect(() => runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { checkpoint, measureMetrics: () => { throw new Error('broken') } })).toThrow(LayoutPassContractError)
-  })
-
-  test('requested arrays belong to one run even if custom measurement mutates them', () => {
-    const starts: RubricMetric[][] = []
-    const pass = mkPass({ id: 'request-ownership', mayChangeMetrics: { bends: 'improve-only' } })
-    for (let run = 0; run < 2; run++) {
-      let first = true
-      runPipeline({ frozen: false, nodes: [], log: [] }, [pass], { checkpoint, measureMetrics: (_context, metrics) => {
-        if (first) {
-          starts.push([...metrics])
-          const mutable = metrics as RubricMetric[]
-          mutable.push('hard')
-          first = false
-        }
-        return { bends: 0, hard: 0 }
-      } })
-    }
-    expect(starts).toEqual([['bends'], ['bends']])
-  })
-
-  test('runs passes in array order and honors enabled()', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [], log: [] }
-    runPipeline(ctx, [mkPass({ id: 'a' }), mkPass({ id: 'b', enabled: () => false }), mkPass({ id: 'c' })])
-    expect(ctx.log).toEqual(['a', 'c'])
-  })
-
-  test('production ordering rejects an out-of-order `after`', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [], log: [] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'b', after: ['a'] }), mkPass({ id: 'a' })])).toThrow(/must run after/)
-  })
-
-  test('a positions pass moving a frozen node always fails', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'freeze', freezesNodes: true }), mkPass({ id: 'move', mutates: ['positions'], run: moveFirstNode })])).toThrow(/freeze/)
-  })
-
-  assertionsTest('before the freeze, under assertions, boxes change only as a pass declares', () => {
-    const run = (mutates: PassEffect[], change: (ctx: TestCtx) => void) => () =>
-      runPipeline({ frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }, [mkPass({ id: 'p', mutates, run: change })])
-    const move = (ctx: TestCtx) => { ctx.nodes[0]!.x = 3 }
-    const resize = (ctx: TestCtx) => { ctx.nodes[0]!.width = 3 }
-    expect(run(['edges'], move)).toThrow(/LayoutPass effects: 'p'/)
-    expect(run(['positions'], resize)).toThrow(/LayoutPass effects: 'p'/)
-    expect(run(['dimensions'], move)).toThrow(/LayoutPass effects: 'p'/)
-    expect(run(['positions'], move)).not.toThrow()
-    expect(run(['dimensions'], resize)).not.toThrow()
-  })
-
-  test('a whole-graph translate after the freeze is allowed', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'freeze', freezesNodes: true }), mkPass({ id: 'translate', mutates: ['translate'], run: moveFirstNode })])).not.toThrow()
-    expect(ctx.nodes[0]!.x).toBe(9)
-  })
-
-  test('a post-freeze edge rewrite dropping its certificate always fails', () => {
-    const ctx: TestCtx = {
-      frozen: false,
-      nodes: [],
-      edges: [
-        {
-          points: [
-            { x: 0, y: 0 },
-            { x: 10, y: 0 },
-          ],
-          routeCertificate: { invariant: 'straight' },
-        },
-      ],
-      log: [],
-    }
-    expect(() =>
-      runPipeline(
-        ctx,
-        [
-          mkPass({ id: 'freeze', freezesNodes: true }),
-          mkPass({
-            id: 'bad-edge-rewrite',
-            mutates: ['edges'],
-            run: c => {
-              c.edges![0]!.points = [
-                { x: 0, y: 0 },
-                { x: 5, y: 5 },
-                { x: 10, y: 0 },
-              ]
-              c.edges![0]!.routeCertificate = undefined
-            },
-          }),
-        ],
-      ),
-    ).toThrow(/routeCertificate/)
-  })
-
-  test('a post-freeze edge rewrite reissuing its certificate is allowed', () => {
-    const ctx: TestCtx = {
-      frozen: false,
-      nodes: [],
-      edges: [
-        {
-          points: [
-            { x: 0, y: 0 },
-            { x: 10, y: 0 },
-          ],
-          routeCertificate: { invariant: 'straight' },
-        },
-      ],
-      log: [],
-    }
-    expect(() =>
-      runPipeline(
-        ctx,
-        [
-          mkPass({ id: 'freeze', freezesNodes: true }),
-          mkPass({
-            id: 'good-edge-rewrite',
-            mutates: ['edges'],
-            run: c => {
-              c.edges![0]!.points = [
-                { x: 0, y: 0 },
-                { x: 5, y: 5 },
-                { x: 10, y: 0 },
-              ]
-              c.edges![0]!.routeCertificate = { invariant: 'explained-detour' }
-            },
-          }),
-        ],
-      ),
-    ).not.toThrow()
-    expect(ctx.edges![0]!.points).toEqual([{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 0 }])
-    expect(ctx.edges![0]!.routeCertificate).toEqual({ invariant: 'explained-detour' })
-  })
-
-  test('production rejects node movement even from a pass declaring only edge effects', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'freeze', freezesNodes: true }), mkPass({ id: 'move', mutates: ['edges'], run: moveFirstNode })])).toThrow(/freeze/)
-  })
-
-  test('declaring translate does not permit non-uniform node movement', () => {
-    const ctx: TestCtx = { frozen: true, nodes: [{ x: 0, y: 0, width: 1, height: 1 }, { x: 10, y: 0, width: 1, height: 1 }], log: [] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'false-translate', mutates: ['translate'], run: moveFirstNode })])).toThrow(/uniform translation/)
-  })
-
-  test('a translation must move retained groups, routes and labels with the nodes', () => {
-    const ctx: TestCtx = {
-      frozen: true, log: [], nodes: [{ x: 0, y: 0, width: 1, height: 1 }],
-      groups: [{ id: 'parent', x: -2, y: -2, width: 5, height: 5 }],
-      edges: [{ points: [{ x: 1, y: 0 }, { x: 10, y: 0 }], labelPosition: { x: 5, y: 0 }, routeCertificate: {} }],
-    }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'leaves-group-behind', mutates: ['translate'], run: moveFirstNode })])).toThrow(/uniform translation/)
-    ctx.nodes[0]!.x = 0
-    expect(() => runPipeline(ctx, [mkPass({ id: 'complete-translate', mutates: ['translate'], run: c => {
-      c.nodes[0]!.x += 9
-      c.groups![0]!.x += 9
-      const edge = c.edges![0]!
-      edge.points = edge.points.map(point => ({ ...point, x: point.x + 9 }))
-      edge.labelPosition = { ...edge.labelPosition!, x: edge.labelPosition!.x + 9 }
-    } })])).not.toThrow()
-  })
-
-  assertionsTest('routes are values between passes and after them: an in-place edit throws', () => {
-    const edges = [{ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], labelPosition: { x: 5, y: 0 } }]
-    expect(() => runPipeline({ frozen: false, nodes: [], log: [], edges: structuredClone(edges) }, [mkPass({ id: 'edits-point', run: c => { c.edges![0]!.points[1]!.x = 20 } })])).toThrow(TypeError)
-    expect(() => runPipeline({ frozen: false, nodes: [], log: [], edges: structuredClone(edges) }, [mkPass({ id: 'edits-label', run: c => { c.edges![0]!.labelPosition!.x = 6 } })])).toThrow(TypeError)
-    const ctx: TestCtx = { frozen: false, nodes: [], log: [], edges: structuredClone(edges) }
-    runPipeline(ctx, [mkPass({ id: 'publishes', run: c => movePoint(c, 1, 3) })])
-    expect(ctx.edges![0]!.points[1]).toEqual({ x: 10, y: 3 })
-    expect(() => { ctx.edges![0]!.points[1]!.x = 11 }).toThrow(TypeError)
-  })
-
-  test('an existing certificate is stale after a post-freeze route rewrite', () => {
-    const ctx: TestCtx = { frozen: true, nodes: [], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], routeCertificate: { invariant: 'straight' } }] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'stale-certificate', run: c => { const edge = c.edges![0]!; edge.points = [edge.points[0]!, { x: 5, y: 5 }, ...edge.points.slice(1)] } })])).toThrow(/re-issuing routeCertificate/)
-  })
-
-  test('onAfterPass fires only for passes that actually ran', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [], log: [] }
-    const fired: string[] = []
-    runPipeline(ctx, [mkPass({ id: 'a' }), mkPass({ id: 'skip', enabled: () => false }), mkPass({ id: 'b' })], {
-      onAfterPass: p => {
-        fired.push(p.id)
-      },
-    })
-    expect(fired).toEqual(['a', 'b'])
-  })
-
-  test('diagnostic observation scopes restore on throw and exclude reentrant pipelines', () => {
-    const run = () => runPipeline<TestCtx>({ frozen: false, nodes: [], log: [] }, [mkPass({ id: 'a' }), mkPass({ id: 'skip', enabled: () => false })])
-    const outer: string[] = [], inner: string[] = []
-    passContract.withLayoutPassObserver(pass => {
-      outer.push(pass)
-      run() // The callback's own pipeline must not recursively observe itself.
-    }, () => {
-      run()
-      expect(() => passContract.withLayoutPassObserver(pass => { inner.push(pass); throw new Error('observer failed') }, run)).toThrow('observer failed')
-      run()
-      expect(() => passContract.withLayoutPassObserver(() => {}, () => Promise.resolve())).toThrow('must be synchronous')
-      run()
-    })
-    run() // No observation may leak out of the synchronous scope.
-    expect(outer).toEqual(['initial', 'a', 'initial', 'a', 'initial', 'a'])
-    expect(inner).toEqual(['initial'])
-  })
-
-  test.each(['bends', 'hard'] as const)('a pass that exceeds its %s allowance is undone and reported, and later passes run', metric => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    let seen: number | undefined
-    const { rollbacks } = passRollbacks(() => runPipeline(ctx, [
-      mkPass({ id: 'reroute', mayChangeMetrics: { [metric]: { worsenBy: 2 } }, run: moveFirstNode }),
-      mkPass({ id: 'dependent', after: ['reroute'], run: c => { seen = c.nodes[0]!.x } }),
-    ], { checkpoint, measureMetrics: c => ({ [metric]: c.nodes[0]!.x }) }))
-    expect(rollbacks).toEqual([`reroute:${metric}`])
-    expect(seen).toBe(0)
-  })
-
-  test('a losing cosmetic proposal restores its owned geometry before dependent passes', () => {
-    const node = { x: 0, y: 0, width: 1, height: 1 }
-    const ctx: TestCtx = { frozen: false, nodes: [node], log: [] }
-    const executions: string[] = []
-    runPipeline(ctx, [mkPass({ id: 'proposal', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
-      executions.push('proposal')
-      const x = c.nodes[0]!.x
-      c.nodes[0]!.x = 9
-      return () => { executions.push('rollback'); c.nodes[0]!.x = x }
-    } }), mkPass({ id: 'dependent', after: ['proposal'], run: c => { executions.push('dependent'); expect(c.nodes[0]).toBe(node); expect(node.x).toBe(0) } })], {
-      measureMetrics: c => ({ symErr: c.nodes[0]!.x, hard: 0 }),
-    })
-    expect(executions).toEqual(['proposal', 'rollback', 'dependent'])
-    expect(ctx.nodes[0]).toBe(node)
-    expect(node.x).toBe(0)
-  })
-
-  test.each(['hard', 'freeze', 'measurement'] as const)('a cosmetic rollback cannot conceal a %s failure', kind => {
-    const ctx: TestCtx = { frozen: kind === 'freeze', nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    let restored = false
-    const pass = mkPass({ id: 'invalid', proposal: true, mayChangeMetrics: { [kind === 'hard' ? 'hard' : 'symErr']: 'improve-only' }, run: c => {
-      c.nodes[0]!.x = 9
-      return () => { restored = true; c.nodes[0]!.x = 0 }
-    } })
-    expect(() => runPipeline(ctx, [pass], { measureMetrics: c => kind === 'measurement' ? { symErr: Number.NaN } : { hard: c.nodes[0]!.x, symErr: c.nodes[0]!.x } })).toThrow()
-    expect(restored).toBe(false)
-  })
-
-  test.each([9, 2])('an incomplete cosmetic rollback cannot leave symmetry at %s', restored => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    const proposal = mkPass({ id: 'incomplete', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
-      c.nodes[0]!.x = 9
-      return () => { c.nodes[0]!.x = restored }
-    } })
-    expect(() => runPipeline(ctx, [proposal], { measureMetrics: c => ({ symErr: c.nodes[0]!.x, hard: 0 }) }))
-      .toThrow(LayoutMetricBudgetError)
-  })
-
-  test('a cosmetic rollback cannot introduce an undeclared hard regression', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }] }
-    const proposal = mkPass({ id: 'invalid-restore', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
-      movePoint(c, 1, 1)
-      return () => { movePoint(c, 1, 0); c.nodes[0]!.x = 99 }
-    } })
-    expect(() => runPipeline(ctx, [proposal], { measureMetrics: c => ({ symErr: c.edges![0]!.points[1]!.y, hard: c.nodes[0]!.x }) }))
-      .toThrow(/invalid-restore.*hard.*99/)
-  })
-
-  test('a cosmetic rollback cannot invalidate frozen geometry after repairing its score', () => {
-    const ctx: TestCtx = { frozen: true, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], routeCertificate: {} }] }
-    const proposal = mkPass({ id: 'invalid-restore', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
-      movePoint(c, 1, 1)
-      c.edges![0]!.routeCertificate = {}
-      return () => { movePoint(c, 1, 0); c.nodes[0]!.x = 99 }
-    } })
-    expect(() => runPipeline(ctx, [proposal], { measureMetrics: c => ({ symErr: c.edges![0]!.points[1]!.y, hard: 0 }) }))
-      .toThrow(/invalid-restore.*frozen geometry/)
-  })
-
-  // Undoing the pass that certifies routes leaves them without a certificate,
-  // so a later repair has none to re-issue. No other uncertified route may move.
-  test.each([
-    ['the certifying pass was undone, may be rewritten', 'contracts', false],
-    ['the certifying pass ran and left it so, may not', undefined, true],
-    ['an earlier pass was undone, may not', 'align', true],
-  ] as const)('a frozen route without a certificate, because %s', (_name, undone, throws) => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }] }
-    const budgeted = (id: string) => mkPass({ id, mayChangeMetrics: { bends: 'improve-only' }, freezesNodes: id === 'contracts', run: c => { if (id === undone) moveFirstNode(c) } })
-    const { rollbacks, result } = passRollbacks(() => {
-      try {
-        runPipeline(ctx, [budgeted('align'), budgeted('contracts'), mkPass({ id: 'reroute', run: c => { movePoint(c, 1, 5) } })], { checkpoint, measureMetrics: c => ({ bends: c.nodes[0]!.x }) })
-      } catch (error) { return error }
-    })
-    expect(rollbacks).toEqual(undone ? [`${undone}:bends`] : [])
-    if (throws) expect(result).toMatchObject({ pass: 'reroute', contract: 'certificate' })
-    else expect(result).toBeUndefined()
-  })
-
-  test('a cosmetic rollback cannot leave a stale frozen route certificate', () => {
-    const ctx: TestCtx = { frozen: true, nodes: [], log: [], edges: [{ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], labelPosition: { x: 0.5, y: 0 }, routeCertificate: {} }] }
-    const proposal = mkPass({ id: 'invalid-restore', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
-      moveLabel(c, 1)
-      return () => { moveLabel(c, 0); movePoint(c, 1, 2) }
-    } })
-    expect(() => runPipeline(ctx, [proposal], { measureMetrics: c => ({ symErr: c.edges![0]!.labelPosition!.y, hard: 0 }) }))
-      .toThrow(/re-issuing routeCertificate/)
-  })
-
-  test('returning a rollback requires an explicit cosmetic proposal contract', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [], log: [] }
-    expect(() => runPipeline(ctx, [mkPass({ id: 'undeclared', run: () => () => {} })]))
-      .toThrow(/without declaring a cosmetic proposal/)
-  })
-
-  test('a cosmetic rollback cannot replace a finite score with a non-finite one', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    const proposal = mkPass({ id: 'invalid-restore', proposal: true, mayChangeMetrics: { symErr: 'improve-only' }, run: c => {
-      c.nodes[0]!.x = 9
-      return () => { c.nodes[0]!.x = Number.NaN }
-    } })
-    expect(() => runPipeline(ctx, [proposal], { measureMetrics: c => ({ symErr: c.nodes[0]!.x, hard: 0 }) }))
-      .toThrow(/no finite measurement/)
-  })
-
-  test('rate improvements are allowed and a missing measurement fails closed', () => {
-    const ctx: TestCtx = { frozen: false, nodes: [{ x: 0, y: 0, width: 1, height: 1 }], log: [] }
-    const pass = mkPass({
-      id: 'attach',
-      mutates: ['positions'],
-      mayChangeMetrics: { portRate: 'improve-only' },
-      run: c => {
-        c.nodes[0]!.x = 1
-      },
-    })
-    const measureMetrics = (c: TestCtx) => ({ portRate: c.nodes[0]!.x })
-    expect(passRollbacks(() => runPipeline(ctx, [pass], { checkpoint, measureMetrics })).rollbacks).toEqual([])
-    expect(ctx.nodes[0]!.x).toBe(1)
-    expect(() => runPipeline(ctx, [pass], { checkpoint })).toThrow(/no geometry measurement/)
-    expect(() => runPipeline(ctx, [pass], { measureMetrics })).toThrow(/no geometry checkpoint/)
-  })
-
-  test('ports may yield to fewer bends only when the higher-priority metric improves', () => {
-    const make = (): TestCtx => ({ frozen: false, nodes: [{ x: 1, y: 2, width: 1, height: 1 }], log: [] })
-    const measureMetrics = (c: TestCtx) => ({ portRate: c.nodes[0]!.x, bends: c.nodes[0]!.y })
-    const pass = (removeBends: boolean) =>
-      mkPass({
-        id: 'straighten',
-        mutates: ['positions'],
-        mayChangeMetrics: { portRate: { worsenBy: 1, whenImproves: 'bends' } },
-        run: c => {
-          c.nodes[0]!.x = 0
-          if (removeBends) c.nodes[0]!.y = 0
-        },
-      })
-    const rollbacks = (removeBends: boolean) => passRollbacks(() => runPipeline(make(), [pass(removeBends)], { checkpoint, measureMetrics })).rollbacks
-    expect(rollbacks(true)).toEqual([])
-    expect(rollbacks(false)).toEqual(['straighten:portRate'])
-  })
-
-  test('each extra crossing needs a separately repaired parallel overlap, rather than bend reduction', () => {
-    const make = (): TestCtx => ({ frozen: false, nodes: [{ x: 0, y: 2, width: 5, height: 1 }], log: [] })
-    const measureMetrics = (context: TestCtx) => ({ crossings: context.nodes[0]!.x, parallelOverlaps: context.nodes[0]!.y, bends: context.nodes[0]!.width })
-    const pass = (crossings: number, overlaps: number) => mkPass({ id: 'separate', mutates: ['positions', 'dimensions'], mayChangeMetrics: { crossings: { worsenBy: 1, whenImproves: 'parallelOverlaps', perImprovement: true } }, run: c => { c.nodes[0]!.x = crossings; c.nodes[0]!.y = overlaps; c.nodes[0]!.width = 0 } })
-    const rollbacks = (crossings: number, overlaps: number) => passRollbacks(() => runPipeline(make(), [pass(crossings, overlaps)], { checkpoint, measureMetrics })).rollbacks
-    expect(rollbacks(2, 0)).toEqual([])
-    expect(rollbacks(2, 1)).toEqual(['separate:crossings'])
-    expect(rollbacks(1, 2)).toEqual(['separate:crossings'])
   })
 })
 

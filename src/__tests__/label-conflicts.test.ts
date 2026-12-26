@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test'
-import { addsLabelConflicts, measureLabelConflicts, measureRenderedLabelConflicts, movingCaptionScore } from '../layout/label-conflicts.ts'
+import { measureLabelGeometryConflicts, measureRenderedLabelConflicts, movingCaptionScore } from '../layout/label-conflicts.ts'
+import { positionedCaptionAccess } from '../layout/caption-geometry.ts'
 import { labelSeatPaintContext, labelShafts, orthogonalShaftInk } from '../layout/graph-paint-support.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
@@ -11,6 +12,23 @@ import type { PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode }
 import { rectangleFromEdges } from '../shared/rectangle.ts'
 
 const style = resolveRenderStyle()
+
+type CaptionGraph = Parameters<typeof positionedCaptionAccess>[0]
+/** The shared conflict count Basalt's stages read, over positioned rows. */
+function measureLabelConflicts(graph: CaptionGraph, paint: typeof style, involved?: ReadonlySet<number>) {
+  return measureLabelGeometryConflicts(positionedCaptionAccess(graph, paint), paint, involved)
+}
+/** Whether `trial` routes add a conflict among the `involved` edges, each
+ * side counted afresh as Basalt's arrival trials count it. */
+function addsLabelConflicts(graph: CaptionGraph, trial: PositionedEdge[], paint: typeof style, involved: ReadonlySet<number>): boolean {
+  return measureLabelConflicts({ ...graph, edges: trial }, paint, involved).total > measureLabelConflicts(graph, paint, involved).total
+}
+/** A fresh roster the layout owns, as route extraction fills it. */
+function createLayoutRouteEdges(paint: typeof style): PositionedEdge[] {
+  const edges: PositionedEdge[] = []
+  bindLayoutRouteEligibility(edges, paint)
+  return edges
+}
 
 function edge(overrides: Partial<PositionedEdge> = {}): PositionedEdge {
   return {

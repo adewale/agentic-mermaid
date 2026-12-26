@@ -3881,7 +3881,7 @@ sound. Both reviewers found R31-1 independently.
 - Suggested change: admit `outputOptions` with a budget seeded from the totals the context already recorded (characters, nodes, values), so the walk enforces every aggregate limit; compute the internal share from the receipt object (the literal less its two source strings), not from key names, and delete the spelled-out sums; narrow the regex to the character message.
 - How to confirm: a row in `diagram-work-limits.test.ts`'s layout-limit table: regions of 99,925 leaves refused with the `$.outputOptions…` node error (fails at d48279711), and 100,500 reported as a node error, not `sourceCharacters`.
 
-Response:
+Response: fixed in 8be88c018 (merged with the decision-71/78 batch, c6eeb4926): output options are admitted inside the whole receipt's budget, seeded from the totals the context recorded; the boundary matches 290d0115a (99,924 nodes accepted, 99,925 refused, round 34).
 
 ### R31-2. Minor. ER's painter keeps the deleted pipeline's fallback caption search, which no input reaches
 

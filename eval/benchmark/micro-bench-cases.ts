@@ -84,7 +84,10 @@ const src = {
   agent: () => import('../../src/agent/index.ts'),
   parser: () => import('../../src/parser.ts'),
   source: () => import('../../src/mermaid-source.ts'),
-  layoutEngine: () => import('../../src/layout-engine.ts'),
+  placement: () => import('../../src/basalt/graph/place/setup.ts'),
+  placementTarget: () => import('../../src/basalt/graph/place/target.ts'),
+  topology: () => import('../../src/basalt/graph/place/topology.ts'),
+  publicLayout: () => import('../shared/public-graph-layout.ts'),
   elk: () => import('../../src/elk-instance.ts'),
   rubric: () => import('../../src/layout-rubric.ts'),
   routes: () => import('../../src/route-contracts.ts'),
@@ -661,15 +664,15 @@ export function microCases(): readonly MicroCase[] {
     parseCase('class80', 'class'),
     ...[128, 1024].flatMap(count => [false, true].map(reverse => ({
       id: `layout:model-order-${reverse ? 'reverse' : 'forward'}-${count}`,
-      description: `Convert a ${count}-node sparse chain with ${reverse ? 'reverse-authored' : 'forward'} constraints, without ELK`,
+      description: `Build Basalt's placement input for a ${count}-node sparse chain with ${reverse ? 'reverse-authored' : 'forward'} constraints, without the solver`,
       async setup() {
-        const [{ parseMermaid }, { convertToElkFormat }] = await Promise.all([src.parser(), src.layoutEngine()])
+        const [{ parseMermaid }, { prepareGraphPlacement }, { createPlacementTopology }] = await Promise.all([src.parser(), src.placement(), src.topology()])
         const ids = Array.from({ length: count }, (_, i) => `n${i}`)
         const edges = Array.from({ length: count - 1 }, (_, i) => reverse ? `n${count - 1 - i} --> n${count - 2 - i}` : `n${i} --> n${i + 1}`)
         const graph = parseMermaid(['flowchart TD', ...ids, ...edges].join('\n'))
-        return () => convertToElkFormat(graph)
+        return () => { const { target } = createPlacementTopology(); return target.children(prepareGraphPlacement(graph, {}, target).elkGraph) }
       },
-      check: (result: unknown) => (result as { children?: unknown[] }).children?.length === count,
+      check: (result: unknown) => (result as unknown[] | undefined)?.length === count,
     }))),
     {
       id: 'gantt:calendar-weekends-long',
@@ -694,32 +697,24 @@ export function microCases(): readonly MicroCase[] {
     ...(['flow5', 'tree50', 'mesh50'] as const).map(
       (workload): MicroCase => ({
         id: `layout:elk-${workload}`,
-        description: `convertToElkFormat + elkLayoutSync (ELK alone, our options), ${workload}`,
+        description: `Basalt's placement input as an ELK graph + elkLayoutSync (ELK alone, our options), ${workload}`,
         async setup() {
           const graph = await flowchartGraph(workload)
-          const [{ convertToElkFormat }, { elkLayoutSync }] = await Promise.all([src.layoutEngine(), src.elk()])
-          return { call: () => elkLayoutSync(convertToElkFormat(graph)), input: inputText(convertToElkFormat(graph)) }
+          const [{ prepareGraphPlacement }, { elkPlacementTarget }, { elkLayoutSync }] = await Promise.all([src.placement(), src.placementTarget(), src.elk()])
+          const elkGraph = () => prepareGraphPlacement(graph, {}, elkPlacementTarget).elkGraph
+          return { call: () => elkLayoutSync(elkGraph()), input: inputText(elkGraph()) }
         },
       }),
     ),
-    ...(['tree50', 'mesh50'] as const).map(
-      (workload): MicroCase => ({
-        id: `layout:graph-${workload}`,
-        description: `layoutGraphSync: ELK, passes, route contracts and candidate certification, ${workload}`,
-        async setup() {
-          const graph = await flowchartGraph(workload)
-          const { layoutGraphSync } = await src.layoutEngine()
-          return { call: () => layoutGraphSync(graph), input: inputText(graph) }
-        },
-      }),
-    ),
+    positionCase('tree50'),
+    positionCase('mesh50'),
     {
       id: 'layout:rubric-mesh50',
       description: 'assessLayout (layout rubric) on a positioned mesh50',
       async setup() {
         const graph = await flowchartGraph('mesh50')
-        const [{ layoutGraphSync }, { assessLayout }] = await Promise.all([src.layoutEngine(), src.rubric()])
-        const positioned = layoutGraphSync(graph)
+        const [{ publicGraphLayout }, { assessLayout }] = await Promise.all([src.publicLayout(), src.rubric()])
+        const positioned = publicGraphLayout(MICRO_WORKLOADS.mesh50)
         return { call: () => assessLayout(graph, positioned), input: inputText(positioned) }
       },
     },
@@ -728,8 +723,8 @@ export function microCases(): readonly MicroCase[] {
       description: 'auditRouteContracts on a positioned mesh50',
       async setup() {
         const graph = await flowchartGraph('mesh50')
-        const [{ layoutGraphSync }, { auditRouteContracts }] = await Promise.all([src.layoutEngine(), src.routes()])
-        const positioned = layoutGraphSync(graph)
+        const [{ publicGraphLayout }, { auditRouteContracts }] = await Promise.all([src.publicLayout(), src.routes()])
+        const positioned = publicGraphLayout(MICRO_WORKLOADS.mesh50)
         return { call: () => auditRouteContracts(positioned, graph), input: inputText(positioned) }
       },
     },

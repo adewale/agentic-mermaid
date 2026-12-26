@@ -13,9 +13,8 @@
 
 import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid } from '../agent/index.ts'
-import { parseMermaid as parseGraph } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { renderMermaidSVG } from '../index.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const SYM = [
   'flowchart LR',
@@ -43,7 +42,7 @@ E
 F
 G
 end`
-    const positioned = layoutGraphSync(parseGraph(source))
+    const positioned = graphLayout(source).layout.positioned
     const group = positioned.groups.find(group => group.id === 'section')!
     expect(group).toBeDefined()
     for (const id of ['C', 'D', 'E', 'F', 'G']) {

@@ -275,7 +275,7 @@ if (!aa) {
     if (pipeline === 'basalt') throw new PipelineError(`${family}: both arms ran the same pipeline (current)`)
     noBasalt.push(family)
   }
-  if (noCurrent.length) console.error(`no current pipeline here: ${noCurrent.join(', ')}. ${flag('--g1a') ? 'Checked on Basalt alone, with no baseline certificate' : 'NOT COMPARED: compare g1b.ts captures with a checkout that still has the old layout'}`)
+  if (noCurrent.length) console.error(`no current pipeline here: ${noCurrent.join(', ')}. ${flag('--g1a') ? 'Checked on Basalt, with the baseline certificate of the reference checkout (reference.ts) where it has one' : 'NOT COMPARED: compare g1b.ts captures with a checkout that still has the old layout'}`)
   if (noBasalt.length) console.error(`not on Basalt by default: ${noBasalt.join(', ')}. ${flag('--g1a') ? 'Checked on the current pipeline alone' : 'NOT COMPARED'}`)
 }
 const diagrams = flag('--g1a') ? selected : selected.filter(diagram => !noCurrent.includes(diagram.family) && !noBasalt.includes(diagram.family))
@@ -322,17 +322,39 @@ async function runG1a(): Promise<number> {
         return { layout: artifact.layout, positioned }
       } },
   ] satisfies Array<import('./g1a.ts').Pipeline>).filter(({ name }) => !(name === 'current' ? noCurrent : noBasalt).includes(family))
+  // A family whose old layout is deleted here takes its baseline certificate
+  // from the reference checkout's old pipeline (reference.ts), in a child
+  // process: a reference row has a status and no findings of its own.
+  const { REFERENCE_FAMILIES, referenceRoot } = await import('./reference.ts')
+  const referenced = new Set<string>(REFERENCE_FAMILIES.filter(family => noCurrent.includes(family)))
+  const referenceKey = (id: string, cell: string) => `${cell}\u0000${id}`
   const allowed = g1a.loadAllowList()
   type Row = { id: string; cell: string; family: string; pipeline: string; status: string; baseline?: string; findings: string[]; worse: boolean; allowed?: string; ms: number }
   const rows: Row[] = [], skipped: Array<{ id: string; reason: string }> = []
   const started = performance.now()
   const inputs = await matrixInputs(diagrams, optionCells(list('--cells')))
+  const referenceStatus = new Map<string, string>()
+  if (referenced.size) {
+    const asked = inputs.filter(({ diagram }) => referenced.has(diagram.family)).flatMap(({ cell, diagram, options }) =>
+      g1a.g1aSources(api, diagram).sources.map(source => ({ key: referenceKey(source.id, cell), source: source.source, options })))
+    const root = referenceRoot()
+    const child = Bun.spawnSync(['bun', join(import.meta.dir, 'reference-status.ts'), '--root', root], { stdin: new TextEncoder().encode(JSON.stringify(asked)), stdout: 'pipe', stderr: 'inherit' })
+    if (child.exitCode !== 0) throw new PipelineError(`The reference checkout ${root} gave no baseline statuses`)
+    for (const [key, status] of Object.entries(JSON.parse(child.stdout.toString()) as Record<string, string>)) referenceStatus.set(key, status)
+    console.error(`g1a: ${referenceStatus.size} baseline certificates for ${[...referenced].join(', ')} from the reference checkout ${root}`)
+  }
   for (const [index, { cell, diagram, options }] of inputs.entries()) {
     const built = g1a.g1aSources(api, diagram)
     if (cell === 'default') skipped.push(...built.skipped)
     for (const source of built.sources) {
       const id = cell === 'default' ? source.id : `${source.id} [${cell}]`
       let baseline: string | undefined
+      if (referenced.has(diagram.family)) {
+        const status = referenceStatus.get(referenceKey(source.id, cell))
+        if (status === undefined) throw new PipelineError(`No reference status for ${id}`)
+        rows.push({ id, cell, family: source.family, pipeline: 'reference', status, findings: [], worse: false, ms: 0 })
+        baseline = status
+      }
       for (const pipeline of armsOf(diagram.family)) {
         const seen = await g1a.observe(pipeline, rubrics, source, options)
         const worse = baseline !== undefined && g1a.worseStatus(seen.status, baseline as typeof seen.status)
@@ -344,7 +366,7 @@ async function runG1a(): Promise<number> {
     if ((index + 1) % 25 === 0) console.error(`g1a: ${index + 1}/${inputs.length} inputs, ${((performance.now() - started) / 1000).toFixed(0)} s`)
   }
   const failing = rows.filter(r => r.findings.length || (r.worse && !r.allowed))
-  const summary = Object.fromEntries(['current', 'basalt'].map(name => {
+  const summary = Object.fromEntries(['reference', 'current', 'basalt'].filter(name => rows.some(r => r.pipeline === name)).map(name => {
     const own = rows.filter(r => r.pipeline === name)
     const tally = (set: Row[]) => ({ sources: set.length, failing: set.filter(r => failing.includes(r)).length, seconds: +(set.reduce((s, r) => s + r.ms, 0) / 1000).toFixed(1) })
     const byFamily: Record<string, ReturnType<typeof tally>> = {}

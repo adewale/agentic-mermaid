@@ -15,8 +15,10 @@ import * as lazySolver from '../../../elk-solver.lazy.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { executeResolvedGraphicalRequest } from '../../../graphical-render.ts'
 
-// The private scopes are measured against the current pipeline, which is no
-// longer the default for Flowchart and State (Basalt plan decision 26).
+// The private scopes are measured against the hook pipeline, which is no
+// longer the default for Flowchart and State (Basalt plan decision 26). There
+// the two families take Basalt's layout and draw it as a Scene (decision 71):
+// only the staged path writes with Basalt's SVG writer.
 slot.selectBasaltGraphKit('current')
 
 const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = lazy || process.argv[3] === 'native'
@@ -36,13 +38,9 @@ function deferElk() {
       try { return read() } catch (error) { deferred = error; throw error }
     }
   }
-  if (native) {
-    const probe = spyOn(solver, 'directElkSolver')
-    probe.mockImplementation(first(lazySolver.directElkSolver, () => probe.mockRestore()))
-    return probe
-  }
-  const probe = spyOn(solver, 'elkSolver')
-  probe.mockImplementation(first(lazySolver.elkSolver, () => probe.mockRestore()))
+  // Both paths place with Basalt's direct ELK solver.
+  const probe = spyOn(solver, 'directElkSolver')
+  probe.mockImplementation(first(lazySolver.directElkSolver, () => probe.mockRestore()))
   return probe
 }
 function captured<T>(run: () => T): T { return lazy ? slot.withBasaltAsyncPublicSvg(run) : native ? withBasaltPublicSvg(run) : run() }
@@ -67,7 +65,9 @@ if (scenario === 'normal' || scenario === 'deferred') {
       assert.equal(checks.mock.calls.length - before.checks, 0, 'a render that does not ask computes no certificate')
       assert.ok(result.receipt.layoutCertification)
       assert.equal(checks.mock.calls.length - before.checks, emitted, 'asking certifies the written drawing once; a later ask on a hit reuses it')
-      assert.equal(stages.mock.calls.length > before.stages, native && repeat === 0, 'positive native execution, including after dependency awaits')
+      // Both paths run Basalt's route stages (decision 71); a native cold render
+      // runs them after its dependency awaits.
+      if (native && repeat === 0) assert.ok(stages.mock.calls.length > before.stages, 'positive native execution, including after dependency awaits')
       rows.push(result)
     }
   }
@@ -81,13 +81,11 @@ if (scenario === 'normal' || scenario === 'deferred') {
   // Null is authoritative even while the ambient synchronous scope is ON.
   const result = await withBasaltPublicSvg(() => renderLoadedFamilySvgWithReceipt(source, options, descriptor, null))
   assert.ok(result.svg.length > 0)
-  assert.equal(stages.mock.calls.length, 0)
   assert.equal(writes.mock.calls.length, 0)
   assert.equal(getter.mock.calls.length, 0)
   const pending = renderMermaidSVGWithReceiptAsync(`${source}\nAsyncBeta --> AsyncOff`, options)
   const offResult = await withBasaltPublicSvg(() => pending)
   assert.ok(offResult.svg.length > 0)
-  assert.equal(stages.mock.calls.length, 0)
   assert.equal(writes.mock.calls.length, 0)
   assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ off: true }))

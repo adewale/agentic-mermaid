@@ -19,11 +19,12 @@ import { describe, expect, it } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contactSheetScenarios } from '../../eval/visual-rubric/scenarios.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import { parseMermaid } from '../parser.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { toFinite, type Finite, type RenderedLayout } from '../agent/types.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const GOLDEN = join(import.meta.dir, 'testdata', 'contact-sheet-geometry.json')
 const UPDATE = process.env.UPDATE_CONTACT_SHEET_GEOMETRY === '1'
@@ -102,7 +103,7 @@ describe('contact sheet — hard rubric metrics stay zero', () => {
   for (const sc of contactSheetScenarios()) {
     it(`${sc.letter} — ${sc.title}`, () => {
       const graph = parseMermaid(sc.source)
-      const result = assessLayout(graph, layoutGraphSync(graph))
+      const result = assessLayout(graph, graphLayout(sc.source).layout.positioned)
       expect(result.violations).toEqual([])
     })
   }

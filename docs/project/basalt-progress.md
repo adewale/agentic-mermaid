@@ -90,6 +90,39 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — Decisions 71 and 78: Basalt serves every Flowchart/State consumer; the old painter and layout are deleted
+
+- Merge of `basalt/construct` `c6eeb4926`. Basalt now serves every Flowchart and
+  State consumer (layout JSON, receipts, strict, verify, ASCII/Unicode, editor,
+  browser); the old graph painter and the old Flowchart/State layout
+  orchestration (`layout-engine.ts`, `passes/index.ts`, the original Swimlane
+  path, about 80 functions only they reached, the per-stage parity tools) are
+  deleted (non-test src +542/-4,074). G1a, G1b and the heap gate take their
+  baseline from a one-commit clone of `5ba757a3d` fetched in the job, outside
+  the repository; a failed fetch fails the gate. The route-contract budget
+  arithmetic is exported with a table test. Also R31-1 (output options inside
+  the receipt's budget) and the browser plain-chain check. Flowchart and State
+  hooks now refuse an edited layout (decisions 61, 71; CHANGELOG entry due with
+  R34-2). One CI pass by Agent H and review round 34 (no blocker; R34-1..R34-5
+  are fixed in the follow-up batch). Output: digest unchanged in three modes;
+  656 real diagrams in three modes byte-equal on every surface (SVG, receipts,
+  certify, strict, verify, layout JSON, ASCII/Unicode, PNG), 16 looks (20,992
+  rows), 1,702 generated sources, 2,624 CLI calls; G1a passes; G1b against the
+  reference 0 of 289 differ; 822 records identical. Units 21,191/0 in three
+  modes; ci-local 31 steps pass, only the four Firefox/WebKit rows fail. CI
+  jobs from a cold clone: reference built in 2 s, no second install, quality
+  job 417 s against 405 s. Speed unchanged (first render 1.002 and 1.008,
+  receipt 1.003, twins; the lane's 0.987/0.981 did not reproduce). Heap flat at
+  2,400 renders. Payload, gzip against backend: Flowchart -23.6 KB, State
+  -23.5 KB, Architecture -17.8 KB, Agentflow -17.5 KB, Swimlane -16.7 KB, Use
+  Case -16.0 KB, ER -4.3 KB, C4 -1.7 KB; Requirement +1.4 KB; seven families
+  +0.36-0.38 KB, twelve +0.13-0.16 KB, Class +0.04 KB, all within budget; nine
+  families make one more request. 123 test titles removed and 62 added; the
+  inline-style injection tests are a table through the public renderer
+  (384 hostile sources identical and clean). Not run: font-subset check
+  (Docker), Mermaid reference suites, tarball consumers, macOS, Windows,
+  Firefox, WebKit.
+
 ### 2026-12-26 — Batch 7: per-render style work and on-demand certificate records
 
 - Merge of `basalt/batch-7` `fa473318b` (identical-output programme work):

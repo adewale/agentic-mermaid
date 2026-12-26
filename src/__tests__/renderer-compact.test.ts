@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { applyOutputSecurityPolicy, renderMermaidSVG, verifyNoExternalRefs } from '../index.ts'
-import { compactSvg } from '../renderer.ts'
+import { compactSvg } from '../svg-postprocess.ts'
 
 // A small but realistic flowchart that exercises curves (ELK produces floats),
 // labels, edge styles, and subgraphs.

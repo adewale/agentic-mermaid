@@ -1,8 +1,8 @@
-import type { MermaidGraph, MermaidSubgraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { MermaidGraph, MermaidSubgraph, Point } from '../../types.ts'
 import { routeBreaksHeader } from '../../graph-group-header.ts'
 import { classifyRoutes, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import { DEFAULTS, calculatePathMidpoint, findSubgraph, layoutFlow, nodeCrossCenter, nodeCrossSize, nodeMainCenter, nodeMainSize } from '../geometry.ts'
-import { positionedRouteAccess, type PortLaneAccess } from './port-access.ts'
+import { type PortLaneAccess } from './port-access.ts'
 import type { TerminalEnd } from '../terminal-assignment.ts'
 import type { FlowBox } from './shared.ts'
 import { doglegBetween, routeClearOfNodes } from './shared.ts'
@@ -12,16 +12,12 @@ import { segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../../shape-clipping.ts'
 import { LayoutCertificationError } from '../certification-error.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
-import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
-import { seatMeetingArrivals, seatMeetingDepartures } from './arrival-slots.ts'
-import { seatCaption } from '../label-seat.ts'
+import { type TerminalAssignment } from '../terminal-assignment.ts'
 import type { LabelMetricsStyle } from '../route-geometry.ts'
-import { resolveRenderStyle } from '../../styles.ts'
 import { CLEARANCE } from '../route-geometry.ts'
 import { graphEdgeTextBlock } from '../../graph-text.ts'
 import { resolveLabelContent } from '../../shared/display-text.ts'
 import { LABEL_PILL_PADDING } from '../../shared/edge-label-geometry.ts'
-import { indistinctOccurrencePairs } from '../route-marker-clearance.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 
 /** What a rank move does when no reconnect route after it is proven: refuse
@@ -35,27 +31,6 @@ export interface RankGeometryAccess<Node, Edge, Group> extends Pick<PortLaneAcce
   seat(placed: readonly Edge[], terminals: TerminalAssignment<Edge>, end: TerminalEnd): void
   caption(edge: Edge, preferred: Point | undefined): void
   indistinct(): Array<{ a: Edge; b: Edge; reason: 'twin' | 'arrowhead' }>
-}
-
-export function honorLinkRankDistance(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, terminals: TerminalAssignment = terminalAssignment(edges), style: LabelMetricsStyle = resolveRenderStyle({}), fallback: LinkRankFallback = 'refuse'): void {
-  const access = positionedRouteAccess(nodes, edges, groups, style)
-  honorRankGeometry({ ...access,
-    setGroupBox(group, frame) { Object.assign(group, frame) },
-    checkpoint(kind) {
-      const allGroups = new Map<string, PositionedGroup>()
-      const visit = (values: readonly PositionedGroup[]) => { for (const group of values) { allGroups.set(group.id, group); visit(group.children) } }
-      visit(groups)
-      const boxes = kind === 'placement' ? [...nodes, ...allGroups.values()].map(box => ({ box, x: box.x, y: box.y, width: box.width, height: box.height })) : []
-      const routes = edges.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition })), original = new Map(routes.map(row => [row.edge, row.points]))
-      return { beforePoints: edge => original.get(edge)!, commit() {}, rollback() {
-        for (const { box, x, y, width, height } of boxes) Object.assign(box, { x, y, width, height })
-        for (const { edge, points, labelPosition } of routes) { edge.points = points; edge.labelPosition = labelPosition }
-      } }
-    },
-    seat(placed, assignment, end) { if (end === 'start') seatMeetingDepartures(nodes, edges, placed, assignment); else seatMeetingArrivals(nodes, edges, placed, assignment) },
-    caption(edge, preferred) { seatCaption(edge, { nodes, edges, groups }, style, preferred) },
-    indistinct: () => indistinctOccurrencePairs(edges),
-  }, graph, terminals, style, fallback)
 }
 
 /** The established rank-distance controller over owned numeric geometry. */

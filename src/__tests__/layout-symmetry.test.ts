@@ -1,16 +1,48 @@
 import { describe, expect, test } from 'bun:test'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import type { Point, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode } from '../types.ts'
 import { assessLayout, onShapeOutline } from '../layout-rubric.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { measureMultilineText } from '../text-metrics.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import { resolveRenderStyle, type ResolvedRenderStyle } from '../styles.ts'
+import { resolveStyleStackWithFace } from '../scene/style-registry.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { equalizePeerNodeDimensions } from '../layout/passes/peers.ts'
-import { alignPortLaneCandidate } from '../layout/passes/port-lanes.ts'
+import { equalizePeerGeometry } from '../layout/passes/peers.ts'
+import { alignPortLaneGeometry } from '../layout/passes/port-lanes.ts'
+import { positionedRouteAccess } from './helpers/positioned-route-access.ts'
+import { routeClearOfNodes } from '../layout/passes/shared.ts'
+import { terminalAssignment } from '../layout/terminal-assignment.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+
+/** The shared port-lane controller Basalt's port stage calls, over
+ * positioned rows. */
+function alignPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], direction: Direction, style: ResolvedRenderStyle): void {
+  alignPortLaneGeometry(positionedRouteAccess(nodes, edges, groups, style), direction, style, terminalAssignment(edges))
+}
+/** The shared peer-size controller Basalt's peer stage calls, over positioned
+ * rows; a checkpoint rolls back bodies, routes and captions together, as
+ * Basalt's journal does. */
+function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): void {
+  equalizePeerGeometry<PositionedNode, PositionedEdge>({
+    nodes, edges, id: node => node.id, box: node => node, shape: (node, frame) => frame ? { ...node, ...frame } : node,
+    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    setBox(node, box) { node.x = box.x; node.y = box.y; node.width = box.width; node.height = box.height },
+    setPoints(edge, points) { edge.points = points },
+    setLabel(edge, point) { edge.labelPosition = point },
+    *frames() { function* visit(items: PositionedGroup[]): Generator<PositionedGroup> { for (const group of items) { yield group; yield* visit(group.children) } }; yield* visit(groups) },
+    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
+    checkpoint() {
+      const boxes = nodes.map(node => ({ node, x: node.x, y: node.y, width: node.width, height: node.height }))
+      const routes = edges.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition }))
+      return { commit() {}, rollback() {
+        for (const { node, ...box } of boxes) Object.assign(node, box)
+        for (const { edge, points, labelPosition } of routes) { edge.points = points; edge.labelPosition = labelPosition }
+      } }
+    },
+  }, graph, style)
+}
 
 test.each(['TD', 'BT'])('%s centers a tree without letting disconnected components obstruct its parent', direction => {
   const source = `flowchart ${direction}
@@ -21,7 +53,7 @@ C --> E[Another long descendant]
 F[Disconnected]
 G --> H`
   const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(source).layout.positioned
   const center = (id: string) => { const n = node(positioned, id); return n.x + n.width / 2 }
   expect(Math.abs(center('A') - (center('B') + center('C')) / 2)).toBeLessThan(0.01)
   expect(assessLayout(graph, positioned).violations).toEqual([])
@@ -121,7 +153,7 @@ describe('labeled decision duplicates (#373)', () => {
   test.each(MIXED_DIRECTIONS.flatMap(direction => ['A[Start] --> D', 'D --> C'].map(neighbor => [direction, neighbor] as const)))('%s separates labels without crossing %s', (direction, neighbor) => {
     const source = `flowchart ${direction}\nC{Verify} -->|ok| D[View]\nC -->|warnings| D\n${neighbor}`
     const graph = parseMermaid(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     const [first, second] = positioned.edges
     expect(assessLayout(graph, positioned).metrics.edgeCrossings).toBe(0)
     expect(first!.points).not.toEqual(second!.points)
@@ -140,7 +172,7 @@ describe('labeled decision duplicates (#373)', () => {
   test.each([...MIXED_DIRECTIONS])('%s keeps both labels on separate outline-anchored lanes', direction => {
     const source = `flowchart ${direction}\nC{Verify} -->|ok| D[View]\nC -->|warnings| D`
     const graph = parseMermaid(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     const decision = node(positioned, 'C')
     const target = node(positioned, 'D')
     const [first, second] = positioned.edges
@@ -159,7 +191,7 @@ describe('labeled decision duplicates (#373)', () => {
     expect(metrics.edgeCrossings).toBe(0)
     expect(metrics.labelOffRoute).toBe(0)
     expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'ROUTE_LABEL_ON_SHARED_TRUNK')).toEqual([])
-    expect(layoutGraphSync(graph)).toEqual(positioned)
+    expect(graphLayout(source).layout.positioned).toEqual(positioned)
   })
 })
 
@@ -173,7 +205,7 @@ function mixedHub(n: number, m: number, dir: string): string {
 }
 
 function layout(source: string): PositionedGraph {
-  return layoutGraphSync(parseMermaid(source))
+  return graphLayout(source).layout.positioned
 }
 
 function node(g: PositionedGraph, id: string): PositionedNode {
@@ -354,10 +386,10 @@ S2["errors"] --> H
 U2_0["a longer label goes here"] -->|ok| S2
 U2_1["x"] -->|same word ok| U2_0
 H --> T["t"]`
-    const options = { styleFace: { edge: { lineWidth } } }
-    const style = resolveRenderStyle(options)
+    const roles = { edge: { lineWidth } }
+    const style = resolveRenderStyle({ styleFace: resolveStyleStackWithFace({ roles }).face })
     expect(style.lineWidth).toBe(lineWidth)
-    const positioned = layoutGraphSync(parseMermaid(source), options)
+    const positioned = graphLayout(source, { style: { roles } }).layout.positioned
     const route = edge(positioned, 'U2_0', 'S2')
     const text = route.labelBlock!
     const padding = 8 + Math.max(4, lineWidth * 2)

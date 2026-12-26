@@ -1,7 +1,6 @@
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import type { routeNeighborhood } from './route-neighborhood.ts'
 import type { TerminalAssignment } from './terminal-assignment.ts'
-import { translateRoute } from './route-values.ts'
 import { type NodeLaneIndex } from '../shared/node-lane-index.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
@@ -10,7 +9,6 @@ import { isOutwardShapeApproach } from '../shape-clipping.ts'
 import { pointOnRoutingBoundary, pointOnShapeSide, shapeCardinalPorts, shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
 import { curvedFaceBand } from './curved-face-band.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
-import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import { PAINT_MARGIN } from '../scene/paint-margin.ts'
@@ -500,8 +498,6 @@ export interface RoutePortAllocation<Edge = PositionedEdge> {
   sideUse: Map<string, number>
 }
 
-
-
 export function sideForPort(port: AnyPort | undefined, semanticSide: PortSide): PortSide {
   if (!port) return semanticSide
   if (port === 'N' || port === 'E' || port === 'S' || port === 'W') return port
@@ -701,16 +697,6 @@ export function nonNegativeOriginOffset(minX: number, minY: number, padding: num
   const dx = minX < 0 ? -minX + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minX)
   const dy = minY < 0 ? -minY + Math.max(padding, PAINT_MARGIN) : Math.max(0, PAINT_MARGIN - minY)
   return dx === 0 && dy === 0 ? undefined : { dx, dy }
-}
-
-/** Translate all positioned geometry together so the public canvas origin is non-negative.
- * Optional label paint padding retains opaque halos beyond the measured pill. */
-export function translateGeometryToNonNegativeOrigin(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0): void {
-  translateGraphOriginGeometry<PositionedNode, PositionedEdge, PositionedGroup>(nodes, edges, groups, padding, style, labelPaintPadding, {
-    coordinate: (subject, field) => subject[field], children: group => group.children,
-    points: edge => edge.points, block: edge => edge.labelBlock, label: edge => edge.labelPosition,
-    pill: labelRectangle, move(subject, field, delta) { subject[field] += delta }, translate: translateRoute,
-  })
 }
 
 /** The same source origin loop over actual geometry reads and publications. */

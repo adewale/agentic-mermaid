@@ -23,7 +23,7 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
 
-/** ELK's port spacing (layout-engine's ELK_PORT_SPACING). */
+/** ELK's port spacing (ELK_PORT_SPACING in basalt/graph/place/setup.ts). */
 const PORT_SPACING = 10
 
 /** ELK's spread is only nominally even (route clearances shift ports along

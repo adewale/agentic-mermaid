@@ -95,17 +95,6 @@ export function shiftTerminalRun(edge: RouteGeometry & Pick<PositionedEdge, 'lab
   if (rides) shiftLabel(edge, cross, delta)
 }
 
-/** Freeze every route and caption so an in-place edit throws (assertions only). */
-export function freezeRoutes(edges: readonly PositionedEdge[] | undefined): void {
-  for (const edge of edges ?? []) {
-    if (!Object.isFrozen(edge.points)) {
-      for (const point of edge.points) Object.freeze(point)
-      Object.freeze(edge.points)
-    }
-    if (edge.labelPosition) Object.freeze(edge.labelPosition)
-  }
-}
-
 /** Point-count contributions after the established visibility, bundle and
  * certificate exclusions. Shape/paint exclusions stay with their owner. */
 export function routePointBends(pointCount: number, nestedSelfLoop = false): number {

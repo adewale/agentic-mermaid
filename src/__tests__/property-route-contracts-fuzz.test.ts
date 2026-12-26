@@ -25,10 +25,11 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { parseMermaid } from '../parser.ts'
 import { auditRouteContracts } from '../route-contracts.ts'
 import { trackedExamples } from '../../eval/heuristic-tracker/catalog.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const IDS = 'ABCDEFGH'.split('')
 const DIRECTIONS = ['TD', 'LR', 'RL', 'BT'] as const
@@ -92,7 +93,7 @@ describe('route-contract structural fuzz (strong oracle on generated structure)'
       fc.property(diagramArb, d => {
         const src = toSource(d)
         const graph = parseMermaid(src)
-        const positioned = layoutGraphSync(graph)
+        const positioned = graphLayout(src).layout.positioned
         expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
         expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
 
@@ -159,7 +160,7 @@ describe('route-contract structural fuzz (strong oracle on generated structure)'
 describe('regression: ROUTE_LABEL_ON_SHARED_TRUNK is repaired', () => {
   const auditCodes = (src: string): string[] => {
     const graph = parseMermaid(src)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(src).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     for (const edge of positioned.edges.filter(edge => edge.label)) expect(edge.labelPosition).toBeDefined()
@@ -170,7 +171,7 @@ describe('regression: ROUTE_LABEL_ON_SHARED_TRUNK is repaired', () => {
     const source = trackedExamples().find(example => example.group === 'contact-sheet' && example.name === 'AJ')!.source
       .replace('flowchart TD', `flowchart ${direction}`)
     const graph = parseMermaid(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.edges.map(edge => ({ source: edge.source, target: edge.target, label: edge.label })))
       .toEqual(graph.edges.map(edge => ({ source: edge.source, target: edge.target, label: edge.label })))
     expect(auditRouteContracts(positioned, graph)).toEqual([])

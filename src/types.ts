@@ -25,7 +25,7 @@ export interface MermaidGraph {
   /** Legacy linkStyle interpolation, separate from CSS and edge-ID metadata. */
   linkCurves?: Map<number | 'default', string>
   /** State diagrams only: `note left|right of X` annotations, in source order.
-   *  Placed by a post-layout pass (layout-engine placeStateNotes); flowcharts
+   *  Placed by a post-layout pass (Basalt's placeStateNotes stage); flowcharts
    *  never populate this. */
   stateNotes?: StateNoteSpec[]
   /** Floating annotations remain distinct from states and attached notes;

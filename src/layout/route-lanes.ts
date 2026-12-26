@@ -18,31 +18,7 @@ import { terminalAssignment } from './terminal-assignment.ts'
 import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGeometryGroupFrame } from './label-conflicts.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
-import {
-  EPS,
-  CLEARANCE,
-  LABEL_CLEARANCE,
-  PORT_TOLERANCE,
-  PAIR_SEPARATION,
-  shapePorts,
-  diamondFacetPorts,
-  portAt,
-  isStraightenable,
-  hasFacetAttachments,
-  type LabelMetricsStyle,
-  type Axis,
-  axisFor,
-  axisPoint,
-  simplifyPolyline,
-  isMonotoneStaircase,
-  type CrossSpan,
-  attachSpan,
-  anchorMain,
-  type LaneContext,
-  setRoutePoints,
-  indexRouteNodes,
-  facingSide,
-} from './route-geometry.ts'
+import { EPS, CLEARANCE, LABEL_CLEARANCE, PORT_TOLERANCE, PAIR_SEPARATION, shapePorts, diamondFacetPorts, portAt, isStraightenable, hasFacetAttachments, type LabelMetricsStyle, type Axis, axisFor, axisPoint, simplifyPolyline, isMonotoneStaircase, type CrossSpan, attachSpan, anchorMain, type LaneContext, setRoutePoints, facingSide } from './route-geometry.ts'
 
 export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node, Edge, Group>,
   'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children'> {
@@ -667,10 +643,6 @@ export interface LaneSearch {
   priorCrossings?: number
 }
 
-export function laneSearch(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis, restrictToLane?: number): LaneSearch | null {
-  return laneSearchGeometry(positionedLaneProofRead(ctx), edge, source, target, axis, restrictToLane)
-}
-
 export function laneSearchGeometry<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, at: Edge, source: Node, target: Node, axis: Axis, restrictToLane?: number): LaneSearch | null {
   const edge = read.edge(at)
   const srcSpan = attachSpan(read.shape(source), axis, 1, Boolean(edge.hasArrowStart))
@@ -777,15 +749,6 @@ export function laneSearchGeometry<Node, Edge, Group>(read: LaneProofRead<Node, 
   }
 
   return { overlapLo, overlapHi, relaxedLo, relaxedHi, candidates, isPortLane, emptyRelaxed: false }
-}
-
-/** Test ONE candidate lane `c` for a straight `source`->`target` route. Returns
- *  the proven straight endpoints when the lane is in span, monotone, obstacle-
- *  clear, crossing-free, and label-hostable; otherwise the blocker(s) that
- *  rejected it. Pure — never mutates the edge — so both the mutating
- *  straightener and the read-only predictor share one lane proof. */
-export function proveLane(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, c: number, ctx: LaneContext, axis: Axis, search: LaneSearch): { start: Point; end: Point; slot: Point | null } | { blockers: RouteBlocker[] } {
-  return proveLaneGeometry(positionedLaneProofRead(ctx), edge, source, target, c, axis, search)
 }
 
 export function proveLaneGeometry<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, source: Node, target: Node, c: number, axis: Axis, search: LaneSearch): { start: Point; end: Point; slot: Point | null } | { blockers: RouteBlocker[] } {

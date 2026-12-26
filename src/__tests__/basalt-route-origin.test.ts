@@ -1,39 +1,23 @@
-import { expect, test } from 'bun:test'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, extractDirectRoutes } from '../basalt/graph/route/index.ts'
+import { expect, spyOn, test } from 'bun:test'
+import '../index.ts'
+import * as routeIndex from '../basalt/graph/route/index.ts'
+import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths } from '../basalt/graph/route/index.ts'
 import { createRouteStorage, type RouteStorage } from '../basalt/graph/route/model.ts'
 import { translateRouteOrigin } from '../basalt/graph/route/origin.ts'
-import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
-import { translateGeometryToNonNegativeOrigin, type LabelMetricsStyle } from '../layout/route-geometry.ts'
+import { translateGraphOriginGeometry, type LabelMetricsStyle } from '../layout/route-geometry.ts'
+import { translateRoute } from '../layout/route-values.ts'
+import { labelRectangle } from '../shared/edge-label-geometry.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import type { PositionedNode, PositionedGroup, PositionedEdge } from '../types.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { placedRoutes } from './helpers/placed-routes.ts'
 
+/** The first candidate as Basalt places it, with its direct routes extracted,
+ * or with none (`extract` false). */
 function routeSource(source: string, extract = true): RouteStorage {
-  let selected: RouteStorage | undefined
-  withGraphPlacementInputObserver(event => {
-    if (selected) return
-    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
-      for (const group of values) {
-        const at = identities.intern({ id: group.id, role: 'group', parent })
-        for (const id of group.nodeIds) parents.set(id, at)
-        groups(group.children, at)
-      }
-    }
-    groups(event.graph.subgraphs)
-    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
-    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
-    const placed = placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding)
-    selected = extract ? extractDirectRoutes(placed, dense, event.graph, event.routing).state : createRouteStorage(placed, dense, event.graph, event.routing)
-  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
-  if (!selected) throw new Error('Source did not execute real direct placement')
-  return selected
+  if (extract) return placedRoutes(source).state
+  const spy = spyOn(routeIndex, 'extractDirectRoutes').mockImplementation(((placement, topology, graph, setup, junction) => ({ state: createRouteStorage(placement, topology, graph, setup, junction) })) as typeof routeIndex.extractDirectRoutes)
+  try { return placedRoutes(source).state } finally { spy.mockRestore() }
 }
 
 /** Evaluation-only scalar compatibility projection, never candidate input. */
@@ -53,7 +37,12 @@ function setBody(state: RouteStorage, at: number, x: number, y: number, width?: 
 }
 function compare(state: RouteStorage, padding: number, style?: LabelMetricsStyle, labelPaintPadding = 0) {
   const expected = project(state)
-  translateGeometryToNonNegativeOrigin(expected.nodes, expected.edges, expected.groups, padding, style, labelPaintPadding)
+  // The shared origin rule over the plain projection, as positioned records.
+  translateGraphOriginGeometry<PositionedNode, PositionedEdge, PositionedGroup>(expected.nodes, expected.edges, expected.groups, padding, style, labelPaintPadding, {
+    coordinate: (subject, field) => subject[field], children: group => group.children,
+    points: edge => edge.points, block: edge => edge.labelBlock, label: edge => edge.labelPosition,
+    pill: labelRectangle, move(subject, field, delta) { subject[field] += delta }, translate: translateRoute,
+  })
   const offset = translateRouteOrigin(state, padding, style, labelPaintPadding)
   expect(project(state)).toEqual(expected)
   return offset

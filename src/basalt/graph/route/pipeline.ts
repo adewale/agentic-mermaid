@@ -24,7 +24,7 @@ import { type RouteStorage } from './model.ts'
 
 /** Run a stage that has a metric budget. One that worsens its own metric throws
  * after its writes; the journal undoes them and the drawing goes on from the
- * routes the stage started from, as `runPipeline` does. */
+ * routes the stage started from. */
 export function keepingRoutes<Result>(state: RouteStorage, stage: () => Result, kept: Result): Result {
   const frame = state.checkpoint()
   let result: Result

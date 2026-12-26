@@ -4,7 +4,7 @@
 
 import { describe, test, expect } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { namespaceSvgIds } from '../renderer.ts'
+import { namespaceSvgIds } from '../svg-postprocess.ts'
 
 const ids = (s: string) => [...s.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]!)
 const refs = (s: string) => [...s.matchAll(/url\(#([^)]+)\)/g)].map(m => m[1]!)
