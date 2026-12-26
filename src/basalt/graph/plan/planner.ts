@@ -23,7 +23,8 @@ import { routeNodeShape } from '../route/data.ts'
 import { createRouteProducerLanes } from '../route/contract-lanes.ts'
 import { containerRouteGeometry } from '../../../route-contracts.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
-import { isStraightenable as straightenable } from '../../../layout/route-geometry.ts'
+import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
+import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
 import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
 import type { RouteStorage } from '../route/model.ts'
 
@@ -375,8 +376,27 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   }
   planContainers(state, report)
   planFeedback(state, report, sign)
+  normalizeKept(state, report)
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
+}
+
+/** The routes the plan keeps lose the collinear and occluded points ELK's
+ * extraction leaves, as the house normalises every route before it proves
+ * one; not where that would move a marker into a blocked seat. */
+function normalizeKept(state: RouteStorage, report: GapPlanReport): void {
+  const kept = report.status.flatMap((status, at) => status.startsWith('kept') ? [at] : [])
+  if (!kept.length) return
+  const lanes = createRouteProducerLanes(state)
+  for (const at of kept) {
+    const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
+    let points = simplifyPolyline(orthogonalizeResidualDiagonals(lanes.points(at)))
+    if (source !== undefined) points = trimOccludedShapeEndpoint(points, lanes.shape(source), true)
+    if (target !== undefined) points = trimOccludedShapeEndpoint(points, lanes.shape(target), false)
+    const before = lanes.points(at)
+    if (points.length === before.length && points.every((point, i) => point.x === before[i]!.x && point.y === before[i]!.y)) continue
+    if (!lanes.markerBlocker(at, points)) state.setRoute(at, points)
+  }
 }
 
 /** Edges to or from a group frame, by the house rule for them: a straight
