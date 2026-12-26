@@ -59,8 +59,10 @@ async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtif
 }
 
 /** Posting a receipt copies it, and copying reads its lazy certificate, which
- * draws the diagram again to certify it (decision 45). Like the CLI and MCP,
- * the worker posts the certificate only when the caller asked for one. */
+ * draws a PNG's diagram again to certify it (decision 45). Like the CLI and
+ * MCP, the worker posts a PNG receipt's certificate only when asked for one.
+ * Text receipts keep theirs: the editor's text contract includes it, and a
+ * terminal certificate reads the kept cells without drawing again. */
 function withPostedReceipt<A extends { readonly receipt: RenderRequestReceipt }>(artifact: A, options: { readonly certify?: boolean }): A {
   return options.certify === true ? artifact : { ...artifact, receipt: receiptWithoutCertification(artifact.receipt) as RenderRequestReceipt }
 }
@@ -84,7 +86,7 @@ async function executeLoaded(request: PreviewWorkerRequest): Promise<EditorWorke
     case 'ascii': case 'unicode': {
       const { renderMermaidASCIIWithReceipt } = await loadDependency(() => import('./ascii/index.ts'))
       const artifact = renderMermaidASCIIWithReceipt(source, { ...options, useAscii: request.operation === 'ascii' })
-      return withPostedReceipt({ text: artifact.text, receipt: artifact.receipt, terminalStyle: artifact.terminalStyle, outputPolicy: artifact.outputPolicy }, options)
+      return { text: artifact.text, receipt: artifact.receipt, terminalStyle: artifact.terminalStyle, outputPolicy: artifact.outputPolicy }
     }
     case 'png': {
       const { renderMermaidPNGInBrowserWithReceipt } = await loadDependency(() => import('./browser-png.ts'))
