@@ -8,6 +8,7 @@ const patterns = [
   'eval/layout-compare/gate.test.ts',
   'eval/layout-compare/run.test.ts',
   'eval/basalt/g1b.test.ts',
+  'eval/basalt/reference.test.ts',
 ]
 
 /** Canonical collection, shared by the unit runner and order diagnostics. */
