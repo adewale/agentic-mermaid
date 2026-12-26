@@ -15,6 +15,7 @@ import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-pa
 import { segmentThroughShape } from '../../../shape-footprint-crossing.ts'
 import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
+import { chargeComparisons } from '../../../shared/ink-index.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, titleOnlyCanvas } from '../../../styles.ts'
@@ -452,11 +453,13 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     const peers = owner.get(face) ?? []
     peers.push(terminal); owner.set(face, peers); faceGroups.set(terminal.id, owner)
   }
-  const ordered = [...faceGroups.values()].flatMap(owner => [...owner.values()].flatMap(peers => peers.sort((a, b) => {
-    charge()
-    const horizontal = a.point.y === a.toward.y
-    return (horizontal ? a.point.y - b.point.y : a.point.x - b.point.x) || a.index * 2 + a.end - b.index * 2 - b.end
-  })))
+  const ordered = [...faceGroups.values()].flatMap(owner => [...owner.values()].flatMap(peers => {
+    chargeComparisons(peers, (a, b) => {
+      const horizontal = a.point.y === a.toward.y
+      return (horizontal ? a.point.y - b.point.y : a.point.x - b.point.x) || a.index * 2 + a.end - b.index * 2 - b.end
+    }, charge)
+    return peers
+  }))
   const order = new Map(ordered.map((terminal, index) => [terminal.index * 2 + terminal.end, index]))
   charge(ordered.length * 2)
   for (const terminal of ordered) {
@@ -542,7 +545,7 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       forbidden.push([(horizontal ? other.y : other.x) - ((horizontal ? piece.bottom : piece.right) - current) - gap,
         (horizontal ? other.bottom : other.right) - ((horizontal ? piece.y : piece.x) - current) + gap])
     }
-    forbidden.sort((a, b) => { charge(); return a[0] - b[0] || a[1] - b[1] })
+    chargeComparisons(forbidden, (a, b) => a[0] - b[0] || a[1] - b[1], charge)
     for (const [lo, hi] of forbidden) { charge(); if (candidate > lo && candidate < hi) candidate = hi }
     if (candidate > high) {
       // Preserve the existing forward seat priority. A crowded port near the

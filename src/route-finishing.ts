@@ -61,6 +61,7 @@ import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
 import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle, segmentEntersLabelRectangle } from './shared/edge-label-geometry.ts'
 import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
+import { chargeComparisons } from './shared/ink-index.ts'
 import { rectangleFromSize, rectanglesOverlap, type Rectangle } from './shared/rectangle.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { customTextMeasurementActive } from './text-measurement-profile.ts'
@@ -328,18 +329,17 @@ function orderedLabelSegments(edge: { points: readonly Point[] }, pay?: (units: 
   }
   if (pay && !pay(segs.length * 2 + 1)) return undefined
   const denied = LABEL_SEAT_SORT_DENIED
-  try { segs.sort((p, q) => { if (pay && !pay(4)) throw denied; return q.len - p.len || p.i - q.i }) }
+  try { chargeComparisons(segs, (p, q) => q.len - p.len || p.i - q.i, () => { if (pay && !pay(4)) throw denied }) }
   catch (error) { if (error === denied) return undefined; throw error }
   return segs
 }
 
 const LABEL_SAMPLES = 11
-export function centerOutLabelSamples(tMargin: number, work?: () => void): number[] {
-  work?.()
+export function centerOutLabelSamples(tMargin: number): number[] {
   const ts: number[] = []
   const N = LABEL_SAMPLES
-  for (let k = 0; k < N; k++) { work?.(); ts.push(tMargin + (1 - 2 * tMargin) * (k / (N - 1))) }
-  return ts.sort((a, b) => { work?.(); return Math.abs(a - 0.5) - Math.abs(b - 0.5) })
+  for (let k = 0; k < N; k++) ts.push(tMargin + (1 - 2 * tMargin) * (k / (N - 1)))
+  return ts.sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))
 }
 
 /** Reuse the fitting interval and interpolation without changing each pass's

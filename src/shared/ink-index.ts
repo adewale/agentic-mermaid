@@ -24,6 +24,32 @@ export function chargeInkSort<T>(items: T[], compare: (a: T, b: T) => number, ch
   }
 }
 
+/** Stable in-place sort for a ledger that counts comparisons. How often
+ * `Array.sort` calls its comparator changes once the engine compiles it, so a
+ * comparator must never charge. Merges the runs already in order, which costs
+ * about what the engine's own sort does. */
+export function chargeComparisons<T>(items: T[], compare: (a: T, b: T) => number, charge: () => void): void {
+  const after = (a: T, b: T): boolean => { charge(); return compare(a, b) > 0 }
+  let ends: number[] = []
+  for (let start = 0, end = 1; start < items.length; start = end++) {
+    if (end < items.length) {
+      const falling = after(items[start]!, items[end++]!)
+      while (end < items.length && after(items[end - 1]!, items[end]!) === falling) end++
+      if (falling) for (let a = start, b = end - 1; a < b; a++, b--) [items[a], items[b]] = [items[b]!, items[a]!]
+    }
+    ends.push(end)
+  }
+  while (ends.length > 1) {
+    const from = items.slice(), merged: number[] = []
+    for (let run = 0, start = 0; run < ends.length; run += 2) {
+      const middle = ends[run]!, end = ends[run + 1] ?? middle
+      for (let a = start, b = middle; start < end; start++) items[start] = a < middle && (b >= end || !after(from[a]!, from[b]!)) ? from[a++]! : from[b++]!
+      merged.push(end)
+    }
+    ends = merged
+  }
+}
+
 /** The caller owns these arrays and chooses its accounting and tie order. */
 export function buildInkTree<T>(items: T[], bounds: (item: T) => Rectangle, charge?: (count?: number) => void, tie?: (a: T, b: T) => number): InkTree<T> | undefined {
   const build = (rows: T[], sortedAxis?: 'x' | 'y'): InkTree<T> => {

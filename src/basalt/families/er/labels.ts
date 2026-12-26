@@ -3,6 +3,7 @@
  * and other captions. Moved from src/er/label-layout.ts; the request's work
  * ledger (ErWork) is shared with routing. */
 import { erInkIndex } from '../../../er/ink-index.ts'
+import { chargeComparisons } from '../../../shared/ink-index.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import { ErLabelWorkLimitError, ErRouteWorkLimitError } from '../../../er/errors.ts'
 import type { PositionedErRelationship } from '../../../er/types.ts'
@@ -213,7 +214,7 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
           if (Math.min(fixed + halfCross, crossHi) - Math.max(fixed - halfCross, crossLo) <= .5) continue
           forbidden.push([(vertical ? obstacle.y : obstacle.x) - halfMain + .5, (vertical ? obstacle.bottom : obstacle.right) + halfMain - .5])
         }
-        forbidden.sort((a, b) => { charge(); return a[0] - b[0] || a[1] - b[1] })
+        chargeComparisons(forbidden, (a, b) => a[0] - b[0] || a[1] - b[1], charge)
         const start = vertical ? a.y : a.x, sign = Math.sign((vertical ? b.y : b.x) - start)
         const preferred = start + sign * (total / 2 - walked)
         const consider = (from: number, to: number) => {
