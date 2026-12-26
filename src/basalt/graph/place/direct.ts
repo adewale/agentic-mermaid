@@ -4,7 +4,6 @@ import type { GeometrySlab } from '../../core/geometry.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import { assertLayoutGraphWorkBy } from '../../../shared/family-work-limits.ts'
-import { layoutPrimitiveNumber } from '../../../elk-layered/kernel/json.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-grid.ts'
 import type { DensePlacementTopology } from './topology.ts'
 import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
@@ -78,13 +77,17 @@ function finiteEmission(...values: number[]): void {
 }
 
 /** Source dimensions are fitted before kernel primitive admission. Missing
- * fields are zero; a genuinely present undefined keeps the source error. */
+ * and non-finite fields are zero; a genuinely present undefined keeps the
+ * source error. The rule is stated here, not imported from the kernel's JSON
+ * adapter, which a browser fetches with the solver only when a solve needs it. */
 function inputNumber(input: { x?: number; y?: number; width?: number; height?: number }, key: 'x' | 'y' | 'width' | 'height', fit = false): number {
   if (!(key in input)) return 0
   // Fitting materializes an inherited dimension just as the source fitBox
   // does. Unfitted members retain the legacy adapter's own-member read.
   const value = fit || Object.hasOwn(input, key) ? input[key] : undefined
-  return layoutPrimitiveNumber(fit && value !== undefined ? fitSizeToLayoutGrid(value) : value)
+  if (value === undefined) throw new TypeError("Cannot read properties of null (reading 'isNumber')")
+  const admitted = fit ? fitSizeToLayoutGrid(value) : value
+  return typeof admitted === 'number' && Number.isFinite(admitted) ? admitted : 0
 }
 
 type Frame = { x: number; y: number; snappedX: number; snappedY: number }

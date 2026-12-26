@@ -31,7 +31,8 @@ export function numberMember(object: object, key: string): number {
   return layoutPrimitiveNumber(readMember(object, key))
 }
 /** Numeric admission after the legacy adapter's member/valueOf read. Direct
- * producers call only this primitive rule, never the JSON object protocol. */
+ * placement (src/basalt/graph/place/direct.ts) states the same primitive rule
+ * for itself, without the JSON object protocol. */
 export function layoutPrimitiveNumber(value: unknown): number {
   if (value === undefined) throw new TypeError("Cannot read properties of null (reading 'isNumber')")
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
