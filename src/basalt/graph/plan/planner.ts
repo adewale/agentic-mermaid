@@ -21,6 +21,9 @@ import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { routeNodeShape } from '../route/data.ts'
 import { createRouteProducerLanes } from '../route/contract-lanes.ts'
+import { containerRouteGeometry } from '../../../route-contracts.ts'
+import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
+import { isStraightenable as straightenable } from '../../../layout/route-geometry.ts'
 import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
 import type { RouteStorage } from '../route/model.ts'
 
@@ -370,9 +373,46 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       if (Math.abs(next.x - anchor.x) > 1e-9 || Math.abs(next.y - anchor.y) > 1e-9) state.setLabel(plan.edge, next)
     }
   }
+  planContainers(state, report)
   planFeedback(state, report, sign)
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
+}
+
+/** Edges to or from a group frame, by the house rule for them: a straight
+ * lane between the node's face (or the frame) and the facing frame border,
+ * along the axis that separates the two boxes, wherever one is clear; proved
+ * in source order and once more after the others are written. */
+function planContainers(state: RouteStorage, report: GapPlanReport): void {
+  const kept = report.status.flatMap((status, at) => status === 'kept:group' ? [at] : [])
+  if (!kept.length) return
+  const lanes = createRouteProducerLanes(state), input = state.lanes, count = input.nodes.length
+  const groups = new Map<string, number>()
+  const flatten = (at: number): void => { groups.set(input.groups[at]!.id, count + at); for (const child of input.groups[at]!.children) flatten(child) }
+  for (const root of input.groupRoots) flatten(root)
+  const endpoint = (id: string): number | undefined => {
+    const group = groups.get(id)
+    if (group !== undefined) return group
+    const node = lanes.node(id)
+    return node !== undefined && straightenable(lanes.shape(node)) ? node : undefined
+  }
+  // A lane that crosses another frame link waits for the second round: that
+  // link may straighten first and take the lane it prefers (the house
+  // exchanges such crossed arrivals before it straightens them).
+  const attempt = (at: number, uncontested: boolean): boolean => {
+    const edge = lanes.edge(at), source = endpoint(edge.source), target = endpoint(edge.target)
+    if (source === undefined || target === undefined || edge.source === edge.target) return false
+    const repair = containerRouteGeometry(lanes.points(at), source, target, lanes.shape)
+    if (repair === null) return false
+    const frame = state.checkpoint()
+    const ok = lanes.straighten(at, repair.source, repair.target, repair.axis).applied
+    if (ok && uncontested && kept.some(other => other !== at && countPointPairCrossings(lanes.points(at), lanes.points(other)) > 0)) { state.rollback(frame); return false }
+    state.commit(frame)
+    return ok
+  }
+  const later: number[] = []
+  for (const at of kept) if (attempt(at, true)) report.status[at] = 'group:straight'; else later.push(at)
+  for (const at of later) if (attempt(at, false)) report.status[at] = 'group:straight'
 }
 
 /** Feedback edges, decided once the forward routes are written, by the house
