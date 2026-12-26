@@ -1270,11 +1270,14 @@ function receiptFieldTotals(...records: readonly Readonly<Record<string, unknown
 }
 
 function chargeReceiptFields(record: Readonly<Record<string, unknown>>, totals: { chars: number; nodes: number; values: number }): void {
-  for (const key of Object.keys(record)) {
-    totals.chars += key.length
-    const child = record[key]
-    if (child !== undefined) chargeReceiptValue(child, totals)
-  }
+  for (const key of Object.keys(record)) chargeReceiptField(key, record[key], totals)
+}
+
+/** One field of a receipt record: its key, then its value unless undefined.
+ * An admitted value (a cached decision) charges its recorded totals. */
+function chargeReceiptField(key: string, value: unknown, totals: { chars: number; nodes: number; values: number }): void {
+  totals.chars += key.length
+  if (value !== undefined) chargeReceiptValue(value, totals)
 }
 
 function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: number; values: number }): void {
@@ -1294,35 +1297,6 @@ function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: numb
   }
   totals.values++
   if (typeof value === 'string') totals.chars += value.length
-}
-
-/** The `capabilities` field of a shared request receipt, and the `output`
- * and `capabilities` fields of a full one. Both decisions are frozen cached
- * snapshots (deeply immutable), so what they charge is measured once per
- * decision. */
-const SHARED_CAPABILITY_TOTALS = new WeakMap<CapabilityDecision, ReceiptTotals>()
-const OUTPUT_FIELD_TOTALS = new WeakMap<CapabilityDecision, Map<RenderOutput, ReceiptTotals>>()
-
-function sharedCapabilityTotals(capabilities: CapabilityDecision): ReceiptTotals {
-  let totals = SHARED_CAPABILITY_TOTALS.get(capabilities)
-  if (totals === undefined) {
-    totals = receiptFieldTotals({ capabilities })
-    if (IMMUTABLE_SNAPSHOTS.has(capabilities)) SHARED_CAPABILITY_TOTALS.set(capabilities, totals)
-  }
-  return totals
-}
-
-function outputFieldTotals(output: RenderOutput, capabilities: CapabilityDecision): ReceiptTotals {
-  let byOutput = OUTPUT_FIELD_TOTALS.get(capabilities)
-  let totals = byOutput?.get(output)
-  if (totals === undefined) {
-    totals = receiptFieldTotals({ output, capabilities })
-    if (IMMUTABLE_SNAPSHOTS.has(capabilities)) {
-      if (byOutput === undefined) OUTPUT_FIELD_TOTALS.set(capabilities, byOutput = new Map())
-      byOutput.set(output, totals)
-    }
-  }
-  return totals
 }
 
 /** Whether a receipt whose fields charge these totals stays inside every
@@ -2308,19 +2282,22 @@ export function resolveRenderRequestForExecution(
   })
   // One record charges the receipt's internal fields: the appearance
   // context's share as measured when it was resolved, this request's own
-  // fields, then the capability shares, which are measured once per cached
-  // decision. Receipts are built only where a bound could be crossed.
+  // fields, then the fields each receipt adds. The capability decisions are
+  // admitted snapshots, so they charge their recorded totals. Receipts are
+  // built only where a bound could be crossed.
   const contextTotals = resolvedContext.receiptTotals
   const internalTotals = { chars: contextTotals.chars, nodes: contextTotals.nodes, values: contextTotals.values }
   chargeReceiptFields(requestFields, internalTotals)
-  const shared = sharedCapabilityTotals(sharedCapabilities)
-  if (!receiptTotalsFit(internalTotals.chars + shared.chars, internalTotals.nodes + shared.nodes, internalTotals.values + shared.values)) {
+  const { chars, nodes, values } = internalTotals
+  chargeReceiptField('capabilities', sharedCapabilities, internalTotals)
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
     admitWholeReceipt(sharedRequestReceipt(), sourceCharacters)
   }
-  const outputShare = outputFieldTotals(output, capabilityDecision)
-  internalTotals.chars += outputShare.chars
-  internalTotals.nodes += outputShare.nodes
-  internalTotals.values += outputShare.values
+  internalTotals.chars = chars
+  internalTotals.nodes = nodes
+  internalTotals.values = values
+  chargeReceiptField('output', output, internalTotals)
+  chargeReceiptField('capabilities', capabilityDecision, internalTotals)
   if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
     admitWholeReceipt(fullRequestReceipt(), sourceCharacters)
   }
