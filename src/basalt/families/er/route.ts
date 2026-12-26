@@ -24,7 +24,6 @@ import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../
 import { checkedAuthoredStyle } from '../../../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, type ResolvedRenderStyle, titleOnlyCanvas } from '../../../styles.ts'
 import type { Direction, Point, PositionedEdge, PositionedNode } from '../../../types.ts'
-import { finalErCaption } from '../../../er/caption.ts'
 import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
 import { erGroupBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
@@ -1362,15 +1361,13 @@ function erLayoutCaptionScene(layout: ErLayout, size: { width: number; height: n
 /** Completed ER labels belong to the exact artifact returned by family layout.
  * The producer reservation is only a preference; the final center is resolved
  * after every route/frame/title transform with the request's actual style.
- * Returns the indices of captions with no clear seat. */
-function finalizeErCaptions(layout: ErLayout, work: ErGeometryWork): number[] {
+ * Returns the centres by relationship index, and the indices of captions with
+ * no clear seat. */
+function finalizeErCaptions(layout: ErLayout, work: ErGeometryWork): { labels: ReadonlyMap<number, Point>; failed: number[] } {
   const failed: number[] = []
-  const positions = placeRelationshipLabels(erLayoutCaptionScene(layout, canvasOf(layout)), layout.model.style, layout.model.styleFace, work, failed, 'indexed-prefix')
-  for (const index of layout.relationships.keys()) {
-    const center = positions.get(index)
-    setAnchor(layout, index, 'final', center ? { ...center } : undefined)
-  }
-  return failed
+  const labels = placeRelationshipLabels(erLayoutCaptionScene(layout, canvasOf(layout)), layout.model.style, layout.model.styleFace, work, failed, 'indexed-prefix')
+  for (const index of layout.relationships.keys()) setAnchor(layout, index, 'final', labels.get(index))
+  return { labels, failed }
 }
 
 /** Exact same caption policy, evaluated before a route candidate commits. */
@@ -1384,16 +1381,6 @@ function erCandidateCaptionClear(layout: ErLayout, index: number, points: Point[
   const failed: number[] = []
   placeRelationshipLabels(erLayoutCaptionScene(layout, { width, height }, { index, points }), layout.model.style, layout.model.styleFace, work, failed)
   return !failed.includes(index)
-}
-
-/** The final caption centres, by relationship index. */
-function erCaptionCentres(layout: ErLayout, routes: readonly (readonly Point[])[]): Map<number, Point> {
-  const centres = new Map<number, Point>()
-  for (const [index, rel] of layout.relationships.entries()) {
-    const at = finalErCaption(rel.label, routes[index]!.length, anchorOf(layout, index, 'final'))
-    if (at) centres.set(index, at)
-  }
-  return centres
 }
 
 /** Actual family ink is separate from generic marker-resource certification:
@@ -1500,11 +1487,10 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       return { index, box, first: i === 0, last: i === points.length - 2, line: [a, b] as const }
     })
   })
-  let failedCaptions = finalizeErCaptions(layout, work)
-  let labels = erCaptionCentres(layout, routes)
+  let captions = finalizeErCaptions(layout, work)
   const labelBoxes = (occupied: boolean) => relationships.flatMap((rel, index) => {
     charge()
-    const at = labels.get(index)
+    const at = captions.labels.get(index)
     if (!rel.label || !at) return []
     const block = rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)
     const box = occupied ? rectangleFromEdges(at.x - block.width / 2 - 8, at.y - block.height / 2 - 8, at.x + block.width / 2 + 8, at.y + block.height / 2 + 8) : erLabelPillInk(block, at)
@@ -1672,12 +1658,11 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
   if (changed) {
     repairErFrameRoutes(layout, relationships.map(rel => rel.labelBlock ?? erRelationshipBlock(rel, style, styleFace)), work)
     reread()
-    failedCaptions = finalizeErCaptions(layout, work)
-    labels = erCaptionCentres(layout, routes)
+    captions = finalizeErCaptions(layout, work)
   }
-  if (failedCaptions.length) {
-    charge(relationships.length + failedCaptions.length)
-    const failed = new Set(failedCaptions)
+  if (captions.failed.length) {
+    charge(relationships.length + captions.failed.length)
+    const failed = new Set(captions.failed)
     const indices = new Set(relationships.flatMap((_, index) => failed.has(index) ? [index] : []))
     // A rerouted caption never takes a self-relationship arch's reserved one.
     const archCaptions = relationships.flatMap((rel, index) => {
@@ -1691,8 +1676,7 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     reread()
     const canvas = canvasOf(layout)
     setCanvas(layout, Math.max(canvas.width, ...routes.flatMap(points => points.map(point => point.x + M.padding))), Math.max(canvas.height, ...routes.flatMap(points => points.map(point => point.y + M.padding))))
-    finalizeErCaptions(layout, work)
-    labels = erCaptionCentres(layout, routes)
+    captions = finalizeErCaptions(layout, work)
   }
   const allGlyphs = glyphs(), allShafts = shafts(), allLabels = labelBoxes(false)
   for (const [index, rel] of relationships.entries()) if (!erSimpleRoute(routes[index]!, work)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
