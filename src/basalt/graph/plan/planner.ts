@@ -15,7 +15,7 @@
 // same-rank, repeated pairs, shapes without a straight side) keep the route
 // they have.
 import type { Point, PortSide } from '../../../types.ts'
-import { PAIR_SEPARATION, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
+import { CLEARANCE as LANE_CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, portAt, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
@@ -226,15 +226,12 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   for (const plan of plans) exits.set(plan.source, (exits.get(plan.source) ?? 0) + 1)
   const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
   const lanes = createRouteProducerLanes(state)
-  // A long edge runs straight through any lane clear of the ranks between
-  // (planner-native proofs against the routes the plan keeps, the captions
-  // reserved so far and the lanes already decided); a captioned one carries
-  // its pill at the middle of the run.
-  const keptNow = new Set(plans.map(plan => plan.edge))
-  const longProofs = createPlanProofs(proofInput, state.edges.map((_, at) => keptNow.has(at) ? undefined : normalised(at)),
-    state.edges.map((_, at) => obstacles.find(o => o.edge === at && o.cHi - o.cLo > 2 * TOL + 1e-9)))
   for (const plan of plans) {
     const p = presentation(plan.edge)
+    // A long edge runs straight through a port lane clear of the ranks
+    // between; any other lane, and a captioned long edge, is proved once
+    // every route is written (zRoutes), where crossings can be counted.
+    if (plan.lanes.length && p.label) continue
     // The house's port ranking and spans (route-lanes.ts laneSearch): a
     // reciprocal pair straddles its centre line, a diamond side carrying one
     // line emits from its vertex and one carrying several spreads over its
@@ -250,16 +247,9 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       const pill = p.label ? pillAt(plan.edge, (a + b) / 2, c) : undefined
       if (p.label && !pill) continue
       if (!clear([[a, c], [b, c]], plan, pill)) continue
-      // Through the ranks between, the planner's own lane proof: node
-      // borders with their clearance, foreign frames, pills and kept runs.
-      if (plan.lanes.length && (!longProofs.segmentClear(plan.edge, [a, c], [b, c]) || (pill && !longProofs.pillClear(plan.edge, pill)))) continue
-      if (plan.lanes.length && plan.seat === 'fixed') {
-        // The label layer's seat is given up for the pill on the straight run.
-        for (let k = obstacles.length - 1; k >= 0; k--) if (obstacles[k]!.edge === plan.edge) obstacles.splice(k, 1)
-        plan.pill = undefined; plan.seat = undefined
-      }
+      // Through the ranks between, the house's lane proof: a node's border clearance too.
+      if (plan.lanes.length && (!search.isPortLane(c) || lanes.blocked(plan.edge, c, Math.min(sign * a, sign * b), Math.max(sign * a, sign * b), axis))) continue
       plan.ends = [c, c]; plan.straight = true; plan.lanes = plan.lanes.map(() => c)
-      longProofs.write(plan.edge, [[a, c], [b, c]], pill)
       claim(plan.source, 1, c, plan.edge); claim(plan.target, -1, c, plan.edge)
       obstacles.push({ mLo: a, mHi: b, cLo: c - TOL, cHi: c + TOL, edge: plan.edge })
       if (pill) { plan.pill = pill; plan.seat = 'straight'; plan.caption = c; obstacles.push({ ...pill, edge: plan.edge }) }
@@ -458,6 +448,154 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     if (failed.size === before) break
   }
 
+  /** Planned routes the house would still repair, a route of more than two
+   * bends or a Z off a port, become the house's Z (route-contracts.ts
+   * tryZRoute: target lane first, then source lane, then the jog one hook
+   * before the target, mid-way, one hook after the source), proved by the
+   * planner's own state over every written route: the three runs clear, the
+   * caption on the longer leg clear, each end clear of another's marker seat
+   * on its face, and no more crossings. A long edge leaves on the lane it
+   * already runs in when that lane is in its source's face. */
+  const zRoutes = (): void => {
+    const proofs = createPlanProofs(proofInput, state.edges.map((_, at) => normalised(at)), state.edges.map((_, at) => currentPill(at)))
+    const seats = new Map<string, { c: number; edge: number }[]>()
+    const seat = (node: number, facing: 1 | -1, c: number, edge: number) => { const key = `${node}:${facing}`; const list = seats.get(key); if (list) list.push({ c, edge }); else seats.set(key, [{ c, edge }]) }
+    const seatEnds = (at: number, add: boolean) => {
+      const [source, target] = proofInput.ends[at]!, points = state.pathPoints(state.edges[at]!.path)
+      if (source === undefined || target === undefined || points.length < 2) return
+      for (const [node, facing, point] of [[source, 1, points[0]!], [target, -1, points.at(-1)!]] as const) {
+        const face = facing === 1 ? rects[node]!.mHi : rects[node]!.mLo
+        if (Math.abs(M(point) - face) > 1) continue
+        if (add) seat(node, facing, C(point), at)
+        else { const list = seats.get(`${node}:${facing}`); const k = list?.findIndex(value => value.edge === at) ?? -1; if (k >= 0) list!.splice(k, 1) }
+      }
+    }
+    state.edges.forEach((_, at) => seatEnds(at, true))
+    const held = (node: number, facing: 1 | -1, c: number, edge: number) => (seats.get(`${node}:${facing}`) ?? []).some(other => other.edge !== edge && Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
+    const crossSize = (node: number) => axis.cross === 'x' ? shapes[node]!.width : shapes[node]!.height
+    const portLane = (node: number) => shapes[node]![axis.cross] + crossSize(node) / 2
+    const into = (at: number) => state.edges.flatMap((edge, other) => other !== at && edge.presentation.target === presentation(at).target ? [other] : [])
+    for (const plan of plans) {
+      const at = plan.edge, status = report.status[at]!
+      if (!(status === 'straight' || status.startsWith('bent')) || jogAtSource.has(at)) continue
+      const S = shapes[plan.source]!, T = shapes[plan.target]!
+      const points = state.pathPoints(state.edges[at]!.path), route = normalised(at), bends = route.length - 2
+      const contacts = (first: Point, last: Point) => Number(Boolean(portAt(S, first))) + Number(Boolean(portAt(T, last)))
+      const priorContacts = contacts(points[0]!, points.at(-1)!)
+      const srcSpan = attachSpan(S, axis, 1), tgtSpan = attachSpan(T, axis, -1)
+      if (!srcSpan || !tgtSpan) continue
+      const relax = (node: number, span: { lo: number; hi: number }) => hasFacetAttachments(shapes[node]!) ? { lo: shapes[node]![axis.cross] + 2, hi: shapes[node]![axis.cross] + crossSize(node) - 2 } : span
+      const s1 = relax(plan.source, srcSpan), s2 = relax(plan.target, tgtSpan)
+      const [hookS, hookT] = hooks(at), label = Boolean(presentation(at).label)
+      let prior: number | undefined
+      const write = (z: [number, number][], pill: Rect | undefined, status: string) => {
+        seatEnds(at, false)
+        state.setRoute(at, z.map(([m, c]) => toPoint(m, c)))
+        if (pill && state.edges[at]!.label !== undefined) state.setLabel(at, toPoint((pill.mLo + pill.mHi) / 2, (pill.cLo + pill.cHi) / 2))
+        proofs.write(at, z, pill)
+        seatEnds(at, true)
+        report.status[at] = status
+      }
+      /** A caption's pill on a run, at its middle, a third or two thirds. */
+      const seatOn = (lo: number, hi: number, c: number): Rect | undefined => {
+        for (const f of [1 / 2, 1 / 3, 2 / 3]) { const value = pillAt(at, lo + (hi - lo) * f, c); if (value && value.mHi - value.mLo < hi - lo && proofs.pillClear(at, value)) return value }
+        return undefined
+      }
+      // A diamond side carrying one line emits from its vertex (the house's
+      // port ranking): straight on the vertex lane, else a hook into the
+      // target's facing side port, else a Z from the vertex.
+      const vertex = hasFacetAttachments(S) && exits.get(plan.source) === 1
+      if (vertex) {
+        const lane = portLane(plan.source), a = anchorOf(plan.source, lane, 1)
+        if (a === undefined) continue
+        if (!(route.length === 2 && Math.abs(route[0]![1] - lane) <= TOL)) {
+          const b = anchorOf(plan.target, lane, -1)
+          if (b !== undefined && b - a > EPS && lane >= s2.lo - EPS && lane <= s2.hi + EPS && !held(plan.target, -1, lane, at) && proofs.segmentClear(at, [a, lane], [b, lane])) {
+            const pill = label ? seatOn(a, b, lane) : undefined
+            prior ??= proofs.crossings(at, route)
+            if ((!label || pill) && proofs.crossings(at, [[a, lane], [b, lane]]) <= prior) { write([[a, lane], [b, lane]], pill, 'straight'); continue }
+          }
+        }
+        if (route.length === 2) continue
+        const T0 = rects[plan.target]!
+        const side = lane < T0.cLo - EPS ? -1 : lane > T0.cHi + EPS ? 1 : 0
+        if (side !== 0) {
+          const entry = shapePorts(T)[sideOf(side)], em = M(entry), ec = C(entry)
+          const flow = shapePorts(T)[axis.cross === 'x' ? (sign === 1 ? 'N' : 'S') : (sign === 1 ? 'W' : 'E')]
+          const merge = into(at).some(other => terminals.shares(at, other, 'end') && (() => { const last = state.pathPoints(state.edges[other]!.path).at(-1); return last !== undefined && Math.abs(last.x - flow.x) <= PORT_TOLERANCE && Math.abs(last.y - flow.y) <= PORT_TOLERANCE })())
+          if (!merge && Math.abs(ec - lane) >= HOOK_STUB_MIN && em - a > EPS) {
+            const hook: [number, number][] = [[a, lane], [em, lane], [em, ec]]
+            const pill = label ? seatOn(a, em, lane) : undefined
+            prior ??= proofs.crossings(at, route)
+            if (proofs.segmentClear(at, hook[0]!, hook[1]!) && proofs.segmentClear(at, hook[1]!, hook[2]!) && (!label || pill) && proofs.crossings(at, hook) <= prior) { write(hook, pill, 'side'); continue }
+          }
+        }
+      } else if (bends > 0) {
+        // Straight first, through the house's candidate lanes in its order
+        // (target port, source port, the overlap, the route's own lanes).
+        const search = laneSearchGeometry(lanes.read, at, plan.source, plan.target, axis)
+        let straight = false
+        if (search && !search.emptyRelaxed) for (const c of search.candidates) {
+          const lo = search.isPortLane(c) ? search.relaxedLo : search.overlapLo, hi = search.isPortLane(c) ? search.relaxedHi : search.overlapHi
+          if (c < lo - 0.01 || c > hi + 0.01 || held(plan.source, 1, c, at) || held(plan.target, -1, c, at)) continue
+          const a = anchorOf(plan.source, c, 1), b = anchorOf(plan.target, c, -1)
+          if (debug()) console.error('straight?', at, c, a, b, a !== undefined && b !== undefined && proofs.segmentClear(at, [a, c], [b, c]), label ? Boolean(a !== undefined && b !== undefined && seatOn(a, b, c)) : '-', a !== undefined && b !== undefined ? [proofs.crossings(at, [[a, c], [b, c]]), proofs.crossings(at, route)] : '')
+          if (a === undefined || b === undefined || b - a <= EPS || !proofs.segmentClear(at, [a, c], [b, c])) continue
+          const pill = label ? seatOn(a, b, c) : undefined
+          if (label && !pill) continue
+          prior ??= proofs.crossings(at, route)
+          if (proofs.crossings(at, [[a, c], [b, c]]) > prior) continue
+          write([[a, c], [b, c]], pill, 'straight'); straight = true
+          break
+        }
+        if (straight || !(bends > 2 || priorContacts < 2)) continue
+      } else continue
+      const push = (list: number[], value: number) => { if (list.every(prev => Math.abs(prev - value) > 0.5)) list.push(value) }
+      const c1s: number[] = [], c2s: number[] = []
+      push(c1s, portLane(plan.source))
+      if (!vertex) { push(c1s, route[0]![1]); for (const [, c] of route) push(c1s, c) }
+      const target = portLane(plan.target), peers = into(at)
+      const shares = (other: number) => terminals.shares(at, other, 'end')
+      if (peers.some(other => presentation(other).source !== presentation(at).target && !shares(other) && proofInput.ends[other]![0] !== undefined && Math.abs(portLane(proofInput.ends[other]![0]!) - target) <= PORT_TOLERANCE)) push(c2s, route.at(-1)![1])
+      push(c2s, target); push(c2s, route.at(-1)![1])
+      if (peers.some(other => { const last = state.pathPoints(state.edges[other]!.path).at(-1); return last !== undefined && Math.abs(C(last) - target) <= PORT_TOLERANCE && !shares(other) })) for (const offset of [PAIR_SEPARATION, -PAIR_SEPARATION]) push(c2s, target + offset)
+      // Lanes just past each node in the corridor, on the end's own span.
+      const corridorLo = Math.min(rects[plan.source]!.mLo, rects[plan.target]!.mLo), corridorHi = Math.max(rects[plan.source]!.mHi, rects[plan.target]!.mHi)
+      for (const [list, span] of (vertex ? [[c2s, tgtSpan]] : [[c1s, srcSpan], [c2s, tgtSpan]]) as [number[], { lo: number; hi: number }][]) rects.forEach((r, node) => {
+        if (node === plan.source || node === plan.target || r.mHi <= corridorLo + EPS || r.mLo >= corridorHi - EPS) return
+        for (const lane of [r.cLo - LANE_CLEARANCE - EPS, r.cHi + LANE_CLEARANCE + EPS]) if (lane >= span.lo - EPS && lane <= span.hi + EPS) push(list, lane)
+      })
+      search: for (const c2 of c2s) {
+        if (c2 < s2.lo - EPS || c2 > s2.hi + EPS) continue
+        const tm = anchorOf(plan.target, c2, -1)
+        if (tm === undefined || held(plan.target, -1, c2, at)) continue
+        for (const c1 of c1s) {
+          if (c1 < s1.lo - EPS || c1 > s1.hi + EPS || Math.abs(c1 - c2) < HITCH) continue
+          const sm = anchorOf(plan.source, c1, 1)
+          if (sm === undefined || tm - sm <= EPS || held(plan.source, 1, c1, at)) continue
+          for (const jog of [tm - hookT, (sm + tm) / 2, sm + hookS]) {
+            if (jog - sm <= EPS || tm - jog <= EPS) continue
+            const z: [number, number][] = [[sm, c1], [jog, c1], [jog, c2], [tm, c2]]
+            if (!proofs.segmentClear(at, z[0]!, z[1]!) || !proofs.segmentClear(at, z[1]!, z[2]!) || !proofs.segmentClear(at, z[2]!, z[3]!)) continue
+            let pill: Rect | undefined
+            if (label) {
+              const longFirst = jog - sm >= tm - jog
+              pill = longFirst ? seatOn(sm, jog, c1) ?? seatOn(jog, tm, c2) : seatOn(jog, tm, c2) ?? seatOn(sm, jog, c1)
+              if (!pill) continue
+            }
+            prior ??= proofs.crossings(at, route)
+            const next = proofs.crossings(at, z)
+            if (next > prior) continue
+            const first = toPoint(sm, c1), last = toPoint(tm, c2)
+            if (next >= prior && (2 > bends || (2 === bends && contacts(first, last) < priorContacts))) continue
+            write(z, pill, 'bent2')
+            break search
+          }
+        }
+      }
+    }
+  }
+
   // Write once.
   for (const plan of plans) {
     if (plan.fixed) {
@@ -492,6 +630,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       if (Math.abs(next.x - anchor.x) > 1e-9 || Math.abs(next.y - anchor.y) > 1e-9) state.setLabel(plan.edge, next)
     }
   }
+  zRoutes()
   seatPlannedCaptions(state, report)
   planContainers(state, report)
   planFeedback(state, report, sign)
@@ -500,6 +639,9 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
 }
+
+/** A Z's jog is at least this far from its other lane, or it is a hitch (route-finishing.ts HITCH_JOG). */
+const HITCH = 2 * LANE_CLEARANCE
 
 /** Captions on the routes the plan wrote take the house's slot on the run
  * that carries them (route-lanes.ts searchLabelGeometrySlot, as the
