@@ -2363,6 +2363,43 @@ held families it is per-render overhead outside layout.
     layout check, final scan), measured per family, output unchanged;
     anything touching decisions 45–47 goes back to the owner.
 
+75. Owner direction of 26 December 2026, about 02:00 UTC: three
+    architectural investigations at once, plus one on dependencies. "The
+    10× opportunity requires redesigning the entire rendering pipeline."
+    1. Unified geometry and routing: solve attachment order, lane
+       allocation, marker clearance and caption space together before
+       geometry is committed, and find whether the corrective traversals
+       after it can be removed.
+    2. Direct source-to-drawing production: remove intermediate
+       representations and repeated traversal.
+    3. Construction-time correctness evidence: keep the guarantees while
+       reducing retrospective inspection.
+    4. Dependencies: whether better alternatives or configurations exist
+       (ELK and the others).
+    These are investigations: each reports a design, its measured or
+    estimated gain on real diagrams, what drawings it would change, and the
+    smallest experiment that would settle it. A design that changes
+    geometry, or relaxes decisions 45–47 (certification, admission, the
+    final scan), comes back to the owner before any implementation; §9's
+    Phase B rule (real-diagram evidence under `diagram-quality.md`) applies.
+
+**76. The performance programme (26 December).** The owner set the target: approach Pele's
+first-render performance on the 217 real Flowchart and State diagrams (corpus sha256
+`314a9b28…`, verified) without giving up correctness, quality, determinism, security or
+supported functionality, reconsidering architecture, inherited decisions and the order of
+operations. Every investigation states its contribution to the whole render and its zero-time
+ceiling before implementation. The owner asked for the plan-table round-trip test now, and for
+workstreams A (historical pass audit), B (integrated geometry prototype), C (hierarchy and
+candidate selection), D (structural eligibility and small diagrams), E (parser, normalization,
+text), F (direct SVG writer), G (correctness architecture) and H (independent performance and
+quality authority), plus integration, run in waves. Work is on experimental branches;
+behaviour-preserving changes need identical output, and geometry changes need the full quality
+comparison and galleries. Forbidden: caching first-render answers, fixture identity, dropping
+content or guarantees, relaxing thresholds, silently disabling certification, moving work
+outside the timer. Decision 75's rule stands for merging: a change to geometry, or to
+decisions 45–47, comes back to the owner. The engineering log is
+`docs/project/basalt-perf-programme.md`.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

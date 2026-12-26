@@ -33,7 +33,7 @@ export function edgeMarkerId(edge: Pick<GraphEdgeDrawingMetadata, 'startMarker' 
  * markers only when an edge declares one, and a moved-back variant for each
  * symbol end whose node would hide part of it. Endpoints read only their
  * routing shape (`nodeAt`). */
-export function connectorMarkers(references: readonly number[], edges: GraphEdgeDrawingFactory<unknown, number>, nodeAt: (id: string) => ShapeRoutingInput | undefined, style: ResolvedRenderStyle): ConnectorMarkers {
+export function connectorMarkers(references: readonly number[], edges: Pick<GraphEdgeDrawingFactory<unknown, number>, 'metadata' | 'points'>, nodeAt: (id: string) => ShapeRoutingInput | undefined, style: ResolvedRenderStyle): ConnectorMarkers {
   const colors = new Set<string>(), fixedColors = new Set<string | undefined>()
   if (style.edgeStrokeColor) colors.add(style.edgeStrokeColor)
   let needsCircle = false, needsCross = false

@@ -3826,7 +3826,7 @@ measured.
 - Suggested change: charge the receipt's non-source text once when the appearance context is resolved, check `sourceCharacters + that` against the limit for every family, and delete the internal receipt walks, `GRAPH_RECEIPT_FIELDS` and `normalizedSourceSnapshot`.
 - How to confirm: no hits for the two names; `freezeSnapshot(` back to 4 outside `src/basalt`; request digests unchanged over the corpus; the boundary above unchanged for Flowchart and one other family.
 
-Response:
+Response: fixed (construct, in `d48279711`). The receipt's non-source text is charged once per appearance context and `sourceCharacters` plus that share is checked for every family; `GRAPH_RECEIPT_FIELDS`, `normalizedSourceSnapshot` and the internal receipt walk are gone, and `freezeSnapshot(` outside `src/basalt` is back to 4. The fix left a narrower gap in the node limit, recorded as R31-1.
 
 ### R30-2. Important. A second source reader and parser front end for Flowchart and State, with no test tying it to the general one
 
@@ -3836,7 +3836,7 @@ Response:
 - Suggested change: time each fast path alone; keep one only where it carries a measured share of the gain, with a property test equating it to the general path; otherwise delete it (or compute the row classification once in normalization and hand it to the parser).
 - How to confirm: per-piece timing on the timing machine; corpus digest unchanged; `closedRow` calls per render at most the row count.
 
-Response:
+Response: fixed (construct, in `d48279711`) by deletion. Each of the five fast paths was timed alone, none beyond the A/A band (together 2.5% [0.25, 4.84]); all five are deleted, so Flowchart and State read and parse through the general front end only. The integration machine measures the merged head at 0.957 of the pre-port base on first render and 0.806 on repeats.
 
 ### R30-3. Minor. The caption mask rule and the fitted-text writer each have a second copy
 
@@ -3846,7 +3846,7 @@ Response:
 - Suggested change: one implementation of each: the compiled query built per call for borrowed inputs, and the continuous writer as the common-case body of the one text writer, not a gate before it.
 - How to confirm: one definition each; corpus digest unchanged.
 
-Response:
+Response: fixed (construct, in `d48279711`) with R30-2: the second copies of the caption mask rule and the fitted-text writer went with the deleted fast paths.
 
 ### R30-4. Minor. `placeLinearRanks` equals ELK on everything it accepts, but no test holds it
 
@@ -3856,7 +3856,7 @@ Response:
 - Suggested change: a property test at the placement boundary: whenever `placeLinearRanks(t, owners)` is defined it equals `placeGraph(t, owners)`; sweep direction, node and caption size around the breadth limit, and `rankSpacing` in {31, 32, 33, 4096, 5000}.
 - How to confirm: perturbing a caption offset in `linear.ts` fails the test.
 
-Response:
+Response: fixed (construct, in `d48279711`). A property test in `basalt-place.test.ts` compares `placeLinearRanks` with ELK on generated chains it accepts; it fails on three deliberate perturbations of the placer.
 
 ## Round 31 — 2026-12-26 — the ER cutover and the round-30 fixes
 

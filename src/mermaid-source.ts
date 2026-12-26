@@ -1,3 +1,4 @@
+import { isOwnedFamily } from './experimental/owned-family.ts'
 import { isMermaidConfigDirective } from './shared/pinned-mermaid-config/directive-types.ts'
 import { decodeXML } from 'entities'
 // ============================================================================
@@ -699,13 +700,18 @@ function normalizeSource(
     ? toMermaidLines(joinStatementLines(physicalLines, physicalStatementEnds, true))
     : processed.lines
   // A line inside a statement's quoted text is the family's, whatever it holds.
-  const accessibilityScan = scanAccessibilityDirectives(
-    accessibilityLines,
-    statementEnds,
-    // Ordinary fields already passed global XML cleanup; grammar JSON fields
-    // own their transport references and decode them only after classification.
-    view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }).title! : undefined,
-  )
+  // The body already has its physical lines. Without either directive token
+  // there are no origins or suffixes to compute. Keep the statement hook
+  // above, which also controls canonical text for spanning statements.
+  const accessibilityScan = family && isOwnedFamily(family) && accessibilityLines === physicalLines && !/acc(?:Title|Descr)/i.test(processed.body)
+    ? { accessibility: {}, familyLines: physicalLines }
+    : scanAccessibilityDirectives(
+        accessibilityLines,
+        statementEnds,
+        // Ordinary fields already passed global XML cleanup. Grammar JSON fields
+        // own their transport references and decode them after classification.
+        view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }).title! : undefined,
+      )
   const envelope = sourceEnvelopeMetadata(semanticText, accessibilityScan.accessibility, family)
   const sharesAuthoredGrammar = semanticText === cleanup.lineText
   if (sharesAuthoredGrammar && semanticText !== text) {
@@ -720,7 +726,8 @@ function normalizeSource(
       directive.raw = authoredMermaidSlice(cleanup, start, end, 'lineText')
     }
   }
-  const familyBody = accessibilityScan.familyLines.join('\n')
+  const unedited = accessibilityScan.familyLines === physicalLines && !processed.body.includes('\r')
+  const familyBody = unedited ? processed.body : accessibilityScan.familyLines.join('\n')
   const state = /^stateDiagram(?:-v2)?(?=$|[\s;%])/i.test(processed.lines[0] ?? '')
   const timeline = /^timeline(?=$|[\s;#%])/i.test(processed.lines[0] ?? '')
   const familyLines = state
@@ -729,7 +736,7 @@ function normalizeSource(
       // Timeline's SECTION token consumes two spaces for an explicit empty
       // heading. Trimming line ends first changes that token into a period.
       ? accessibilityScan.familyLines.map(line => line.trimStart()).filter(line => line.trim().length > 0 && !COMMENT_LINE_REGEX.test(line))
-      : toMermaidLines(familyBody)
+      : unedited ? processed.lines.slice() : toMermaidLines(familyBody)
   const authored = sharesAuthoredGrammar ? undefined : normalizeSource(text, baseConfig, 'authored', cleanup, family)
 
   return {
@@ -1136,6 +1143,11 @@ function parseYamlDocument(text: string): MermaidFrontmatterMap {
 }
 
 function extractInitDirectives(text: string, base: MermaidFrontmatterMap, family: FamilyDescriptor | null): { body: string; frontmatter: MermaidFrontmatterMap } {
+  // Only frozen built-ins have an inert id. A caller's descriptor may
+  // expose a getter or throw even when there is no configuration to merge.
+  if (family && isOwnedFamily(family) && !text.includes('%%{') && Object.keys(base).length === 0) {
+    return { body: text, frontmatter: base }
+  }
   const layers = mermaidInitDirectives(text).flatMap(directive => {
     const layer = mermaidInitDirectiveLayer(directive.raw)
     return layer ? [layer] : []

@@ -69,16 +69,16 @@ export function runRouteStateNoteStage(state: RouteStorage) {
   return { ran: true, notes: placeRouteStateNotes(state, state.setup.layoutPadding, state.setup.stateNoteMargin) }
 }
 
-/** Actual stages2–19 after extractDirectRoutes has published stage1. This is
- * straight-line orchestration of the numeric consumers, not a graph adapter
- * or an alternate layout algorithm. Final canvas/selection/title stay later. */
-export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
+/** Stages 2 to 9 after extractDirectRoutes: every stage that sizes or moves a
+ * node or group against another, with the route stages those read. Later
+ * stages draw and check routes, and move at most the whole drawing. */
+export function runRoutePlacementStages(state: RouteStorage): void {
   // A stage gated on a feature writes nothing without it: the edge stages
   // need an edge to route, peer sizing, barycentre centring and fan-out
   // emission a node with two edges at one end, and rank distance an edge
   // longer than one rank. The fact is read from the authored edges when
-  // storage is built, not by running a stage. Layer alignment moves nodes and
-  // origin translation the whole drawing, so both run on any graph.
+  // storage is built, not by running a stage. Layer alignment moves nodes, so
+  // it runs on any graph.
   const { edges, fans, rankDistance } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
   stage(() => alignRouteLayers(state))
@@ -91,12 +91,22 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   observeRouteStage('centerPeerBarycenters', state, fans)
   if (rankDistance) honorRouteRanks(state)
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
-  if (edges) bundleRoutePaths(state)
+  // A bundle requires two edges with the same source or target.
+  if (fans) bundleRoutePaths(state)
   observeRouteStage('bundleEdgePaths', state, edges)
   if (edges) stage(() => clipRouteShapes(state))
   observeRouteStage('clipEdgeToShape', state, edges)
   if (fans) stage(() => emitRouteFanouts(state))
   observeRouteStage('applySymmetricFanoutEmissions', state, fans)
+}
+
+/** Actual stages2–19 after extractDirectRoutes has published stage1. This is
+ * straight-line orchestration of the numeric consumers, not a graph adapter
+ * or an alternate layout algorithm. Final canvas/selection/title stay later. */
+export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
+  runRoutePlacementStages(state)
+  const { edges } = state.features
+  const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
   const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })
   observeRouteStage('applySymmetricParallelEdgeLanes', state, parallel.ran)
   const duplicate = keepingRoutes<ReturnType<typeof routeDuplicateLanes>>(state, () => routeDuplicateLanes(state, parallel), { ran: true })

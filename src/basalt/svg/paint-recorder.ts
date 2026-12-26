@@ -1,16 +1,27 @@
-import { createPaintOccurrenceRecorder, retainTurnedPaintOutline, type PaintInspectionHeader, type ScenePaintGeometry, type DirectPaintReadSource } from '../../scene/inspection.ts'
-import type { AffineMatrix } from '../../scene/transforms.ts'
-import type { Rectangle } from '../../shared/rectangle.ts'
+import { createPaintOccurrenceRecorder, retainTurnedPaintOutline, type PaintInspectionHeader, type ScenePaintGeometry } from '../../scene/inspection.ts'
+import type { SceneOwner } from '../../scene/ir.ts'
+import type { Mark } from './graph-document.ts'
 
-/** Append actual written scalar/command occurrences without constructing
- * legacy leaf readers. The shared collector owns evidence, order and coverage. */
+const IDENTITY = [1, 0, 0, 1, 0, 0] as const
+
+/** Append straight from a written mark into the shared collector. Keep a
+ * sibling group's ancestor array intact so the checker batches the same
+ * queries, but never retain the parent mark or its SVG through the owner. */
 export function createReadPaintRecorder(header: PaintInspectionHeader) {
   const recorder = createPaintOccurrenceRecorder(header)
   return {
-    read(occurrence: Omit<ScenePaintGeometry, 'order'>, source: DirectPaintReadSource, matrix: AffineMatrix, untransformed: boolean, ownBounds?: () => Rectangle | undefined): ScenePaintGeometry {
-      const primitive = { ...occurrence, order: recorder.primitives.length }
-      if (occurrence.coverage === 'measured' && (matrix[1] !== 0 || matrix[2] !== 0) && (source.kind === 'text' || source.kind === 'shape') && source.paint.vectorEffect !== 'non-scaling-stroke' && ownBounds) retainTurnedPaintOutline(primitive, matrix, ownBounds())
-      return recorder.retain(primitive, { reads: source, matrix, untransformed }, () => occurrence.kind === 'text' && occurrence.coverage !== 'non-painting' ? occurrence.text?.measurement === 'prepared' ? 'prepared' : 'fallback' : undefined)
+    read(node: Mark, key: string, ancestors: readonly SceneOwner[], measured: boolean): void {
+      const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
+      const source = node.reads, matrix = node.matrix ?? IDENTITY
+      const primitive: ScenePaintGeometry = {
+        key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors,
+        coverage: node.hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured',
+        bounds: measured ? node.bounds : undefined,
+        reason: !node.hidden && !measured ? 'missing-paint-geometry' : undefined,
+        text: node.kind === 'text' ? { measurement: 'prepared' } : undefined, order: recorder.primitives.length,
+      }
+      if (measured && (matrix[1] !== 0 || matrix[2] !== 0) && (source.kind === 'text' || source.kind === 'shape') && source.paint.vectorEffect !== 'non-scaling-stroke' && node.ownBounds) retainTurnedPaintOutline(primitive, matrix, node.ownBounds)
+      recorder.retain(primitive, { reads: source, matrix, untransformed: !node.matrix }, () => node.kind === 'text' && !node.hidden ? 'prepared' : undefined)
     },
     finish: recorder.finish,
   }

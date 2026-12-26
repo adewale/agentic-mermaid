@@ -86,6 +86,23 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — The direct-render port and Swimlane placement (decision 73)
+
+- Merge of `basalt/construct` `d48279711` (decision 73): the direct-render port
+  with the round-30 fixes, and Swimlane placement (decisions 65 and 67). One CI
+  run on two machines and review rounds 30-31. Output: corpus digest unchanged
+  in all modes, G1a/G1b 0 differences, 16 looks with receipts, 64,314 hostile
+  values, 9,500 + 6,808 generated inputs, 0 differences. Units 21,241/0 in
+  three modes; ci-local fails only the four Firefox/WebKit rows. Speed against
+  `290d0115a`: first render 0.957, repeat 0.806, with receipt 0.967 (eight
+  orders); Agent H's twin harness 0.937 [0.920, 0.954] on the 217. Payload:
+  Flowchart and State +1.7 kB gzip (accepted by decision 73), request counts
+  unchanged; 100 of 217 Flowchart/State diagrams and all 21 Swimlanes no longer
+  load the layered solver. Heap: the 600-render gate figure rises 1.4 kB a
+  render (2.6 → 3.6-4.0, limit 5); no growth over 2,400 renders. Swimlane: no
+  real drawing changes; 2 of 2,943 generated drawings score worse (placement on
+  generated input only, so no code under the real-input rule).
+
 ### 2026-12-24 to 2026-12-25 — Cutovers, the one-pass writer, construct
 
 Each merge had one CI run and one review round on its exact candidate; the

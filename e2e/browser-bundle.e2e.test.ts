@@ -711,7 +711,8 @@ describe('async family-loaded browser renderer', () => {
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
     try {
       await page.goto(`${base}/blank.html`)
-      const forest = 'flowchart LR\n  A[Start] --> B[End]'
+      // A branch, so placement needs the ELK chunk (a plain chain does not).
+      const forest = 'flowchart LR\n  A[Start] --> B[End]\n  A --> C[Also]'
       const result = await page.evaluate(async ([entryUrl, source]) => {
         const api = await import(entryUrl)
         return api.renderMermaidSVGAsync(source, { security: 'strict' })
@@ -882,7 +883,7 @@ describe('async family-loaded browser renderer', () => {
       : mode === 'frame-endpoint' ? 'flowchart TD\nsubgraph Outer\n subgraph Inner\n  A["x#hearts;y"] --> B\n end\nend\nOutside --> Inner'
       // Keep the authored long ancestor-frame contact through provider replay.
       : mode === 'compound' ? `---\ntitle: Deferred providers\n---\nflowchart LR\nsubgraph Outer\n A["x#hearts;y"]\nend\nOuter ${'-'.repeat(2049)}> A`
-      : `flowchart TD\n${mode === 'cross-scope' ? 'Outside --> A\nsubgraph G[Group]\n' : ''}A["x#hearts;y"] ${mode === 'long-link' ? '-'.repeat(2050) + '>' : '-->'} B${mode === 'cross-scope' ? '\nend' : ''}`
+      : `flowchart TD\n${mode === 'cross-scope' ? 'Outside --> A\nsubgraph G[Group]\n' : ''}A["x#hearts;y"] ${mode === 'long-link' ? '-'.repeat(2050) + '>' : '-->'} B${mode === 'cross-scope' ? '\nend' : ''}${mode === 'basic' ? '\nA --> C' : ''}`
     const options = {
       graphLayout: {},
       security: 'strict' as const, mermaidConfig: { flowchart: { nodeSpacing: -1 } },
@@ -910,7 +911,8 @@ describe('async family-loaded browser renderer', () => {
     const page = await browser.newPage()
     const requests: string[] = []
     const implementation = lazyImplementationChunk()
-    const source = 'flowchart TD\n A[Source] --> B[Target]'
+    // A branch, so placement needs the ELK chunk (a plain chain does not).
+    const source = 'flowchart TD\n A[Source] --> B[Target]\n A --> C[Other]'
     const options = { graphLayout: {}, security: 'strict' as const }
     let attempts = 0
     page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
