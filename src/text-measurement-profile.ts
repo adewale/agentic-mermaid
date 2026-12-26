@@ -124,6 +124,12 @@ export function withTextMeasurementExecution<T>(execution: TextMeasurementExecut
   }
 }
 
+/** Run later work in the text measurement active now. */
+export function capturedTextMeasurement(): <T>(run: () => T) => T {
+  const execution = activeExecution
+  return run => withTextMeasurementExecution(execution, run)
+}
+
 export function customTextMeasurementActive(input?: MeasurementInput): boolean {
   return activeExecution !== undefined && (input === undefined || activeExecution.covers === undefined || activeExecution.covers(input))
 }

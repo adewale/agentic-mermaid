@@ -7,7 +7,7 @@ import * as marks from './marks.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { indentLines } from './serialization.ts'
 import { transformMatrix } from './transforms.ts'
-import { createOwnedDirectPaintRecorder, directPaintGroupContext, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
+import { createOwnedDirectPaintRecorder, directLeafPaintEnvelope, directPaintGroupContext, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
 import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
@@ -17,6 +17,7 @@ import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 import { conditionalPaint, type PaintExtrema } from './paint-viewport.ts'
+import { capturedTextMeasurement } from '../text-measurement-profile.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -232,6 +233,32 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return { paint: recorder.finish(), extrema: { x0, y0, x1, y1 } }
 }
 
+/** The canvas joined with the paint envelope of every leaf occurrence, from
+ * the bounds its primitives would record (directLeafPaintEnvelope). A leaf
+ * the allowance did not capture or observe still paints: the drawn viewport
+ * holds it; only the certificate reads the allowance. The viewport holds a
+ * leaf unless `conditionalPaint` says it paints only in some state (a hover
+ * target, a conditional group), as the Scene inspection's viewport does
+ * (review R28-1). */
+function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[]): PaintExtrema {
+  let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height
+  const extend = (b: { x: number; y: number; right: number; bottom: number }): void => { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom) }
+  const groups: GroupFragment[] = []
+  const visit = (children: readonly Fragment[], context: ReturnType<typeof directPaintGroupContext> = { parentMatrix: undefined, groupOpacity: 1, conditional: undefined }): void => {
+    for (const fragment of children) {
+      if (fragment.kind === 'group') {
+        groups.push(fragment)
+        visit(fragment.children, directPaintGroupContext(groups))
+        groups.pop()
+      } else if (!conditionalPaint(fragment.node, context.conditional === true, context.groupOpacity)) {
+        directLeafPaintEnvelope(header, fragment.node, context.parentMatrix, context.groupOpacity, extend)
+      }
+    }
+  }
+  visit(parts)
+  return { x0, y0, x1, y1 }
+}
+
 /** Emit leaves immediately and retain group handles until inspection.
  *
  * The output contract of the shared direct writer (owner decision 17). A
@@ -272,6 +299,7 @@ export function drawDirect(
   family: string,
   style?: StyleSpec,
   owned = false,
+  certified = false,
 ): DirectDrawing {
   const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
@@ -412,7 +440,22 @@ export function drawDirect(
   const finalHeader = emission.snapshot({ family: document.family, width: document.width, height: document.height, colors: document.colors, transparent: document.transparent })
   const paintHeader = { ...capturedHeader, family: finalHeader?.family ?? family }
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
-  const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
-  emission.finish(paint, paintHeader)
-  return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
+  const inspect = (): ReturnType<typeof inspectPaint> => {
+    const inspected = inspectPaint(paintHeader, parts, emission.observe, drawn)
+    emission.finish(inspected.paint, paintHeader)
+    return inspected
+  }
+  if (certified) {
+    const { paint, extrema } = inspect()
+    return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
+  }
+  // A drawing no certificate was asked of folds only its envelopes; its
+  // records are built if one is read later, in the text measurement the
+  // drawing was written in. Nothing writes the occurrences or the emission
+  // after this point.
+  const measured = capturedTextMeasurement()
+  let paint: ScenePaintGeometryInspection | undefined
+  return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups, get paint() {
+    return paint ??= measured(() => inspect().paint)
+  } }
 }
