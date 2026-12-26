@@ -2426,13 +2426,73 @@ SVG writer enlarges the viewBox to hold the stray ink; a node of negative width 
 failed certificate where the base refused. No real or generated diagram triggers it. The
 integrator is keeping the base's refusal for these (route points, edge-label boxes and node
 boxes stay in the short check) before the merge, and reports the cost; the paint
-certificate measuring against the enlarged canvas is reported to the owner separately.
+certificate measuring against the enlarged canvas is reported to the owner separately. With route, edge-label and
+node-box checks restored, the integration machine's four-build twin timing gave 0.989-0.992
+(about 1%, outside the A/A band), but a node written outside its group after selection is
+still missed: `layoutSafety: 'strict'` refuses it on the base and draws it with the check (four
+planted cases; verify still reports GROUP_BREACH). The integrator held the check out of batch
+8, which carries only the R33-1/R33-2 fixes, and put the remaining choice to the owner.
 
 **80. The routing geometry experiment (26 December).** The owner authorised the experiment
 on the two pieces planning alone cannot reach (perf log row 12): the whole-diagram fixed
 point of bundling and route contracts that settles Z routes, and caption seats (121 moved
 after placement). It runs on a branch with the full quality comparison and galleries;
 merging geometry still comes back to the owner (decision 75).
+
+**81. Style values read right at the source (26 December).** The owner approved Venn's unquoted
+`stroke-width:3px` drawing as the quoted form does (one decision-46 matrix cell, refused to
+drawn), and asked for the root cause to be fixed, with every other place making the same
+mistake, and the consequences checked: a reader that rebuilds a value from tokens and leaves a
+later stage to refuse what it rebuilt is the mistake. The aim is correctness by construction:
+read and admit a value once, where it is read, so later stages need no second check or repair.
+A change that makes a drawn input refused comes back to the owner.
+
+**82. The heap gate fits the plateau (26 December).** The owner approved starting the heap gate's
+fit at render 900, with the run long enough (about 1,500 renders) to fit 600 renders of
+plateau, keeping the 5 KB limit.
+
+**83. A design for the caches (26 December).** The owner asked for a sensible and performant
+approach to the many caches in Agentic Mermaid and Basalt, checking that their interactions make
+renders better rather than worse (first render, repeat render and memory). Investigation and
+prototype first; the existing caches stay as they are until the owner has the design.
+
+**84. Planner-native route proofs (26 December).** The owner authorised a prototype of route
+proofs the planner can make from what it knows during construction (row 15's next step). It
+runs on a branch with the full quality comparison; merging geometry still comes back to the
+owner (decision 75).
+
+**85. Decision 79 withdrawn (26 December).** The owner dropped G's narrower final check: every
+check the short path skipped was one a write after selection could defeat, and the version that
+kept the edge and node checks still drew a node outside its group under strict layout safety,
+for about 1%. The final family check stays complete.
+
+**86. Where the programme spends its effort (26 December).** The owner set six directions:
+(1) concentrate on the 117 expensive diagrams (those that run the solver); further gains on
+trivial diagrams have diminishing aggregate returns; (2) attack the eight dual-candidate
+diagrams: shared intermediate representations, reusable computation and safe early
+termination; (3) make routing eliminate downstream work, judged by total CPU including
+certification, fallback and repair; route rewrite counts are secondary; (4) keep the 23
+deferred families on hold and solve the shared architectural problem first (decision 74);
+(5) integration hygiene: remove the withdrawn batch-8 shortcut, correct the misleading routing
+stage observer, refresh the stale progress document; (6) keep publishing negative results in
+the engineering log.
+
+**87. Answers to the open questions with clear answers (26 December).** The owner said yes to:
+(1) G7 compares Flowchart and State with the pinned reference `5ba757a3d` (decision 78's
+reference), timed in one process with an in-run A/A control, keeping its interval and its count
+of diagrams beyond the A/A band; (2) Venn `stroke-width:1e7` on a text node is refused, as its
+quoted form always was (batch 9); (3) Gantt's `todayMarker` values are admitted at read
+whatever the date; (4) Block and Requirement merge admitted style records instead of re-joining
+and re-reading text, removing their layout re-check; (5) once ER is merged, the `basalt` unit
+mode is removed from CI, local checks and the code (it now runs what the default run does);
+(6) once ER is merged, ER's Phase A compatibility work charges are deleted as decision 11
+requires, the changed work-limit outcomes coming to the owner as a reviewed difference;
+(7) from the cache design (decision 83, perf log row 16): adopt its rules 1-6, delete the
+normalized-source store, bound the PNG font caches, and resolve one palette record per request
+after the style lane lands. Still open: whether an invalid style value that applies to nothing
+drawn refuses the render (with `font-size` on space blocks and ER's width fallback), output-cache
+admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
+investigation).
 
 ## 11. Sources
 

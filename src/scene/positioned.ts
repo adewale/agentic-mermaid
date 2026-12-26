@@ -86,16 +86,19 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
   return producer ? { producer, plan } : { bypass: bypass! }
 }
 
-/** Draw a positioned artifact directly, keeping nothing. */
-function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }): DirectDrawing {
+/** Draw a positioned artifact directly, keeping nothing; `certified`, with
+ * its certificate records. */
+function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }, certified: boolean): DirectDrawing {
   const colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certificationAsked(request)))
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified))
 }
 
 /** Direct crisp work has no Scene document/group tree: the drawing, kept per
- * layout and request, or undefined where the Scene adapter draws. */
-export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): RenderableDirectDrawing | undefined {
+ * layout and request, or undefined where the Scene adapter draws. It has its
+ * certificate records when the request asks for a certificate or the caller
+ * reads one (a layout's debug certificate). */
+export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult, certified = certificationAsked(request)): RenderableDirectDrawing | undefined {
   const chosen = positionedDirectProducer(request, layout)
   if ('bypass' in chosen) {
     observeCache('direct-drawing', 'bypass', chosen.bypass)
@@ -104,12 +107,12 @@ export function retainedDirectDrawing(request: ResolvedRenderRequest, layout: Fa
   let requests = direct.get(layout)
   if (!requests) { requests = new WeakMap(); direct.set(layout, requests) }
   const prior = requests.get(request)
-  if (prior) {
+  if (prior && (prior.drawing.paint || !certified)) {
     observeCache('direct-drawing', 'hit')
     return prior.drawing
   }
   observeCache('direct-drawing', 'miss')
-  const drawing = drawPositionedDirect(request, layout, chosen)
+  const drawing = drawPositionedDirect(request, layout, chosen, certified)
   requests.set(request, { drawing })
   return drawing
 }
@@ -145,19 +148,19 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
   if (direct.get(layout)?.get(request) || retained.get(layout)?.get(request)) return
   const chosen = positionedDirectProducer(request, layout)
   if ('bypass' in chosen) lowerPositionedScene(request, layout)
-  else drawPositionedDirect(request, layout, chosen)
+  else drawPositionedDirect(request, layout, chosen, false)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
   const existing = direct.get(layout)?.get(request)
-  const drawing = existing?.drawing ?? retainedDirectDrawing(request, layout)
+  const drawing = existing?.drawing.paint ? existing.drawing : retainedDirectDrawing(request, layout, true)
   if (drawing) {
     const entry = direct.get(layout)!.get(request)!
     observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
-    const evidence = entry.drawing
+    const evidence = entry.drawing, paint = evidence.paint!
     const { repaired, viewport } = directViewport(evidence)
-    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, evidence.paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), evidence.paint), layout)
+    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
   }
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!
