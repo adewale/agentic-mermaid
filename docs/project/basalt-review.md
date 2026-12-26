@@ -3892,3 +3892,28 @@ Response:
 - How to confirm: `git grep separateRelationshipLabels labelPlacement` finds nothing in src; the ER corpus SVG digest is unchanged.
 
 Response:
+
+## Round 32 — 2026-12-26: batch 6 (`basalt/batch-6` cfae917c5 against d48279711) and the ER caption fix (b15ea780f against a179fd2cf)
+
+Reviewer A (correctness and safety): no findings. PNG chunk CRCs equal `zlib.crc32` and PNG bytes are identical across the two revisions; the worker strips the certificate only from PNG receipts and nothing reads a PNG receipt's certificate; ER output identical on 690 sources over 15 surfaces with no cross-render leak. Reviewer B: two minor findings, both confirmed in cross-examination and by the integrator's check.
+
+### R32-1. Minor. The biased first-render harness and its recipe remain beside the panel that replaces them
+
+- Where: `eval/basalt/first-render.ts` (arms at 10-14 and 38-42) and `eval/basalt/DIRECT-RENDER.md` 34-49, beside `eval/basalt/probe/first-render-panel.ts`.
+- Claim: both measure first-render thread CPU on the same 217 diagrams with the same seeded shuffle and Pele peer. The recipe copies `base/dist` to `aa` and loads base twice beside one copy of the trial, the design `docs/project/basalt-perf-programme.md` row 6 shows reads a change that does nothing about 5% slow (1.056/1.064 against twins 0.997-1.002); the base/aa control cannot reveal it, since both copies share the discount. Nothing marks the recipe historical, so following it reproduces the bias.
+- Evidence: `DIRECT-RENDER.md:35` (`cp -R "$lab/base/dist" ... "$lab/aa"`), `:42-44` (five paths into one process). No other caller of `first-render.ts`; `first-render-check.ts` is the output check and stays. Introduced by `66faca0f9`/`9bd37ba46` (merged at d48279711); batch 6 added the replacement without removing them.
+- Suggested change: delete `eval/basalt/first-render.ts`; point the recipe at `first-render-panel.ts build` / `run` (twins by default), or mark the section historical with its recorded revision.
+- How to confirm: `git grep -n "first-render.ts" -- eval docs` finds only historical rows; the remaining harness refuses an uneven arm set.
+
+Response:
+
+### R32-2. Minor. ER layout finishing reads back and re-checks caption centres it has just written
+
+- Where: `src/basalt/families/er/route.ts` at b15ea780f: `finalizeErCaptions` (1366-1374), `erCaptionCentres` (1389-1397), and the paired calls at 1503-1504, 1675-1676, 1694-1695.
+- Claim: `finalizeErCaptions` holds the search's `positions`, copies them into the layout's `'final'` anchors and returns only `failed`; each call is followed by `erCaptionCentres`, which rebuilds the same map through `finalErCaption` and re-checks existence and finiteness. The read-back is exact (Float64Array slab columns) and its throw cannot fire for a labelled route, since `placeRelationshipLabels` sets a centre for every labelled route of two or more points. This is the producer re-validating its own output (plan §4.5). Projection and paint keeping `finalErCaption` is the single policy R31-2 asked for and stays.
+- Evidence: read at b15ea780f (`labels.ts` 158-258, `route.ts`); 690 ER sources over 15 surfaces show no difference against a179fd2cf and no `ER_LABEL_LAYOUT_MISSING`. Already present at 290d0115a as `retainedErCaptions(...) ?? fallback`; b15ea780f replaced the fallback with a throw rather than removing the round trip.
+- Suggested change: return `positions` from `finalizeErCaptions` (or write and return them), set `labels` from it, delete `erCaptionCentres`.
+- How to confirm: `git grep erCaptionCentres` finds nothing; ER corpus digests (SVG, layout JSON, verify, ASCII) unchanged over the 26 real and 250 generated diagrams.
+
+Response:
+
