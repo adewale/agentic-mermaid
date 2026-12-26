@@ -127,7 +127,7 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   if (edges) stage(() => runRouteFinishingStage(state))
   observeRouteStage('closeRouteContracts', state, edges)
   // The floor: what the detectors would still rewrite on the house's own drawing.
-  if (edges && planner === 'floor') runRouteDetectors(state, parallel, 'measure')
+  if (edges && planner === 'floor') runRouteDetectors(state, parallel, 'measure', false)
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
   const notes = runRouteStateNoteStage(state)
@@ -201,7 +201,7 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   if (construct.has('captions')) { placeRouteCaptions(state); observeRouteStage('construct:captions', state) }
   if (construct.has('clipped')) { seatClippedRouteCaptions(state); observeRouteStage('construct:clipped', state) }
   if (construct.has('finish')) { stage(() => runRouteFinishingStage(state)); observeRouteStage('construct:finish', state) }
-  if (mode !== 'skip') titleBandRepairs = runRouteDetectors(state, parallel, mode) || titleBandRepairs
+  if (mode !== 'skip') titleBandRepairs = runRouteDetectors(state, parallel, mode, construct.has('declined')) || titleBandRepairs
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
   const notes = runRouteStateNoteStage(state)
@@ -209,8 +209,10 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   return { tracksSeated: parallel.tracksSeated, titleBandRepairs, notes }
 }
 
-/** The stages the plan replaces, run as detectors: `measure` undoes their writes. */
-function runRouteDetectors(state: RouteStorage, parallel: ReturnType<typeof routeParallelLanes>, mode: 'apply' | 'measure'): number {
+/** The stages the plan replaces, run as detectors: `measure` undoes their writes.
+ * A self-loop the construction pass proved keeps its side: the loop router
+ * is not idempotent, and a second run sends mermaid-5060's two B loops east. */
+function runRouteDetectors(state: RouteStorage, parallel: ReturnType<typeof routeParallelLanes>, mode: 'apply' | 'measure', loopsProved: boolean): number {
   const { fans } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
   let titleBandRepairs = 0
@@ -224,7 +226,7 @@ function runRouteDetectors(state: RouteStorage, parallel: ReturnType<typeof rout
     observeRouteStage('detect:seatArrivalsOnSourceLanes', state)
     stage(() => exchangeRouteArrivals(state))
     observeRouteStage('detect:exchangeCrossedArrivals', state)
-    stage(() => runRouteContractStage(state, parallel))
+    stage(() => runRouteContractStage(state, parallel, loopsProved ? { preserveSelfLoops: true } : undefined))
     observeRouteStage('detect:applyRouteContracts', state)
     titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs
     observeRouteStage('detect:rerouteEdgesThroughNodes', state)

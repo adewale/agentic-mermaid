@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { renderMermaidSVG } from '../index.ts'
 import { createPlanProofs, type PlanProofInput } from '../basalt/graph/plan/proofs.ts'
 
 // Planner coordinates: m along the flow, c across it. Node 0 is the source,
@@ -30,4 +32,27 @@ test('planner-native proofs refuse a run or hop through a foreign box, its clear
   expect(proofs.crossings(0, [[20, 20], [120, 20], [120, 140], [200, 140]])).toBe(2)
   expect(proofs.crossings(0, [[20, 20], [170, 20], [170, 140], [200, 140]])).toBe(0)
   expect(proofs.crossings(0, [[20, 20], [200, 20]])).toBe(0)
+})
+
+// The planned pipeline in apply mode: construction proves the routes the plan
+// declined, then the house stages run on as detectors. A route construction
+// proved must not be moved by a detector that cannot reproduce its proof.
+test('apply mode keeps the side of each self-loop the construction pass proved', () => {
+  const cases: Array<[string, string, string]> = [['mermaid-5060: two labelled B loops, one west and one east', 'mermaid-5060', 'B']]
+  const previous = process.env.AGENTIC_MERMAID_GAP_PLANNER
+  process.env.AGENTIC_MERMAID_GAP_PLANNER = 'apply'
+  try {
+    for (const [name, fixture, node] of cases) {
+      const svg = renderMermaidSVG(readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8'))
+      // A loop leaves east when its first run heads right, west when it heads left.
+      const sides = [...svg.matchAll(/<polyline class="edge"[^>]*points="([^"]*)"[^>]*data-direction="self"[^>]*data-from="([^"]*)"/g)].filter(match => match[2] === node).map(match => {
+        const [first, second] = match[1]!.split(' ').map(pair => Number(pair.split(',')[0]))
+        return second! > first! ? 'E' : 'W'
+      })
+      expect(sides.sort(), name).toEqual(['E', 'W'])
+    }
+  } finally {
+    if (previous === undefined) delete process.env.AGENTIC_MERMAID_GAP_PLANNER
+    else process.env.AGENTIC_MERMAID_GAP_PLANNER = previous
+  }
 })
