@@ -72,7 +72,7 @@ These make L5 (and L4/L7) stronger than radar's own implementation:
 
 | # | Discipline | Source family | Beats radar's… |
 |---|---|---|---|
-| R1 | **Active label de-collision** — walk the route, offset in the normal lane, reject overlaps vs other labels, boxes, off-canvas, endpoint zones (`separateRelationshipLabels`, `er/renderer.ts:481-553`) | ER | …*static* gutter reserve. |
+| R1 | **Active label de-collision** — walk the route, offset in the normal lane, reject overlaps vs other labels, boxes, off-canvas, endpoint zones (`placeRelationshipLabels`, `basalt/families/er/labels.ts`) | ER | …*static* gutter reserve. |
 | R2 | **Leader-line dense-label placement** — spiral of rings×angles with collision boxes + leaders to far slots (`quadrant/layout.ts:138-213`) | quadrant | …no way to place a label clear of the plot. |
 | R3 | **Vertical row reservation + repair-then-surface** — `rowAdvance` grows the row for a wrapped block; place label left/right/column else surface (`gantt/layout.ts:600`, `gantt/renderer.ts:410-435`) | gantt | …horizontal-only gutter sizing. |
 | R4 | **Budget-driven compression** — a second metric pass with proportionally compressed wrap caps to hit a width budget (`timeline/layout.ts:169-185`) | timeline | …a fixed 96px wrap cap. |

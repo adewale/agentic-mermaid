@@ -24,11 +24,8 @@ import { parseErDiagram } from '../er/parser.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid, layoutMermaid } from '../agent/index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
-import { separateRelationshipLabels } from '../basalt/families/er/labels.ts'
-import { ER_STYLE } from '../basalt/families/er/model.ts'
 import { ErRouteWorkLimitError } from '../er/errors.ts'
 import { layoutEr } from './helpers/er-layout.ts'
-import { resolveRenderStyle } from '../styles.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
@@ -295,10 +292,9 @@ inner ||--|| ext : links`,
         expect({ frame: frame.id, other: other.id, clear: gap >= 20 - 0.01 }).toEqual({ frame: frame.id, other: other.id, clear: true })
       }
       const routeObstacles = [...positioned.entities.map(box => ({ box, header: false })), ...positioned.groups.map(group => ({ box: { ...group, height: group.headerHeight }, header: true }))]
-      const labels = separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE))
       const labelBoxes: { x: number; y: number; width: number; height: number }[] = []
       for (const [index, relationship] of positioned.relationships.entries()) {
-        const at = labels.get(index)
+        const at = relationship.finalLabelPosition
         if (relationship.label) {
           expect(at).toBeDefined()
           if (at) {

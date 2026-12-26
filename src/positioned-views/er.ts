@@ -1,4 +1,5 @@
 // Pure positioned-artifact projection shared by graphical and agent adapters.
+import { finalErCaption } from '../er/caption.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
@@ -17,8 +18,7 @@ export function projectErPositioned({ positioned, options }: FamilyPositionedPro
   }))
   const boxById = new Map(positioned.entities.map(e => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]))
   const edges: RenderedLayoutEdge[] = positioned.relationships.map((r, i) => {
-    const at = r.label && r.points.length > 1 ? r.finalLabelPosition : undefined
-    if (r.label && r.points.length > 1 && !at) throw new Error('ER_LABEL_LAYOUT_MISSING: project the complete built-in family layout artifact')
+    const at = finalErCaption(r.label, r.points.length, r.finalLabelPosition)
     return {
       id: `rel#${i}:${r.entity1}->${r.entity2}`,
       from: r.entity1,

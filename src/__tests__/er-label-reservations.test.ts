@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { erRelationshipBlock, separateRelationshipLabels as separateLabels } from '../basalt/families/er/labels.ts'
+import { erCaptionInk, erRelationshipBlock, placeRelationshipLabels } from '../basalt/families/er/labels.ts'
 import { ER_STYLE } from '../basalt/families/er/model.ts'
 import { layoutEr } from './helpers/er-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
@@ -15,16 +15,21 @@ import { visitSceneNodes } from '../scene/walk.ts'
 import type { SceneNode } from '../scene/ir.ts'
 
 const style = resolveRenderStyle({}, ER_STYLE)
-const separateRelationshipLabels = (placed: PositionedErDiagram) => new Map([...separateLabels(placed, style)].map(([index, center]) => [placed.relationships[index]!, center]))
+/** The centres the caption search finds for a hand-built diagram. */
+const searched = (placed: PositionedErDiagram) => new Map([...placeRelationshipLabels({
+  width: placed.width, height: placed.height, ink: () => erCaptionInk(placed.entities, placed.groups, style), relationships: placed.relationships,
+  points: index => placed.relationships[index]!.points, preferred: index => placed.relationships[index]!.labelPosition,
+}, style, undefined, { operations: 0 })].map(([index, center]) => [placed.relationships[index]!, center]))
+/** The centres a layout settled. */
+const settled = (placed: PositionedErDiagram) => new Map(placed.relationships.map(rel => [rel, rel.finalLabelPosition!]))
 const relationship = (points: PositionedErRelationship['points'], label = 'owns'): PositionedErRelationship => ({
   entity1: 'A', entity2: 'B', cardinality1: 'one', cardinality2: 'zero-many', identifying: true, label, points,
 })
 const diagram = (relationships: PositionedErRelationship[]): PositionedErDiagram => ({
-  width: 600, height: 300, entities: [], groups: [], relationships, labelPlacement: 'shaft-aware',
+  width: 600, height: 300, entities: [], groups: [], relationships,
 })
 
-function foreignConflicts(placed: PositionedErDiagram): number {
-  const positions = separateRelationshipLabels(placed)
+function foreignConflicts(placed: PositionedErDiagram, positions: ReadonlyMap<PositionedErRelationship, { x: number; y: number }>): number {
   let conflicts = 0
   for (const [owner, center] of positions) {
     const rect = pillRectangle(center.x, center.y, owner.labelBlock ?? erRelationshipBlock(owner, style))
@@ -34,24 +39,15 @@ function foreignConflicts(placed: PositionedErDiagram): number {
 }
 
 describe('ER label reservations and foreign shafts', () => {
-  test('keeps legacy placement when the selected producer did not opt into the new policy', () => {
-    const owner = relationship([{ x: 20, y: 150 }, { x: 580, y: 150 }])
-    owner.labelPosition = { x: 180, y: 150 }
-    const foreign = relationship([{ x: 300, y: 30 }, { x: 300, y: 270 }], '')
-    const placed = diagram([owner, foreign])
-    delete placed.labelPlacement
-    expect(separateRelationshipLabels(placed).get(owner)).toEqual({ x: 300, y: 150 })
-  })
-
   test.each([0, 64])('moves a label clear of an unrelated shaft among %s distant routes', distant => {
     const owner = relationship([{ x: 20, y: 150 }, { x: 580, y: 150 }])
     const foreign = relationship([{ x: 300, y: 30 }, { x: 300, y: 270 }], '')
     const remote = Array.from({ length: distant }, (_, i) => relationship([{ x: 1000 + i * 40, y: -600 }, { x: 1000 + i * 40, y: -100 }], ''))
     const placed = diagram([owner, foreign, ...remote]), original = structuredClone(placed)
-    const center = separateRelationshipLabels(placed).get(owner)!
+    const center = searched(placed).get(owner)!
     expect(center.x).not.toBe(300)
     expect(center.y).toBe(150)
-    expect(foreignConflicts(placed)).toBe(0)
+    expect(foreignConflicts(placed, searched(placed))).toBe(0)
     expect(placed).toEqual(original)
   })
 
@@ -59,9 +55,9 @@ describe('ER label reservations and foreign shafts', () => {
     const owner = relationship([{ x: 20, y: 150 }, { x: 580, y: 150 }])
     owner.labelPosition = { x: 180, y: 150 }
     const placed = diagram([owner])
-    expect(separateRelationshipLabels(placed).get(owner)).toEqual({ x: 180, y: 150 })
+    expect(searched(placed).get(owner)).toEqual({ x: 180, y: 150 })
     owner.points = [{ x: 20, y: 200 }, { x: 580, y: 200 }]
-    expect(separateRelationshipLabels(placed).get(owner)).toEqual({ x: 300, y: 200 })
+    expect(searched(placed).get(owner)).toEqual({ x: 300, y: 200 })
   })
 
   test('rejects a reserved label that covers a cardinality endpoint or a foreign shaft', () => {
@@ -70,8 +66,8 @@ describe('ER label reservations and foreign shafts', () => {
     const placed = diagram([owner, foreign])
     for (const x of [24, 300]) {
       owner.labelPosition = { x, y: 150 }
-      expect(separateRelationshipLabels(placed).get(owner)!.x).not.toBe(x)
-      expect(foreignConflicts(placed)).toBe(0)
+      expect(searched(placed).get(owner)!.x).not.toBe(x)
+      expect(foreignConflicts(placed, searched(placed))).toBe(0)
     }
   })
 
@@ -79,7 +75,7 @@ describe('ER label reservations and foreign shafts', () => {
     const owner = relationship([{ x: 50, y: 150 }, { x: 550, y: 150 }])
     const foreign = [125, 150, 175, 200, 250, 300, 350, 400, 425, 450, 475].map(x => relationship([{ x, y: 30 }, { x, y: 270 }], ''))
     const placed = diagram([owner, ...foreign])
-    expect(foreignConflicts(placed)).toBe(0)
+    expect(foreignConflicts(placed, searched(placed))).toBe(0)
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('reserves title space above final labels and routes in %s', direction => {
@@ -95,14 +91,7 @@ describe('ER label reservations and foreign shafts', () => {
       for (const point of rel.points) expect(point.y).toBeGreaterThan(bottom)
       expect(rel.finalLabelPosition!.y).toBeGreaterThan(bottom)
     }
-    expect(foreignConflicts(placed)).toBe(0)
-  })
-
-  test('keeps ELK label placement separate from optional shaft reservations', () => {
-    const source = 'erDiagram\nA ||--o{ B : owns'
-    const placed = layoutEr(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })
-    expect(placed.labelPlacement).toBeUndefined()
-    expect(placed.relationships.every(rel => rel.labelPosition === undefined)).toBe(true)
+    expect(foreignConflicts(placed, settled(placed))).toBe(0)
   })
 
   const styleFaces: [string, Readonly<InternalStyleFace>][] = [
@@ -131,6 +120,13 @@ describe('ER label reservations and foreign shafts', () => {
     expect(placed).toEqual(original)
   })
 
+  test('a layout without a settled caption centre is refused by projection and paint alike', () => {
+    const placed = layoutEr(parseErDiagram(toMermaidLines('erDiagram\nA ||--o{ B : owns')))
+    delete placed.relationships[0]!.finalLabelPosition
+    expect(() => projectErPositioned({ positioned: placed, options: {} })).toThrow('ER_LABEL_LAYOUT_MISSING')
+    expect(() => ER_SVG_HOOKS.lowerScene({ positioned: placed, colors: { bg: '#ffffff', fg: '#222222' }, resolved: { renderOptions: {} } })).toThrow('ER_LABEL_LAYOUT_MISSING')
+  })
+
   test('clears the forty-entity qualification workload without changing relationship semantics', () => {
     const source = ['erDiagram', ...Array.from({ length: 40 }, (_, i) => [
       `  E${i} {`, '    int id PK', `    string name${i}`, '  }',
@@ -139,6 +135,6 @@ describe('ER label reservations and foreign shafts', () => {
     const parsed = parseErDiagram(toMermaidLines(source))
     const placed = layoutEr(parsed, { graphLayout: {} })
     expect(placed.relationships.map(({ entity1, entity2, cardinality1, cardinality2, identifying, label }) => ({ entity1, entity2, cardinality1, cardinality2, identifying, label }))).toEqual(parsed.relationships)
-    expect(foreignConflicts(placed)).toBe(0)
+    expect(foreignConflicts(placed, settled(placed))).toBe(0)
   })
 })

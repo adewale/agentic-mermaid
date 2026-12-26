@@ -4,6 +4,7 @@
  * any drawing factory (the direct writer or the Scene). Moved from
  * src/er/renderer.ts. */
 import { erCardinalityPieces, erLabelPillGeometry } from '../../../er/cardinality-geometry.ts'
+import { finalErCaption } from '../../../er/caption.ts'
 import { erCommentText } from '../../../er/text.ts'
 import type { Cardinality, ErAttribute, PositionedErDiagram, PositionedErEntity, PositionedErGroup, PositionedErRelationship } from '../../../er/types.ts'
 import { inkOnNodeFill } from '../../../color-resolver.ts'
@@ -21,7 +22,7 @@ import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
 import { diagramTitleFields, FONT_SIZES, FONT_WEIGHTS, resolveRenderStyle, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
 import { buildShadowDefs, buildStyleBlock, type DiagramColors, svgOpenTag } from '../../../theme.ts'
 import type { Point, RenderContext } from '../../../types.ts'
-import { erRelationshipMidpoint as midpoint, erRelationshipBlock, retainedErRelationshipLabels, separateRelationshipLabels } from './labels.ts'
+import { erRelationshipMidpoint as midpoint, erRelationshipBlock } from './labels.ts'
 import { ER_STYLE } from './model.ts'
 import { erAttributeBlocks, erCommentColumnWidth, erEmptyAttributeBlock, erGroupBlock, erHeaderBlock } from './place.ts'
 
@@ -115,17 +116,13 @@ export function drawBasaltEr<T>(
     parts.push(...renderCardinality(marks, rel, style, `card:${pairKey}#${k}`, `rel:${pairKey}#${k}`))
   }
 
-  // 4. Relationship labels — positions are collision-separated first: two
-  // relationships between the same entity pair both put their labels at the
-  // route midpoint otherwise (2026-07 overlap audit: 15% of fuzzed ER
-  // diagrams print relationship labels on top of each other).
-  const labelPos = retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(diagram, style, resolved.styleFace)
+  // 4. Relationship labels, on the centres the layout separated.
   const labelOccurrence = new Map<string, number>()
-  for (const [index, rel] of diagram.relationships.entries()) {
+  for (const rel of diagram.relationships) {
     const pairKey = relationshipPairKey(rel)
     const k = labelOccurrence.get(pairKey) ?? 0
     labelOccurrence.set(pairKey, k + 1)
-    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, labelPos.get(index)))
+    parts.push(...renderRelationshipLabel(marks, rel, style, resolved.styleFace, `rel-label:${pairKey}#${k}`, `rel:${pairKey}#${k}`, finalErCaption(rel.label, rel.points.length, rel.finalLabelPosition)))
   }
 
   parts.push(marks.documentClose())
