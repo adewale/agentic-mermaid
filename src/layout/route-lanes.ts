@@ -210,21 +210,6 @@ export function edgeId(e: { source: string; target: string }): string {
   return `${e.source}->${e.target}`
 }
 
-/**
- * Prove a straight lane at cross-coordinate `c`, spanning [mainLo, mainHi] on
- * the flow axis, clear for `edge`. Returns the blockers ([] = proof succeeded).
- */
-export function directLaneBlockers(
-  edge: PositionedEdge,
-  c: number,
-  mainLo: number,
-  mainHi: number,
-  ctx: LaneContext,
-  axis: Axis = ctx.axis,
-): RouteBlocker[] {
-  return directLaneGeometryBlockers(positionedBlockerRead(ctx), edge, c, mainLo, mainHi, axis)
-}
-
 export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
   return collectLaneGeometryBlockers(read, edge, c, mainLo, mainHi, axis, false, true)
 }
@@ -574,15 +559,6 @@ export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRe
   return count
 }
 
-/**
- * Whether a route passes through some non-incident node: the signature of a
- * stale path after a later pass moved a node into an already-routed corridor
- * (issue #25 rule 9). It triggers a proof-gated repair.
- */
-export function routeThroughNode(edge: PositionedEdge, ctx: LaneContext): boolean {
-  return routeThroughNodeGeometry(positionedLaneProofRead(ctx), edge)
-}
-
 export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
   for (const node of read.nodes) {
     if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
@@ -629,7 +605,7 @@ export interface StraightenAttempt {
  *  attachment spans' overlap, the diamond-relaxed overlap that port lanes may
  *  use, the ordered candidate lanes, and the port-lane predicate. Shared by the
  *  mutating straightener (tryStraighten) and the read-only predictor
- *  (straightLaneFor) so both rank lanes identically. `null` when no lane can
+ *  (straightGeometryLaneFor) so both rank lanes identically. `null` when no lane can
  *  attach (a span is missing or the relaxed overlap is empty). */
 export interface LaneSearch {
   overlapLo: number
@@ -863,20 +839,6 @@ export function tryStraightenGeometry<Node, Edge, Group>(access: StraightenGeome
     return { applied: true, blockers: [], usedCandidateIndex: candidateIndex }
   }
   return { applied: false, blockers: dedupeBlockers(blockers) }
-}
-
-/**
- * Read-only predictor: the cross-lane `tryStraighten` would settle this edge
- * onto for the current node positions, or `null` when no straight lane proves
- * clear (the edge stays a staircase). Runs the SAME ranked candidate search and
- * per-lane proof as `tryStraighten` but mutates nothing — so a placement pass
- * can move the source onto the lane the straightener will use, BEFORE the
- * freeze, and have the exit land on the moved source's mid-port instead of the
- * straightener pulling it off. Restricted to primary-forward edges (the class
- * the placement passes repair); feedback/diamond-spread ranking is unchanged.
- */
-export function straightLaneFor(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis = ctx.axis): number | null {
-  return straightGeometryLaneFor(positionedLaneProofRead(ctx), edge, source, target, axis)
 }
 
 export function straightGeometryLaneFor<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, source: Node, target: Node, axis: Axis): number | null {

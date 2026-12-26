@@ -167,7 +167,7 @@ that same state.
   seat its connector can reach, the notes also land in the opposite order and
   the order leaving fewer such notes is kept. A note that still has none
   keeps a seat clear of every note and connector and draws no connector
-  (drawnStateNoteConnector refuses one through a state, frame or note).
+  (stateNoteConnector refuses one through a state, frame or note).
 - **Notes the placement could not seat (every direction)**: a note can still
   land level with another state's or frame's facing side and not its own,
   or farther than 40px from its state with another state nearer. The
@@ -184,7 +184,7 @@ that same state.
 
 ELK emits a self-loop as a ~10px stub that hides behind its own label pill
 (upstream: mermaid#6336 fixed state-side in 2025 — the bar; #6049 flowchart-
-side still open — the beat). `applyRouteContracts` now rebuilds every
+side still open — the beat). The route-contract stage now rebuilds every
 `self-loop` route as the standard arc:
 
 - leave the node on one side at cross-center − d, run out to a real depth
@@ -207,7 +207,7 @@ side still open — the beat). `applyRouteContracts` now rebuilds every
   no free face nests nothing. So mermaid#8706's Ready (two loops, west and
   east free) keeps one loop per side, and mermaid#5060's card B (two loops,
   transitions on all four faces) keeps its loops one by one.
-- a nest (`planLoopNest`) puts its loops on ONE face, each enclosing the one
+- a nest (`planSelfLoopNest`) puts its loops on ONE face, each enclosing the one
   before, so none crosses another. A caption is horizontal text, so a nest
   takes the west or east face, ELK's stub side first. Each caption sits
   beside its own loop's top run (bottom run when the nest stacks downward),

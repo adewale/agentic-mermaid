@@ -7,7 +7,7 @@ import type { LayoutCostReceipt } from '../../../layout/layout-cost.ts'
 import { applyPlacementHints } from '../../../layout/layout-hints.ts'
 import { forwardLinkFlags } from '../../../layout/forward-links.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
-import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs'
+import type { ElkExtendedEdge, LayoutOptions } from 'elkjs'
 import { resolveEdgeInlineStyle } from '../../../color-resolver.ts'
 import { graphEdgeMarkerPaintRegions } from '../../../graph-connectors.ts'
 import { directionToElk } from '../../../layout/backend.ts'
@@ -139,19 +139,6 @@ function sourceAwareNodeOrder(nodeIds: string[], edges: Array<Pick<MermaidEdge, 
     out.push(...nodeIds.filter(id => !emitted.has(id)).sort(orderByOriginal))
   }
   return out
-}
-
-// ============================================================================
-// Node sizing (same logic as Dagre adapter)
-// ============================================================================
-
-// ============================================================================
-// Graph conversion: MermaidGraph → ELK JSON
-// ============================================================================
-
-export interface ElkGraphNode extends ElkNode {
-  children?: ElkGraphNode[]
-  edges?: ElkExtendedEdge[]
 }
 
 interface HierarchyPort {
@@ -921,13 +908,6 @@ function elkPortSide(side: 'N' | 'E' | 'S' | 'W'): 'NORTH' | 'EAST' | 'SOUTH' | 
     case 'S': return 'SOUTH'
     case 'W': return 'WEST'
   }
-}
-
-/** The pitch a family reserved between the ports it centres on a node's
- * faces (nodeSizes' centrePorts or centreFaces): the node's own port spacing,
- * else ELK_PORT_SPACING. Later passes keep its ends at least that far apart. */
-export function reservedPortPitches(elk: ElkNode): Map<string, number> {
-  return placementPortPitches(elk, node => node.children ?? [], node => ({ id: node.id, layoutOptions: node.layoutOptions, individualSpacings: (node as { individualSpacings?: Record<string, string> }).individualSpacings }))
 }
 
 /** Same authored reservation over ordered local topology handles. */

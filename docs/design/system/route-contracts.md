@@ -669,7 +669,7 @@ PORT_EXACT too: their N/S flats take spans, their E/W ports sit at the
 TRUE side midpoints — the slant midpoint or the flag point, with the
 cross coordinate still on the node centerline so every port-lane
 mechanism composes unchanged. shapePorts is the single source of port
-truth (tightenOuterFeedback and tryVertexHook now consume it instead of
+truth (tightenOuterFeedbackGeometry and tryVertexHook now consume it instead of
 raw bbox math — byte-identical for all previously supported shapes);
 clipping uses a generic convex-polygon clipper, and the rubric carries
 exact polygon outline oracles and footprints for all five.

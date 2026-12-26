@@ -1,16 +1,14 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import '../index.ts'
-import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { repairLabelsOnSharedTrunks, findRouteHitchesGeometry } from '../route-finishing.ts'
+import { repairSharedTrunkCaptions, findRouteHitchesGeometry } from '../route-finishing.ts'
 import { captionMasksLine, captionGeometryMasksLine } from '../layout/label-seat.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
 import { createRouteAuditLanes } from '../basalt/graph/route/contract-lanes.ts'
 import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
-import { placeRouteCaptions, seatClippedRouteCaptions } from '../basalt/graph/route/labels.ts'
+import { createRouteCaptionContext, placeRouteCaptions, repairRouteCaptionChannel, seatClippedRouteCaptions } from '../basalt/graph/route/labels.ts'
+import * as stateInput from '../state/layout-input.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import type { PositionedEdge } from '../types.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
 const cases = [
@@ -73,24 +71,38 @@ test('a private peer channel must clear its distinct actual owner caption before
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8')
   // Actual original9dd preserves every route at x=30 and changes peers3/4 at
   // x=120. These are deliberately seeded real source states, not corpus defects.
-  for (const [x, changed] of [[30, []], [120, [3, 4]]] as const) {
-    const graph = parseMermaid(normalizeMermaidSource(source).familyText), style = resolveRenderStyle({}), original = graphLayout(source, {}, 'state').layout.positioned, edges: PositionedEdge[] = []
-    for (const edge of original.edges) edges.push({ ...edge, points: edge.points.map(point => ({ ...point })), ...(edge.labelPosition ? { labelPosition: { ...edge.labelPosition } } : {}) })
-    const positioned = { nodes: original.nodes.map(node => ({ ...node })), edges, groups: original.groups }
-    for (const node of positioned.nodes) {
-      if (node.id === 'state2') Object.assign(node, { x: 0, y: 0, width: 20, height: 20 })
-      if (node.id === 'state1') Object.assign(node, { x: 220, y: 0, width: 20, height: 20 })
-      if (node.id === 'state3') Object.assign(node, { x: 1000, y: 1000, width: 20, height: 20 })
+  // The owner's curved recipe cannot open its own channel. Its unlabelled
+  // peers may move only if their retained terminal shafts clear that owner.
+  const prepare = stateInput.prepareStateLayoutGraph
+  const spy = spyOn(stateInput, 'prepareStateLayoutGraph').mockImplementation((context => {
+    const graph = prepare(context)
+    graph.edges[2]!.curve = 'basis'
+    for (const at of [3, 4]) graph.edges[at]!.label = undefined
+    return graph
+  }) as typeof prepare)
+  try {
+    for (const [x, changed] of [[30, []], [120, [3, 4]]] as const) {
+      let observed = 0
+      withRouteStageObserver((pass, state) => {
+        if (pass !== 'rerouteEdgesThroughNodes') return
+        observed++
+        const frame = state.checkpoint()
+        try {
+          for (const [id, box] of [['state2', { x: 0, y: 0 }], ['state1', { x: 220, y: 0 }], ['state3', { x: 1000, y: 1000 }]] as const) {
+            state.setNodeBox(state.nodes.findIndex(node => node.source.id === id), { ...box, width: 20, height: 20 })
+          }
+          for (const at of [2, 3, 4]) state.setRoute(at, [{ x: 20, y: 10 }, { x: 220, y: 10 }])
+          state.setLabel(2, { x, y: 10 })
+          expect(state.edges.map(edge => edge.label !== undefined)).toEqual([true, true, true, false, false, true, true, true])
+          const routes = state.edges.map(edge => state.pathPoints(edge.path)), anchor = state.point(state.edges[2]!.label!)
+          const context = createRouteCaptionContext(state)
+          repairSharedTrunkCaptions(context.access, context.input.style, (edge, paint, owner) => repairRouteCaptionChannel(context, edge, paint, owner))
+          expect(state.edges.flatMap((edge, at) => state.pathPoints(edge.path) === routes[at] ? [] : [at])).toEqual([...changed])
+          expect(state.pathPoints(state.edges[2]!.path)).toBe(routes[2]!)
+          expect(state.point(state.edges[2]!.label!)).toEqual(anchor)
+        } finally { state.rollback(frame) }
+      }, () => graphLayout(source, {}, 'state'))
+      expect(observed).toBe(1)
     }
-    for (const at of [2, 3, 4]) { edges[at]!.points = [{ x: 20, y: 10 }, { x: 220, y: 10 }]; edges[at]!.labelPosition = { x, y: 10 } }
-    // The owner's curved recipe cannot open its own channel. Its unlabelled
-    // peers may move only if their retained terminal shafts clear that owner.
-    edges[2]!.curve = 'basis'
-    for (const at of [3, 4]) { edges[at]!.label = undefined; edges[at]!.labelPosition = undefined }
-    const routes = edges.map(edge => edge.points), anchor = edges[2]!.labelPosition
-    repairLabelsOnSharedTrunks(positioned, graph, style)
-    expect(edges.flatMap((edge, at) => edge.points === routes[at] ? [] : [at])).toEqual([...changed])
-    expect(edges[2]!.points).toBe(routes[2]!)
-    expect(edges[2]!.labelPosition).toBe(anchor!)
-  }
+  } finally { spy.mockRestore() }
 })

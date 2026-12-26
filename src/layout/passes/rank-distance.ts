@@ -632,7 +632,7 @@ export function honorRankGeometry<Node, Edge, Group>(access: RankGeometryAccess<
   // certifier). Primary-forward / cross-hierarchy / container links get a forward
   // dogleg between their (node or box) ports; feedback (back) edges re-loop
   // through the outer lane; self-loops ride along with their moved node.
-  // applyRouteContracts certifies the final geometry.
+  // the route-contract stage certifies the final geometry.
   const reconnected: Edge[] = [], captioned: Edge[] = []
   for (const edge of edges) {
     const index = access.edge(edge).edgeIndex, cls = index !== undefined ? (classes[index] ?? 'primary-forward') : 'primary-forward'

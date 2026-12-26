@@ -3,7 +3,7 @@ import '../index.ts'
 import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import * as stateInput from '../state/layout-input.ts'
-import { drawnStateNoteConnector } from '../state-note-connector.ts'
+import { expectedNoteLeader } from './helpers/state-note-leader.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup, PositionedEdge, PositionedStateNote } from '../types.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -37,7 +37,7 @@ function compare(state: RouteStorage, padding = 0, gap = 18) {
     const row = state.notes[at]!, note = drawn.notes[at]!
     if (row.textAnchor === undefined) throw new Error('Missing final note facts')
     expect(state.point(row.textAnchor)).toEqual({ x: note.x + note.width / 2, y: note.y + note.height / 2 })
-    expect(row.leader === undefined ? undefined : state.pathPoints(row.leader)).toEqual(drawnStateNoteConnector(drawn, note))
+    expect(row.leader === undefined ? undefined : state.pathPoints(row.leader)).toEqual(expectedNoteLeader(drawn, note))
     expect(state.placement.identities.entries[row.owner]).toEqual({ id: row.source.id, role: 'note' })
     expect(state.geometry.boxes.owner[row.box]).toBe(row.owner)
     expect(state.geometry.points.role[row.textAnchor]).toBe('text-anchor')

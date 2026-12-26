@@ -4,22 +4,15 @@ import type { PortLanePresentation } from './layout/passes/port-access.ts'
 import type { BundleRouteGeometry } from './layout/bundle-routes.ts'
 import type { RoutePortAllocation } from './layout/route-geometry.ts'
 import type { StraightenAttempt, DiamondSpreadTargetPortConstraint } from './layout/route-lanes.ts'
-// Graph route production; common finishing and audit helpers are re-exported.
-import { bundleRouteBeforeRewrite, hasConstructedBundleRoute, retainBundleRouteAfterRewrite } from './layout/bundle-routes.ts'
-import { seatCaption } from './layout/label-seat.ts'
-import { feedbackDetourKind, shortenFeedbackRoute, tightenOuterFeedback } from './layout/route-feedback.ts'
-import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, allocateRoutePorts, anchorMain, attachSpan, axisPoint, bendCount, buildRouteLaneContext, classifyRoutes, facingSide, flattenGroups, hasFacetAttachments, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, setRoutePoints, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle } from './layout/route-geometry.ts'
-import { countRouteCrossings, dedupeBlockers, diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, portSharpness, routeAddsCrossings, routeThroughNode, tryStraighten, zLabelSlots } from './layout/route-lanes.ts'
-import { laneMarkerBlocker, ownsLayoutRouteInputs } from './layout/route-marker-clearance.ts'
+import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, attachSpan, axisPoint, bendCount, facingSide, hasFacetAttachments, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle } from './layout/route-geometry.ts'
+import { dedupeBlockers, edgeId, portSharpness, zLabelSlots } from './layout/route-lanes.ts'
 import { routeScratch } from './layout/route-scratch.ts'
-import { routeNeighborhood } from './layout/route-neighborhood.ts'
-import { createSelfLoopRouter, routeMeetsSelfLoop } from './layout/route-self-loops.ts'
-import { terminalAssignment, type TerminalAssignment } from './layout/terminal-assignment.ts'
+import { routeMeetsSelfLoop } from './layout/route-self-loops.ts'
+import { type TerminalAssignment } from './layout/terminal-assignment.ts'
 import { HITCH_JOG } from './route-finishing.ts'
 import { trimOccludedShapeEndpoint } from './shape-clipping.ts'
 import { customTextMeasurementActive } from './text-measurement-profile.ts'
-import type { MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
-
+import type { Point, PortSide, PositionedEdge, RouteBlocker, RouteCertificate, RouteClass, RouteInvariant } from './types.ts'
 
 export * from './route-finishing.ts'
 
@@ -54,67 +47,6 @@ function markStraightDraft(cert: DraftRouteCertificate, mutated = false): void {
   cert.directLaneClear = true
   if (mutated) cert.straightened = true
   cert.directLaneBlockedBy = undefined
-}
-
-/**
- * The route-contract pass: simplify every polyline (proof-free), straighten
- * primary-forward and feedback staircases whose direct lane proves clear
- * (proof-carrying), and certify every edge. Edges are processed in author
- * order, and the pass iterates to a fixed point: straightening one edge can
- * vacate the channel that blocked a sibling (duplicate parallel edges do
- * exactly this), so blocked edges are re-proved until nothing changes.
- * Attaches the certificate to the edge and returns all certificates.
- */
-export function applyRouteContracts(
-  positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[]; terminals?: TerminalAssignment },
-  graph: MermaidGraph,
-  bundled: ReadonlySet<PositionedEdge>,
-  style: LabelMetricsStyle,
-  options?: { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean },
-): RouteCertificate[] {
-  const classes = classifyRoutes(graph)
-  const { axis, ctx } = buildRouteLaneContext(
-    positioned,
-    graph,
-    style,
-    classes,
-    edge => bundled.has(edge) && hasConstructedBundleRoute(edge),
-    Boolean(options?.preserveLabels),
-  )
-  ctx.fixedLabels = Boolean(options?.preserveLabels)
-  // This pass owns a fixed roster, style and marker resources. Publish each
-  // replacement to the broad phase and track changed rows for marker queries.
-  // Borrowed placement contexts and the final audit continue to scan live.
-  if (ctx.edges.length >= 16 && ownsLayoutRouteInputs(ctx.edges, style)) {
-    ctx.routeIndex = routeNeighborhood(ctx.edges, new Set(), true)
-  }
-  const { nodeMap, sourceOf, targetOf, someIncoming } = routeContractIncidence({ nodes: positioned.nodes, edges: positioned.edges, id: node => node.id, edge: edge => edge })
-  const terminals = positioned.terminals ?? terminalAssignment(positioned.edges)
-  ctx.terminals = terminals
-  const groupMap = flattenGroups(positioned.groups)
-  return applyRouteContractGeometry({
-    get edges() { return positioned.edges }, get laneNodes() { return ctx.nodes },
-    get style() { return ctx.style }, get sideUse() { return ctx.sideUse }, axis, classes, terminals,
-    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    sourceOf, targetOf, someIncoming, captureOriginal: edge => edge.points,
-    isBundled: edge => bundled.has(edge), hasConstructed: hasConstructedBundleRoute,
-    bundleBefore: bundleRouteBeforeRewrite, retainBundle: retainBundleRouteAfterRewrite,
-    unlabelled: edge => ({ ...edge, points: [], label: undefined }),
-    blocked: (edge, coordinate, lo, hi, axis, carriesLabel) => hasDirectLaneBlocker(edge, coordinate, lo, hi, ctx, axis, carriesLabel),
-    straighten: (edge, source, target, axis, lane) => tryStraighten(edge, source, target, ctx, axis, lane),
-    marker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-    throughNode: edge => routeThroughNode(edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
-    crossings: (edge, points, limit) => countRouteCrossings(points, edge, ctx, limit),
-    findSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx), labelSlots: edge => zLabelSlots(edge, ctx),
-    caption: (edge, preferred) => { seatCaption(edge, ctx, ctx.style, preferred) },
-    spreadConstraint: (edge, source, target, axis) => diamondSpreadTargetPortConstraint(edge, source, target, ctx, axis),
-    tightenFeedback: edge => tightenOuterFeedback(edge, ctx, nodeMap), shortenFeedback: (edge, source, target) => shortenFeedbackRoute(edge, source, target, ctx),
-    feedbackKind: (edge, routeClass, source, target, axis) => feedbackDetourKind(edge, routeClass, source, target, axis),
-    invalid: (edge, source, target, points) => invalidEndpointApproaches(points ? { ...edge, points } : edge, source, target),
-    container: edge => containerRepairGeometry(edge, groupMap, nodeMap), allocatePorts: () => allocateRoutePorts(positioned, graph, classes),
-    createLoops: (blockers, reserved) => createSelfLoopRouter(nodeMap, groupMap, ctx, blockers, reserved),
-    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel: (edge, label) => { edge.labelPosition = label }, setClaim: (edge, claim) => { edge.routeCertificate = claim },
-  }, options)
 }
 
 /** Source-ordered endpoint/CSR production shared by the two actual consumers. */
@@ -562,7 +494,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
               // No fully-clear pill slot on this route's label lane. When we are
               // clearing a through-node OCCLUSION (a HARD defect) and the lane
               // proved long enough to CARRY the label (the labeled
-              // directLaneBlockers check above passed), remember it as a
+              // directLaneGeometryBlockers check above passed), remember it as a
               // fallback and keep searching for a route WITH a clear slot: a
               // pill grazing a neighbour's bbox corner is a soft label-placement
               // concern, and trading it for a cleared HARD occlusion is strictly
@@ -606,7 +538,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
    *                    └───┐(hop)       clear cross-lane, then the hop into H2.
    *                        ▼target
    *
-   * Every one of the five segments is lane-proved (directLaneBlockers), the
+   * Every one of the five segments is lane-proved (directLaneGeometryBlockers), the
    * endpoints stay exact flow ports, and the label rides the longest proven
    * lane (falling back to an on-route seat, exactly as tryZRoute does, since we
    * only run when the alternative is a HARD through-node occlusion). Runs ONLY
@@ -682,7 +614,6 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
       if (gapHi - gapLo > 2 * CLEARANCE) pushCand((gapLo + gapHi) / 2)
     }
     escCandidates.sort((a, b) => Math.abs(a - spCross) - Math.abs(b - spCross))
-
 
     let fallback: { route: Point[]; labelMid: Point } | null = null
     for (const entryCross of entryLanes) {
@@ -1002,34 +933,6 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   }
 
   return certificates
-}
-
-/**
- * Container edges must run border to border (spec §11.5). Under SEPARATE
- * hierarchy mode (subgraph direction overrides) ELK can leave a
- * container-to-container edge floating in the diagram margin, attached to
- * neither box. When the two end rects are cleanly separated along one axis,
- * collapse the route onto a proven straight lane between the facing borders
- * — the same machinery as node straightening, with the container rect
- * standing in as a rectangle. Return the eligible separated geometry.
- */
-function containerRepairGeometry(
-  edge: PositionedEdge,
-  groupMap: Map<string, PositionedGroup>,
-  nodeMap: Map<string, PositionedNode>,
-): { source: PositionedNode; target: PositionedNode; axis: Axis } | null {
-  const rectFor = (id: string): PositionedNode | null => {
-    const group = groupMap.get(id)
-    if (group) return { id, label: '', shape: 'rectangle', x: group.x, y: group.y, width: group.width, height: group.height }
-    const node = nodeMap.get(id)
-    if (node && isStraightenable(node)) return node
-    return null
-  }
-  const src = rectFor(edge.source)
-  const tgt = rectFor(edge.target)
-  if (!src || !tgt) return null
-
-  return containerRouteGeometry(edge.points, src, tgt, node => node)
 }
 
 /** Existing separated-container candidate selection over actual frame handles. */

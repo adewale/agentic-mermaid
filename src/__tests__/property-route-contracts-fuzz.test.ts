@@ -14,7 +14,7 @@
 // It earned its keep: while being written it shrank, in ~40 generated cases, to
 // a class of ROUTE_LABEL_ON_SHARED_TRUNK faults the 13 property files and the
 // 258-diagram corpus all miss (a labeled edge bundling onto a sibling's trunk,
-// and a mixed labeled+unlabeled duplicate pair). repairLabelsOnSharedTrunks
+// and a mixed labeled+unlabeled duplicate pair). repairSharedTrunkCaptions
 // (route-contracts.ts) now resolves both, so the generator fuzzes LABELED and
 // DUPLICATE edges too; the two original counterexamples are pinned below as
 // regression guards.
@@ -79,7 +79,7 @@ function toSource(d: Diagram): string {
     if (e.from === e.to) continue // skip self-loops (a distinct contract)
     // Labeled and duplicate edges ARE generated: a labeled extra that duplicates
     // a parent edge is the mixed-duplicate case; a labeled extra to a fan-out /
-    // skip target is the bundled-trunk case. repairLabelsOnSharedTrunks must
+    // skip target is the bundled-trunk case. repairSharedTrunkCaptions must
     // bring both out route-contract clean.
     const lbl = e.label ? `|${e.label}|` : ''
     lines.push(`  ${IDS[e.from]} -->${lbl} ${IDS[e.to]}`)
@@ -153,7 +153,7 @@ describe('route-contract structural fuzz (strong oracle on generated structure)'
 // Regression guards for ROUTE_LABEL_ON_SHARED_TRUNK. These two minimised
 // counterexamples — a labeled+unlabeled duplicate pair, and a labeled skip-edge
 // sharing a fan-out sibling's trunk — were the faults the fuzz above first
-// surfaced. repairLabelsOnSharedTrunks now relocates the label to a clear
+// surfaced. repairSharedTrunkCaptions now relocates the label to a clear
 // segment, or (for an exactly-overlapping duplicate) offsets the labeled edge
 // into its own lane. If the fix regresses, these fail with the exact diagram.
 // ---------------------------------------------------------------------------

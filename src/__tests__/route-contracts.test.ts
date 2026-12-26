@@ -14,7 +14,8 @@ import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.
 import { withFamilyPlacement } from '../basalt/graph/place-families.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-layout.ts'
-import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
+import { auditRouteContracts, hasBundleRouteExemption, classifyRoutes, diamondFacetPorts, findLabelSlot, findRouteHitches, laneContextFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
+import { applyRouteContracts, closeRouteContracts, directLaneBlockers, repairLabelsOnSharedTrunks, seatClippedGraphCaptions, straightLaneFor } from './helpers/positioned-route-contracts.ts'
 import { seatCaption } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
@@ -1859,20 +1860,22 @@ describe('directLaneBlockers (unit)', () => {
       getOwnPropertyDescriptor() { throw new Error('Unexpected context descriptor read') },
       getPrototypeOf() { throw new Error('Unexpected context prototype read') },
     })
-    const expected = ['axis', 'nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'routeIndex', 'edges']
+    // The caller passes the axis, so the proof itself reads the context from
+    // its node index on.
+    const expected = ['nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'routeIndex', 'edges']
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+      expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
       expect(trace.splice(0)).toEqual(expected)
     }
     fail = true
     let thrown: unknown
-    try { directLaneBlockers(probe, 50, 0, 100, current) } catch (error) { thrown = error }
+    try { hasDirectLaneBlocker(probe, 50, 0, 100, current, axis) } catch (error) { thrown = error }
     expect(thrown).toBe(sentinel)
-    expect(trace.splice(0)).toEqual(expected.slice(0, 5))
+    expect(trace.splice(0)).toEqual(expected.slice(0, 4))
     fail = false
-    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
     expect(trace).toEqual(expected)
-    for (const malformed of [null, undefined]) expect(() => Reflect.apply(directLaneBlockers, undefined, [probe, 50, 0, 100, malformed, axis])).toThrow(/nodeLaneIndexes/)
+    for (const malformed of [null, undefined]) expect(() => Reflect.apply(hasDirectLaneBlocker, undefined, [probe, 50, 0, 100, malformed, axis])).toThrow(/nodeLaneIndexes/)
   })
 
   it('keeps nested readonly queries on the same context live', () => {
@@ -1889,7 +1892,7 @@ describe('directLaneBlockers (unit)', () => {
     expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
     expect(nested).toEqual([false])
     backing.nodes = []
-    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
   })
 
   it('reports every distinct blocker in discovery order for certificate evidence', () => {

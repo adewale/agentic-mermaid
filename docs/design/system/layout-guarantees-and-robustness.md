@@ -71,7 +71,7 @@ paradigm, **not** more fuzzing (Dijkstra: testing shows presence, never absence)
    falling back to a safe route. [`layout-rubric.ts`](../../../src/layout-rubric.ts)
    already does this right for outlines (it reimplements each shape's outline so a
    port regression can't hide itself); the **route** checker is weaker — its audits
-   reuse the producer's own `directLaneBlockers`/`tryStraighten`, so a bug there is
+   reuse the producer's own `directLaneGeometryBlockers`/`tryStraightenGeometry`, so a bug there is
    invisible to it. (Certifying algorithms: McConnell–Mehlhorn–Näher–Schweitzer
    2011; checker-only formal verification: Alkassar–Böhme–Mehlhorn–Rizkallah 2011.)
 3. **Exhaustive small-scope enumeration** (all non-isomorphic graphs ≤ 5–6 nodes ×
@@ -162,7 +162,7 @@ straight. Route and caption seats are admitted together against painted ink,
 including sibling shafts and the containing group border. Nearby captions may
 use bounded lateral seats with their shafts still under the text; once routes
 are final, a caption whose halo cuts its own shaft beside the text moves onto
-that shaft or beside it (`seatClippedGraphCaptions`). When no
+that shaft or beside it (`settleRouteCaptionContext` with `clippedOnly`). When no
 complete set of clear seats exists, the prior grouped geometry stands; necessary
 asymmetry is preferable to hiding a relationship.
 

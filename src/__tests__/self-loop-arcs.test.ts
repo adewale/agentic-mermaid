@@ -460,7 +460,7 @@ test('choosing an owned loop side keeps a previously clear foreign shaft visible
   })
 })
 
-// A box card nests several loops on one face (planLoopNest). A stadium card
+// A box card nests several loops on one face (planSelfLoopNest). A stadium card
 // has no box face to nest on, so its loops still take faces one by one,
 // which this test and the rejected-nested-loop test below allocate.
 test('an unknown nested-loop contact leaves a measurable side eligible', () => {
