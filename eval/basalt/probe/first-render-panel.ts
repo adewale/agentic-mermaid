@@ -13,18 +13,23 @@
 //   --seed N         order of diagrams and arms (default 412775)
 //   --root TREE      source tree that classifies the diagrams (default: this checkout)
 //
-// The first arm is the base; an arm built from the same revision is the A/A control, and no claim
-// smaller than its spread is a result. Arms in one process slow each other (Pele's geometric mean is
-// 0.45 ms alone and 0.75 ms beside Basalt), so compare two Basalt builds in one process and read the
-// gap to Pele from --isolate as well. Time is CLOCK_THREAD_CPUTIME_ID of the calling thread, so
-// garbage collection and JIT on other threads are outside it: they are recorded as process CPU.
-// The worker imports the packages and nothing else, output reuse and the ELK cache are off, and
-// every check (hashes, SVG prefix) is outside the clock. Compare ratios from one run, never
-// absolute times from two. Run nothing else on the machine.
+// The first arm is the base. Every arm runs as two copies, and its figures pool them: identical code
+// loaded twice in one process makes both copies' first renders about 5% cheaper, so one lone build
+// beside two copies of another reads 5% slow with no change at all. The second copy against the first
+// is the A/A control, and no claim smaller than its spread is a result. Compare two builds per run:
+// with four copies of one build beside two of another, no change still read 3% slow, so a third build,
+// or one build in more arms than the other, is refused (peers are not counted). Arms in one process
+// slow each other (Pele's geometric mean is 0.45 ms alone and 0.75 ms beside Basalt), so compare two
+// Basalt builds in one process and read the gap to Pele from --isolate as well. Time is
+// CLOCK_THREAD_CPUTIME_ID of the calling thread, so garbage collection and JIT on other threads are
+// outside it: they are recorded as process CPU. The worker imports the packages and nothing else,
+// output reuse and the ELK cache are off, and every check (hashes, SVG prefix) is outside the clock.
+// Intervals need five traversals or more. Compare ratios from one run, never absolute times from two.
+// Run nothing else on the machine.
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 
 const CORPUS = '314a9b28ca961551e8c2357cd2554d92fa96911673be7421bd803750f234fa03'
 const REPO = resolve(import.meta.dir, '../../..')
@@ -48,6 +53,18 @@ function shuffler(seed: number) {
   }
 }
 const entryOf = (path: string) => realpathSync(path.endsWith('.js') ? path : join(path, 'dist/index.js'))
+
+/** A second copy of a package, beside the same dependencies: `NAME'` in the samples. */
+function twinOf(entry: string, dir: string): string {
+  let root = dirname(entry)
+  while (!existsSync(join(root, 'package.json'))) root = dirname(root)
+  const code = relative(root, dirname(entry)), modules = [join(root, 'node_modules'), dirname(root)].find(path => basename(path) === 'node_modules' && existsSync(path))
+  if (!code) throw Error(`Expected ${entry} in a directory of its package`)
+  cpSync(join(root, code), join(dir, code), { recursive: true })
+  cpSync(join(root, 'package.json'), join(dir, 'package.json'))
+  if (modules) symlinkSync(realpathSync(modules), join(dir, 'node_modules'))
+  return realpathSync(join(dir, code, basename(entry)))
+}
 
 async function engine(path: string, mode: string): Promise<{ peer: boolean; draw: (source: string) => string; size: (result: string) => number }> {
   const api = await import(path)
@@ -164,11 +181,14 @@ function compare(a: number[][], b: number[][], paired: boolean) {
 type Capture = { meta: Record<string, unknown> & { arms: [string, string, string][]; isolate: boolean }; diagrams: Omit<Diagram, 'source'>[]
   classes: Record<string, { solver: number; candidates: number }>; checks: Record<string, Awaited<ReturnType<typeof inspect>>>; traversals: Traversal[] }
 function report({ meta, diagrams, classes, checks, traversals }: Capture) {
-  const names = meta.arms.map(([name]) => name), base = names[0]!
-  const lookup = (kind: 'first' | 'process' | 'repeat', name: string) => traversals.filter(t => t.rows[name]).map(t => {
+  const names = meta.arms.map(([name]) => name), base = names[0]!, modes = Object.fromEntries(meta.arms.map(([name, , mode]) => [name, mode]))
+  type Kind = 'first' | 'process' | 'repeat'
+  const copy = (kind: Kind, name: string) => traversals.filter(t => t.rows[name]).map(t => {
     const by = new Map(t.rows[name]!.map(row => [row.id, kind === 'first' ? row.first.ms : kind === 'process' ? row.first.process : median(row.repeats)]))
     return diagrams.map(d => by.get(d.id)!)
   })
+  /** An arm's time in a process is the mean of its two copies. */
+  const lookup = (kind: Kind, name: string) => { const twin = copy(kind, `${name}'`); return copy(kind, name).map((run, t) => run.map((v, i) => (v + twin[t]![i]!) / 2)) }
   const first = Object.fromEntries(names.map(name => [name, lookup('first', name)]))
   const mid = (runs: number[][]) => diagrams.map((_, i) => median(runs.map(run => run[i]!)))
   const firstMid = Object.fromEntries(names.map(name => [name, mid(first[name]!)])), rank = diagrams.map((_, i) => i).sort((a, b) => firstMid[base]![b]! - firstMid[base]![a]!)
@@ -177,36 +197,37 @@ function report({ meta, diagrams, classes, checks, traversals }: Capture) {
     ['solver skipped', d => !classes[d.id]!.solver], ['solver run', d => !!classes[d.id]!.solver],
     ['ten most expensive', (_, i) => top.has(i)], ['the others', (_, i) => !top.has(i)], ['two candidates', d => classes[d.id]!.candidates > 1],
   ] as [string, (d: Omit<Diagram, 'source'>, i: number) => boolean][]).map(([name, keep]) => [name, diagrams.map((d, i) => keep(d, i) ? i : -1).filter(i => i >= 0)])
-  const table = (runs: Record<string, number[][]>) => groups.filter(([, at]) => at.length).map(([group, at]) => {
-    const of = (name: string) => runs[name]!.map(run => at.map(i => run[i]!))
+  const table = (kind: Kind, runs = Object.fromEntries(names.map(name => [name, lookup(kind, name)]))) => groups.filter(([, at]) => at.length).map(([group, at]) => {
+    const pick = (all: number[][]) => all.map(run => at.map(i => run[i]!)), of = (name: string) => pick(runs[name]!)
     return { group, diagrams: at.length, arms: Object.fromEntries(names.map(name => {
       const ms = at.map(i => median(runs[name]!.map(run => run[i]!)))
-      return [name, { totalMs: sum(ms), geomeanMs: geo(ms), medianMs: median(ms), p95Ms: p95(ms), ...(name === base ? {} : { againstBase: compare(of(name), of(base), !meta.isolate) }) }]
+      return [name, { totalMs: sum(ms), geomeanMs: geo(ms), medianMs: median(ms), p95Ms: p95(ms), twin: compare(pick(copy(kind, `${name}'`)), pick(copy(kind, name)), !meta.isolate), ...(name === base ? {} : { againstBase: compare(of(name), of(base), !meta.isolate) }) }]
     })) }
   })
   const hashes = Object.fromEntries(names.map(name => [name, new Map(traversals.find(t => t.rows[name])!.rows[name]!.map(row => [row.id, row.hash]))]))
-  for (const t of traversals) for (const name of names) for (const row of t.rows[name] ?? []) if (hashes[name]!.get(row.id) !== row.hash) throw Error(`${name} drew ${row.id} differently in another process`)
+  for (const t of traversals) for (const name of names) for (const row of [...t.rows[name] ?? [], ...t.rows[`${name}'`] ?? []]) if (hashes[name]!.get(row.id) !== row.hash) throw Error(`${name} drew ${row.id} differently in another process or copy`)
   const row = (name: string) => traversals.find(t => t.rows[name])!.rows[name]!, repeats = row(base)[0]!.repeats.length
   return {
-    meta, traversals: traversals.length, solverSkipped: groups[3]![1].length, twoCandidates: groups[7]![1].map(i => diagrams[i]!.id),
-    first: table(first), ...(repeats ? { repeat: table(Object.fromEntries(names.map(name => [name, lookup('repeat', name)]))) } : {}),
+    meta, traversals: traversals.filter(t => t.rows[base]).length, solverSkipped: groups[3]![1].length, twoCandidates: groups[7]![1].map(i => diagrams[i]!.id),
+    first: table('first'), ...(repeats ? { repeat: table('repeat') } : {}),
     firstProcessCpuTotalMs: Object.fromEntries(names.map(name => [name, sum(mid(lookup('process', name)))])),
     worst: Object.fromEntries(names.map(name => [name, diagrams.map((d, i) => ({ id: d.id, ms: firstMid[name]![i]!, base: firstMid[base]![i]!, ...classes[d.id] })).sort((a, b) => b.ms - a.ms).slice(0, 10).map(({ id, ms, base, solver, candidates }) => ({ id, ms, base, solver, candidates }))])),
-    changedAgainstBase: Object.fromEntries(names.filter(name => name !== base && !checks[name]!.peer).map(name => [name, diagrams.filter(d => hashes[name]!.get(d.id) !== hashes[base]!.get(d.id)).map(d => d.id)])),
+    changedAgainstBase: Object.fromEntries(names.filter(name => name !== base && !checks[name]!.peer && modes[name] === modes[base]).map(name => [name, diagrams.filter(d => hashes[name]!.get(d.id) !== hashes[base]!.get(d.id)).map(d => d.id)])),
     svgUtf16: Object.fromEntries(names.map(name => { const sizes = row(name).map(r => r.size); return [name, { total: sum(sizes), median: median(sizes), geomean: geo(sizes) }] })),
-    ...(meta.isolate ? { peakRssMB: Object.fromEntries(names.map(name => [name, median(traversals.filter(t => t.rows[name]).map(t => t.peakRssMB))])) } : {}),
+    ...(meta.isolate ? { peakRssMB: Object.fromEntries(names.map(name => [name, median(traversals.filter(t => t.rows[name] ?? t.rows[`${name}'`]).map(t => t.peakRssMB))])) } : {}),
     missingWords: Object.fromEntries(names.map(name => [name, checks[name]!.missing])), fallbacks: Object.fromEntries(names.map(name => [name, checks[name]!.fallbacks])),
   }
 }
 function print(r: ReturnType<typeof report>) {
   const n = (v: number, d = 2) => v.toFixed(d), pair = (v: number[]) => `${n(v[0]!, 3)}-${n(v[1]!, 3)}`
-  console.log(`${r.meta.arms.map(([name, , mode]) => `${name}: ${mode}`).join(', ')}; ${r.traversals} processes${r.meta.isolate ? ', one arm each' : ''}, Bun ${r.meta.bun}, seed ${r.meta.seed}; solver skipped on ${r.solverSkipped}, two candidates on ${r.twoCandidates.length}`)
+  console.log(`${r.meta.arms.map(([name, , mode]) => `${name}: ${mode}`).join(', ')}; ${r.traversals} processes${r.meta.isolate ? ' per copy, one copy each' : ''}, two copies of each arm, Bun ${r.meta.bun}, seed ${r.meta.seed}; solver skipped on ${r.solverSkipped}, two candidates on ${r.twoCandidates.length}`)
   for (const [title, table] of [['FIRST RENDER', r.first], ['UNCACHED REPEAT', r.repeat]] as const) {
     if (!table) continue
     console.log(`\n${title}: per-diagram median over processes, thread CPU ms`)
     for (const { group, diagrams, arms } of table) for (const [name, a] of Object.entries(arms)) {
       const c = 'againstBase' in a ? a.againstBase : undefined
       console.log(`${group.padEnd(19)}${String(diagrams).padStart(4)} ${name.padEnd(8)} total ${n(a.totalMs, 1).padStart(8)}  geomean ${n(a.geomeanMs, 3).padStart(7)}  median ${n(a.medianMs, 3).padStart(7)}  p95 ${n(a.p95Ms).padStart(7)}`
+        + `  copies: geomean ${n(a.twin.geomean, 3)} [${pair(a.twin.geomean95)}], total ${n(a.twin.total, 3)} [${pair(a.twin.total95)}]`
         + (c ? `  / base: geomean ${n(c.geomean, 3)} [${pair(c.geomean95)}; runs ${pair(c.geomeanByTraversal)}], total ${n(c.total, 3)} [${pair(c.total95)}; runs ${pair(c.totalByTraversal)}]` : ''))
     }
   }
@@ -243,7 +264,8 @@ if (command === 'build') {
   const out = resolve(one('out', '')), arms = all('arm').map(arm => { const at = arm.indexOf('='), [name, own] = arm.slice(0, at).split('@'); return [name!, entryOf(arm.slice(at + 1)), own ?? one('mode', 'svg')] as [string, string, string] })
   const traversals = Number(one('traversals', '5')), repeats = Number(one('repeats', '0')), seed = Number(one('seed', '412775')), root = resolve(one('root', REPO)), isolate = rest.includes('--isolate')
   if (!all('out').length || !arms.length || ![traversals, repeats, seed].every(Number.isInteger) || traversals < 1 || arms.some(arm => !['svg', 'receipt', 'late'].includes(arm[2]))) fail('Usage: see the head of this file')
-  if (new Set(arms.map(a => a[0])).size !== arms.length || new Set(arms.map(a => a[1])).size !== arms.length) fail('Each arm needs its own name and its own copy of its package')
+  if (new Set(arms.map(a => a[0])).size !== arms.length || arms.some(a => a[0].includes("'"))) fail("Each arm needs its own name, without '")
+  if (existsSync(join(out, 'copies'))) fail(`${out} holds an earlier run`)
   if (process.env.BUN_OPTIONS) fail('Unset BUN_OPTIONS: --smol collects far more often than users do')
   mkdirSync(out, { recursive: true })
   const { realDiagrams } = await import('../../quality/real-diagrams.ts'), { mermaidFirstLine } = await import('../../../src/mermaid-source-wrapper.ts'), { detectCompatibilityGraphFamilyFromFirstLine } = await import('../../../src/shared/family-router.ts')
@@ -262,10 +284,14 @@ if (command === 'build') {
   const classes = child<Awaited<ReturnType<typeof classify>>>({ kind: 'classify', root, corpus })
   writeFileSync(classesFile, JSON.stringify(classes))
   const checks = Object.fromEntries(arms.map(([name, path]) => [name, child<Awaited<ReturnType<typeof inspect>>>({ kind: 'inspect', path, corpus, classes: classesFile })]))
+  const builds = arms.filter(([name]) => !checks[name]!.peer).map(arm => arm[1]), uses = [...new Set(builds)].map(path => builds.filter(other => other === path).length)
+  if (uses.length > 2 || new Set(uses).size > 1) fail('Compare two builds at a time, each in as many arms: unevenly shared code makes an unchanged build look slower')
+  // Both copies are made here, so an arm may name a build that another arm uses in another mode.
+  const copies = arms.flatMap(([name, path, own]) => [name, `${name}'`].map(copy => [copy, twinOf(path, join(out, 'copies', copy)), own] as [string, string, string]))
   const load = loadavg()[0]!, samples: Traversal[] = []
   for (let t = 0; t < traversals; t++) {
     const order = (seed + t * 7919) >>> 0
-    for (const set of isolate ? shuffler(order)(arms).map(arm => [arm]) : [arms]) samples.push(child<Traversal>({ kind: 'time', corpus, arms: set, seed: order, repeats }))
+    for (const set of isolate ? shuffler(order)(copies).map(arm => [arm]) : [copies]) samples.push(child<Traversal>({ kind: 'time', corpus, arms: set, seed: order, repeats }))
   }
   const capture: Capture = { meta: { arms, isolate, seed, repeats, bun: Bun.version, corpus: identity, root, loadBefore: load, loadAfter: loadavg()[0] }, diagrams: diagrams.map(({ id, family }) => ({ id, family })), classes, checks, traversals: samples }
   writeFileSync(join(out, 'samples.json'), JSON.stringify(capture))

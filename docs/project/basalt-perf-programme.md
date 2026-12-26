@@ -6,12 +6,14 @@ without losing correctness, quality, determinism or security. Baseline (owner, 3
 1.4.4, thread CPU, five randomized first-render traversals in fresh processes): Basalt 9,296 ms
 total, 19.68 ms geomean; Pele 1.13.0 746 ms, 1.70 ms (12.5× / 11.6×). Geometry is 73% of the gap.
 
-Harness baseline (Agent H, `d48279711`, same method, all arms in one process): Basalt 2,414 ms
-total / 5.63 ms geomean; Pele 213 / 0.745 (11.3× / 7.6×). With Pele in its own process the gap
-is 15.4× / 11.8×; report both. 100 diagrams skip the layered solver (65 single-node, 35 chains).
-Validity: compare Basalt builds in one process (separate processes read identical builds 9%
-apart); resample processes as well as diagrams; claims use 20 processes, geomean, by group
-(resolution then about −1.4/+2.0% geomean).
+Harness baseline (Agent H, `d48279711`, same method, twin arms): Basalt 1,713 ms total / 4.29 ms
+geomean; Pele 149 / 0.522 (11.5× / 8.2×); uncached repeats 12.7× / 9.1×. With one renderer per
+process the gap is 15.4× / 11.8×; report both. The port is 0.937 [0.920, 0.954] of its parent
+`290d0115a` (geomean; solver-skipped diagrams 0.899). 100 diagrams skip the layered solver (65 single-node, 35 chains).
+Validity: compare two Basalt builds in one process, each as two copies (the harness does this
+and refuses a third build: identical code loaded twice makes both copies about 5% cheaper, so
+uneven arms read a null change as 3–6% slower); resample processes as well as diagrams; claims
+use 20 processes, geomean, by group (resolution about ±1.5% geomean, ±5% total).
 
 One row per experiment. Ratios are new ÷ control of the same revision unless stated.
 
