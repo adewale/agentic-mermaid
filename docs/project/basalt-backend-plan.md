@@ -2383,6 +2383,23 @@ held families it is per-render overhead outside layout.
     final scan), comes back to the owner before any implementation; §9's
     Phase B rule (real-diagram evidence under `diagram-quality.md`) applies.
 
+**76. The performance programme (26 December).** The owner set the target: approach Pele's
+first-render performance on the 217 real Flowchart and State diagrams (corpus sha256
+`314a9b28…`, verified) without giving up correctness, quality, determinism, security or
+supported functionality, reconsidering architecture, inherited decisions and the order of
+operations. Every investigation states its contribution to the whole render and its zero-time
+ceiling before implementation. The owner asked for the plan-table round-trip test now, and for
+workstreams A (historical pass audit), B (integrated geometry prototype), C (hierarchy and
+candidate selection), D (structural eligibility and small diagrams), E (parser, normalization,
+text), F (direct SVG writer), G (correctness architecture) and H (independent performance and
+quality authority), plus integration, run in waves. Work is on experimental branches;
+behaviour-preserving changes need identical output, and geometry changes need the full quality
+comparison and galleries. Forbidden: caching first-render answers, fixture identity, dropping
+content or guarantees, relaxing thresholds, silently disabling certification, moving work
+outside the timer. Decision 75's rule stands for merging: a change to geometry, or to
+decisions 45–47, comes back to the owner. The engineering log is
+`docs/project/basalt-perf-programme.md`.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
