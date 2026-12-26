@@ -277,7 +277,8 @@ They are the values of `g1b.ts capture --pipeline`, `kit-oracle.ts --pipeline`
 (arm B: `default` or `basalt`), `ci/digest.ts <checkout> <pipeline>` and the
 unit run's `AM_TEST_BACKEND`. `probe/cold.mjs` and `probe/profile.mjs` name
 their arms `public` (`current`) and `basalt` (Basalt's private public-render
-scope); `cold.mjs heap` compares `current` with `default`.
+scope); `cold.mjs heap` compares the reference checkout's `current` (the
+diagram is a Flowchart, whose old pipeline is deleted here) with `default`.
 
 The names do not prove what ran, so each tool observes, untimed, whether
 Basalt laid out or wrote a render before it compares anything, and fails
@@ -330,7 +331,10 @@ and B then A), against each arm's cold output.
 `--time` (default `svg:default`) interleaves A, B and A again per diagram, as
 `probe/cold.mjs paired cold` does, and prints per family the geometric-mean
 B/A ratio with a seeded 95% bootstrap interval, the A/A control and the
-per-input A/A band, which is how per-family G7 is read. A later package that
+per-input A/A band, which is how per-family G7 is read. Flowchart and State
+have no arm A since decision 71: their G7 is `probe/first-render-panel.ts`
+with two arms, a build of the reference checkout (`reference.ts`) as the base
+and a build of the head, each run as twin copies. A later package that
 gives Basalt its own Scene or PNG producer adds a `basalt` function to that
 kind in `KINDS`; nothing else changes. Like the other tools here it writes
 nothing to the repository and has no tests of its own. Each diagram costs
@@ -348,9 +352,13 @@ editing surface, the current pipeline and the one compared with it
 error, draw every node, container and relation of the parsed model exactly
 once (`g1a.ts` reads `data-id`, `data-from` and `data-to`), have no hard
 rubric violation, and give a certificate no worse than the current
-pipeline's unless `g1a-allow.json` lists the source with a reason. A family
-with no current pipeline is checked on Basalt alone, without the certificate
-comparison. It exits
+pipeline's unless `g1a-allow.json` lists the source with a reason. Flowchart
+and State have no current pipeline since decision 71: their baseline
+certificate comes from the reference checkout (`reference.ts`, revision
+5ba757a3d, a one-commit clone made on first use under the user cache
+directory, outside the repository so `bun run test` does not collect it),
+rendered in a child process (`reference-status.ts`). Another family with no
+current pipeline is checked on Basalt alone. It exits
 1 on any failure and reports time per pipeline and option cell. On a quiet 4-vCPU machine the ten
 families take about 1.5 minutes.
 
@@ -375,9 +383,9 @@ G4 (`src/__tests__/pipeline-self-identity.test.ts`) and the memory check
 
 ```sh
 bun eval/basalt/kit-oracle.ts --g1a --families flowchart,state
-bun eval/basalt/g1b.ts capture --out /tmp/g1b/current --families flowchart,state
+bun eval/basalt/g1b.ts capture --out /tmp/g1b/reference --root "$(bun eval/basalt/reference.ts)" --families flowchart,state
 bun eval/basalt/g1b.ts capture --out /tmp/g1b/basalt --pipeline basalt --families flowchart,state
-bun eval/basalt/g1b.ts classify /tmp/g1b/current /tmp/g1b/basalt
+bun eval/basalt/g1b.ts classify /tmp/g1b/reference /tmp/g1b/basalt
 bun eval/basalt/g1b.ts capture --out /tmp/g1b/base --root ../base-checkout   # two revisions
 ```
 
