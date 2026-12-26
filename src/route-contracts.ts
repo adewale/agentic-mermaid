@@ -797,13 +797,28 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
 
   const retry: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
   const produced = new Map<Edge, readonly Point[]>()
+  /** Routes certified as they stand, without a proof (`subjects`). */
+  const standing = new Set<Edge>()
+  const standingCertificate = (edge: Edge): DraftRouteCertificate => {
+    const edgeIndex = read.edge(edge).edgeIndex ?? -1, routeClass: RouteClass = read.classes[edgeIndex] ?? 'primary-forward'
+    const points = read.points(edge), source = read.sourceOf(edge), target = read.targetOf(edge)
+    const cert: DraftRouteCertificate = { edgeIndex, routeClass, bendCount: bendCount(points), invariant: 'explained-detour' }
+    if (read.isBundled(edge) && read.hasConstructed(edge)) cert.invariant = 'bundle'
+    else if (routeClass === 'container') cert.invariant = 'container-attach'
+    else if (source === undefined || target === undefined || !isStraightenable(read.shape(source)) || !isStraightenable(read.shape(target))) cert.invariant = read.feedbackKind(edge, routeClass, source, target, axis) ?? 'unverified-shape'
+    else if (points.length === 2 && !hasDiagonalSegment(points)) cert.invariant = 'straight'
+    else cert.invariant = read.feedbackKind(edge, routeClass, source, target, axis) ?? 'explained-detour'
+    return cert
+  }
   for (const edge of read.edges) {
     // A route a plan decided is certified as it stands (experiment: the
-    // per-gap planner's second pass proves only the routes it declined).
-    if (options?.subjects && !options.subjects.has(edge)) {
-      const edgeIndex = read.edge(edge).edgeIndex ?? -1
-      const cert: DraftRouteCertificate = { edgeIndex, routeClass: read.classes[edgeIndex] ?? 'primary-forward', bendCount: bendCount(read.points(edge)), invariant: read.points(edge).length === 2 ? 'straight' : 'explained-detour' }
-      drafts.push({ edge, cert })
+    // per-gap planner's second pass proves only the routes it declined):
+    // it takes the invariant its class gives the route as drawn, and no
+    // later proof below moves it. A self-loop's side is proved only by
+    // allocating it, so a loop is always a subject.
+    if (options?.subjects && !options.subjects.has(edge) && read.edge(edge).source !== read.edge(edge).target) {
+      drafts.push({ edge, cert: standingCertificate(edge) })
+      standing.add(edge)
       continue
     }
     const original = read.captureOriginal(edge)
@@ -906,7 +921,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   // counts against every candidate.
   for (const draft of drafts) {
     const { edge } = draft
-    if (read.edge(edge).source === read.edge(edge).target || read.edge(edge).style === 'invisible' || read.isBundled(edge) || draft.cert.routeClass !== 'primary-forward' && draft.cert.routeClass !== 'feedback') continue
+    if (standing.has(edge) || read.edge(edge).source === read.edge(edge).target || read.edge(edge).style === 'invisible' || read.isBundled(edge) || draft.cert.routeClass !== 'primary-forward' && draft.cert.routeClass !== 'feedback') continue
     const loopsMet = (points: readonly Point[]) => [...reservedLoops].some(loop => routeMeetsSelfLoop(read.points(loop), points))
     const original = produced.get(edge)!
     if (!loopsMet(read.points(edge)) || loopsMet(original)) continue
@@ -952,7 +967,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   // crossing with GraphStore->ClientUI before that link dropped straight).
   // Prove each one still bent again now that the others have settled.
   for (const { edge, cert } of drafts) {
-    if (cert.routeClass !== 'container' || cert.straightened) continue
+    if (cert.routeClass !== 'container' || cert.straightened || standing.has(edge)) continue
     const repair = read.container(edge)
     if (!repair || !read.straighten(edge, repair.source, repair.target, repair.axis).applied) continue
     cert.bendCount = bendCount(read.points(edge))
@@ -965,7 +980,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   // shorter. Proving it earlier would count crossings against routes the
   // fixed point has yet to straighten.
   for (const { edge, cert } of drafts) {
-    if (cert.routeClass !== 'feedback' || cert.invariant !== 'outer-feedback' && cert.invariant !== 'feedback-detour') continue
+    if (cert.routeClass !== 'feedback' || cert.invariant !== 'outer-feedback' && cert.invariant !== 'feedback-detour' || standing.has(edge)) continue
     const source = read.sourceOf(edge), target = read.targetOf(edge)
     if (source === undefined || target === undefined || !read.shortenFeedback(edge, source, target)) continue
     cert.invariant = read.feedbackKind(edge, cert.routeClass, source, target, read.axis) ?? cert.invariant

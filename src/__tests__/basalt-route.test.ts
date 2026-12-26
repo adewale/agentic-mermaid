@@ -1859,3 +1859,23 @@ test('a caption on the first edge\'s line is a conflict on both pipelines, at ev
   expect(names).toContain('applyRouteContracts')
   expect(common).toEqual(original.filter(stage => names.has(stage.pass)))
 })
+
+test('a route certified as it stands carries the invariant the producer proves for it, and no later proof moves it', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { applyDirectRouteContracts } = await import('../basalt/graph/route/contracts.ts')
+  const official = (id: string) => officialDiagrams().find(diagram => diagram.id === id)!.source
+  const cases: Array<[string, string]> = [
+    ['constructed bundle', official('official/flowchart:flowchart.md#83')],
+    ['container attachment', 'flowchart TB\nsubgraph Frame[Container attachment]\nA[Inside]\nend\nsubgraph Other[Other frame]\nB[Destination]\nend\nFrame --> Other\nA -->|child| B'],
+    ['feedback and self-loop', 'flowchart LR\nA[Whole producer] -->|forward| B{Decision}\nB --> C[Continue]\nC -->|return| A\nB -->|retry| B'],
+  ]
+  for (const [name, source] of cases) routeSource(source, state => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const proved = applyDirectRouteContracts(state).map(certificate => certificate.invariant)
+    const settled = state.edges.map(edge => state.pathPoints(edge.path))
+    const standing = applyDirectRouteContracts(state, { subjects: new Set() })
+    const loops = new Set(state.edges.flatMap((edge, at) => edge.presentation.source === edge.presentation.target ? [at] : []))
+    expect(standing.map((certificate, at) => loops.has(at) ? 'loop' : certificate.invariant), name).toEqual(proved.map((invariant, at) => loops.has(at) ? 'loop' : invariant))
+    expect(state.edges.flatMap((edge, at) => loops.has(at) ? [] : [state.pathPoints(edge.path)]), name).toEqual(settled.filter((_, at) => !loops.has(at)))
+  })
+})
