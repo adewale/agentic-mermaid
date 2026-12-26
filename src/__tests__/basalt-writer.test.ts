@@ -10,6 +10,7 @@ import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { commonHeader } from '../basalt/svg/common-header.ts'
 import { withWrittenGraphSvgPaint, type WrittenGraphDocument } from '../basalt/svg/graph-document.ts'
 import { certifyWrittenGraphPaint } from '../basalt/svg/paint-read.ts'
 import { attribute } from '../basalt/svg/written-attributes.ts'
@@ -19,6 +20,7 @@ import { visitTypedPathSegments, type TypedPathSegment } from '../scene/bounds.t
 import type { PaintGeometryRead } from '../scene/inspection.ts'
 import { paintFailureIsDrawable, paintPathRings } from '../scene/paint-certification.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
+import { buildStyleBlock, visitSvgOpenTagParts, type DiagramColors } from '../theme.ts'
 import type { RenderOptions } from '../types.ts'
 import { expectOriginalRender, onBasalt, paintRecords, renderOnBasalt, writeFinished as write } from './helpers/basalt-public.ts'
 import { useTestChildren } from './helpers/test-child.ts'
@@ -291,6 +293,16 @@ describe('finishing', () => {
       expect(() => renderMermaidSVG('flowchart TD\nA', { bg })).toThrow(`render option "bg" must be a safe, non-fetching CSS paint: it contains ${code}, which SVG (XML) cannot carry`)
     for (const source of ['flowchart TD\nA:::c\nclassDef c fill:rgb(1,\v2,3)', 'flowchart TD\nA\nstyle A stroke:rgb(1,\f2,3)']) expect(() => renderMermaidSVG(source)).toThrow('is not a CSS color')
     expect(() => renderMermaidSVG('flowchart TD\nA', { bg: 'url(javascript:alert(1))' })).toThrow('safe, non-fetching CSS paint')
+  })
+  test('a header takes the default shell only when its own programme would write the same root and stylesheet', () => {
+    const recipe = { id: 'prelude', width: 10.5, height: 20, colors: { bg: '#FFFFFF', fg: '#27272A', font: 'Inter' } as DiagramColors, transparent: false, font: 'Inter', hasMonoFont: false }
+    const colours = ['line', 'accent', 'muted', 'surface', 'border'].map(field => ({ [field]: '#123456' }))
+    for (const changed of [{}, { transparent: true }, { font: 'Arial' }, ...[{ bg: '#fff' }, { fg: '#000000' }, { font: 'Arial' }, { font: undefined }, { shadow: true }, { embedFontImport: true }, ...colours].map(colors => ({ colors: { ...recipe.colors, ...colors } }))]) {
+      const each = { ...recipe, ...changed }
+      let root = ''
+      visitSvgOpenTagParts(each.width, each.height, each.colors, each.transparent, undefined, part => { root += part })
+      expect(commonHeader(each).source).toBe(`${root}\n${buildStyleBlock(each.font, false, each.colors.shadow, each.colors.embedFontImport)}`)
+    }
   })
   test('keeps the final bytes and gives the whole-document scan\'s diagnostics, however often it runs', () => {
     const source = '---\ntitle: Protected <script> & title\n---\nflowchart LR\naccTitle: Protected "double" and \'single\' & <script>\naccDescr: Inert url(https://description.invalid)\nA["<b>Bold</b><br/>url(https://text.invalid) & 界"]\nB@{ img: "https://image.invalid/a.png", label: "Inert image URL" }\nA -->|Read| B'

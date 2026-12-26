@@ -86,6 +86,24 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — Batch 7: per-render style work and on-demand certificate records
+
+- Merge of `basalt/batch-7` `fa473318b` (identical-output programme work):
+  the default theme's root style and stylesheet are written once from module
+  constants on first use, with a constant colour-phase key and a scoping
+  template, and checked once (Agent I); Scene drawings build certificate
+  records only when a certificate is read (Agent G). A Venn admission change
+  was taken out (it refused valid Mermaid that drew before; see the 3px fix
+  separately). One CI run on the integration machine and review round 33
+  (R33-1, R33-2: design, no output effect). Output: digest unchanged in
+  three modes, G1a/G1b 0 differences, 656 diagrams × 53 theme and look
+  settings byte-equal (34,768 SVGs, shuffled order too), certified and late
+  receipts equal, PNG equal, Venn matrix equal. Units 21,245/0 in three
+  modes. Speed: Flowchart/State first render 0.984 [0.963, 1.012] here,
+  0.987 / 0.984 in Agent I's twin panels; the other 439 real diagrams
+  0.972 [0.970, 0.975]. Heap flat over 2,400 renders. Payload: index +769 B
+  gzip (style work +447, deferred records +322).
+
 ### 2026-12-26 — Batch 6: PNG chunk CRC table and the editor's PNG receipts
 
 - Merge of `basalt/batch-6` `cfae917c5` (decision 76 programme, identical-output

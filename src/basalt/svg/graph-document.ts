@@ -37,7 +37,7 @@ import { serializeTransform, transformMatrix, type AffineMatrix } from '../../sc
 import { chargeDrawnGraph, withinDrawnGraphLimits, type DrawnGraphBounds } from '../graph/drawn-limits.ts'
 import type { ConnectorSource } from '../paint/connectors.ts'
 import { refuse, type BasaltMarks } from '../paint/marks.ts'
-import { commonHeader } from './common-header.ts'
+import { commonHeader, defaultShellScoping } from './common-header.ts'
 import { writeConnectorPath } from './connector-literal.ts'
 import { writeSvgDocument, type SvgDocumentChunk } from './document.ts'
 import { attribute, type LeafPaint } from './written-attributes.ts'
@@ -555,7 +555,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const policy: WrittenGraphDocument['viewport'] | undefined = decision && { expanded: decision.repaired, viewport: decision.viewport }
   const viewBox = policy ? [policy.viewport.x, policy.viewport.y, policy.viewport.width, policy.viewport.height].map(formatSvgNumber).join(' ') : shell.attributes.viewBox
   const budget = createFinalSvgByteBudget('style-scoped SVG output')
-  const written = writeSvgDocument({ ...shell.attributes, viewBox, style: colors.css(shell.attributes.style), css: colors.css(shell.css), viewport: policy },
+  const style = colors.css(shell.attributes.style), css = colors.css(shell.css)
+  const written = writeSvgDocument({ ...shell.attributes, viewBox, style, css, viewport: policy, scoped: shell.default ? defaultShellScoping(css) : undefined },
     chunks, { idPrefix: prefix, compact, title, description }, budget.start)
 
   // Each part is counted once: the body's chunks hold every mark, except that

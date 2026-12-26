@@ -8,6 +8,7 @@ import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { certificationAsked } from '../shared/certification-ask.ts'
 import { admitFamilyScene } from './admission.ts'
 import { sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
@@ -18,14 +19,14 @@ import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.t
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
 import { composeGeometryCertification } from './geometry-certification.ts'
-import { paintViewport, type PaintViewport } from './paint-viewport.ts'
+import { paintViewport, paintViewportFromExtrema, type PaintViewport } from './paint-viewport.ts'
 import { graphicalOutputColors } from '../shared/graphical-output.ts'
 
 interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification?: PaintLayoutCertification; sketch?: SketchRender; inspection?: ScenePaintGeometryInspection }
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
 /** The viewport a direct drawing is written with, from the extrema it folded
  * as it was drawn (review R26-4). */
-const directViewport = (drawing: DirectDrawing) => paintViewport(drawing.header.width, drawing.header.height, drawing.paint, false, drawing.extrema)
+const directViewport = ({ header, extrema }: DirectDrawing) => paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
 interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
@@ -89,7 +90,7 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
 function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }): DirectDrawing {
   const colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family)))
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certificationAsked(request)))
 }
 
 /** Direct crisp work has no Scene document/group tree: the drawing, kept per
