@@ -188,12 +188,6 @@ export function seatLabelGeometry<Node, Edge, Group>(access: CaptionSeatAccess<N
   return best
 }
 
-/** Internal search whose candidate iterator and admission predicate leave
- * all routes and peer labels fixed. Arbitrary callbacks use seatLabel live. */
-export function seatLayoutLabel(edge: PositionedEdge, graph: SeatGraph, style: LabelMetricsStyle, candidates: Iterable<Point>, admit: (point: Point) => boolean, ownRunFirst = false): Point | undefined {
-  return seatLayoutLabelGeometry(positionedCaptionAccess(graph, style), edge, style, candidates, admit, ownRunFirst)
-}
-
 export function seatLayoutLabelGeometry<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, edge: Edge, style: LabelMetricsStyle, candidates: Iterable<Point>, admit: (point: Point) => boolean, ownRunFirst = false): Point | undefined {
   return seatLabelGeometry(access, edge, style, candidates, admit, ownRunFirst, movingCaptionGeometryScore(access, edge, style))
 }

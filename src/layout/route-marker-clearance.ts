@@ -242,7 +242,7 @@ function markerIndex<Entry extends MarkerIndexEntry>(entries: Entry[]): MarkerPe
   const tree = packedBounds(owners.length, i => {
     const entry = entries[owners[i]!]!
     return markerBounds(entry, i - entry.first)
-  }, true)
+  })
   const leaves = routeScratch(Uint32Array, owners.length)
   for (let i = 0; i < owners.length; i++) leaves[tree.order[i]!] = owners.length + i
   return {
@@ -426,13 +426,14 @@ function refreshRetainedMarkerPeers<Edge>(retained: GeometryMarkerRetention<Edge
   return retained.index
 }
 
-/** A fixed roster of route or marker bounds. The tree occupies
- * 2N rows of four doubles. Branch i has children 2i and 2i+1. Leaves N..2N
- * follow spatial order, but their boxes stay in roster order for direct
- * access. Refit touches only the moved leaf's ancestors. */
-function packedBounds(n: number, bounds: (index: number) => Rectangle, temporary: boolean, pad?: number) {
-  const boxes = routeScratch(Float64Array, 8 * n, temporary)
-  const order = routeScratch(Uint32Array, n, temporary)
+/** A fixed roster of marker bounds. The tree occupies 2N rows of four
+ * doubles. Branch i has children 2i and 2i+1. Leaves N..2N follow spatial
+ * order, but their boxes stay in roster order for direct access. Refit
+ * touches only the moved leaf's ancestors. Overlap is strict: marker bounds
+ * already include their numerical tolerance. */
+function packedBounds(n: number, bounds: (index: number) => Rectangle) {
+  const boxes = routeScratch(Float64Array, 8 * n)
+  const order = routeScratch(Uint32Array, n)
   function write(row: number, b: Rectangle): void {
     boxes[row] = b.x; boxes[row + 1] = b.y; boxes[row + 2] = b.right; boxes[row + 3] = b.bottom
   }
@@ -462,28 +463,16 @@ function packedBounds(n: number, bounds: (index: number) => Rectangle, temporary
     write(row(leaf), box)
     for (let parent = Math.floor(leaf / 2); parent; parent = Math.floor(parent / 2)) refit(parent)
   }
-  function read(leaf: number): Rectangle {
-    const offset = row(leaf)
-    return rectangleFromEdges(boxes[offset]!, boxes[offset + 1]!, boxes[offset + 2]!, boxes[offset + 3]!)
-  }
-  function near(offset: number, b: Rectangle): boolean {
-    // Marker bounds already include their numerical tolerance. Keep their
-    // strict overlap distinct from the inclusive route proximity test.
-    if (pad === undefined) return boxes[offset]! < b.right && boxes[offset + 2]! > b.x
-      && boxes[offset + 1]! < b.bottom && boxes[offset + 3]! > b.y
-    return boxes[offset]! <= b.right + pad && boxes[offset + 2]! + pad >= b.x
-      && boxes[offset + 1]! <= b.bottom + pad && boxes[offset + 3]! + pad >= b.y
-  }
-  function query(before: Rectangle, after?: Rectangle): number[] {
+  function query(b: Rectangle): number[] {
     const hits: number[] = []
     function visit(i: number): void {
       const offset = row(i)
-      if (!near(offset, before) && !(after && near(offset, after))) return
+      if (!(boxes[offset]! < b.right && boxes[offset + 2]! > b.x && boxes[offset + 1]! < b.bottom && boxes[offset + 3]! > b.y)) return
       if (i >= n) hits.push(order[i - n]!)
       else { visit(i * 2); visit(i * 2 + 1) }
     }
     if (n) visit(1)
     return hits
   }
-  return { order, replace, read, query }
+  return { order, replace, query }
 }

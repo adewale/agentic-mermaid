@@ -30,20 +30,3 @@ export function createRouteFeedbackProducer(state: RouteStorage, lanes: ReturnTy
   }
 }
 
-/** The actual source14 outer-channel component over slab routes. This issues
- * no final claim and does not stand in for the enclosing contract controller. */
-export function tightenRouteOuterFeedback(state: RouteStorage, at: number, options?: { preserveLabels?: boolean }): boolean {
-  const lanes = createRouteProducerLanes(state, options), feedback = createRouteFeedbackProducer(state, lanes)
-
-  { return feedback.tighten(at) }
-}
-
-/** The actual source14 nearer-side component, including its private candidate
- * queries and restore-on-no-caption publication. No final claim is issued. */
-export function shortenRouteFeedback(state: RouteStorage, at: number, options?: { preserveLabels?: boolean }): boolean {
-  const lanes = createRouteProducerLanes(state, options), feedback = createRouteFeedbackProducer(state, lanes)
-  const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
-  if (source === undefined || target === undefined) return false
-
-  { return feedback.shorten(at, source, target) }
-}
