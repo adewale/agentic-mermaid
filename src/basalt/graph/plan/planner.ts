@@ -31,6 +31,7 @@ import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedba
 import { createPlanProofs, type PlanProofInput } from './proofs.ts'
 import { hookedElbow } from '../../../layout/passes/shared.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
+import { captionBesideOffset } from '../../../shared/edge-label-geometry.ts'
 import type { RouteStorage } from '../route/model.ts'
 
 const TOL = 0.5
@@ -510,15 +511,16 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
         seatEnds(at, true)
         report.status[at] = status
       }
-      // A caption's pill on a run, at its middle, a third or two thirds, in
-      // the caption stage's own order: centred on the run, then shifted to
-      // either side with the shaft still inside the pill (route-finishing's
-      // labelSegmentSamples offsets [0, shift, -shift]).
+      // A caption's pill on a run along the flow, at its middle, a third or
+      // two thirds: centred on the run, else beside it with its halo against
+      // the line, where the house's caption stages finally seat it
+      // (captionBesideOffset). The caption stage's intermediate seats, the
+      // shaft inside the pill off the text's middle, read as clipped.
       const seatOn = (lo: number, hi: number, c: number): Rect | undefined => {
         const centred = pillAt(at, (lo + hi) / 2, c)
         if (!centred) return undefined
-        const shift = Math.min(centred.mHi - centred.mLo, centred.cHi - centred.cLo) / 2 - 1
-        for (const offset of [0, shift, -shift]) for (const f of [1 / 2, 1 / 3, 2 / 3]) {
+        const beside = captionBesideOffset(presentation(at), state.setup.style.lineWidth ?? 1, centred.cHi - centred.cLo)
+        for (const offset of [0, beside, -beside]) for (const f of [1 / 2, 1 / 3, 2 / 3]) {
           const value = pillAt(at, lo + (hi - lo) * f, c + offset)
           if (value && value.mHi - value.mLo < hi - lo && proofs.pillClear(at, value)) return value
         }
