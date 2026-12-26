@@ -12,7 +12,7 @@ import { createDirectSceneValidator, SCENE_VALIDATION_LIMITS as LIMITS, sceneAdm
 import { indentLines } from '../../scene/serialization.ts'
 import { sanitizeDisplayLines } from '../../shared/text-controls.ts'
 import { buildShadowDefs, type DiagramColors } from '../../theme.ts'
-import type { Token } from '../svg/graph-document.ts'
+import type { WrittenPart } from '../svg/graph-document.ts'
 import type { WrittenMarkerDefinitions } from '../svg/marker-definitions.ts'
 
 // A trusted drawing is charged for how many points it holds, not where they
@@ -32,11 +32,11 @@ export function withinDrawnGraphLimits(bound: DrawnGraphBounds): boolean {
 /** Describe every drawn mark to the validator, which refuses the first that
  * crosses a limit. The order is the direct Scene writer's, so both name the
  * same mark: a group follows its children, and its composed bytes follow it. */
-export function chargeDrawnGraph(parts: readonly Token[], drawing: Readonly<{ header: string; finalHeader: Parameters<typeof createDirectSceneValidator>[0]; markers: WrittenMarkerDefinitions['markers']; colors: DiagramColors }>): void {
+export function chargeDrawnGraph(parts: readonly WrittenPart[], drawing: Readonly<{ header: string; finalHeader: Parameters<typeof createDirectSceneValidator>[0]; markers: WrittenMarkerDefinitions['markers']; colors: DiagramColors }>): void {
   const validator = createDirectSceneValidator(drawing.finalHeader, { trusted: true, costsOnly: true })
   const resources = [...drawing.markers.values()].map(marker => marker.source)
   const charge = (node: object, svg: string): void => { validator.node(node as SceneNode, 0, svg) }
-  const visit = (node: Token): { svg: string; depth: number } => {
+  const visit = (node: WrittenPart): { svg: string; depth: number } => {
     if (node.group) {
       const join = node.inline ? '' : '\n'
       let svg = node.open, depth = 1
