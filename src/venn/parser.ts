@@ -7,11 +7,6 @@ import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { parserObservationActive } from '../shared/parser-observation.ts'
 import { sourceLineStarts } from '../shared/source-spans.ts'
 import type { VennBody } from './types.ts'
-import { numericPaintProblem, type NumericPaintRule } from '../shared/numeric-paint.ts'
-import { SceneValidationError } from '../scene/scene-validation-core.ts'
-
-/** Authored style properties a Venn circle draws as numeric paint. */
-const VENN_NUMERIC_PAINT: ReadonlyArray<readonly [string, NumericPaintRule]> = [['stroke-width', { nonNegative: true, length: true }], ['fill-opacity', { unitInterval: true }]]
 
 export const vennRegionId = (sets: readonly string[]): string => JSON.stringify([...sets].sort())
 /** Mermaid's size for a region whose source writes none. */
@@ -140,10 +135,5 @@ export function validateVenn(body: VennBody): void {
   for (const style of body.styles) {
     if (!style.targets.length || style.targets.some(id => !known.has(id) && !texts.has(id))) throw Error('Venn styles must name declared sets or text')
     if (Object.entries(style.styles).some(([key, value]) => !/^[\w-]+$/.test(key) || typeof value !== 'string')) throw Error('Venn style properties must be named text values')
-    for (const [key, rule] of VENN_NUMERIC_PAINT) {
-      const value = style.styles[key], problem = value === undefined ? undefined : numericPaintProblem(value, rule)
-      // Refused as Scene validation refused it, now naming the directive.
-      if (problem) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: `style ${style.targets.join(',')}`, message: `${key} ${problem}` }])
-    }
   }
 }

@@ -9,7 +9,7 @@ import { assertInertGroup } from './group-emission.ts'
 import { isRetainedPixelText } from '../shared/prepared-text.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { applyOutputSecurityPolicy } from '../output-security.ts'
-import { numericPaintProblem, type NumericPaintRule } from '../shared/numeric-paint.ts'
+import { cssPixelLength } from '../shared/css-pixel-length.ts'
 import { safeCssPaint } from '../shared/css-color.ts'
 import { safeCssFontFamily } from '../shared/css-font.ts'
 import { parseExtensionId } from '../shared/extension-identity.ts'
@@ -130,6 +130,8 @@ const MAX_EXTERNAL_ID_LENGTH = 256
 const NAMESPACED_ROLE = /^[a-z0-9][a-z0-9._/-]*:[a-z0-9][a-z0-9._/-]*$/i
 const SAFE_DASH = /^(?:none|[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:[\s,]+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)*)$/
 const CONTROL_CHARACTER = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+const NUMERIC_CSS_VALUE = /^([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)$/
+const NUMERIC_CSS_REFERENCE = /^var\(--[a-z0-9_-]+(?:,\s*[-+]?\d*\.?\d+)?\)$/i
 const SVG_PATH_COMMANDS = 'MmLlHhVvCcSsQqTtAaZz'
 const SVG_PATH_ARITY: Readonly<Record<string, number>> = Object.freeze({
   M: 2, m: 2, L: 2, l: 2, H: 1, h: 1, V: 1, v: 1,
@@ -341,15 +343,24 @@ function numericCss(
   path: string,
   suffix: string,
   diagnostics: MutableDiagnostic[],
-  options: NumericPaintRule = {},
+  options: { nonNegative?: boolean; unitInterval?: boolean; length?: boolean } = {},
 ): void {
   if (value === undefined) return
   if (typeof value !== 'string' && typeof value !== 'number') {
     add(diagnostics, 'SCENE_PAINT', path + suffix, 'must be a finite numeric value')
     return
   }
-  const problem = numericPaintProblem(value, options)
-  if (problem) add(diagnostics, 'SCENE_PAINT', path + suffix, problem)
+  const text = typeof value === 'string' ? value.trim() : undefined
+  const numericMatch = options.length ? undefined : text?.match(NUMERIC_CSS_VALUE)
+  const parsed = typeof value === 'number' ? value : options.length ? cssPixelLength(text!) ?? Number.NaN : numericMatch ? Number(numericMatch[1]) : Number.NaN
+  if (!Number.isFinite(parsed)) {
+    if (typeof value === 'string' && NUMERIC_CSS_REFERENCE.test(value.trim())) return
+    add(diagnostics, 'SCENE_PAINT', path + suffix, `must be a finite number or safe numeric custom-property reference (received ${JSON.stringify(value)})`)
+  } else if (options.nonNegative && parsed < 0) {
+    add(diagnostics, 'SCENE_PAINT', path + suffix, 'must be non-negative')
+  } else if (options.unitInterval && (parsed < 0 || parsed > 1)) {
+    add(diagnostics, 'SCENE_PAINT', path + suffix, 'must be in [0,1]')
+  }
 }
 
 function validatePaint(
