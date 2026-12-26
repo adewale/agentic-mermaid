@@ -1,5 +1,5 @@
 import { directElkSolver } from '../../../elk-solver.ts'
-import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
+import type { LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
@@ -89,13 +89,13 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 
 /** Build directly from dense authored topology. The solver's floating scratch
  * and emission addition order stay unchanged; only final geometry enters slab. */
-export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
+export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, singleNodePadding?: number): DirectPlacement {
   if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
   assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
-  return directElkSolver().withParsedOptionValues(() => emitPlacement(topology, owners, reuse))
+  return directElkSolver().withParsedOptionValues(() => emitPlacement(topology, owners))
 }
 
-function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse): DirectPlacement {
+function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners): DirectPlacement {
   const root = topology.root,
     solver = directElkSolver()
   const parentHandles: Array<number | undefined> = [],
@@ -183,7 +183,7 @@ function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners
     height: inputNumber(rootRow.input, 'height', true),
   })
   const scopeHandle = (scope: LayoutGraph): number => (scope.ownerNode ? scope.ownerNode.key as number : root)
-  solver.initializeGraph(graph, reuse, scope => {
+  solver.initializeGraph(graph, scope => {
     const handle = scopeHandle(scope)
     for (const at of topology.nodes[handle]!.edges ?? []) {
       const row = topology.edges[at]!,

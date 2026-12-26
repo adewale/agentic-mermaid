@@ -11,7 +11,7 @@ test('direct placement consumes owned records and emits geometry without a JSON 
     data: null, id, key: sourceIndex, sourceIndex, options: new Map(), individualSpacings: new Map(), x: 0, y: 0, width: 60, height: 30,
   }))
   const graph = solver.createGraph({ data: null, id: 'root', nodes, options, labels: [], x: 0, y: 0, width: 0, height: 0 })
-  solver.initializeGraph(graph, undefined, scope => {
+  solver.initializeGraph(graph, scope => {
     solver.connectEdge(scope, { data: null, id: 'gift', identifier: 'gift', sources: [nodes[0]!], targets: [nodes[1]!], options: new Map(), sourceLabels: [] })
   })
   solver.layout(graph)
@@ -54,7 +54,7 @@ test('an authored direct port survives numeric emission without a JSON object or
   const graph = solver.createGraph({ data: null, id: 'root', nodes: [node], options: new Map(), labels: [], x: 0, y: 0, width: 0, height: 0 })
   const port = solver.createSourcePort({ data: null, id: null, key: null, options: new Map(), sourceLabels: [solver.createLabel({ data: null, text: '', x: 0, y: 0, width: 0, height: 0, options: new Map() })], x: 0, y: 0, width: 0, height: 0 }, node)
   node.ports.push(port); node.sourcePorts.push(port)
-  solver.initializeGraph(graph, undefined, () => {})
+  solver.initializeGraph(graph, () => {})
   solver.layout(graph)
   const emitted: unknown[] = []
   solver.emit(graph, { shape(element, _geometry, kind) { if (kind === 'port') emitted.push(element) }, edge() {} })

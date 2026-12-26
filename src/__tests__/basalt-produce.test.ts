@@ -158,7 +158,7 @@ test('source strategy recipes defer option reads and apply unmoved to the actual
   const last = policy.recipes[1]!.options()
   expect(copied).toBe(1); expect(last.separateHierarchy).toBe(true); expect(last.linkRankFallback).toBe('unmoved')
   expect(policy.recipes[1]!.qualityAlternative).toBe(true)
-  expect(policy.reuse).toBeDefined(); expect(policy.allowUncertified).toBe(true)
+  expect(policy.allowUncertified).toBe(true)
   expect(graphCandidatePolicy(grouped, { ...options, layoutSafety: 'strict' }, style).allowUncertified).toBe(false)
   const lines = ['flowchart LR', ...Array.from({ length: 50 }, (_, at) => `N${at}`)]
   for (let at = 0; at < 50; at++) for (let other = at + 1; other < 50; other++) lines.push(`N${at} --> N${other}`)
@@ -168,7 +168,6 @@ test('source strategy recipes defer option reads and apply unmoved to the actual
   expect(bounded.recipes.length).toBe(cost.maxCandidates)
   expect(bounded.recipes.at(-1)!.options().linkRankFallback).toBe('unmoved')
   expect(bounded.recipes[0]!.options().linkRankFallback).toBeUndefined()
-  expect(bounded.reuse).toBeUndefined()
 })
 
 test('a group is narrower than its title only past the half-pixel boundary', () => {
