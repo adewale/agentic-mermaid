@@ -1,31 +1,31 @@
 {
- "when": "2026-12-26T16:23:56Z",
- "head": "029a6b66c",
+ "when": "2026-12-26T20:22:05Z",
+ "head": "f27bfcc52",
  "fixtures": {
   "base": {
-   "flowchart-7": 112.076,
-   "flowchart-50": 596.207,
-   "state": 34.466
+   "flowchart-7": 24.228,
+   "flowchart-50": 269.093,
+   "state": 15.144
   },
   "head": {
-   "flowchart-7": 41.975,
-   "flowchart-50": 542.513,
-   "state": 35.161
+   "flowchart-7": 19.265,
+   "flowchart-50": 194.028,
+   "state": 9.399
   },
   "basalt": {
-   "flowchart-7": 45.68,
-   "flowchart-50": 490.271,
-   "state": 27.237
+   "flowchart-7": 15.369,
+   "flowchart-50": 188.182,
+   "state": 9.447
   },
   "mermaid13": {
-   "flowchart-7": 11.232,
-   "flowchart-50": 20.633,
-   "state": 10.491
+   "flowchart-7": 2.846,
+   "flowchart-50": 5.634,
+   "state": 1.965
   },
   "pele": {
-   "flowchart-7": 5.049,
-   "flowchart-50": 15.024,
-   "state": 0.847
+   "flowchart-7": 1.25,
+   "flowchart-50": 3.138,
+   "state": 0.525
   }
  },
  "corpus": {
@@ -36,74 +36,3858 @@
     "renderer": "base",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 9495,
-    "medianMs": 17.37,
+    "totalMs": 3871,
+    "medianMs": 9.08,
     "gmVsBase": 1,
-    "peakRssMB": 341,
-    "heapAfterGcMB": 60.7
+    "peakRssMB": 353.1,
+    "heapAfterGcMB": 61.9
    },
    {
     "renderer": "head",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 7032,
-    "medianMs": 12.48,
-    "gmVsBase": 0.647,
-    "peakRssMB": 334.2,
-    "heapAfterGcMB": 60.1
+    "totalMs": 2413,
+    "medianMs": 4.71,
+    "gmVsBase": 0.549,
+    "peakRssMB": 333.8,
+    "heapAfterGcMB": 61.6
    },
    {
     "renderer": "basalt",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 6322,
-    "medianMs": 11.56,
-    "gmVsBase": 0.473,
-    "peakRssMB": 333.4,
-    "heapAfterGcMB": 60
+    "totalMs": 2555,
+    "medianMs": 5.37,
+    "gmVsBase": 0.617,
+    "peakRssMB": 335.1,
+    "heapAfterGcMB": 61.5
    },
    {
     "renderer": "mermaid13",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 456,
-    "medianMs": 0.74,
-    "gmVsBase": 0.042,
-    "peakRssMB": 131.9,
+    "totalMs": 201,
+    "medianMs": 0.59,
+    "gmVsBase": 0.061,
+    "peakRssMB": 135.3,
     "heapAfterGcMB": 17
    },
    {
     "renderer": "pele",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 365,
-    "medianMs": 0.41,
-    "gmVsBase": 0.023,
-    "peakRssMB": 107.6,
+    "totalMs": 135,
+    "medianMs": 0.32,
+    "gmVsBase": 0.034,
+    "peakRssMB": 113.3,
     "heapAfterGcMB": 10.6
    },
    {
     "renderer": "base2",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 9107,
-    "medianMs": 17.88,
-    "gmVsBase": 0.923,
-    "peakRssMB": 353.1,
-    "heapAfterGcMB": 60.3
+    "totalMs": 3457,
+    "medianMs": 8.39,
+    "gmVsBase": 0.937,
+    "peakRssMB": 353.2,
+    "heapAfterGcMB": 61.9
    }
   ]
  },
- "quick": null,
- "paired": null,
+ "quick": {
+  "inputs": 26,
+  "failures": {
+   "reference": 0,
+   "head": 0
+  },
+  "identicalOutput": 26,
+  "timeRatio": 0.686,
+  "peakRssMB": {
+   "reference": 260.1,
+   "head": 261.1
+  },
+  "heapAfterGcMB": {
+   "reference": 50.1,
+   "head": 49.2
+  },
+  "worst": [
+   {
+    "id": "fixture/beautiful-mermaid-25-overflow.mmd",
+    "ratio": 1.1,
+    "ms": 36.421
+   },
+   {
+    "id": "official/flowchart:flowchart.md#100",
+    "ratio": 1.1,
+    "ms": 24.523
+   },
+   {
+    "id": "official/state:stateDiagram.md#16",
+    "ratio": 0.9,
+    "ms": 31.427
+   },
+   {
+    "id": "official/flowchart:flowchart.md#30",
+    "ratio": 0.9,
+    "ms": 4.494
+   },
+   {
+    "id": "official/flowchart:flowchart.md#50",
+    "ratio": 0.8,
+    "ms": 4.422
+   }
+  ]
+ },
+ "paired": {
+  "boundary": "synchronouspublicSVGAPI,headagainstreference",
+  "trees": {
+   "reference": "5ba757a3d",
+   "head": "f27bfcc52"
+  },
+  "measure": "thread-cpu",
+  "rows": [
+   {
+    "id": "official/flowchart:flowchart.md#0",
+    "rounds": 18,
+    "referenceMs": 5.0158,
+    "headMs": 3.4213,
+    "ratio": 0.7241740853147275,
+    "aa": 0.9589813181607951,
+    "bb": 0.9599043307971696,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.007,
+     "headMs": 3.434,
+     "ratio": 0.7176470512287181,
+     "aa": 0.9534029147576113,
+     "bb": 0.959654751306479
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#1",
+    "rounds": 22,
+    "referenceMs": 3.4827,
+    "headMs": 2.3807,
+    "ratio": 0.6761487251766505,
+    "aa": 0.9668164947827995,
+    "bb": 1.0183396668137492,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.517,
+     "headMs": 2.401,
+     "ratio": 0.6642594690941401,
+     "aa": 0.961157183586101,
+     "bb": 1.0534942517243366
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#2",
+    "rounds": 31,
+    "referenceMs": 3.165,
+    "headMs": 2.1702,
+    "ratio": 0.7213434796491012,
+    "aa": 0.9598016750807199,
+    "bb": 1.0643246467449072,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.161,
+     "headMs": 2.194,
+     "ratio": 0.7212163529265743,
+     "aa": 0.9599832709847913,
+     "bb": 1.0642265418802228
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#3",
+    "rounds": 18,
+    "referenceMs": 8.2499,
+    "headMs": 5.2347,
+    "ratio": 0.6400753409814861,
+    "aa": 1.0140501731138274,
+    "bb": 0.9939228719230575,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.344,
+     "headMs": 5.268,
+     "ratio": 0.6386882042412064,
+     "aa": 1.0162300302322314,
+     "bb": 0.9946897250916444
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#4",
+    "rounds": 15,
+    "referenceMs": 8.5652,
+    "headMs": 4.6916,
+    "ratio": 0.5447604366260975,
+    "aa": 0.9633741566186058,
+    "bb": 0.994636226413182,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.561,
+     "headMs": 4.688,
+     "ratio": 0.5444171724199692,
+     "aa": 0.958971002767591,
+     "bb": 1.0108675377954595
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#5",
+    "rounds": 18,
+    "referenceMs": 6.4835,
+    "headMs": 3.4764,
+    "ratio": 0.56035123143753,
+    "aa": 0.9976658709945591,
+    "bb": 1.0556328964047959,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.518,
+     "headMs": 3.474,
+     "ratio": 0.5657865531493009,
+     "aa": 1.0011681021957362,
+     "bb": 1.045518713985924
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#6",
+    "rounds": 5,
+    "referenceMs": 52.1085,
+    "headMs": 36.4951,
+    "ratio": 0.676020023222701,
+    "aa": 0.921817351226123,
+    "bb": 1.0280488608737686,
+    "same": true,
+    "wall": {
+     "referenceMs": 52.193,
+     "headMs": 36.551,
+     "ratio": 0.6756306399645331,
+     "aa": 0.9320699184259852,
+     "bb": 1.0327199294786178
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#7",
+    "rounds": 5,
+    "referenceMs": 44.9572,
+    "headMs": 32.1578,
+    "ratio": 0.7118912659308249,
+    "aa": 1.0729770896136628,
+    "bb": 1.0021845212262162,
+    "same": true,
+    "wall": {
+     "referenceMs": 45.813,
+     "headMs": 32.165,
+     "ratio": 0.7115328011009919,
+     "aa": 1.0737560332751683,
+     "bb": 1.0048518991665547
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#8",
+    "rounds": 58,
+    "referenceMs": 2.0128,
+    "headMs": 1.2582,
+    "ratio": 0.6229823640324993,
+    "aa": 1.0037835213247535,
+    "bb": 1.0540933917075117,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.01,
+     "headMs": 1.256,
+     "ratio": 0.6223211591924882,
+     "aa": 1.0035780271302794,
+     "bb": 1.0540842423021952
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#9",
+    "rounds": 45,
+    "referenceMs": 1.9101,
+    "headMs": 1.2329,
+    "ratio": 0.635497140722348,
+    "aa": 1.0162627340098063,
+    "bb": 0.9391808374791257,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.908,
+     "headMs": 1.23,
+     "ratio": 0.63176752826146,
+     "aa": 1.0157270326031467,
+     "bb": 0.9385319431082879
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#10",
+    "rounds": 49,
+    "referenceMs": 2.0757,
+    "headMs": 1.471,
+    "ratio": 0.6833168127500244,
+    "aa": 0.9937982899019433,
+    "bb": 0.963680919162467,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.084,
+     "headMs": 1.475,
+     "ratio": 0.682619583449597,
+     "aa": 0.9993656150232694,
+     "bb": 0.962363765921994
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#11",
+    "rounds": 54,
+    "referenceMs": 1.8765,
+    "headMs": 1.2402,
+    "ratio": 0.6408432405864883,
+    "aa": 1.0295865075417594,
+    "bb": 1.0431049927782423,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.877,
+     "headMs": 1.237,
+     "ratio": 0.6404973796500693,
+     "aa": 1.032207602317769,
+     "bb": 1.043086321489151
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#12",
+    "rounds": 60,
+    "referenceMs": 1.6236,
+    "headMs": 1.1006,
+    "ratio": 0.6461287620245955,
+    "aa": 1.0110145927846066,
+    "bb": 0.9496787298846274,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.622,
+     "headMs": 1.107,
+     "ratio": 0.6460143931157682,
+     "aa": 1.0208536433247057,
+     "bb": 0.9494169117825206
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#13",
+    "rounds": 66,
+    "referenceMs": 1.5416,
+    "headMs": 0.9347,
+    "ratio": 0.6296180040662451,
+    "aa": 0.9982322082697604,
+    "bb": 1.013369172094074,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.54,
+     "headMs": 0.929,
+     "ratio": 0.6271927157571917,
+     "aa": 0.9985481535654832,
+     "bb": 1.0132709273761777
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#14",
+    "rounds": 82,
+    "referenceMs": 1.7241,
+    "headMs": 1.0335,
+    "ratio": 0.5836863836107979,
+    "aa": 1.0032602294236808,
+    "bb": 1.0170172193446452,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.816,
+     "headMs": 1.042,
+     "ratio": 0.5883531329877321,
+     "aa": 1.000882967565842,
+     "bb": 1.0090410397606933
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#15",
+    "rounds": 61,
+    "referenceMs": 1.4062,
+    "headMs": 0.841,
+    "ratio": 0.5800652900066844,
+    "aa": 0.9941110240194236,
+    "bb": 1.0616565621018013,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.413,
+     "headMs": 0.839,
+     "ratio": 0.5795560523309374,
+     "aa": 0.9938094072733609,
+     "bb": 1.0613919145152595
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#16",
+    "rounds": 94,
+    "referenceMs": 1.2546,
+    "headMs": 0.7594,
+    "ratio": 0.5843165282242596,
+    "aa": 1.0030181340866584,
+    "bb": 0.9696527739019374,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.253,
+     "headMs": 0.758,
+     "ratio": 0.5796957597144341,
+     "aa": 1.0026922342329736,
+     "bb": 0.971373569327076
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#17",
+    "rounds": 83,
+    "referenceMs": 1.3526,
+    "headMs": 0.8177,
+    "ratio": 0.5765861006596475,
+    "aa": 0.9823079787982765,
+    "bb": 1.0208109970627341,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.35,
+     "headMs": 0.816,
+     "ratio": 0.575616159489641,
+     "aa": 0.9783517245891662,
+     "bb": 1.0216934370035453
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#18",
+    "rounds": 79,
+    "referenceMs": 1.1779,
+    "headMs": 0.6739,
+    "ratio": 0.562026502521406,
+    "aa": 0.9981375151868516,
+    "bb": 1.0141308636310613,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.176,
+     "headMs": 0.672,
+     "ratio": 0.5600138465632075,
+     "aa": 0.9977087945741029,
+     "bb": 1.016216616477405
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#19",
+    "rounds": 100,
+    "referenceMs": 1.3699,
+    "headMs": 0.8129,
+    "ratio": 0.5759960259629717,
+    "aa": 1.0171070315036443,
+    "bb": 0.9807613219027036,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.373,
+     "headMs": 0.811,
+     "ratio": 0.5756131685956534,
+     "aa": 1.0163431099731057,
+     "bb": 0.9794896436775369
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#20",
+    "rounds": 91,
+    "referenceMs": 1.3553,
+    "headMs": 0.8113,
+    "ratio": 0.598337366523353,
+    "aa": 0.9807145255504978,
+    "bb": 0.9909818951748084,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.356,
+     "headMs": 0.809,
+     "ratio": 0.596924966433673,
+     "aa": 0.980381295571959,
+     "bb": 0.9902915363128056
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#21",
+    "rounds": 13,
+    "referenceMs": 7.6606,
+    "headMs": 6.4708,
+    "ratio": 0.8655214247973709,
+    "aa": 1.033066714380344,
+    "bb": 1.0380195685175706,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.655,
+     "headMs": 6.468,
+     "ratio": 0.8656442310576496,
+     "aa": 1.0331152012989222,
+     "bb": 0.9994372902015305
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#22",
+    "rounds": 43,
+    "referenceMs": 2.6215,
+    "headMs": 1.8086,
+    "ratio": 0.6927280150938788,
+    "aa": 1.0147279173546206,
+    "bb": 0.9893761534001515,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.623,
+     "headMs": 1.806,
+     "ratio": 0.6960319841161169,
+     "aa": 1.014743493472794,
+     "bb": 0.9892674982269916
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#23",
+    "rounds": 50,
+    "referenceMs": 1.7404,
+    "headMs": 1.2098,
+    "ratio": 0.6941411268949547,
+    "aa": 1.017594504118497,
+    "bb": 0.9819937643452832,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.771,
+     "headMs": 1.208,
+     "ratio": 0.6990788502447697,
+     "aa": 1.0175065007174005,
+     "bb": 0.9818863170616023
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#24",
+    "rounds": 75,
+    "referenceMs": 1.8637,
+    "headMs": 1.267,
+    "ratio": 0.6658918493790908,
+    "aa": 0.9974526277622616,
+    "bb": 0.9788136868046745,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.987,
+     "headMs": 1.271,
+     "ratio": 0.6658467338055645,
+     "aa": 0.9964318298578878,
+     "bb": 0.9707980772300777
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#25",
+    "rounds": 65,
+    "referenceMs": 1.5687,
+    "headMs": 1.0782,
+    "ratio": 0.6710709083113952,
+    "aa": 1.0048675836951682,
+    "bb": 0.984731264788761,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.595,
+     "headMs": 1.114,
+     "ratio": 0.6649426965962801,
+     "aa": 0.9974235810638441,
+     "bb": 0.9840836372785983
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#26",
+    "rounds": 66,
+    "referenceMs": 1.4821,
+    "headMs": 1.035,
+    "ratio": 0.6832423100303582,
+    "aa": 1.0046066866476286,
+    "bb": 1.0059125669291076,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.481,
+     "headMs": 1.033,
+     "ratio": 0.683175634155021,
+     "aa": 1.0081510953231159,
+     "bb": 1.0078992563502334
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#27",
+    "rounds": 81,
+    "referenceMs": 1.5225,
+    "headMs": 1.018,
+    "ratio": 0.6565697602570709,
+    "aa": 1.0046280288835485,
+    "bb": 0.9802515548137374,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.521,
+     "headMs": 1.017,
+     "ratio": 0.6562187395811949,
+     "aa": 1.0088196994214667,
+     "bb": 0.980733801969645
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#28",
+    "rounds": 58,
+    "referenceMs": 1.9668,
+    "headMs": 1.2547,
+    "ratio": 0.6294473351159566,
+    "aa": 1.0060826813939194,
+    "bb": 1.0341205229143933,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.964,
+     "headMs": 1.253,
+     "ratio": 0.6288046834185943,
+     "aa": 1.0061873559832724,
+     "bb": 1.0346253616414
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#29",
+    "rounds": 66,
+    "referenceMs": 1.8887,
+    "headMs": 1.182,
+    "ratio": 0.6359771104529033,
+    "aa": 1.0100507849604046,
+    "bb": 0.9714512753070815,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.887,
+     "headMs": 1.18,
+     "ratio": 0.6344868912358568,
+     "aa": 1.0070640562715745,
+     "bb": 0.9713073741468514
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#30",
+    "rounds": 63,
+    "referenceMs": 1.9567,
+    "headMs": 1.2531,
+    "ratio": 0.6295811184152191,
+    "aa": 0.9916909526386148,
+    "bb": 1.0262951505564755,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.954,
+     "headMs": 1.255,
+     "ratio": 0.6291562413249764,
+     "aa": 0.9915089213834133,
+     "bb": 1.0255619810008028
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#31",
+    "rounds": 55,
+    "referenceMs": 2.0205,
+    "headMs": 1.288,
+    "ratio": 0.6311996496075514,
+    "aa": 0.995373835060801,
+    "bb": 0.9983538728114255,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.018,
+     "headMs": 1.285,
+     "ratio": 0.6310664351846341,
+     "aa": 0.9955470120113837,
+     "bb": 0.9967623074005562
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#32",
+    "rounds": 54,
+    "referenceMs": 1.9634,
+    "headMs": 1.2311,
+    "ratio": 0.6396003332268885,
+    "aa": 0.9788371714553177,
+    "bb": 1.0024819570691617,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.96,
+     "headMs": 1.228,
+     "ratio": 0.637036923434037,
+     "aa": 0.9783130316286965,
+     "bb": 1.007000716243195
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#33",
+    "rounds": 51,
+    "referenceMs": 1.6923,
+    "headMs": 1.0608,
+    "ratio": 0.6928626228440087,
+    "aa": 1.0417633305977578,
+    "bb": 0.967180122237471,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.697,
+     "headMs": 1.118,
+     "ratio": 0.6958210027457272,
+     "aa": 1.0434569815945844,
+     "bb": 0.9674082583655514
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#34",
+    "rounds": 100,
+    "referenceMs": 1.7454,
+    "headMs": 1.0842,
+    "ratio": 0.6220750230715363,
+    "aa": 0.9882945761162701,
+    "bb": 0.9807513214673698,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.743,
+     "headMs": 1.082,
+     "ratio": 0.6222566354578287,
+     "aa": 0.9846080793114029,
+     "bb": 0.9839118651192134
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#35",
+    "rounds": 61,
+    "referenceMs": 1.7951,
+    "headMs": 1.1162,
+    "ratio": 0.6217743175412641,
+    "aa": 0.9944652538900971,
+    "bb": 0.9790082723651151,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.793,
+     "headMs": 1.114,
+     "ratio": 0.6212844619911194,
+     "aa": 0.9950240447470081,
+     "bb": 0.9784964492315922
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#36",
+    "rounds": 70,
+    "referenceMs": 1.295,
+    "headMs": 0.838,
+    "ratio": 0.6327359482151289,
+    "aa": 0.9877856746430576,
+    "bb": 1.0124337023105143,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.293,
+     "headMs": 0.838,
+     "ratio": 0.6293503440973038,
+     "aa": 0.9866189685583241,
+     "bb": 1.012154107123739
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#37",
+    "rounds": 88,
+    "referenceMs": 1.1879,
+    "headMs": 0.7578,
+    "ratio": 0.6032748922754809,
+    "aa": 0.9885790139273894,
+    "bb": 1.001981985072328,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.186,
+     "headMs": 0.759,
+     "ratio": 0.5958579886794255,
+     "aa": 0.980316280939793,
+     "bb": 1.0019061240524434
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#38",
+    "rounds": 80,
+    "referenceMs": 1.1747,
+    "headMs": 0.7688,
+    "ratio": 0.6554966053955709,
+    "aa": 0.9685603809277135,
+    "bb": 0.9698872884703211,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.175,
+     "headMs": 0.767,
+     "ratio": 0.6496951054754088,
+     "aa": 0.9620180553943574,
+     "bb": 0.9693246850381959
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#39",
+    "rounds": 92,
+    "referenceMs": 1.1497,
+    "headMs": 0.7792,
+    "ratio": 0.6727188008393448,
+    "aa": 0.9915146727055681,
+    "bb": 0.9614908618112759,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.148,
+     "headMs": 0.778,
+     "ratio": 0.6721295584533493,
+     "aa": 0.9919414069363497,
+     "bb": 0.9570156918287149
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#40",
+    "rounds": 99,
+    "referenceMs": 1.1591,
+    "headMs": 0.7585,
+    "ratio": 0.6510997173734191,
+    "aa": 1.0006852412717218,
+    "bb": 0.9994040581514709,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.158,
+     "headMs": 0.761,
+     "ratio": 0.6557906000523935,
+     "aa": 1.0003967368254003,
+     "bb": 1.0039583755540962
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#41",
+    "rounds": 91,
+    "referenceMs": 1.2645,
+    "headMs": 0.7989,
+    "ratio": 0.6067463482814613,
+    "aa": 0.9991141215737378,
+    "bb": 0.9881326079206025,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.27,
+     "headMs": 0.797,
+     "ratio": 0.6063523294201602,
+     "aa": 0.9990444280251477,
+     "bb": 0.9878786845169253
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#42",
+    "rounds": 93,
+    "referenceMs": 1.2271,
+    "headMs": 0.7602,
+    "ratio": 0.6087011516701322,
+    "aa": 0.9905361502389861,
+    "bb": 1.001399550573224,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.225,
+     "headMs": 0.758,
+     "ratio": 0.6110858076960485,
+     "aa": 0.9947750012758367,
+     "bb": 1.0006213526507348
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#43",
+    "rounds": 78,
+    "referenceMs": 1.1521,
+    "headMs": 0.757,
+    "ratio": 0.651801220168046,
+    "aa": 1.0014049794065163,
+    "bb": 0.9740013419042666,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.15,
+     "headMs": 0.758,
+     "ratio": 0.6514040157111028,
+     "aa": 1.0012589385822201,
+     "bb": 0.9779419987410174
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#44",
+    "rounds": 79,
+    "referenceMs": 1.3668,
+    "headMs": 0.9013,
+    "ratio": 0.661391689482649,
+    "aa": 1.0078436676993874,
+    "bb": 0.9682133505805881,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.365,
+     "headMs": 0.9,
+     "ratio": 0.6615143414105221,
+     "aa": 1.008179297132342,
+     "bb": 0.9682257489856905
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#45",
+    "rounds": 90,
+    "referenceMs": 1.3114,
+    "headMs": 0.8814,
+    "ratio": 0.6516349898416682,
+    "aa": 0.9776768012485642,
+    "bb": 0.9878516481836763,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.316,
+     "headMs": 0.88,
+     "ratio": 0.6511155315104069,
+     "aa": 0.9773447340977237,
+     "bb": 0.9878110299475873
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#46",
+    "rounds": 72,
+    "referenceMs": 1.3742,
+    "headMs": 0.9142,
+    "ratio": 0.6321818804279908,
+    "aa": 0.9993506460066545,
+    "bb": 1.0142699803848494,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.414,
+     "headMs": 0.93,
+     "ratio": 0.6248964966992023,
+     "aa": 0.9929605388836489,
+     "bb": 1.0144206931284356
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#47",
+    "rounds": 75,
+    "referenceMs": 1.2714,
+    "headMs": 0.8597,
+    "ratio": 0.6732951143997565,
+    "aa": 1.0151640955839194,
+    "bb": 0.9834121556755667,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.271,
+     "headMs": 0.858,
+     "ratio": 0.673372732929134,
+     "aa": 1.015030499464163,
+     "bb": 0.9834381794378524
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#48",
+    "rounds": 84,
+    "referenceMs": 1.4022,
+    "headMs": 0.929,
+    "ratio": 0.6555250759694862,
+    "aa": 1.001122712606746,
+    "bb": 1.0152765987588097,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.4,
+     "headMs": 0.927,
+     "ratio": 0.6582031706629189,
+     "aa": 1.002368861762747,
+     "bb": 1.0156337509468711
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#49",
+    "rounds": 88,
+    "referenceMs": 1.1105,
+    "headMs": 0.7445,
+    "ratio": 0.6543770264034605,
+    "aa": 1.013720204870526,
+    "bb": 0.9816939226252904,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.109,
+     "headMs": 0.743,
+     "ratio": 0.6538043899535368,
+     "aa": 1.013828390076867,
+     "bb": 0.9832105972470451
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#50",
+    "rounds": 96,
+    "referenceMs": 1.3425,
+    "headMs": 0.9163,
+    "ratio": 0.6884596231288761,
+    "aa": 1.0065922876083786,
+    "bb": 1.0170058421986914,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.344,
+     "headMs": 0.914,
+     "ratio": 0.6826364330475289,
+     "aa": 1.0000508447390666,
+     "bb": 1.0178763158296071
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#51",
+    "rounds": 66,
+    "referenceMs": 1.3416,
+    "headMs": 0.8597,
+    "ratio": 0.6715259617892484,
+    "aa": 0.9961584652217648,
+    "bb": 0.980779110016978,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.343,
+     "headMs": 0.858,
+     "ratio": 0.6710309877875802,
+     "aa": 0.9933471448201272,
+     "bb": 0.9861867846907257
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#52",
+    "rounds": 88,
+    "referenceMs": 1.2141,
+    "headMs": 0.8126,
+    "ratio": 0.675379980024578,
+    "aa": 1.0193967053072028,
+    "bb": 1.0072827960382016,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.212,
+     "headMs": 0.811,
+     "ratio": 0.6749776792841751,
+     "aa": 1.0197229845610325,
+     "bb": 1.0077048477192019
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#53",
+    "rounds": 90,
+    "referenceMs": 1.5756,
+    "headMs": 1.0483,
+    "ratio": 0.6594964049164369,
+    "aa": 0.9806056034636563,
+    "bb": 0.9529881273409224,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.574,
+     "headMs": 1.047,
+     "ratio": 0.6590085786355829,
+     "aa": 0.9804944243386851,
+     "bb": 0.9530184376532218
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#54",
+    "rounds": 121,
+    "referenceMs": 1.1484,
+    "headMs": 0.7513,
+    "ratio": 0.6414045337956282,
+    "aa": 1.012315336332616,
+    "bb": 0.9662679930962116,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.148,
+     "headMs": 0.75,
+     "ratio": 0.641000469604319,
+     "aa": 1.014890786845007,
+     "bb": 0.9659992612138044
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#55",
+    "rounds": 86,
+    "referenceMs": 1.4282,
+    "headMs": 0.9741,
+    "ratio": 0.6491111345554914,
+    "aa": 0.9906249174405903,
+    "bb": 1.0149686317540305,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.427,
+     "headMs": 0.972,
+     "ratio": 0.6487838447703195,
+     "aa": 0.991332334979426,
+     "bb": 1.0145675651087185
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#56",
+    "rounds": 98,
+    "referenceMs": 1.1969,
+    "headMs": 0.7466,
+    "ratio": 0.6142007083464367,
+    "aa": 0.9934636617001688,
+    "bb": 1.0503303430837745,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.2,
+     "headMs": 0.745,
+     "ratio": 0.61370057243656,
+     "aa": 0.9902895893101956,
+     "bb": 1.050432597702449
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#57",
+    "rounds": 88,
+    "referenceMs": 1.2029,
+    "headMs": 0.7786,
+    "ratio": 0.6560463746681064,
+    "aa": 1.0182978398895177,
+    "bb": 1.0355466718431017,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.201,
+     "headMs": 0.777,
+     "ratio": 0.6539040005963415,
+     "aa": 1.0186414778044828,
+     "bb": 1.0361436164182898
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#58",
+    "rounds": 103,
+    "referenceMs": 1.211,
+    "headMs": 0.8394,
+    "ratio": 0.653524479807048,
+    "aa": 0.9979521371122362,
+    "bb": 0.9787572809896967,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.218,
+     "headMs": 0.838,
+     "ratio": 0.6529483159120765,
+     "aa": 0.998093432241042,
+     "bb": 0.9784407822839929
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#59",
+    "rounds": 73,
+    "referenceMs": 1.4788,
+    "headMs": 0.9478,
+    "ratio": 0.6552530999654399,
+    "aa": 0.9932727905356108,
+    "bb": 0.968832748637685,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.477,
+     "headMs": 0.947,
+     "ratio": 0.6546481744719911,
+     "aa": 0.9931760547423808,
+     "bb": 0.959327200742874
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#60",
+    "rounds": 65,
+    "referenceMs": 1.7327,
+    "headMs": 1.0779,
+    "ratio": 0.6298103992032449,
+    "aa": 0.9868181542615077,
+    "bb": 0.9909493737634321,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.733,
+     "headMs": 1.076,
+     "ratio": 0.6294307813654545,
+     "aa": 0.990067977746084,
+     "bb": 0.9911326042698843
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#61",
+    "rounds": 64,
+    "referenceMs": 1.9353,
+    "headMs": 1.2879,
+    "ratio": 0.6562877000460882,
+    "aa": 1.0116023177560551,
+    "bb": 1.0017764629404058,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.934,
+     "headMs": 1.286,
+     "ratio": 0.6558662236694517,
+     "aa": 1.0119199068106624,
+     "bb": 1.002127385395259
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#62",
+    "rounds": 62,
+    "referenceMs": 1.8367,
+    "headMs": 1.1635,
+    "ratio": 0.6434533764373633,
+    "aa": 1.0136790345352096,
+    "bb": 1.0041783885249007,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.835,
+     "headMs": 1.161,
+     "ratio": 0.643115274500804,
+     "aa": 1.0129080989561519,
+     "bb": 1.0042835802058785
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#63",
+    "rounds": 57,
+    "referenceMs": 1.9045,
+    "headMs": 1.1933,
+    "ratio": 0.6273263498150282,
+    "aa": 1.0069374395945392,
+    "bb": 0.9683052941433988,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.902,
+     "headMs": 1.191,
+     "ratio": 0.6287738136043346,
+     "aa": 1.016079072680211,
+     "bb": 0.9638073385896704
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#64",
+    "rounds": 62,
+    "referenceMs": 1.8042,
+    "headMs": 1.1474,
+    "ratio": 0.6187739289285218,
+    "aa": 0.9735906446199019,
+    "bb": 0.953351569903089,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.802,
+     "headMs": 1.145,
+     "ratio": 0.6181901047973463,
+     "aa": 0.971465156910529,
+     "bb": 0.9685397356931236
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#65",
+    "rounds": 61,
+    "referenceMs": 1.2538,
+    "headMs": 0.9033,
+    "ratio": 0.6433481563828525,
+    "aa": 1.003187150780637,
+    "bb": 0.9939362770635214,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.263,
+     "headMs": 0.902,
+     "ratio": 0.6425331913879516,
+     "aa": 1.0033065424389178,
+     "bb": 0.9780787365891914
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#66",
+    "rounds": 48,
+    "referenceMs": 1.218,
+    "headMs": 0.8213,
+    "ratio": 0.6420031129781565,
+    "aa": 1.0225297666693363,
+    "bb": 0.9910415976635496,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.216,
+     "headMs": 0.82,
+     "ratio": 0.6415263164785178,
+     "aa": 1.032340402684793,
+     "bb": 0.9910488895364108
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#67",
+    "rounds": 86,
+    "referenceMs": 1.2796,
+    "headMs": 0.8651,
+    "ratio": 0.6603319087194321,
+    "aa": 1.0089151907511709,
+    "bb": 0.9865330747373033,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.278,
+     "headMs": 0.865,
+     "ratio": 0.6642576397637487,
+     "aa": 1.014538598852688,
+     "bb": 0.9852482186024343
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#68",
+    "rounds": 62,
+    "referenceMs": 1.7553,
+    "headMs": 1.1485,
+    "ratio": 0.6815927113886091,
+    "aa": 1.0020985085521472,
+    "bb": 0.9905761572740732,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.753,
+     "headMs": 1.147,
+     "ratio": 0.6748988548929777,
+     "aa": 0.9968382618516893,
+     "bb": 0.9903568344410668
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#69",
+    "rounds": 61,
+    "referenceMs": 1.7781,
+    "headMs": 1.1995,
+    "ratio": 0.6679566105952144,
+    "aa": 1.01525842361011,
+    "bb": 1.0116620384413015,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.776,
+     "headMs": 1.214,
+     "ratio": 0.6676573162443403,
+     "aa": 1.0082228793705836,
+     "bb": 1.0041436476274463
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#70",
+    "rounds": 19,
+    "referenceMs": 3.845,
+    "headMs": 1.9864,
+    "ratio": 0.5227704319334777,
+    "aa": 0.9832450682671469,
+    "bb": 1.068172588569919,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.843,
+     "headMs": 1.985,
+     "ratio": 0.5226751153533596,
+     "aa": 0.9835074204930452,
+     "bb": 1.0682410918985483
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#71",
+    "rounds": 38,
+    "referenceMs": 3.4003,
+    "headMs": 1.8247,
+    "ratio": 0.538299021157155,
+    "aa": 1.0154766813273823,
+    "bb": 0.9826137169716997,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.403,
+     "headMs": 1.822,
+     "ratio": 0.538023762954621,
+     "aa": 1.015422508158796,
+     "bb": 0.9827966459461099
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#72",
+    "rounds": 28,
+    "referenceMs": 4.3695,
+    "headMs": 2.3045,
+    "ratio": 0.5170932348352975,
+    "aa": 0.9867321417708803,
+    "bb": 0.9773366750901171,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.375,
+     "headMs": 2.302,
+     "ratio": 0.5169474878354874,
+     "aa": 0.9851024570193672,
+     "bb": 0.9769265369742353
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#73",
+    "rounds": 26,
+    "referenceMs": 4.0387,
+    "headMs": 2.1948,
+    "ratio": 0.5437042896384463,
+    "aa": 1.0067636338229495,
+    "bb": 1.024856511043522,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.036,
+     "headMs": 2.193,
+     "ratio": 0.5435019346177391,
+     "aa": 1.0066573735539903,
+     "bb": 1.0250903629364094
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#74",
+    "rounds": 32,
+    "referenceMs": 4.0501,
+    "headMs": 2.1766,
+    "ratio": 0.5346432081913289,
+    "aa": 0.9982389140363044,
+    "bb": 1.035731759418012,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.047,
+     "headMs": 2.174,
+     "ratio": 0.53448724705743,
+     "aa": 0.9981830332676347,
+     "bb": 1.0384029259308347
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#75",
+    "rounds": 27,
+    "referenceMs": 4.142,
+    "headMs": 2.236,
+    "ratio": 0.5285949055654496,
+    "aa": 1.0141782644930404,
+    "bb": 1.0844337811150984,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.138,
+     "headMs": 2.218,
+     "ratio": 0.5283745611216837,
+     "aa": 1.0137911673615692,
+     "bb": 1.0938851713907358
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#76",
+    "rounds": 36,
+    "referenceMs": 4.7237,
+    "headMs": 2.4612,
+    "ratio": 0.5434107839669842,
+    "aa": 1.0216405891328022,
+    "bb": 0.9876514179007871,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.72,
+     "headMs": 2.458,
+     "ratio": 0.5433561353269872,
+     "aa": 1.0216177863506952,
+     "bb": 0.9951057980429856
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#77",
+    "rounds": 19,
+    "referenceMs": 5.9034,
+    "headMs": 2.903,
+    "ratio": 0.5322077085518826,
+    "aa": 0.9933856614343048,
+    "bb": 0.9993703082475168,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.9,
+     "headMs": 2.899,
+     "ratio": 0.5317252569145874,
+     "aa": 0.9934456251700795,
+     "bb": 0.999540747472976
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#78",
+    "rounds": 38,
+    "referenceMs": 3.3256,
+    "headMs": 1.7479,
+    "ratio": 0.5436119093507819,
+    "aa": 0.9942843927757989,
+    "bb": 0.990167519758923,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.322,
+     "headMs": 1.746,
+     "ratio": 0.5422023870493888,
+     "aa": 0.9945521234501333,
+     "bb": 0.9900814104646225
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#79",
+    "rounds": 32,
+    "referenceMs": 3.9558,
+    "headMs": 2.176,
+    "ratio": 0.5300204038191825,
+    "aa": 0.9784993818985228,
+    "bb": 0.9649607266344673,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.953,
+     "headMs": 2.179,
+     "ratio": 0.5287089610022422,
+     "aa": 0.9786663359684638,
+     "bb": 0.9649956885781276
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#80",
+    "rounds": 41,
+    "referenceMs": 2.8309,
+    "headMs": 1.5628,
+    "ratio": 0.5485230631021936,
+    "aa": 1.016468601499771,
+    "bb": 0.9340373129307531,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.829,
+     "headMs": 1.56,
+     "ratio": 0.548070025805045,
+     "aa": 1.0159663209176204,
+     "bb": 0.9339608630615069
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#81",
+    "rounds": 21,
+    "referenceMs": 5.0463,
+    "headMs": 2.7111,
+    "ratio": 0.5269482665140327,
+    "aa": 1.0134655053370099,
+    "bb": 0.9078796325600453,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.043,
+     "headMs": 2.708,
+     "ratio": 0.5265946224146686,
+     "aa": 1.013443952862239,
+     "bb": 0.9079007869649837
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#82",
+    "rounds": 10,
+    "referenceMs": 9.3383,
+    "headMs": 7.2176,
+    "ratio": 0.7455293779135852,
+    "aa": 0.9639358554861714,
+    "bb": 1.1305945875323506,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.389,
+     "headMs": 7.236,
+     "ratio": 0.7458932181929505,
+     "aa": 0.9684566128755114,
+     "bb": 1.12499621246352
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#83",
+    "rounds": 11,
+    "referenceMs": 9.2114,
+    "headMs": 6.4765,
+    "ratio": 0.7435934334469829,
+    "aa": 0.9399308835819103,
+    "bb": 1.0293420500791517,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.208,
+     "headMs": 6.473,
+     "ratio": 0.7464094387498066,
+     "aa": 0.9386474271461099,
+     "bb": 1.035577931261735
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#84",
+    "rounds": 15,
+    "referenceMs": 7.672,
+    "headMs": 6.199,
+    "ratio": 0.8087502418376217,
+    "aa": 1.019342981741675,
+    "bb": 0.9887519190753988,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.668,
+     "headMs": 6.212,
+     "ratio": 0.808947283965432,
+     "aa": 1.0195283394752046,
+     "bb": 0.9887933028263162
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#85",
+    "rounds": 31,
+    "referenceMs": 4.1092,
+    "headMs": 2.2312,
+    "ratio": 0.528519621552639,
+    "aa": 1.0045605371861916,
+    "bb": 1.0841694025698236,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.107,
+     "headMs": 2.228,
+     "ratio": 0.528166687081294,
+     "aa": 1.004505950287104,
+     "bb": 1.0848165821977562
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#86",
+    "rounds": 31,
+    "referenceMs": 4.3986,
+    "headMs": 2.6658,
+    "ratio": 0.5854374283721087,
+    "aa": 0.9836901781866202,
+    "bb": 0.9934224838702702,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.395,
+     "headMs": 2.729,
+     "ratio": 0.6087903923477798,
+     "aa": 0.9835955514823503,
+     "bb": 0.9715034092002401
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#87",
+    "rounds": 22,
+    "referenceMs": 6.0065,
+    "headMs": 3.302,
+    "ratio": 0.5372026555392277,
+    "aa": 1.0181316749612526,
+    "bb": 0.9986446911208999,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.002,
+     "headMs": 3.299,
+     "ratio": 0.537270272265808,
+     "aa": 1.0180019105336844,
+     "bb": 0.9984638615570134
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#88",
+    "rounds": 21,
+    "referenceMs": 4.1811,
+    "headMs": 2.3711,
+    "ratio": 0.5599400743657663,
+    "aa": 0.9939704840221592,
+    "bb": 1.0307247548866552,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.178,
+     "headMs": 2.37,
+     "ratio": 0.5634954251201885,
+     "aa": 0.9937919256109656,
+     "bb": 1.0298020067919085
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#89",
+    "rounds": 21,
+    "referenceMs": 3.8994,
+    "headMs": 2.3748,
+    "ratio": 0.5836111044150267,
+    "aa": 1.0221998789789186,
+    "bb": 1.0168732306384178,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.895,
+     "headMs": 2.372,
+     "ratio": 0.583445993267051,
+     "aa": 1.0510415003287816,
+     "bb": 1.0175257244572582
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#90",
+    "rounds": 32,
+    "referenceMs": 4.4193,
+    "headMs": 2.3759,
+    "ratio": 0.5424132581725432,
+    "aa": 1.0003528909631196,
+    "bb": 1.0340429601288696,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.415,
+     "headMs": 2.372,
+     "ratio": 0.5406446025126748,
+     "aa": 1.0006872336848864,
+     "bb": 1.0249247766199332
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#91",
+    "rounds": 14,
+    "referenceMs": 6.1175,
+    "headMs": 3.3787,
+    "ratio": 0.5054073631927837,
+    "aa": 1.0042902051927485,
+    "bb": 0.9645085510467809,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.114,
+     "headMs": 3.376,
+     "ratio": 0.5051338896422182,
+     "aa": 1.0042518904466662,
+     "bb": 0.9644556013128152
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#92",
+    "rounds": 6,
+    "referenceMs": 17.1151,
+    "headMs": 14.9263,
+    "ratio": 0.8413310022687551,
+    "aa": 1.0106641749647052,
+    "bb": 0.9009404100998479,
+    "same": true,
+    "wall": {
+     "referenceMs": 17.205,
+     "headMs": 15.027,
+     "ratio": 0.8397392621217996,
+     "aa": 1.0155196334515226,
+     "bb": 0.9011298943238325
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#93",
+    "rounds": 8,
+    "referenceMs": 15.3975,
+    "headMs": 11.342,
+    "ratio": 0.7200624589527951,
+    "aa": 0.9509697787469018,
+    "bb": 1.144915128749171,
+    "same": true,
+    "wall": {
+     "referenceMs": 15.595,
+     "headMs": 11.342,
+     "ratio": 0.7194360574248373,
+     "aa": 0.9508987743444879,
+     "bb": 1.144658162688327
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#94",
+    "rounds": 84,
+    "referenceMs": 1.2803,
+    "headMs": 0.7303,
+    "ratio": 0.5615314087073775,
+    "aa": 0.9952165733443824,
+    "bb": 0.9488009268345989,
+    "same": true,
+    "wall": {
+     "referenceMs": 1.303,
+     "headMs": 0.729,
+     "ratio": 0.5613849715190051,
+     "aa": 0.9951062852467036,
+     "bb": 0.9495032383581059
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#95",
+    "rounds": 28,
+    "referenceMs": 4.0798,
+    "headMs": 2.3258,
+    "ratio": 0.5500998266717069,
+    "aa": 1.0107915552648248,
+    "bb": 0.9989756109252554,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.077,
+     "headMs": 2.323,
+     "ratio": 0.5502318063847769,
+     "aa": 1.0012791410746775,
+     "bb": 0.9987836266525298
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#96",
+    "rounds": 9,
+    "referenceMs": 16.7306,
+    "headMs": 11.6756,
+    "ratio": 0.6637478287038001,
+    "aa": 0.9525216761178754,
+    "bb": 1.0945627749115014,
+    "same": true,
+    "wall": {
+     "referenceMs": 16.728,
+     "headMs": 11.672,
+     "ratio": 0.6584301950670652,
+     "aa": 0.946916544018831,
+     "bb": 1.099942734917637
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#97",
+    "rounds": 13,
+    "referenceMs": 9.4467,
+    "headMs": 6.982,
+    "ratio": 0.7570229400924102,
+    "aa": 0.9708072880646581,
+    "bb": 1.0209914538699045,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.604,
+     "headMs": 6.978,
+     "ratio": 0.7509407787789455,
+     "aa": 0.9708185984378979,
+     "bb": 1.0217133162688312
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#98",
+    "rounds": 5,
+    "referenceMs": 69.0695,
+    "headMs": 46.5325,
+    "ratio": 0.681003182939968,
+    "aa": 1.0256889065957204,
+    "bb": 0.9764126960632622,
+    "same": true,
+    "wall": {
+     "referenceMs": 69.068,
+     "headMs": 46.528,
+     "ratio": 0.6828274142414283,
+     "aa": 1.0343321230859286,
+     "bb": 0.9739479475470241
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#99",
+    "rounds": 13,
+    "referenceMs": 9.3438,
+    "headMs": 6.939,
+    "ratio": 0.7262555430038864,
+    "aa": 0.9913214929344204,
+    "bb": 0.9688341122906792,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.387,
+     "headMs": 7.036,
+     "ratio": 0.7238128585962226,
+     "aa": 0.9914045977262977,
+     "bb": 0.9689337018898012
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#100",
+    "rounds": 9,
+    "referenceMs": 12.4489,
+    "headMs": 9.0342,
+    "ratio": 0.7093295821066782,
+    "aa": 0.9994901379557914,
+    "bb": 0.9910721812612929,
+    "same": true,
+    "wall": {
+     "referenceMs": 12.443,
+     "headMs": 9.032,
+     "ratio": 0.7094096138905868,
+     "aa": 0.9995317543307172,
+     "bb": 0.9820467473409195
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#101",
+    "rounds": 12,
+    "referenceMs": 7.9852,
+    "headMs": 4.9495,
+    "ratio": 0.5998166407984046,
+    "aa": 0.9529135970559786,
+    "bb": 1.0434583266984787,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.982,
+     "headMs": 4.947,
+     "ratio": 0.5979886389733562,
+     "aa": 0.9528393597674037,
+     "bb": 1.0433730715209626
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#102",
+    "rounds": 10,
+    "referenceMs": 10.8561,
+    "headMs": 7.0492,
+    "ratio": 0.6500179482862416,
+    "aa": 0.9620670798579645,
+    "bb": 1.0362559804062705,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.852,
+     "headMs": 7.202,
+     "ratio": 0.6499648676090126,
+     "aa": 0.9513875980360986,
+     "bb": 1.0307601218643991
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#103",
+    "rounds": 17,
+    "referenceMs": 6.2286,
+    "headMs": 2.7402,
+    "ratio": 0.44135236539610084,
+    "aa": 1.0314291915388785,
+    "bb": 1.000130483294483,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.253,
+     "headMs": 2.737,
+     "ratio": 0.44095741178560827,
+     "aa": 1.0481719170287846,
+     "bb": 0.9998949536610953
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#104",
+    "rounds": 19,
+    "referenceMs": 6.5825,
+    "headMs": 2.8811,
+    "ratio": 0.44552337609272596,
+    "aa": 1.014690162425535,
+    "bb": 1.0057175101898062,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.58,
+     "headMs": 2.878,
+     "ratio": 0.4453456788058348,
+     "aa": 1.0146304646203554,
+     "bb": 1.0053643843306097
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#105",
+    "rounds": 25,
+    "referenceMs": 5.4165,
+    "headMs": 2.7539,
+    "ratio": 0.49420239889628154,
+    "aa": 1.0027628106469415,
+    "bb": 0.977144767164127,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.414,
+     "headMs": 2.751,
+     "ratio": 0.48814085370557075,
+     "aa": 1.0027162575251496,
+     "bb": 0.9524614760482367
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#106",
+    "rounds": 15,
+    "referenceMs": 8.1145,
+    "headMs": 5.8188,
+    "ratio": 0.7076816447394462,
+    "aa": 0.9323222377212336,
+    "bb": 1.0117780851851457,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.165,
+     "headMs": 5.816,
+     "ratio": 0.7076394829737949,
+     "aa": 0.9300998195585912,
+     "bb": 1.0119517209440703
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#107",
+    "rounds": 27,
+    "referenceMs": 4.3018,
+    "headMs": 2.4397,
+    "ratio": 0.557346166449692,
+    "aa": 1.0142893058665219,
+    "bb": 0.9327237278457673,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.299,
+     "headMs": 2.437,
+     "ratio": 0.5570267877064724,
+     "aa": 1.0145877409464221,
+     "bb": 0.940559310885994
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#108",
+    "rounds": 30,
+    "referenceMs": 4.1465,
+    "headMs": 2.2704,
+    "ratio": 0.5232270632217146,
+    "aa": 0.9917776793864743,
+    "bb": 1.0003561275317214,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.143,
+     "headMs": 2.268,
+     "ratio": 0.5293646108701414,
+     "aa": 0.9917969445138292,
+     "bb": 0.9908064881210229
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#109",
+    "rounds": 19,
+    "referenceMs": 6.7623,
+    "headMs": 5.572,
+    "ratio": 0.7081943886660759,
+    "aa": 1.0147766001303282,
+    "bb": 1.023015158301504,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.971,
+     "headMs": 5.777,
+     "ratio": 0.7078162486576246,
+     "aa": 1.0121031718717906,
+     "bb": 1.0230133320380967
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#110",
+    "rounds": 33,
+    "referenceMs": 4.969,
+    "headMs": 2.1995,
+    "ratio": 0.47745598791124416,
+    "aa": 0.9950899104940636,
+    "bb": 1.005905761667837,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.988,
+     "headMs": 2.204,
+     "ratio": 0.4724221004543177,
+     "aa": 0.9852154300719282,
+     "bb": 1.0150606440412242
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#111",
+    "rounds": 12,
+    "referenceMs": 9.8046,
+    "headMs": 6.3182,
+    "ratio": 0.6486576786507207,
+    "aa": 0.9819191693491653,
+    "bb": 0.9975219308560697,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.801,
+     "headMs": 6.313,
+     "ratio": 0.6485815360274791,
+     "aa": 0.9817595910284056,
+     "bb": 0.9973098471265267
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#112",
+    "rounds": 24,
+    "referenceMs": 5.3439,
+    "headMs": 2.76,
+    "ratio": 0.5194340487508751,
+    "aa": 0.9856346968832008,
+    "bb": 0.9850649823641997,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.452,
+     "headMs": 2.857,
+     "ratio": 0.5258346637496326,
+     "aa": 0.9924897285013967,
+     "bb": 0.9686333772791509
+    }
+   },
+   {
+    "id": "official/flowchart:flowchart.md#113",
+    "rounds": 9,
+    "referenceMs": 12.718,
+    "headMs": 9.057,
+    "ratio": 0.719407230135105,
+    "aa": 1.0350824286677225,
+    "bb": 1.003767593862176,
+    "same": true,
+    "wall": {
+     "referenceMs": 12.714,
+     "headMs": 9.053,
+     "ratio": 0.7121551840873572,
+     "aa": 1.0362651179240934,
+     "bb": 1.0036392119136421
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#0",
+    "rounds": 5,
+    "referenceMs": 27.6961,
+    "headMs": 20.8288,
+    "ratio": 0.752048816972428,
+    "aa": 0.9872521369086845,
+    "bb": 0.9517069726628289,
+    "same": true,
+    "wall": {
+     "referenceMs": 28.704,
+     "headMs": 20.825,
+     "ratio": 0.7255272739433852,
+     "aa": 0.9871972150532682,
+     "bb": 0.9517518567521054
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#1",
+    "rounds": 5,
+    "referenceMs": 24.0352,
+    "headMs": 15.8234,
+    "ratio": 0.6583410969363914,
+    "aa": 0.9890081872383426,
+    "bb": 1.0184366413219244,
+    "same": true,
+    "wall": {
+     "referenceMs": 24.032,
+     "headMs": 15.82,
+     "ratio": 0.6583032073275384,
+     "aa": 0.9677791871505014,
+     "bb": 1.0183977236489312
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#2",
+    "rounds": 6,
+    "referenceMs": 20.0029,
+    "headMs": 11.8014,
+    "ratio": 0.5934188158866847,
+    "aa": 1.0172673564054127,
+    "bb": 0.9574268955185397,
+    "same": true,
+    "wall": {
+     "referenceMs": 20.965,
+     "headMs": 11.798,
+     "ratio": 0.5718504166832798,
+     "aa": 0.9693417974004872,
+     "bb": 0.9545924368910892
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#3",
+    "rounds": 8,
+    "referenceMs": 15.9054,
+    "headMs": 9.4372,
+    "ratio": 0.6200942730204606,
+    "aa": 1.0214803040668912,
+    "bb": 1.0347150228942574,
+    "same": true,
+    "wall": {
+     "referenceMs": 15.928,
+     "headMs": 9.669,
+     "ratio": 0.6237593696163963,
+     "aa": 1.0128591083154217,
+     "bb": 1.0275940116143933
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#4",
+    "rounds": 36,
+    "referenceMs": 2.1925,
+    "headMs": 1.4853,
+    "ratio": 0.6773709843820999,
+    "aa": 0.9746408340527817,
+    "bb": 1.0124469521886004,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.188,
+     "headMs": 1.483,
+     "ratio": 0.6768346394028479,
+     "aa": 0.9750122416893741,
+     "bb": 1.0124151649718782
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#5",
+    "rounds": 46,
+    "referenceMs": 2.6346,
+    "headMs": 1.9206,
+    "ratio": 0.7045161812887208,
+    "aa": 0.974020996397464,
+    "bb": 0.9963839032372455,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.631,
+     "headMs": 1.917,
+     "ratio": 0.7042781011919219,
+     "aa": 0.9744231433498897,
+     "bb": 0.996330351165766
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#6",
+    "rounds": 39,
+    "referenceMs": 2.3389,
+    "headMs": 1.638,
+    "ratio": 0.7026646320507431,
+    "aa": 0.9989140164751988,
+    "bb": 1.0161142195340227,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.341,
+     "headMs": 1.716,
+     "ratio": 0.7026778950559689,
+     "aa": 0.9986359052628081,
+     "bb": 1.0051669846784683
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#7",
+    "rounds": 31,
+    "referenceMs": 3.921,
+    "headMs": 2.1921,
+    "ratio": 0.534822474339906,
+    "aa": 1.0214630970557694,
+    "bb": 0.9915586078205834,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.918,
+     "headMs": 2.19,
+     "ratio": 0.5291903979968384,
+     "aa": 1.009428791022425,
+     "bb": 1.0041819608991531
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#8",
+    "rounds": 23,
+    "referenceMs": 4.4637,
+    "headMs": 3.3856,
+    "ratio": 0.7491768955391181,
+    "aa": 1.0385241945493573,
+    "bb": 0.944568643157248,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.461,
+     "headMs": 3.386,
+     "ratio": 0.7487772086742894,
+     "aa": 1.0383884163703558,
+     "bb": 0.9447406680539346
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#9",
+    "rounds": 27,
+    "referenceMs": 4.9081,
+    "headMs": 2.5282,
+    "ratio": 0.5062020908273496,
+    "aa": 1.0084837450563482,
+    "bb": 0.9831983328034106,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.905,
+     "headMs": 2.523,
+     "ratio": 0.505927866234598,
+     "aa": 1.0085114106021915,
+     "bb": 0.987313349811413
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#10",
+    "rounds": 11,
+    "referenceMs": 11.1211,
+    "headMs": 7.4114,
+    "ratio": 0.6767151393978541,
+    "aa": 1.0644316027153822,
+    "bb": 0.9614110542614379,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.118,
+     "headMs": 7.546,
+     "ratio": 0.6787414274723919,
+     "aa": 1.0643599394921313,
+     "bb": 0.9438485520995191
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#11",
+    "rounds": 9,
+    "referenceMs": 10.1118,
+    "headMs": 6.5116,
+    "ratio": 0.6278612289293556,
+    "aa": 1.0087489197925787,
+    "bb": 1.0566335854494366,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.118,
+     "headMs": 6.509,
+     "ratio": 0.6308155879511447,
+     "aa": 1.012677574547479,
+     "bb": 1.0563502360386638
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#12",
+    "rounds": 6,
+    "referenceMs": 11.4035,
+    "headMs": 7.6077,
+    "ratio": 0.6580119423620727,
+    "aa": 1.063887563617465,
+    "bb": 1.002480483733707,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.406,
+     "headMs": 7.604,
+     "ratio": 0.6510748511640039,
+     "aa": 1.0623814494995414,
+     "bb": 1.0026281607296448
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#13",
+    "rounds": 12,
+    "referenceMs": 11.9207,
+    "headMs": 6.6307,
+    "ratio": 0.5690319371389005,
+    "aa": 0.8892119150472375,
+    "bb": 0.9921452732159393,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.961,
+     "headMs": 6.628,
+     "ratio": 0.5689141128141788,
+     "aa": 0.8891905349102227,
+     "bb": 0.9988736389604205
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#14",
+    "rounds": 9,
+    "referenceMs": 10.1993,
+    "headMs": 6.2317,
+    "ratio": 0.6283112731574745,
+    "aa": 1.035565601492094,
+    "bb": 1.0485363716545482,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.194,
+     "headMs": 6.23,
+     "ratio": 0.6282476211160362,
+     "aa": 1.0356636753619268,
+     "bb": 1.0551359906981819
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#15",
+    "rounds": 19,
+    "referenceMs": 6.1969,
+    "headMs": 4.8172,
+    "ratio": 0.7846564612009764,
+    "aa": 1.01464455205494,
+    "bb": 0.915241408373269,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.223,
+     "headMs": 4.815,
+     "ratio": 0.7865640732013272,
+     "aa": 1.0186497043249696,
+     "bb": 0.9152048551442563
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#16",
+    "rounds": 5,
+    "referenceMs": 24.9437,
+    "headMs": 13.1268,
+    "ratio": 0.5262575635420206,
+    "aa": 0.9407607952158045,
+    "bb": 1.1149489278563411,
+    "same": true,
+    "wall": {
+     "referenceMs": 24.94,
+     "headMs": 13.163,
+     "ratio": 0.5277974504320512,
+     "aa": 0.9407520543041079,
+     "bb": 1.1174544830772812
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#17",
+    "rounds": 14,
+    "referenceMs": 8.6366,
+    "headMs": 5.9767,
+    "ratio": 0.6854515816371868,
+    "aa": 1.015638863535345,
+    "bb": 1.023368104894896,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.633,
+     "headMs": 5.974,
+     "ratio": 0.6853160059658756,
+     "aa": 1.015775541510303,
+     "bb": 1.0233886504494905
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#18",
+    "rounds": 7,
+    "referenceMs": 19.6368,
+    "headMs": 11.1634,
+    "ratio": 0.5737820303509296,
+    "aa": 1.0587398677755055,
+    "bb": 1.1030997771188644,
+    "same": true,
+    "wall": {
+     "referenceMs": 19.634,
+     "headMs": 11.159,
+     "ratio": 0.5737118113518859,
+     "aa": 1.0587288861054347,
+     "bb": 1.1032625732121528
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#19",
+    "rounds": 9,
+    "referenceMs": 15.3735,
+    "headMs": 9.5133,
+    "ratio": 0.6067253800635221,
+    "aa": 0.9567698148512527,
+    "bb": 0.9867456772025951,
+    "same": true,
+    "wall": {
+     "referenceMs": 15.37,
+     "headMs": 9.588,
+     "ratio": 0.6117289633072558,
+     "aa": 0.9568145210136993,
+     "bb": 0.9866308456467153
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#20",
+    "rounds": 9,
+    "referenceMs": 14.0797,
+    "headMs": 8.4558,
+    "ratio": 0.5766929452950644,
+    "aa": 0.9797838156823787,
+    "bb": 0.954149650449102,
+    "same": true,
+    "wall": {
+     "referenceMs": 14.127,
+     "headMs": 8.453,
+     "ratio": 0.574931881684152,
+     "aa": 0.9799110917751582,
+     "bb": 0.9539941143624394
+    }
+   },
+   {
+    "id": "official/state:stateDiagram.md#21",
+    "rounds": 12,
+    "referenceMs": 10.9227,
+    "headMs": 7.0429,
+    "ratio": 0.6360336853471358,
+    "aa": 1.0092922547506493,
+    "bb": 1.0200467823972965,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.92,
+     "headMs": 7.04,
+     "ratio": 0.6358320596906069,
+     "aa": 1.0104603149626044,
+     "bb": 1.0202389878324103
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-11.mmd",
+    "rounds": 15,
+    "referenceMs": 8.5546,
+    "headMs": 5.6952,
+    "ratio": 0.6303815486693208,
+    "aa": 0.9926151234176142,
+    "bb": 1.0499020031652304,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.551,
+     "headMs": 5.692,
+     "ratio": 0.6310699057744512,
+     "aa": 0.9926451628893777,
+     "bb": 1.0495764657169633
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-111.mmd",
+    "rounds": 12,
+    "referenceMs": 8.8939,
+    "headMs": 6.6825,
+    "ratio": 0.7144875688985659,
+    "aa": 1.01307112800766,
+    "bb": 0.9679539472767285,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.901,
+     "headMs": 6.685,
+     "ratio": 0.7152275682810256,
+     "aa": 1.0140426959401339,
+     "bb": 0.9607392996175594
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-133.mmd",
+    "rounds": 15,
+    "referenceMs": 6.9949,
+    "headMs": 5.739,
+    "ratio": 0.7506733508577169,
+    "aa": 0.9545656895351382,
+    "bb": 0.9934708821308538,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.992,
+     "headMs": 5.736,
+     "ratio": 0.7506398971609721,
+     "aa": 0.9563589961241867,
+     "bb": 0.9941696744023562
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-154.mmd",
+    "rounds": 25,
+    "referenceMs": 4.6922,
+    "headMs": 3.4918,
+    "ratio": 0.7218028640145103,
+    "aa": 1.0124884693116607,
+    "bb": 1.0181821519564693,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.69,
+     "headMs": 3.489,
+     "ratio": 0.7275150510863405,
+     "aa": 1.003311817391674,
+     "bb": 1.0251602838477627
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-25-overflow.mmd",
+    "rounds": 7,
+    "referenceMs": 18.6417,
+    "headMs": 12.5191,
+    "ratio": 0.664601481481125,
+    "aa": 1.009993311145289,
+    "bb": 0.9666010231062532,
+    "same": true,
+    "wall": {
+     "referenceMs": 18.638,
+     "headMs": 12.515,
+     "ratio": 0.6677977661022337,
+     "aa": 1.009977495694144,
+     "bb": 0.9667432470995346
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-25.mmd",
+    "rounds": 5,
+    "referenceMs": 29.8756,
+    "headMs": 18.28,
+    "ratio": 0.6118717835805846,
+    "aa": 1.0476679774794273,
+    "bb": 0.8646126571641273,
+    "same": true,
+    "wall": {
+     "referenceMs": 29.885,
+     "headMs": 18.498,
+     "ratio": 0.6189713577317805,
+     "aa": 1.047238029448852,
+     "bb": 0.8645898935433273
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-52.mmd",
+    "rounds": 5,
+    "referenceMs": 33.9732,
+    "headMs": 19.186,
+    "ratio": 0.5606967456545928,
+    "aa": 0.9037849132709831,
+    "bb": 1.0372524006458395,
+    "same": true,
+    "wall": {
+     "referenceMs": 34.299,
+     "headMs": 19.182,
+     "ratio": 0.5618085953349381,
+     "aa": 0.9030606013806737,
+     "bb": 1.037309172810894
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-64.mmd",
+    "rounds": 5,
+    "referenceMs": 25.1252,
+    "headMs": 16.9184,
+    "ratio": 0.595649420249115,
+    "aa": 1.1398367838260146,
+    "bb": 0.9744734034845067,
+    "same": true,
+    "wall": {
+     "referenceMs": 25.12,
+     "headMs": 16.916,
+     "ratio": 0.5940728246908366,
+     "aa": 1.1412973951116685,
+     "bb": 1.001544486748933
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-68-fan-in-groups.mmd",
+    "rounds": 13,
+    "referenceMs": 9.9767,
+    "headMs": 6.2385,
+    "ratio": 0.6173048886150955,
+    "aa": 0.9761515691384071,
+    "bb": 1.0095790608734363,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.974,
+     "headMs": 6.235,
+     "ratio": 0.6164127891879206,
+     "aa": 0.9823144783201514,
+     "bb": 1.009638931403741
+    }
+   },
+   {
+    "id": "fixture/beautiful-mermaid-83.mmd",
+    "rounds": 5,
+    "referenceMs": 78.707,
+    "headMs": 44.9499,
+    "ratio": 0.5658423526866506,
+    "aa": 1.03597118760877,
+    "bb": 1.1861054056794251,
+    "same": true,
+    "wall": {
+     "referenceMs": 79.403,
+     "headMs": 44.947,
+     "ratio": 0.5652085096930306,
+     "aa": 1.0343854296265595,
+     "bb": 1.186109727570148
+    }
+   },
+   {
+    "id": "fixture/frankenmermaid-14.mmd",
+    "rounds": 5,
+    "referenceMs": 257.3021,
+    "headMs": 166.8934,
+    "ratio": 0.6460462297985339,
+    "aa": 1.091638208061931,
+    "bb": 1.015024607995834,
+    "same": true,
+    "wall": {
+     "referenceMs": 257.506,
+     "headMs": 168.616,
+     "ratio": 0.6500904704575865,
+     "aa": 1.0966439813306261,
+     "bb": 1.0091241684490382
+    }
+   },
+   {
+    "id": "fixture/frankenmermaid-16.mmd",
+    "rounds": 5,
+    "referenceMs": 31.2974,
+    "headMs": 16.8751,
+    "ratio": 0.543053837231415,
+    "aa": 1.0166069306100292,
+    "bb": 1.091854684092036,
+    "same": true,
+    "wall": {
+     "referenceMs": 31.295,
+     "headMs": 16.871,
+     "ratio": 0.5431737672870475,
+     "aa": 1.0166539785251598,
+     "bb": 1.092921388273562
+    }
+   },
+   {
+    "id": "fixture/mermaid-1712.mmd",
+    "rounds": 5,
+    "referenceMs": 32.2397,
+    "headMs": 15.6027,
+    "ratio": 0.5810085212267792,
+    "aa": 1.0842438578926188,
+    "bb": 0.9119500267713051,
+    "same": true,
+    "wall": {
+     "referenceMs": 32.272,
+     "headMs": 15.833,
+     "ratio": 0.5809280810239484,
+     "aa": 1.0867718974792588,
+     "bb": 0.9120141249197091
+    }
+   },
+   {
+    "id": "fixture/mermaid-2131.mmd",
+    "rounds": 5,
+    "referenceMs": 24.1939,
+    "headMs": 14.0976,
+    "ratio": 0.6058234077371807,
+    "aa": 0.9770500025107766,
+    "bb": 0.9688584462776606,
+    "same": true,
+    "wall": {
+     "referenceMs": 24.19,
+     "headMs": 14.093,
+     "ratio": 0.6058153227279387,
+     "aa": 0.977023264862587,
+     "bb": 0.972183583411374
+    }
+   },
+   {
+    "id": "fixture/mermaid-2263.mmd",
+    "rounds": 8,
+    "referenceMs": 15.3858,
+    "headMs": 9.197,
+    "ratio": 0.6188905929839956,
+    "aa": 0.9336691900032463,
+    "bb": 1.011269841535715,
+    "same": true,
+    "wall": {
+     "referenceMs": 15.383,
+     "headMs": 9.218,
+     "ratio": 0.6176351496792425,
+     "aa": 0.9295160875574399,
+     "bb": 1.0171125691454261
+    }
+   },
+   {
+    "id": "fixture/mermaid-2775.mmd",
+    "rounds": 15,
+    "referenceMs": 7.0211,
+    "headMs": 4.8708,
+    "ratio": 0.6766702424564174,
+    "aa": 0.9828764009764299,
+    "bb": 0.9703522288365296,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.017,
+     "headMs": 4.864,
+     "ratio": 0.6764462538945113,
+     "aa": 0.9829110835126152,
+     "bb": 0.9813803573558124
+    }
+   },
+   {
+    "id": "fixture/mermaid-2793.mmd",
+    "rounds": 5,
+    "referenceMs": 68.593,
+    "headMs": 38.912,
+    "ratio": 0.5371977793746547,
+    "aa": 1.034150863721877,
+    "bb": 1.014900576486947,
+    "same": true,
+    "wall": {
+     "referenceMs": 68.616,
+     "headMs": 38.93,
+     "ratio": 0.5234734269989912,
+     "aa": 1.0337245327973743,
+     "bb": 1.0063179515765917
+    }
+   },
+   {
+    "id": "fixture/mermaid-2824-triangle.mmd",
+    "rounds": 5,
+    "referenceMs": 11.5231,
+    "headMs": 7.0538,
+    "ratio": 0.62080561012112,
+    "aa": 1.083449147782144,
+    "bb": 0.9699689475476743,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.519,
+     "headMs": 7.051,
+     "ratio": 0.6208326110080217,
+     "aa": 1.0833997038748262,
+     "bb": 0.9775566217013425
+    }
+   },
+   {
+    "id": "fixture/mermaid-3430.mmd",
+    "rounds": 5,
+    "referenceMs": 51.6659,
+    "headMs": 24.771,
+    "ratio": 0.4794457158608524,
+    "aa": 0.9992327055064537,
+    "bb": 1.0476131399475463,
+    "same": true,
+    "wall": {
+     "referenceMs": 53.113,
+     "headMs": 24.822,
+     "ratio": 0.4762781387078285,
+     "aa": 0.9885474288856907,
+     "bb": 1.0482709479838237
+    }
+   },
+   {
+    "id": "fixture/mermaid-3739.mmd",
+    "rounds": 5,
+    "referenceMs": 161.9055,
+    "headMs": 84.6822,
+    "ratio": 0.5702993152492933,
+    "aa": 1.0988098318550534,
+    "bb": 1.125637304317414,
+    "same": true,
+    "wall": {
+     "referenceMs": 162.149,
+     "headMs": 84.693,
+     "ratio": 0.5716550643720261,
+     "aa": 1.1152104778138472,
+     "bb": 1.122818154307851
+    }
+   },
+   {
+    "id": "fixture/mermaid-3856.mmd",
+    "rounds": 5,
+    "referenceMs": 175.6324,
+    "headMs": 112.0034,
+    "ratio": 0.6372422348511221,
+    "aa": 1.0975760053882895,
+    "bb": 0.8767274848659992,
+    "same": true,
+    "wall": {
+     "referenceMs": 178.378,
+     "headMs": 112.194,
+     "ratio": 0.6274082133135542,
+     "aa": 1.1046820571731248,
+     "bb": 0.8968892941050746
+    }
+   },
+   {
+    "id": "fixture/mermaid-4458.mmd",
+    "rounds": 5,
+    "referenceMs": 53.8532,
+    "headMs": 31.1169,
+    "ratio": 0.5617684192807135,
+    "aa": 0.9804229542981026,
+    "bb": 1.1006133588270788,
+    "same": true,
+    "wall": {
+     "referenceMs": 55.133,
+     "headMs": 31.115,
+     "ratio": 0.5643621311382312,
+     "aa": 0.9804177573629091,
+     "bb": 1.105084213534309
+    }
+   },
+   {
+    "id": "fixture/mermaid-4790.mmd",
+    "rounds": 6,
+    "referenceMs": 19.9998,
+    "headMs": 17.4881,
+    "ratio": 0.8669293855782476,
+    "aa": 1.1142088706407527,
+    "bb": 0.9972809069264379,
+    "same": true,
+    "wall": {
+     "referenceMs": 20.076,
+     "headMs": 17.491,
+     "ratio": 0.8640989446011023,
+     "aa": 1.1160190632612714,
+     "bb": 1.0077422313455788
+    }
+   },
+   {
+    "id": "fixture/mermaid-4813.mmd",
+    "rounds": 5,
+    "referenceMs": 58.0662,
+    "headMs": 34.7627,
+    "ratio": 0.6080679558709854,
+    "aa": 1.0324065553037154,
+    "bb": 0.9899073142216516,
+    "same": true,
+    "wall": {
+     "referenceMs": 58.087,
+     "headMs": 34.798,
+     "ratio": 0.6080339752057562,
+     "aa": 1.0323810096870647,
+     "bb": 0.9898638382802457
+    }
+   },
+   {
+    "id": "fixture/mermaid-5060.mmd",
+    "rounds": 5,
+    "referenceMs": 116.8699,
+    "headMs": 55.3194,
+    "ratio": 0.33283514710248796,
+    "aa": 1.0654738067201575,
+    "bb": 1.0444945991722963,
+    "same": true,
+    "wall": {
+     "referenceMs": 117.437,
+     "headMs": 55.377,
+     "ratio": 0.3293538991408255,
+     "aa": 1.0654920877368321,
+     "bb": 1.0445241091610455
+    }
+   },
+   {
+    "id": "fixture/mermaid-5094.mmd",
+    "rounds": 5,
+    "referenceMs": 62.1412,
+    "headMs": 46.4435,
+    "ratio": 0.7473861155503971,
+    "aa": 0.9944436395669809,
+    "bb": 0.9728875102053431,
+    "same": true,
+    "wall": {
+     "referenceMs": 62.137,
+     "headMs": 46.451,
+     "ratio": 0.7475575799202963,
+     "aa": 1.0266465105015494,
+     "bb": 0.9718672102651854
+    }
+   },
+   {
+    "id": "fixture/mermaid-5876.mmd",
+    "rounds": 8,
+    "referenceMs": 16.4746,
+    "headMs": 11.3396,
+    "ratio": 0.6971607632005437,
+    "aa": 0.9998173318174288,
+    "bb": 0.9991941505305262,
+    "same": true,
+    "wall": {
+     "referenceMs": 16.49,
+     "headMs": 11.383,
+     "ratio": 0.6998301778597973,
+     "aa": 0.9997987225369523,
+     "bb": 0.9939373929930375
+    }
+   },
+   {
+    "id": "fixture/mermaid-6049.mmd",
+    "rounds": 16,
+    "referenceMs": 7.5106,
+    "headMs": 4.8495,
+    "ratio": 0.639481892661288,
+    "aa": 0.9895137930138984,
+    "bb": 0.9898258852280803,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.493,
+     "headMs": 4.846,
+     "ratio": 0.6399147379971422,
+     "aa": 0.9896485219513423,
+     "bb": 0.9907513763373301
+    }
+   },
+   {
+    "id": "fixture/mermaid-6066.mmd",
+    "rounds": 12,
+    "referenceMs": 10.2959,
+    "headMs": 7.3902,
+    "ratio": 0.712781125749709,
+    "aa": 0.9780059463765038,
+    "bb": 1.0047657721131538,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.382,
+     "headMs": 7.463,
+     "ratio": 0.7125277888592911,
+     "aa": 0.9660431685746347,
+     "bb": 1.002472208247482
+    }
+   },
+   {
+    "id": "fixture/mermaid-6131.mmd",
+    "rounds": 6,
+    "referenceMs": 28.5681,
+    "headMs": 22.2791,
+    "ratio": 0.7811840945378483,
+    "aa": 1.0283780902106323,
+    "bb": 0.9943111119124254,
+    "same": true,
+    "wall": {
+     "referenceMs": 28.572,
+     "headMs": 22.459,
+     "ratio": 0.7815725830092808,
+     "aa": 1.0286661610008785,
+     "bb": 0.9943388179763613
+    }
+   },
+   {
+    "id": "fixture/mermaid-6138.mmd",
+    "rounds": 8,
+    "referenceMs": 17.2559,
+    "headMs": 11.2594,
+    "ratio": 0.6354584432191945,
+    "aa": 1.0125935896115599,
+    "bb": 0.9832229046614178,
+    "same": true,
+    "wall": {
+     "referenceMs": 17.257,
+     "headMs": 11.325,
+     "ratio": 0.6344323949596803,
+     "aa": 1.0123423387516193,
+     "bb": 0.98320931583217
+    }
+   },
+   {
+    "id": "fixture/mermaid-6165.mmd",
+    "rounds": 6,
+    "referenceMs": 26.7364,
+    "headMs": 13.7973,
+    "ratio": 0.5215242266266948,
+    "aa": 1.0152912940737644,
+    "bb": 1.0102673910397488,
+    "same": true,
+    "wall": {
+     "referenceMs": 26.9,
+     "headMs": 13.793,
+     "ratio": 0.5174854690677898,
+     "aa": 1.0128429592312846,
+     "bb": 1.0408878541281656
+    }
+   },
+   {
+    "id": "fixture/mermaid-6336.mmd",
+    "rounds": 18,
+    "referenceMs": 6.9991,
+    "headMs": 4.4511,
+    "ratio": 0.6423985914760537,
+    "aa": 0.965487824587095,
+    "bb": 1.017325001651362,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.996,
+     "headMs": 4.448,
+     "ratio": 0.6420879405947462,
+     "aa": 0.9657288710085313,
+     "bb": 1.0176964417053096
+    }
+   },
+   {
+    "id": "fixture/mermaid-6337.mmd",
+    "rounds": 5,
+    "referenceMs": 66.3066,
+    "headMs": 62.4016,
+    "ratio": 0.9736348028383925,
+    "aa": 1.172970276314972,
+    "bb": 0.8985993236131575,
+    "same": true,
+    "wall": {
+     "referenceMs": 66.323,
+     "headMs": 62.586,
+     "ratio": 0.9766073915894254,
+     "aa": 1.1730081873833096,
+     "bb": 0.8958626257733467
+    }
+   },
+   {
+    "id": "fixture/mermaid-6476.mmd",
+    "rounds": 5,
+    "referenceMs": 45.7651,
+    "headMs": 22.9111,
+    "ratio": 0.5006247557091918,
+    "aa": 1.0141174797355161,
+    "bb": 0.9203554987409773,
+    "same": true,
+    "wall": {
+     "referenceMs": 45.76,
+     "headMs": 22.909,
+     "ratio": 0.5006233601418691,
+     "aa": 1.0137804906892502,
+     "bb": 0.9203497627550755
+    }
+   },
+   {
+    "id": "fixture/mermaid-660.mmd",
+    "rounds": 5,
+    "referenceMs": 39.4147,
+    "headMs": 20.1544,
+    "ratio": 0.5150964380356241,
+    "aa": 1.0092786895603103,
+    "bb": 1.0189117633627283,
+    "same": true,
+    "wall": {
+     "referenceMs": 39.441,
+     "headMs": 20.152,
+     "ratio": 0.515118494574908,
+     "aa": 1.0093162202078687,
+     "bb": 1.0188219976253228
+    }
+   },
+   {
+    "id": "fixture/mermaid-6844.mmd",
+    "rounds": 10,
+    "referenceMs": 9.4286,
+    "headMs": 7.0936,
+    "ratio": 0.6675770472120224,
+    "aa": 1.0850115034954573,
+    "bb": 0.9444471559708532,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.426,
+     "headMs": 7.09,
+     "ratio": 0.6669129584312046,
+     "aa": 1.0851121028109072,
+     "bb": 0.944560045555858
+    }
+   },
+   {
+    "id": "fixture/mermaid-7308.mmd",
+    "rounds": 16,
+    "referenceMs": 7.4511,
+    "headMs": 5.1991,
+    "ratio": 0.6959634141050479,
+    "aa": 1.0281509177828823,
+    "bb": 0.9645634019385074,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.449,
+     "headMs": 5.196,
+     "ratio": 0.6958723298658838,
+     "aa": 1.028115609868031,
+     "bb": 0.9643143274742201
+    }
+   },
+   {
+    "id": "fixture/mermaid-7477-lr.mmd",
+    "rounds": 24,
+    "referenceMs": 4.7388,
+    "headMs": 3.6767,
+    "ratio": 0.7712936658034075,
+    "aa": 0.9944288978185425,
+    "bb": 1.004669041353905,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.736,
+     "headMs": 3.674,
+     "ratio": 0.7717191157322137,
+     "aa": 0.9945507559045834,
+     "bb": 1.0048025801844132
+    }
+   },
+   {
+    "id": "fixture/mermaid-7477-tb.mmd",
+    "rounds": 24,
+    "referenceMs": 5.5864,
+    "headMs": 4.7699,
+    "ratio": 0.7731707751457904,
+    "aa": 1.0069436536649055,
+    "bb": 0.975324645725987,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.582,
+     "headMs": 4.766,
+     "ratio": 0.7732380916385236,
+     "aa": 1.006850825675686,
+     "bb": 0.9750730154580516
+    }
+   },
+   {
+    "id": "fixture/mermaid-7964-flowchart.mmd",
+    "rounds": 8,
+    "referenceMs": 14.943,
+    "headMs": 9.5022,
+    "ratio": 0.6417188728554118,
+    "aa": 0.9777227964709253,
+    "bb": 1.0000311551618484,
+    "same": true,
+    "wall": {
+     "referenceMs": 14.938,
+     "headMs": 9.506,
+     "ratio": 0.6415876036501977,
+     "aa": 0.977718822772788,
+     "bb": 1.0022910543077161
+    }
+   },
+   {
+    "id": "fixture/mermaid-8066.mmd",
+    "rounds": 10,
+    "referenceMs": 11.8297,
+    "headMs": 7.4577,
+    "ratio": 0.6345941376194895,
+    "aa": 0.9799246753462254,
+    "bb": 1.0048239030000057,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.827,
+     "headMs": 7.455,
+     "ratio": 0.6344941255286825,
+     "aa": 0.9798700817352737,
+     "bb": 1.0046741312599963
+    }
+   },
+   {
+    "id": "fixture/mermaid-8113.mmd",
+    "rounds": 22,
+    "referenceMs": 5.8832,
+    "headMs": 3.2168,
+    "ratio": 0.5444856811696365,
+    "aa": 0.9991222309277923,
+    "bb": 0.9741442554531886,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.88,
+     "headMs": 3.214,
+     "ratio": 0.5443089275701128,
+     "aa": 0.9992303034300303,
+     "bb": 0.9741174887569117
+    }
+   },
+   {
+    "id": "fixture/mermaid-8580.mmd",
+    "rounds": 11,
+    "referenceMs": 12.3293,
+    "headMs": 7.1007,
+    "ratio": 0.5870634940576623,
+    "aa": 0.9997230992633047,
+    "bb": 1.0749327229128551,
+    "same": true,
+    "wall": {
+     "referenceMs": 12.326,
+     "headMs": 7.099,
+     "ratio": 0.5865359963258052,
+     "aa": 0.9997493930952018,
+     "bb": 1.0751677743667578
+    }
+   },
+   {
+    "id": "fixture/mermaid-8636.mmd",
+    "rounds": 14,
+    "referenceMs": 9.133,
+    "headMs": 5.7603,
+    "ratio": 0.6338723363691874,
+    "aa": 0.9810134436105877,
+    "bb": 0.9907202565838937,
+    "same": true,
+    "wall": {
+     "referenceMs": 9.169,
+     "headMs": 5.756,
+     "ratio": 0.6337413993536339,
+     "aa": 0.9811137279552593,
+     "bb": 0.9919187336978027
+    }
+   },
+   {
+    "id": "fixture/mermaid-8706.mmd",
+    "rounds": 15,
+    "referenceMs": 8.4378,
+    "headMs": 5.4639,
+    "ratio": 0.6439892482149976,
+    "aa": 1.0111964806610492,
+    "bb": 1.023517568784665,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.434,
+     "headMs": 5.462,
+     "ratio": 0.6578396559311285,
+     "aa": 1.0111740637351398,
+     "bb": 1.023720661991869
+    }
+   },
+   {
+    "id": "fixture/mermaid-8767.mmd",
+    "rounds": 6,
+    "referenceMs": 20.8228,
+    "headMs": 11.9173,
+    "ratio": 0.5867077829672278,
+    "aa": 1.0236178245701275,
+    "bb": 0.9578726221678648,
+    "same": true,
+    "wall": {
+     "referenceMs": 20.922,
+     "headMs": 11.915,
+     "ratio": 0.5843107702756063,
+     "aa": 1.0209135965753469,
+     "bb": 0.9579081983212816
+    }
+   },
+   {
+    "id": "fixture/mermaid-8869.mmd",
+    "rounds": 8,
+    "referenceMs": 17.0452,
+    "headMs": 10.1775,
+    "ratio": 0.5943734457246759,
+    "aa": 1.0160567743209687,
+    "bb": 1.0011117775986702,
+    "same": true,
+    "wall": {
+     "referenceMs": 17.041,
+     "headMs": 10.173,
+     "ratio": 0.5942538005516445,
+     "aa": 1.0151972365845137,
+     "bb": 1.0018407585133082
+    }
+   },
+   {
+    "id": "fixture/mermaid-8878.mmd",
+    "rounds": 9,
+    "referenceMs": 15.2574,
+    "headMs": 8.262,
+    "ratio": 0.5241160156576137,
+    "aa": 1.0659752651269836,
+    "bb": 0.9470312788672128,
+    "same": true,
+    "wall": {
+     "referenceMs": 15.254,
+     "headMs": 8.26,
+     "ratio": 0.5240657459189912,
+     "aa": 1.065995358736696,
+     "bb": 0.94685831623048
+    }
+   },
+   {
+    "id": "fixture/mermaid-ascii-56.mmd",
+    "rounds": 18,
+    "referenceMs": 6.7947,
+    "headMs": 4.4781,
+    "ratio": 0.6590503652438977,
+    "aa": 1.0236383714651807,
+    "bb": 0.97807234972099,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.792,
+     "headMs": 4.475,
+     "ratio": 0.6588206004988253,
+     "aa": 1.0238102856780509,
+     "bb": 0.977677075984303
+    }
+   },
+   {
+    "id": "fixture/mermaid-ascii-63.mmd",
+    "rounds": 12,
+    "referenceMs": 10.8461,
+    "headMs": 6.1103,
+    "ratio": 0.5687017948972128,
+    "aa": 0.9960178468863449,
+    "bb": 1.0150190956128715,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.843,
+     "headMs": 6.106,
+     "ratio": 0.5689899297057193,
+     "aa": 0.9958336931336857,
+     "bb": 1.01507982370524
+    }
+   },
+   {
+    "id": "fixture/mermaid-ascii-70.mmd",
+    "rounds": 17,
+    "referenceMs": 7.3449,
+    "headMs": 4.8196,
+    "ratio": 0.6476705858306774,
+    "aa": 1.0002569889918638,
+    "bb": 0.9971170618581915,
+    "same": true,
+    "wall": {
+     "referenceMs": 7.342,
+     "headMs": 4.817,
+     "ratio": 0.6458789703535432,
+     "aa": 1.0002970282710433,
+     "bb": 0.9970073902394753
+    }
+   },
+   {
+    "id": "fixture/mermaid-examples-state-order.mmd",
+    "rounds": 8,
+    "referenceMs": 18.6157,
+    "headMs": 10.8902,
+    "ratio": 0.5756141296124211,
+    "aa": 0.9958690209136636,
+    "bb": 1.006391381125887,
+    "same": true,
+    "wall": {
+     "referenceMs": 18.613,
+     "headMs": 10.888,
+     "ratio": 0.5758822239769812,
+     "aa": 1.0021728487440669,
+     "bb": 1.009411035939752
+    }
+   },
+   {
+    "id": "fixture/mermaid-rs-renderer-122.mmd",
+    "rounds": 7,
+    "referenceMs": 21.39,
+    "headMs": 10.6589,
+    "ratio": 0.49322879530181496,
+    "aa": 1.0014995328816823,
+    "bb": 1.015583707224046,
+    "same": true,
+    "wall": {
+     "referenceMs": 21.993,
+     "headMs": 10.654,
+     "ratio": 0.4931569628578051,
+     "aa": 1.0014539587841196,
+     "bb": 1.0141190739366042
+    }
+   },
+   {
+    "id": "fixture/mermaid-rs-renderer-123.mmd",
+    "rounds": 7,
+    "referenceMs": 23.0939,
+    "headMs": 11.2489,
+    "ratio": 0.49150436697043953,
+    "aa": 0.9848956256763567,
+    "bb": 0.9797708800064984,
+    "same": true,
+    "wall": {
+     "referenceMs": 23.092,
+     "headMs": 11.322,
+     "ratio": 0.4914650368355195,
+     "aa": 0.9848464182309793,
+     "bb": 0.9797763164629271
+    }
+   },
+   {
+    "id": "fixture/mermaid-rs-renderer-162-through-target.mmd",
+    "rounds": 11,
+    "referenceMs": 11.4697,
+    "headMs": 7.3691,
+    "ratio": 0.6380803283373688,
+    "aa": 0.9885816891145387,
+    "bb": 0.9847479827152172,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.466,
+     "headMs": 7.367,
+     "ratio": 0.637540426758309,
+     "aa": 0.9887500163561687,
+     "bb": 0.9845919991015168
+    }
+   },
+   {
+    "id": "fixture/mermaid-rs-renderer-163.mmd",
+    "rounds": 9,
+    "referenceMs": 13.7038,
+    "headMs": 8.2487,
+    "ratio": 0.6012304325220799,
+    "aa": 1.013535386188972,
+    "bb": 0.9789716093858071,
+    "same": true,
+    "wall": {
+     "referenceMs": 13.711,
+     "headMs": 8.303,
+     "ratio": 0.602714453376574,
+     "aa": 1.048779957883183,
+     "bb": 0.9625258125531841
+    }
+   },
+   {
+    "id": "fixture/mermaid-rs-renderer-29.mmd",
+    "rounds": 5,
+    "referenceMs": 57.7509,
+    "headMs": 32.1941,
+    "ratio": 0.5273694810677988,
+    "aa": 1.0282347784902637,
+    "bb": 1.0181731800513476,
+    "same": true,
+    "wall": {
+     "referenceMs": 57.834,
+     "headMs": 32.19,
+     "ratio": 0.5237714137886175,
+     "aa": 1.0221905589511924,
+     "bb": 0.9771314383173286
+    }
+   },
+   {
+    "id": "fixture/mermaid-rs-renderer-63.mmd",
+    "rounds": 11,
+    "referenceMs": 12.3234,
+    "headMs": 9.4993,
+    "ratio": 0.5969577448774617,
+    "aa": 1.0254391978186854,
+    "bb": 0.9824641394567967,
+    "same": true,
+    "wall": {
+     "referenceMs": 12.375,
+     "headMs": 9.496,
+     "ratio": 0.596702785213494,
+     "aa": 1.0274432194231085,
+     "bb": 0.9952384753531626
+    }
+   },
+   {
+    "id": "fixture/mermaid-v13-674-flowchart-markers.mmd",
+    "rounds": 5,
+    "referenceMs": 62.5104,
+    "headMs": 29.281,
+    "ratio": 0.4499024094354078,
+    "aa": 1.0172612287592817,
+    "bb": 1.261049444733263,
+    "same": true,
+    "wall": {
+     "referenceMs": 62.508,
+     "headMs": 29.278,
+     "ratio": 0.4497477799429391,
+     "aa": 1.0197714274216885,
+     "bb": 1.2604615133473784
+    }
+   },
+   {
+    "id": "fixture/merman-117.mmd",
+    "rounds": 19,
+    "referenceMs": 6.4152,
+    "headMs": 4.323,
+    "ratio": 0.6693464530230522,
+    "aa": 1.0080155144414407,
+    "bb": 1.0074817431253156,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.411,
+     "headMs": 4.321,
+     "ratio": 0.6692749954436173,
+     "aa": 1.0084021594036567,
+     "bb": 1.0060208472991865
+    }
+   },
+   {
+    "id": "fixture/merman-176-unequal-duplicates.mmd",
+    "rounds": 18,
+    "referenceMs": 6.9745,
+    "headMs": 4.5708,
+    "ratio": 0.6404865514008409,
+    "aa": 0.9941883272693792,
+    "bb": 1.010167104576078,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.972,
+     "headMs": 4.568,
+     "ratio": 0.6403649055454648,
+     "aa": 0.9941047806518059,
+     "bb": 1.0115533138577557
+    }
+   },
+   {
+    "id": "fixture/merman-183.mmd",
+    "rounds": 15,
+    "referenceMs": 8.9169,
+    "headMs": 5.496,
+    "ratio": 0.6309790715273533,
+    "aa": 1.0098382472427891,
+    "bb": 1.0184529106330114,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.924,
+     "headMs": 5.492,
+     "ratio": 0.6310155303730965,
+     "aa": 1.0134274524641473,
+     "bb": 1.0184635103327295
+    }
+   },
+   {
+    "id": "fixture/merman-184.mmd",
+    "rounds": 18,
+    "referenceMs": 6.6588,
+    "headMs": 4.135,
+    "ratio": 0.6201473478448353,
+    "aa": 1.0084685110172988,
+    "bb": 0.9958354753986218,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.655,
+     "headMs": 4.132,
+     "ratio": 0.6200526659732323,
+     "aa": 1.0084913209348154,
+     "bb": 0.995981262563886
+    }
+   },
+   {
+    "id": "fixture/merman-189.mmd",
+    "rounds": 9,
+    "referenceMs": 16.3023,
+    "headMs": 9.0909,
+    "ratio": 0.5679912155928533,
+    "aa": 0.9952592645850451,
+    "bb": 0.9988766766328081,
+    "same": true,
+    "wall": {
+     "referenceMs": 16.298,
+     "headMs": 9.087,
+     "ratio": 0.5678711320489929,
+     "aa": 1.0048365587496153,
+     "bb": 0.99886368981307
+    }
+   },
+   {
+    "id": "fixture/nullean-mermaider-49.mmd",
+    "rounds": 8,
+    "referenceMs": 14.6891,
+    "headMs": 9.3872,
+    "ratio": 0.6589988695912445,
+    "aa": 1.0193875332699016,
+    "bb": 0.950186847586414,
+    "same": true,
+    "wall": {
+     "referenceMs": 14.686,
+     "headMs": 9.384,
+     "ratio": 0.6589557568141551,
+     "aa": 1.0194126560810512,
+     "bb": 0.9500548275380729
+    }
+   },
+   {
+    "id": "fixture/opencode-62893.mmd",
+    "rounds": 24,
+    "referenceMs": 5.4962,
+    "headMs": 2.9916,
+    "ratio": 0.5263960358135407,
+    "aa": 0.9916213262170192,
+    "bb": 1.0036003971291212,
+    "same": true,
+    "wall": {
+     "referenceMs": 5.51,
+     "headMs": 2.989,
+     "ratio": 0.5263897178607613,
+     "aa": 0.99160055437273,
+     "bb": 1.0039755374196
+    }
+   },
+   {
+    "id": "fixture/pele-100.mmd",
+    "rounds": 5,
+    "referenceMs": 170.0548,
+    "headMs": 107.5385,
+    "ratio": 0.5827825597506743,
+    "aa": 0.9697998003683257,
+    "bb": 1.0213283934313362,
+    "same": true,
+    "wall": {
+     "referenceMs": 170.063,
+     "headMs": 109.513,
+     "ratio": 0.5783700774692846,
+     "aa": 0.9643891462258856,
+     "bb": 1.0213275081992872
+    }
+   },
+   {
+    "id": "fixture/pele-104.mmd",
+    "rounds": 43,
+    "referenceMs": 2.8102,
+    "headMs": 1.9716,
+    "ratio": 0.7111351191286935,
+    "aa": 0.9810390283522407,
+    "bb": 1.0258838826225387,
+    "same": true,
+    "wall": {
+     "referenceMs": 2.807,
+     "headMs": 1.989,
+     "ratio": 0.7115646733265338,
+     "aa": 0.9903177850388567,
+     "bb": 1.0119539490218215
+    }
+   },
+   {
+    "id": "fixture/pele-110.mmd",
+    "rounds": 9,
+    "referenceMs": 14.6645,
+    "headMs": 8.2723,
+    "ratio": 0.5667918338656921,
+    "aa": 1.0120774509636623,
+    "bb": 0.9895560932936108,
+    "same": true,
+    "wall": {
+     "referenceMs": 14.66,
+     "headMs": 8.27,
+     "ratio": 0.5666731083118888,
+     "aa": 1.0122194221156704,
+     "bb": 0.9894794235352811
+    }
+   },
+   {
+    "id": "fixture/pele-119.mmd",
+    "rounds": 18,
+    "referenceMs": 6.8179,
+    "headMs": 4.7155,
+    "ratio": 0.6889404789721796,
+    "aa": 1.0039647602149322,
+    "bb": 0.9877187786748715,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.815,
+     "headMs": 4.712,
+     "ratio": 0.688736890412265,
+     "aa": 1.0035002578640033,
+     "bb": 0.9878728437982178
+    }
+   },
+   {
+    "id": "fixture/pele-128.mmd",
+    "rounds": 20,
+    "referenceMs": 4.2001,
+    "headMs": 3.2757,
+    "ratio": 0.7782760883625344,
+    "aa": 0.9979162432382965,
+    "bb": 1.0028788276018452,
+    "same": true,
+    "wall": {
+     "referenceMs": 4.197,
+     "headMs": 3.271,
+     "ratio": 0.7782934897163406,
+     "aa": 0.9979652742994869,
+     "bb": 1.0029107976897271
+    }
+   },
+   {
+    "id": "fixture/pele-3-grouped-fan-in.mmd",
+    "rounds": 5,
+    "referenceMs": 28.297,
+    "headMs": 17.5695,
+    "ratio": 0.6130200180967188,
+    "aa": 1.0519143768692882,
+    "bb": 0.9725273936571741,
+    "same": true,
+    "wall": {
+     "referenceMs": 28.294,
+     "headMs": 17.664,
+     "ratio": 0.6130059745738174,
+     "aa": 1.05189451777971,
+     "bb": 0.9724846309627054
+    }
+   },
+   {
+    "id": "fixture/pele-82.mmd",
+    "rounds": 10,
+    "referenceMs": 12.1717,
+    "headMs": 8.8104,
+    "ratio": 0.6939266121835463,
+    "aa": 1.0299595689187488,
+    "bb": 0.9989979369816013,
+    "same": true,
+    "wall": {
+     "referenceMs": 12.25,
+     "headMs": 8.807,
+     "ratio": 0.6938250986331393,
+     "aa": 1.02474928226394,
+     "bb": 0.9989962350486461
+    }
+   },
+   {
+    "id": "fixture/xmiksay-mermaid-397.mmd",
+    "rounds": 5,
+    "referenceMs": 236.3647,
+    "headMs": 168.0123,
+    "ratio": 0.684789810870806,
+    "aa": 1.027441571056244,
+    "bb": 1.0371760903358551,
+    "same": true,
+    "wall": {
+     "referenceMs": 237.638,
+     "headMs": 168.93,
+     "ratio": 0.6996265459878394,
+     "aa": 1.022483507033348,
+     "bb": 1.0384020523766622
+    }
+   },
+   {
+    "id": "fixture/zombie-mermaid-1391.mmd",
+    "rounds": 12,
+    "referenceMs": 11.4434,
+    "headMs": 7.2337,
+    "ratio": 0.6108956940668007,
+    "aa": 1.0038301164770531,
+    "bb": 0.9945563493517424,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.463,
+     "headMs": 7.23,
+     "ratio": 0.6107619112807279,
+     "aa": 1.00383712056033,
+     "bb": 0.9945739347335418
+    }
+   },
+   {
+    "id": "fixture/zombie-mermaid-1392.mmd",
+    "rounds": 13,
+    "referenceMs": 8.2513,
+    "headMs": 5.5188,
+    "ratio": 0.6678935625102953,
+    "aa": 0.9852979672253617,
+    "bb": 0.990038525844896,
+    "same": true,
+    "wall": {
+     "referenceMs": 8.249,
+     "headMs": 5.516,
+     "ratio": 0.6673919962436485,
+     "aa": 0.9853853793344649,
+     "bb": 0.9899396049202552
+    }
+   },
+   {
+    "id": "fixture/zombie-mermaid-1393.mmd",
+    "rounds": 13,
+    "referenceMs": 10.2623,
+    "headMs": 6.2188,
+    "ratio": 0.6059807552762726,
+    "aa": 1.0011780899289935,
+    "bb": 0.9911975924279879,
+    "same": true,
+    "wall": {
+     "referenceMs": 10.265,
+     "headMs": 6.213,
+     "ratio": 0.6056712416526263,
+     "aa": 0.9987923457173433,
+     "bb": 0.9904963976544251
+    }
+   },
+   {
+    "id": "fixture/zombie-mermaid-2110.mmd",
+    "rounds": 10,
+    "referenceMs": 11.4274,
+    "headMs": 7.4706,
+    "ratio": 0.6437277652813822,
+    "aa": 1.0120245854148497,
+    "bb": 1.049237643591611,
+    "same": true,
+    "wall": {
+     "referenceMs": 11.425,
+     "headMs": 7.467,
+     "ratio": 0.64364681409586,
+     "aa": 1.0127469674790424,
+     "bb": 1.0509093933156912
+    }
+   },
+   {
+    "id": "fixture/zombie-mermaid-57.mmd",
+    "rounds": 36,
+    "referenceMs": 3.4861,
+    "headMs": 1.9054,
+    "ratio": 0.5420818485022905,
+    "aa": 0.9799978236174807,
+    "bb": 0.938659376507931,
+    "same": true,
+    "wall": {
+     "referenceMs": 3.484,
+     "headMs": 1.904,
+     "ratio": 0.5419587228097777,
+     "aa": 0.9802297866660525,
+     "bb": 0.9388351218131472
+    }
+   },
+   {
+    "id": "fixture/zombie-mermaid-629.mmd",
+    "rounds": 19,
+    "referenceMs": 6.7291,
+    "headMs": 4.4068,
+    "ratio": 0.6493592936761725,
+    "aa": 0.997232051272322,
+    "bb": 0.9815892595986152,
+    "same": true,
+    "wall": {
+     "referenceMs": 6.724,
+     "headMs": 4.405,
+     "ratio": 0.6493313744744725,
+     "aa": 0.9970421281041426,
+     "bb": 0.9818484724655948
+    }
+   }
+  ],
+  "mode": "cold",
+  "set": "corpus",
+  "inputs": 217,
+  "failures": 0,
+  "errors": {},
+  "identicalOutput": 217,
+  "timeRatio": 0.622,
+  "interval95": [
+   0.611,
+   0.633
+  ],
+  "aaRatio": 1.004,
+  "aaInterval95": [
+   1,
+   1.008
+  ],
+  "aaBand": 1.084,
+  "slowerThanBand": 0,
+  "fasterThanBand": 216,
+  "selfFlags": 18,
+  "worst": [],
+  "otherThreadsShare": {
+   "reference": 0.297,
+   "head": 0.331
+  },
+  "wall": {
+   "timeRatio": 0.622,
+   "interval95": [
+    0.61,
+    0.632
+   ],
+   "aaRatio": 1.004,
+   "aaInterval95": [
+    1,
+    1.009
+   ],
+   "aaBand": 1.083,
+   "slowerThanBand": 0,
+   "fasterThanBand": 216,
+   "selfFlags": 20,
+   "worst": []
+  },
+  "runSeconds": 131.3
+ },
  "g8": {
   "gatePassed": true,
   "exceeded": 0,
-  "initialGzip": 7913,
-  "medianFamilyGzipDelta": -5162,
-  "flowchartGzipDelta": 69763,
-  "stateGzipDelta": 73810,
-  "flowchartRequests": 32
+  "initialGzip": 7911,
+  "medianFamilyGzipDelta": -5925,
+  "flowchartGzipDelta": 69958,
+  "stateGzipDelta": 74003,
+  "flowchartRequests": 33
  },
  "defaults": {
   "commonInputs": 216,
@@ -113,31 +3897,31 @@
     "renderer": "base",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 40,
-    "medianMs": 0.17,
+    "totalMs": 29,
+    "medianMs": 0.11,
     "gmVsBase": 1,
-    "peakRssMB": 295.6,
-    "heapAfterGcMB": 60.3
+    "peakRssMB": 293.8,
+    "heapAfterGcMB": 61.4
    },
    {
     "renderer": "head",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 15,
-    "medianMs": 0.06,
-    "gmVsBase": 0.356,
-    "peakRssMB": 273.6,
-    "heapAfterGcMB": 57
+    "totalMs": 13,
+    "medianMs": 0.04,
+    "gmVsBase": 0.397,
+    "peakRssMB": 273.5,
+    "heapAfterGcMB": 57.8
    },
    {
     "renderer": "basalt",
     "inputs": 216,
     "failures": 0,
-    "totalMs": 19,
-    "medianMs": 0.07,
-    "gmVsBase": 0.459,
-    "peakRssMB": 270,
-    "heapAfterGcMB": 57.2
+    "totalMs": 11,
+    "medianMs": 0.04,
+    "gmVsBase": 0.35,
+    "peakRssMB": 274.3,
+    "heapAfterGcMB": 57.9
    }
   ]
  },
