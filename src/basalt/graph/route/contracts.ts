@@ -96,22 +96,34 @@ export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<
   const entry = state.captureRoutes()
   const certificates = applyDirectRouteContracts(state, parallel.tracksSeated ? { preserveStraightRoutes: true } : undefined)
   let after: Partial<RouteContractMetrics> = measure(measureRouteContractBudgets)
-  const change = (metric: RubricMetric): number => {
-    const first = (before as PassMetrics)[metric], last = (after as PassMetrics)[metric]
-    if (first === undefined || last === undefined || !Number.isFinite(first) || !Number.isFinite(last)) throw new LayoutPassContractError('applyRouteContracts', 'measurement', `Layout pass 'applyRouteContracts' has no finite measurement for ${metric}`)
-    return (metric === 'straight' || metric === 'portRate' ? -1 : 1) * (last - first)
-  }
-  const budgets = Object.entries(ROUTE_CONTRACT_METRIC_BUDGETS) as Array<[RubricMetric, MetricBudget]>
-  if (!budgets.some(([metric]) => change(metric) > 1e-6)) return { before, after, certificates }
+  const budgeted = Object.keys(ROUTE_CONTRACT_METRIC_BUDGETS) as RubricMetric[]
+  if (!budgeted.some(metric => routeContractMetricChange(before, after, metric) > 1e-6)) return { before, after, certificates }
   after = { ...after, ...measure(measureRouteContractConditions) }
   before = { ...before, ...state.readRoutes(entry, () => measure(measureRouteContractConditions)) }
-  let failure: LayoutMetricBudgetError | undefined
-  for (const [metric, budget] of budgets) {
-    const conditions: readonly RubricMetric[] = budget === 'improve-only' || !budget.whenImproves ? [] : typeof budget.whenImproves === 'string' ? [budget.whenImproves] : budget.whenImproves
-    const improvement = Math.max(0, ...conditions.map(metric => -change(metric)))
-    const allowance = budget === 'improve-only' || budget.whenImproves && improvement <= 1e-6 ? 0 : budget.worsenBy * (budget.perImprovement ? Math.floor(improvement + 1e-6) : 1)
-    if (change(metric) > allowance + 1e-6) failure ??= new LayoutMetricBudgetError('applyRouteContracts', metric, (before as PassMetrics)[metric]!, (after as PassMetrics)[metric]!, allowance)
-  }
+  const failure = routeContractBudgetFailure(before, after)
   if (failure) throw failure
   return { before, after, certificates }
+}
+
+/** How far `metric` worsened from `before` to `after`: positive is worse.
+ * Straight runs and the port rate are better when higher. A missing or
+ * non-finite reading fails closed. */
+export function routeContractMetricChange(before: PassMetrics, after: PassMetrics, metric: RubricMetric): number {
+  const first = before[metric], last = after[metric]
+  if (first === undefined || last === undefined || !Number.isFinite(first) || !Number.isFinite(last)) throw new LayoutPassContractError('applyRouteContracts', 'measurement', `Layout pass 'applyRouteContracts' has no finite measurement for ${metric}`)
+  return (metric === 'straight' || metric === 'portRate' ? -1 : 1) * (last - first)
+}
+
+/** The route-contract stage's metric budget: the first budgeted metric that
+ * worsened past its allowance, or none. 'improve-only' allows no worsening.
+ * `worsenBy` is allowed only while one of `whenImproves` improves, and with
+ * `perImprovement` once for each whole unit the best of them improved. */
+export function routeContractBudgetFailure(before: PassMetrics, after: PassMetrics, budgets: Partial<Record<RubricMetric, MetricBudget>> = ROUTE_CONTRACT_METRIC_BUDGETS): LayoutMetricBudgetError | undefined {
+  for (const [metric, budget] of Object.entries(budgets) as Array<[RubricMetric, MetricBudget]>) {
+    const conditions: readonly RubricMetric[] = budget === 'improve-only' || !budget.whenImproves ? [] : typeof budget.whenImproves === 'string' ? [budget.whenImproves] : budget.whenImproves
+    const improvement = Math.max(0, ...conditions.map(condition => -routeContractMetricChange(before, after, condition)))
+    const allowance = budget === 'improve-only' || budget.whenImproves && improvement <= 1e-6 ? 0 : budget.worsenBy * (budget.perImprovement ? Math.floor(improvement + 1e-6) : 1)
+    if (routeContractMetricChange(before, after, metric) > allowance + 1e-6) return new LayoutMetricBudgetError('applyRouteContracts', metric, before[metric]!, after[metric]!, allowance)
+  }
+  return undefined
 }

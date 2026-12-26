@@ -25,6 +25,7 @@ import { graphEdgeTextBlock } from '../graph-text.ts'
 import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { MermaidGraph, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import type { MetricBudget, RubricMetric } from '../layout/pass.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
@@ -50,6 +51,45 @@ describe('source-aware ELK child order', () => {
     const elk = convertToElkFormat(parseMermaid('flowchart TD\nsubgraph Z\nB\nA\nA --> B\nend\nC\nC --> A'))
     expect(elk.children!.map(node => node.id)).toEqual(['C', 'Z'])
     expect(elk.children!.find(node => node.id === 'Z')!.children!.map(node => node.id)).toEqual(['A', 'B'])
+  })
+})
+
+// The route-contract stage keeps its routes only within these budgets
+// (ROUTE_CONTRACT_METRIC_BUDGETS); a failure rolls the stage back. Each
+// expected allowance is worked out from the rule, not read from the code.
+describe('route-contract budget arithmetic', () => {
+  const { routeContractBudgetFailure, routeContractMetricChange } = routeContractStage
+  const base = { hard: 3, crossings: 4, endpointApproaches: 2, opposingOverlaps: 1, parallelOverlaps: 2, straight: 6, bends: 10, portRate: 5 }
+  type Metrics = Partial<typeof base>
+  const parallelBudget = { crossings: { worsenBy: 1, whenImproves: 'parallelOverlaps', perImprovement: true } } as const
+  const cases: Array<{ name: string; change: Metrics; fails: { metric: RubricMetric; allowance: number } | null; budgets?: Partial<Record<RubricMetric, MetricBudget>> }> = [
+    { name: 'nothing changes', change: {}, fails: null },
+    { name: 'rate improvements are allowed', change: { portRate: 7, straight: 8 }, fails: null },
+    { name: 'an unbudgeted metric may worsen', change: { crossings: 9, opposingOverlaps: 4 }, fails: null },
+    { name: 'a lost straight run with nothing better', change: { straight: 5 }, fails: { metric: 'straight', allowance: 0 } },
+    { name: 'one straight run per crossing removed', change: { straight: 4, crossings: 2 }, fails: null },
+    { name: 'two straight runs for one crossing', change: { straight: 4, crossings: 3 }, fails: { metric: 'straight', allowance: 1 } },
+    { name: 'only the best improvement counts, not their sum', change: { straight: 3, crossings: 3, hard: 2 }, fails: { metric: 'straight', allowance: 1 } },
+    { name: 'four bends per endpoint approach repaired', change: { bends: 14, endpointApproaches: 1 }, fails: null },
+    { name: 'five bends for one approach', change: { bends: 15, endpointApproaches: 1 }, fails: { metric: 'bends', allowance: 4 } },
+    { name: 'ports yield to fewer bends', change: { portRate: 4, bends: 9 }, fails: null },
+    { name: 'ports yield to fewer opposing overlaps', change: { portRate: 4, opposingOverlaps: 0 }, fails: null },
+    { name: 'ports yield one unit whatever the bends saved', change: { portRate: 3, bends: 6 }, fails: { metric: 'portRate', allowance: 1 } },
+    { name: 'ports do not yield to nothing', change: { portRate: 4 }, fails: { metric: 'portRate', allowance: 0 } },
+    { name: 'improve-only allows no worsening', change: { portRate: 4, bends: 0 }, fails: { metric: 'portRate', allowance: 0 }, budgets: { portRate: 'improve-only' } },
+    { name: 'each extra crossing needs a repaired parallel overlap', change: { crossings: 6, parallelOverlaps: 0 }, fails: null, budgets: parallelBudget },
+    { name: 'two crossings for one overlap', change: { crossings: 6, parallelOverlaps: 1 }, fails: { metric: 'crossings', allowance: 1 }, budgets: parallelBudget },
+    { name: 'bend reduction does not pay for a crossing', change: { crossings: 5, bends: 0 }, fails: { metric: 'crossings', allowance: 0 }, budgets: parallelBudget },
+  ]
+  test.each(cases)('$name', ({ change, fails, budgets }) => {
+    const failure = routeContractBudgetFailure(base, { ...base, ...change }, budgets)
+    expect(failure ? { metric: failure.metric, allowance: failure.allowance } : null).toEqual(fails)
+  })
+
+  test('a missing or non-finite reading fails closed', () => {
+    expect(() => routeContractMetricChange(base, { ...base, straight: Number.NaN }, 'straight')).toThrow(/no finite measurement for straight/)
+    const { hard: _missing, ...noHard } = base
+    expect(() => routeContractBudgetFailure(noHard, { ...noHard, straight: 5 })).toThrow(/no finite measurement for hard/)
   })
 })
 
