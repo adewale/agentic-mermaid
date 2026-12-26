@@ -2400,6 +2400,32 @@ outside the timer. Decision 75's rule stands for merging: a change to geometry, 
 decisions 45–47, comes back to the owner. The engineering log is
 `docs/project/basalt-perf-programme.md`.
 
+**77. ER: do better before it merges (26 December).** The ER cutover (`basalt/kit-cutover`
+e9dafdef8) passed its CI pass with identical output, but against its parent 5ba757a3d it
+renders about 3% slower on repeats and downloads +6.8 KB gzip for ER and +4.1 KB for Block.
+The owner asked for a better result before the merge: the lane finds where the new ER path
+spends the extra time and bytes and removes it, with output unchanged; the owner's earlier
+rule (no slower than `da600fbee`) still holds.
+
+**78. Decision 71 extends to the old Flowchart/State layout and the gates (26 December).**
+The owner approved deleting the old Flowchart/State layout orchestration (layoutGraphSync's
+Flowchart/State path, the passes only it reaches, the per-stage parity tools) with the
+painter, and moving the gates that compared against it (G1a, G1b and the heap gate) to a
+pinned reference revision, `5ba757a3d`, built in CI and cached by revision, with no outputs
+committed. The tests that lose their subject go; checks of live code keep a direct test.
+
+**79. G's narrower final check (26 December).** When candidate certification already covered
+a Flowchart or State layout, the final family check folds the stored layout instead of
+copying the projection; titled or uncertified diagrams keep the complete check. A defect
+written after selection is then caught by the paint certificate when one is asked for, not
+by the final check. Approved by the owner under decisions 45-47.
+
+**80. The routing geometry experiment (26 December).** The owner authorised the experiment
+on the two pieces planning alone cannot reach (perf log row 12): the whole-diagram fixed
+point of bundling and route contracts that settles Z routes, and caption seats (121 moved
+after placement). It runs on a branch with the full quality comparison and galleries;
+merging geometry still comes back to the owner (decision 75).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
