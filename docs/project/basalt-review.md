@@ -3857,3 +3857,38 @@ Response:
 - How to confirm: perturbing a caption offset in `linear.ts` fails the test.
 
 Response:
+
+## Round 31 — 2026-12-26 — the ER cutover and the round-30 fixes
+
+Targets, each against 290d0115a: the ER cutover, `basalt/kit-cutover`
+a179fd2cf; and the round-30 fixes on the direct-render port,
+`basalt/construct` d16a26794..d48279711. The ER cutover changes no output: 690
+ER sources (440 from tests, docs and eval, 250 generated) over 15 surfaces
+match the base, except the cutover's own regression source, on which the base
+is not deterministic even in one fresh process (a certificate-asked receipt
+throws "rendering is not deterministic") and the candidate is stable; the
+lane's attribution to the deleted layout moving shared shape-profile points
+holds. Every entry (sync, async, lazy chunk, preview worker, verify, ASCII)
+loads ER's Basalt layout and none reaches a deleted module. The five R30-2/3
+deletions fall back to the general path with no guard lost; the R30-4 test is
+sound. Both reviewers found R31-1 independently.
+
+### R31-1. Minor. The receipt's node limit now excludes the receipt's own parts, so about 48 more caller nodes pass
+
+- Where: `src/render-contract.ts` at d48279711: `receiptCharacters` (1264), `admittedOutputOptions` (1279-1290), the appearance context's share (2088-2095) and the request's spelled-out key lengths (2208-2219).
+- Claim: R30-1 charges the internal receipt parts by characters only and admits `{ outputOptions }` on a fresh budget, so the whole-receipt node and value totals (`FAMILY_DATA_MAX_NODES`, `JSON_CONFIG_ADMISSION_LIMITS.maxNodes`) no longer count the ~48 internal nodes. The budget is also a hand-written sum of key names that must match the receipt literal built lazily at 2224-2241: one hand-kept copy of the admission rule replaced by another. Separately (already at the base), the `/aggregate limit/` test at 1284 also matches the node message, so a node overflow is reported as `DiagramWorkLimitError('sourceCharacters')`.
+- Evidence: `layoutMermaidWithReceipt('flowchart TD\nA-->B', { regions })` with nested arrays of `{}` or `0`: base (290d0115a and d16a26794) last accepts 99,924 and rejects 99,925 with `JsonConfigAdmissionError … $.outputOptions.regions[24][3924] exceeds the aggregate 100000-node limit`; d48279711 accepts up to 99,972. The character boundary is identical on both. Introduced by `1712443e4`.
+- Suggested change: admit `outputOptions` with a budget seeded from the totals the context already recorded (characters, nodes, values), so the walk enforces every aggregate limit; compute the internal share from the receipt object (the literal less its two source strings), not from key names, and delete the spelled-out sums; narrow the regex to the character message.
+- How to confirm: a row in `diagram-work-limits.test.ts`'s layout-limit table: regions of 99,925 leaves refused with the `$.outputOptions…` node error (fails at d48279711), and 100,500 reported as a node error, not `sourceCharacters`.
+
+Response:
+
+### R31-2. Minor. ER's painter keeps the deleted pipeline's fallback caption search, which no input reaches
+
+- Where: `src/basalt/families/er/paint.ts:122` (`retainedErRelationshipLabels(diagram) ?? separateRelationshipLabels(...)`); `src/basalt/families/er/labels.ts` 68-111 (`positionedErCaptionScene`, `retainedErRelationshipLabels`, `separateRelationshipLabels`); `src/er/types.ts:109` (`labelPlacement?: 'shaft-aware'`, documented as the removed backend's); `src/positioned-views/er.ts:21`.
+- Claim: ER has one caption producer, `finalizeErCaptions`, which writes a final centre for every labelled route of two or more points (the search stores a centre even for a failed seat, and every step that clears one finalizes again). The layout projection throws `ER_LABEL_LAYOUT_MISSING` on a missing centre; paint, for the same state, silently re-runs the old search with `shaftAware = false`. Two surfaces, opposite policies, in a branch that cannot run. The fallback, `labelPlacement` and the positioned caption scene now serve only `er-label-reservations.test.ts` (which builds `labelPlacement` by hand and asserts it undefined at 104) and `er-subgraph-tolerance.test.ts`. Already present at 290d0115a; the cutover is where it should go.
+- Evidence: 4,610 successful renders of 690 ER sources in seven ways (SVG, hand-drawn, strict safety, strict security, compact, layout JSON with regions and actions, `verify`): `retainedErRelationshipLabels` called 4,686 times, undefined 0 times; `separateRelationshipLabels` reached 0 times. 269 layouts (22 real, 247 generated): every labelled route has a final centre. No public API hands paint a caller's layout. No non-test caller besides paint.ts:122; no writer of `labelPlacement` in src.
+- Suggested change: paint reads `finalLabelPosition` as the projection does and treats a missing centre as `ER_LABEL_LAYOUT_MISSING`; delete `separateRelationshipLabels`, `positionedErCaptionScene`, `retainedErRelationshipLabels` and `labelPlacement`; point the two tests at `placeRelationshipLabels` or the layout.
+- How to confirm: `git grep separateRelationshipLabels labelPlacement` finds nothing in src; the ER corpus SVG digest is unchanged.
+
+Response:
