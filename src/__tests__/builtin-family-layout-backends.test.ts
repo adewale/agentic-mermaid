@@ -82,6 +82,8 @@ test.each([
 describe.each([
   ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
   ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['flowchart', 'flowchart LR\naccTitle: Named\nsubgraph S[Group **one**]\nA[Alpha **bold**] -->|sent *it*| B(Beta)\nend\nB --> C{Choice}\nstyle A fill:#0f0\nstyle S fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['state', 'stateDiagram-v2\nstate Outer {\n[*] --> A\nA --> B : go *now*\n}\nnote right of A : A **note**\nstyle A fill:#0f0', ['nodes', 'edges', 'groups', 'notes', 'title']],
   ['class', 'classDiagram\naccTitle: Named\nnamespace Zoo {\nclass Animal["An **animal**"] {\n+name: String\n+eat(food) bool\n}\n}\nAnimal "1" <|-- "0..*" Dog : is a\nnote for Dog "Loud"\nstyle Dog fill:#0f0', ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle']],
 ] as const)('a host draws the %s layout its published hook returned', (id, body, parts) => {
   type Fields = Record<string, unknown>
@@ -103,8 +105,9 @@ describe.each([
       expect(() => draw({ ...view, [part]: Array.isArray(value) ? [...value] : undefined }), part).toThrow(GraphLayoutNotRetainedError)
     }
   })
-  // Test assertions freeze every value of an Agentflow view.
-  if (id !== 'agentflow') test('and none with a drawn value edited in place', () => {
+  // Test assertions freeze every value of an Agentflow, Flowchart or State view.
+  const editable = id === 'swimlane' || id === 'class'
+  if (editable) test('and none with a drawn value edited in place', () => {
     const paths: string[][] = []
     const visit = (value: unknown, path: string[]): void => {
       if (typeof value !== 'object' || value === null) return
@@ -125,7 +128,7 @@ describe.each([
   })
   // Each value reads as it was the first time and edited after that, so no
   // comparison can notice; the drawing must not read the host's objects.
-  if (id !== 'agentflow') test('and never an edit that hides from the comparison', () => {
+  if (editable) test('and never an edit that hides from the comparison', () => {
     const hide = (value: Fields): Fields => {
       for (const [key, child] of Object.entries(value)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) value[key] = hide(child as Fields)
       const read = new Set<PropertyKey>()

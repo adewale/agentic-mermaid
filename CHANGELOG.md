@@ -77,7 +77,8 @@ read **Breaking changes** before upgrading.
     `'native'`;
   - the upstream family index marks a header Agentic Mermaid draws with
     `agenticStatus: 'builtin'`, was `'native'`.
-- **An edited Class, Swimlane or Agentflow layout is no longer drawn.**
+- **An edited Class, Flowchart, State, Swimlane or Agentflow layout is no
+  longer drawn.**
   `lowerScene` draws only the layout its own `layout` hook returned, on that
   canvas or on one with another `width` and `height`. A copy, a layout with a
   replaced part (such as `nodes`, `edges` or `classes`), or one edited in place
