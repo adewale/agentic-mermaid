@@ -31,11 +31,16 @@ export function createSvgStyleScopeHash(): { append: (text: string) => void; fin
   return {
     append(text) {
       if (result !== undefined) throw new Error('Style scope hash is already finished')
+      // The lanes stay local through the loop: a closure variable is a heap
+      // slot read and written per character.
+      let a = h1, b = h2
       for (let i = 0; i < text.length; i++) {
         const code = text.charCodeAt(i)
-        h1 = Math.imul(h1 ^ code, 2654435761)
-        h2 = Math.imul(h2 ^ code, 1597334677)
+        a = Math.imul(a ^ code, 2654435761)
+        b = Math.imul(b ^ code, 1597334677)
       }
+      h1 = a
+      h2 = b
     },
     finish() {
       if (result !== undefined) return result

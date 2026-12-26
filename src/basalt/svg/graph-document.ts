@@ -14,7 +14,7 @@ import { renderMultilineText, type PreparedTextEmission } from '../../multiline-
 import type { OutputSecurityDiagnostic } from '../../output-security.ts'
 import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import { relationAccessibility } from '../../scene/accessibility.ts'
-import { connectorMarkerReadRegions, connectorPaintReadBounds, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds } from '../../scene/bounds.ts'
+import { connectorMarkerReadRegions, connectorPaintReadBounds, createPathBoundsRead, paintedBox, paintedStrokeExtent, ribbonCubicPointBounds, typedPathArgumentCount } from '../../scene/bounds.ts'
 import { connectorPathContours, readConnectorContour, visitProjectedConnectorPoints, type ConnectorPathProjectionSegment } from '../../scene/connector-geometry.ts'
 import { retainDirectPaintReadEmission } from '../../scene/direct-paint-emission.ts'
 import { drawingHeaderFields, type DrawingFactory, type GraphConnectorRecipe, type GraphDiamondNodeFactory, type GraphGroupDrawingFactory, type GraphHeaderBandRecipe, type GraphIconFallbackNodeFactory, type GraphImageNodeFactory, type GraphKnownIconNodeFactory, type GraphNumericNodeFactory, type GraphRectangleNodeFactory, type GraphSemanticPathNodeFactory, type GraphSemanticPathNodeRecipe, type GraphStateNoteLeaderRecipe } from '../../scene/drawing.ts'
@@ -54,7 +54,7 @@ import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, subgraphG
 import { lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
-type PieceKind = 'command' | 'number' | 'separator'
+type PieceKind2 = 'command' | 'number' | 'separator'
 /** A written mark: its bytes, and what the walk needs to record its paint. */
 export interface Mark {
   readonly group: false
@@ -215,16 +215,22 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   interface WrittenPaint { readonly written: LeafPaint; readonly attrs: string; readonly hidden: boolean; closed?: number | null; open?: number | null }
   const paints = new Map<string, WrittenPaint>()
   const part = (value: string | undefined): string => value === undefined ? '\u0000' : '\u0001' + value
-  const paintOf = ({ fill, stroke, strokeWidth, strokeDasharray }: LeafPaint): WrittenPaint => {
-    const key = part(fill) + part(stroke) + part(strokeWidth) + part(strokeDasharray)
-    let found = paints.get(key)
+  // The paint program hands most marks one of a few shared paint objects.
+  const sameObject = new Map<LeafPaint, WrittenPaint>()
+  const paintOf = (source: LeafPaint): WrittenPaint => {
+    let found = sameObject.get(source)
     if (found) return found
+    const { fill, stroke, strokeWidth, strokeDasharray } = source
+    const key = part(fill) + part(stroke) + part(strokeWidth) + part(strokeDasharray)
+    found = paints.get(key)
+    if (found) { sameObject.set(source, found); return found }
     const written: { fill?: string; stroke?: string; strokeWidth?: string; strokeDasharray?: string } = {}
     if (fill !== undefined) written.fill = colour(fill)
     if (stroke !== undefined) written.stroke = colour(stroke)
     if (strokeWidth !== undefined) written.strokeWidth = formatSvgNumericAttribute('stroke-width', strokeWidth)
     if (strokeDasharray !== undefined) written.strokeDasharray = formatSvgNumericAttribute('stroke-dasharray', strokeDasharray)
     paints.set(key, found = { written, attrs: attribute('fill', written.fill) + attribute('stroke', written.stroke) + attribute('stroke-width', written.strokeWidth) + attribute('stroke-dasharray', written.strokeDasharray), hidden: !shapePaints(written) })
+    sameObject.set(source, found)
     return found
   }
   /** The stroke's reach beyond an outline (paintedStrokeExtent), once per paint. */
@@ -283,11 +289,13 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     return undefined
   }
 
-  /** One written element of a shape: its bytes, its record and its paint. */
-  interface Piece { readonly svg: string; readonly geometry: PaintGeometryRead; readonly paint: LeafPaint }
-  const piece = (tag: 'rect' | 'circle' | 'ellipse' | 'line' | 'polygon' | 'path', attrs: string, geometry: PaintGeometryRead, source: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
+  /** One written element of a shape: its bytes, its paint, the box its
+   * written numbers span, and the record of them, made only when asked. */
+  type PieceKind = 'rect' | 'circle' | 'ellipse' | 'line' | 'polygon' | 'path'
+  interface Piece { readonly svg: string; readonly kind: PieceKind; readonly local: Rectangle | undefined; readonly paint: WrittenPaint; readonly read: () => PaintGeometryRead }
+  const piece = (kind: PieceKind, attrs: string, local: Rectangle | undefined, read: () => PaintGeometryRead, source: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
     const paint = paintOf(source)
-    return { svg: `<${tag}${attribute('class', className || undefined)}${attrs}${paint.attrs}${id === undefined ? '' : identity(id, role)} />`, geometry, paint: recordPaint(paint) }
+    return { svg: `<${kind}${attribute('class', className || undefined)}${attrs}${paint.attrs}${id === undefined ? '' : identity(id, role)} />`, kind, local, paint, read }
   }
   const rectPiece = (x: number, y: number, width: number, height: number, rx: number | undefined, ry: number | undefined, paint: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
     const sx = formatSvgNumber(x), sy = formatSvgNumber(y), sw = formatSvgNumber(width), sh = formatSvgNumber(height)
@@ -295,31 +303,55 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     const values: { x: number; y: number; width: number; height: number; rx?: number; ry?: number } = { x: Number(sx), y: Number(sy), width: Number(sw), height: Number(sh) }
     if (rx !== undefined) { const s = formatSvgNumber(rx); attrs += ` rx="${s}"`; values.rx = Number(s) }
     if (ry !== undefined) { const s = formatSvgNumber(ry); attrs += ` ry="${s}"`; values.ry = Number(s) }
-    return piece('rect', attrs, scalarRead('rect', values), paint, id, role, className)
+    return piece('rect', attrs, rectangleFromEdges(values.x, values.y, values.x + values.width, values.y + values.height), () => scalarRead('rect', values), paint, id, role, className)
   }
   const polygonPiece = (vertices: readonly Point[], paint: LeafPaint, id: string | undefined, role: SceneRole, className?: string): Piece => {
     if (vertices.length < 3) refuse()
-    const values = vertices.map(vertex => ({ x: n(vertex.x), y: n(vertex.y) }))
+    const values: Point[] = []
+    let list = '', left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+    for (const vertex of vertices) {
+      const sx = formatSvgNumber(vertex.x), sy = formatSvgNumber(vertex.y), x = Number(sx), y = Number(sy)
+      list += (values.length ? ' ' : '') + sx + ',' + sy
+      values.push({ x, y })
+      left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y)
+    }
     if (!describing) points += values.length
-    return piece('polygon', attribute('points', formatSvgNumericAttribute('points', values.map(value => `${value.x},${value.y}`).join(' '))), pointsRead('polygon', values), paint, id, role, className)
+    return piece('polygon', attribute('points', formatSvgNumericAttribute('points', list)), rectangleFromEdges(left, top, right, bottom), () => pointsRead('polygon', values), paint, id, role, className)
   }
   /** One primitive of a shape. `box` draws a rectangle as that slab frame. */
   const geometryPiece = (geometry: Geometry, paint: LeafPaint, id: string | undefined, role: SceneRole, className: string | undefined, box?: number): Piece => {
     switch (geometry.kind) {
       case 'rect': return box === undefined ? rectPiece(geometry.x, geometry.y, geometry.width, geometry.height, geometry.rx, geometry.ry, paint, id, role, className)
         : rectPiece(boxes.x[box]!, boxes.y[box]!, boxes.width[box]!, boxes.height[box]!, geometry.rx, geometry.ry, paint, id, role, className)
-      case 'circle': { const v = { cx: n(geometry.cx), cy: n(geometry.cy), r: n(geometry.r) }; return piece('circle', attribute('cx', v.cx) + attribute('cy', v.cy) + attribute('r', v.r), scalarRead('circle', v), paint, id, role, className) }
-      case 'ellipse': { const v = { cx: n(geometry.cx), cy: n(geometry.cy), rx: n(geometry.rx), ry: n(geometry.ry) }; return piece('ellipse', attribute('cx', v.cx) + attribute('cy', v.cy) + attribute('rx', v.rx) + attribute('ry', v.ry), scalarRead('ellipse', v), paint, id, role, className) }
-      case 'line': { const v = { x1: n(geometry.x1), y1: n(geometry.y1), x2: n(geometry.x2), y2: n(geometry.y2) }; return piece('line', attribute('x1', v.x1) + attribute('y1', v.y1) + attribute('x2', v.x2) + attribute('y2', v.y2), scalarRead('line', v), paint, id, role, className) }
+      case 'circle': {
+        const cx = formatSvgNumber(geometry.cx), cy = formatSvgNumber(geometry.cy), r = formatSvgNumber(geometry.r), v = { cx: Number(cx), cy: Number(cy), r: Number(r) }
+        return piece('circle', ` cx="${cx}" cy="${cy}" r="${r}"`, rectangleFromEdges(v.cx - v.r, v.cy - v.r, v.cx + v.r, v.cy + v.r), () => scalarRead('circle', v), paint, id, role, className)
+      }
+      case 'ellipse': {
+        const cx = formatSvgNumber(geometry.cx), cy = formatSvgNumber(geometry.cy), rx = formatSvgNumber(geometry.rx), ry = formatSvgNumber(geometry.ry), v = { cx: Number(cx), cy: Number(cy), rx: Number(rx), ry: Number(ry) }
+        return piece('ellipse', ` cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"`, rectangleFromEdges(v.cx - v.rx, v.cy - v.ry, v.cx + v.rx, v.cy + v.ry), () => scalarRead('ellipse', v), paint, id, role, className)
+      }
+      case 'line': {
+        const x1 = formatSvgNumber(geometry.x1), y1 = formatSvgNumber(geometry.y1), x2 = formatSvgNumber(geometry.x2), y2 = formatSvgNumber(geometry.y2), v = { x1: Number(x1), y1: Number(y1), x2: Number(x2), y2: Number(y2) }
+        return piece('line', ` x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`, rectangleFromEdges(Math.min(v.x1, v.x2), Math.min(v.y1, v.y2), Math.max(v.x1, v.x2), Math.max(v.y1, v.y2)), () => scalarRead('line', v), paint, id, role, className)
+      }
       case 'polygon': return polygonPiece(geometry.points, paint, id, role, className)
       default: return refuse()
     }
   }
-  /** A shape of one piece, measured through the record of what it wrote. */
+  /** A piece's painted envelope: the box its numbers span grown by its
+   * stroke's reach (shapePaintReadBounds without a transform). A line's
+   * butt-capped band and a transformed piece are read through the record. */
+  const pieceEnvelope = (only: Piece, transform: SceneTransform | undefined): Rectangle | undefined => {
+    if (transform || only.kind === 'line') return only.read().paintedBounds(only.paint.written, transform)
+    const local = only.local, reach = local && extent(only.paint, only.kind === 'polygon' || only.kind === 'path')
+    return reach === undefined ? undefined : grown(local!.x, local!.y, local!.right, local!.bottom, reach)
+  }
+  /** A shape of one piece. */
   const shapeMark = (id: string, role: SceneRole, owner: SceneOwner | undefined, make: () => Piece, transform?: SceneTransform): Token => place => {
-    const only = make(), hidden = !shapePaints(only.paint), bounds = hidden ? undefined : only.geometry.paintedBounds(only.paint, transform)
+    const only = make(), hidden = only.paint.hidden, bounds = hidden ? undefined : pieceEnvelope(only, transform)
     return leaf(place, only.svg, 1, false, hidden, bounds, records() ? () => ({ group: false, kind: 'shape', id: partId(id, role), role, ...(owner ? { owner } : {}), svg: only.svg, elements: 1, text: false, hidden, ...(bounds ? { bounds } : {}),
-      reads: { kind: 'shape', geometry: only.geometry, paint: only.paint, ...(hidden ? {} : { pieceEnvelopes: [bounds] }) },
+      reads: { kind: 'shape', geometry: only.read(), paint: recordPaint(only.paint), ...(hidden ? {} : { pieceEnvelopes: [bounds] }) },
       ...(transform ? { matrix: transformMatrix(transform) } : {}) }) : undefined)
   }
   /** A rectangle written from its numbers: its envelope is its frame grown by
@@ -369,13 +401,39 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     }
   }
   /** A source compound as one mark. `fields` are each piece's declared
-   * geometry fields, which its signature spells in that order. */
+   * geometry fields, which its signature spells in that order. Its envelope
+   * is the union of its pieces' boxes grown by the widest reach of its own
+   * and its pieces' paints (paintedPathEnvelope). */
   const compoundMark = (id: string, role: SceneRole, owner: SceneOwner | undefined, make: () => readonly Piece[], fields: readonly (readonly string[])[], summary: MarkPaint): Token => place => {
-    const pieces = make(), paints = pieces.map(each => each.paint), hidden = !shapePaints(summary) && paints.every(paint => !shapePaints(paint))
-    const read = compoundRead(pieces.map(each => each.geometry), fields, paints)
-    const bounds = hidden ? undefined : read.paintedBounds(summary, undefined), svg = pieces.map(each => each.svg).join('\n')
-    return leaf(place, svg, pieces.length, false, hidden, bounds, records() ? () => ({ group: false, kind: 'shape', id: partId(id, role), role, ...(owner ? { owner } : {}), svg, elements: pieces.length, text: false, hidden, ...(bounds ? { bounds } : {}),
-      reads: { kind: 'shape', geometry: read, paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: pieces.map(each => each.geometry.paintedBounds(each.paint, WORLD)) }) } }) : undefined)
+    const pieces = make(), hidden = !shapePaints(summary) && pieces.every(each => each.paint.hidden), svg = pieces.map(each => each.svg).join('\n')
+    let bounds: Rectangle | undefined
+    if (!hidden) {
+      if (summary.vectorEffect !== undefined) bounds = compoundRead(pieces.map(each => each.read()), fields, pieces.map(each => recordPaint(each.paint))).paintedBounds(summary, undefined)
+      else bounds = compoundEnvelope(pieces, summary)
+    }
+    return leaf(place, svg, pieces.length, false, hidden, bounds, records() ? () => {
+      const paints = pieces.map(each => recordPaint(each.paint)), children = pieces.map(each => each.read())
+      return { group: false, kind: 'shape', id: partId(id, role), role, ...(owner ? { owner } : {}), svg, elements: pieces.length, text: false, hidden, ...(bounds ? { bounds } : {}),
+        reads: { kind: 'shape', geometry: compoundRead(children, fields, paints), paint: summary, childPaints: paints, ...(hidden ? {} : { pieceEnvelopes: children.map((child, at) => child.paintedBounds(paints[at]!, WORLD)) }) } }
+    } : undefined)
+  }
+  const compoundEnvelope = (pieces: readonly Piece[], summary: MarkPaint): Rectangle | undefined => {
+    let left = 0, top = 0, right = 0, bottom = 0
+    for (let at = 0; at < pieces.length; at++) {
+      const local = pieces[at]!.local
+      if (!local) return undefined
+      if (at === 0) { left = local.x; top = local.y; right = local.right; bottom = local.bottom }
+      else { left = Math.min(left, local.x); top = Math.min(top, local.y); right = Math.max(right, local.right); bottom = Math.max(bottom, local.bottom) }
+    }
+    if (!pieces.length) return undefined
+    let base = (() => { const reach = paintedStrokeExtent(summary, true); return reach === undefined ? undefined : grown(left, top, right, bottom, reach) })()
+    if (!base) return undefined
+    for (const each of pieces) {
+      const reach = extent(each.paint, true), box = reach === undefined ? undefined : grown(left, top, right, bottom, reach)
+      if (!box) return undefined
+      base = rectangleFromEdges(Math.min(base.x, box.x), Math.min(base.y, box.y), Math.max(base.right, box.right), Math.max(base.bottom, box.bottom))
+    }
+    return base
   }
   type ShapeFields = Readonly<{ id: string; role: SceneRole; owner?: SceneOwner; geometry: Geometry; paint: MarkPaint; childPaints?: readonly MarkPaint[]; attributes?: Readonly<{ className?: string }>; transform?: unknown }>
   /** A shape as one mark. A source compound stays one mark, even with one
@@ -431,12 +489,34 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
   const documentPart = (id: string, role: SceneRole): Token => place => leaf(place, '', 0, false, true, undefined, records() ? () => document(id, role) : undefined)
 
   /** A path of one closed literal programme: its tokens are both the written
-   * `d` and what the checker replays. */
-  const pathPiece = (literal: (write: NodePathLiteralWrite) => void, paint: LeafPaint, id: string | undefined, role: SceneRole): Piece => {
-    const tokens: string[] = [], kinds: PieceKind[] = []
-    literal((part, kind) => { tokens.push(part); kinds.push(kind) })
-    const d = formatSvgNumericAttribute('d', tokens.join(''))
-    return piece('path', attribute('d', d), pathRead(d, tokens, kinds), paint, id, role)
+   * `d` and what the checker replays. One pass collects them and reads the
+   * box their numbers span, as the checker's reader replays them
+   * (ownedLiteralPathRead). A lane path spells its `d` from the layout's own
+   * numbers, `raw`, and its tokens from the formatted ones. */
+  const pathPiece = (literal: (write: NodePathLiteralWrite) => void, paint: LeafPaint, id: string | undefined, role: SceneRole, raw = false): Piece => {
+    const tokens: string[] = [], kinds: PieceKind2[] = [], reader = createPathBoundsRead()
+    let text = '', characters = 0, complete = true, command = '', args: number[] = []
+    literal((source, kind) => {
+      const part = raw && kind === 'number' ? formatSvgNumber(Number(source)) : source
+      text += source; tokens.push(part); kinds.push(kind); characters += part.length
+      if (!complete || kind === 'separator') return
+      if (kind === 'command') {
+        if (args.length) { complete = false; return }
+        command = part
+        if (part === 'Z' && !reader.command(part, args)) complete = false
+        return
+      }
+      const value = Number(part)
+      if (!Number.isFinite(value)) { complete = false; return }
+      args.push(value)
+      if (args.length === typedPathArgumentCount(command)) {
+        if (!reader.command(command, args)) complete = false
+        args = []
+      }
+    })
+    const d = formatSvgNumericAttribute('d', text)
+    if (characters !== d.length) throw new TypeError('Written path disagrees with its actual literal program')
+    return piece('path', attribute('d', d), complete && args.length === 0 ? reader.bounds : undefined, () => pathRead(d, tokens, kinds), paint, id, role)
   }
   const writtenVertex = (point: Point): Point => ({ x: n(point.x), y: n(point.y) })
   const semanticPiece = (program: SemanticNodePathProgram<Point>, paint: LeafPaint, id: string | undefined): Piece =>
@@ -468,7 +548,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
       shape(fields) {
         if (fields.geometry.kind !== 'path') return refuse()
         const program = fields.geometry.d
-        return shapeMark(fields.id, 'icon', fields.owner, () => { const d = formatSvgNumericAttribute('d', iconPathLiteral(program)); return piece('path', attribute('d', d), iconPathRead(d, program), fields.paint, fields.id, 'icon') }, pose)
+        return shapeMark(fields.id, 'icon', fields.owner, () => { const d = formatSvgNumericAttribute('d', iconPathLiteral(program)); return piece('path', attribute('d', d), undefined, () => iconPathRead(d, program), fields.paint, fields.id, 'icon') }, pose)
       },
       group: fields => group(iconGroupTag(icon.icon, x, y, scale), undefined, icon.id, 'icon', fields.children, true),
     }, undefined, undefined)
@@ -476,13 +556,8 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
 
   /** A pool lane's body, band or outline. Its template computes on the layout's
    * own numbers and its `d` is formatted afterwards, unlike every other path. */
-  const lanePath = (id: string, role: SceneRole, program: GroupLanePathProgram<GroupLaneFrame, Rectangle>, paint: LeafPaint): Token => shapeMark(id, role, undefined, () => {
-    let raw = ''
-    const tokens: string[] = [], kinds: PieceKind[] = []
-    visitGroupLanePathLiteral(program, (part, kind) => { raw += part; tokens.push(kind === 'number' ? formatSvgNumber(Number(part)) : part); kinds.push(kind) })
-    const d = formatSvgNumericAttribute('d', raw)
-    return piece('path', attribute('d', d), pathRead(d, tokens, kinds), paint, id, role)
-  })
+  const lanePath = (id: string, role: SceneRole, program: GroupLanePathProgram<GroupLaneFrame, Rectangle>, paint: LeafPaint): Token =>
+    shapeMark(id, role, undefined, () => pathPiece(write => visitGroupLanePathLiteral(program, write), paint, id, role, true))
   const band = (band: GraphHeaderBandRecipe): Token => {
     if (band.side !== undefined) return lanePath(band.id, 'group-header', { kind: 'side-band', frame: rectangleFromSize(band.x, band.y, band.width, band.height), radius: band.radius, side: band.side }, band.paint)
     return shapeMark(band.id, 'group-header', undefined, () => {
