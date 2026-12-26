@@ -32,8 +32,9 @@ in `basalt-lanes.md`. CI, timing and lanes run as separate cloud sessions.
     (+2.8 KB each on 25 December); median family -6.3 KB.
   - Memory: peak RSS 342 MB against 356 MB base; heap after GC 61.7 against
     62.8 MB; heap per render 2-4 KB (limit 5).
-  - G5: last run 24 December. Against `9dd3e47`, Mermaid 13 renders the
-    corpus in 0.069 and Pele in 0.031 of the time; the head in 0.634.
+  - G5: passes (25 December, `7304104ab`, Trident `dbf2015f0`): every
+    count equals the baseline candidate's. First renders: 2.9× Mermaid 13
+    in Node SVG (baseline 4.1×), 1.0× in PNG. The A1 report is in plan §9.
 - **Running.** One CI run for Swimlane placement (decisions 65, 67) and the
   direct-render port (decision 69) combined, on the next `basalt/construct`
   head; timing of both render labs; ER's cutover.

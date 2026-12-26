@@ -726,6 +726,79 @@ current pipeline before staffing A2. Continue while each cutover is faster
 than what it replaces. Stop and report if a correctness gate cannot be met, or
 if a family's Basalt path is not faster than its current one.
 
+### A1 report (26 December 2026, decision 72)
+
+Measured on `basalt-backend` `7304104ab` (code as at `ff1e59cad`), before the
+direct-render port. Ratios are new ÷ other; below 1.00 is faster.
+
+**Flowchart and State against the pre-Basalt pipeline (`9dd3e47`).** First
+render (finished-output reuse off, ELK cache off, a never-seen source each
+time), thread CPU, both commits twice in one process, 8 balanced orders, A/A
+0.999 and 1.002:
+
+| | Diagrams | Geomean [95%] | Range | Sum ratio |
+| --- | --- | --- | --- | --- |
+| Flowchart | 180 | 0.597 [0.585, 0.610] | 0.458–0.806 | 0.678 |
+| State | 37 | 0.640 [0.620, 0.662] | 0.517–0.799 | 0.672 |
+| Both | 217 | 0.604 [0.593, 0.616] | | 0.677 |
+
+No diagram is slower, and the SVG is byte-identical on 217 of 217.
+
+**Against Mermaid 13 and Pele (G5, Trident `dbf2015f0`, frozen baseline
+catalog).** Trident's own medians include our output cache answering
+repeated inputs (1,342 inputs are 662 sources), so the first-occurrence
+split is the comparison. Median ms per first render, ours / Mermaid 13 /
+Pele:
+
+| Lane | Flowchart (144) | State (26) | All 32 families, geomean ÷ M13 (baseline) |
+| --- | --- | --- | --- |
+| Node SVG | 2.54 / 0.65 / 0.22 (3.9×) | 7.53 / 1.25 / 0.45 (6.0×) | 2.92 (4.06) |
+| Chromium SVG | 2.05 / 0.60 / 0.30 (3.4×) | 5.80 / 1.25 / 0.60 (4.6×) | 2.38 (3.96) |
+| PNG | 6.05 / 6.05 / 3.95 (1.0×) | 13.8 / 9.45 / 6.15 (1.5×) | 1.00 (1.25) |
+
+Against Pele the Node SVG geomean is 11.4× (baseline 19.4×).
+
+**Gates (Flowchart and State).**
+
+| Gate | State | Evidence |
+| --- | --- | --- |
+| G1a, G1b | pass | digest `941988ad53012461` over 1,312 renders in three modes; G1b 0 of 818; 0 of 656 real diagrams changed in 16 looks (25 Dec, `0676869ea` and `ff1e59cad`) |
+| G2 | pass | units 21,239/0 in default, current and Basalt modes (25 Dec, `ff1e59cad`) |
+| G3 | pass | receipts and certificates equal across pipelines over 656 diagrams in 16 looks; 21,438 hostile values per pipeline, 0 differ (25 Dec) |
+| G4 | pass | 15,744 receipts identical in either order and after changed option objects; parity over 1,856 diagrams (25 Dec) |
+| G5 | pass | every Trident count equal to the baseline candidate's; Fidelity on the re-score of decision 37 (25 Dec, `7304104ab`) |
+| G6 | `quality:impact` passes; `track` not comparable | 0 of 656 changed in 16 looks; the tracker's baseline dates from 2 November (R14-4) |
+| G7(a) | pass | 0.645 [0.636, 0.655], A/A 1.000, 0 beyond the band (25 Dec, `ff1e59cad`, perf watch) |
+| G7(b) | pass when last run | 1.004 (24 Dec); repeat renders with receipt 0.528 after the memo (25 Dec) |
+| G8 | pass | within every ceiling; Flowchart +90.9 KB and State +94.9 KB gzip over `9dd3e47` (25 Dec) |
+
+**Where the remaining time goes.** Share of first-render thread time
+(Bun's sampling profiler, about 107,000 samples per column; "total" weights
+diagrams by their time, "typical" weights each diagram equally):
+
+| Stage | Flowchart total | typical | State total | typical |
+| --- | --- | --- | --- | --- |
+| Route passes, all | 46.9 | 28.3 | 49.7 | 39.3 |
+| of which route contracts | 10.5 | 5.8 | 13.3 | 11.3 |
+| ELK placement | 19.6 | 14.0 | 18.4 | 19.3 |
+| SVG writer | 7.7 | 13.4 | 8.7 | 11.1 |
+| Placement set-up | 5.1 | 8.2 | 4.5 | 6.2 |
+| Layout check and certification | 5.1 | 7.3 | 5.3 | 6.3 |
+| Text preparation and measurement | 4.6 | 6.3 | 4.3 | 5.1 |
+| Parse | 4.2 | 9.0 | 2.1 | 2.9 |
+| Source reading and normalization | 2.5 | 4.6 | 2.5 | 3.5 |
+| Request and receipt admission | 2.2 | 5.2 | 2.0 | 3.3 |
+| Final document scan | 1.9 | 3.0 | 2.1 | 2.7 |
+
+Routing and ELK are two thirds of a large diagram's time. On a typical
+(small) diagram the stages every family pays (source, parse, admission,
+text, writer, certification, scan) are more than half. That is also what the
+23 held families show: on first render they are 1.5–5× Mermaid 13 in Node SVG
+(Sequence 3.4×, Pie 3.3×, Mindmap 3.0×, Timeline 3.0×, GitGraph 4.9×, Gantt
+1.5×; Venn alone faster, 0.87×) with layouts far simpler than a graph's.
+Mermaid 13's remaining lead on graphs is routing (§10, decision 38); on the
+held families it is per-render overhead outside layout.
+
 ## 10. Risks and owner decisions
 
 **Risks**
