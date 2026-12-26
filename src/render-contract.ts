@@ -1265,31 +1265,67 @@ interface ReceiptTotals { readonly chars: number; readonly nodes: number; readon
 
 function receiptFieldTotals(...records: readonly Readonly<Record<string, unknown>>[]): ReceiptTotals {
   const totals = { chars: 0, nodes: 0, values: 0 }
-  const fields = (record: Readonly<Record<string, unknown>>): void => {
-    for (const [key, child] of Object.entries(record)) {
-      totals.chars += key.length
-      if (child !== undefined) visit(child)
-    }
+  for (const record of records) chargeReceiptFields(record, totals)
+  return totals
+}
+
+function chargeReceiptFields(record: Readonly<Record<string, unknown>>, totals: { chars: number; nodes: number; values: number }): void {
+  for (const key of Object.keys(record)) {
+    totals.chars += key.length
+    const child = record[key]
+    if (child !== undefined) chargeReceiptValue(child, totals)
   }
-  const visit = (value: unknown): void => {
-    if (value !== null && typeof value === 'object') {
-      const admitted = ADMITTED_FAMILY_DATA.get(value)
-      if (admitted) {
-        totals.chars += admitted.chars
-        totals.nodes += admitted.nodes
-        totals.values += admitted.values
-        return
-      }
-      totals.values++
-      totals.nodes++
-      if (Array.isArray(value)) for (const item of value) visit(item)
-      else fields(value as Record<string, unknown>)
+}
+
+function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: number; values: number }): void {
+  if (value !== null && typeof value === 'object') {
+    const admitted = ADMITTED_FAMILY_DATA.get(value)
+    if (admitted) {
+      totals.chars += admitted.chars
+      totals.nodes += admitted.nodes
+      totals.values += admitted.values
       return
     }
     totals.values++
-    if (typeof value === 'string') totals.chars += value.length
+    totals.nodes++
+    if (Array.isArray(value)) for (const item of value) chargeReceiptValue(item, totals)
+    else chargeReceiptFields(value as Record<string, unknown>, totals)
+    return
   }
-  for (const record of records) fields(record)
+  totals.values++
+  if (typeof value === 'string') totals.chars += value.length
+}
+
+function plusTotals(a: ReceiptTotals, b: ReceiptTotals): ReceiptTotals {
+  return { chars: a.chars + b.chars, nodes: a.nodes + b.nodes, values: a.values + b.values }
+}
+
+/** The `capabilities` field of a shared request receipt, and the `output`
+ * and `capabilities` fields of a full one. Both decisions are frozen cached
+ * snapshots (deeply immutable), so what they charge is measured once per
+ * decision. */
+const SHARED_CAPABILITY_TOTALS = new WeakMap<CapabilityDecision, ReceiptTotals>()
+const OUTPUT_FIELD_TOTALS = new WeakMap<CapabilityDecision, Map<RenderOutput, ReceiptTotals>>()
+
+function sharedCapabilityTotals(capabilities: CapabilityDecision): ReceiptTotals {
+  let totals = SHARED_CAPABILITY_TOTALS.get(capabilities)
+  if (totals === undefined) {
+    totals = receiptFieldTotals({ capabilities })
+    if (IMMUTABLE_SNAPSHOTS.has(capabilities)) SHARED_CAPABILITY_TOTALS.set(capabilities, totals)
+  }
+  return totals
+}
+
+function outputFieldTotals(output: RenderOutput, capabilities: CapabilityDecision): ReceiptTotals {
+  let byOutput = OUTPUT_FIELD_TOTALS.get(capabilities)
+  let totals = byOutput?.get(output)
+  if (totals === undefined) {
+    totals = receiptFieldTotals({ output, capabilities })
+    if (IMMUTABLE_SNAPSHOTS.has(capabilities)) {
+      if (byOutput === undefined) OUTPUT_FIELD_TOTALS.set(capabilities, byOutput = new Map())
+      byOutput.set(output, totals)
+    }
+  }
   return totals
 }
 
@@ -2263,13 +2299,11 @@ export function resolveRenderRequestForExecution(
     ...outputFields,
     outputOptions,
   })
-  const plus = (...parts: ReceiptTotals[]): ReceiptTotals => ({
-    chars: parts.reduce((sum, part) => sum + part.chars, 0),
-    nodes: parts.reduce((sum, part) => sum + part.nodes, 0),
-    values: parts.reduce((sum, part) => sum + part.values, 0),
-  })
-  admitReceiptTotals(plus(contextTotals, receiptFieldTotals(requestFields, { capabilities: sharedCapabilities })), sharedRequestReceipt, sourceCharacters)
-  const internalTotals = plus(contextTotals, receiptFieldTotals(requestFields, outputFields))
+  // The capability fields are cached admitted decisions, so their shares are
+  // measured once per decision; the request's own fields once per request.
+  const requestTotals = plusTotals(contextTotals, receiptFieldTotals(requestFields))
+  admitReceiptTotals(plusTotals(requestTotals, sharedCapabilityTotals(sharedCapabilities)), sharedRequestReceipt, sourceCharacters)
+  const internalTotals = plusTotals(requestTotals, outputFieldTotals(output, capabilityDecision))
   admitReceiptTotals(internalTotals, fullRequestReceipt, sourceCharacters)
   // The `{ outputOptions }` record stands for the whole receipt: its key and
   // value are charged after every internal field, as in the receipt.
