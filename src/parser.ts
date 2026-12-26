@@ -1407,33 +1407,54 @@ function consumeTextArrow(text: string): ConsumedTextArrow | null {
 /**
  * Node shape patterns, matched after the node id (flowchartNodeIdLength) —
  * ordered from most specific delimiters to least. Multi-char delimiters must
- * be tried before single-char to avoid false matches.
+ * be tried before single-char to avoid false matches. `open` is the literal
+ * opening delimiter each pattern starts with; it selects the patterns tried.
  */
 const flowchartNodeRegex = (suffix: string): RegExp => new RegExp(`^${suffix}`, 'u')
 
-const NODE_PATTERNS: Array<{ regex: RegExp; shape: NodeShape }> = [
+interface NodePattern { readonly open: string; readonly regex: RegExp; readonly shape: NodeShape }
+
+const NODE_PATTERNS: readonly NodePattern[] = [
   // Triple delimiters (must be first)
-  { regex: flowchartNodeRegex(String.raw`\(\(\((.+?)\)\)\)`), shape: 'doublecircle' },
+  { open: '(((', regex: flowchartNodeRegex(String.raw`\(\(\((.+?)\)\)\)`), shape: 'doublecircle' },
 
   // Double delimiters with mixed brackets
-  { regex: flowchartNodeRegex(String.raw`\(\[(.+?)\]\)`), shape: 'stadium' },
-  { regex: flowchartNodeRegex(String.raw`\(-(.+?)-\)`), shape: 'ellipse' },
-  { regex: flowchartNodeRegex(String.raw`\(\((.+?)\)\)`), shape: 'circle' },
-  { regex: flowchartNodeRegex(String.raw`\[\[(.+?)\]\]`), shape: 'subroutine' },
-  { regex: flowchartNodeRegex(String.raw`\[\((.+?)\)\]`), shape: 'cylinder' },
+  { open: '([', regex: flowchartNodeRegex(String.raw`\(\[(.+?)\]\)`), shape: 'stadium' },
+  { open: '(-', regex: flowchartNodeRegex(String.raw`\(-(.+?)-\)`), shape: 'ellipse' },
+  { open: '((', regex: flowchartNodeRegex(String.raw`\(\((.+?)\)\)`), shape: 'circle' },
+  { open: '[[', regex: flowchartNodeRegex(String.raw`\[\[(.+?)\]\]`), shape: 'subroutine' },
+  { open: '[(', regex: flowchartNodeRegex(String.raw`\[\((.+?)\)\]`), shape: 'cylinder' },
 
   // Trapezoid + parallelogram variants — must come before plain [text].
-  { regex: flowchartNodeRegex(String.raw`\[\/([^\]]+?)\\\]`), shape: 'trapezoid' },
-  { regex: flowchartNodeRegex(String.raw`\[\\([^\]]+?)\/\]`), shape: 'trapezoid-alt' },
-  { regex: flowchartNodeRegex(String.raw`\[\/([^\]]+?)\/\]`), shape: 'lean-r' },
-  { regex: flowchartNodeRegex(String.raw`\[\\([^\]]+?)\\\]`), shape: 'lean-l' },
+  { open: '[/', regex: flowchartNodeRegex(String.raw`\[\/([^\]]+?)\\\]`), shape: 'trapezoid' },
+  { open: '[\\', regex: flowchartNodeRegex(String.raw`\[\\([^\]]+?)\/\]`), shape: 'trapezoid-alt' },
+  { open: '[/', regex: flowchartNodeRegex(String.raw`\[\/([^\]]+?)\/\]`), shape: 'lean-r' },
+  { open: '[\\', regex: flowchartNodeRegex(String.raw`\[\\([^\]]+?)\\\]`), shape: 'lean-l' },
 
-  { regex: flowchartNodeRegex(String.raw`>(.+?)\]`), shape: 'asymmetric' },
-  { regex: flowchartNodeRegex(String.raw`\{\{(.+?)\}\}`), shape: 'hexagon' },
-  { regex: flowchartNodeRegex(String.raw`\[(.+?)\]`), shape: 'rectangle' },
-  { regex: flowchartNodeRegex(String.raw`\((.+?)\)`), shape: 'rounded' },
-  { regex: flowchartNodeRegex(String.raw`\{(.+?)\}`), shape: 'diamond' },
+  { open: '>', regex: flowchartNodeRegex(String.raw`>(.+?)\]`), shape: 'asymmetric' },
+  { open: '{{', regex: flowchartNodeRegex(String.raw`\{\{(.+?)\}\}`), shape: 'hexagon' },
+  { open: '[', regex: flowchartNodeRegex(String.raw`\[(.+?)\]`), shape: 'rectangle' },
+  { open: '(', regex: flowchartNodeRegex(String.raw`\((.+?)\)`), shape: 'rounded' },
+  { open: '{', regex: flowchartNodeRegex(String.raw`\{(.+?)\}`), shape: 'diamond' },
 ]
+
+/** NODE_PATTERNS in table order, keyed by the first two characters of the
+ * text after the node id (the first alone where no opener has those two): a
+ * pattern is in a bucket only when its opener's first two characters agree,
+ * so a pattern outside it cannot match. A text with no bucket opens no shape. */
+const NODE_PATTERN_BUCKETS: ReadonlyMap<string, readonly NodePattern[]> = (() => {
+  const buckets = new Map<string, readonly NodePattern[]>()
+  for (const { open } of NODE_PATTERNS) {
+    const first = open[0]!
+    buckets.set(first, NODE_PATTERNS.filter(pattern => pattern.open === first))
+    if (open.length > 1) buckets.set(open.slice(0, 2), NODE_PATTERNS.filter(pattern => pattern.open[0] === first && (pattern.open.length === 1 || pattern.open[1] === open[1])))
+  }
+  return buckets
+})()
+
+function nodePatternsFor(shapeText: string): readonly NodePattern[] | undefined {
+  return NODE_PATTERN_BUCKETS.get(shapeText.slice(0, 2)) ?? NODE_PATTERN_BUCKETS.get(shapeText.slice(0, 1))
+}
 
 /** The shapes upstream lexes in its trapezoid text state. */
 const TRAPEZOID_SHAPES: ReadonlySet<NodeShape> = new Set(['trapezoid', 'trapezoid-alt', 'lean-r', 'lean-l'])
@@ -1833,8 +1854,8 @@ function consumeNode(
 
   const border = rectangleBorderLabel(suffix)
   const shapeText = border.text
-  const hasShape = /^[\[({>]/.test(shapeText)
-  const quotedShapeNode = hasShape && shapeText.slice(1, 4).includes('"') && consumeQuotedShapeNode(text, identifier, border, graph, subgraphStack, notes)
+  const patterns = nodePatternsFor(shapeText)
+  const quotedShapeNode = patterns !== undefined && shapeText.slice(1, 4).includes('"') && consumeQuotedShapeNode(text, identifier, border, graph, subgraphStack, notes)
   if (quotedShapeNode) {
     let remaining = consumeNodeMetadataSuffix(quotedShapeNode.id, quotedShapeNode.remaining, graph, subgraphStack)
       ?? quotedShapeNode.remaining
@@ -1851,7 +1872,7 @@ function consumeNode(
   let id: string | null = null
   let remaining: string = text
 
-  for (const { regex, shape } of hasShape ? NODE_PATTERNS : []) {
+  for (const { regex, shape } of patterns ?? []) {
     // The property prefix has already selected a rectangle. Delimiter-like
     // text after it is the label, not another shape's opening production.
     if (border.borders !== undefined && shape !== 'rectangle') continue
