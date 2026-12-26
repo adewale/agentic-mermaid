@@ -41,8 +41,8 @@ matter because they change where the fix belongs.
 
 | Claim | Verdict | Evidence |
 |---|---|---|
-| "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout-engine.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
-| "layer-node snapping after ELK has already routed" | TRUE | `alignLayerNodes()` `src/layout-engine.ts` — adjusts only first/last edge points after moving nodes |
+| "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout/passes/orthogonalize.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
+| "layer-node snapping after ELK has already routed" | TRUE | `alignRouteLayers()` `src/basalt/graph/route/align.ts` (over `alignLayerGeometry`) — adjusts only first/last edge points after moving nodes |
 | "shape clipping after routing" | TRUE | `src/shape-clipping.ts`; non-rectangular flowchart outlines come from the same `src/shape-outline.ts` authority as rendering and clipping runs after bundling |
 | "branch bundling after route extraction" | TRUE | `bundleEdgePaths()` (SVG) and `src/ascii/edge-bundling.ts` (ASCII); bundled paths are fully rebuilt, so they are never stale |
 | "ASCII path re-selection and label-line guessing" | TRUE | `src/ascii/edge-routing.ts`; FIFO tie-breaking already deterministic (`pathfinder.ts` `seq` field) |

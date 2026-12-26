@@ -4,7 +4,7 @@
  *
  * direction LR|RL|TB|BT parses today but was ignored at layout
  * (the class layout pinned 'elk.direction': 'DOWN'). The fix reuses the
- * flowchart direction mapping (layout-engine's directionToElk) rather than a
+ * flowchart direction mapping (directionToElk in src/layout/backend.ts) rather than a
  * parallel copy. Invariant gates: for `A --> B`,
  *   LR ⇒ B strictly right of A;  RL ⇒ B strictly left of A;
  *   TB ⇒ B strictly below A;     BT ⇒ B strictly above A.

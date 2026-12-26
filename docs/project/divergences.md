@@ -356,7 +356,7 @@ not change output, and `verify` and render warnings name them with
 Flowchart and State layouts read links in source order: a link whose target
 already reaches its source through the links written before it is the
 cycle's link back, and every other link runs forward. The SVG layout orders
-each ELK scope by this rule (`sourceAwareNodeOrder` in `src/layout-engine.ts`)
+each ELK scope by this rule (`sourceAwareNodeOrder` in `src/basalt/graph/place/setup.ts`)
 and breaks cycles in that model order, at the root and inside every subgraph;
 the terminal grid reads the same rule (`forwardLinks` in `src/ascii/grid.ts`).
 A subgraph used ELK's greedy breaker, which ranks by degree, until it was given

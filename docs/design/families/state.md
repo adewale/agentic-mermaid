@@ -20,8 +20,8 @@ Pipeline:
   post-freeze `placeStateNotes` stage; direction-aware fork/join bar sizing.
 - `src/route-contracts.ts` — the self-loop arc router (typed route class with
   its own certificate vocabulary; shared with flowchart).
-- `src/renderer.ts` — bars/choice/history shapes, note boxes, dashed
-  concurrency-region separators.
+- `src/basalt/paint/` — bars/choice/history shapes (`nodes.ts`), note boxes
+  (`notes.ts`), dashed concurrency-region separators (`groups.ts`).
 
 ## Runtime config honesty
 
