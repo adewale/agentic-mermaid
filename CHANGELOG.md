@@ -688,6 +688,17 @@ read **Breaking changes** before upgrading.
   still written like its sibling lines. 4 real diagrams in the quality corpus
   were affected.
 
+- **A paint certificate names what it found by the drawing's own names.** Its
+  issues, and the `LAYOUT_UNCERTIFIED` targets `verifyMermaid` reads from them,
+  named an edge the author gave an id (`A e1@--> B`) by an internal id
+  (`edge:A->B#0`), where the SVG, layout and ASCII all say `e1`; a C4
+  relationship and an inline connector label read the same way. Each is now
+  named by the `data-id` the certified SVG writes for it. Where two parts
+  would share one `data-id`, they keep the internal ids that tell them apart.
+  One real diagram's certificate changes: the hand-drawn C4 example on the
+  official C4 page, whose three relationship issues now say `c4-rel-1` to
+  `c4-rel-3`.
+
 - **An ER diagram keeps its layout when it is rendered again in the same
   process.** Moving a finished ER drawing could also move a connection point
   that later renders reuse, so a diagram with captioned relationships to a

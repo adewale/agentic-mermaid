@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
+import { layoutMermaidWithReceipt, parseRegisteredMermaid, renderMermaidASCIIWithMeta } from '../agent/core.ts'
 import { DefaultBackend, getFamily, verifyMermaid } from '../agent/index.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
@@ -10,6 +10,7 @@ import { withRenderStageObserver } from '../render-stages.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import type { PositionedDiagram } from '../types.ts'
+import type { PaintCertificationIssue } from '../scene/paint-certification.ts'
 
 const forests = {
   usecase: 'usecase-beta\ndirection LR\nA("Root")\nB("Approve")\nC("Review")\nD("Archive")\nA --> B\nA --> C\nC --> D',
@@ -163,4 +164,35 @@ test.each([
   // A's thick outline covers the arrowhead of the edge that reaches it.
   const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
   expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])
+})
+
+// The certificate proves the SVG it is issued with, so it names an edge as
+// that SVG does: by the author's id when there is one. B's thick outline covers
+// each arrowhead that reaches it.
+test.each<{ body: string; authored: string[]; written: string[] }>([
+  { body: 'A e1@--> B', authored: ['e1'], written: ['e1'] },
+  { body: 'A --> B', authored: [], written: ['edge:A->B#0'] },
+  { body: 'A --> B\nA e2@--> B', authored: ['e2'], written: ['edge:A->B#0', 'e2'] },
+  { body: 'A e1@--> B\nA e2@--> B', authored: ['e1', 'e2'], written: ['e1', 'e2'] },
+  // Authored ids spelled like the ids made for parts and for other edges.
+  { body: 'A node-shape:A@--> B', authored: ['node-shape:A'], written: ['node-shape:A'] },
+  { body: 'A --> B\nA edge:A@--> B', authored: ['edge:A'], written: ['edge:A->B#0', 'edge:A'] },
+])('the certificate and verify name a covered edge as every drawing does: $body', ({ body, authored, written }) => {
+  const source = `flowchart LR\n${body}\nstyle B stroke-width:300px`
+  // A hand-drawn arrowhead's ink is not proved covered, only overlapped.
+  for (const [options, code] of [[{}, 'MARKER_OCCLUDED'], [{ style: 'hand-drawn' }, 'POTENTIAL_OCCLUSION']] as const) {
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
+    const edges = [...svg.matchAll(/ data-id="([^"]*)" data-role="edge"/g)].map(match => match[1]!.replaceAll('&gt;', '>'))
+    expect(edges).toEqual(written)
+    const issues = receipt.layoutCertification!.issues as readonly PaintCertificationIssue[]
+    const marked = issues.filter(issue => issue.code === code && issue.by === 'node-shape:B' && !issue.id!.startsWith('node-label:') && !issue.id!.endsWith('(part)'))
+    expect(marked.map(issue => [issue.id, issue.by])).toEqual(written.map(id => [id, 'node-shape:B']))
+  }
+  const covered = verifyMermaid(source).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? warning.targets ?? [] : [])
+  expect(covered).toEqual([...written, 'node-shape:B'].sort())
+  // An authored id is the edge's name in the layout and in ASCII too.
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error('unparsed')
+  expect(layoutMermaidWithReceipt(parsed.value).layout.edges.map(edge => edge.id).filter(id => authored.includes(id!))).toEqual(authored)
+  expect(renderMermaidASCIIWithMeta(source).regions.filter(region => region.kind === 'edge' && authored.includes(region.id)).map(region => region.id)).toEqual(authored)
 })

@@ -845,6 +845,18 @@ test('inline connector text participates in actual final paint order and prepare
   expect(certifyScenePaint(scene([surface(), edge])).status).toBe('passed')
 })
 
+test('a scene finding names a connector and its unnamed inline label by the data-ids the SVG writes', () => {
+  const block = preparePixelText('Read', { fontSize: 12, fontWeight: 400 })
+  const edge = marks.connector({ id: 'relationship', identity: { id: 'R' }, role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 5, y1: 40, x2: 95, y2: 40 }, paint: { stroke: '#111' }, labels: [{ text: 'Read', block, anchor: { x: 20, y: 30 }, paint: { fill: '#111' }, fontSize: 12, fontWeight: 400, textAnchor: 'start', visual: { kind: 'inline' } }] })
+  const written = [...sceneNodeSerialization(edge).matchAll(/ data-id="([^"]*)"/g)].map(match => match[1])
+  expect(written).toEqual(['R', 'relationship-label-1'])
+  // The later card hides the label and lies across the line.
+  const issues = certifyScenePaint(scene([edge, surface()])).issues
+  expect(issues).toContainEqual(expect.objectContaining({ code: 'TEXT_OCCLUDED', id: 'relationship-label-1', by: 'cover' }))
+  expect(issues).toContainEqual(expect.objectContaining({ id: 'R', by: 'cover' }))
+  expect(issues.flatMap(issue => [issue.id, issue.by]).filter(id => id?.startsWith('relationship'))).toEqual(['relationship-label-1'])
+})
+
 
 test.each(['transparent', 'rgba(0,0,0,0)', '#00000000'])('invisible %s direct outlines preserve the final viewport', stroke => {
   const rendered = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(`flowchart LR\nA[Visible]\nstyle A stroke:${stroke},stroke-width:1000px`))
