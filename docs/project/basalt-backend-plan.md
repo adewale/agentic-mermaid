@@ -2466,6 +2466,17 @@ check the short path skipped was one a write after selection could defeat, and t
 kept the edge and node checks still drew a node outside its group under strict layout safety,
 for about 1%. The final family check stays complete.
 
+**86. Where the programme spends its effort (26 December).** The owner set six directions:
+(1) concentrate on the 117 expensive diagrams (those that run the solver); further gains on
+trivial diagrams have diminishing aggregate returns; (2) attack the eight dual-candidate
+diagrams: shared intermediate representations, reusable computation and safe early
+termination; (3) make routing eliminate downstream work, judged by total CPU including
+certification, fallback and repair; route rewrite counts are secondary; (4) keep the 23
+deferred families on hold and solve the shared architectural problem first (decision 74);
+(5) integration hygiene: remove the withdrawn batch-8 shortcut, correct the misleading routing
+stage observer, refresh the stale progress document; (6) keep publishing negative results in
+the engineering log.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
