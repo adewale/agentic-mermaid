@@ -7,7 +7,8 @@ import { projectGraphFields, projectedNodeLabelPoint } from '../../agent/layout-
 import type { FinalSourceValue } from '../../layout/positioned-values.ts'
 import type { GraphProjectionRead, GraphProjectionSink } from '../../agent/layout-to-rendered.ts'
 import type { FamilyLayoutResult, FamilyPositionedView } from '../../agent/families.ts'
-import { assessFamilyLayoutRead, assessRenderedLayoutHardViolations } from '../../family-rubric.ts'
+import { assessFamilyLayoutRead, assessRenderedLayoutHardViolations, isBox } from '../../family-rubric.ts'
+import { calculatePathMidpoint } from '../../layout/geometry.ts'
 import { projectionFromEntries } from '../../positioned-views/label-geometry.ts'
 import { isImmutablePixelTextPart } from '../../shared/prepared-text.ts'
 import type { createSwimlaneStorage } from '../swimlane/storage.ts'
@@ -92,17 +93,20 @@ export function routeFinalReceipt(read: CertifiedRouteRead, request: ResolvedRen
 
 /** Whether the family hard fold can find anything the selected candidate's
  * evidence has not already ruled out. A certified candidate read this same
- * slab (a production owns its slab, and nothing but the title writes it
- * after certification) and passed, at the fold's tolerances or tighter:
- * finite, in-canvas nodes, groups, route points and edge-label pills (each
- * pill holds its label's bounds); no two node boxes overlapping, over every
- * node, not only box shapes; every group inside its authored parent and
- * every authored member inside its group. So for a certified, untitled
- * selection the fold reduces to what the candidate does not read: node label
- * bounds, finite group headers, and partial overlaps between groups. A title
- * translates every row after the candidate's pairwise checks, and an
- * uncertified candidate merges the fold's own findings, so both run the
- * complete fold. */
+ * slab (a production owns its slab) and passed, at the fold's tolerances or
+ * tighter: groups inside their authored parents and authored members inside
+ * their groups. Nothing but the title writes the slab after certification,
+ * and a title translates every row after the candidate's pairwise checks, so
+ * a titled selection, like an uncertified one (whose receipt merges the
+ * fold's own findings), runs the complete fold. A certified, untitled
+ * selection folds, on the slab itself and without the projection, every
+ * other fold check: finite, non-negative, in-canvas node boxes and their
+ * label bounds; finite, in-canvas route points and edge-label boxes, against
+ * the layout canvas before the writer grows its view box; no two box nodes
+ * overlapping; finite group headers; groups finite, in canvas, and not
+ * partially overlapping. These are what a write after selection can break
+ * that the paint certificate cannot see. Any finding runs the complete fold,
+ * which names and receipts it as before. */
 function routeFoldNeeded(read: CertifiedRouteRead, request: ResolvedRenderRequest, projected: ReturnType<typeof routeProjectionRead>): boolean {
   if (read.certification === undefined || read.uncertifiedLayout !== undefined || read.title !== undefined) return true
   const groups: number[] = [], parents = new Map<number, string>()
@@ -117,15 +121,32 @@ function routeFoldNeeded(read: CertifiedRouteRead, request: ResolvedRenderReques
   }
   for (const at of projected.groups()) visit(at)
   if (unprojectable) return true
-  const unread = (): never => { throw new TypeError('The certified candidate already read this') }
   const frame = (at: number) => { const value = projected.groupFrame(at); return { x: value.x, y: value.y, w: value.width, h: value.height } }
-  return assessFamilyLayoutRead<number, number, number, number>({
-    nodes: () => [], edges: () => [], groups: () => groups, labels: () => projected.nodes().filter(at => projected.nodeBlock(at) !== undefined),
+  const nodes = projected.nodes(), rects = nodes.map(at => { const value = projected.nodeFrame(at); return { x: value.x, y: value.y, w: value.width, h: value.height } })
+  // A finding's detail is discarded here, so an edge is named by its ends
+  // rather than by the projection's derived id.
+  const edgeId = (at: number) => `${projected.edge(at).source}->${projected.edge(at).target}`
+  return assessFamilyLayoutRead<number, number, number, never>({
+    nodes: () => nodes, edges: projected.edges, groups: () => groups, labels: () => [],
     width: projected.width, height: projected.height, kind: () => resolvedRenderExecutionPlanOf(request).family.id,
-    nodeId: unread, nodeRect: unread, nodeLabelBounds: unread, nodeLabelVisibility: unread, nodeIsBox: unread, edgeId: unread, edgeLabelBounds: unread, points: unread,
+    nodeId: projected.nodeId, nodeRect: at => rects[at]!, nodeLabelVisibility: () => undefined, nodeIsBox: at => isBox({ shape: projected.nodeShape(at) }),
     // The projection's labelBounds: the block centred on the node's label point.
-    labelId: projected.nodeId, labelVisibility: () => undefined,
-    labelBounds(at) { const block = projected.nodeBlock(at)!, point = projectedNodeLabelPoint(projected, at); return { x: point.x - block.width / 2, y: point.y - block.height / 2, w: block.width, h: block.height } },
+    nodeLabelBounds(at) {
+      const block = projected.nodeBlock(at)
+      if (block === undefined) return undefined
+      const point = projectedNodeLabelPoint(projected, at)
+      return { x: point.x - block.width / 2, y: point.y - block.height / 2, w: block.width, h: block.height }
+    },
+    edgeId, points: at => projected.points(at).map(point => [point.x, point.y]),
+    // The projection's label bounds: the block centred on the label anchor, or
+    // on the path midpoint without one.
+    edgeLabelBounds(at) {
+      const block = projected.edgeBlock(at)
+      if (block === undefined || !projected.edge(at).label) return undefined
+      const point = projected.anchor(at) ?? calculatePathMidpoint(projected.points(at))
+      return { x: point.x - block.width / 2, y: point.y - block.height / 2, w: block.width, h: block.height }
+    },
+    labelId: () => '', labelBounds: () => undefined, labelVisibility: () => undefined,
     groupId: projected.groupId, groupRect: frame, parent: at => parents.get(at), members: () => [],
   }).violations.length > 0
 }
