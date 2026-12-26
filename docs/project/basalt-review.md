@@ -3941,3 +3941,57 @@ Response:
 
 Response:
 
+## Round 34 — 2026-12-26: the decision-71/78 batch (`basalt/construct` c6eeb4926 against basalt-backend 6d0a59d10)
+
+Unintegrated rewrite lane: Basalt serves every Flowchart/State consumer, the old painter and layout are deleted (non-test src +542/−4074), and G1a, G1b and the heap gate take their baseline from a fetched clone of 5ba757a3d. Reviewer A: output identical to base over 669 real diagrams and hostile cases on 19 surfaces, 520 hostile-character cells, 216 option cells and PNG, except R34-4; no cross-render leak; mutation of every public result changes no later render; the R31-1 boundary holds; nothing live reaches a deleted module; in CI the reference fetch cannot be skipped. Reviewer B: no newly unreachable file, memory unchanged (heap after GC 60.9 MB against 60.7-60.9). Five findings, all confirmed in cross-examination and by the integrator's check.
+
+### R34-1. Important. The old layout's positioned-graph route adapters survive with only test callers
+
+- Where (c6eeb4926): `src/route-contracts.ts` `applyRouteContracts` (68-118), `containerRepairGeometry` (1016); `src/layout/route-feedback.ts` `tightenOuterFeedback` (26), `shortenFeedbackRoute` (312); `src/layout/route-self-loops.ts` `createSelfLoopRouter` (33), `sourceSelfLoopRead` (76); `src/layout/route-lanes.ts` `directLaneBlockers` (217), `zLabelSlots` (402), `routeThroughNode` (582), `straightLaneFor` (878); `src/layout/route-neighborhood.ts` except `packedBounds`; `src/route-finishing.ts` `repairLabelsOnSharedTrunks` (377), `settleGraphEdgeLabels` (719), `seatClippedGraphCaptions` (729), `frameCrossingSignature` (1350), the positioned `closeRouteContracts` (1629); also `bundle-routes.ts` 60/64, `state-note-connector.ts:63`, `layout/passes/shared.ts:50`, `basalt/graph/place/setup.ts:929`. Two deleted modules remain as tracked empty files: `src/layout/route-crossings.ts`, `src/layout/positioned-final-read.ts`.
+- Claim: `layout-engine.ts` was these adapters' only product caller; after 64db9088b only tests reach them, the adapters "that keep both paths alive" that plan §4.5 rules out. `ctx.routeIndex` is set only in `applyRouteContracts` (route-contracts.ts:89), so the branches reading it (route-lanes.ts:61-62, route-geometry.ts:606, route-marker-clearance.ts:314) never run in product. `route-contracts.test.ts`, `layout-pass.test.ts`, `basalt-route*.test.ts` still drive the adapters on hand-built positioned graphs, contrary to 64db9088b's message ("Tests that read the old layout now read Basalt"). No Open-transitions entry. The tests partly exercise the live shared core (`applyRouteContractGeometry`), through lane callbacks Basalt does not use, so they must move to Basalt's producer before the adapters go.
+- Evidence: esbuild tree-shaken bundles of all 27 package entries at both revisions: about 284 source lines alive at 6d0a59d10 are dead at c6eeb4926 (per-file reached bytes fall, e.g. route-neighborhood 2,848→1,072); `git grep -w` finds no non-test caller. No payload cost; about 300 source lines and a second adapter. Introduced by 64db9088b.
+- Suggested change: port the route tests to Basalt's route storage (or keep a positioned adapter only under `src/__tests__/helpers` as an oracle), then delete the wrappers, `route-neighborhood.ts` (move `packedBounds` to its user), `routeIndex` and its branches, and the two empty files; record a TODO Open transition if any of it is deferred.
+- How to confirm: `git grep -nw "applyRouteContracts(\|routeNeighborhood\|repairLabelsOnSharedTrunks" -- src ':!src/__tests__'` finds nothing; no function newly dead against 6d0a59d10; digest unchanged; the ported tests fail when a Basalt route stage is removed.
+
+Response:
+
+### R34-2. Minor. Flowchart and State hooks now refuse an edited layout; the CHANGELOG and the test table leave both out
+
+- Where: `src/svg-family-hooks/flowchart.ts:25-27`, `state.ts:23-25` (`lowerScene` is `basaltDrawing`: `drawRetainedRoute` then `retainedRows`); `CHANGELOG.md:80` names only Class, Swimlane and Agentflow; `src/__tests__/builtin-family-layout-backends.test.ts:79-83` has rows for swimlane, agentflow and class only.
+- Claim: at 6d0a59d10 a host editing `getFamily('flowchart'|'state').layout`'s result in place, or shallow-copying it, had the edit drawn; at c6eeb4926 every such edit throws `GRAPH_LAYOUT_NOT_RETAINED`. Decisions 61 and 71 approve the refusal; decision 61 requires a CHANGELOG breaking-change entry, which is missing, and the contract has no test for these families.
+- Evidence: in-place edits drawn at base on 145/153 Flowchart and 186/192 State probes, all refused at the candidate; shallow copy drawn at base, refused at the candidate; `structuredClone` refused at both. The refusal itself is sound (a Proxy edit hiding from the comparison draws nothing; vandalising a handed-out layout leaves later renders unchanged). Introduced by 258a8dca8.
+- Suggested change: CHANGELOG "Class, Flowchart, State, Swimlane or Agentflow"; flowchart and state rows (nodes, edges, groups, title, State notes) in the table.
+- How to confirm: the new rows fail at 6d0a59d10 and pass at c6eeb4926.
+
+Response:
+
+### R34-3. Minor. `reference.ts` accepts an edited checkout and a path inside the repository
+
+- Where: `eval/basalt/reference.ts` :33-35 (guard accepts any relative path starting with `..`, e.g. `<repo>/..x`; no realpath), :40-44 (`BASALT_REFERENCE_ROOT` never checked against the repository), :63-64 (only `HEAD` checked), :12 (comment says CI caches the directory by revision, contrary to decision 78 and `ci.yml`); `ci.yml` G1b step (`--root "$(…)"`).
+- Claim: a reused clone at 5ba757a3d with edited files is silently used as the G1a/G1b/heap baseline, and the clone can be put inside the repository the guard protects. In the G1b CI step a failed fetch becomes `--root ""`, so g1b.ts reports "both arms ran the same pipeline" instead of the fetch error (the error is still printed and the step fails, so nothing passes silently). Local runs only for the first two; CI uses fresh runners.
+- Evidence: an appended line in the clone's `src/layout-engine.ts` leaves `reference.ts` exiting 0 with the same root; `BASALT_REFERENCE_CACHE=<wt>/..cachedir` returns a root inside the worktree. Introduced by 30ce9a2db.
+- Suggested change: refuse or rebuild a clone whose `git status --porcelain --untracked-files=no` is not empty; check the final root against the repository after realpath on both, rejecting `..x`-style names; give `ref=$(bun eval/basalt/reference.ts)` its own line in `ci.yml`; fix the comment.
+- How to confirm: the edited-clone and `<repo>/..x` cases throw; a clean clone still returns its root; a planted fetch failure in the G1b step reports the fetch error.
+
+Response:
+
+### R34-4. Minor. Strict and sketch-look Flowchart SVG no longer duplicates a made id an author took; changed bytes unrecorded and untested
+
+- Where: `src/basalt/graph/retained-drawing.ts`, `src/basalt/paint/scene-marks.ts`; tests `builtin-family-layout-backends.test.ts:146-155` (swimlane, agentflow only), `basalt-writer.test.ts:151-184` (default writer only).
+- Claim: with `layoutSafety: 'strict'`, hand-drawn or blueprint, the old painter wrote the same `data-id` twice when an author's id equals a made id (`node-shape:A --> A`, `A node-shape:A@--> B`, `group-rect:S`); the candidate writes `…(part)` as the default SVG already did. A fix of a base defect (expected under R21-1's response), but these bytes changed on hostile input with no record and no test for Flowchart.
+- Evidence: duplicates in all three looks at 6d0a59d10, none at c6eeb4926; plain sources byte-identical in all modes; over 669 real diagrams the only differences are these hostile ids.
+- Suggested change: a flowchart row (and a `group-rect:S` case) in the `(part)` table under strict and hand-drawn; a line in the progress record.
+- How to confirm: the row fails at 6d0a59d10 and passes at c6eeb4926.
+
+Response:
+
+### R34-5. Minor. `orderPlacementConcurrencyRegions` moved with its two-caller generic interface for one caller
+
+- Where: `src/basalt/graph/route/concurrency-regions.ts:4-13` (`ConcurrencyRegionAccess<Node, Edge>`, 8 callbacks); `src/basalt/graph/route/prepare.ts:60-84`, the only caller.
+- Claim: the function was generic for the old layout (`ElkNode`) and Basalt; with one caller left it keeps the interface, and the adapter converts integer handles to string ids and allocates `ends`/`ports` arrays on every call; the comment at prepare.ts:60-63 cites the deleted producer and JSON subtree.
+- Evidence: 64db9088b copies it verbatim from layout-engine.ts; one importer. Speed effect negligible (State concurrency regions only). Introduced by this change.
+- Suggested change: write it over placement and state with integer sets; drop the interface and adapter; fix the comment.
+- How to confirm: State SVG and layout-JSON digests unchanged; concurrency-region tests pass; `git grep ConcurrencyRegionAccess` finds nothing.
+
+Response:
+
