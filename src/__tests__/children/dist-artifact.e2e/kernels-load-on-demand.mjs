@@ -8,7 +8,10 @@ const { renderMermaidSVG } = await import(String(process.argv[2]))
 const states = [loaded()]
 renderMermaidSVG('sequenceDiagram\n  A->>B: hi')
 states.push(loaded())
+// A one-node-per-rank chain is placed without the solver (placeLinearRanks).
 renderMermaidSVG('flowchart TD\n  A --> B')
+states.push(loaded())
+renderMermaidSVG('flowchart TD\n  A --> B\n  A --> C')
 states.push(loaded())
 renderMermaidSVG('flowchart TD\n  A -->|needs ELK| B')
 states.push(loaded())

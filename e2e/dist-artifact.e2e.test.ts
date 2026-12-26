@@ -55,12 +55,13 @@ describe('built artifact bundler and deferred dependency contracts', () => {
   test('Node loads solver, optional kernels, YAML, d3-sankey and entities only on demand', () => {
     const run = spawnSync(NODE, [join(CHILDREN, 'kernels-load-on-demand.mjs'), DIST_CORE], { cwd: REPO, encoding: 'utf8', timeout: RUN_TIMEOUT_MS })
     expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
-    // Import and sequence stay solver-free; the first graph loads ELK.
+    // Import, sequence and a plain chain (placed without the solver) stay
+    // solver-free; the first branching graph loads ELK.
     // Labelled graphs retain it; metrics and quality kernels load when requested.
     // YAML loads with the first frontmatter, d3-sankey with the first Sankey,
     // entities with the first text that holds an `&`.
     expect(JSON.parse(run.stdout)).toEqual([
-      [false, false, false, false, false, false], [false, false, false, false, false, false], [true, false, false, false, false, false],
+      [false, false, false, false, false, false], [false, false, false, false, false, false], [false, false, false, false, false, false], [true, false, false, false, false, false],
       [true, false, false, false, false, false], [true, true, false, false, false, false], [true, true, true, false, false, false],
       [true, true, true, true, false, false], [true, true, true, true, true, false], [true, true, true, true, true, true],
     ])

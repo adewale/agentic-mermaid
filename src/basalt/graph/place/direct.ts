@@ -9,12 +9,9 @@ import { fitSizeToLayoutGrid, snapToLayoutGrid } from '../../../shared/layout-gr
 import type { DensePlacementTopology } from './topology.ts'
 import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
 
-type Point = Readonly<{ x: number; y: number }>
-type ShapeEmission = Readonly<{ kind: 'graph' | 'node' | 'port' | 'label'; at: number; scope: number; x: number; y: number; width: number; height: number }>
-type EdgeEmission = Readonly<{ kind: 'edge'; at: number; scope: number; container: number; points?: readonly Point[]; junctions?: readonly Point[]; incomingShape?: number; outgoingShape?: number }>
-export type PlacementEmissionEvent = ShapeEmission | EdgeEmission
-export interface PlacementEmission {
-  readonly events: Iterable<PlacementEmissionEvent>
+import type { LayoutEdgeGeometry, LayoutShapeGeometry } from '../../../elk-layered/kernel/layout.ts'
+
+interface PlacementRows {
   readonly parents: readonly (number | undefined)[]
   readonly nodeLabels: readonly (readonly number[])[]
   readonly nodePorts: readonly (readonly number[])[]
@@ -98,22 +95,18 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
   if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
   assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
-  const emission = directElkSolver().withParsedOptionValues(() => emitPlacement(topology, reuse))
-  return materializePlacement(topology, owners, emission)
+  return directElkSolver().withParsedOptionValues(() => emitPlacement(topology, owners, reuse))
 }
 
-function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): PlacementEmission {
+function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse): DirectPlacement {
   const root = topology.root,
     solver = directElkSolver()
-  const nodes: LayoutNode[] = [],
-    nodeHandles = new Map<LayoutNode, number>()
   const parentHandles: Array<number | undefined> = [],
     nodeLabels: number[][] = [],
     nodePorts: number[][] = []
   const portInputs: Array<{ id: string; node: number; labels: number[] }> = []
   const labelInputs: Array<{ id?: string; text?: string; frame: number; node?: number; edge?: number; port: boolean }> = []
-  const labelHandles = new Map<LayoutLabel, number>(),
-    portHandles = new Map<LayoutPort, number>()
+  const labelHandles = new Map<LayoutLabel, number>()
   const edgeHandles = new Map<object, number>(),
     edgeLabels: number[][] = []
   const shapes: Array<LayoutNode | LayoutPort> = []
@@ -144,11 +137,9 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
       width: inputNumber(input, 'width', true),
       height: inputNumber(input, 'height', true),
     })
-    nodes[handle] = node
-    nodeHandles.set(node, handle)
     if (parent) {
       node.parent = parent
-      parentHandles[handle] = nodeHandles.get(parent)!
+      parentHandles[handle] = parent.key as number
     }
     shapes[handle] = node
     nodePorts[handle] = []
@@ -161,7 +152,6 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
       )
       const at = portInputs.length
       portInputs.push({ id: inputPort.id, node: handle, labels: sourceLabels.handles })
-      portHandles.set(port, at)
       nodePorts[handle]!.push(at)
       node.sourcePorts.push(port)
       // Authored noLayout ports stay in the source roster but not phase arrays.
@@ -195,7 +185,7 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
     width: inputNumber(rootRow.input, 'width', true),
     height: inputNumber(rootRow.input, 'height', true),
   })
-  const scopeHandle = (scope: LayoutGraph): number => (scope.ownerNode ? nodeHandles.get(scope.ownerNode)! : root)
+  const scopeHandle = (scope: LayoutGraph): number => (scope.ownerNode ? scope.ownerNode.key as number : root)
   solver.initializeGraph(graph, reuse, scope => {
     const handle = scopeHandle(scope)
     for (const at of topology.nodes[handle]!.edges ?? []) {
@@ -208,44 +198,26 @@ function emitPlacement(topology: DensePlacementTopology, reuse?: LayerReuse): Pl
     }
   })
   solver.layout(graph)
-  const events: PlacementEmissionEvent[] = []
+  // Shape keys were allocated in authored DFS order before the solver ran.
+  // Node keys are the handles themselves. Port keys follow all node keys.
+  const sink = placementSink(topology, owners, { parents: parentHandles, nodeLabels, nodePorts, ports: portInputs, labels: labelInputs, edgeLabels })
   solver.emit(graph, {
     shape(element, value, kind, scope) {
-      const at = kind === 'graph' ? root : kind === 'node' ? nodeHandles.get(element as LayoutNode)! : kind === 'port' ? portHandles.get(element as LayoutPort)! : labelHandles.get(element as LayoutLabel)!
-      events.push(({ kind, at, scope: scopeHandle(scope), x: value.x, y: value.y, width: value.width, height: value.height }))
+      const at = kind === 'graph' ? root : kind === 'node' ? (element as LayoutNode).key as number
+        : kind === 'port' ? ((element as LayoutPort).key as number) - topology.nodes.length : labelHandles.get(element as LayoutLabel)!
+      sink.shape(kind, at, scopeHandle(scope), value)
     },
     edge(edge, value, scope) {
-      const at = edgeHandles.get(edge)!
-      events.push(
-        ({
-          kind: 'edge',
-          at,
-          scope: scopeHandle(scope),
-          container: scopeHandle(edge.containerGraph ?? scope),
-          ...(value
-            ? {
-                points: ([value.startPoint, ...value.bendPoints(), value.endPoint].map(point => ({ x: point.x, y: point.y }))),
-                junctions: ((value.junctionPoints() ?? []).map(point => ({ x: point.x, y: point.y }))),
-                incomingShape: value.incomingShape as number,
-                outgoingShape: value.outgoingShape as number,
-              }
-            : {}),
-        }),
-      )
+      sink.edge(edgeHandles.get(edge)!, scopeHandle(scope), scopeHandle(edge.containerGraph ?? scope), value)
     },
   })
-  return ({
-    events: (events),
-    parents: (parentHandles),
-    nodeLabels: (nodeLabels.map(value => (value))),
-    nodePorts: (nodePorts.map(value => (value))),
-    ports: (portInputs.map(input => ({ ...input, labels: (input.labels) }))),
-    labels: (labelInputs.map(value => (value))),
-    edgeLabels: (edgeLabels.map(value => (value))),
-  })
+  return sink.finish()
 }
 
-function materializePlacement(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementEmission): DirectPlacement {
+/** Write the kernel's final operands straight to the candidate. The kernel
+ * emits parents before children. Consume the scoped edge projection here,
+ * so neither event records nor a second copy of the bend arrays survive. */
+export function placementSink(topology: DensePlacementTopology, owners: PlacementOwners, emission: PlacementRows) {
   const root = topology.root,
     slab = createGeometrySlab('layout-grid', owners.identities)
   const ownerAt = (at: number | undefined): number => {
@@ -278,93 +250,107 @@ function materializePlacement(topology: DensePlacementTopology, owners: Placemen
     const at = slab.appendBox({ owner, role, x: left * 128, y: top * 128, width: width * 128, height: height * 128, right: (left + width) * 128, bottom: (top + height) * 128 })
     return { at, frame: { x, y, snappedX: left, snappedY: top } }
   }
-  for (const event of emission.events) {
-    if (event.kind !== 'edge') {
-      const { kind } = event,
-        value = event
-      if (kind === 'graph') {
-        const placed = box(value, origin, true, nodeOwners[root]!, 'region')
-        nodeBoxes[root] = placed.at
-        frames[root] = placed.frame
-        continue
-      }
-      if (kind === 'node') {
-        const handle = event.at,
-          row = topology.nodes[handle]!
-        const placed = box(value, frames[event.scope]!, !!row.children?.length, nodeOwners[handle]!, row.owner.kind === 'node' ? 'node' : row.owner.kind === 'group' ? 'group' : 'region')
-        nodeBoxes[handle] = placed.at
-        frames[handle] = placed.frame
-        continue
-      }
-      if (kind === 'port') {
-        const at = event.at,
-          input = portInputs[at]!,
-          frame = frames[input.node]!
-        const placed = box(value, frame, false, nodeOwners[input.node]!, 'region')
-        portBoxes[at] = placed.at
-        portPoints[at] = slab.appendPoint({ owner: nodeOwners[input.node]!, role: 'port', x: placed.frame.snappedX * 128, y: placed.frame.snappedY * 128 })
-        continue
-      }
-      const at = event.at,
-        input = labelInputs[at]!
-      labelBoxes[at] = box(value, frames[input.frame]!, false, input.node !== undefined ? nodeOwners[input.node]! : edgeOwner(input.edge!), 'label', input.port).at
-    } else {
-      const value = event.points ? event : undefined
-      const at = event.at,
-        row = topology.edges[at]!,
-        owner = edgeOwner(at),
-        frame = frames[event.scope]!
-      let path: number | undefined
-      const point = (value: { x: number; y: number }): number => {
-        const x = snapToLayoutGrid(frame.x + value.x),
-          y = snapToLayoutGrid(frame.y + value.y)
-        finiteEmission(x, y)
-        return slab.appendPoint({ owner, role: 'route', x: x * 128, y: y * 128 })
-      }
-      const junctions: number[] = []
-      if (value?.points) {
-        const points = value.points,
-          pointStart = slab.points.length
-        for (const value of points) point(value)
-        path = slab.appendPath({ owner, pointStart, pointCount: points.length })
-        for (const junction of value.junctions ?? []) junctions.push(point(junction))
-      }
-      placedEdges[at] = ({
-        id: row.input.id,
-        owner,
-        host: event.scope,
-        sources: ([...topology.sources[at]!]),
-        targets: ([...topology.targets[at]!]),
-        container: event.container,
-        labels: (edgeLabels[at]!),
-        ...(path !== undefined ? { path } : {}),
-        junctions: (junctions),
-        ...(value?.points ? { incomingShape: value.incomingShape as number, outgoingShape: value.outgoingShape as number } : {}),
-      })
+  function shape(kind: 'graph' | 'node' | 'port' | 'label', at: number, scope: number, value: LayoutShapeGeometry) {
+    if (kind === 'graph') {
+      const placed = box(value, origin, true, nodeOwners[root]!, 'region')
+      nodeBoxes[root] = placed.at
+      frames[root] = placed.frame
+      return
     }
+    if (kind === 'node') {
+      const handle = at,
+        row = topology.nodes[handle]!
+      const placed = box(value, frames[scope]!, !!row.children?.length, nodeOwners[handle]!, row.owner.kind === 'node' ? 'node' : row.owner.kind === 'group' ? 'group' : 'region')
+      nodeBoxes[handle] = placed.at
+      frames[handle] = placed.frame
+      return
+    }
+    if (kind === 'port') {
+      const input = portInputs[at]!,
+        frame = frames[input.node]!
+      const placed = box(value, frame, false, nodeOwners[input.node]!, 'region')
+      portBoxes[at] = placed.at
+      portPoints[at] = slab.appendPoint({ owner: nodeOwners[input.node]!, role: 'port', x: placed.frame.snappedX * 128, y: placed.frame.snappedY * 128 })
+      return
+    }
+    const input = labelInputs[at]!
+    labelBoxes[at] = box(value, frames[input.frame]!, false, input.node !== undefined ? nodeOwners[input.node]! : edgeOwner(input.edge!), 'label', input.port).at
   }
-  for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new Error('Direct kernel omitted an authored node')
-  for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new Error('Direct kernel omitted an authored edge')
-  return ({
-    identities: owners.identities,
-    geometry: slab,
-    root,
-    nodes: (topology.nodes.map((row, at) =>
-        ({
-          id: row.input.id,
-          owner: nodeOwners[at]!,
-          parent: emission.parents[at],
-          box: nodeBoxes[at]!,
-          ...(row.children ? { children: ([...row.children]) } : {}),
-          ...(row.edges ? { edges: ([...row.edges]) } : {}),
-          labels: (nodeLabels[at]!),
-          ports: (nodePorts[at]!),
-        }),
-      )),
-    ports: (portInputs.map((input, at) => ({ ...input, box: portBoxes[at]!, point: portPoints[at]!, labels: (input.labels) }))),
-    labels: (labelInputs.map((input, at) => ({ ...(input.id !== undefined ? { id: input.id } : {}), ...(input.text !== undefined ? { text: input.text } : {}), frame: input.frame, box: labelBoxes[at]! }))),
-    edges: (placedEdges),
-  })
+  function edge(at: number, scope: number, container: number, value: LayoutEdgeGeometry | undefined) {
+    const row = topology.edges[at]!, owner = edgeOwner(at), frame = frames[scope]!
+    let path: number | undefined
+    const point = (value: { x: number; y: number }): number => {
+      const x = snapToLayoutGrid(frame.x + value.x),
+        y = snapToLayoutGrid(frame.y + value.y)
+      finiteEmission(x, y)
+      return slab.appendPoint({ owner, role: 'route', x: x * 128, y: y * 128 })
+    }
+    const junctions: number[] = []
+    if (value) {
+      const pointStart = slab.points.length
+      point(value.startPoint)
+      for (const bend of value.bendPoints()) point(bend)
+      point(value.endPoint)
+      path = slab.appendPath({ owner, pointStart, pointCount: slab.points.length - pointStart })
+      for (const junction of value.junctionPoints() ?? []) junctions.push(point(junction))
+    }
+    placedEdges[at] = ({
+      id: row.input.id,
+      owner,
+      host: scope,
+      sources: ([...topology.sources[at]!]),
+      targets: ([...topology.targets[at]!]),
+      container,
+      labels: (edgeLabels[at]!),
+      ...(path !== undefined ? { path } : {}),
+      junctions: (junctions),
+      ...(value ? { incomingShape: value.incomingShape as number, outgoingShape: value.outgoingShape as number } : {}),
+    })
+  }
+  function finish(): DirectPlacement {
+    for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new Error('Direct kernel omitted an authored node')
+    for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new Error('Direct kernel omitted an authored edge')
+    return ({
+      identities: owners.identities,
+      geometry: slab,
+      root,
+      nodes: (topology.nodes.map((row, at) =>
+          ({
+            id: row.input.id,
+            owner: nodeOwners[at]!,
+            parent: emission.parents[at],
+            box: nodeBoxes[at]!,
+            ...(row.children ? { children: ([...row.children]) } : {}),
+            ...(row.edges ? { edges: ([...row.edges]) } : {}),
+            labels: (nodeLabels[at]!),
+            ports: (nodePorts[at]!),
+          }),
+        )),
+      ports: (portInputs.map((input, at) => ({ ...input, box: portBoxes[at]!, point: portPoints[at]!, labels: (input.labels) }))),
+      labels: (labelInputs.map((input, at) => ({ ...(input.id !== undefined ? { id: input.id } : {}), ...(input.text !== undefined ? { text: input.text } : {}), frame: input.frame, box: labelBoxes[at]! }))),
+      edges: (placedEdges),
+    })
+  }
+  return { shape, edge, finish }
+}
+
+/** Every prepared node and group at the origin, at its prepared size: the rows
+ * of a graph whose caller arranges it, without the kernel. A group's box has
+ * no size; edges, ports and labels get no row. */
+export function placeUnarranged(topology: DensePlacementTopology, owners: PlacementOwners): DirectPlacement {
+  const { root } = topology, parents: Array<number | undefined> = [], none = topology.nodes.map(() => [])
+  // The sink reads the parent rows only in finish(), so it may fill them
+  // while the walk emits each parent before its children.
+  const sink = placementSink({ ...topology, edges: [] }, owners, { parents, nodeLabels: none, nodePorts: none, ports: [], labels: [], edgeLabels: [] })
+  sink.shape('graph', root, root, { x: 0, y: 0, width: 0, height: 0 })
+  const visit = (parent: number): void => { for (const at of topology.nodes[parent]!.children ?? []) {
+    const { input } = topology.nodes[at]!
+    parents[at] = parent
+    sink.shape('node', at, parent, { x: 0, y: 0, width: inputNumber(input, 'width', true), height: inputNumber(input, 'height', true) })
+    visit(at)
+  } }
+  visit(root)
+  return sink.finish()
 }
 
 /** Same established bypass, without resolving the deferred kernel provider. */

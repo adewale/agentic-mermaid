@@ -54,6 +54,12 @@ export interface StateSourceLine {
 /** Retain physical-line correspondence for source-loss receipts while the two
  * State parsers consume the same comment and block-note interpretation. */
 export function scanStateComments(lines: readonly string[]): StateSourceLine[] {
+  // With no quote, note or comment introducer every line is independent,
+  // and no literal or comment flag can be set. Skip the reverse lookahead
+  // and both per-character scans for these ordinary transition lists.
+  if (!lines.some(line => /"|%%|^\s*note\s/i.test(line))) {
+    return lines.map(raw => ({ text: raw.trim(), commentIndex: -1, noteBody: false, noteOpen: false, openQuote: false, commentGlued: false }))
+  }
   // Mermaid rejects a note or string that nothing closes, so a note opener
   // carries text, and a string runs on, only when a later line can close it.
   const endNoteAfter: boolean[] = []

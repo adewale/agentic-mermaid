@@ -1,7 +1,8 @@
 import { exchangeArrivalGeometry, seatSourceLaneGeometry, settledArrivalReadings, slideTerminalGeometry, type ArrivalGeometryAccess, type ArrivalProposal, type TerminalGeometry } from '../../../layout/passes/arrival-slots.ts'
 import { routeClearOfGeometryNodes } from '../../../layout/passes/shared.ts'
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers, indistinctGeometryPairs, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
-import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
+import { axisFor } from '../../../layout/route-geometry.ts'
+import { assignTerminalRoster, ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
 import { laneSearchGeometry, proveLaneGeometry } from '../../../layout/route-lanes.ts'
 import { measureLabelGeometryConflicts } from '../../../layout/label-conflicts.ts'
 import { countPolylineCrossings } from '../../../shared/edge-crossings.ts'
@@ -111,6 +112,24 @@ export function exchangeRouteArrivals(state: RouteStorage) {
   return runArrivalStage(state, false)
 }
 
+/** The source-lane producer can only start at a forward four-point
+ * route with a private jog shorter than the pitch. Simplification only
+ * removes points, and removes a final point only for identical coordinates.
+ * If no first candidate exists, no earlier write can create a later one. */
+function maySeatSourceLane(state: RouteStorage): boolean {
+  const { main, cross, sign } = axisFor(state.lanes.direction)
+  for (const { data, path } of state.lanes.edges) {
+    if (data.style === 'invisible' || data.source === data.target || data.curve) continue
+    const points = state.lanes.pathPoints(path)
+    if (points.length < 4) continue
+    const start = points[0]!, end = points[points.length - 1]!
+    const jog = Math.abs(start[cross] - end[cross])
+    if (jog < 0.5 || jog >= ARRIVAL_SLOT_PITCH || (end[main] - start[main]) * sign <= 0) continue
+    return true
+  }
+  return false
+}
+
 function runArrivalStage(state: RouteStorage, sourceLanes: boolean) {
   const input = (state).lanes, pass = sourceLanes ? 'seatArrivalsOnSourceLanes' : 'exchangeCrossedArrivals'
   const measure = () => {
@@ -125,6 +144,9 @@ function runArrivalStage(state: RouteStorage, sourceLanes: boolean) {
     }
   }
   const before = measure()
+  // An exchange must strictly reduce the crossings involving its two
+  // routes. With no crossings in the live graph that is impossible.
+  if (state.ownsLayoutInputs() && (sourceLanes ? !maySeatSourceLane(state) : before.crossings === 0)) return { before, after: { ...before } }
   {
     if (sourceLanes) seatSourceLaneGeometry<number, number>(arrivalAccess(state, true))
     else exchangeArrivalGeometry<number, number>(arrivalAccess(state, false))

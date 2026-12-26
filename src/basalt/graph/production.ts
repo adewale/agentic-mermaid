@@ -10,8 +10,9 @@ import type { MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
-import { placeGraph, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
-import { extractDirectRoutes, runRouteGraphStages } from './route/index.ts'
+import { placeLinearRanks } from './place/linear.ts'
+import { placeGraph, placeUnarranged, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
+import { extractDirectRoutes, prepareUnroutedNodes, runRouteGraphStages, runRoutePlacementStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions } from './prepared-producer.ts'
@@ -46,17 +47,58 @@ export function withPlacementRouteProductions<T>(graph: MermaidGraph, options: R
   const selected = production.options, style = resolveRenderStyle(selected, selected.stateVisual?.styleDefaults, selected.styleFace)
   return use(createProductions(graph, production, style, undefined, () => layoutOptimization()?.recordLayoutProducer()))
 }
+/** Placements alone, for a family that draws every route itself (Swimlane):
+ * each candidate's nodes and groups, without the ordinary routes a selection
+ * could be certified by. */
+export function withUnroutedPlacements<T>(graph: MermaidGraph, options: RouteProductionOptions, use: (producer: ReturnType<typeof createPlacements>) => T): T {
+  const production = graphCandidateProduction(graph, options)
+  const selected = production.options, style = resolveRenderStyle(selected, selected.stateVisual?.styleDefaults, selected.styleFace)
+  return use(createPlacements(graph, production, style, undefined, () => layoutOptimization()?.recordLayoutProducer()))
+}
 function createProductions<Request extends ResolvedRenderRequest | undefined>(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: Request,
+  recordLayoutProducer: () => void) {
+  const placements = createPlacements(graph, production, style, request, recordLayoutProducer)
+  return { ...placements, request,
+    produce(candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) {
+      const { routes, tracks, style, contraction } = placements.place(candidateOptions, reuse)
+      const routed = runRouteGraphStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
+      if (contraction) (routes).publishJunctionExpansion()
+      return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style }
+    },
+  }
+}
+/** The identities of a graph's groups and nodes, under one root. */
+function placementIdentities(graph: MermaidGraph, source: string) {
+  const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
+  const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
+  groups(graph.subgraphs)
+  // A floating State note is a graph node owned, drawn and read as a note.
+  for (const [id, node] of graph.nodes) identities.intern({ id, role: nodeRole(node), parent: parents.get(id) })
+  return { identities, root }
+}
+/** A graph's nodes and groups measured but not arranged, for a caller that
+ * places them all itself: no kernel runs, and every box is at the origin. */
+export function measureUnplacedGraph(graph: MermaidGraph, options: RouteProductionOptions): RouteStorage {
+  const { target, topology } = createPlacementTopology(), { elkGraph, setup } = prepareGraphPlacement(graph, options, target)
+  const dense = compilePlacementTopology(topology, elkGraph), { identities, root } = placementIdentities(graph, '')
+  return prepareUnroutedNodes(placeUnarranged(dense, { identities, root, edges: [] }), dense, graph, graphPlacementRoutingSetup(setup.opts, setup.style, 'kernel', setup.mergeEdges, options.linkRankFallback))
+}
+/** The placement half of a production: the graph placed, its direct routes
+ * extracted, and nothing routed. */
+function createPlacements(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: ResolvedRenderRequest | undefined,
   recordLayoutProducer: () => void) {
   const contraction = production.contraction, working = contraction?.graph ?? graph
   const base = production.options
-  return { graph, options: base, style, request,
-    produce(candidateOptions: RouteProductionOptions = base, reuse?: LayerReuse) {
-      const identities = createIdentityTable(request?.source.originalText ?? ''), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-      const groups = (values: MermaidGraph['subgraphs'], parent?: number): void => { for (const group of values) { const owner = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, owner); groups(group.children, owner) } }
-      groups(working.subgraphs)
-      // A floating State note is a graph node owned, drawn and read as a note.
-      for (const [id, node] of working.nodes) identities.intern({ id, role: nodeRole(node), parent: parents.get(id) })
+  return { graph, options: base, style,
+    /** One candidate's nodes and groups as the routing stages would leave them. */
+    placed(candidateOptions: RouteProductionOptions, reuse?: LayerReuse): RouteStorage {
+      const { routes, contraction } = this.place(candidateOptions, reuse)
+      runRoutePlacementStages(routes)
+      if (contraction) routes.publishJunctionExpansion()
+      return routes
+    },
+    place(candidateOptions: RouteProductionOptions, reuse?: LayerReuse) {
+      const { identities, root } = placementIdentities(working, request?.source.originalText ?? '')
       // Internal authored occurrence identity; public draw IDs are allocated
       // later in actual extraction order and still retain authored edge.id.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
@@ -80,7 +122,13 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
           try {
             // Lower-cache hits still pay this logical producer and the
             // complete route/canvas pipeline.
-            placed = measureRenderStage('elk', () => placeGraph(attempt.dense, owners, reuse))
+            placed = measureRenderStage('elk', () => {
+              if (!reuse && at === 1 && !candidateOptions.layoutCost && !candidateOptions.layoutHints && !working.stateNotes?.length) {
+                const straight = placeLinearRanks(attempt.dense, owners)
+                if (straight) return straight
+              }
+              return placeGraph(attempt.dense, owners, reuse)
+            })
             selectedDense = attempt.dense
             break
           } catch (error) {
@@ -95,9 +143,7 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
       // Keep the original first preparation's tracks, as the source does.
       const setup = graphPlacementRoutingSetup(initial.input.setup.opts, initial.input.setup.style, initial.input.singleNodePadding !== undefined ? 'single-node' : 'kernel', initial.input.setup.mergeEdges, candidateOptions.linkRankFallback)
       const { state: routes } = extractDirectRoutes(placed, selectedDense, working, setup, contraction ? { authored: graph, contraction, owners: (authoredOwners) } : undefined)
-      const routed = runRouteGraphStages(routes, initial.input.tracks), canvas = appendFinalRouteCanvas(routes)
-      if (contraction) (routes).publishJunctionExpansion()
-      return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style: setup.style }
+      return { routes, tracks: initial.input.tracks, style: setup.style, contraction }
     },
   }
 }

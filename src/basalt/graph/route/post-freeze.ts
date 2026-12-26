@@ -63,11 +63,16 @@ export function repairRoutePostFreeze(state: RouteStorage, chargeWork?: (operati
   }
   const settle = (edge: number) => seatCaptionGeometry(caption, edge, input.style)
   {
+    // Only routes and anchors change in the obstacle pass. Its probes
+    // borrow one set of node frames, even across a rejected route. The
+    // crossing counter follows the very same trial and restoration writes.
+    const fixed = input.ownsInputs() && !chargeWork ? nodes.map(shape) : undefined
+    const frames = () => fixed ?? nodes.map(shape)
     const rerouted = rerouteObstacleGeometry<number, number, number>({ nodes, edges, groups, direction: input.direction, style: input.style, chargeWork,
-      id, shape, edge: metadata, points, pointsReference, group, children, shares: terminals.shares,
-      crossings: involved => countEdgeCrossings(edges.map(at => ({ style: metadata(at).style, points: points(at) })), involved),
-      clearNodes: (route, skip) => routeClearOfNodes(route, nodes.map(shape), skip, chargeWork),
-      clearSegment: (a, b, skip, clearance) => segmentClearOfNodes(a, b, nodes.map(shape), skip, clearance, chargeWork),
+      id, shape: fixed ? at => fixed[at]! : shape, edge: metadata, points, pointsReference, group, children, shares: terminals.shares,
+      crossings: involved => fixed ? state.counters.crossings(involved) : countEdgeCrossings(edges.map(at => ({ style: metadata(at).style, points: points(at) })), involved),
+      clearNodes: (route, skip) => routeClearOfNodes(route, frames(), skip, chargeWork),
+      clearSegment: (a, b, skip, clearance) => segmentClearOfNodes(a, b, frames(), skip, clearance, chargeWork),
       setPoints: producer.setRoute,
       publish(edge, route, source, target) {
         const saved = input.edges[edge]!.presentation.routeCertificate

@@ -6,8 +6,11 @@
 import { graphMarkerDefinitions } from '../../graph-edge-drawing.ts'
 import { connectorPolylineGeometry, projectConnectorPath } from '../../scene/connector-path-projection.ts'
 import { serializeConnectorPathCommands } from '../../scene/rounded-connector-path.ts'
-import type { DrawingDocument, DrawingFactory, GraphGroupDrawingFactory, GraphHeaderBandRecipe, GraphImageNodeFactory, GraphKnownIconNodeFactory } from '../../scene/drawing.ts'
-import type { Geometry } from '../../scene/ir.ts'
+import { calculatePathMidpoint } from '../../layout/geometry.ts'
+import type { DrawingDocument, DrawingFactory, GraphConnectorRecipe, GraphConnectorSourceProgram, GraphEdgeDrawingMetadata, GraphGroupDrawingFactory, GraphHeaderBandRecipe, GraphImageNodeFactory, GraphKnownIconNodeFactory } from '../../scene/drawing.ts'
+import type { ConnectorLabelDescriptor, Geometry, MarkAttributes } from '../../scene/ir.ts'
+import { prepareDisplayText, resolveLabelContent } from '../../shared/display-text.ts'
+import type { ResolvedRenderStyle } from '../../styles.ts'
 import { collectNodePathLiteral, imageLandscapePathLiteral, rawNodePathNumber } from '../../scene/node-path-literals.ts'
 import { documentStackGeometry, pathGeometry } from '../../scene/path-geometry-fields.ts'
 import { sideRoundedRectPath, topRoundedRectPath } from '../../scene/rounded-rect-paths.ts'
@@ -18,7 +21,7 @@ import type { Point } from '../../types.ts'
 import { visitSemanticPathRefs } from '../svg/semantic-path.ts'
 import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, subgraphGroupTag } from '../svg/group-tags.ts'
 import { lowerRouteRectangleDrawing, partNames, routeDrawingReads, type RouteDrawingFactories, type RouteRectangleDrawing } from '../svg/route-graph-source.ts'
-import type { ConnectorSource } from './connectors.ts'
+import { connectorLabelId, type ConnectorSource } from './connectors.ts'
 import { refuse, type BasaltMarks } from './marks.ts'
 
 /** The typed graph calls over the plain mark constructors. */
@@ -46,6 +49,49 @@ function geometryOf<G extends Geometry>(program: (write: (key: PropertyKey, valu
 }
 const semanticPath = (program: SemanticNodePathProgram<Readonly<Point>>) => pathGeometry(collectNodePathLiteral(write => visitSemanticPathRefs(program, point => point, rawNodePathNumber, write)))
 
+/** A connector's Scene fields: the recipe the writer draws, with the
+ * semantics only a Scene carries (endpoints, relationship, route ownership
+ * and the companion label's descriptor). */
+function sceneConnectorFields(recipe: GraphConnectorRecipe, edge: GraphEdgeDrawingMetadata, points: readonly Point[], anchor: Point | undefined, style: ResolvedRenderStyle): GraphConnectorSourceProgram {
+  const lineStyle = edge.style === 'dotted' || edge.style === 'thick' || edge.style === 'invisible' ? edge.style : 'solid'
+  const labelPlan = edge.label ? prepareDisplayText(resolveLabelContent(edge.label, edge.labelContent)) : undefined
+  const labelAnchor = edge.label ? anchor ?? calculatePathMidpoint([...points]) : undefined
+  const labels = (): readonly ConnectorLabelDescriptor[] => edge.label ? [{
+    id: `${recipe.id}:label`, text: edge.label, textContent: { value: edge.label, prepared: labelPlan! }, anchor: labelAnchor!,
+    paint: { fill: style.edgeTextColor ?? 'var(--_text-sec)' }, fontSize: style.edgeLabelFontSize, textAnchor: 'middle',
+    visual: { kind: 'companion', markId: `${connectorLabelId(recipe.id)}:text` },
+  }] : []
+  const classNames = recipe.classNames ?? []
+  // Each source program call reads fresh semantic fields.
+  const semantics = () => ({
+    identity: { id: recipe.publicId, ...(classNames.length ? { classNames } : {}) },
+    endpoints: { from: recipe.from, to: recipe.to },
+    relationship: { kind: 'flowchart-edge', direction: recipe.direction },
+    route: { ownership: 'layout', bendRadius: style.edgeBendRadius, labelAnchors: anchor ? [anchor] : [] },
+    labels: labels(),
+  } as const)
+  if (!recipe.stroke) return geometry => ({ id: recipe.id, role: 'edge', geometry, lineStyle: 'invisible', paint: {}, ...semantics() })
+  const { color, width, dash } = recipe.stroke, start = recipe.markers?.start, end = recipe.markers?.end
+  const paint = { stroke: color, strokeWidth: width, ...(dash ? { strokeDasharray: dash } : {}) }
+  const attributes: MarkAttributes = {
+    className: ['edge', ...classNames].join(' '),
+    data: {
+      style: edge.style, 'arrow-start': String(edge.hasArrowStart), 'arrow-end': String(edge.hasArrowEnd),
+      ...(recipe.startMarker ? { 'marker-start': recipe.startMarker } : {}),
+      ...(recipe.endMarker ? { 'marker-end': recipe.endMarker } : {}),
+      ...(recipe.label ? { label: recipe.label } : {}),
+      ...(recipe.curve ? { curve: recipe.curve } : {}),
+      ...(recipe.animation ? { animate: 'true', animation: recipe.animation } : {}),
+    },
+  }
+  return (geometry, contours) => {
+    const fields = semantics()
+    return { id: recipe.id, role: 'edge', geometry, lineStyle, paint,
+      markers: { ...(start ? { start } : {}), mid: [], ...(end ? { end } : {}) },
+      ...fields, ...(contours ? { route: { ...fields.route, contours } } : {}), attributes }
+  }
+}
+
 /** Draw prepared rows with the Scene's marks. */
 export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectangleDrawing): DrawingDocument<T> {
   // A part takes the writer's name for it, in the drawing and in every report.
@@ -70,8 +116,11 @@ export function drawRouteScene<T>(plain: DrawingFactory<T>, native: RouteRectang
     group: fields => marks.group(fields),
   }, iconGroupTag(icon, x, y, scale), '</g>')
   const groups: GraphGroupDrawingFactory<T, number> = { ...reads.groups, shape: (marks, _at, fields) => marks.shape(fields), text: (marks, _at, fields) => marks.text(fields), band: (marks, _at, recipe) => band(marks, recipe) }
+  const style = native.appearance.style
   const edges: ConnectorSource<T> = { ...reads.edges, text: (marks, _at, fields) => marks.text(fields),
-    connector(marks, _at, { geometry }, fields) {
+    connector(reference, recipe) {
+      const fields = sceneConnectorFields(recipe, reads.edges.metadata(reference), reads.edges.points(reference), reads.edges.anchor(reference), style)
+      const { geometry } = recipe
       if (geometry.kind === 'polyline') return marks.connector(fields(connectorPolylineGeometry(geometry.points)))
       const { commands } = geometry, projected = projectConnectorPath(serializeConnectorPathCommands(commands), commands.start, commands.segments)
       return marks.connector(fields(projected.geometry, projected.contours))

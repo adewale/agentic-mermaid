@@ -26,7 +26,9 @@ const checks = spyOn(checker, 'certifyWrittenGraphPaint'), stages = spyOn(pipeli
 const resolutions = spyOn(contract, 'resolveRenderRequestForExecution'), nativeResolutions = spyOn(nativeFlow, 'resolveNativeGraphicalRenderer')
 const options = { embedFontImport: false }
 let deferred: unknown
-const source = 'flowchart LR\nAsyncAlpha -->|actual caption| AsyncBeta'
+// Two edges from one node: a one-node-per-rank chain is placed without ELK
+// (placeLinearRanks), and these scenarios need ELK's deferred load.
+const source = 'flowchart LR\nAsyncAlpha -->|actual caption| AsyncBeta\nAsyncAlpha --> AsyncGamma'
 function deferElk() {
   function first<T>(read: () => T, restore: () => void): () => T {
     return () => {
