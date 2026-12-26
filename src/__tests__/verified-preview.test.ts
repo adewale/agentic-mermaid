@@ -355,6 +355,25 @@ describe('persistent preview worker queue', () => {
     } finally { h.client.dispose() }
   })
 
+  test.each([false, true])('editor worker posts a receipt certificate only when asked (certify: %p)', async certify => {
+    // Posting copies a receipt, and copying reads its lazy certificate, which
+    // draws the diagram a second time; unasked exports must not pay for it.
+    const { Resvg } = await import('@resvg/resvg-js')
+    const client = new PreviewWorkerClient(() => new Worker(new URL('../browser-preview-worker.ts', import.meta.url), { type: 'module' }))
+    const options = certify ? { certify: true as const } : {}
+    try {
+      const source = 'flowchart LR\n  A[Start] -->|go| B[End]'
+      const contexts: object[] = []
+      const png = await client.renderPng(source, options, 1, async (svg, context) => {
+        contexts.push(context.receipt)
+        return { png: new Resvg(svg, { fitTo: { mode: 'width', value: context.rasterDimensions.width } }).render().asPng() }
+      })
+      const text = await client.renderText(source, options, true)
+      for (const receipt of [...contexts, png.receipt, text.receipt]) expect(Object.hasOwn(receipt, 'layoutCertification')).toBe(certify)
+      expect(contexts).toHaveLength(1)
+    } finally { client.dispose() }
+  })
+
   test('editor worker performs source edits through the real mutation pipeline', async () => {
     const client = new PreviewWorkerClient(() => new Worker(new URL('../browser-preview-worker.ts', import.meta.url), { type: 'module' }))
     try {

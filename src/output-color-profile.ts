@@ -42,12 +42,21 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out
 }
 
+/** The reflected CRC-32 (PNG, ISO 3309) of each byte value, so the checksum
+ * reads every PNG byte once instead of eight times. */
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let crc = n
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+    table[n] = crc >>> 0
+  }
+  return table
+})()
+
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff
-  for (const byte of bytes) {
-    crc ^= byte
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
-  }
+  for (let index = 0; index < bytes.length; index++) crc = CRC32_TABLE[(crc ^ bytes[index]!) & 0xff]! ^ (crc >>> 8)
   return (crc ^ 0xffffffff) >>> 0
 }
 

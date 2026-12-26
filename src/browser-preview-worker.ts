@@ -6,6 +6,8 @@ import { captureRenderOptions, capturedRenderBackend } from './render-contract.t
 import { sharedRenderOptionsOf } from './shared-render-options.ts'
 import { deferredDependency } from './layout/certification-error.ts'
 import { VERIFIED_FAMILY_LOADERS } from './browser-lazy/generated/verified-loaders.ts'
+import { receiptWithoutCertification } from './shared/receipt-certification.ts'
+import type { RenderRequestReceipt } from './render-contract.ts'
 
 const host = globalThis as unknown as { onmessage: (event: MessageEvent<PreviewWorkerRequest | EditorRasterResponse>) => void; postMessage: (response: PreviewWorkerResponse, transfer?: Transferable[]) => void }
 let busy = false
@@ -56,6 +58,13 @@ async function execute(request: PreviewWorkerRequest): Promise<EditorWorkerArtif
   }
 }
 
+/** Posting a receipt copies it, and copying reads its lazy certificate, which
+ * draws the diagram again to certify it (decision 45). Like the CLI and MCP,
+ * the worker posts the certificate only when the caller asked for one. */
+function withPostedReceipt<A extends { readonly receipt: RenderRequestReceipt }>(artifact: A, options: { readonly certify?: boolean }): A {
+  return options.certify === true ? artifact : { ...artifact, receipt: receiptWithoutCertification(artifact.receipt) as RenderRequestReceipt }
+}
+
 async function executeLoaded(request: PreviewWorkerRequest): Promise<EditorWorkerArtifact> {
   const { source, options } = request
   switch (request.operation) {
@@ -75,15 +84,15 @@ async function executeLoaded(request: PreviewWorkerRequest): Promise<EditorWorke
     case 'ascii': case 'unicode': {
       const { renderMermaidASCIIWithReceipt } = await loadDependency(() => import('./ascii/index.ts'))
       const artifact = renderMermaidASCIIWithReceipt(source, { ...options, useAscii: request.operation === 'ascii' })
-      return { text: artifact.text, receipt: artifact.receipt, terminalStyle: artifact.terminalStyle, outputPolicy: artifact.outputPolicy }
+      return withPostedReceipt({ text: artifact.text, receipt: artifact.receipt, terminalStyle: artifact.terminalStyle, outputPolicy: artifact.outputPolicy }, options)
     }
     case 'png': {
       const { renderMermaidPNGInBrowserWithReceipt } = await loadDependency(() => import('./browser-png.ts'))
-      return renderMermaidPNGInBrowserWithReceipt(source, options, request.output, (svg, context) => new Promise((resolve, reject) => {
+      return withPostedReceipt(await renderMermaidPNGInBrowserWithReceipt(source, options, request.output, (svg, context) => new Promise((resolve, reject) => {
         raster = { id: request.id, resolve, reject }
-        try { host.postMessage({ id: request.id, kind: 'rasterize', svg, context }) }
+        try { host.postMessage({ id: request.id, kind: 'rasterize', svg, context: withPostedReceipt(context, options) }) }
         catch (error) { raster = undefined; reject(error) }
-      }))
+      })), options)
     }
     default: throw new Error('Unknown background operation')
   }
