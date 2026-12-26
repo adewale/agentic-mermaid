@@ -60,6 +60,15 @@ describe('built-in Venn', () => {
     if (!styled.ok) throw Error(styled.error.message)
     expect(parseVennDiagram(renderVenn(styled.value)).styles.at(-1)).toEqual({ targets: ['A', 'B'], styles: { fill: 'var(--brand, #35; [literal])' } })
   })
+  test('admits a numeric paint style only in a form the circle paint draws', () => {
+    const sets = 'venn-beta\nset A:20\nset B:12'
+    for (const [property, value] of [['stroke-width', '"url(http://example.test/f#a)"'], ['stroke-width', 'abc'], ['fill-opacity', '"url(http://example.test/f#a)"'], ['fill-opacity', '2']]) {
+      expect(() => parseVennDiagram(`${sets}\nstyle A ${property}:${value}`)).toThrow(`Scene validation failed: style A: ${property} must`)
+    }
+    const typed = mutateVenn(parseVennDiagram(sets), { kind: 'set_style', targets: ['A'], styles: { 'stroke-width': 'url(http://example.test/f#a)' } })
+    expect(typed.ok).toBe(false)
+    expect(renderMermaidSVG(`${sets}\nstyle A stroke-width:3,fill-opacity:0.5`)).toContain('stroke-width="3"')
+  })
   test.each(['quoted', 'bare'] as const)('keeps accessibility-looking lines inside a %s multiline label', form => {
     const label = 'First\n  AccTitle: literal\n\naccDescr {\n  Not metadata\n}\nLast'
     const input = `venn-beta\naccTitle: Real metadata\nset A[${form === 'quoted' ? `"${label}"` : label}]:10`
