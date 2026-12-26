@@ -3995,3 +3995,46 @@ Response:
 
 Response:
 
+## Round 35 — 2026-12-26: ER's cutover (`basalt/kit-cutover` 4d5348658 against basalt-backend 029a6b66c), style admission (2882a2a2f) and the route observer (e29ec151d)
+
+Unintegrated lane: ER's Basalt layout becomes the only ER layout (non-test src +1,496/−4,281). Reviewer A (correctness and safety): no findings. The 26 real ER diagrams plus hand-made cases in three looks, cold and warm, and ASCII (128 outputs) match base on both of base's ER engines; 250 generated ER diagrams match and are deterministic; 200 self-related frames draw or are refused, never crash, in either order; editing every returned receipt, layout and verify result changes no later render (61 diagrams); every re-check style admission removes has its admission upstream. Reviewer B (design, size and speed): four minor findings, all confirmed in cross-examination and by the integrator's check. R31-2 and R32-2 are fixed on the branch.
+
+### R35-1. Minor. In the lazy browser build, ER runs a full placement before each on-demand module it needs is found missing
+
+- Where: `src/basalt/families/er/index.ts:38-39` (`placeEr`, then `extractErLayout`); `route.ts:192` (`deriveErFrames` reached after placement); `frames.lazy.ts:14`; `frames.ts` imports `arches.ts`; replay loop in `src/browser-lazy/render-core.ts:43-71`.
+- Claim: the frames, arches and detours stand-ins are reached only after a full placement (including the ELK solve), and each throw replays the render. Whether a diagram has a subgraph or a self-relationship is known at admission. A first render therefore places up to four times where one is needed.
+- Evidence: a Bun plugin reproducing the build's redirects counted `placeEr` runs on first render: plain 2 (1 full), one subgraph 3 (2 full), a self-related card 3, subgraph plus self-relationship 4, subgraph with a self-related frame and nested frames 5 (4 full). A second render of the same source adds none; lazy and eager SVG are equal (e6e4d9285c2e93d0). 6 of the 26 real ER diagrams have subgraphs; `placeEr` is 20.8% of a real ER render. Introduced by 001a281a0.
+- Suggested change: before `placeEr`, demand frames when `diagram.groups.length > 0` and arches when any relationship relates a subject to itself; keep `detours.ts` (not predictable from the source) in the ER chunk or accept its replay.
+- How to confirm: the same harness counts 2 `placeEr` runs (one stopped at ELK) for each source above; the build gate's ER replay checks pass.
+
+Response:
+
+### R35-2. Minor. ER reads a card's border width from the authored string at eight sites, and writes the frame ink rule three times
+
+- Where: `Number.parseFloat(...['stroke-width'])` then "finite and > 0, else `nodeLineWidth`" at `src/basalt/families/er/route.ts:98`, `:358`, `:679`, `detours.ts:29`, `arches.ts:264`, `frames.ts:287`, `labels.ts:53`, `paint.ts:183`; frame ink (header band and four 0.75 border strips) at `labels.ts:57-62`, `route.ts:362-371`, `arches.ts:270`.
+- Claim: decision 81 asks that a value be read and admitted once; every ER stage and the painter rebuild this number from text. The eight copies agree today. The three ink copies differ slightly (`arches.ts` pushes the header strip out by 0.75); no output difference was shown.
+- Evidence: 7 sites at 029a6b66c, 8 at 4d5348658 (the module split added one). Present at base; the split added a copy.
+- Suggested change: compute `borderWidth: number` once where `extractErLayout` merges `inlineStyle` (`route.ts:174`), with the current rule so bytes stay the same; one ink helper for card and frame; the eight sites read them.
+- How to confirm: `git grep "stroke-width'\]" src/basalt/families/er` finds one site; ER SVG, layout JSON and work counts unchanged over the ER corpus.
+
+Response:
+
+### R35-3. Minor. Direct placement keeps a written copy of the ELK adapter's input-number rule for rows Basalt builds itself
+
+- Where: `src/basalt/graph/place/direct.ts:83-91` (`inputNumber`: `hasOwn` read, a `TypeError` copying elkjs's message, non-finite to 0); `src/elk-layered/kernel/json.ts:36-39`; `src/__tests__/basalt-produce.test.ts:134-154`.
+- Claim: `placeGraph`'s only callers (`er/place.ts:148`, `class/place.ts:251`, `graph/production.ts:115/130`) build plain literal objects from admitted models, so the inherited-member and present-`undefined` branches re-validate Basalt's own data (decision 8). The rule was already applied at 029a6b66c through `layoutPrimitiveNumber`; 7b50348da wrote a second copy to save a request, and a test now guards the copy.
+- Evidence: counters over the 656 real diagrams: 20,378 reads, 14,100 absent keys, 0 inherited, 0 present-`undefined`, 0 non-finite, 0 non-number.
+- Suggested change: read `const v = input[key]; return typeof v === 'number' && Number.isFinite(v) ? v : 0` (keep `fitSizeToLayoutGrid` where `fit` is set); delete the copied `TypeError`, the `hasOwn` branch and the scalar-protocol test. (`input[key] ?? 0` alone would let NaN and ±Infinity reach the kernel.)
+- How to confirm: `git grep isNumber src/basalt` finds nothing; SVG and layout JSON unchanged over the 656 real diagrams; ER and Block still make one request fewer.
+
+Response:
+
+### R35-4. Minor. ER's ledger charges work the layout no longer does, unlisted, though decision 11 deletes such charges at the cutover
+
+- Where: `src/basalt/families/er/route.ts:194` (frame checks counted when there are no frames), `:223` (`contactWork` charged for the skipped second contact pass, returned by `repairErFrameRoutes` `:85-142` and passed on by `settleErRoutes` `:146-153`), `:461` and `:638` (`glyphWork`, `inkWork` charged again), `frames.ts:46`.
+- Claim: 001a281a0 keeps 1,356 work counts identical by charging what the removed passes would have cost. Decision 11 allows such Phase A compatibility charges but requires them listed under "Open transitions" in `TODO.md` and deleted at the family's cutover, the deletion going to the owner as a reviewed difference. They are not listed, and this branch is ER's cutover. The plumbing (a repair pass returning a number only to be charged) shapes the code.
+- Evidence: `TODO.md` Open transitions has no entry; lump charges exhaust exactly as unit payments (`erCharge` adds then compares with 400,000); real ER diagrams use at most 4,797 operations (1.2% of the limit). Progress already records that ER's comparator-charged counts differ once compiled.
+- Suggested change: list the charges now; delete them and the `contactWork` plumbing as decision 11 requires, bringing the changed work-limit outcomes (no real diagram) to the owner.
+- How to confirm: a `TODO.md` entry; after deletion `git grep -n "contactWork\|inkWork\|glyphWork" src/basalt` finds nothing and ER SVG digests over the real corpus are unchanged.
+
+Response:

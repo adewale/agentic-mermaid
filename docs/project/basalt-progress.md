@@ -90,6 +90,30 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — Batch 9: style values admitted once (decision 81) and the route stage observer (decision 86)
+
+- Merges of `basalt/style-admission` `2882a2a2f` and `basalt/route-observer`
+  `e29ec151d`. A Venn bare style value is read as its source text span, so
+  `stroke-width:3px` (and `12px`, `1e3`, `1e3px`) draws like its quoted form;
+  `stroke-width:1e7` on a Venn text node, formerly drawn as width 1, is
+  refused like its quoted form (decision 87). Authored paint is admitted once
+  where each family reads its styles; the re-checks in the colour resolver,
+  ER and Class are removed. A bad Venn paint or width now reaches
+  `layoutMermaid` as a layout-hook failure, as in other families, and verify's
+  reason gains that prefix. The route stage observer reports a stage as run
+  only when it ran and kept its writes (bundling: 154 → 104 reports on the
+  217). One CI pass on the integration machine, review round 35 (no
+  correctness finding). Output: digest unchanged in three modes; G1a passes;
+  G1b 818 renders, 0 differ; 656 real diagrams byte-equal across 16 looks,
+  receipts, strict, verify, layout JSON, late and certified receipts, PNG and
+  34,768 themed SVGs; 4,200 generated sources; about 284,000 non-Venn style
+  results unchanged. Units 21,205/0 in three modes; ci-local fails only the
+  Firefox/WebKit rows. Speed: no measurable change (first render 0.996-1.002,
+  repeat 0.998-1.004, every interval includes 1): the re-check removal is
+  simplicity, not speed. Heap flat. Index -55 B gzip. Not run: Firefox,
+  WebKit, test:mermaid-modern, Node 24, macOS, Windows, the editor worker,
+  host-registered families or themes.
+
 ### 2026-12-26 — Batch 8: review round 33's fixes
 
 - Merge of `basalt/r33-fixes` `6b2878e26` (R33-1, R33-2; design, identical

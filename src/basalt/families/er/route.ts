@@ -17,7 +17,6 @@ import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
-import { checkedAuthoredStyle } from '../../../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, titleOnlyCanvas } from '../../../styles.ts'
 import type { Point } from '../../../types.ts'
 import { erSelfLoopArches } from './arches.ts'
@@ -163,14 +162,14 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
   for (const entity of diagram.entities) entityLookup.set(entity.id, entity)
 
   const solved = new Map<string, number>()
-  const defaultStyle = checkedAuthoredStyle(diagram.classDefs.get('default'), 'classDef default')
+  const defaultStyle = diagram.classDefs.get('default')
   for (const child of solve.entities) {
     const entity = entityLookup.get(child.id)
     if (entity) {
       const classStyle: Record<string, string> = { ...defaultStyle }
-      for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
+      for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, diagram.classDefs.get(name))
       const inlineStyle = Object.keys(classStyle).length > 0 || entity.inlineStyle
-        ? { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) } : undefined
+        ? { ...classStyle, ...entity.inlineStyle } : undefined
       const strokeWidth = Number.parseFloat(inlineStyle?.['stroke-width'] ?? '')
       solved.set(entity.id, child.box)
       const measured = entitySizes.get(entity.id)!
