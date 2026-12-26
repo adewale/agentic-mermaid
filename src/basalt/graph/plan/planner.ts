@@ -18,7 +18,10 @@ import type { Point } from '../../../types.ts'
 import { PAIR_SEPARATION, anchorMain, attachSpan, axisFor, hasFacetAttachments, isStraightenable, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
+import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { routeNodeShape } from '../route/data.ts'
+import { createRouteProducerLanes } from '../route/contract-lanes.ts'
+import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
 import type { RouteStorage } from '../route/model.ts'
 
 const TOL = 0.5
@@ -367,8 +370,31 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       if (Math.abs(next.x - anchor.x) > 1e-9 || Math.abs(next.y - anchor.y) > 1e-9) state.setLabel(plan.edge, next)
     }
   }
+  planFeedback(state, report, sign)
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
+}
+
+/** Feedback edges, decided once the forward routes are written, by the house
+ * rule for them: a straight lane back against the flow where one is clear
+ * (a reciprocal pair's return); else ELK's outer channel, entered and left
+ * through the channel-facing side ports; and, with every other route
+ * written, a side lane just clear of the nodes it passes when that is
+ * markedly shorter (route-feedback.ts). */
+function planFeedback(state: RouteStorage, report: GapPlanReport, sign: 1 | -1): void {
+  const backward = report.status.flatMap((status, at) => status === 'kept:backward' ? [at] : [])
+  if (!backward.length) return
+  const lanes = createRouteProducerLanes(state), axis = lanes.axis, reversed = { ...axis, sign: (sign === 1 ? -1 : 1) as 1 | -1 }
+  const side: number[] = []
+  for (const at of backward) {
+    const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
+    if (source === undefined || target === undefined) continue
+    if (lanes.straighten(at, source, target, reversed).applied) { report.status[at] = 'feedback:straight'; continue }
+    if (feedbackDetourKind({ points: lanes.points(at) }, 'feedback', lanes.shape(source), lanes.shape(target), axis) === 'outer-feedback') tightenRouteOuterFeedback(state, at)
+    report.status[at] = 'feedback:channel'
+    side.push(at)
+  }
+  for (const at of side) if (shortenRouteFeedback(state, at)) report.status[at] = 'feedback:side'
 }
 
 /** The route enters no node but its own two, no title band and no caption
