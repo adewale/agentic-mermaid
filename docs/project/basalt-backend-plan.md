@@ -2426,7 +2426,12 @@ SVG writer enlarges the viewBox to hold the stray ink; a node of negative width 
 failed certificate where the base refused. No real or generated diagram triggers it. The
 integrator is keeping the base's refusal for these (route points, edge-label boxes and node
 boxes stay in the short check) before the merge, and reports the cost; the paint
-certificate measuring against the enlarged canvas is reported to the owner separately.
+certificate measuring against the enlarged canvas is reported to the owner separately. With route, edge-label and
+node-box checks restored, the integration machine's four-build twin timing gave 0.989-0.992
+(about 1%, outside the A/A band), but a node written outside its group after selection is
+still missed: `layoutSafety: 'strict'` refuses it on the base and draws it with the check (four
+planted cases; verify still reports GROUP_BREACH). The integrator held the check out of batch
+8, which carries only the R33-1/R33-2 fixes, and put the remaining choice to the owner.
 
 **80. The routing geometry experiment (26 December).** The owner authorised the experiment
 on the two pieces planning alone cannot reach (perf log row 12): the whole-diagram fixed
