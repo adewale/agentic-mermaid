@@ -2340,6 +2340,29 @@ held families it is per-render overhead outside layout.
     to Mermaid 13 and to the pre-Basalt pipeline, G1-G8 with dates, and
     where the remaining time goes, as the evidence for decision 38 step 3.
 
+73. Owner decision of 26 December 2026, about 01:45 UTC, answering "Shall I
+    merge the port with the five fast paths deleted, accepting its remaining
+    download growth, once CI passes on this head?": "yes". The direct-render
+    port (decision 69) merges at `basalt/construct` `d48279711` with
+    Swimlane placement once its CI passes. Its review round 30 fixes delete
+    the second source reader, the parser row shortcut and regex, the row
+    pre-check, the compiled caption query and the second text writer: none
+    alone carried a gain beyond A/A noise, together about 2.5% of Flowchart
+    and State first-render time, given up for one path per rule (decisions 8
+    and 9). The remaining download growth (about +3.6 KB gzip for Flowchart
+    and State before the deletions) is accepted; 35 more real Flowchart and
+    State diagrams no longer download the 66 KB ELK chunk.
+
+74. Owner decision of 26 December 2026, about 01:45 UTC, answering "Shall
+    the 23 held families stay held, with the next work aimed at the shared
+    per-render overhead every family pays?": "yes". This is decision 38 step
+    3, on the A1 report (§9): the held families are 1.5–5× Mermaid 13 on
+    first render with layouts far simpler than a graph's, so their cost is
+    not in layout. The next speed work is the stages every family pays
+    (source reading, parse, request and receipt admission, text, writing,
+    layout check, final scan), measured per family, output unchanged;
+    anything touching decisions 45–47 goes back to the owner.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
