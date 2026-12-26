@@ -2494,6 +2494,25 @@ drawn refuses the render (with `font-size` on space blocks and ER's width fallba
 admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
 investigation).
 
+**88. LayerReuse goes; the integrator answers the clear open questions (26 December).** The
+owner approved deleting the cross-candidate `LayerReuse` (ELK layering reused between
+placement candidates): two measurements found it buys nothing (cache design: 0.981 with it
+off on the 117 solver diagrams; dual-candidate study: no safe reuse), and output is the same
+without it. The owner asked the integrator to choose the open questions that have an obvious
+answer, and the integrator chose: (1) G7(b) is read as its text says, no slower than the
+reference beyond the A/A band; at about 1.01 with as many diagrams beyond the band as the
+self-against-self control, it passes, and neither the validator handoff is reworked nor
+R31-1's hand-written sums restored for the remaining 1%; (2) the output-cache cost split
+(admission on second sight) and the config-warning store are measured before any change;
+(3) the dual-candidate early stop stays unmerged on its branch; (4) the next route-proofs
+round plans the 46 declined routes natively and explains mermaid-5060 before
+skip-with-construction is brought for adoption (adoption changes geometry and goes to the
+owner, decision 75); (5) `verify`'s layout-uncertified targets and certificate issues name
+an edge by the id the SVG, layout JSON and ASCII use, as one small batch, since our surfaces
+disagreeing is an invariant bug; (6) the two-hourly perf check adds the repeat-render
+comparison against the reference (`cold.mjs paired warm corpus`). Left with the owner: how
+an invalid style value that applies to nothing drawn is treated.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
