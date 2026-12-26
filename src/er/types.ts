@@ -105,8 +105,6 @@ export interface PositionedErDiagram extends PositionedDiagram {
   entities: PositionedErEntity[]
   relationships: PositionedErRelationship[]
   groups: PositionedErGroup[]
-  /** @internal Label policy of the removed Native graph-layout backend; ELK and fallback results leave it absent. */
-  labelPlacement?: 'shaft-aware'
 }
 
 export interface PositionedErGroup {
@@ -140,6 +138,8 @@ export interface PositionedErEntity {
   rowHeight: number
   className?: string
   inlineStyle?: Record<string, string>
+  /** Width of the card's border: the authored stroke-width, or the style's. */
+  borderWidth: number
   groupId?: string
 }
 

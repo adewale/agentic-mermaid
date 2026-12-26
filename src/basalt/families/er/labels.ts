@@ -5,7 +5,7 @@
 import { erInkIndex } from '../../../er/ink-index.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import { ErLabelWorkLimitError, ErRouteWorkLimitError } from '../../../er/errors.ts'
-import type { PositionedErDiagram, PositionedErRelationship } from '../../../er/types.ts'
+import type { PositionedErRelationship } from '../../../er/types.ts'
 import type { Point } from '../../../types.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
@@ -14,6 +14,7 @@ import { resolveRoleStyle, type InternalStyleFace } from '../../../scene/style-r
 import { visitTypedPathSegments } from '../../../scene/bounds.ts'
 import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-path.ts'
 import { erCardinalityInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
+import { erCardInk, erFrameInk } from './ink.ts'
 
 /** One request's er geometry ledger. Every check charges it; past the
  * limit the layout is refused, never passed. */
@@ -33,9 +34,8 @@ export function erRelationshipBlock(rel: Pick<PositionedErRelationship, 'label' 
 }
 
 /** What the caption search reads: the canvas, the card and frame ink, and
- * each relationship's caption fields, route and producer reservation. A
- * positioned er diagram gives one (positionedErCaptionScene); routing and
- * finishing give one read from the slab. */
+ * each relationship's caption fields, route and producer reservation. Routing
+ * and finishing read one from the slab. */
 export interface ErCaptionScene {
   width: number
   height: number
@@ -48,71 +48,24 @@ export interface ErCaptionScene {
 export type ErCaptionFields = Pick<PositionedErRelationship, 'label' | 'labelContent' | 'labelBlock' | 'identifying' | 'cardinality1' | 'cardinality2'>
 
 /** Card and frame ink as the caption search avoids it. */
-export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; inlineStyle?: Record<string, string> }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>, style: ResolvedRenderStyle): Rectangle[] {
+export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; borderWidth: number }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>): Rectangle[] {
   const ink: Rectangle[] = []
-  for (const e of entities) {
-    const authored = Number.parseFloat(e.inlineStyle?.['stroke-width'] ?? '')
-    const half = (Number.isFinite(authored) && authored > 0 ? authored : style.nodeLineWidth) / 2
-    ink.push(rectangleFromEdges(e.x - half, e.y - half, e.x + e.width + half, e.y + e.height + half))
+  for (const entity of entities) ink.push(erCardInk(entity, entity.borderWidth))
+  for (const group of groups) {
+    const { header, left, right, top, bottom } = erFrameInk(group, group.headerHeight)
+    ink.push(header, left, right, top, bottom)
   }
-  for (const g of groups) ink.push(
-    rectangleFromEdges(g.x, g.y, g.x + g.width, g.y + g.headerHeight),
-    rectangleFromEdges(g.x - .75, g.y - .75, g.x + .75, g.y + g.height + .75),
-    rectangleFromEdges(g.x + g.width - .75, g.y - .75, g.x + g.width + .75, g.y + g.height + .75),
-    rectangleFromEdges(g.x - .75, g.y - .75, g.x + g.width + .75, g.y + .75),
-    rectangleFromEdges(g.x - .75, g.y + g.height - .75, g.x + g.width + .75, g.y + g.height + .75),
-  )
   return ink
 }
 
-function positionedErCaptionScene(diagram: PositionedErDiagram, style: ResolvedRenderStyle): ErCaptionScene {
-  return {
-    width: diagram.width, height: diagram.height,
-    ink: () => erCaptionInk(diagram.entities, diagram.groups, style),
-    relationships: diagram.relationships,
-    points: index => diagram.relationships[index]!.points,
-    preferred: index => diagram.relationships[index]!.labelPosition,
-  }
-}
-
-/** Final caption centres by relationship index, when every labelled route
- * has a finite one. */
-export function retainedErCaptions(relationships: readonly Pick<PositionedErRelationship, 'label'>[], pointCount: (index: number) => number, final: (index: number) => Point | undefined): Map<number, Point> | undefined {
-  const positions = new Map<number, Point>()
-  for (const [index, rel] of relationships.entries()) {
-    if (!rel.label || pointCount(index) < 2) continue
-    const center = final(index)
-    if (!center || !Number.isFinite(center.x) || !Number.isFinite(center.y)) return undefined
-    positions.set(index, center)
-  }
-  return positions
-}
-
-/** Projection and drawing consume the same final coordinates. Programmatic
- * diagrams without a completed built-in layout can still use the search helper
- * with their actual style; final coordinates are not reusable proof objects. */
-export function retainedErRelationshipLabels(diagram: PositionedErDiagram): Map<number, Point> | undefined {
-  return retainedErCaptions(diagram.relationships, index => diagram.relationships[index]!.points.length, index => diagram.relationships[index]!.finalLabelPosition)
-}
-
 /**
- * Deterministic label separation: center-out arc positions along each
- * relationship's own polyline; the first whose pill clears every earlier pill
- * and every entity, marker and foreign shaft wins; the midpoint stays when nothing clears (surfaced
- * by eval/overlap-audit rather than hidden).
+ * Deterministic caption separation, by relationship index: center-out arc
+ * positions along each relationship's own polyline; the first whose pill
+ * clears every earlier pill and every entity, marker and foreign shaft wins;
+ * the midpoint stays when nothing clears, and that caption's index joins
+ * `failed`.
  */
-export function separateRelationshipLabels(
-  diagram: PositionedErDiagram,
-  style: ResolvedRenderStyle,
-  styleFace?: Readonly<InternalStyleFace>,
-  work: ErGeometryWork = { operations: 0 },
-): Map<number, { x: number; y: number }> {
-  return placeRelationshipLabels(positionedErCaptionScene(diagram, style), style, styleFace, work, diagram.labelPlacement === 'shaft-aware')
-}
-
-/** Caption centres by relationship index; the indices of captions that found
- * no clear seat join `failed`. */
-export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, shaftAware: boolean, failed?: number[], planner?: 'indexed-prefix'): Map<number, { x: number; y: number }> {
+export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork, failed?: number[], planner?: 'indexed-prefix'): Map<number, { x: number; y: number }> {
   const out = new Map<number, { x: number; y: number }>()
   const charge = (count = 1) => { work.operations += count; if (work.operations > 400_000) throw new ErLabelWorkLimitError() }
   const relationships = scene.relationships
@@ -149,10 +102,8 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
     return false
   }
   charge(entityBoxes.length + endpointBoxes.length)
-  // Completed producer artifacts use final foreign-shaft separation. The
-  // standalone helper preserves its legacy policy for unfinished diagrams.
   // Actual emitted path bounds keep occupied text clear of curve ink.
-  const shafts = shaftAware ? relationships.flatMap((owner, ownerIndex) => {
+  const shafts = relationships.flatMap((owner, ownerIndex) => {
     const points = scene.points(ownerIndex)
     if (points.length < 2) return []
     const roleStyle = erRelationshipStyle(owner, styleFace)
@@ -177,7 +128,7 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
       const a = points[index]!
       return { owner: ownerIndex, box: rectangleFromEdges(Math.min(a.x, b.x) - padding, Math.min(a.y, b.y) - padding, Math.max(a.x, b.x) + padding, Math.max(a.y, b.y) + padding) }
     })
-  }) : []
+  })
   const fixedQuery = erInkIndex([
     ...entityBoxes.map(box => ({ box, owner: undefined as number | undefined })),
     ...endpointBoxes.map(box => ({ box, owner: undefined as number | undefined })),
@@ -216,9 +167,9 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
     const mid = erRelationshipMidpoint(pts)
     let chosen = { x: mid.x, y: mid.y }
     let chosenBox = boxAt(mid.x, mid.y)
-    // A positioned diagram may have been edited after layout. Never use a
-    // producer reservation unless it is still finite and on this exact route.
-    const reserved = shaftAware ? scene.preferred(index) : undefined
+    // A repair may have replaced the route since. Never use a producer
+    // reservation unless it is still finite and on this exact route.
+    const reserved = scene.preferred(index)
     if (reserved && Number.isFinite(reserved.x) && Number.isFinite(reserved.y) && pts.slice(1).some((b, index) => {
       charge()
       const a = pts[index]!, dx = b.x - a.x, dy = b.y - a.y, lengthSquared = dx * dx + dy * dy

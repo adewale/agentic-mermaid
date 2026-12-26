@@ -3891,7 +3891,7 @@ Response: fixed in 8be88c018 (merged with the decision-71/78 batch, c6eeb4926): 
 - Suggested change: paint reads `finalLabelPosition` as the projection does and treats a missing centre as `ER_LABEL_LAYOUT_MISSING`; delete `separateRelationshipLabels`, `positionedErCaptionScene`, `retainedErRelationshipLabels` and `labelPlacement`; point the two tests at `placeRelationshipLabels` or the layout.
 - How to confirm: `git grep separateRelationshipLabels labelPlacement` finds nothing in src; the ER corpus SVG digest is unchanged.
 
-Response:
+Response: fixed on `basalt/kit-cutover` b15ea780f, merged with ER's cutover (26 December). Projection, paint and layout finishing read the centre through `finalErCaption` and refuse a missing one as `ER_LABEL_LAYOUT_MISSING`; the fallback search and `labelPlacement` are deleted. Outputs identical on 26 real and 250 generated ER diagrams (2,920 rows).
 
 ## Round 32 — 2026-12-26: batch 6 (`basalt/batch-6` cfae917c5 against d48279711) and the ER caption fix (b15ea780f against a179fd2cf)
 
@@ -3915,7 +3915,7 @@ Response: fixed (integrator, after batch 6). `eval/basalt/first-render.ts` is de
 - Suggested change: return `positions` from `finalizeErCaptions` (or write and return them), set `labels` from it, delete `erCaptionCentres`.
 - How to confirm: `git grep erCaptionCentres` finds nothing; ER corpus digests (SVG, layout JSON, verify, ASCII) unchanged over the 26 real and 250 generated diagrams.
 
-Response:
+Response: fixed on `basalt/kit-cutover` 18b45a407, merged with ER's cutover (26 December). The step that settles caption centres returns them; the read-back and re-check are deleted. Outputs unchanged.
 
 ## Round 33 — 2026-12-26: batch 7 (`basalt/batch-7` fa473318b against 439521def) and Venn stroke units (e7f916ec9)
 
@@ -4007,7 +4007,7 @@ Unintegrated lane: ER's Basalt layout becomes the only ER layout (non-test src +
 - Suggested change: before `placeEr`, demand frames when `diagram.groups.length > 0` and arches when any relationship relates a subject to itself; keep `detours.ts` (not predictable from the source) in the ER chunk or accept its replay.
 - How to confirm: the same harness counts 2 `placeEr` runs (one stopped at ELK) for each source above; the build gate's ER replay checks pass.
 
-Response:
+Response: fixed on `basalt/kit-cutover` b0785dd65, merged with ER's cutover (26 December). The lazy build requests ER's frame and arch modules before placement; a diagram that needs detours still places three times on a lazy first render, since detours are known only after routing. 3,513 lazy and eager outputs equal; 0 of 660 packed-build diagrams differ.
 
 ### R35-2. Minor. ER reads a card's border width from the authored string at eight sites, and writes the frame ink rule three times
 
@@ -4017,7 +4017,7 @@ Response:
 - Suggested change: compute `borderWidth: number` once where `extractErLayout` merges `inlineStyle` (`route.ts:174`), with the current rule so bytes stay the same; one ink helper for card and frame; the eight sites read them.
 - How to confirm: `git grep "stroke-width'\]" src/basalt/families/er` finds one site; ER SVG, layout JSON and work counts unchanged over the ER corpus.
 
-Response:
+Response: fixed on `basalt/kit-cutover` 0246f8192, merged with ER's cutover (26 December). A card's border width is admitted once and the frame ink rule is written once (`ink.ts`). ER style admission: 0 differences over 18,900 sources on 8 surfaces, messages included.
 
 ### R35-3. Minor. Direct placement keeps a written copy of the ELK adapter's input-number rule for rows Basalt builds itself
 
@@ -4027,7 +4027,7 @@ Response:
 - Suggested change: read `const v = input[key]; return typeof v === 'number' && Number.isFinite(v) ? v : 0` (keep `fitSizeToLayoutGrid` where `fit` is set); delete the copied `TypeError`, the `hasOwn` branch and the scalar-protocol test. (`input[key] ?? 0` alone would let NaN and ±Infinity reach the kernel.)
 - How to confirm: `git grep isNumber src/basalt` finds nothing; SVG and layout JSON unchanged over the 656 real diagrams; ER and Block still make one request fewer.
 
-Response:
+Response: fixed on `basalt/kit-cutover` d5df92369, merged with ER's cutover (26 December). Direct placement keeps only the finite check for the rows Basalt builds; an undefined dimension now reads as 0, a contract change for `placeGraph` callers (none outside Basalt). 217 Flowchart/State speed neutral (first 1.002 [0.990, 1.014], repeat 1.002 [0.997, 1.006]).
 
 ### R35-4. Minor. ER's ledger charges work the layout no longer does, unlisted, though decision 11 deletes such charges at the cutover
 
@@ -4037,7 +4037,7 @@ Response:
 - Suggested change: list the charges now; delete them and the `contactWork` plumbing as decision 11 requires, bringing the changed work-limit outcomes (no real diagram) to the owner.
 - How to confirm: a `TODO.md` entry; after deletion `git grep -n "contactWork\|inkWork\|glyphWork" src/basalt` finds nothing and ER SVG digests over the real corpus are unchanged.
 
-Response:
+Response: listed on `basalt/kit-cutover` 3bc6da369 as open transition TRANS-20 in `TODO.md`. Deleting the charges, with the list of changed work-limit outcomes for the owner, is the ER lane's next batch (decision 87).
 
 ## Round 36 — 2026-12-26: the decision-71/78 follow-up and the G7 tool (`basalt/construct` 30a71de27 merged with `basalt/g7-reference` 35d941bb3, local 2d55eafd9, against basalt-backend fc7433eef)
 

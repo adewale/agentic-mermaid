@@ -1,10 +1,9 @@
 // Every kind of request one shipped entry serves, for a diagram of each
-// graph-kit family, in a process where only that entry installed anything and
-// the old layouts throw (refuse-old-graph-layout.preload.ts). Prints the
-// failures, `<request> <diagram>: <message>`.
+// graph-kit family, in a process where only that entry installed anything: a
+// family it does not install has no layout. Prints the failures,
+// `<request> <diagram>: <message>`.
 //
 //   bun default-routes.ts <entry>
-import './refuse-old-graph-layout.preload.ts'
 import { stagedGraphLayout } from '../../../basalt/scene/selection.ts'
 import { stagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 

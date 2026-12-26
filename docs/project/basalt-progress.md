@@ -6,48 +6,63 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 26 December 2026, about 15:30 UTC, by the integrator (owner's
-session). Decisions 1-86 (plan §10) set the rules; the performance programme
+Updated 26 December 2026, about 21:15 UTC, by the integrator (owner's
+session). Decisions 1-87 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 
-- **State at `basalt-backend` (decisions up to 86).**
+- **State at `basalt-backend` (decisions up to 87).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
-    Use Case, Agentflow, Swimlane. ER's cutover is in CI (below). The other
-    23 families stay held (decisions 74, 86).
+    Use Case, Agentflow, Swimlane and, from this merge, ER. The other 23
+    families stay held (decisions 74, 86).
   - Merged on 26 December: the direct-render port and Swimlane placement
-    (decision 73), batch 6 (PNG chunk CRC, editor PNG receipts), batch 7
-    (per-render style work, certificate records built only when asked).
+    (decision 73); batches 6 and 7; `basalt/construct` `c6eeb4926` (old
+    painter and old Flowchart/State layout deleted, decisions 71, 78); batch 8
+    (R33-1/R33-2); batch 9 (style values admitted once, decision 81; route
+    stage observer, decision 86); ER's cutover (decision 77).
   - Withdrawn: decision 79, the narrower final check (decision 85). The
     final family check and the final SVG scan stay complete.
-- **Gates at `6d0a59d10`** (perf watch, one 4-vCPU container, 26 December 12:20).
+- **Gates at `f27bfcc52`** (perf watch, one 4-vCPU container, 26 December 20:22;
+  before ER).
   - G1: digest `941988ad53012461` over 1,312 renders; G1a/G1b pass.
-  - G7(a): Basalt ÷ public 0.607 [0.597, 0.618], A/A 1.001, 0 beyond the band.
-  - G8: passes, 0 ceilings exceeded; Flowchart +93.4 KB and State +97.3 KB
-    gzip over `9dd3e47`; median family -5.4 KB.
-  - Memory: Basalt peak RSS 337.8 MB against 358.8 MB base; heap after GC
-    61.7 against 62.9 MB.
-- **In CI now.**
-  - `basalt/construct` `c6eeb4926` (decisions 71, 78: old painter and old
-    Flowchart/State layout deleted; G1a, G1b and the heap gate on a fetched
-    reference of `5ba757a3d`), Agent H. Review round 34 found no blocker
-    (R34-1..R34-5, fixes in the follow-up batch on `basalt/construct`, with
-    decision 82's heap fit and the reference-cache fixes).
-  - Batch 8: R33-1/R33-2 fixes only (`basalt/r33-fixes` `6b2878e26`),
-    integration machine; then batch 9, `basalt/style-admission` (decision 81).
-  - ER (`basalt/kit-cutover` `8a4fa68c4`, decision 77: faster and smaller
-    than its parent; self-related subgraph crash fixed), Agent H after construct.
+  - G7(a): head ÷ pinned reference `5ba757a3d` 0.622 [0.611, 0.633], A/A
+    1.004, 0 beyond the band (decision 87's comparison; the old Basalt ÷
+    public comparison has no second pipeline since decision 78).
+  - G7(b): repeat renders 1.129 against the reference on this backend;
+    the construct follow-up's receipt-budget fixes bring it to 1.006-1.012
+    (not merged; how the gate reads about 1.01 is with the owner).
+  - G8: passes, 0 ceilings exceeded; Flowchart +70.0 KB and State +74.0 KB
+    gzip over `9dd3e47`; median family -5.9 KB. Batch 9 added one Flowchart
+    request (a 1.1 KB shared chunk for the paint-admission and style-property
+    modules), within the budget's headroom.
+  - Memory: Basalt peak RSS 335 MB against 353 MB base; heap after GC 61.5
+    against 61.9 MB.
+- **In CI now.** `basalt/construct` `a96f0e22d` with `basalt/g7-reference`
+  `35d941bb3` (R34-1..R34-5 and R36-1/R36-2 fixes, decision 82's heap fit,
+  R31-1's receipt budget made cheaper, the reference-based G7 tool), on the
+  integration machine.
+- **Next after ER.** ER lane: delete ER's compatibility charges with the list
+  of changed work-limit outcomes, and remove the `basalt` unit mode (decision
+  87); then the sort-charging determinism fix. Style lane follow-ups (decision
+  87): Gantt today-marker admitted at read, Block/Requirement admitted
+  records; then delete the normalized-source store, bound the PNG font
+  caches, per-request palette record.
 - **Experiments (branches, not merged).** Planner-native route proofs
   (decision 84, `basalt/gap-planner`); cache design (decision 83,
-  `basalt/cache-design`); the eight dual-candidate diagrams (decision 86).
-- **Waiting for the owner.** Four style-admission questions (numeric values
-  admitted at read time; Gantt today-marker independent of the date; Block and
-  Requirement styles as admitted records; a font-size bound).
+  `basalt/cache-design`); the dual-candidate early stop (decision 86,
+  `basalt/dual-candidate`).
+- **Waiting for the owner.** How G7(b) reads a mean of about 1.01; invalid
+  style values that apply to nothing drawn; the output-cache cost split and
+  config-warning store; deleting `LayerReuse`; holding the dual-candidate early
+  stop; the next route-proofs round; the `verify` edge-naming bug; a
+  repeat-render step in the two-hourly perf check.
 - **Known, not fixed.** `mermaid-ascii-56` caption geometry in LR/RL strict
   high-contrast (real input, `test.failing`, geometry: owner); ER packing can
   set two cards edge to edge (1 of 1,500 generated, no real diagram); work
   counts charged inside `Array.sort` differ once compiled (ER, Class,
-  obstacle routing; one commit after the construct and ER merges).
+  obstacle routing); `verify`'s LAYOUT_UNCERTIFIED targets name edges by
+  scene id (`edge:A->B#k`) where the SVG, layout JSON and ASCII use the
+  author's id or none (predates Basalt).
 - **Where things are.**
   - Review findings: `docs/project/basalt-review.md`.
   - Engineering log, including negative results: `docs/project/basalt-perf-programme.md`.
@@ -89,6 +104,43 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-26 — ER on Basalt (decision 77)
+
+- Merge of `basalt/kit-cutover` `e2fc67d4d`. ER renders on Basalt by
+  default; its old layout and drawing are deleted. A subgraph related to
+  itself, which crashed, now draws. ER's frames, arches and detours load in
+  the browser only when a diagram needs them. Review findings fixed on the
+  branch: R31-2, R32-2, R35-1, R35-2, R35-3; R35-4 is listed as TRANS-20.
+  Batch 9 was merged into the branch with ER's three re-checks of authored
+  style dropped (admission now happens once in `admitErModel`; removing that
+  one call makes the hostile-style sweep report 144 groups of differences).
+  Checks on CI machine 2 (Agent H), this head against `fc7433eef` (the base
+  differs only by the review log): digest unchanged in three modes; 656 real
+  diagrams × 17 forms × 3 modes, 16 looks, shape, generated, hostile, CLI and
+  strict/describe sets: 0 rows differ; ER set, 4,440 sources: only the 900
+  self-related subgraphs differ (they now draw); ER style admission, 18,900
+  sources × 8 surfaces: 0 differences, messages included, no script, handler
+  or external reference in any SVG; packed browser build 0 of 660 differ.
+  Units 21,195/0 in three modes; core and repository typecheck pass; the lane
+  ran its own full suite (21,195/0) and lane-check. Speed, thread CPU, two
+  copies per arm, outputs identical: 26 ER first 0.971 [0.927, 1.036], repeat
+  0.989 [0.976, 1.002] against `fc7433eef` (indistinguishable; no speedup is
+  claimed against the base; against the first cutover `e9dafdef8` repeat
+  renders were 0.945); against `8a4fa68c4` no change (round 35 costs
+  nothing); 217 Flowchart/State first 1.002 [0.990, 1.014], repeat 1.002
+  [0.997, 1.006]. Heap 2,400 × 3 per tree pass (-0.2 to 0.0 KB a render;
+  ER's own 0.15 against 0.27 KB). Payload, 33 families: 19 fewer requests,
+  -40.2 KB gzip, -28.0 KB brotli; ER 25 → 24 requests, -18.4 KB; Block -0.6
+  KB (decision 77's +4.1 KB is gone). C4 grows 0.9 KB and the detours chunk
+  carries about 12.7 KB of graph-route code ER does not use, both from chunk
+  grouping after the old layout file was deleted; Requirement now shrinks.
+  Contract change: direct placement (`placeGraph`) reads an undefined
+  dimension as 0 (R35-3). A diagram that needs detours places three times on
+  a lazy first render. In the default unit mode ER now runs on Basalt, so the
+  `basalt` mode adds no coverage; it is removed in the ER lane's next batch
+  (decision 87). Not run: Firefox, WebKit, the Inter subset (Docker),
+  test:mermaid-modern, Node 24, macOS, Windows.
 
 ### 2026-12-26 — Batch 9: style values admitted once (decision 81) and the route stage observer (decision 86)
 
