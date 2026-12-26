@@ -28,7 +28,8 @@ import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
 import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
-import { createPlanProofs, type PlanProofInput, type PlanRect } from './proofs.ts'
+import { createPlanProofs, type PlanProofInput } from './proofs.ts'
+import { hookedElbow } from '../../../layout/passes/shared.ts'
 import type { RouteStorage } from '../route/model.ts'
 
 const TOL = 0.5
@@ -50,6 +51,8 @@ interface Piece {
   min: number; max: number; prefer: number
   /** Main coordinates of the vertex before and after the run. */
   prev: number; next: number
+  /** The source's and target's facing borders along the flow, and the terminal hooks: a shared trunk's junction (stage 7). */
+  faces: readonly [number, number]; hooks: readonly [number, number]
   /** Terminal sets this piece leaves from / arrives at, when it touches one; its bus. */
   start?: string; end?: string; bus?: number
   /** Straight edges whose lane it shares a terminal with, and may run along. */
@@ -370,7 +373,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const list: Piece[] = []
     let from = plan.ends[0], prev = sm
     const push = (g: number, to: number, next: number, min: number, max: number, prefer: 'min' | 'max', startSet?: string, endSet?: string): void => {
-      const piece: Piece = { edge: plan.edge, nodes: [plan.source, plan.target], from, to, lo: Math.min(from, to), hi: Math.max(from, to), min, max, prefer: prefer === 'min' ? min : max, prev, next, start: startSet, end: endSet, along: plan.along, spread: jogAtSource.has(plan.edge) && !list.length, track: -1 }
+      const piece: Piece = { edge: plan.edge, nodes: [plan.source, plan.target], from, to, lo: Math.min(from, to), hi: Math.max(from, to), min, max, prefer: prefer === 'min' ? min : max, prev, next, faces: [rects[plan.source]!.mHi, rects[plan.target]!.mLo], hooks: [hookS, hookT], start: startSet, end: endSet, along: plan.along, spread: jogAtSource.has(plan.edge) && !list.length, track: -1 }
       list.push(piece)
       const pieces = byGap.get(g)
       if (pieces) pieces.push(piece); else byGap.set(g, [piece])
@@ -407,7 +410,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     if (sm === undefined || em === undefined) continue
     const c = plan.ends[0], g = plan.gaps[0]!
     const piece: Piece = { edge: plan.edge, nodes: [plan.source, plan.target], from: c, to: c, lo: c, hi: c, min: sm, max: em, prefer: (sm + em) / 2, prev: sm, next: em,
-      start: `${plan.source}:1:straight:${c}`, end: `${plan.target}:-1:straight:${c}`, along: [], track: -1 }
+      faces: [rects[plan.source]!.mHi, rects[plan.target]!.mLo], hooks: hooks(plan.edge), start: `${plan.source}:1:straight:${c}`, end: `${plan.target}:-1:straight:${c}`, along: [], track: -1 }
     const list = straightsByGap.get(g)
     if (list) list.push(piece); else straightsByGap.set(g, [piece])
   }
@@ -880,6 +883,10 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
     // happen to share a row, except the Zs of one diamond fork, which turn
     // together one hook after it.
     const forks = members.every(piece => piece.spread && Math.abs(piece.prefer - members[0]!.prefer) <= TOL)
+    // A trunk's junction is stage 7's: between the members' farthest source
+    // border and nearest target border, one hook before the targets when the
+    // gap is short of two hooks' room (passes/shared.ts hookedElbow).
+    if (all.length > 1 && all.every(a => all.some(b => b !== a && mates(a, b)))) return hookedElbow(Math.max(...all.map(piece => piece.faces[0])), Math.min(...all.map(piece => piece.faces[1])), Math.max(...all.map(piece => piece.hooks[0])), Math.max(...all.map(piece => piece.hooks[1])))
     if (all.length > 1 && !(forks && !all.every(a => all.some(b => b !== a && mates(a, b))))) return (Math.max(...all.map(piece => piece.prev)) + Math.min(...all.map(piece => piece.next))) / 2
     return members[0]!.prefer
   })
