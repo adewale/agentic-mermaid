@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { namespaceSvgIds } from '../renderer.ts'
+import { namespaceSvgIds } from '../svg-postprocess.ts'
 import { METAMORPHIC_FAMILIES } from './helpers/metamorphic-families.ts'
 import { SaxesParser } from 'saxes'
 import { Resvg } from '@resvg/resvg-js'

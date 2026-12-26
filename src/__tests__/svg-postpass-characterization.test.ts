@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVG, verifyNoExternalRefs } from '../index.ts'
-import { namespaceSvgIds } from '../renderer.ts'
+import { namespaceSvgIds } from '../svg-postprocess.ts'
 import { prepareSvgForPngRasterization } from '../png-contract.ts'
 import { createInlineColorAttributeResolver, inlineFontVarForRaster, inlineResolvedColors, resolveColors, resolveInlineColorAttribute, type DiagramColors } from '../theme.ts'
 import { escapeAttr } from '../multiline-utils.ts'

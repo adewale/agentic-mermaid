@@ -9,7 +9,7 @@ import { validatePrimitiveCapabilities } from '../scene/capabilities.ts'
 import { hitTestConnector, hitTestSceneConnectors } from '../scene/hit-test.ts'
 import { serializeMarkerResource, tipAnchoredArrow } from '../scene/marker-resources.ts'
 import { validateSceneDoc } from '../scene/scene-validation.ts'
-import { lowerGraphScene } from '../renderer.ts'
+import { graphScene } from './helpers/placed-routes.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
 import { admitFamilyScene } from '../scene/admission.ts'
 import { getFamily } from '../agent/families.ts'
@@ -196,22 +196,7 @@ describe('typed Scene connector contract', () => {
   })
 
   test('a built-in flowchart connector associates its separately emitted visual label', () => {
-    const scene = lowerGraphScene({
-      positioned: {
-        width: 120,
-        height: 60,
-        nodes: [],
-        groups: [],
-        edges: [{
-          source: 'A', target: 'B', label: 'ships', style: 'solid',
-          hasArrowStart: false, hasArrowEnd: true,
-          points: [{ x: 10, y: 30 }, { x: 110, y: 30 }],
-          labelPosition: { x: 60, y: 24 },
-        }],
-      },
-      colors: { bg: '#fff', fg: '#111' },
-      resolved: { renderOptions: {} },
-    })
+    const scene = graphScene('flowchart LR\n  A -- ships --> B', { embedFontImport: false })
     const edge = scene.parts.find(node => node.kind === 'connector')
     const labelGroup = scene.parts.find(node => node.kind === 'group' && node.role === 'edge-label')
     expect(edge?.kind).toBe('connector')
@@ -222,7 +207,7 @@ describe('typed Scene connector contract', () => {
     if (text?.kind !== 'text') return
     expect(edge.labels).toEqual([expect.objectContaining({
       text: 'ships',
-      anchor: { x: 60, y: 24 },
+      anchor: { x: expect.any(Number), y: expect.any(Number) },
       paint: { fill: 'var(--_text-sec)' },
       fontSize: expect.any(Number),
       textAnchor: 'middle',
