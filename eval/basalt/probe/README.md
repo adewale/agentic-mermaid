@@ -30,10 +30,10 @@ from its third argument.
 | `bun eval/basalt/probe/probe.mjs <am\|am-ascii\|pele\|mermaid13\|bm\|zm> [renders]` | Median and minimum warm render time and output size per fixture, as one JSON line. Fifteen warm-up calls, then `renders` timed calls (default 60), each with a never-seen label. |
 | `bun eval/basalt/probe/stages.mjs [renders]` | Agentic Mermaid's inclusive time per render stage, from `withRenderStageObserver`. |
 | `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture\|real:<id>] [renders] [public\|basalt]` | Nothing; writes a `.cpuprofile` into `<dir>`. Every arm runs with the ELK and position caches off. `basalt` is the staged public API, which is what G7 measures. `real:<id>` profiles one real diagram, for example `real:fixture/pele-100.mmd`. |
-| `bun eval/basalt/probe/cold.mjs check [quick\|corpus]` | One command for a lane or the integrator: the public render and the Basalt cold path in separate processes, then the comparison below. `quick` (default, about 80 s on 4 vCPUs) is the five slowest real diagrams of 22 December plus every tenth real Flow/State diagram; `corpus` is all of them. |
-| `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|quick\|corpus> > out.json` | Per-input time and output hash for one path, with the ELK and position caches off, plus the process's peak RSS and heap after a full collection. |
-| `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`), peak RSS and heap after GC for both paths, and the five slowest ratios. |
-| `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both paths in one process, interleaved per input, each path timed twice so every comparison has a self-against-self control in the same run. Prints the geometric-mean Basalt / public ratio (`timeRatio`) with a 95% bootstrap interval, the same for public against itself (`aaRatio`), the A/A band (`aaBand`), the inputs slower than that band (`slowerThanBand`, G7's second clause) and the self-against-self ratios beyond it (`selfFlags`). `cold` is G7(a): new renders with the ELK and position caches off, timed in this thread's CPU time (`measure: 'thread-cpu'`, decision 27) with rounds sized to about 100 ms per arm; the same figures in wall time are under `wall` and are not the gate. `warm` is G7(b): repeated renders with the caches on, in wall time (see the caveat below). Quick takes about 45 s cold and 6 s warm on 4 vCPUs; corpus about 3 minutes cold. |
+| `bun eval/basalt/probe/cold.mjs check [quick\|corpus]` | One command for a lane or the integrator: the reference checkout's public render and this head's in separate processes, then the comparison below. `quick` (default, about 16 s on 4 vCPUs, 26 December) is the five slowest real diagrams of 22 December plus every tenth real Flow/State diagram; `corpus` is all of them. |
+| `bun eval/basalt/probe/cold.mjs <reference\|head> <fixtures\|quick\|corpus> > out.json` | Per-input time and output hash for one tree, with the ELK and position caches off, plus the process's peak RSS and heap after a full collection. |
+| `bun eval/basalt/probe/cold.mjs compare <reference.json> <head.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`, head ÷ reference), peak RSS and heap after GC for both trees, and the five slowest ratios. |
+| `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both trees in one process, interleaved per input, each tree timed twice so every comparison has a self-against-self control in the same run. Prints the geometric-mean head / reference ratio (`timeRatio`) with a 95% bootstrap interval, the same for the reference against itself (`aaRatio`), the A/A band (`aaBand`), the inputs slower than that band (`slowerThanBand`, G7's second clause) and the self-against-self ratios beyond it (`selfFlags`). `cold` is G7(a): new renders with the ELK and position caches off, timed in this thread's CPU time (`measure: 'thread-cpu'`, decision 27) with rounds sized to about 100 ms per arm; the same figures in wall time are under `wall` and are not the gate. `warm` is G7(b): repeated renders with the caches on, in wall time (see the caveat below). Quick takes about 7 s warm on 4 vCPUs; corpus about 140 s cold (26 December). |
 | `bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>` | G7(a)'s count over two `paired cold` runs: the inputs slower than their run's band in both runs, and the self-against-self ratios beyond it in both (decision 32). Each input flagged in both runs is timed again with 100 interleaved rounds per arm, against the smaller of the two runs' bands. `slowerConfirmed` and `selfFlagsConfirmed` count those still beyond it (decision 31), and `slowerThanGate` counts the inputs confirmed slower than 1.15. G7 needs no `slowerThanGate` and no confirmed self-flag; the inputs in `slowerConfirmed` are listed in the progress log (decision 34). Run it from the checkout that made the two runs. |
 | `bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]` | Heap kept per render over a long process, the current pipeline against the shipped default, each render with a fresh `idPrefix` and a changed label; exits 1 when Basalt keeps over 5 KB a render more than the current pipeline. `lane-check.sh` runs it. See "Memory over a long process". |
 | `bun eval/basalt/probe/scale.mjs [checkout]` | CPU against diagram size, the growth exponent of each pass, and the share of the heaviest 10% of real diagrams, as described in [the diagnostics README](../README.md#growth-with-size-probescalemjs). |
@@ -59,13 +59,18 @@ advanced only 28 times in 200,000 reads (steps of about 1.4 ms), coarser than a
 small render. CPU on other threads (concurrent GC, JIT) is outside the gate;
 `otherThreadsShare` reports it, 23–26% of process CPU for both paths alike.
 
-The Basalt arm now calls the synchronous public SVG API under the internal
-staging scope, including its original request resolution, paint/security and
-finished-drawing cache. The first untimed call verifies native selection; an
-ineligible legacy fallback is a reported failure. This supersedes the earlier
-unlike-tier warm comparison. Async/lazy native selection is still unqualified.
-Separate-process `check` now measures this same staged public boundary for
-memory. Historical helper-only figures are not directly comparable.
+The two trees (decision 87). Decision 71 deleted the old Flowchart and State
+path, so this head's public renderer is Basalt and has nothing to be compared
+with in its own tree. `head` is this checkout's synchronous public SVG API as
+it ships; `reference` is the same call in the reference checkout
+(`eval/basalt/reference.ts`, revision `5ba757a3d`, decision 78) on its
+`'current'` selection, the old layout and painter. `paired` imports each tree
+from its own root, so the two module graphs are separate, and draws the
+diagrams and the harness from this checkout; `check` runs each tree in a
+process of its own. Before timing, one untimed render of each arm checks that
+its own tree drew it (each tree's render-stage observer sees only its own
+code) and that the reference drew with its old pipeline. Figures before
+decision 87 compared two pipelines of one tree and are not directly comparable.
 
 `cold.mjs check` runs each path in its own process and is the tool for memory.
 Its time ratio drifts between the two processes: treat a change smaller than
