@@ -2416,9 +2416,16 @@ committed. The tests that lose their subject go; checks of live code keep a dire
 
 **79. G's narrower final check (26 December).** When candidate certification already covered
 a Flowchart or State layout, the final family check folds the stored layout instead of
-copying the projection; titled or uncertified diagrams keep the complete check. A defect
-written after selection is then caught by the paint certificate when one is asked for, not
-by the final check. Approved by the owner under decisions 45-47.
+copying the projection; titled or uncertified diagrams keep the complete check. Approved by
+the owner under decisions 45-47. Correction (integrator, same day): the record above first
+said a defect written after selection "is then caught by the paint certificate when one is
+asked for". Fault injection on the CI pass showed that false for edges: an edge label or
+edge end moved off the canvas after selection drew, and `certify: true` passed, because the
+SVG writer enlarges the viewBox to hold the stray ink; a node of negative width drew with a
+failed certificate where the base refused. No real or generated diagram triggers it. The
+integrator is keeping the base's refusal for these (route points, edge-label boxes and node
+boxes stay in the short check) before the merge, and reports the cost; the paint
+certificate measuring against the enlarged canvas is reported to the owner separately.
 
 **80. The routing geometry experiment (26 December).** The owner authorised the experiment
 on the two pieces planning alone cannot reach (perf log row 12): the whole-diagram fixed
