@@ -4038,3 +4038,27 @@ Response:
 - How to confirm: a `TODO.md` entry; after deletion `git grep -n "contactWork\|inkWork\|glyphWork" src/basalt` finds nothing and ER SVG digests over the real corpus are unchanged.
 
 Response:
+
+## Round 36 — 2026-12-26: the decision-71/78 follow-up and the G7 tool (`basalt/construct` 30a71de27 merged with `basalt/g7-reference` 35d941bb3, local 2d55eafd9, against basalt-backend fc7433eef)
+
+Unintegrated lane: R34-1..R34-5 fixes, reference.ts hardening, decision 82's heap fit, R31-1's receipt-budget admission made cheaper per call (e5c069468, 30a71de27), and cold.mjs timing the head against the pinned reference 5ba757a3d (decision 87). Non-test src −631 lines. Reviewer A (correctness and safety): no findings. Digest unchanged; 669 real and hostile inputs × 19 surfaces identical (12,711 values), no cross-render leak; R31-1's boundary exact at 99,900-99,973 regions and 1,995,000-1,999,990-character sources, cold and warm; edited Flowchart/State layouts refused on all 222 single-value edits in production (the tests skip those rows); concurrency-region handles match the string-id version; reference.ts cannot delete the repository's node_modules on relink. Reviewer B (design, size and speed): two minor findings, both confirmed in cross-examination and by the integrator's check.
+
+### R36-1. Minor. Two new caches store receipt totals the admitted decision already carries
+
+- Where: `src/render-contract.ts:1299-1326` (`SHARED_CAPABILITY_TOTALS`, `OUTPUT_FIELD_TOTALS` with a nested `Map` per output, `sharedCapabilityTotals`, `outputFieldTotals`), used at `:2316` and `:2320`.
+- Claim: e5c069468 caches the receipt totals of capability decisions, but every decision reaching these lookups is already an admitted snapshot whose totals `omitUndefinedObjectFields` records in `ADMITTED_FAMILY_DATA`, which `chargeReceiptValue` reads in O(1). The caches repeat a stored answer behind a second identity-keyed side table; the speed came from removing `Object.entries`, closures and reduce sums, not from them. Each decision is cached per `${mode}:${output}`, so the nested map is also unneeded.
+- Evidence: over 1,999 requests (400 real diagrams × five request kinds), 65 misses and 1,935 hits per cache; every decision admitted and immutable; cached totals equal a fresh walk on every hit. With both caches deleted and the fields charged inline through `chargeReceiptValue` into the existing accumulator, R31-1's boundary output matches exactly (99,924 accepted, 99,925 refused at `$.outputOptions.regions[24][3924]`) and allocations per output-cache hit are unchanged. Introduced by e5c069468.
+- Suggested change: delete both maps and functions; charge `'capabilities'`/`'output'` key lengths plus `chargeReceiptValue(decision)` inline. Do not route it back through `receiptFieldTotals({ capabilities })`, which would restore the allocations 30a71de27 removed.
+- How to confirm: `git grep "SHARED_CAPABILITY_TOTALS\|OUTPUT_FIELD_TOTALS"` finds nothing; R31-1's boundary rows, the 822 records and the digest unchanged; JSC `objectTypeCounts` per hit no higher than at 30a71de27.
+
+Response:
+
+### R36-2. Minor. R34-1's deletion leaves functions with no caller and moves `packedBounds` with dead parameters
+
+- Where: `src/basalt/graph/route/feedback.ts:33-49` (`tightenRouteOuterFeedback`, `shortenRouteFeedback`); `src/basalt/paint/nodes.ts:94,98` (`isNumericNodeBody`, `isClassicNumericNodeBody`); `src/layout/label-seat.ts:193` (`seatLayoutLabel`); `src/layout/route-marker-clearance.ts:433-488` (`packedBounds`).
+- Claim: after this change none of the five functions has a caller in src, eval, scripts, bin or tests. `tightenRouteOuterFeedback` (last test moved by 1de267cbe) and `seatLayoutLabel` (last import dropped) are orphaned by this change; `shortenRouteFeedback` and the `isNumeric*` pair were already dead at base. `packedBounds`' one remaining call passes `temporary = true`, no `pad`, and calls `query` with one argument and never `read`, so the `pad` branch of `near`, `query`'s `after`, `read` and `temporary` are dead, and the comment at `:470-471` describes a deleted caller.
+- Evidence: caller counts at both revisions (`git grep -w` over src, eval, scripts, bin): 0 at 2d55eafd9 for all five; at fc7433eef one test for `tightenRouteOuterFeedback`, one import for `seatLayoutLabel`.
+- Suggested change: delete the five functions; reduce `packedBounds` to `(n, bounds)` returning `{ order, replace, query(b) }` with the strict overlap test, and drop the stale comment.
+- How to confirm: `git grep -w` finds none of the five; typecheck and lint clean; marker-clearance and route tests pass; digest `941988ad53012461` unchanged.
+
+Response:
