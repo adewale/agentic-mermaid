@@ -28,7 +28,6 @@ import { elkLayoutSync } from '../elk-instance.ts'
 import { alignElkRoundoff } from '../layout/elk-roundoff.ts'
 import { directionToElk } from '../layout/backend.ts'
 import { runElkGraphBackend } from '../layout/backend.ts'
-import { checkedAuthoredStyle } from '../shared/style-props.ts'
 import { configSpacing } from '../shared/config-spacing.ts'
 import { erCommentText } from './text.ts'
 import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
@@ -872,12 +871,12 @@ function extractErLayout(
   for (const entity of diagram.entities) entityLookup.set(entity.id, entity)
 
   const positionedEntities: PositionedErEntity[] = []
-  const defaultStyle = checkedAuthoredStyle(diagram.classDefs.get('default'), 'classDef default')
+  const defaultStyle = diagram.classDefs.get('default')
   for (const child of result.entities) {
     const entity = entityLookup.get(child.id)
     if (entity) {
       const classStyle: Record<string, string> = { ...defaultStyle }
-      for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
+      for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, diagram.classDefs.get(name))
       positionedEntities.push({
         id: entity.id,
         label: entity.label,
@@ -891,7 +890,7 @@ function extractErLayout(
         rowHeight: ER.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
         ...(Object.keys(classStyle).length > 0 || entity.inlineStyle ? {
-          inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
+          inlineStyle: { ...classStyle, ...entity.inlineStyle },
         } : {}),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
       })

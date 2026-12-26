@@ -1,7 +1,11 @@
 import type { RouteStorage } from './model.ts'
 
 /** Borrowed diagnostics at the actual numeric pass boundary. The callback
- * must not mutate or retain storage; ordinary production has no observer. */
+ * must not mutate or retain storage; ordinary production has no observer.
+ * `ran` is true only when the stage ran and its writes were kept: false when
+ * the graph lacks the feature the stage needs, or when the stage's metric
+ * budget rolled its writes back. The pass names are the layout pass names
+ * that errors and certificates carry, not the names of Basalt's functions. */
 export type RouteStageObserver = (pass: string, state: RouteStorage, ran: boolean) => unknown
 let stageObserver: RouteStageObserver | undefined
 function synchronousObservation<T>(run: () => T): T {

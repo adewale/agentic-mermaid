@@ -70,8 +70,8 @@ test('route stage observation names every stage once, restores its scope on a th
   withRouteStageObserver((pass, _state, ran) => {
     calls.push(pass)
     if (pass === 'extractEdgesRecursively') render()
-    // One edge: no fan, no rank distance, no parallel pair, no note.
-    if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'applySymmetricFanoutEmissions',
+    // One edge: no fan (so no bundle), no rank distance, no parallel pair, no note.
+    if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'bundleEdgePaths', 'applySymmetricFanoutEmissions',
       'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'placeStateNotes'].includes(pass)) expect(ran).toBe(false)
   }, () => {
     expect(() => withRouteStageObserver(() => { throw new Error('borrowed observer failure') }, render)).toThrow('borrowed observer failure')
