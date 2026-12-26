@@ -13,23 +13,51 @@ import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseMermaid as parseLegacy } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { auditRouteContracts, findRouteHitches } from '../route-contracts.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { orthogonalShaftInk } from '../layout/graph-paint-support.ts'
+import { bindLayoutRouteEligibility, geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs, routeMarkerPaintRegions, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { labelShafts, orthogonalShaftInk } from '../layout/graph-paint-support.ts'
+import { measureLabelGeometryConflicts } from '../layout/label-conflicts.ts'
+import { positionedCaptionAccess } from '../layout/caption-geometry.ts'
+import { assignTerminals } from '../layout/terminal-assignment.ts'
 import { labelRectangle, labelHaloRectangle, labelHaloExtension, labelHaloMeetsShaft } from '../shared/edge-label-geometry.ts'
-import { createSelfLoopRouter } from '../layout/route-self-loops.ts'
+import { createSelfLoopGeometryRouter } from '../layout/route-self-loops.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import { resolveRenderStyle, type ResolvedRenderStyle } from '../styles.ts'
 import { assessLayout } from '../layout-rubric.ts'
-import type { PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, Point } from '../types.ts'
+import type { PortSide, PositionedEdge, PositionedGraph, PositionedGroup, PositionedNode, Point, RouteBlocker } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+
+/** A fresh roster the layout owns, as route extraction fills it. */
+function createLayoutRouteEdges(style: ResolvedRenderStyle): PositionedEdge[] {
+  const edges: PositionedEdge[] = []
+  bindLayoutRouteEligibility(edges, style)
+  return edges
+}
+
+/** The shared loop router Basalt's self-loop stage drives, read over
+ * positioned rows as that stage reads its storage. */
+function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode>, groupMap: ReadonlyMap<string, PositionedGroup>, ctx: { nodes: readonly PositionedNode[]; edges: PositionedEdge[]; style: ResolvedRenderStyle }, markerBlockers?: RouteBlocker[]): (edge: PositionedEdge) => PortSide | null {
+  const { nodes, edges, style } = ctx, reserved = new Set<PositionedEdge>()
+  return createSelfLoopGeometryRouter<PositionedNode, PositionedEdge, PositionedGroup>({
+    nodes, edges, groups: [...groupMap.values()], style, reserved,
+    id: node => node.id, shape: node => node, group: group => group, data: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    copy: (edge, changes) => ({ ...edge, ...changes, points: [...(changes.points ?? edge.points)] }),
+    rectangle: edge => labelRectangle(edge, style), markers: edge => routeMarkerPaintRegions(edge, style),
+    blocker: (edge, points, peers) => geometryCandidateMarkerBlocker(edge, edge, points, geometryMarkerPeers(peers, peer => peer, style, () => ownsLayoutRouteInputs(peers, style), assignTerminals(peers)), style),
+    hasNode: id => nodeMap.has(id), node: id => nodeMap.get(id), namedGroup: id => groupMap.get(id), nodeBlock: node => node.labelBlock,
+    owned: () => ownsLayoutRouteInputs(edges, style), shafts: () => labelShafts(edges, style),
+    conflicts: (members, involved) => measureLabelGeometryConflicts(positionedCaptionAccess({ nodes, edges: members }, style), style, involved).total,
+    setPoints(edge, points) { edge.points = [...points] }, setLabel(edge, point) { edge.labelPosition = point },
+    reserve(edge) { reserved.add(edge) }, markerBlocker(blocker) { markerBlockers?.push(blocker) },
+  })
+}
 
 const STATE_SRC = `stateDiagram-v2
   [*] --> Idle
@@ -57,9 +85,9 @@ const CASES: Case[] = [
   { name: 'flowchart LR', src: FLOW_LR, loopId: 'B' },
 ]
 
-function loopOf(src: string, id: string): { edge: PositionedEdge; node: PositionedNode; positioned: ReturnType<typeof layoutGraphSync>; graph: ReturnType<typeof parseLegacy> } {
+function loopOf(src: string, id: string): { edge: PositionedEdge; node: PositionedNode; positioned: PositionedGraph; graph: ReturnType<typeof parseLegacy> } {
   const graph = parseLegacy(src)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(src).layout.positioned
   const edge = positioned.edges.find(e => e.source === id && e.target === id)!
   const node = positioned.nodes.find(n => n.id === id)!
   expect(edge).toBeDefined()
@@ -106,7 +134,7 @@ A -->|repeat| A
 A --> A
 C -->|wait| C`
     const graph = parseLegacy(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     const assessment = assessLayout(graph, positioned)
     expect(assessment.violations).toEqual([])
     expect(assessment.metrics.edgeCrossings).toBe(0)
@@ -217,8 +245,9 @@ C -->|wait| C`
   })
 
   test('self-loop on a diamond anchors on the diamond outline', () => {
-    const graph = parseLegacy(`flowchart TD\n  A --> D{Decide}\n  D -->|loop| D\n  D --> E\n`)
-    const positioned = layoutGraphSync(graph)
+    const source = `flowchart TD\n  A --> D{Decide}\n  D -->|loop| D\n  D --> E\n`
+    const graph = parseLegacy(source)
+    const positioned = graphLayout(source).layout.positioned
     const edge = positioned.edges.find(e => e.source === 'D' && e.target === 'D')!
     const node = positioned.nodes.find(n => n.id === 'D')!
     for (const p of [edge.points[0]!, edge.points[edge.points.length - 1]!]) {
@@ -230,8 +259,9 @@ C -->|wait| C`
   })
 
   test('two self-loops on one node allocate distinct collision-free geometry', () => {
-    const graph = parseLegacy(`flowchart TD\n  A --> B\n  B -->|x| B\n  B -->|y| B\n`)
-    const positioned = layoutGraphSync(graph)
+    const source = `flowchart TD\n  A --> B\n  B -->|x| B\n  B -->|y| B\n`
+    const graph = parseLegacy(source)
+    const positioned = graphLayout(source).layout.positioned
     const loops = positioned.edges.filter(e => e.source === 'B' && e.target === 'B')
     expect(loops.length).toBe(2)
     expect(JSON.stringify(loops[0]!.points)).not.toBe(JSON.stringify(loops[1]!.points))
@@ -242,7 +272,7 @@ C -->|wait| C`
 
   test.each(['TD', 'BT', 'LR', 'RL'])('reserves loop shafts across different owners in %s', direction => {
     const source = `flowchart ${direction}\nN2 --> N2\nN2 --> N2\nN3 --> N3`
-    const graph = parseLegacy(source), positioned = layoutGraphSync(graph)
+    const graph = parseLegacy(source), positioned = graphLayout(source).layout.positioned
     expect(positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['N2', 'N2'], ['N2', 'N2'], ['N3', 'N3']])
     expect(positioned.edges.every(edge => edge.routeCertificate?.invariant === 'self-loop')).toBe(true)
     expectSeparatedMarkers(positioned.edges)
@@ -254,7 +284,7 @@ C -->|wait| C`
     // (nullean/mermaider#49, a state with four labelled self-loops).
     const source = ['flowchart TD', 'A --> B', ...Array.from({ length: 4 }, (_unused, index) => `B -->|loop${index + 1}| B`), 'B --> C'].join('\n')
     const graph = parseLegacy(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     const loops = positioned.edges.filter(edge => edge.source === 'B' && edge.target === 'B')
     const node = positioned.nodes.find(candidate => candidate.id === 'B')!
     expect(loops).toHaveLength(4)
@@ -288,14 +318,14 @@ C -->|wait| C`
     // has nothing to report.
     expect(loops.map(edge => edge.routeCertificate?.loopSide)).toEqual(['W', 'W', 'W', 'E'])
     expect(auditRouteContracts(positioned, graph)).toEqual([])
-    expect(JSON.stringify(layoutGraphSync(parseLegacy(source)).edges)).toBe(JSON.stringify(positioned.edges))
+    expect(JSON.stringify(graphLayout(source).layout.positioned.edges)).toBe(JSON.stringify(positioned.edges))
   })
 
   // mermaid#5876: the node's subgraph leaves room for the arc on its west
   // side only, and a full-depth arc pushes the caption through the frame.
   test('a loop inside a subgraph keeps its caption inside the frame', () => {
     const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-5876.mmd'), 'utf8')
-    const positioned = layoutGraphSync(parseLegacy(source))
+    const positioned = graphLayout(source).layout.positioned
     const loop = positioned.edges.find(edge => edge.source === 'm' && edge.target === 'm')!
     const frame = positioned.groups.find(group => group.id === 'ActorLogic')!
     expect(loop.routeCertificate?.invariant).toBe('self-loop')
@@ -332,8 +362,8 @@ C -->|wait| C`
   })
 
   test('self-loop layout is deterministic', () => {
-    const a = JSON.stringify(layoutGraphSync(parseLegacy(FLOW_TD)).edges)
-    const b = JSON.stringify(layoutGraphSync(parseLegacy(FLOW_TD)).edges)
+    const a = JSON.stringify(graphLayout(FLOW_TD).layout.positioned.edges)
+    const b = JSON.stringify(graphLayout(FLOW_TD).layout.positioned.edges)
     expect(a).toBe(b)
   })
 

@@ -72,7 +72,7 @@ These make L5 (and L4/L7) stronger than radar's own implementation:
 
 | # | Discipline | Source family | Beats radar's… |
 |---|---|---|---|
-| R1 | **Active label de-collision** — walk the route, offset in the normal lane, reject overlaps vs other labels, boxes, off-canvas, endpoint zones (`separateRelationshipLabels`, `er/renderer.ts:481-553`) | ER | …*static* gutter reserve. |
+| R1 | **Active label de-collision** — walk the route, offset in the normal lane, reject overlaps vs other labels, boxes, off-canvas, endpoint zones (`placeRelationshipLabels`, `basalt/families/er/labels.ts`) | ER | …*static* gutter reserve. |
 | R2 | **Leader-line dense-label placement** — spiral of rings×angles with collision boxes + leaders to far slots (`quadrant/layout.ts:138-213`) | quadrant | …no way to place a label clear of the plot. |
 | R3 | **Vertical row reservation + repair-then-surface** — `rowAdvance` grows the row for a wrapped block; place label left/right/column else surface (`gantt/layout.ts:600`, `gantt/renderer.ts:410-435`) | gantt | …horizontal-only gutter sizing. |
 | R4 | **Budget-driven compression** — a second metric pass with proportionally compressed wrap caps to hit a width budget (`timeline/layout.ts:169-185`) | timeline | …a fixed 96px wrap cap. |
@@ -153,7 +153,7 @@ localized, deterministic-safe, and they inherit the rest of the house style for 
    Ordered: mindmap node body (`mindmap/renderer.ts:108`), class UML markers
    (`basalt/families/class/paint.ts`, visually dominant), gitgraph commit markers
    (`gitgraph/renderer.ts:129`), architecture icons (`basalt/families/architecture/paint.ts`),
-   er crow's-foot (`er/renderer.ts:639`). Decide each opt-out *on purpose*.
+   er crow's-foot (`basalt/families/er/paint.ts`). Decide each opt-out *on purpose*.
 2. **Give quadrant points categorical color** from the shared palette (L3) —
    `quadrant/renderer.ts:229`; add a restrained `legend`.
 3. **Default timeline section colors** from `pieSliceColors` when unconfigured (L3) —

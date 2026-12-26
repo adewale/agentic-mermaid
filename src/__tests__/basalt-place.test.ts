@@ -64,27 +64,11 @@ test('an authored direct port survives numeric emission without a JSON object or
 })
 
 
-test('placement observation scopes see snapped geometry and restore after nested, reentrant, throwing and async callbacks', async () => {
-  const { elkLayoutSync, withElkPlacementObserver } = await import('../elk-instance.ts')
-  const input = () => ({ id: 'gift-root', children: [{ id: 'Christmas', width: 60.001, height: 30 }, { id: 'Go shopping', width: 60, height: 30 }], edges: [{ id: 'gift', sources: ['Christmas'], targets: ['Go shopping'] }] })
-  const kinds: string[] = [], retained: unknown[] = []
-  withElkPlacementObserver(event => {
-    kinds.push(event.kind)
-    retained.push(structuredClone(event.graph))
-    // A layout started by the callback must not recursively observe itself.
-    elkLayoutSync(input())
-  }, () => {
-    elkLayoutSync(input())
-    withElkPlacementObserver(event => kinds.push('inner-' + event.kind), () => elkLayoutSync(input()))
-    expect(() => withElkPlacementObserver(() => { throw Error('diagnostic failed') }, () => elkLayoutSync(input()))).toThrow('diagnostic failed')
-    elkLayoutSync(input())
-  })
-  expect(kinds).toEqual(['elk', 'inner-elk', 'elk'])
-  expect(retained[0]).toEqual(retained[1])
-  expect((retained[0] as { children: Array<{ width: number }> }).children[0]!.width * 128 % 1).toBe(0)
-  expect(() => withElkPlacementObserver(() => {}, () => Promise.resolve())).toThrow('must be synchronous')
-  elkLayoutSync(input())
-  expect(kinds).toHaveLength(3)
+test('the ELK boundary returns geometry snapped to the layout grid', async () => {
+  const { elkLayoutSync } = await import('../elk-instance.ts')
+  const placed = elkLayoutSync({ id: 'gift-root', children: [{ id: 'Christmas', width: 60.001, height: 30 }, { id: 'Go shopping', width: 60, height: 30 }], edges: [{ id: 'gift', sources: ['Christmas'], targets: ['Go shopping'] }] })
+  for (const child of placed.children!) for (const value of [child.x!, child.y!, child.width!, child.height!]) expect(value * 128 % 1).toBe(0)
+  expect(placed.children![0]!.width).toBeGreaterThan(60)
 })
 
 test('dense placement keeps a duplicated authored port spelling on its genuine endpoint, as ELK places it', async () => {
@@ -108,20 +92,18 @@ test('dense placement keeps a duplicated authored port spelling on its genuine e
 })
 
 
-test('single-leaf placement is observed after grid fitting before positioned extraction', async () => {
-  const { withElkPlacementObserver } = await import('../elk-instance.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
-  const { parseMermaid } = await import('../parser.ts')
-  const kinds: string[] = []
-  const positioned = withElkPlacementObserver(event => {
-    kinds.push(event.kind)
-    expect(event.graph.children).toHaveLength(1)
-    const node = event.graph.children![0]!
-    for (const value of [node.x!, node.y!, node.width!, node.height!, event.graph.width!, event.graph.height!]) expect(Number.isSafeInteger(value * 128)).toBe(true)
-    expect(event.graph.edges ?? []).toHaveLength(0)
-  }, () => layoutGraphSync(parseMermaid('flowchart TD\nChristmas[Christmas]')))
-  expect(kinds).toEqual(['single-node'])
-  expect(positioned.nodes).toHaveLength(1)
+// The deleted ELK path reported this placement to an observer; Basalt places a
+// single leaf directly, on the same 1/128 grid.
+test('single-leaf placement is fitted to the layout grid before route extraction', async () => {
+  await import('../index.ts')
+  const { placedRoutes } = await import('./helpers/placed-routes.ts')
+  const { state } = placedRoutes('flowchart TD\nChristmas[Christmas]')
+  expect(state.nodes).toHaveLength(1)
+  expect(state.edges).toHaveLength(0)
+  for (const at of [state.nodes[0]!.box, state.placement.nodes[state.placement.root]!.box]) {
+    const box = state.box(at)
+    for (const value of [box.x, box.y, box.width, box.height]) expect(Number.isSafeInteger(value * 128)).toBe(true)
+  }
 })
 
 test('dense placement retains declared ownership, source ports, hierarchy routes and exact boxes in slab', async () => {
@@ -170,37 +152,6 @@ test('dense placement retains declared ownership, source ports, hierarchy routes
   expect(placed.ports.length).toBeGreaterThan(0)
 })
 
-
-test('actual placement input diagnostics isolate reuse, nesting, reentrancy and failed scopes', async () => {
-  const { withGraphPlacementInputObserver, layoutGraphSync } = await import('../layout-engine.ts')
-  const { parseMermaid } = await import('../parser.ts')
-  const source = 'flowchart TD\nsubgraph Sales\nA --> B\nend\nC --> A'
-  const leaked: boolean[] = []
-  let outer = 0, inner = 0
-  withGraphPlacementInputObserver(event => {
-    outer++
-    if (event.reuse) {
-      leaked.push(event.reuse.slots.has('diagnostic-only'))
-      event.reuse.slots.set('diagnostic-only', [123])
-    }
-    // No recursive input observation from a callback-triggered layout.
-    layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
-  }, () => {
-    layoutGraphSync(parseMermaid(source), { graphLayout: { quality: 'balanced' } })
-    withGraphPlacementInputObserver(() => { inner++ }, () => layoutGraphSync(parseMermaid('flowchart TD\nChristmas')))
-    expect(() => withGraphPlacementInputObserver(() => {}, () => { throw Error('stop') })).toThrow('stop')
-    layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
-  })
-  // Checked here: the layout would take a failure in the observer for a failed candidate.
-  expect(new Set(leaked)).toEqual(new Set([false]))
-  expect(outer).toBeGreaterThan(1)
-  expect(inner).toBe(1)
-  const seen = outer
-  expect(() => withGraphPlacementInputObserver(() => {}, () => Promise.reject(Error('async')))).toThrow('must be synchronous')
-  expect(() => withGraphPlacementInputObserver(async () => {}, () => layoutGraphSync(parseMermaid('flowchart TD\nChristmas')))).toThrow()
-  layoutGraphSync(parseMermaid('flowchart TD\nChristmas'))
-  expect(outer).toBe(seen)
-})
 
 // placeLinearRanks restates the kernel's conventions for one-node-per-rank
 // chains (caption offsets, padding, rank gaps). Whenever it accepts a

@@ -5,15 +5,14 @@ if (process.argv[2] === 'browser') (globalThis as { AGENTIC_MERMAID_EXPERIMENTS?
 const { renderMermaidSVG } = await import('../../../index.ts')
 const { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } = await import('../../../experimental-performance.ts')
 const { withRenderStageObserver } = await import('../../../render-stages.ts')
-const { layoutGraphSync } = await import('../../../layout-engine.ts')
-const { parseMermaid } = await import('../../../parser.ts')
+const { graphLayout } = await import('../../helpers/placed-routes.ts')
 console.error('startup: imports complete')
 const source = 'flowchart LR\nStartupA[First] -- message --> StartupB[Second]'
 const first = renderMermaidSVG(source)
 console.error('startup: first render complete')
 let elkCalls = 0
 const second = withRenderStageObserver(sample => { if (sample.stage === 'elk') elkCalls++ }, () => renderMermaidSVG(source))
-const graph = layoutGraphSync(parseMermaid('flowchart LR\nRoot --> Child'))
+const graph = graphLayout('flowchart LR\nRoot --> Child').layout.positioned
 console.error('startup: rendering and layout complete')
 console.log(JSON.stringify({ flags: PERFORMANCE_EXPERIMENTS.filter(performanceExperimentEnabled),
   equal: first === second, bytes: Buffer.byteLength(second), elkCalls, strategy: graph.certification!.strategy }))

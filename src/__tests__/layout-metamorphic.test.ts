@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
 import { parseMermaid } from '../parser.ts'
 import { auditRouteContracts } from '../route-contracts.ts'
 import type { MermaidGraph, PositionedEdge } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 function cleanLayout(source: string): { graph: MermaidGraph; edgeSummary: string[] } {
   const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(source).layout.positioned
   expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
   expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
   for (const group of graph.subgraphs) expect(positioned.groups.map(item => item.id)).toContain(group.id)

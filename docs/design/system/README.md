@@ -46,7 +46,7 @@ bun run bin/am.ts render docs/design/system/architecture.mmd --format svg --outp
 | Resolve a request | `src/render-contract.ts` | Normalize options, appearance and output identity. |
 | Select a family | `src/agent/family-registry.ts` | Own detection and declared parser, editing, layout and output hooks. |
 | Produce geometry | `src/positioning.ts` and family layout hooks | Position one artifact for projection and verification. |
-| Lay out Flowchart/State graphs | `src/layout-engine.ts` and `src/layout/` | Run placement, route repairs and final geometry checks. |
+| Lay out Flowchart/State graphs | `src/basalt/graph/` and the shared rules in `src/layout/` | Run placement, route repairs and final geometry checks. |
 | Draw and secure output | `src/graphical-render.ts`, `src/scene/`, `src/output-security.ts` | Produce SVG or raster output within the selected backend and security contract. |
 | Project terminal output | `src/ascii/` | Preserve meaning using terminal cell geometry and encoding. |
 

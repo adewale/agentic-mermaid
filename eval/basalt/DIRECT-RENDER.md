@@ -1,6 +1,6 @@
 # Direct rendering experiment
 
-This branch asks how much work can be deleted while preserving the rendered result on the real Flowchart and State panel. It uses Basalt `cb517b993` as the reference and the first lab `37343c8cb` as an extra control. The product changes are on the normal path. The disruptive comparison only runs in a separate Bun process under `kernel-trial.mjs`.
+This branch asks how much work can be deleted while preserving the rendered result on the real Flowchart and State panel. It uses Basalt `cb517b993` as the reference. The product changes are on the normal path. The disruptive comparison only runs in a separate Bun process under `kernel-trial.mjs`.
 
 ## Contract and evidence
 
@@ -15,41 +15,30 @@ The normal path must recompute each input. Compare real outputs before interpret
 
 ## Reproduce the public API run
 
-Use Linux with glibc, Bun 1.4.4 and the project's installed build dependencies. Supply `PELE_DIST` as the absolute path to the released Pele 1.13.0 `dist/pele.js`. Set `PELE_ROOT` to a separate source checkout of obsidianmd/pele at `3a2f075ee0c3d914f0fad3545fc0f193693975ac` for the optional placement experiment. Obtain the prior lab commit locally before building. Run from this worktree with no local modifications.
+Use Linux with glibc, Bun 1.4.4 and the project's installed build dependencies. Supply `PELE_DIST` as the absolute path to the released Pele 1.13.0 `dist/pele.js`. Set `PELE_ROOT` to a separate source checkout of obsidianmd/pele at `3a2f075ee0c3d914f0fad3545fc0f193693975ac` for the optional placement experiment. Run from this worktree with no local modifications.
 
 ```sh
 set -eu
 : "${PELE_DIST:?point to pele/dist/pele.js}"
 lab=$(mktemp -d)
 echo "$lab"
-prepare_build () {
-  mkdir "$lab/$1"
-  git archive "$2" src scripts/build tsup.config.ts tsconfig.json package.json | tar -xf - -C "$lab/$1"
-  ln -s "$PWD/node_modules" "$lab/$1/node_modules"
-  (cd "$lab/$1" && ./node_modules/.bin/tsup --no-dts)
-}
-prepare_build base cb517b9936f938c257462462c6b38f3efa0248f3
-prepare_build prior 37343c8cbc5280b4c96ece44c944bcd337abd0fb
-prepare_build trial HEAD
-mkdir "$lab/aa"
-cp -R "$lab/base/dist" "$lab/base/package.json" "$lab/aa"
-ln -s "$PWD/node_modules" "$lab/aa/node_modules"
+panel=eval/basalt/probe/first-render-panel.ts
+git worktree add --detach "$lab/base-tree" cb517b9936f938c257462462c6b38f3efa0248f3
+bun "$panel" build "$lab/base-tree" "$lab/base"
+bun "$panel" build . "$lab/trial"
 export AGENTIC_MERMAID_EXPERIMENTS=text-spans
 export AGENTIC_MERMAID_ELK_CACHE=0
 bun eval/basalt/first-render-check.ts "$lab/base" "$lab/base.json"
 bun eval/basalt/first-render-check.ts "$lab/trial" "$lab/ship.json" "$lab/base.json"
-measure_panel () {
-  FIRST_RENDER_SEED="$1" bun eval/basalt/first-render.ts "$lab/base/dist/index.js" \
-    "$lab/trial/dist/index.js" "$PELE_DIST" "$lab/$2-$1.json" "$3" "$2" \
-    "$lab/aa/dist/index.js" "$lab/prior/dist/index.js"
-}
-measure_panel 936759 svg 5
-measure_panel 412775 svg 1
-measure_panel 532822 svg 1
-measure_panel 936759 receipt 3
+for seed in 936759 412775 532822; do
+  bun "$panel" run --out "$lab/svg-$seed" --seed "$seed" --traversals 20 \
+    --arm base="$lab/base" --arm trial="$lab/trial" --arm pele="$PELE_DIST"
+done
+bun "$panel" run --out "$lab/receipt" --mode receipt --traversals 20 \
+  --arm base="$lab/base" --arm trial="$lab/trial" --arm pele="$PELE_DIST"
 ```
 
-The benchmark measures calling-thread CPU in milliseconds. Each command starts a new process, loads the packages and interleaves the renderers for each diagram. The sources and engine order use a seeded shuffle. The first traversal contains no earlier renders of a given source in its package. It includes engine warm-up within the traversal. For a per-input first-pass estimate, take the median of the three first SVG traversals for each diagram. The long SVG and receipt trials take the median per input across repeat traversals, excluding traversal zero. Then take the geometric mean, sum and nearest-rank 95th percentile across inputs. Report the controls separately. For receipts AM reads and serializes the entire receipt. Pele supplies only SVG in both trials. Input imports, process launch, network, PNG, cache hits and worker CPU are outside the claim.
+The panel measures calling-thread CPU in milliseconds, one fresh process per traversal, with a seeded order of diagrams and arms. It loads every Basalt build as two copies and pools them, because identical code loaded twice in one process renders about 5% cheaper; the copies' ratio is the A/A control, and it refuses a third build or uneven copy counts (`docs/project/basalt-perf-programme.md` row 6). An earlier recipe ran `eval/basalt/first-render.ts` with base loaded twice beside one trial, which reads a change that does nothing about 5% slow; its figures before 26 December carry that bias. Compare ratios from one run, never absolute times from two. For receipts AM reads and serializes the entire receipt. Pele supplies only SVG. Input imports, process launch, network, PNG, cache hits and worker CPU are outside the claim.
 
 ## Experiment with an alternative solver and a shorter route pipeline
 

@@ -7,7 +7,7 @@ import * as marks from './marks.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { indentLines } from './serialization.ts'
 import { transformMatrix } from './transforms.ts'
-import { createOwnedDirectPaintRecorder, directPaintGroupContext, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
+import { createOwnedDirectPaintRecorder, directLeafPaintEnvelope, directPaintGroupContext, directPaintAncestors, sceneGroupOpacity, type DirectPaintEntry, type PaintInspectionHeader, type ScenePaintGeometryInspection } from './inspection.ts'
 import { createDirectSceneValidator, sceneAdmissionError, SCENE_VALIDATION_LIMITS, assertFinalSvgByteBudget } from './scene-validation-core.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import { createDirectPaintEmission, MAX_OCCLUSION_OPERATIONS } from './direct-paint-emission.ts'
@@ -39,7 +39,9 @@ interface GroupFragment extends FragmentData {
 type Fragment = (FragmentData & { readonly kind: 'leaf'; svg: string; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
 export interface DirectDrawing {
   readonly svg: string
-  readonly paint: ScenePaintGeometryInspection
+  /** The certificate records, built as the drawing is written when a
+   * certificate is asked of it. */
+  readonly paint?: ScenePaintGeometryInspection
   /** The canvas joined with the painted envelope of every leaf outside a
    * conditional group, whether or not the work allowance captured or
    * observed it: the viewport the drawing is written with (review R26-4). */
@@ -232,6 +234,32 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return { paint: recorder.finish(), extrema: { x0, y0, x1, y1 } }
 }
 
+/** The canvas joined with the paint envelope of every leaf occurrence, from
+ * the bounds its primitives would record (directLeafPaintEnvelope). A leaf
+ * the allowance did not capture or observe still paints: the drawn viewport
+ * holds it; only the certificate reads the allowance. The viewport holds a
+ * leaf unless `conditionalPaint` says it paints only in some state (a hover
+ * target, a conditional group), as the Scene inspection's viewport does
+ * (review R28-1). */
+function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[]): PaintExtrema {
+  let x0 = 0, y0 = 0, x1 = header.width, y1 = header.height
+  const extend = (b: { x: number; y: number; right: number; bottom: number }): void => { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom) }
+  const groups: GroupFragment[] = []
+  const visit = (children: readonly Fragment[], context: ReturnType<typeof directPaintGroupContext> = { parentMatrix: undefined, groupOpacity: 1, conditional: undefined }): void => {
+    for (const fragment of children) {
+      if (fragment.kind === 'group') {
+        groups.push(fragment)
+        visit(fragment.children, directPaintGroupContext(groups))
+        groups.pop()
+      } else if (!conditionalPaint(fragment.node, context.conditional === true, context.groupOpacity)) {
+        directLeafPaintEnvelope(header, fragment.node, context.parentMatrix, context.groupOpacity, extend)
+      }
+    }
+  }
+  visit(parts)
+  return { x0, y0, x1, y1 }
+}
+
 /** Emit leaves immediately and retain group handles until inspection.
  *
  * The output contract of the shared direct writer (owner decision 17). A
@@ -266,12 +294,15 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
  * this writer that leaves the public output failing the full security walk,
  * the document envelope or an XML parser (renderer-security.test.ts), or any
  * output or refusal that differs from full validation on the real corpus. */
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true): Required<DirectDrawing>
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean): DirectDrawing
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
   family: string,
   style?: StyleSpec,
   owned = false,
+  certified = true,
 ): DirectDrawing {
   const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
@@ -412,6 +443,9 @@ export function drawDirect(
   const finalHeader = emission.snapshot({ family: document.family, width: document.width, height: document.height, colors: document.colors, transparent: document.transparent })
   const paintHeader = { ...capturedHeader, family: finalHeader?.family ?? family }
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
+  // A drawing no certificate is asked of folds only its envelopes; one asked
+  // builds its records as it draws and folds them.
+  if (!certified) return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups }
   const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
   emission.finish(paint, paintHeader)
   return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }

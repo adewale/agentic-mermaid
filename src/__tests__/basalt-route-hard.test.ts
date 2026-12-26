@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
+import '../index.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { assessLayout, hasUnexplainedRouteBends } from '../layout-rubric.ts'
 import { closeRouteContracts, findRouteHitches, hasBundleRouteExemption } from '../route-finishing.ts'
 import { bendCount } from '../layout/route-geometry.ts'
@@ -9,10 +10,10 @@ import { positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
 import { resolveRenderStyle } from '../styles.ts'
 
 const real = officialDiagrams().find(row => row.source.trim() === 'flowchart LR\n    Start --> Stop')!
-/** Evaluation-only mutable copy of actual frozen legacy output. The genuine
+/** Evaluation-only mutable copy of the public positioned layout. The genuine
  * claim reference is retained; this is not a numeric candidate adapter. */
 function sourceInput() {
-  const graph = parseMermaid(real.source), frozen = layoutGraphSync(graph)
+  const graph = parseMermaid(real.source), frozen = graphLayout(real.source).layout.positioned
   const positioned = { ...frozen, nodes: frozen.nodes.map(node => ({ ...node })), edges: frozen.edges.map(edge => ({ ...edge, points: edge.points.map(point => ({ ...point })) })) }
   return { graph, positioned }
 }
@@ -60,7 +61,7 @@ test('a bare bundle claim cannot hide a real-source clear-lane hitch, while actu
   edge.routeCertificate = { ...ordinaryClaim, invariant: 'bundle' }
   expect(hasBundleRouteExemption(edge)).toBe(false)
   expect(findRouteHitches(positioned, graph)).toHaveLength(1)
-  const realBundle = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!, bundleGraph = parseMermaid(realBundle.source), actual = layoutGraphSync(bundleGraph)
+  const realBundle = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!, bundleGraph = parseMermaid(realBundle.source), actual = graphLayout(realBundle.source).layout.positioned
   expect(actual.edges.some(hasBundleRouteExemption)).toBe(true)
   expect(findRouteHitches(actual, bundleGraph)).toEqual([])
 })

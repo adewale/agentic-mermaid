@@ -1,11 +1,15 @@
-import { convertToElkFormat } from '../layout-engine.ts'
+import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { expect, test } from 'bun:test'
 import { layoutMermaid, parseRegisteredMermaid, renderMermaidSVGWithReceipt } from '../agent/core.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
-import type { GraphLayoutHints } from '../types.ts'
+import type { GraphLayoutHints, MermaidGraph } from '../types.ts'
 
 const SOURCE = 'flowchart LR\n A --> B\n A --> C\n B --> D\n C --> D\n A --> D'
+
+// The ELK input Basalt's placement stage builds for a graph.
+const placementInput = (graph: MermaidGraph, options: LayoutEngineOptions = {}) => prepareGraphPlacement(graph, options, elkPlacementTarget).elkGraph
 
 function layout(source: string, layoutHints?: GraphLayoutHints) {
   const parsed = parseRegisteredMermaid(source)
@@ -81,9 +85,9 @@ test.each(['flowchart LR', 'stateDiagram-v2\n direction LR'])('short-edge hints 
   const early = layout(source, { shortEdges: ['A->X'] })
   const late = layout(source, { shortEdges: ['X->D'] })
   const graph = parseFlowchart(source.replace(header, 'flowchart LR'))
-  const plain = convertToElkFormat(graph)
+  const plain = placementInput(graph)
   for (const [selector, index] of [['A->X', 3], ['X->D', 4]] as const) {
-    const input = convertToElkFormat(graph, { layoutHints: { shortEdges: [selector] } })
+    const input = placementInput(graph, { layoutHints: { shortEdges: [selector] } })
     expect(input.edges?.[index]?.layoutOptions).toMatchObject({ 'elk.layered.priority.shortness': '100', 'elk.layered.priority.direction': '100' })
     for (let i = 0; i < 5; i++) if (i !== index) expect(input.edges?.[i]?.layoutOptions).toEqual(plain.edges?.[i]?.layoutOptions)
   }
@@ -118,7 +122,7 @@ test.each(['TD', 'BT', 'LR', 'RL'])('ordered ELK partitions retain authored arro
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
   const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: hints })
-  const input = convertToElkFormat(parseFlowchart(source), { layoutHints: hints })
+  const input = placementInput(parseFlowchart(source), { layoutHints: hints })
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
   expect(nodes.get('DB')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')
@@ -131,7 +135,7 @@ test('ELK partitions are local to the authored container', () => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('parse failed')
   const placed = layoutMermaid(parsed.value, { graphLayout: {}, layoutHints: { ranks: { B: 1, X: 1 } } })
-  const input = convertToElkFormat(parseFlowchart(source), { layoutHints: { ranks: { B: 1, X: 1 } } })
+  const input = placementInput(parseFlowchart(source), { layoutHints: { ranks: { B: 1, X: 1 } } })
   const outer = input.children!.find(node => node.id === 'Outer')!
   expect(input.layoutOptions?.['elk.partitioning.activate']).toBe('true')
   expect(outer.layoutOptions?.['elk.partitioning.activate']).toBe('true')
@@ -177,7 +181,7 @@ test('adjacency remains local model order rather than a rank constraint', () => 
   const placed = layout(source, { adjacent: [['C', 'B']] })
   expect(placed.nodes.find(node => node.id === 'C')!.y).toBeLessThan(placed.nodes.find(node => node.id === 'B')!.y)
   const chain = layout('flowchart LR\n A --> B\n B --> C', { adjacent: [['C', 'B']] })
-  const input = convertToElkFormat(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { layoutHints: { adjacent: [['C', 'B']] } })
+  const input = placementInput(parseFlowchart('flowchart LR\n A --> B\n B --> C'), { layoutHints: { adjacent: [['C', 'B']] } })
   expect(input.children!.map(node => node.id)).toEqual(['A', 'C', 'B'])
   expect(input.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
   expect(input.children!.every(node => node.layoutOptions?.['elk.partitioning.partition'] === undefined)).toBe(true)
@@ -192,7 +196,7 @@ test('ELK rank, order and shortness preferences retain authored reciprocal occur
   expect(renderMermaidSVGWithReceipt(source, { graphLayout: {}, layoutHints: hints }).svg).toBe(first.svg)
   expect(first.receipt.layoutDecisions?.[0]?.selected).toBe('elk')
   const placed = layout(source, hints)
-  const input = convertToElkFormat(parseFlowchart(source), { layoutHints: hints })
+  const input = placementInput(parseFlowchart(source), { layoutHints: hints })
   const nodes = new Map(input.children!.map(node => [node.id, node]))
   expect(nodes.get('C')!.layoutOptions?.['elk.partitioning.partition']).toBe('1')
   expect(nodes.get('D')!.layoutOptions?.['elk.partitioning.partition']).toBe('2')

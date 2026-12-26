@@ -47,9 +47,11 @@
 //
 // `heap` (decision 35) renders one large real diagram `renders` times (default
 // 600), each with a fresh `idPrefix` and one label changed, so a store keyed
-// by prefix, source or text grows: the current pipeline (`public`) and the
+// by prefix, source or text grows: the old pipeline (`public`) and the
 // shipped default (`basalt`) at once, a process each, every cache at its
-// shipped default. From render 300, when the output cache's 256 entries are
+// shipped default. The diagram is a Flowchart, whose old pipeline is deleted
+// here (decisions 71 and 78), so `public` runs in the reference checkout
+// (eval/basalt/reference.ts) on its own cold.mjs. From render 300, when the output cache's 256 entries are
 // full, it reads the heap after four full collections every 10 renders and
 // fits a line: KB kept per render. It fails when Basalt's slope is over 5 KB a
 // render above public's. Measured (README "Memory over a long process"): 13
@@ -163,6 +165,7 @@ if (path === 'paired-both') {
 const HEAP_WARM_UP = 300, HEAP_STEP = 10, HEAP_LIMIT_KB = 5
 if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   // One arm, in its own process: the current pipeline, or the shipped default.
+  // The reference checkout runs `public`; this head has no old pipeline for it.
   const { heapStats } = await import('bun:jsc')
   const { LARGE_DIAGRAM, optionCells } = await import('../option-matrix.ts')
   const { realDiagrams } = await import('../../quality/real-diagrams.ts')
@@ -192,8 +195,10 @@ if (path === 'heap') {
   delete env.AGENTIC_MERMAID_EXPERIMENTS
   if (third) env.AGENTIC_MERMAID_EXPERIMENTS = third
   if (!Number.isInteger(last) || last < HEAP_WARM_UP + 200 || ![undefined, 'text-spans'].includes(third)) { console.error(`Usage: cold.mjs heap [renders, at least ${HEAP_WARM_UP + 200}] [text-spans]`); process.exit(2) }
+  const { referenceRoot } = await import('../reference.ts')
+  const script = { public: resolve(referenceRoot(), 'eval/basalt/probe/cold.mjs'), basalt: import.meta.path }
   const arm = async which => {
-    const child = Bun.spawn([process.execPath, import.meta.path, 'heap', String(last), which], { stdout: 'pipe', stderr: 'inherit', env })
+    const child = Bun.spawn([process.execPath, script[which], 'heap', String(last), which], { stdout: 'pipe', stderr: 'inherit', env })
     const out = await new Response(child.stdout).text()
     if (await child.exited !== 0) throw Error(`heap ${which} run exited ${child.exitCode}`)
     const { id, heap } = JSON.parse(out), n = heap.length
@@ -203,6 +208,7 @@ if (path === 'heap') {
     return { which, id, slope, first: heap[0], last: heap[n - 1], n }
   }
   const started = performance.now(), arms = await Promise.all([arm('public'), arm('basalt')])
+  if (arms[0].id !== arms[1].id) throw Error(`heap arms rendered different diagrams: ${arms[0].id}, ${arms[1].id}`)
   for (const { which, id, slope, first, last, n } of arms) console.log(`heap ${which.padEnd(6)} ${id}: ${(first[1] / 1024).toFixed(1)} MB at ${first[0]}, ${(last[1] / 1024).toFixed(1)} MB at ${last[0]}; keeps ${slope.toFixed(1)} KB a render over ${n} points`)
   const excess = arms[1].slope - arms[0].slope, passed = excess <= HEAP_LIMIT_KB
   console.log(`${passed ? 'PASS' : 'FAIL'} heap (${third ? 'output cache off' : 'shipped defaults'}): Basalt keeps ${excess.toFixed(1)} KB a render more than public (limit ${HEAP_LIMIT_KB} KB), ${((performance.now() - started) / 1000).toFixed(0)} s`)

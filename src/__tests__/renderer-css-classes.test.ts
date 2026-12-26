@@ -7,7 +7,7 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import { decodePng } from './helpers/png-pixels.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { applyOps, parseRegisteredMermaid, serializeMermaid } from '../agent/core.ts'
 import { parseMermaid } from '../parser.ts'
 import { resolveNodeInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
@@ -131,7 +131,7 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
 
   test('a wide authored group border fits its certified viewport and a dark header keeps readable ink', () => {
     const paint = 'flowchart TD\nsubgraph g [Panel]\nA\nend\nstyle g fill:#111111,stroke:#111111,stroke-width:96px'
-    const group = layoutGraphSync(parseMermaid(paint)).groups[0]!
+    const group = graphLayout(paint).layout.positioned.groups[0]!
     const svg = renderMermaidSVG(paint)
     expect(svg).toMatch(/<text [^>]*fill="#FFFFFF"[^>]*>Panel</)
     const proof = verifyMermaid(paint).layoutCertification!
@@ -144,7 +144,7 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
 
   test('PNG paints group fill in a rounded corner and leaves gaps in the stroked node border', () => {
     const paint = 'flowchart TD\nsubgraph g [Panel]\nA[Working rectangle]\nend\nstyle g fill:#ccddcc\nstyle A fill:#ffcc66,stroke:#553311,stroke-width:3,stroke-dasharray:8 8 !important,rx:15px ! IMPORTANT,ry:9!important'
-    const node = layoutGraphSync(parseMermaid(paint)).nodes[0]!
+    const node = graphLayout(paint).layout.positioned.nodes[0]!
     const image = decodePng(renderMermaidPNG(paint, { scale: 2 }))
     const pixel = (x: number, y: number): string => {
       const offset = (Math.floor(2 * y) * image.width + Math.floor(2 * x)) * 4
@@ -177,7 +177,7 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
       ['#151515', 'none', '#FFFFFF'], ['#151515', 'transparent', '#FFFFFF'],
     ]) {
       const source = `flowchart TD\nsubgraph P [Outer]\nsubgraph G [Panel]\nA\nend\nend\nstyle P fill:${parentFill}\nstyle G fill:${childFill}`
-      const group = layoutGraphSync(parseMermaid(source)).groups[0]!.children[0]!
+      const group = graphLayout(source).layout.positioned.groups[0]!.children[0]!
       const image = decodePng(renderMermaidPNG(source, { scale: 2 }))
       const pixel = (dx: number, dy: number) => {
         const index = (Math.floor(2 * (group.y + dy)) * image.width + Math.floor(2 * (group.x + dx))) * 4

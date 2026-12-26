@@ -10,7 +10,7 @@ import { findSubgraph, layoutEnvFlag } from '../../../layout/geometry.ts'
 import { hasParallelGeometryPair } from '../../../layout/passes/parallel-lanes.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { MermaidGraph, PositionedEdge } from '../../../types.ts'
-import type { LinkRankFallback } from '../../../layout/passes/index.ts'
+import type { LinkRankFallback } from '../../../layout/passes/rank-distance.ts'
 import { type ElkConversionOptions, type LayoutEngineOptions, corankFanInBalancingLabels, usesSeparateHierarchy } from './setup.ts'
 
 /** Necessary precondition for lane splitters. Avoid measuring their crossing

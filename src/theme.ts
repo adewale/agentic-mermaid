@@ -443,8 +443,9 @@ function visitSvgOpenTagAttributes(
   transparent: boolean | undefined,
   extra: Record<string, string> | SvgOpenTagOverrides | undefined,
   write: (name: string, value: string) => void,
+  rootStyle: string | undefined,
 ): void {
-  const commonStyle = svgRootStyle(colors, transparent)
+  const commonStyle = rootStyle ?? svgRootStyle(colors, transparent)
   const overrides = isSvgOpenTagOverrides(extra) ? extra : undefined
   const attrs = overrides?.attrs ?? (extra as Record<string, string> | undefined) ?? {}
   const maxWidth = overrides?.maxWidth === undefined ? '' : `;max-width:${formatSvgNumber(overrides.maxWidth)}px`
@@ -466,17 +467,19 @@ function visitSvgRootAttributeParts(name: string, value: string, write: (part: s
 
 /** Visit only this existing common-root template's actual literal/value
  * pieces. An observer can retain its source attributes while the same pass
- * writes them or accounts their characters without making a spare SVG tag. */
+ * writes them or accounts their characters without making a spare SVG tag.
+ * `rootStyle` is svgRootStyle's answer for these colors when the caller
+ * already holds it (the default shell's). */
 export function visitSvgOpenTagParts(
   width: number, height: number, colors: DiagramColors, transparent: boolean | undefined,
   extra: Record<string, string> | SvgOpenTagOverrides | undefined,
-  write: (part: string) => void, attribute?: (name: string, value: string) => void,
+  write: (part: string) => void, attribute?: (name: string, value: string) => void, rootStyle?: string,
 ): void {
   write('<svg')
   visitSvgOpenTagAttributes(width, height, colors, transparent, extra, (name, value) => {
     attribute?.(name, value)
     visitSvgRootAttributeParts(name, value, write)
-  })
+  }, rootStyle)
   write('>')
 }
 
@@ -708,7 +711,7 @@ function paletteByValue(colors: DiagramColors): PaletteByValue | undefined {
     const value = colors[name]
     if (value !== undefined && typeof value !== 'string') return undefined
     fields.push(value)
-    key += value === undefined ? '-' : `${value.length}:${value}`
+    key += paletteFieldKey(value)
   }
   let palette = palettes.get(key)
   if (!palette) {
@@ -720,6 +723,9 @@ function paletteByValue(colors: DiagramColors): PaletteByValue | undefined {
   if (Object.isFrozen(colors)) frozenPalettes.set(colors, palette)
   return palette
 }
+
+/** One palette field in a palette's key: absent, or its length and its text. */
+function paletteFieldKey(value: string | undefined): string { return value === undefined ? '-' : `${value.length}:${value}` }
 
 /** A bounded string memo: past its budget it starts afresh. */
 function textMemo<V extends string | undefined>(compute: (value: string) => V): (value: string) => V {
@@ -823,7 +829,7 @@ export function createCommonPaletteCssResolver(colors: DiagramColors, styleConte
  * namespace/formatting, not the decoded paint used by the finished writer. */
 export function createCommonColorPhaseResolver(colors: DiagramColors, styleContexts: readonly string[]): (value: string) => string {
   const palette = paletteByValue(colors)
-  const key = palette && `${palette.key}\u0000${JSON.stringify(styleContexts)}`
+  const key = palette && commonColorPhaseKey(palette.key, styleContexts)
   const known = key === undefined ? undefined : colorPhases.get(key)
   if (known) return known
   const contexts = styleContexts.map(xmlCarriableText)
@@ -837,6 +843,15 @@ export function createCommonColorPhaseResolver(colors: DiagramColors, styleConte
   })
   if (key !== undefined && key.length <= MAX_KEY_UNITS) colorPhases.set(key, phase, key.length * 2 + MEMO_WEIGHT)
   return phase
+}
+
+/** The colour phase's key: the palette's, then its CSS contexts as JSON. The
+ * default shell's palette and contexts are constants, so their key is written
+ * once with the shell; a direct drawing of the default stylesheet reads it too. */
+function commonColorPhaseKey(paletteKey: string, styleContexts: readonly string[]): string {
+  const shell = defaultShell
+  return shell && paletteKey === shell.paletteKey && styleContexts.length === 2 && styleContexts[0] === shell.style && styleContexts[1] === shell.css
+    ? shell.phaseKey : `${paletteKey}\u0000${JSON.stringify(styleContexts)}`
 }
 
 /** Scene paints resolve by palette value; this factory remains for callers
@@ -984,4 +999,41 @@ function isSvgOpenTagOverrides(
     value &&
     ('width' in value || 'height' in value || 'style' in value || 'maxWidth' in value || 'attrs' in value),
   )
+}
+
+// ============================================================================
+// The default common shell
+//
+// A common document's root style and stylesheet depend on its palette, font,
+// transparency, shadow and font import, never on the diagram. With the default
+// palette and font, opaque, and no optional colour, shadow or font import,
+// they are constants: svgRootStyle and buildStyleBlock write them once, on
+// first use, with every check they make, and a recipe equal to these
+// constants field by field is written with them. Nothing a caller passes is
+// kept: the shell is the same whichever render makes it.
+// ============================================================================
+
+const DEFAULT_FONT_FAMILY = 'Inter'
+export interface DefaultCommonShell {
+  /** The root's style attribute, as svgRootStyle writes it. */
+  readonly style: string
+  /** The `<style>` element, as buildStyleBlock writes it, and its rules. */
+  readonly stylesheet: string
+  readonly css: string
+  /** The default palette's key, and the colour phase's key of it and the contexts. */
+  readonly paletteKey: string
+  readonly phaseKey: string
+}
+let defaultShell: DefaultCommonShell | undefined
+
+/** The default shell, when these are the default recipe's fields. */
+export function defaultCommonShell(colors: DiagramColors, transparent: boolean | undefined, font: string): DefaultCommonShell | undefined {
+  if (font !== DEFAULT_FONT_FAMILY || transparent || colors.shadow || colors.embedFontImport || colors.bg !== DEFAULTS.bg || colors.fg !== DEFAULTS.fg || colors.font !== DEFAULT_FONT_FAMILY
+    || colors.line !== undefined || colors.accent !== undefined || colors.muted !== undefined || colors.surface !== undefined || colors.border !== undefined) return undefined
+  if (defaultShell) return defaultShell
+  const palette: DiagramColors = { bg: DEFAULTS.bg, fg: DEFAULTS.fg, font: DEFAULT_FONT_FAMILY }
+  const style = svgRootStyle(palette, false), stylesheet = buildStyleBlock(DEFAULT_FONT_FAMILY, false, undefined, false)
+  const css = stylesheet.slice('<style>'.length, -'</style>'.length)
+  const paletteKey = PALETTE_FIELDS.map(name => paletteFieldKey(palette[name])).join('')
+  return defaultShell = { style, stylesheet, css, paletteKey, phaseKey: `${paletteKey}\u0000${JSON.stringify([style, css])}` }
 }

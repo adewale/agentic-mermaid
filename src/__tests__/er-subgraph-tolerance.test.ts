@@ -19,14 +19,13 @@
  */
 import { describe, it, expect, spyOn } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import * as elkProducer from '../elk-instance.ts'
+import * as basaltErPlace from '../basalt/families/er/place.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid, layoutMermaid } from '../agent/index.ts'
 import { toMermaidLines } from '../mermaid-source.ts'
 import { assessRenderedLayout, familyHardViolations } from '../family-rubric.ts'
-import { layoutErDiagram, ER_STYLE_DEFAULTS, ErRouteWorkLimitError } from '../er/layout.ts'
-import { separateRelationshipLabels } from '../er/renderer.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import { ErRouteWorkLimitError } from '../er/errors.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { renderLoadedFamilySvg } from '../browser-lazy/render-core.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { positionResolvedFamily } from '../positioning.ts'
@@ -51,15 +50,27 @@ describe('er subgraph rendering (#103)', () => {
   it('eager and lazy rendering expose exhausted contained-route work', async () => {
     const source = ['erDiagram', 'subgraph p', 'subgraph c', 'A', 'end', ...Array.from({ length: 40 }, (_, i) => `B${i}`), 'end', ...Array.from({ length: 1000 }, () => 'p ||--|| c : contains')].join('\n')
     expect(() => renderMermaidSVG(source)).toThrow(ErRouteWorkLimitError)
-    const elk = spyOn(elkProducer, 'elkLayoutSync')
+    const elk = spyOn(basaltErPlace, 'placeEr')
     try {
       // ELK placement and final family routing share the existing allowance;
       // exhaustion must not restart the producer with a fresh budget.
-      expect(() => layoutErDiagram(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })).toThrow(ErRouteWorkLimitError)
+      expect(() => layoutEr(parseErDiagram(toMermaidLines(source)), { graphLayout: {} })).toThrow(ErRouteWorkLimitError)
       expect(elk).toHaveBeenCalledTimes(1)
     } finally { elk.mockRestore() }
     const { default: browser } = await import('../browser-lazy/families/er.ts')
     await expect(renderLoadedFamilySvg(source, {}, browser)).rejects.toMatchObject({ name: 'ErRouteWorkLimitError', code: 'ER_ROUTE_WORK_LIMIT' })
+  })
+
+  it('refuses a frame related to itself with no clear side, naming the frame', () => {
+    expect(() => renderMermaidSVG(`erDiagram
+direction BT
+subgraph outer
+subgraph inner
+end
+end
+inner ||--o| inner : ""
+inner }|..|{ inner : r
+outer ||..o{ E : r`)).toThrow('ER_ROUTE_BLOCKED: no clear frame corridor from inner to inner')
   })
 
   it('eager and lazy rendering expose exhausted retained-label work', async () => {
@@ -210,6 +221,24 @@ B
 end
 end
 p ||--|| c : contains`,
+    'frames related to themselves beside self-related members': `erDiagram
+subgraph sales
+CUSTOMER ||--o{ ORDER : places
+end
+subgraph org
+TEAM
+subgraph hr
+EMPLOYEE ||--o{ EMPLOYEE : manages
+end
+end
+sales ||--o{ sales : audits
+hr ||--o| hr : reviews
+org ||--|{ sales : runs`,
+    'an empty frame related to itself twice': `erDiagram
+subgraph g
+end
+g ||--o{ g : has
+g }o--|| g : belongs`,
     'tracked repeated ancestor labels': `erDiagram
 subgraph p
 subgraph c
@@ -271,7 +300,7 @@ inner ||--|| ext : links`,
       }
       const unrelated = positioned.relationships.find(relation => relation.label === 'unrelated')
       if (unrelated) {
-        const baseline = layoutErDiagram({ ...model, relationships: model.relationships.filter(relation => relation.label !== 'contains') }).relationships.find(relation => relation.label === 'unrelated')!
+        const baseline = layoutEr({ ...model, relationships: model.relationships.filter(relation => relation.label !== 'contains') }).relationships.find(relation => relation.label === 'unrelated')!
         expect(unrelated.points).toHaveLength(2)
         const dx = unrelated.points[0]!.x - baseline.points[0]!.x, dy = unrelated.points[0]!.y - baseline.points[0]!.y
         unrelated.points.forEach((point, i) => {
@@ -293,10 +322,9 @@ inner ||--|| ext : links`,
         expect({ frame: frame.id, other: other.id, clear: gap >= 20 - 0.01 }).toEqual({ frame: frame.id, other: other.id, clear: true })
       }
       const routeObstacles = [...positioned.entities.map(box => ({ box, header: false })), ...positioned.groups.map(group => ({ box: { ...group, height: group.headerHeight }, header: true }))]
-      const labels = separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE_DEFAULTS))
       const labelBoxes: { x: number; y: number; width: number; height: number }[] = []
-      for (const relationship of positioned.relationships) {
-        const at = labels.get(relationship)
+      for (const [index, relationship] of positioned.relationships.entries()) {
+        const at = relationship.finalLabelPosition
         if (relationship.label) {
           expect(at).toBeDefined()
           if (at) {

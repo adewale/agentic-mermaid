@@ -1,5 +1,5 @@
 import type { PlacementTarget } from '../basalt/graph/place/target.ts'
-import type { MermaidGraph, Point, PositionedEdge, PositionedNode } from '../types.ts'
+import type { MermaidGraph, Point } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -7,10 +7,8 @@ import { edgeStrokeWidth, LABEL_PILL_PADDING, labelHaloExtension, VISIBLE_SHAFT 
 import { layoutFlow } from './geometry.ts'
 import { minimumLinkRankGap } from './link-rank-gap.ts'
 import { positionedEdgeFromAuthored } from './passes/elk-edges.ts'
-import { portLaneInkClear } from './passes/port-lanes.ts'
-import { measureLabelConflicts } from './label-conflicts.ts'
 import { CLEARANCE } from './route-geometry.ts'
-import { routeCandidateMarkersClear, routeMarkerPaintRegions } from './route-marker-clearance.ts'
+import { routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import type { PortLaneRead } from './passes/port-access.ts'
 
@@ -81,18 +79,6 @@ export interface ReservedTrackProposal<Edge> { readonly edge: Edge; readonly poi
 export interface ReservedTrackAccess<Node, Edge> extends Pick<PortLaneRead<Node, Edge, never>, 'nodes' | 'edges' | 'id' | 'shape' | 'edge'> {
   admit(proposed: readonly ReservedTrackProposal<Edge>[]): boolean
   publish(proposed: readonly ReservedTrackProposal<Edge>[]): void
-}
-
-export function seatReservedTracks(plan: ParallelTracks, nodes: PositionedNode[], edges: PositionedEdge[], graph: MermaidGraph, style: ResolvedRenderStyle): boolean {
-  return seatReservedTrackGeometry(plan, { nodes, edges, id: node => node.id, shape: node => node, edge: edge => edge,
-    admit(proposed) {
-      const candidate = proposed.map(({ edge, points, label }) => ({ ...edge, points, labelPosition: label }))
-      return candidate.every((edge, i) => routeCandidateMarkersClear(edges[i]!, edge.points, candidate, style, edge))
-        && !measureLabelConflicts({ nodes, edges: candidate }, style).total
-        && portLaneInkClear(nodes, candidate, nodes, edges, [], style)
-    },
-    publish(proposed) { for (const { edge, points, label } of proposed) { edge.points = points; edge.labelPosition = label } },
-  }, graph)
 }
 
 /** The reserved-plan discharge uses the actual current faces. It does not

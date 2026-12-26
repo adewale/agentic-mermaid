@@ -4,7 +4,7 @@
 // wrappers remain the author's. Only graph producers load these; finishing a
 // graph, after which it is immutable, is in positioned-values.ts.
 
-import type { PositionedGraph, PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph, StateNoteSpec } from '../types.ts'
+import type { PositionedNode, PositionedGroup, MermaidNode, MermaidSubgraph, StateNoteSpec } from '../types.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts'
 
@@ -15,7 +15,6 @@ import { prepareDisplayText, type LabelContent } from '../shared/display-text.ts
 export function ownedLabelContent(content: LabelContent): LabelContent {
   return { ...content, prepared: prepareDisplayText(content.prepared) }
 }
-
 
 /** Authored node metadata around the legacy producer's four numeric fields.
  * The two parts preserve field insertion order without carrying geometry. */
@@ -66,15 +65,6 @@ export function assembledGraphFields<Value, Result>(read: {
   const fields: Array<readonly [string, Value]> = [['width', read.width()], ['height', read.height()], ['nodes', read.nodes()], ['edges', read.edges()], ['groups', read.groups()]]
   if (read.noteCount() > 0) fields.push(['notes', read.notes()])
   return record(fields)
-}
-
-export const finalRecordFromEntries = Object.fromEntries
-/** Original object compatibility sink; direct cache producers use flat rows. */
-export function assembledPositionedGraph(read: {
-  width(): number; height(): number; nodes(): PositionedGraph['nodes']; edges(): PositionedGraph['edges']; groups(): PositionedGraph['groups']
-  noteCount(): number; notes(): NonNullable<PositionedGraph['notes']>
-}): PositionedGraph {
-  return assembledGraphFields<unknown, PositionedGraph>(read, fields => finalRecordFromEntries(fields) as unknown as PositionedGraph)
 }
 
 /** Existing note metadata prefix; geometry follows it in source order. */

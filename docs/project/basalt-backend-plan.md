@@ -642,7 +642,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | Text measurement shared with the current pipeline; no Basalt text table (`MeasuredTextTable` was deleted in `d8ca00546`: Class, its only user, prepares text on its model) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
@@ -725,6 +725,79 @@ After A1, report flowchart's and state's ratios to Mermaid 13 and to the
 current pipeline before staffing A2. Continue while each cutover is faster
 than what it replaces. Stop and report if a correctness gate cannot be met, or
 if a family's Basalt path is not faster than its current one.
+
+### A1 report (26 December 2026, decision 72)
+
+Measured on `basalt-backend` `7304104ab` (code as at `ff1e59cad`), before the
+direct-render port. Ratios are new ÷ other; below 1.00 is faster.
+
+**Flowchart and State against the pre-Basalt pipeline (`9dd3e47`).** First
+render (finished-output reuse off, ELK cache off, a never-seen source each
+time), thread CPU, both commits twice in one process, 8 balanced orders, A/A
+0.999 and 1.002:
+
+| | Diagrams | Geomean [95%] | Range | Sum ratio |
+| --- | --- | --- | --- | --- |
+| Flowchart | 180 | 0.597 [0.585, 0.610] | 0.458–0.806 | 0.678 |
+| State | 37 | 0.640 [0.620, 0.662] | 0.517–0.799 | 0.672 |
+| Both | 217 | 0.604 [0.593, 0.616] | | 0.677 |
+
+No diagram is slower, and the SVG is byte-identical on 217 of 217.
+
+**Against Mermaid 13 and Pele (G5, Trident `dbf2015f0`, frozen baseline
+catalog).** Trident's own medians include our output cache answering
+repeated inputs (1,342 inputs are 662 sources), so the first-occurrence
+split is the comparison. Median ms per first render, ours / Mermaid 13 /
+Pele:
+
+| Lane | Flowchart (144) | State (26) | All 32 families, geomean ÷ M13 (baseline) |
+| --- | --- | --- | --- |
+| Node SVG | 2.54 / 0.65 / 0.22 (3.9×) | 7.53 / 1.25 / 0.45 (6.0×) | 2.92 (4.06) |
+| Chromium SVG | 2.05 / 0.60 / 0.30 (3.4×) | 5.80 / 1.25 / 0.60 (4.6×) | 2.38 (3.96) |
+| PNG | 6.05 / 6.05 / 3.95 (1.0×) | 13.8 / 9.45 / 6.15 (1.5×) | 1.00 (1.25) |
+
+Against Pele the Node SVG geomean is 11.4× (baseline 19.4×).
+
+**Gates (Flowchart and State).**
+
+| Gate | State | Evidence |
+| --- | --- | --- |
+| G1a, G1b | pass | digest `941988ad53012461` over 1,312 renders in three modes; G1b 0 of 818; 0 of 656 real diagrams changed in 16 looks (25 Dec, `0676869ea` and `ff1e59cad`) |
+| G2 | pass | units 21,239/0 in default, current and Basalt modes (25 Dec, `ff1e59cad`) |
+| G3 | pass | receipts and certificates equal across pipelines over 656 diagrams in 16 looks; 21,438 hostile values per pipeline, 0 differ (25 Dec) |
+| G4 | pass | 15,744 receipts identical in either order and after changed option objects; parity over 1,856 diagrams (25 Dec) |
+| G5 | pass | every Trident count equal to the baseline candidate's; Fidelity on the re-score of decision 37 (25 Dec, `7304104ab`) |
+| G6 | `quality:impact` passes; `track` not comparable | 0 of 656 changed in 16 looks; the tracker's baseline dates from 2 November (R14-4) |
+| G7(a) | pass | 0.645 [0.636, 0.655], A/A 1.000, 0 beyond the band (25 Dec, `ff1e59cad`, perf watch) |
+| G7(b) | pass when last run | 1.004 (24 Dec); repeat renders with receipt 0.528 after the memo (25 Dec) |
+| G8 | pass | within every ceiling; Flowchart +90.9 KB and State +94.9 KB gzip over `9dd3e47` (25 Dec) |
+
+**Where the remaining time goes.** Share of first-render thread time
+(Bun's sampling profiler, about 107,000 samples per column; "total" weights
+diagrams by their time, "typical" weights each diagram equally):
+
+| Stage | Flowchart total | typical | State total | typical |
+| --- | --- | --- | --- | --- |
+| Route passes, all | 46.9 | 28.3 | 49.7 | 39.3 |
+| of which route contracts | 10.5 | 5.8 | 13.3 | 11.3 |
+| ELK placement | 19.6 | 14.0 | 18.4 | 19.3 |
+| SVG writer | 7.7 | 13.4 | 8.7 | 11.1 |
+| Placement set-up | 5.1 | 8.2 | 4.5 | 6.2 |
+| Layout check and certification | 5.1 | 7.3 | 5.3 | 6.3 |
+| Text preparation and measurement | 4.6 | 6.3 | 4.3 | 5.1 |
+| Parse | 4.2 | 9.0 | 2.1 | 2.9 |
+| Source reading and normalization | 2.5 | 4.6 | 2.5 | 3.5 |
+| Request and receipt admission | 2.2 | 5.2 | 2.0 | 3.3 |
+| Final document scan | 1.9 | 3.0 | 2.1 | 2.7 |
+
+Routing and ELK are two thirds of a large diagram's time. On a typical
+(small) diagram the stages every family pays (source, parse, admission,
+text, writer, certification, scan) are more than half. That is also what the
+23 held families show: on first render they are 1.5–5× Mermaid 13 in Node SVG
+(Sequence 3.4×, Pie 3.3×, Mindmap 3.0×, Timeline 3.0×, GitGraph 4.9×, Gantt
+1.5×; Venn alone faster, 0.87×) with layouts far simpler than a graph's.
+Mermaid 13's remaining lead on graphs is routing (§10, decision 38); on the
+held families it is per-render overhead outside layout.
 
 ## 10. Risks and owner decisions
 
@@ -2230,6 +2303,215 @@ if a family's Basalt path is not faster than its current one.
     Decision 67 stands as corrected above: 0 of 21 real Swimlane drawings
     change; 41 of 1,800 generated drawings lose a width match to a
     neighbouring task (up to 167 px); default Swimlane renders 24-30% faster.
+
+71. Owner decision of 25 December 2026, about 22:15 UTC, answering "Shall
+    I pull forward deleting the old Flowchart and State painter (TRANS-19),
+    so later checks compare against stored baselines instead of the old
+    pipeline?": "yes". This brings part of stage A3 forward for Flowchart
+    and State only.
+    - **Scope.** Basalt serves every consumer of a Flowchart or State
+      layout that `src/renderer.ts` still serves (Scene, sketch looks,
+      `layoutSafety: 'strict'`, layout JSON, `verify`, PNG, terminal
+      where it reads the positioned layout), drawn from Basalt's own rows
+      as Swimlane and Agentflow are (decisions 51 and 61). Then the old
+      Flowchart and State layout and `renderer.ts`'s graph painter are
+      deleted, with the `'current'` graph-kit selection for these two
+      families, in the same change (§4.4). TRANS-19 ends; TRANS-18 is
+      updated.
+    - **Comparisons after deletion.** The last revision with the old path is
+      pinned as the reference. G1a and G1b compare against its stored
+      outputs (corpus digest and the G1b renders); G7 times Basalt against
+      that revision loaded as a second copy in the same process, as the
+      performance watch already loads its base tree; G2 tests that select
+      `'current'` are removed or point at the stored outputs.
+    - **Judged on.** No real diagram's SVG, terminal output, certificate or
+      receipt changes in any look; the Flowchart and State lazy and
+      synchronous payloads shrink (the change is expected to be the largest
+      payload reduction available); heap and speed no worse.
+
+72. Owner decision of 25 December 2026, about 22:15 UTC, answering "Shall
+    I run G5 on Trident and write the A1 ratio report now, as the evidence
+    for reconsidering the 23 held families?": "yes". The timing machine
+    runs §5.2's collection for the current `basalt-backend` head on one
+    quiet machine (completions, Drawing Correctness, Fidelity, warm median
+    per family, Mermaid 13 and Pele included), against the baseline
+    candidate's counts in Trident's `results/basalt/README.md`. The
+    integrator then writes §9's A1 report: Flowchart's and State's ratios
+    to Mermaid 13 and to the pre-Basalt pipeline, G1-G8 with dates, and
+    where the remaining time goes, as the evidence for decision 38 step 3.
+
+73. Owner decision of 26 December 2026, about 01:45 UTC, answering "Shall I
+    merge the port with the five fast paths deleted, accepting its remaining
+    download growth, once CI passes on this head?": "yes". The direct-render
+    port (decision 69) merges at `basalt/construct` `d48279711` with
+    Swimlane placement once its CI passes. Its review round 30 fixes delete
+    the second source reader, the parser row shortcut and regex, the row
+    pre-check, the compiled caption query and the second text writer: none
+    alone carried a gain beyond A/A noise, together about 2.5% of Flowchart
+    and State first-render time, given up for one path per rule (decisions 8
+    and 9). The remaining download growth (about +3.6 KB gzip for Flowchart
+    and State before the deletions) is accepted; 35 more real Flowchart and
+    State diagrams no longer download the 66 KB ELK chunk.
+
+74. Owner decision of 26 December 2026, about 01:45 UTC, answering "Shall
+    the 23 held families stay held, with the next work aimed at the shared
+    per-render overhead every family pays?": "yes". This is decision 38 step
+    3, on the A1 report (§9): the held families are 1.5–5× Mermaid 13 on
+    first render with layouts far simpler than a graph's, so their cost is
+    not in layout. The next speed work is the stages every family pays
+    (source reading, parse, request and receipt admission, text, writing,
+    layout check, final scan), measured per family, output unchanged;
+    anything touching decisions 45–47 goes back to the owner.
+
+75. Owner direction of 26 December 2026, about 02:00 UTC: three
+    architectural investigations at once, plus one on dependencies. "The
+    10× opportunity requires redesigning the entire rendering pipeline."
+    1. Unified geometry and routing: solve attachment order, lane
+       allocation, marker clearance and caption space together before
+       geometry is committed, and find whether the corrective traversals
+       after it can be removed.
+    2. Direct source-to-drawing production: remove intermediate
+       representations and repeated traversal.
+    3. Construction-time correctness evidence: keep the guarantees while
+       reducing retrospective inspection.
+    4. Dependencies: whether better alternatives or configurations exist
+       (ELK and the others).
+    These are investigations: each reports a design, its measured or
+    estimated gain on real diagrams, what drawings it would change, and the
+    smallest experiment that would settle it. A design that changes
+    geometry, or relaxes decisions 45–47 (certification, admission, the
+    final scan), comes back to the owner before any implementation; §9's
+    Phase B rule (real-diagram evidence under `diagram-quality.md`) applies.
+
+**76. The performance programme (26 December).** The owner set the target: approach Pele's
+first-render performance on the 217 real Flowchart and State diagrams (corpus sha256
+`314a9b28…`, verified) without giving up correctness, quality, determinism, security or
+supported functionality, reconsidering architecture, inherited decisions and the order of
+operations. Every investigation states its contribution to the whole render and its zero-time
+ceiling before implementation. The owner asked for the plan-table round-trip test now, and for
+workstreams A (historical pass audit), B (integrated geometry prototype), C (hierarchy and
+candidate selection), D (structural eligibility and small diagrams), E (parser, normalization,
+text), F (direct SVG writer), G (correctness architecture) and H (independent performance and
+quality authority), plus integration, run in waves. Work is on experimental branches;
+behaviour-preserving changes need identical output, and geometry changes need the full quality
+comparison and galleries. Forbidden: caching first-render answers, fixture identity, dropping
+content or guarantees, relaxing thresholds, silently disabling certification, moving work
+outside the timer. Decision 75's rule stands for merging: a change to geometry, or to
+decisions 45–47, comes back to the owner. The engineering log is
+`docs/project/basalt-perf-programme.md`.
+
+**77. ER: do better before it merges (26 December).** The ER cutover (`basalt/kit-cutover`
+e9dafdef8) passed its CI pass with identical output, but against its parent 5ba757a3d it
+renders about 3% slower on repeats and downloads +6.8 KB gzip for ER and +4.1 KB for Block.
+The owner asked for a better result before the merge: the lane finds where the new ER path
+spends the extra time and bytes and removes it, with output unchanged; the owner's earlier
+rule (no slower than `da600fbee`) still holds.
+
+**78. Decision 71 extends to the old Flowchart/State layout and the gates (26 December).**
+The owner approved deleting the old Flowchart/State layout orchestration (layoutGraphSync's
+Flowchart/State path, the passes only it reaches, the per-stage parity tools) with the
+painter, and moving the gates that compared against it (G1a, G1b and the heap gate) to a
+pinned reference revision, `5ba757a3d`, fetched and built from that revision in the job (no
+cache action; the integrator's first wording said cached), with no outputs committed; a failed
+fetch fails the gate. The tests that lose their subject go; checks of live code keep a direct test.
+
+**79. G's narrower final check (26 December).** When candidate certification already covered
+a Flowchart or State layout, the final family check folds the stored layout instead of
+copying the projection; titled or uncertified diagrams keep the complete check. Approved by
+the owner under decisions 45-47. Correction (integrator, same day): the record above first
+said a defect written after selection "is then caught by the paint certificate when one is
+asked for". Fault injection on the CI pass showed that false for edges: an edge label or
+edge end moved off the canvas after selection drew, and `certify: true` passed, because the
+SVG writer enlarges the viewBox to hold the stray ink; a node of negative width drew with a
+failed certificate where the base refused. No real or generated diagram triggers it. The
+integrator is keeping the base's refusal for these (route points, edge-label boxes and node
+boxes stay in the short check) before the merge, and reports the cost; the paint
+certificate measuring against the enlarged canvas is reported to the owner separately. With route, edge-label and
+node-box checks restored, the integration machine's four-build twin timing gave 0.989-0.992
+(about 1%, outside the A/A band), but a node written outside its group after selection is
+still missed: `layoutSafety: 'strict'` refuses it on the base and draws it with the check (four
+planted cases; verify still reports GROUP_BREACH). The integrator held the check out of batch
+8, which carries only the R33-1/R33-2 fixes, and put the remaining choice to the owner.
+
+**80. The routing geometry experiment (26 December).** The owner authorised the experiment
+on the two pieces planning alone cannot reach (perf log row 12): the whole-diagram fixed
+point of bundling and route contracts that settles Z routes, and caption seats (121 moved
+after placement). It runs on a branch with the full quality comparison and galleries;
+merging geometry still comes back to the owner (decision 75).
+
+**81. Style values read right at the source (26 December).** The owner approved Venn's unquoted
+`stroke-width:3px` drawing as the quoted form does (one decision-46 matrix cell, refused to
+drawn), and asked for the root cause to be fixed, with every other place making the same
+mistake, and the consequences checked: a reader that rebuilds a value from tokens and leaves a
+later stage to refuse what it rebuilt is the mistake. The aim is correctness by construction:
+read and admit a value once, where it is read, so later stages need no second check or repair.
+A change that makes a drawn input refused comes back to the owner.
+
+**82. The heap gate fits the plateau (26 December).** The owner approved starting the heap gate's
+fit at render 900, with the run long enough (about 1,500 renders) to fit 600 renders of
+plateau, keeping the 5 KB limit.
+
+**83. A design for the caches (26 December).** The owner asked for a sensible and performant
+approach to the many caches in Agentic Mermaid and Basalt, checking that their interactions make
+renders better rather than worse (first render, repeat render and memory). Investigation and
+prototype first; the existing caches stay as they are until the owner has the design.
+
+**84. Planner-native route proofs (26 December).** The owner authorised a prototype of route
+proofs the planner can make from what it knows during construction (row 15's next step). It
+runs on a branch with the full quality comparison; merging geometry still comes back to the
+owner (decision 75).
+
+**85. Decision 79 withdrawn (26 December).** The owner dropped G's narrower final check: every
+check the short path skipped was one a write after selection could defeat, and the version that
+kept the edge and node checks still drew a node outside its group under strict layout safety,
+for about 1%. The final family check stays complete.
+
+**86. Where the programme spends its effort (26 December).** The owner set six directions:
+(1) concentrate on the 117 expensive diagrams (those that run the solver); further gains on
+trivial diagrams have diminishing aggregate returns; (2) attack the eight dual-candidate
+diagrams: shared intermediate representations, reusable computation and safe early
+termination; (3) make routing eliminate downstream work, judged by total CPU including
+certification, fallback and repair; route rewrite counts are secondary; (4) keep the 23
+deferred families on hold and solve the shared architectural problem first (decision 74);
+(5) integration hygiene: remove the withdrawn batch-8 shortcut, correct the misleading routing
+stage observer, refresh the stale progress document; (6) keep publishing negative results in
+the engineering log.
+
+**87. Answers to the open questions with clear answers (26 December).** The owner said yes to:
+(1) G7 compares Flowchart and State with the pinned reference `5ba757a3d` (decision 78's
+reference), timed in one process with an in-run A/A control, keeping its interval and its count
+of diagrams beyond the A/A band; (2) Venn `stroke-width:1e7` on a text node is refused, as its
+quoted form always was (batch 9); (3) Gantt's `todayMarker` values are admitted at read
+whatever the date; (4) Block and Requirement merge admitted style records instead of re-joining
+and re-reading text, removing their layout re-check; (5) once ER is merged, the `basalt` unit
+mode is removed from CI, local checks and the code (it now runs what the default run does);
+(6) once ER is merged, ER's Phase A compatibility work charges are deleted as decision 11
+requires, the changed work-limit outcomes coming to the owner as a reviewed difference;
+(7) from the cache design (decision 83, perf log row 16): adopt its rules 1-6, delete the
+normalized-source store, bound the PNG font caches, and resolve one palette record per request
+after the style lane lands. Still open: whether an invalid style value that applies to nothing
+drawn refuses the render (with `font-size` on space blocks and ER's width fallback), output-cache
+admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
+investigation).
+
+**88. LayerReuse goes; the integrator answers the clear open questions (26 December).** The
+owner approved deleting the cross-candidate `LayerReuse` (ELK layering reused between
+placement candidates): two measurements found it buys nothing (cache design: 0.981 with it
+off on the 117 solver diagrams; dual-candidate study: no safe reuse), and output is the same
+without it. The owner asked the integrator to choose the open questions that have an obvious
+answer, and the integrator chose: (1) G7(b) is read as its text says, no slower than the
+reference beyond the A/A band; at about 1.01 with as many diagrams beyond the band as the
+self-against-self control, it passes, and neither the validator handoff is reworked nor
+R31-1's hand-written sums restored for the remaining 1%; (2) the output-cache cost split
+(admission on second sight) and the config-warning store are measured before any change;
+(3) the dual-candidate early stop stays unmerged on its branch; (4) the next route-proofs
+round plans the 46 declined routes natively and explains mermaid-5060 before
+skip-with-construction is brought for adoption (adoption changes geometry and goes to the
+owner, decision 75); (5) `verify`'s layout-uncertified targets and certificate issues name
+an edge by the id the SVG, layout JSON and ASCII use, as one small batch, since our surfaces
+disagreeing is an invariant bug; (6) the two-hourly perf check adds the repeat-render
+comparison against the reference (`cold.mjs paired warm corpus`). Left with the owner: how
+an invalid style value that applies to nothing drawn is treated.
 
 ## 11. Sources
 

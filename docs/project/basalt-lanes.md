@@ -67,9 +67,15 @@ decisions in §10 bind), current state is in
   the owner's own table, so a new member fails until it is handled. Do
   not copy the table into the test.
 - **Before reporting.** Merge the current `origin/basalt-backend`, then
-  run `eval/basalt/ci/lane-check.sh <checkout>` and quote its output. A
-  failure that also fails on the base is pre-existing: say so. Any other
-  is the lane's to fix.
+  run `eval/basalt/ci/lane-check.sh <checkout>` and quote its output, and
+  run the full `bun run test`. The lane check selects tests by name and
+  direct import only; through imports, a change to one module under `src`
+  reaches most test files (477 to 641 of 712 for the modules tried on 25
+  December), so the full suite is the transitive selection. A failure that
+  also fails on the base is pre-existing: say so. Any other is the lane's
+  to fix. The three `unified-benchmark-cli` tests need the pinned Mermaid
+  oracle, which cloud sandboxes do not install; they fail there on every
+  revision.
 - **Open questions.** If the work depends on a question put to the owner,
   build the integrator's recommended answer on the branch and say which
   parts depend on it (decision 30).

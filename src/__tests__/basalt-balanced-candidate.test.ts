@@ -1,23 +1,27 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { graphWithLayoutLinkCurves, improveGraphCandidateOrder, groupsNarrowerThanTitlesBy } from '../basalt/graph/place/candidates.ts'
+import { improveGraphCandidateOrder, groupsNarrowerThanTitlesBy } from '../basalt/graph/place/candidates.ts'
+import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
+import { createRouteCandidateRead } from '../basalt/graph/candidate-read.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { layoutOptimizationEvidenceOf, withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
 import { nonRegressingAlternative, nonRegressingAlternativeRead, retainComparisonMetrics } from '../layout/non-regressing-alternative.ts'
-import { certifyCandidate, retainSelection } from '../layout/certification.ts'
+import { certifyLayoutCandidateValue, certifyLayoutCandidateValues, retainLayoutSelection } from '../layout/certification.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import type { PositionedGraph, RenderOptions } from '../types.ts'
-import { expectOriginalRender } from './helpers/basalt-public.ts'
+import { onBasalt } from './helpers/basalt-public.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
 
 test('actual balanced source preserves paid unselected work and clear real-input skips', () => {
   for (const [name, extra, crossings] of [['frankenmermaid-14', 1, 31], ['pele-3-grouped-fan-in', 0, 0], ['mermaid-2131', 0, 0]] as const) {
-    const graph = graphWithLayoutLinkCurves(parseMermaid(readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')))
-    const result = layoutGraphSync(graph, { graphLayout: { quality: 'balanced' } }), budget = layoutOptimizationEvidenceOf(graph)
+    const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8'), options = { graphLayout: { quality: 'balanced' as const } }
+    const result = graphLayout(source, options, source.includes('stateDiagram') ? 'state' : 'flowchart').layout.positioned, budget = onBasalt(() => renderMermaidSVGWithReceipt(source, options)).receipt.layoutOptimization
     expect(result.certification?.preference.selectedScore.edgeCrossings).toBe(crossings)
     expect(budget?.additionalProducerCalls).toBe(extra)
     expect(budget?.selected).toEqual([])
@@ -25,17 +29,17 @@ test('actual balanced source preserves paid unselected work and clear real-input
 })
 
 test('the source optional continuation accepts an actual improved candidate before title projection', () => {
-  const graph = graphWithLayoutLinkCurves(parseMermaid(CROSSING)), result = layoutGraphSync(graph, { graphLayout: { quality: 'balanced' }, diagramTitle: 'After selected geometry' })
+  const source = `---\ntitle: After selected geometry\n---\n${CROSSING}`, options = { graphLayout: { quality: 'balanced' as const } }, result = graphLayout(source, options).layout.positioned
   expect(result.certification?.strategy).toBe('prefer-model-order')
   expect(result.certification?.preference.reason).toBe('non-regressing')
   expect(result.certification?.attempts).toBe(2)
   expect(result.certification?.preference.selectedScore.edgeCrossings).toBe(0)
   expect(result.title?.text).toBe('After selected geometry')
-  expect(layoutOptimizationEvidenceOf(graph)?.additionalProducerCalls).toBe(1)
+  expect(onBasalt(() => renderMermaidSVGWithReceipt(source, options)).receipt.layoutOptimization?.additionalProducerCalls).toBe(1)
 })
 
 test('the shared raw-vector fold preserves exact peer rounding and rejects other consumed regressions', () => {
-  const graph = parseMermaid(CROSSING), first = layoutGraphSync(graph), metrics = assessLayout(graph, first, resolveRenderStyle({})).metrics
+  const graph = parseMermaid(CROSSING), first = graphLayout(CROSSING).layout.positioned, metrics = assessLayout(graph, first, resolveRenderStyle({})).metrics
   withLayoutOptimizationBudget({}, { quality: 'balanced' }, () => {
     const improved = { ...first, width: first.width - 1 }
     retainComparisonMetrics(first, metrics, false); retainComparisonMetrics(improved, metrics, false)
@@ -55,7 +59,7 @@ test('the shared raw-vector fold preserves exact peer rounding and rejects other
 })
 
 test('raw comparison keeps repeated dimension/path reads and ordered prepared-member sampling', () => {
-  const graph = parseMermaid('flowchart LR\nA -->|caption| B'), original = layoutGraphSync(graph), metrics = assessLayout(graph, original, resolveRenderStyle({})).metrics
+  const graph = parseMermaid('flowchart LR\nA -->|caption| B'), original = graphLayout('flowchart LR\nA -->|caption| B').layout.positioned, metrics = assessLayout(graph, original, resolveRenderStyle({})).metrics
   const trace: string[] = [], make = (name: string, width: number): PositionedGraph => ({ ...original, get width() { trace.push(`${name}.width`); return width }, get height() { trace.push(`${name}.height`); return original.height } })
   withLayoutOptimizationBudget({}, { quality: 'balanced' }, () => {
     const first = make('first', original.width), other = make('other', original.width - 1)
@@ -75,7 +79,7 @@ test('raw comparison keeps repeated dimension/path reads and ordered prepared-me
   })
 })
 
-test('a balanced public render keeps the original selection and search receipt', () => {
+test('a balanced public render keeps the selection and search receipt', () => {
   const real = readFileSync(new URL('../../eval/layout-compare/fixtures/frankenmermaid-14.mmd', import.meta.url), 'utf8')
   const balanced = { graphLayout: { quality: 'balanced' as const } }, fixed = { ...balanced, layoutHints: { adjacent: [['A', 'B', 'C', 'D']] } }
   const cases: Array<[string, RenderOptions, number, string[]]> = [
@@ -85,36 +89,38 @@ test('a balanced public render keeps the original selection and search receipt',
     [CROSSING, fixed, 0, []],
   ]
   for (const [source, options, additional, selected] of cases) {
-    const search = expectOriginalRender(source, options).receipt.layoutOptimization
+    const search = onBasalt(() => renderMermaidSVGWithReceipt(source, options)).receipt.layoutOptimization
     expect(search?.additionalProducerCalls).toBe(additional)
     expect(search?.selected).toEqual(selected)
   }
 })
 
 test('an optional producer callback failure retains the genuine first source geometry and original receipt', () => {
-  const graph = parseMermaid(CROSSING), style = resolveRenderStyle({}), owner = {}
-  withLayoutOptimizationBudget(owner, { quality: 'balanced' }, () => {
-    const first = layoutGraphSync(graph), receipt = first.certification
+  const owner = {}
+  withLayoutOptimizationBudget(owner, { quality: 'balanced' }, () => withResolvedRouteGraphRequest(resolveRenderRequestForExecution(CROSSING, {}, 'svg'), scope => scope.withProducer(producer => {
+    const { facts, authority } = createRouteCandidateRead(producer), graph = producer.graph, style = producer.style
+    const first = certifyLayoutCandidateValues(authority, [{ strategy: 'default', produce: () => producer.produce() }]), receipt = facts(first).retained.certification
+    expect(receipt?.preference.selectedScore.edgeCrossings).toBeGreaterThan(0)
     const result = improveGraphCandidateOrder(graph, { graphLayout: { quality: 'balanced' } }, first, {
-      receipt: value => value.certification,
+      receipt: value => facts(value).retained.certification,
       // Deliberate contract-boundary failure before any new placement starts;
       // this is not labelled a real solver or numeric-production failure.
       produce() { throw new Error('deliberate optional producer callback failure') },
-      preferNext: value => groupsNarrowerThanTitlesBy(value.groups, graph, style, { id: group => group.id, width: group => group.width, children: group => group.children }),
-      certify: candidate => certifyCandidate(graph, style, candidate),
-      nonRegressing: (first, other, optimization) => optimization.nonRegressingAlternative(first, other),
-      retain: selection => retainSelection(graph, selection),
+      preferNext: value => { const input = value.state.final; return groupsNarrowerThanTitlesBy(input.groupRoots, graph, style, { id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children }) },
+      certify: candidate => certifyLayoutCandidateValue(authority, candidate),
+      nonRegressing: () => false,
+      retain: selection => retainLayoutSelection(authority, selection),
     })
     expect(result).toBe(first)
-    expect(result.certification).toBe(receipt)
-  })
+    expect(facts(result).retained.certification).toBe(receipt)
+  })))
   expect(layoutOptimizationEvidenceOf(owner)?.alternativesAttempted).toBe(1)
   expect(layoutOptimizationEvidenceOf(owner)?.additionalProducerCalls).toBe(0)
   expect(layoutOptimizationEvidenceOf(owner)?.selected).toEqual([])
 })
 
 test('raw nonregression also rejects longer visible wire and genuinely prepared extra hyphen breaks', () => {
-  const graph = parseMermaid('flowchart LR\nA["ab\u00adcd"] --> B'), first = layoutGraphSync(graph), metrics = assessLayout(graph, first, resolveRenderStyle({})).metrics
+  const graph = parseMermaid('flowchart LR\nA["ab\u00adcd"] --> B'), first = graphLayout('flowchart LR\nA["ab\u00adcd"] --> B').layout.positioned, metrics = assessLayout(graph, first, resolveRenderStyle({})).metrics
   withLayoutOptimizationBudget({}, { quality: 'balanced' }, () => {
     const other = { ...first, width: first.width - 1 }, edge = first.edges[0]!, last = edge.points.at(-1)!, block = first.nodes[0]!.labelBlock!
     retainComparisonMetrics(first, metrics, false)

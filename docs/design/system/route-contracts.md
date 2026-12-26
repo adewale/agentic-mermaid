@@ -450,7 +450,7 @@ capacities) and Visio connection points with static vs dynamic glue:
   certificate pass.
 
 State diagrams inherit all graph certificates through their projected graphs
-(`stateBodyToGraph` → `layoutGraphSync`). Non-graph families expose
+(`stateBodyToGraph` → Basalt's graph layout, `src/basalt/flowchart-state-layout.ts`). Non-graph families expose
 family-specific certificates only when they own a final-geometry model:
 architecture debug layouts now emit `family-layout` / `side-anchored`
 endpoint-side certificates after the architecture reroute, while class and ER
@@ -458,9 +458,8 @@ debug layouts emit `family-layout` / `orthogonal-box` certificates for
 relationship endpoints anchored on class/entity boxes. Default layout JSON
 remains certificate-free.
 
-Class and ER still render through their own ELK engines (Basalt's
-`src/basalt/families/class` places through the direct ELK kernel,
-`src/er/layout.ts` calls `elkLayoutSync` directly), so they do not participate
+Class and ER place through their own calls into the direct ELK kernel (Basalt's
+`src/basalt/families/class` and `src/basalt/families/er`), so they do not participate
 in the graph route straightener or port ranking. This is deliberate: class and
 ER boxes carry compartment/attribute-row geometry and cardinality endpoint
 semantics that the generic flowchart graph pass does not model. Projecting them
@@ -607,7 +606,7 @@ where two side-spans overlap) is a *placement* defect, not a routing
 choice: ELK's BALANCED node placement averages competing pulls and
 aligns the node with neither neighbor, and no routing-side repair can
 reach "straight AND port-exact" from there. `alignPortLanes`
-(`src/layout-engine.ts`, after `alignLayerNodes`, before bundling)
+(`src/basalt/graph/route/ports.ts`, after layer alignment, before bundling)
 slides ONE endpoint node along the cross axis so the two midpoint ports
 share a lane — the port-aware coordinate assignment of Rüegg et
 al. (GD'15), applied as a targeted post-pass. ELK option alternatives
@@ -832,8 +831,9 @@ defect class found by a counterexample, now pinned:
   internal exceptions on rare dense multigraphs (issue #34 pins a
   3-node/9-edge cyclic trigger: tier 0 throws `Invalid hitboxes for
   scanline constraint calculation`, tier 1 succeeds with feedback routing
-  disabled). `layoutGraphSync` retries through progressively plainer option
-  sets; the route pass repairs whatever the survivor produces.
+  disabled). The old layout (`layoutGraphSync`, deleted by decision 78)
+  retried through progressively plainer option sets; the route pass repairs
+  whatever the survivor produces.
   Crash-freedom is part of the renderer's contract.
 
 ## 7. Validation: the ROUTE_* tripwires (issue #25 Phase 1, complete)
@@ -914,8 +914,8 @@ it introduces is repaired or explained by the certifying pass rather than
 shipped.
 
 The diagram above is the conceptual sketch. The **authoritative** post-ELK pass
-order is the `LAYOUT_PIPELINE` manifest in `src/layout-engine.ts` (reified per the
-layout-pass-pipeline design doc); each entry carries its own one-line `doc`.
+order is `runRouteGraphStages` in `src/basalt/graph/route/pipeline.ts`, which
+replaced the old layout's `LAYOUT_PIPELINE` manifest (decision 78).
 
 ### Geometry reuse and verification
 

@@ -11,7 +11,7 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { asEr, mutate, parseRegisteredMermaid, renderMermaidSVG, serializeMermaid, verifyMermaid, describeMermaidFacts, synthesizeFromGraph } from '../agent/index.ts'
 import { parseErDiagram } from '../er/parser.ts'
-import { erAttributeBlocks } from '../er/layout.ts'
+import { erAttributeBlocks } from '../basalt/families/er/place.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { displayText, escapeXml } from '../multiline-utils.ts'
 import { fromEntityMarkers } from '../shared/mermaid-entities.ts'

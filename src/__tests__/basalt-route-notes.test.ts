@@ -1,39 +1,21 @@
-import { expect, test } from 'bun:test'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
+import { expect, spyOn, test } from 'bun:test'
+import '../index.ts'
 import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { LAYOUT_PIPELINE, layoutGraphSync, withGraphPlacementInputObserver, type LayoutPassContext } from '../layout-engine.ts'
+import * as stateInput from '../state/layout-input.ts'
 import { drawnStateNoteConnector } from '../state-note-connector.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { MermaidGraph, PositionedNode, PositionedGroup, PositionedEdge, PositionedStateNote } from '../types.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { placedRoutes } from './helpers/placed-routes.ts'
 
+/** The first candidate's direct routes, with `alter` applied to the prepared
+ * State graph before placement. */
 function routeSource(source: string, alter?: (graph: MermaidGraph) => void): RouteStorage {
-  let selected: RouteStorage | undefined
-  withGraphPlacementInputObserver(event => {
-    if (selected) return
-    alter?.(event.graph)
-    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
-      for (const group of values) {
-        const at = identities.intern({ id: group.id, role: 'group', parent })
-        for (const id of group.nodeIds) parents.set(id, at)
-        groups(group.children, at)
-      }
-    }
-    groups(event.graph.subgraphs)
-    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
-    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
-    selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
-  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
-  if (!selected) throw new Error('Source did not execute real direct placement')
-  return selected
+  if (!alter) return placedRoutes(source).state
+  const prepare = stateInput.prepareStateLayoutGraph
+  const spy = spyOn(stateInput, 'prepareStateLayoutGraph').mockImplementation((context => { const graph = prepare(context); alter(graph); return graph }) as typeof prepare)
+  try { return placedRoutes(source).state } finally { spy.mockRestore() }
 }
 
 /** Evaluation-only compatibility projection. It is never candidate input. */
@@ -47,21 +29,15 @@ function project(state: RouteStorage) {
   return { nodes, groups, edges, notes }
 }
 
+// The note frames the deleted scalar note pass chose are G1a/G1b's against the
+// reference checkout (eval/basalt/reference.ts).
 function compare(state: RouteStorage, padding = 0, gap = 18) {
-  const expected = project(state)
-  // The manifest runs the actual current scalar closure. Only that closure's
-  // admitted context fields are needed for this evaluation projection.
-  const context = { ...expected, graph: state.graph, style: state.setup.style, layoutPadding: padding, stateNoteMargin: gap } as LayoutPassContext
-  const pass = LAYOUT_PIPELINE.find(pass => pass.id === 'placeStateNotes')
-  if (!pass) throw new Error('Missing owning scalar note pass')
-  pass.run(context)
-  const placed = placeRouteStateNotes(state, padding, gap)
-  expect(project(state)).toEqual({ ...expected, notes: context.notes })
+  const placed = placeRouteStateNotes(state, padding, gap), drawn = project(state)
   for (const at of placed) {
-    const row = state.notes[at]!, note = context.notes.find(note => note.id === row.source.id)
-    if (!note || row.textAnchor === undefined) throw new Error('Missing final note facts')
+    const row = state.notes[at]!, note = drawn.notes[at]!
+    if (row.textAnchor === undefined) throw new Error('Missing final note facts')
     expect(state.point(row.textAnchor)).toEqual({ x: note.x + note.width / 2, y: note.y + note.height / 2 })
-    expect(row.leader === undefined ? undefined : state.pathPoints(row.leader)).toEqual(drawnStateNoteConnector({ ...expected, notes: context.notes }, note))
+    expect(row.leader === undefined ? undefined : state.pathPoints(row.leader)).toEqual(drawnStateNoteConnector(drawn, note))
     expect(state.placement.identities.entries[row.owner]).toEqual({ id: row.source.id, role: 'note' })
     expect(state.geometry.boxes.owner[row.box]).toBe(row.owner)
     expect(state.geometry.points.role[row.textAnchor]).toBe('text-anchor')
@@ -149,7 +125,7 @@ test('an actually blocked declared side keeps the fallback frame and omits its c
   expect(state.notes[0]!.textAnchor).toBeDefined()
 })
 
-test('real current direct State inputs with notes agree with the actual compatibility closure', () => {
+test('real current direct State inputs with notes seat every note with its final centre and leader', () => {
   const examples = officialDiagrams().filter(diagram => diagram.family === 'state' && /\bnote\s+(?:left|right)\b/i.test(diagram.source))
   expect(examples.length).toBeGreaterThan(0)
   for (const example of examples) compare(routeSource(example.source), 21.5, 18)

@@ -1,31 +1,14 @@
-import { positionedRouteAccess, type PortLaneRead, type PortLaneAccess } from './port-access.ts'
-import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import { type PortLaneRead, type PortLaneAccess } from './port-access.ts'
+import type { Direction, MermaidGraph, Point, PositionedNode } from '../../types.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { graphReachability, layoutFlow, nodeCrossCenter, nodeMainStart, boxesWithinGap } from '../geometry.ts'
-import { flowForwardish, sameFlowLayer, nodeInsideFrames, flattenPositionedGroups, rectInsideGroup, expandGroupGeometryForMainShift, moveKeepsFrameContainment, isCardinalDiamond, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
-import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledFanoutLabels, assignBundledGeometryLabels } from './bundled-labels.ts'
-import { hasConstructedBundleRoute, retainConstructedBundleRoutes } from '../bundle-routes.ts'
+import { flowForwardish, sameFlowLayer, nodeInsideFrames, rectInsideGroup, expandGroupGeometryForMainShift, moveKeepsFrameContainment, isCardinalDiamond, sourceEmissionPort, targetFlowPort, symmetricOffsets, doglegBetween, routeClearOfNodes } from './shared.ts'
+import { terminalLabelRunLength, terminalLabelCorridorLength, assignBundledGeometryLabels } from './bundled-labels.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { terminalHookLength } from '../route-geometry.ts'
-import { laneContextFor, straightLaneFor } from '../route-lanes.ts'
 import { labelGeometryPaintClearance, seatCaptionGeometry } from '../label-seat.ts'
-import { positionedCaptionAccess, type CaptionSeatAccess } from '../caption-geometry.ts'
+import { type CaptionSeatAccess } from '../caption-geometry.ts'
 import { labelHaloExtension, labelRectangle } from '../../shared/edge-label-geometry.ts'
-import { labelSeatPaintContext } from '../graph-paint-support.ts'
-
-/** A grouped fork cannot grow its corridor. Retain its existing readable
- * seats, or admit a complete replacement against the proposed route paint. */
-function seatGroupedFanout(
-  proposed: Array<{ edge: PositionedEdge; points: Point[] }>,
-  nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[],
-  direction: Direction, style: LabelMetricsStyle,
-): boolean {
-  let work = 4_000_000
-  const paint = labelSeatPaintContext(nodes, edges, groups, style, units => (work -= units) >= 0)
-  if (!paint) return false
-  return seatGroupedFanoutGeometry(proposed, positionedCaptionAccess({ nodes, edges, groups }, style), direction, style,
-    (edge, point, ignored) => paint.clear(edge, point, new Map(), undefined, ignored))
-}
 
 /** Current grouped fork label policy, over genuine route/anchor handles. */
 export function seatGroupedFanoutGeometry<Node, Edge, Group>(proposed: Array<{ edge: Edge; points: Point[] }>, access: CaptionSeatAccess<Node, Edge, Group>, direction: Direction, style: LabelMetricsStyle, paintClear: (edge: Edge, point: Point, ignored?: ReadonlySet<Edge>) => boolean): boolean {
@@ -92,34 +75,6 @@ export interface FanoutGeometryAccess<Node, Edge, Group> extends Pick<PortLaneAc
   hasConstructed(edge: Edge): boolean
   clearCertificate(edge: Edge): void
   retain(edges: readonly Edge[]): void
-}
-
-export function applySymmetricFanoutEmissions(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, bundled: Set<PositionedEdge>, style: LabelMetricsStyle): void {
-  const access = positionedRouteAccess(nodes, edges, groups, style)
-  emitSymmetricFanoutGeometry({ ...access,
-    setBox(node, box, order) {
-      if (order === 'placement') { node.width = box.width; node.height = box.height; node.x = box.x; node.y = box.y }
-      else node[order] = box[order]
-    }, setGroupField(group, field, value) { group[field] = value },
-    geometryCheckpoint(targets) {
-      const oldTargets = targets.map(t => ({ t, x: t.x, y: t.y, width: t.width, height: t.height }))
-      const oldGroups = flattenPositionedGroups(groups).map(group => ({ group, x: group.x, y: group.y, width: group.width, height: group.height }))
-      return { commit() {}, rollback() {
-        for (const old of oldTargets) { old.t.x = old.x; old.t.y = old.y; old.t.width = old.width; old.t.height = old.height }
-        for (const old of oldGroups) { old.group.x = old.x; old.group.y = old.y; old.group.width = old.width; old.group.height = old.height }
-      } }
-    },
-    predictLanes(source, sorted) { const { ctx, axis } = laneContextFor(nodes, edges, graph.direction, style, groups); const nodeMap = new Map(nodes.map(node => [node.id, node])); return sorted.map(edge => straightLaneFor(edge, source, nodeMap.get(edge.target)!, ctx, axis)) },
-    stageLabels(proposed, routeOnly) {
-      const staged = proposed.map(({ edge, points }) => ({ edge: { ...edge, points }, points })), replacements = new Map(proposed.map(({ edge }, i) => [edge, staged[i]!.edge]))
-      const peers = edges.map(edge => replacements.get(edge) ?? edge)
-      if (routeOnly && staged.some(({ edge }) => edge.label)) { if (!seatGroupedFanout(staged, nodes, peers, groups, graph.direction, style)) return undefined }
-      else assignBundledFanoutLabels(staged, { nodes, edges: peers, groups }, graph.direction, style)
-      return staged.map(({ edge }) => edge.labelPosition)
-    },
-    isBundled: edge => bundled.has(edge), hasConstructed: hasConstructedBundleRoute,
-    clearCertificate(edge) { edge.routeCertificate = undefined }, retain(members) { retainConstructedBundleRoutes(members, bundled) },
-  }, graph, style)
 }
 
 /** Existing placement/corridor/fork order over actual numeric geometry. */

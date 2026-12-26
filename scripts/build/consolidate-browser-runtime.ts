@@ -37,12 +37,20 @@ const editorWorkerGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-preview-worker.ts', core: 'src/agent/verify.ts', families: 'src/browser-lazy/generated/verified/',
 }
 
+// At 4, no family of the lazy build makes more requests than before ER moved to
+// Basalt and none grows by more than the request it saves. Without a limit,
+// Block downloads 3 KB gzip of placement code that only other families use.
+const MAX_PATH_DEBT = 4
+
 /** Merge groups of emitted modules while a request saved on a render path is
  * worth more than the bytes the merge adds to the paths that load only one
- * side, counting the chunks that side then imports. Each round takes the
+ * side, counting the chunks that side then imports. A total can hide one path
+ * that pays for the others, so no path may pay more than MAX_PATH_DEBT requests'
+ * worth, in one merge or on balance over all of them. Each round takes the
  * largest strict gain over a fixed group order, so the result is a function
  * of the emitted modules alone. */
 function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, paths: readonly Set<string>[], imports: (path: string) => string[], bytes: (path: string) => number, requestBytes: number): void {
+  const balance = paths.map(() => 0), limit = -MAX_PATH_DEBT * requestBytes
   for (;;) {
     const members = new Map<number, string[]>()
     for (const [path, group] of groupOf) members.set(group, [...(members.get(group) ?? []), path])
@@ -58,16 +66,13 @@ function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, 
     const candidates = [...mergeable].sort((a, b) => a - b)
     const loaders = new Map(candidates.map(group => [group, loaded.flatMap((set, index) => set.has(group) ? [index] : [])]))
     const reached = new Map(candidates.map(group => [group, reach([group])]))
-    // Bytes and requests a path that loads only `from` pays to load `to`.
-    const charge = (from: readonly number[], to: number, other: ReadonlySet<number>) => {
-      let added = 0, requests = 0
-      for (const index of from) {
-        if (other.has(index)) continue
-        for (const group of reached.get(to)!) if (!loaded[index]!.has(group)) { added += size.get(group)!; if (group !== to) requests++ }
-      }
-      return { added, requests }
+    // What a path that loads only one side pays to load `to`.
+    const cost = (index: number, to: number) => {
+      let paid = 0
+      for (const group of reached.get(to)!) if (!loaded[index]!.has(group)) paid += size.get(group)! + (group === to ? 0 : requestBytes)
+      return paid
     }
-    let best: { a: number; b: number; gain: number } | undefined
+    let best: { a: number; b: number; gain: number; changes: Map<number, number> } | undefined
     for (const [x, a] of candidates.entries()) {
       const onA = loaders.get(a)!, setA = new Set(onA)
       for (const b of candidates.slice(x + 1)) {
@@ -76,12 +81,17 @@ function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, 
         if (!both) continue
         const floor = size.get(b)! * (onA.length - both) + size.get(a)! * (onB.length - both)
         if (requestBytes * both - floor <= (best?.gain ?? 0)) continue
-        const first = charge(onA, b, setB), second = charge(onB, a, setA)
-        const gain = requestBytes * (both - first.requests - second.requests) - first.added - second.added
-        if (gain > (best?.gain ?? 0)) best = { a, b, gain }
+        const changes = new Map([
+          ...onA.map(index => [index, setB.has(index) ? requestBytes : -cost(index, b)] as const),
+          ...onB.filter(index => !setA.has(index)).map(index => [index, -cost(index, a)] as const),
+        ])
+        if ([...changes].some(([index, change]) => change < limit || change < 0 && balance[index]! + change < limit)) continue
+        const gain = [...changes.values()].reduce((total, change) => total + change, 0)
+        if (gain > (best?.gain ?? 0)) best = { a, b, gain, changes }
       }
     }
     if (!best) return
+    for (const [index, change] of best.changes) balance[index]! += change
     for (const [path, group] of groupOf) if (group === best.b) groupOf.set(path, best.a)
     mergeable.delete(best.b)
   }

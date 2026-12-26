@@ -4,20 +4,79 @@ import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 import { describe, expect, test } from 'bun:test'
-import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, geometryCandidateMarkerBlocker, geometryMarkerPeers, withRouteMarkerCache, type GeometryMarkerRetention } from '../layout/route-marker-clearance.ts'
 import { routeScratch } from '../layout/route-scratch.ts'
-import { routeNeighborhood } from '../layout/route-neighborhood.ts'
-import { measureRouteContacts } from '../shared/edge-crossings.ts'
-import { bundleEdgePaths } from '../layout/passes/edge-bundling.ts'
-import { resolveRenderStyle } from '../styles.ts'
-import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
+import { ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
+import { bundleGeometry, bundleShapeSupport } from '../layout/passes/edge-bundling.ts'
+import { positionedRouteAccess } from './helpers/positioned-route-access.ts'
+import { joinedTerminalGeometry } from '../layout/passes/arrival-slots.ts'
+import { assignTerminals, MIN_ARRIVAL_SLOT_PITCH } from '../layout/terminal-assignment.ts'
+import { retainConstructedBundleRoutes } from './helpers/positioned-route-access.ts'
+import { CLEARANCE } from '../layout/route-geometry.ts'
+import { resolveRenderStyle, type ResolvedRenderStyle } from '../styles.ts'
+import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import { withPlacementRouteProductions } from '../basalt/graph/production.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { flowchartMesh } from '../../eval/shared/graph-fixtures.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+
+/** A fresh roster the layout owns, as route extraction fills it. */
+function createLayoutRouteEdges(style: ResolvedRenderStyle): PositionedEdge[] {
+  const edges: PositionedEdge[] = []
+  bindLayoutRouteEligibility(edges, style)
+  return edges
+}
+
+/** The shared fan/bus producer over positioned rows, wired as Basalt's
+ * bundle stage wires it over its storage: neighbours by padded extent,
+ * marker peers staged from the candidates, and trials rolled back. */
+function bundleEdgePaths(edges: PositionedEdge[], nodes: PositionedNode[], groups: PositionedGroup[], direction: Direction, style: ResolvedRenderStyle, chargeWork?: (operations: number) => void): Set<PositionedEdge> {
+  const access = positionedRouteAccess(nodes, edges, groups, style), terminals = assignTerminals(edges)
+  const padding = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
+  const safe = (route: readonly Point[]) => route.length > 0 && route.every(point => Math.max(Math.abs(point.x), Math.abs(point.y)) <= 2 ** 32)
+  const incident = (id: string) => edges.filter(edge => edge.source === id || edge.target === id)
+  const extent = (route: readonly Point[]) => {
+    const xs = route.map(point => point.x), ys = route.map(point => point.y)
+    return { x0: Math.min(...xs) - padding, y0: Math.min(...ys) - padding, x1: Math.max(...xs) + padding, y1: Math.max(...ys) + padding }
+  }
+  const markerViews: GeometryMarkerRetention<PositionedEdge> = { entries: [] }
+  return bundleGeometry({ ...access,
+    support: node => bundleShapeSupport(node, style),
+    stageMarkers(candidates) {
+      const staged = geometryMarkerPeers(edges, edge => ({ ...edge, points: candidates.get(edge) ?? edge.points }), style, access.ownsInputs, terminals, markerViews)
+      return edge => !geometryCandidateMarkerBlocker(edge, edge, candidates.get(edge)!, staged, style)
+    },
+    neighborhood: () => ({
+      incident,
+      neighbors(edge, alternative, withEnds = false) {
+        if (!safe(edge.points) || alternative && !safe(alternative)) return edges
+        const hits = new Set<PositionedEdge>()
+        for (const route of [edge.points, ...(alternative ? [alternative] : [])]) {
+          const box = extent(route)
+          for (const other of edges) {
+            if (!safe(other.points)) { hits.add(other); continue }
+            const near = extent(other.points)
+            if (near.x0 - padding <= box.x1 && box.x0 <= near.x1 + padding && near.y0 - padding <= box.y1 && box.y0 <= near.y1 + padding) hits.add(other)
+          }
+        }
+        if (withEnds) for (const other of [...incident(edge.source), ...incident(edge.target)]) hits.add(other)
+        return edges.filter(other => hits.has(other))
+      },
+      trial(changes, check) {
+        const saved = new Map([...changes.keys()].map(edge => [edge, edge.points]))
+        try { for (const [edge, route] of changes) edge.points = [...route]; return check() }
+        finally { for (const [edge, route] of saved) edge.points = route }
+      },
+    }),
+    join: (edge, node, tip, end) => joinedTerminalGeometry(edge.points, edge, node, tip, end),
+    retain: retainConstructedBundleRoutes,
+  }, direction, style, terminals, chargeWork)
+}
 
 // This existing dense fixture still benefits from a route comparison after
 // placement selection. The former small skip-link fixture is now clean in its
@@ -43,37 +102,6 @@ describe('bundle complete foreign ink admission', () => {
       expect([...routeScratch(Float64Array, 32)]).toEqual(Array(32).fill(0))
     })
     expect([...outside]).toEqual([11, 11, 11])
-  })
-
-  test('candidate neighborhoods retain contacts, incidence, uncertain geometry and source order through rollback', () => {
-    const line = (x: number) => [{ x, y: 0 }, { x, y: 30 }]
-    const edges = [0, ...Array.from({ length: 40 }, (_, i) => 1000 + i * 40), 1, 1 + Number.EPSILON,
-      2 ** 55, Number.NaN, Number.POSITIVE_INFINITY].map((x, i): PositionedEdge => ({
-        source: i === 20 ? 'S0' : 'S' + i, target: 'T' + i, points: line(x),
-        style: 'solid', hasArrowStart: false, hasArrowEnd: false,
-      }))
-    // An ordinary neighborhood can escape a layout. Its bounds and lazy
-    // incidence must remain usable after the private columns are released.
-    const index = withRouteMarkerCache(() => {
-      const routes = routeNeighborhood(edges)
-      expect(routes.incident('S0')).toEqual([edges[0]!, edges[20]!])
-      return routes
-    })
-    const moving = edges[0]!, original = moving.points
-    for (const points of [original, line(1001), line(2300), line(2 ** 55), original]) {
-      index.replace(moving, points)
-      const hits = index.neighbors(moving, undefined, true)
-      expect(hits).toEqual(edges.filter(edge => hits.includes(edge)))
-      expect(hits).toContain(edges[20]!)
-      for (const edge of edges.slice(-3)) expect(hits).toContain(edge)
-      for (const edge of edges.slice(1, -3)) {
-        const { touches, overlaps } = measureRouteContacts([{ points, ends: ['S0', 'T0'] }, { points: edge.points, ends: [edge.source, edge.target] }])
-        if (touches || overlaps) expect(hits).toContain(edge)
-      }
-    }
-    expect(index.neighbors(moving)).not.toContain(edges[1]!)
-    expect(index.neighbors(edges[1]!)).not.toContain(moving)
-    expect(index.neighbors(moving, line(1001))).toContain(edges[1]!)
   })
 
   const state = `stateDiagram-v2\n[*] --> Still\nStill --> [*]\nStill --> Moving\nMoving --> Still\nMoving --> Crash\nCrash --> [*]`
@@ -231,7 +259,7 @@ describe('bundle complete foreign ink admission', () => {
         edges.push({ source: `F${i}`, target: `G${i}`, points: [{ x: x + 40, y: y + 20 }, { x: x + 100, y: y + 20 }], style: 'solid', hasArrowStart: false, hasArrowEnd: true })
       }
       let work = 0
-      const bundled = bundleEdgePaths(edges, nodes, [], 'TB', resolveRenderStyle(), undefined, operations => { work += operations })
+      const bundled = bundleEdgePaths(edges, nodes, [], 'TB', resolveRenderStyle(), operations => { work += operations })
       return { bundled: [...bundled].map(edge => `${edge.source}->${edge.target}`), routes: edges.slice(0, 3).map(edge => edge.points), work }
     }
     const near = fan(0)
@@ -326,7 +354,7 @@ describe('public mergeEdges control', () => {
 
   test('false preserves captions, markers and duplicate edge occurrences', () => {
     const source = 'flowchart LR\nA -->|first| B\nA o--o B\nA --> C\nA --> D'
-    const graph = parseMermaid(source), selected = layoutGraphSync(graph, { mergeEdges: false })
+    const graph = parseMermaid(source), selected = graphLayout(source, { mergeEdges: false }).layout.positioned
     expect(selected.edges.map(edge => [edge.edgeIndex, edge.source, edge.target, edge.label, edge.startMarker, edge.endMarker, edge.hasArrowStart, edge.hasArrowEnd])).toEqual(
       graph.edges.map((edge, i) => [i, edge.source, edge.target, edge.label, edge.startMarker, edge.endMarker, edge.hasArrowStart, edge.hasArrowEnd]))
     const output = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { mergeEdges: false }))
@@ -341,26 +369,30 @@ describe('public mergeEdges control', () => {
   })
 
   test('the singleton fast path and bounded cost relaxation obey the same bundling decision', () => {
-    const first = LAYOUT_PIPELINE[0]!, run = first.run
+    // Each Basalt route pipeline reports its bundling decision at its first stage.
     const observed: boolean[] = []
-    first.run = context => { observed.push(context.mergeEdges); run(context) }
-    try {
-      for (const mergeEdges of [undefined, true, false]) {
-        observed.length = 0
-        const selected = layoutGraphSync(parseMermaid('flowchart TB\nA'), { mergeEdges })
-        expect(observed).toEqual([mergeEdges !== false])
-        expect(selected.certification?.status).toBe('passed')
-      }
-      const graph = parseMermaid(realSource)
-      const cost = { estimate: { nodes: 7, edges: 6, layers: 3, dummySegments: 0, maxGapEdges: 4, bundleWork: 0 }, relaxed: ['edge-bundling'] as const, maxCandidates: 1, maxElkAttemptsPerCandidate: 1 }
-      for (const mergeEdges of [undefined, true, false]) {
-        observed.length = 0
-        const selected = layoutGraphSync(graph, { mergeEdges, layoutCost: { ...cost, relaxed: [...cost.relaxed] } })
-        expect(observed.length).toBeGreaterThan(0)
-        expect(observed.every(value => value === false)).toBe(true)
-        expect(selected.edges.filter(edge => edge.target === 'A').every(edge => edge.points.length === 2)).toBe(true)
-      }
-    } finally { first.run = run }
+    const observe = <T>(run: () => T): T => withRouteStageObserver((pass, state) => { if (pass === 'alignLayerNodes') observed.push(state.setup.mergeEdges) }, run)
+    for (const mergeEdges of [undefined, true, false]) {
+      observed.length = 0
+      const selected = observe(() => graphLayout('flowchart TB\nA', mergeEdges === undefined ? {} : { mergeEdges }).layout.positioned)
+      expect(observed).toEqual([mergeEdges !== false])
+      expect(selected.certification?.status).toBe('passed')
+    }
+    // A layout cost that relaxes bundling is internal: Basalt's production
+    // reads it with the authored request's options.
+    const graph = parseMermaid(realSource)
+    const cost = { estimate: { nodes: 7, edges: 6, layers: 3, dummySegments: 0, maxGapEdges: 4, bundleWork: 0 }, relaxed: ['edge-bundling'] as const, maxCandidates: 1, maxElkAttemptsPerCandidate: 1 }
+    for (const mergeEdges of [undefined, true, false]) {
+      observed.length = 0
+      const arrivals = observe(() => withPlacementRouteProductions(graph, { mergeEdges, layoutCost: { ...cost, relaxed: [...cost.relaxed] } }, producer => {
+        const { state } = producer.produce()
+        return state.edges.filter(edge => edge.data.target === 'A').map(edge => state.pathPoints(edge.path).length)
+      }))
+      expect(observed.length).toBeGreaterThan(0)
+      expect(observed.every(value => value === false)).toBe(true)
+      expect(arrivals.length).toBeGreaterThan(0)
+      expect(arrivals.every(length => length === 2)).toBe(true)
+    }
   })
 })
 
@@ -374,11 +406,9 @@ describe('bounded generic bundle proposals', () => {
     },
   ])('preserves the measured quality gain and authored meaning: $name', fixture => {
     const graph = parseMermaid(fixture.source)
-    const first = LAYOUT_PIPELINE[0]!, run = first.run
     let unbundledRuns = 0
-    first.run = context => { if (!context.mergeEdges) unbundledRuns++; run(context) }
-    let selected: ReturnType<typeof layoutGraphSync>
-    try { selected = layoutGraphSync(graph) } finally { first.run = run }
+    const selected = withRouteStageObserver((pass, state) => { if (pass === 'alignLayerNodes' && !state.setup.mergeEdges) unbundledRuns++ },
+      () => graphLayout(fixture.source).layout.positioned)
     const assessment = assessLayout(graph, selected)
     expect(hardViolations(assessment)).toEqual([])
     expect(assessment.metrics.edgeCrossings).toBeLessThanOrEqual(fixture.maxCrossings)
@@ -407,40 +437,28 @@ describe('bounded generic bundle proposals', () => {
   N4 --> N0
   N4 --> N0
   N5 --> N0`
-    const baseline = layoutGraphSync(parseMermaid(parallelSource), { compareRoutePreferences: false })
-    const first = LAYOUT_PIPELINE[0]!, run = first.run
     let calls = 0
-    first.run = context => { calls++; run(context) }
-    try {
-      const graph = parseMermaid(parallelSource), selected = layoutGraphSync(graph)
-      expect(calls).toBe(1)
-      expect(selected.edges.map(edge => [edge.edgeIndex, edge.source, edge.target])).toEqual(
-        graph.edges.map((edge, index) => [index, edge.source, edge.target]))
-      expect(selected.edges.map(edge => edge.points)).toEqual(baseline.edges.map(edge => edge.points))
-      const duplicates = selected.edges.filter(edge => edge.source === 'N4' && edge.target === 'N0')
-      expect(duplicates).toHaveLength(3)
-      const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
-      for (let i = 0; i < duplicates.length; i++) for (let j = i + 1; j < duplicates.length; j++) {
-        expect(gap(duplicates[i]!.points[0]!, duplicates[j]!.points[0]!)).toBeGreaterThanOrEqual(11)
-        expect(gap(duplicates[i]!.points.at(-1)!, duplicates[j]!.points.at(-1)!)).toBeGreaterThanOrEqual(11)
-      }
-    } finally {
-      first.run = run
+    const graph = parseMermaid(parallelSource)
+    const selected = withRouteStageObserver(pass => { if (pass === 'alignLayerNodes') calls++ }, () => graphLayout(parallelSource).layout.positioned)
+    expect(calls).toBe(1)
+    expect(selected.edges.map(edge => [edge.edgeIndex, edge.source, edge.target])).toEqual(
+      graph.edges.map((edge, index) => [index, edge.source, edge.target]))
+    const duplicates = selected.edges.filter(edge => edge.source === 'N4' && edge.target === 'N0')
+    expect(duplicates).toHaveLength(3)
+    const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
+    for (let i = 0; i < duplicates.length; i++) for (let j = i + 1; j < duplicates.length; j++) {
+      expect(gap(duplicates[i]!.points[0]!, duplicates[j]!.points[0]!)).toBeGreaterThanOrEqual(11)
+      expect(gap(duplicates[i]!.points.at(-1)!, duplicates[j]!.points.at(-1)!)).toBeGreaterThanOrEqual(11)
     }
   })
 
   test('each certified placement runs the route pipeline once, bundled', () => {
-    const first = LAYOUT_PIPELINE[0]!, run = first.run
-    const pipelines: Array<{ elkResult: unknown; bundled: boolean }> = []
-    first.run = context => { pipelines.push({ elkResult: context.elkResult, bundled: context.mergeEdges }); run(context) }
-    try {
-      const selected = layoutGraphSync(parseMermaid(source))
-      expect(pipelines.every(pipeline => pipeline.bundled)).toBe(true)
-      expect(pipelines).toHaveLength(selected.certification!.attempts)
-      expect(new Set(pipelines.map(pipeline => pipeline.elkResult)).size).toBe(pipelines.length)
-    } finally {
-      first.run = run
-    }
+    const pipelines: Array<{ placement: unknown; bundled: boolean }> = []
+    const selected = withRouteStageObserver((pass, state) => { if (pass === 'alignLayerNodes') pipelines.push({ placement: state.placement, bundled: state.setup.mergeEdges }) },
+      () => graphLayout(source).layout.positioned)
+    expect(pipelines.every(pipeline => pipeline.bundled)).toBe(true)
+    expect(pipelines).toHaveLength(selected.certification!.attempts)
+    expect(new Set(pipelines.map(pipeline => pipeline.placement)).size).toBe(pipelines.length)
   })
 })
 
@@ -448,7 +466,7 @@ describe('bounded generic bundle proposals', () => {
 // Each group may merge into a trunk of its own; no run of one group's routes
 // may lie on a run of the other's, or the two trunks read as one.
 test('two fan-in groups into different targets keep their trunks apart', () => {
-  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/beautiful-mermaid-68-fan-in-groups.mmd'), 'utf8')))
+  const positioned = graphLayout(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/beautiful-mermaid-68-fan-in-groups.mmd'), 'utf8')).layout.positioned
   const runs = (target: string) => positioned.edges.filter(edge => edge.target === target).flatMap(edge => edge.points.slice(1).map((b, i) => [edge.points[i]!, b] as const))
   const shared = (p: readonly [Point, Point], q: readonly [Point, Point]): boolean => {
     const axis = p[0].x === p[1].x && q[0].x === q[1].x && p[0].x === q[0].x ? 'y' : p[0].y === p[1].y && q[0].y === q[1].y && p[0].y === q[0].y ? 'x' : undefined
@@ -466,7 +484,7 @@ test('two fan-in groups into different targets keep their trunks apart', () => {
 // read as one bus. mermaid-js/mermaid#6476: members that ran straight bought
 // two bends each to join their trunks.
 describe('a trunk never costs contact or bends', () => {
-  const layoutOf = (name: string) => layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, `../../eval/layout-compare/fixtures/${name}.mmd`), 'utf8')))
+  const layoutOf = (name: string) => graphLayout(readFileSync(join(import.meta.dir, `../../eval/layout-compare/fixtures/${name}.mmd`), 'utf8')).layout.positioned
   const visible = (edges: readonly PositionedEdge[]) => edges.filter(edge => edge.style !== 'invisible' && edge.source !== edge.target)
   const segments = (edge: PositionedEdge) => edge.points.slice(1).map((b, i) => [edge.points[i]!, b] as const)
   const toSegment = (p: Point, [a, b]: readonly [Point, Point]) => {

@@ -16,8 +16,8 @@ Pipeline:
   pseudostate shapes, and concurrency-region subgraphs).
 - `src/agent/state-body.ts` — structured `StateBody` (parse / serialize /
   mutate / verify; structured-or-opaque fallback).
-- `src/layout-engine.ts` — ELK layout + the post-freeze `placeStateNotes`
-  pass; direction-aware fork/join bar sizing.
+- `src/basalt/graph/` — Basalt's placement and route stages, including the
+  post-freeze `placeStateNotes` stage; direction-aware fork/join bar sizing.
 - `src/route-contracts.ts` — the self-loop arc router (typed route class with
   its own certificate vocabulary; shared with flowchart).
 - `src/renderer.ts` — bars/choice/history shapes, note boxes, dashed
@@ -112,7 +112,8 @@ that same state.
   TB or BT composite, top to bottom in an LR or RL one, as the terminal
   draws them. ELK places the unconnected regions only by crossing
   minimisation, which in a nested scope cannot take a model order, so
-  `orderConcurrencyRegions` (`src/layout-engine.ts`) moves each region's
+  `orderPlacementConcurrencyRegions`
+  (`src/basalt/graph/route/concurrency-regions.ts`) moves each region's
   ELK subtree back into authored order within the slots ELK left. Regions
   that a transition from outside reaches into keep ELK's order: moving one
   would detach that transition's route.

@@ -7,6 +7,8 @@ import { serializeMarkerResources, tipAnchoredArrow } from '../scene/marker-reso
 import { xmlCarriableText } from '../shared/text-controls.ts'
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { buildStyleBlock, inlineResolvedColors, svgOpenTag } from '../theme.ts'
+import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
+import { paintEnvelopeExtrema } from '../scene/paint-viewport.ts'
 
 const runChild = useTestChildren(20_000)
 const program = (name: string): string => join(import.meta.dir, 'children', 'crisp-drawing', name)
@@ -85,4 +87,28 @@ describe('a written direct drawing carries its finished colours', () => {
     expect(() => draw('sheet-after-mark', true)).toThrow('declares a custom property after its first mark')
     expect(draw('sheet-after-mark', false).svg).toContain(late)
   })
+})
+
+// A drawing no certificate is asked of folds only its envelopes; one asked
+// builds its records as it draws and folds them. Both must describe the
+// drawing as written: text measured in the caller's profile, and the same
+// viewport the records' unconditional envelopes give.
+test('a direct drawing folds the viewport its certificate records give, whether or not they are asked for', () => {
+  const colors = { bg: '#ffffff', fg: '#27272a' }
+  const wide = createTextMeasurementExecution({ id: 'wide-test-glyphs', version: '1.0.0', measure: input => Array.from(input.text).length * 50 }, 'Inter')
+  const draw = (certified: boolean) => withTextMeasurementExecution(wide, () => drawDirect(f => ({ family: 'flowchart', width: 120, height: 80, colors, transparent: false, parts: [
+    f.documentOpen({ id: 'prelude', width: 120, height: 80, colors, transparent: false, font: 'Inter', hasMonoFont: false }, svgOpenTag(120, 80, colors, false)),
+    f.text({ id: 'wide', role: 'label', text: 'WWWW', x: 100, y: 20, fontSize: 12, anchor: 'start', paint: { fill: 'var(--_text)' } }),
+    f.group({ id: 'moved', role: 'node', open: '<g transform="translate(-30,0)">', close: '</g>',
+      transform: { kind: 'matrix', a: 1, b: 0, c: 0, d: 1, e: -30, f: 0 },
+      children: [{ node: f.shape({ id: 'box', role: 'node', geometry: { kind: 'rect', x: 0, y: 40, width: 20, height: 20 }, paint: { fill: '#888' } }), indent: 2 }] }),
+    f.documentClose(),
+  ] }), { positioned: { width: 120, height: 80 }, colors, resolved: { renderOptions: {} } } as never, 'flowchart', undefined, true, certified))
+  const unasked = draw(false), asked = draw(true), paint = asked.paint!
+  const text = paint.primitives.find(primitive => primitive.id === 'wide')!
+  expect(text.bounds!.right - text.bounds!.x).toBeGreaterThanOrEqual(4 * 50)
+  expect(paint.primitives.find(primitive => primitive.id === 'box')!.bounds!.x).toBeLessThanOrEqual(-30)
+  expect(asked.extrema).toEqual(paintEnvelopeExtrema(120, 80, paint.primitives))
+  expect(unasked.extrema).toEqual(asked.extrema)
+  expect(unasked.paint).toBeUndefined()
 })

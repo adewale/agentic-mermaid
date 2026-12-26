@@ -22,7 +22,7 @@ import { renderWebsiteASCII as renderMermaidASCII, renderWebsiteSVG as renderMer
 import { knownStyleDescriptors } from '../src/scene/style-registry.ts'
 import { HOSTED_FONT_RESOURCES, RESOURCE_MANIFEST, hostedFontFaceCss } from '../src/font-manifest.ts'
 import { NodeResourceResolver } from '../src/node-resource-resolver.ts'
-import { namespaceSvgIds } from '../src/renderer.ts'
+import { namespaceSvgIds } from '../src/svg-postprocess.ts'
 import { HOSTED_MCP_SERVER_NAME, HOSTED_TOOLS, SUPPORTED_PROTOCOL_VERSIONS } from '../src/mcp/hosted-server.ts'
 import { MCP_SERVER_VERSION, validateMcpToolArguments } from '../src/mcp/tool-surface.ts'
 import { LOCAL_TOOLS } from '../src/mcp/server.ts'

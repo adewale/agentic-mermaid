@@ -158,8 +158,9 @@ if (yamlOutputs.some(path => !yamlFiles.includes(path))) throw new Error('YAML p
 // their target is one of these input-conditional demands, which a render
 // fetches only for an input or option that needs it: frontmatter (YAML,
 // budgeted in full below), an HTML5 named reference, a dense graph, a
-// flowchart with `layout: swimlane`, a stateDiagram's comments (the State
-// family chunk), a parser error's positions, `layoutOptimization`,
+// flowchart with `layout: swimlane`, an ER diagram's subgraphs, or its
+// self-relationships and rerouted relationships, a stateDiagram's comments
+// (the State family chunk), a parser error's positions, `layoutOptimization`,
 // `fontMetrics: 'bundled-inter'`, a non-default backend, and ELK (budgeted
 // below for every family whose render imports its solver seam). A new dynamic
 // chunk therefore counts against the ceiling until it is named here.
@@ -170,6 +171,7 @@ const INPUT_DEMANDS: readonly RegExp[] = [
   /^src\/shared\/edge-crossings-indexed\.ts$/,
   /^src\/swimlane\/layout\.ts$/,
   /^src\/basalt\/swimlane\/lanes\.ts$/,
+  /^src\/basalt\/families\/er\/(?:frames|arches|detours)\.ts$/,
   /^src\/browser-lazy\/families\/[^/]+\.ts$/,
   /^src\/shared\/parser-source\.ts$/,
   /^src\/layout\/optimization-runtime\.ts$/,
@@ -292,6 +294,13 @@ if (!MEASURE_ONLY) {
   if (swimlaneLayoutOutputs.length !== 1 || initialFiles.includes(swimlaneLayoutOutputs[0]!) || staticFamilyFiles.flowchart.includes(swimlaneLayoutOutputs[0]!) || !staticFamilyFiles.swimlane.includes(swimlaneLayoutOutputs[0]!)) {
     throw new Error('The Swimlane layout must load with the Swimlane family, and for a flowchart on demand, never with the initial download or the Flowchart family')
   }
+  // An ER diagram fetches its subgraph frames, self-relationship arches and
+  // route detours only when it needs them.
+  const erDemands = (['frames', 'arches', 'detours'] as const).map(name => {
+    const outputs = outputNames.filter(path => Object.hasOwn(metafile.outputs[path]!.inputs, `src/basalt/families/er/${name}.ts`))
+    if (outputs.length !== 1 || staticFamilyFiles.er.includes(outputs[0]!)) throw new Error(`ER ${name} must load only on demand, never with the ER family`)
+    return [name, outputs[0]!] as const
+  })
   // Basalt's graph SVG writer serves the families whose module resolves a
   // native renderer. Any other family draws its own marks, and a helper it
   // shares with the graph families must not bring the writer with it: the
@@ -375,6 +384,19 @@ if (!MEASURE_ONLY) {
   if (indexedCrossingLoads.length !== 1) throw new Error('Dense lazy render did not fetch the indexed crossing counter')
   const { renderMermaidSVG } = await import('../../src/index.ts')
   if (denseSvg !== renderMermaidSVG(dense)) throw new Error('Dense lazy render differs from the synchronous renderer')
+  // Each ER demand replays to the synchronous drawing.
+  const erSources = {
+    plain: 'erDiagram\n  A ||--o{ B : has',
+    frames: 'erDiagram\n  subgraph g\n    A ||--o{ B : has\n  end\n  B ||--|| C : bills',
+    arches: 'erDiagram\n  A ||--o{ A : manages',
+    detours: 'erDiagram\n  subgraph g\n  end\n  subgraph h\n    A\n    B\n  end\n  g ||--o{ C : has\n  h ||--o{ C : has\n  g ||--o{ A : has',
+  }
+  if (await renderMermaidSVGAsync(erSources.plain) !== renderMermaidSVG(erSources.plain) || erDemands.some(([, file]) => chunkLoads.has(file))) {
+    throw new Error('A plain ER diagram differs from the synchronous renderer, or fetched ER code it does not need')
+  }
+  for (const [name, file] of erDemands) {
+    if (await renderMermaidSVGAsync(erSources[name]) !== renderMermaidSVG(erSources[name]) || !chunkLoads.has(file)) throw new Error(`Lazy ER ${name} did not load, or differs from the synchronous renderer`)
+  }
   // The executed renders check the derived paths: every chunk they fetched
   // lies on a rendered family's budgeted path or behind a named demand.
   const demandFiles = new Set(staticClosure(Object.keys(metafile.inputs).flatMap(dynamicTargets).filter(target => INPUT_DEMANDS.some(pattern => pattern.test(target))).map(outputFor)))

@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
 import { onShapeOutline } from '../layout-rubric.ts'
 import type { Direction } from '../types.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const flags = withPerformanceExperiments
 
@@ -28,8 +27,8 @@ N8[x] --> N9[x]`
 
   for (const direction of ['TD', 'LR', 'BT', 'RL'] satisfies Direction[]) {
     test(`keeps variable-size nodes and edges connected without overlap in ${direction}`, () => {
-      const graph = parseMermaid(`flowchart ${direction}\nA[A wider root label] --> B[B]\nA --> C[Wide child label]\nC --> D[D]\nC --> E[Another long descendant]\nF[Disconnected]\nG --> H`)
-      const positioned = flags(['text-spans', 'output-cache'], () => layoutGraphSync(graph))
+      const diagram = `flowchart ${direction}\nA[A wider root label] --> B[B]\nA --> C[Wide child label]\nC --> D[D]\nC --> E[Another long descendant]\nF[Disconnected]\nG --> H`
+      const positioned = flags(['text-spans', 'output-cache'], () => graphLayout(diagram).layout.positioned)
       expect(positioned.certification).toMatchObject({ status: 'passed', strategy: 'default', hardViolations: 0 })
       expect(positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
       expect(positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'B'], ['A', 'C'], ['C', 'D'], ['C', 'E'], ['G', 'H']])
@@ -47,7 +46,7 @@ N8[x] --> N9[x]`
         const targetMain = direction === 'LR' || direction === 'RL' ? target.x : target.y
         expect((targetMain - sourceMain) * (direction === 'BT' || direction === 'RL' ? -1 : 1)).toBeGreaterThan(0)
       }
-      const again = flags(['text-spans', 'output-cache'], () => layoutGraphSync(graph))
+      const again = flags(['text-spans', 'output-cache'], () => graphLayout(diagram).layout.positioned)
       expect(again).toEqual(positioned)
     })
   }

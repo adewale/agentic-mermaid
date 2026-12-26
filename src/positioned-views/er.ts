@@ -1,11 +1,9 @@
 // Pure positioned-artifact projection shared by graphical and agent adapters.
+import { finalErCaption } from '../er/caption.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import type { FamilyPositionedProjectionContext, FamilyPositionedView } from '../agent/families.ts'
 import type { Finite, RenderedLayoutEdge, RenderedLayoutGroup, RenderedLayoutNode } from '../agent/types.ts'
 import { f, fSpan, boxRouteCertificate, retainedLabelBounds, retainedLabelGeometry } from './geometry.ts'
-import { ER_STYLE_DEFAULTS } from '../er/layout.ts'
-import { separateRelationshipLabels, retainedErRelationshipLabels } from '../er/label-layout.ts'
-import { resolveRenderStyle } from '../styles.ts'
 
 export function projectErPositioned({ positioned, options }: FamilyPositionedProjectionContext<PositionedErDiagram>): FamilyPositionedView {
   const nodes: RenderedLayoutNode[] = positioned.entities.map(e => ({
@@ -19,17 +17,14 @@ export function projectErPositioned({ positioned, options }: FamilyPositionedPro
     ...retainedLabelGeometry(e.labelBlock, e.x + e.width / 2, e.y + e.headerHeight / 2, { ...e, height: e.headerHeight }),
   }))
   const boxById = new Map(positioned.entities.map(e => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]))
-  const retained = retainedErRelationshipLabels(positioned)
-  if (positioned.labelPlacement === 'shaft-aware' && !retained) throw new Error('ER_LABEL_LAYOUT_MISSING: project the complete built-in family layout artifact')
-  const labelPositions = retained ?? separateRelationshipLabels(positioned, resolveRenderStyle({}, ER_STYLE_DEFAULTS))
   const edges: RenderedLayoutEdge[] = positioned.relationships.map((r, i) => {
-    const at = labelPositions.get(r)
+    const at = finalErCaption(r.label, r.points.length, r.finalLabelPosition)
     return {
       id: `rel#${i}:${r.entity1}->${r.entity2}`,
       from: r.entity1,
       to: r.entity2,
       path: r.points.map(p => [f(p.x), f(p.y)] as [Finite, Finite]),
-      label: r.label && at ? { x: f(at.x), y: f(at.y), text: r.label, bounds: retainedLabelBounds(r.labelBlock, at.x, at.y) } : undefined,
+      label: at ? { x: f(at.x), y: f(at.y), text: r.label, bounds: retainedLabelBounds(r.labelBlock, at.x, at.y) } : undefined,
       route: options.debug ? boxRouteCertificate('er', i, r.points, boxById.get(r.entity1), boxById.get(r.entity2)) : undefined,
     }
   })

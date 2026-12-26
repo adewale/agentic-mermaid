@@ -251,29 +251,6 @@ function runtimeMarkerBoundsSource(source: string, path: string): string {
   return `${source}\n${ts.createPrinter().printNode(ts.EmitHint.Unspecified, shaft, labels)}\n${ts.createPrinter().printNode(ts.EmitHint.Unspecified, declarations[0]!, leaf)}`
 }
 
-/** Pipeline prose is for Node-side inspection and generated documentation.
- * Keep the executable pass contracts intact in the browser renderer. */
-function runtimeLayoutSource(source: string, path: string): string {
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  const transformed = ts.transform(file, [context => root => {
-    const visit: ts.Visitor = node => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'LAYOUT_PIPELINE'
-        && node.initializer && ts.isArrayLiteralExpression(node.initializer)) {
-        const passes = node.initializer.elements.map(pass => ts.isObjectLiteralExpression(pass)
-          ? ts.factory.updateObjectLiteralExpression(pass, pass.properties.filter(property =>
-            !(property.name && ts.isIdentifier(property.name) && property.name.text === 'doc')))
-          : pass)
-        return ts.factory.updateVariableDeclaration(node, node.name, node.exclamationToken, node.type,
-          ts.factory.updateArrayLiteralExpression(node.initializer, passes))
-      }
-      return ts.visitEachChild(node, visit, context)
-    }
-    return ts.visitNode(root, visit) as ts.SourceFile
-  }])
-  try { return ts.createPrinter().printFile(transformed.transformed[0]!) }
-  finally { transformed.dispose() }
-}
-
 /** Render-only entries do not publish backend conformance observations. Keep
  * every executable witness and failure diagnostic. Evaluate nonliteral
  * observations before discarding their result, preserving coercion and throws;
@@ -489,11 +466,6 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
           }))
         }
       }
-      build.onLoad({ filter: /[\\/]src[\\/]layout-engine\.ts$/ }, ({ path }) => ({
-        contents: runtimeLayoutSource(readFileSync(path, 'utf8'), path),
-        loader: 'ts',
-        resolveDir: dirname(path),
-      }))
       build.onLoad({ filter: /[\\/]src[\\/](?:render-contract|scene[\\/](?:style-spec|role-style-contract))\.ts$/ }, ({ path }) => !path.endsWith('render-contract.ts') && schemaDocumentation ? undefined : ({
         contents: runtimeSource(coalesceRuntimePrimitives && path.endsWith('render-contract.ts')
           ? runtimeFamilyDiagnosticsSource(readFileSync(path, 'utf8'), path) : readFileSync(path, 'utf8'), path, schemaDocumentation, terminalAdapter,

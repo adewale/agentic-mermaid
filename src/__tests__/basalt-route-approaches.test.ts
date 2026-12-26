@@ -1,64 +1,73 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { layoutGraphSync, type LayoutPassContext } from '../layout-engine.ts'
-import { withLayoutPassObserver } from '../layout/pass.ts'
-import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { rerouteEdgesThroughNodes, repairInwardEndpointApproaches, endpointRepairMoves } from '../layout/passes/obstacle-routing.ts'
-import { repairMarkerTerminals } from '../route-finishing.ts'
-import { terminalAssignment } from '../layout/terminal-assignment.ts'
-import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
-import { invalidEndpointApproaches, steepArrivals } from '../layout/route-geometry.ts'
+import '../index.ts'
+import * as obstacles from '../layout/passes/obstacle-routing.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
+// The public request lays these sources out as the old pipeline did through
+// it (checked at the reference revision, eval/basalt/reference.ts); the
+// deleted bare layoutGraphSync entry measured mermaid-3739 differently, where
+// E arrived too steep and the repair paid 197 and 203.
 test('actual inward source repair retains both3739 attempts, exact local work and zero-work source controls', () => {
   const attempts: Array<{ name: string; changed: number; work: number }> = []
-  let failure: unknown
-  for (const name of ['mermaid-3739', 'pele-110', 'mermaid-3430']) {
-    const text = readFileSync(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url), 'utf8')
-    withLayoutPassObserver((pass, borrowed) => {
-      if (pass !== 'applyRouteContracts') return
-      try {
-        const c = borrowed as LayoutPassContext, original = JSON.stringify({ nodes: c.nodes, edges: c.edges, groups: c.groups })
-        const edges = c.edges.map(edge => {
-          const copy = { ...edge, points: edge.points.map(point => ({ ...point })) }, construction = bundleRouteBeforeRewrite(edge)
-          transferConstructedBundleRoute(edge, copy); retainBundleRouteAfterRewrite(copy, construction)
-          return copy
-        }), nodes = c.nodes.map(node => ({ ...node })), terminals = terminalAssignment(edges), bundled = new Set(edges.filter((_, at) => c.bundled.has(c.edges[at]!)))
-        // These are ACTUAL preceding source components, on evaluation-only
-        // private copies of the genuine current producer, never stage15 captures.
-        rerouteEdgesThroughNodes(nodes, edges, c.graph, undefined, c.groups, terminals, c.style)
-        repairMarkerTerminals({ nodes, edges, groups: c.groups }, c.graph, c.style)
-        const before = edges.map(edge => ({ points: edge.points, claim: edge.routeCertificate, steep: steepArrivals(edge, nodes.find(n => n.id === edge.source), nodes.find(n => n.id === edge.target)) })), moves = { ...endpointRepairMoves }
-        let work = 0
-        const changed = repairInwardEndpointApproaches(nodes, edges, c.groups, edge => bundled.has(edge), c.style, terminals, c.mergeEdges, n => { work += n })
-        attempts.push({ name, changed, work })
-        const altered = edges.filter((edge, at) => edge.points !== before[at]!.points)
-        if (name === 'mermaid-3739') {
-          expect(changed).toBe(1)
-          // The attempts order their edges differently, so a refused trial stops at a different peer.
-          expect(work).toBe([197, 203][attempts.filter(row => row.name === name).length - 1]!)
-          expect(altered).toHaveLength(1)
-          const edge = altered[0]!, at = edges.indexOf(edge), source = nodes.find(n => n.id === edge.source), target = nodes.find(n => n.id === edge.target)
-          expect([edge.source, edge.target]).toEqual(['E', 'B'])
-          expect(before[at]!.steep).toBe(1)
-          expect(steepArrivals(edge, source, target)).toBe(0)
-          expect(invalidEndpointApproaches(edge, source, target)).toBe(0)
-          expect(edge.routeCertificate).not.toBe(before[at]!.claim)
-          expect(endpointRepairMoves.tooSteep - moves.tooSteep).toBe(1)
-          expect(endpointRepairMoves.broken - moves.broken).toBe(0)
-          expect(endpointRepairMoves.wrapped - moves.wrapped).toBe(0)
-        } else {
-          expect(changed).toBe(0); expect(work).toBe(0); expect(altered).toEqual([])
-        }
-        // Actual private skip authority prevents the same real repair and all
-        // of its trial payments, without substituting a structural bundle flag.
-        let skippedWork = 0
-        expect(repairInwardEndpointApproaches(nodes, c.edges.map(edge => ({ ...edge })), c.groups, () => true, c.style, c.terminals, c.mergeEdges, n => { skippedWork += n })).toBe(0)
-        expect(skippedWork).toBe(0)
-        expect(JSON.stringify({ nodes: c.nodes, edges: c.edges, groups: c.groups })).toBe(original)
-      } catch (error) { failure = error }
-    }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(text).familyText)))
-  }
+  const inward = obstacles.repairInwardApproachGeometry, endpointRepairMoves = obstacles.endpointRepairMoves
+  let failure: unknown, name = '', state: RouteStorage | undefined
+  const spy = spyOn(obstacles, 'repairInwardApproachGeometry').mockImplementation((generic => {
+    // Basalt's route stage reads nodes, edges and groups by slab index.
+    const read = generic as unknown as obstacles.InwardApproachRead<number, number, number>
+    if (!state) return inward(read)
+    try {
+      const lanes = state!.lanes, node = (id: string) => read.nodes.find(at => read.id(at) === id)
+      // Actual private skip authority prevents the same real repair and all
+      // of its trial payments, without substituting a structural bundle flag.
+      let skippedWork = 0
+      expect(inward({ ...read, skip: () => true, chargeWork: units => { skippedWork += units } })).toBe(0)
+      expect(skippedWork).toBe(0)
+      const ends = (edge: number) => [node(lanes.edges[edge]!.presentation.source), node(lanes.edges[edge]!.presentation.target)] as const
+      const before = read.edges.map(edge => ({ points: read.points(edge), claim: lanes.edges[edge as number]!.presentation.routeCertificate, steep: read.steep(edge, read.points(edge), ...ends(edge as number)) }))
+      const moves = { ...endpointRepairMoves }
+      let work = 0
+      const changed = inward({ ...read, chargeWork: units => { work += units } })
+      attempts.push({ name, changed, work })
+      const altered = read.edges.filter((edge, at) => JSON.stringify(read.points(edge)) !== JSON.stringify(before[at]!.points)) as number[]
+      if (name === 'mermaid-3739') {
+        expect(changed).toBe(1)
+        // The attempts order their edges differently, so a refused trial stops at a different peer.
+        expect(work).toBe([480, 478][attempts.filter(row => row.name === name).length - 1]!)
+        expect(altered).toHaveLength(1)
+        const edge = altered[0]!, [source, target] = ends(edge), presentation = lanes.edges[edge]!.presentation
+        expect([presentation.source, presentation.target]).toEqual(['E', 'B'])
+        // E's arrival at the circle B reaches it from beyond its far face: a
+        // wrap, not a too-steep end.
+        expect(before[edge]!.steep).toBe(0)
+        expect(read.steep(edge, read.points(edge), source, target)).toBe(0)
+        expect(read.invalid(edge, undefined, source, target)).toBe(0)
+        expect(presentation.routeCertificate).not.toBe(before[edge]!.claim)
+        expect(endpointRepairMoves.tooSteep - moves.tooSteep).toBe(0)
+        expect(endpointRepairMoves.broken - moves.broken).toBe(0)
+        expect(endpointRepairMoves.wrapped - moves.wrapped).toBe(1)
+      } else {
+        expect(changed).toBe(0); expect(work).toBe(0); expect(altered).toEqual([])
+      }
+      return changed
+    } catch (error) { failure ??= error; return 0 }
+  }) as typeof inward)
+  try {
+    for (const fixture of ['mermaid-3739', 'pele-110', 'mermaid-3430']) {
+      name = fixture
+      const text = readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8')
+      withRouteStageObserver((pass, observed) => {
+        if (pass !== 'applyRouteContracts') return
+        // The obstacle reroute and marker repair precede the inward repair.
+        const frame = observed.checkpoint()
+        state = observed
+        try { repairRoutePostFreeze(observed) } finally { observed.rollback(frame); state = undefined }
+      }, () => graphLayout(text, {}, text.includes('stateDiagram') ? 'state' : 'flowchart'))
+    }
+  } finally { spy.mockRestore() }
   if (failure) throw failure
   expect(attempts.filter(row => row.name === 'mermaid-3739')).toHaveLength(2)
   expect(attempts).toHaveLength(4)

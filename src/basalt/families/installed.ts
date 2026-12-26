@@ -6,11 +6,13 @@ import { basaltGraphKitSelected } from '../../render-options-snapshot.ts'
 // The graph-kit families Basalt lays out through their own `layout` hook, so
 // every consumer of a layout (SVG, PNG, strict, sketch looks, Scene, verify,
 // layout JSON with or without debug) reads the one result. Each family's
-// `install.ts` registers it here. A family no entry installs stays on the
-// current pipeline, and its Basalt code stays out of that entry's bundle. The
+// `install.ts` registers it here (Flowchart and State's is
+// basalt/flowchart-state-layout.ts). None has another layout, so every entry
+// that lays a family out installs it, and the Basalt code of one it does not
+// install stays out of its bundle (decision 71, and ER's cutover). The
 // family hooks (src/svg-family-hooks) ask this module, which imports only the
 // switch: a terminal-only entry loads the hooks and not the layouts.
-export type BasaltFamilyId = 'agentflow' | 'architecture' | 'block' | 'c4' | 'class' | 'er' | 'swimlane' | 'usecase'
+export type BasaltFamilyId = 'agentflow' | 'architecture' | 'block' | 'c4' | 'class' | 'er' | 'flowchart' | 'state' | 'swimlane' | 'usecase'
 
 export interface BasaltFamily<P extends PositionedDiagram> {
   readonly layout: (ctx: FamilyLayoutContext) => P
@@ -19,9 +21,6 @@ export interface BasaltFamily<P extends PositionedDiagram> {
 }
 
 const families = new Map<BasaltFamilyId, BasaltFamily<never>>()
-// ER can still be laid out by the current pipeline, so its layout is drawn by
-// the pipeline that made it.
-const laidOut = new WeakSet<object>()
 
 export function installBasaltFamily<P extends PositionedDiagram>(id: BasaltFamilyId, family: BasaltFamily<P>): void {
   families.set(id, family as unknown as BasaltFamily<never>)
@@ -38,17 +37,10 @@ export function basaltFamily<P extends PositionedDiagram>(id: BasaltFamilyId): B
 }
 
 export function basaltLayout<P extends PositionedDiagram>(id: BasaltFamilyId, ctx: FamilyLayoutContext): P {
-  const positioned = basaltFamily<P>(id).layout(ctx)
-  laidOut.add(positioned)
-  return positioned
+  return basaltFamily<P>(id).layout(ctx)
 }
 
 /** The drawing of a family that has no other. */
 export function basaltDrawing<P extends PositionedDiagram>(id: BasaltFamilyId): DrawingProducer<P> {
   return (marks, ctx) => basaltFamily<P>(id).draw!(marks, ctx)
-}
-
-/** Basalt's drawing of a layout it made; undefined for the current pipeline's. */
-export function basaltDrawingOf<P extends PositionedDiagram>(id: BasaltFamilyId, positioned: P): DrawingProducer<P> | undefined {
-  return laidOut.has(positioned) ? basaltFamily<P>(id).draw : undefined
 }

@@ -1,4 +1,4 @@
-import type { MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { MermaidGraph, Point, PositionedEdge, PositionedNode } from '../../types.ts'
 import { countEdgeCrossings } from '../../layout-rubric.ts'
 import { labelRectangle, PORT_EXACT } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
@@ -7,11 +7,11 @@ import { isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../../shape-c
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../../styles.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag, layoutFlow, nodeCrossCenter, nodeCrossStart, nodeMainStart } from '../geometry.ts'
-import { sameFlowLayer, packFlowLayerGeometry, flowForwardish, nodeInsideFrames, routeClearOfNodes, shiftNodeGeometryCross, crossShiftGeometrySafe } from './shared.ts'
+import { sameFlowLayer, packFlowLayerGeometry, flowForwardish, nodeInsideFrames, shiftNodeGeometryCross, crossShiftGeometrySafe } from './shared.ts'
 import { offOutlineRoute } from './obstacle-routing.ts'
 import { edgeInk, finiteBox, type GraphPaintStyle } from '../graph-paint-support.ts'
 import { shapePaintBounds } from '../../scene/bounds.ts'
-import { positionedRouteAccess, type PortLaneAccess } from './port-access.ts'
+import { type PortLaneAccess } from './port-access.ts'
 import { formatSvgNumericAttribute } from '../../shared/svg-number.ts'
 import { shapeOutline, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { withinLayoutPreferenceBudget, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, terminalHookLength } from '../route-geometry.ts'
@@ -133,29 +133,6 @@ export function makeRoomForPeerGeometry<Node, Edge, Group>(
   } finally { if (!published) staged.discard() }
 }
 
-/** The established default producer keeps its private candidate allocation and
- * full publication. The direct consumer instead supplies an actual journal. */
-function makeRoomForPeerCenter(hub: PositionedNode, delta: number, nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: GraphPaintStyle, beforeMove?: () => void): boolean {
-  const access = { ...positionedRouteAccess(nodes, edges, groups, style), features: (node: PositionedNode) => node }
-  return makeRoomForPeerGeometry(hub, delta, access, graph, style, () => {
-    const stagedNodes = nodes.map(n => ({ ...n }))
-    const stagedEdges = edges.map(e => ({ ...e, points: e.points.map(p => ({ ...p })), ...(e.labelPosition ? { labelPosition: { ...e.labelPosition } } : {}) }))
-    const nodeMap = new Map(nodes.map((node, i) => [node, stagedNodes[i]!])), edgeMap = new Map(edges.map((edge, i) => [edge, stagedEdges[i]!]))
-    const geometry = { ...access,
-      shape: (node: PositionedNode) => nodeMap.get(node)!, points: (edge: PositionedEdge) => edgeMap.get(edge)!.points,
-      label: (edge: PositionedEdge) => edgeMap.get(edge)!.labelPosition,
-      setAxis(node: PositionedNode, axis: 'x' | 'y', value: number) { nodeMap.get(node)![axis] = value },
-      setPoints(edge: PositionedEdge, points: Point[]) { edgeMap.get(edge)!.points = points },
-      setLabel(edge: PositionedEdge, label: Point | undefined) { edgeMap.get(edge)!.labelPosition = label },
-    }
-    return { geometry, discard() {}, publish(before) {
-      before?.()
-      for (let i = 0; i < nodes.length; i++) { nodes[i]!.x = stagedNodes[i]!.x; nodes[i]!.y = stagedNodes[i]!.y }
-      for (let i = 0; i < edges.length; i++) { edges[i]!.points = stagedEdges[i]!.points; edges[i]!.labelPosition = stagedEdges[i]!.labelPosition }
-    } }
-  }, beforeMove)
-}
-
 export type PeerSizingBox = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
 export type PeerSizingEdge = Omit<GraphRouteInput, 'points'> & Pick<PositionedEdge, 'source' | 'target' | 'label' | 'labelContent' | 'labelBlock'>
 export interface PeerSizingTransaction { commit(): void; rollback(): void }
@@ -228,22 +205,6 @@ function peerPaintRemainsClear<Node, Edge>(access: PeerSizingAccess<Node, Edge>,
     }
   }
   return true
-}
-
-export function equalizePeerNodeDimensions(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: ResolvedRenderStyle): void {
-  equalizePeerGeometry<PositionedNode, PositionedEdge>({
-    nodes, edges, id: node => node.id, box: node => node, shape: (node, frame) => frame ? { ...node, ...frame } : node,
-    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    setBox(node, box) { node.x = box.x; node.y = box.y; node.width = box.width; node.height = box.height },
-    setPoints(edge, points) { edge.points = points },
-    setLabel(edge, point) { edge.labelPosition = point },
-    *frames() { function* visit(items: PositionedGroup[]): Generator<PositionedGroup> { for (const group of items) { yield group; yield* visit(group.children) } }; yield* visit(groups) },
-    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
-    checkpoint(items) {
-      const saved = items.map(node => ({ node, x: node.x, y: node.y, width: node.width, height: node.height }))
-      return { commit() {}, rollback() { for (const value of saved) { const { node, ...box } = value; Object.assign(node, box) } } }
-    },
-  }, graph, style)
 }
 
 /** One maintained peer-size controller; direct consumers mutate their own
@@ -381,19 +342,14 @@ function reanchorPeerFlowEnds<Node, Edge>(access: PeerSizingAccess<Node, Edge>, 
   }
 }
 
-export function centerPeerBarycenters(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, style: LabelMetricsStyle, beforeMove?: () => void): void {
-  const access = { ...positionedRouteAccess(nodes, edges, groups, style), features: (node: PositionedNode) => node }
-  centerPeerGeometry(access, graph, style, (hub, delta, before) => makeRoomForPeerCenter(hub, delta, nodes, edges, groups, graph, style, before), beforeMove)
-}
-
 export function centerPeerGeometry<Node, Edge, Group>(access: PeerCenterGeometry<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle, makeRoom: (hub: Node, delta: number, beforeMove?: () => void) => boolean, beforeMove?: () => void): void {
   const { nodes, edges, groups } = access
   const frames = function* (items: readonly Group[]): Generator<PeerSizingBox> { for (const item of items) { yield access.group(item); yield* frames(access.children(item)) } }
   const inside = (node: Node) => nodeInsideFrames(access.shape(node), frames(groups))
   const reaches = graphReachability(graph.edges)
   const nodeMap = new Map(nodes.map(n => [access.id(n), n]))
-  // Co-ranking a mixed-label fan-in pre-ELK is the default (see layout-engine
-  // corankFanInBalancingLabels; disable with APL_NO_CORANK_FANIN). Once the
+  // Co-ranking a mixed-label fan-in pre-ELK is the default (see
+  // corankFanInBalancingLabels in basalt/graph/place/setup.ts; disable with APL_NO_CORANK_FANIN). Once the
   // fan-in sources share a rank, the labeled-edge exclusion below is what
   // otherwise stops the centering — drop it for the fan-in (source-peer) side
   // so the hub can square up on the now-co-ranked peers. The sameFlowLayer
