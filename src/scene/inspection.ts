@@ -387,6 +387,40 @@ export function retainUnmeasuredPaintText(inspection: ScenePaintGeometryInspecti
   if (texts.length) unmeasuredTexts.set(inspection, texts)
 }
 
+/** A leaf occurrence's paint bounds, as its primitive records them. */
+function leafPaintBounds(node: Exclude<SceneNode, { kind: 'group' }>, parent: AffineMatrix | undefined, groupOpacity: number, documentFont: string | undefined) {
+  const hidden = groupOpacity === 0 || nonPainting(node)
+  const parentTransform = directPaintParentTransform(parent, () => node.transform)
+  const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)
+  return { hidden, bounds, measured: !!bounds && finite(bounds) }
+}
+
+/** An inline connector label's paint bounds under its connector's matrix. */
+function inlineLabelPaintBounds(label: ConnectorMark['labels'][number], matrix: AffineMatrix, groupOpacity: number) {
+  const paint = { ...label.paint, ...(label.halo ? { stroke: label.halo.color ?? 'var(--bg)', strokeWidth: String(label.halo.width) } : {}) }
+  const hidden = groupOpacity === 0 || !textPaints(hasDisplayedText(label.block, label.text), paint)
+  const local = hidden ? undefined : connectorInlineLabelVisualBounds(label)
+  const [la, lb, lc, ld, le, lf] = matrix
+  const bounds = local && transformedBounds(local, { kind: 'matrix', a: la, b: lb, c: lc, d: ld, e: le, f: lf })
+  return { hidden, bounds, measured: !!bounds && finite(bounds) }
+}
+
+/** The measured paint bounds a direct leaf occurrence's primitives would
+ * record (the leaf's, then each inline label's), without recording them: the
+ * envelope a drawing is written with, whether or not a certificate reads its
+ * primitives. */
+export function directLeafPaintEnvelope(header: PaintInspectionHeader, node: DirectPaintEntry['node'], parentMatrix: AffineMatrix | undefined, groupOpacity: number, extend: (bounds: Rectangle) => void): void {
+  const leaf = leafPaintBounds(node, parentMatrix, groupOpacity, header.colors?.font)
+  if (leaf.measured) extend(leaf.bounds!)
+  if (node.kind !== 'connector') return
+  const matrix = directPaintOccurrenceMatrix(parentMatrix, () => node.transform)
+  for (const label of node.labels) {
+    if (label.visual?.kind !== 'inline') continue
+    const inline = inlineLabelPaintBounds(label, matrix, groupOpacity)
+    if (inline.measured) extend(inline.bounds!)
+  }
+}
+
 function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDetails, direct = false) {
   const documentFont = header.colors?.font
   const { primitives, retain, finish: finishOccurrences } = createPaintOccurrenceRecorder(header)
@@ -399,11 +433,8 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
   const leaf = (node: Exclude<SceneNode, { kind: 'group' }>, key: string, parent: AffineMatrix | undefined, ancestors: readonly SceneOwner[], conditional: boolean, groupOpacity: number, explicitOwner?: SceneOwner, untransformed = parent === undefined, uncaptured = false): ScenePaintGeometry => {
     const owner = explicitOwner ?? node.owner ?? ancestors.at(-1) ?? node.identity ?? { id: node.id, role: node.role }
     const source = direct ? directPaintSource(node) : undefined
-    const hidden = groupOpacity === 0 || nonPainting(node)
-    const parentTransform = directPaintParentTransform(parent, () => node.transform)
+    const { hidden, bounds, measured } = leafPaintBounds(node, parent, groupOpacity, documentFont)
     const matrix = directPaintOccurrenceMatrix(parent, () => node.transform)
-    const bounds = hidden ? undefined : nodePaintBounds(node, parentTransform, documentFont)
-    const measured = !!bounds && finite(bounds)
     const status = hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured'
     const primitive: ScenePaintGeometry = {
       key, id: node.id, kind: node.kind, role: node.role,
@@ -429,12 +460,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     if (line) unmeasured.push({ id: node.id, ...line })
     if (node.kind === 'connector') node.labels.forEach((label, labelIndex) => {
       if (label.visual?.kind !== 'inline') return
-      const paint = { ...label.paint, ...(label.halo ? { stroke: label.halo.color ?? 'var(--bg)', strokeWidth: String(label.halo.width) } : {}) }
-      const hidden = groupOpacity === 0 || !textPaints(hasDisplayedText(label.block, label.text), paint)
-      const local = hidden ? undefined : connectorInlineLabelVisualBounds(label)
-      const [la, lb, lc, ld, le, lf] = matrix
-      const bounds = local && transformedBounds(local, { kind: 'matrix', a: la, b: lb, c: lc, d: ld, e: le, f: lf })
-      const measured = !!bounds && finite(bounds)
+      const { hidden, bounds, measured } = inlineLabelPaintBounds(label, matrix, groupOpacity)
       const inline: ScenePaintGeometry = {
         key: `${key}.label.${labelIndex}`, id: label.id ?? `${node.id}:label:${labelIndex}`, kind: 'text', role: 'label',
         owner: primitive.owner, ancestors: primitive.ancestors, order: primitives.length,
