@@ -18,7 +18,7 @@ import { resolveLabelContent } from '../shared/display-text.ts'
 import { measureLabelGeometryConflicts, movingCaptionScore, movingCaptionGeometryScore, type LabelConflictCounts } from './label-conflicts.ts'
 import { calculatePathMidpoint } from './geometry.ts'
 import type { LabelMetricsStyle } from './route-geometry.ts'
-import { fixedTrunkTest, sharedTrunkGeometryConflict } from './route-lanes.ts'
+import { sharedTrunkGeometryConflict } from './route-lanes.ts'
 import { captionOnRouteAllowance } from './route-values.ts'
 
 /** Match renderEdgeLabel's opaque halo, including thick-edge paint. */
@@ -49,50 +49,6 @@ export function captionGeometryMasksLine<Edge>(read: CaptionMaskRead<Edge>, edge
 export function besideGeometrySeatMasks<Edge>(read: CaptionMaskRead<Edge>, edge: Edge, point: Point, style: LabelMetricsStyle): boolean {
   const data = read.edge(edge), block = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label!, data.labelContent), style)
   return !captionCentredOnRun(point, block, read.points(edge)) && captionGeometryMasksLine(read, edge, point, style)
-}
-
-/** Query plan for one owned search over fixed route geometry. Keep the
- * first probe live. If the first seat fails, subsequent probes share the
- * collinear runs and group foreign segments by their actual stroke offset.
- * A charged search must use the original traversal and its stop order. */
-export function fixedCaptionQueries<Node, Edge, Group>(access: CaptionGeometry<Node, Edge, Group>, edge: Edge, style: LabelMetricsStyle, block: { width: number; height: number }) {
-  const halo = labelHaloPadding(access.edge(edge), style)
-  let triedTrunk = false, trunk: ReturnType<typeof fixedTrunkTest<Edge>> | undefined
-  const paths = new Map<number, (readonly Point[])[]>()
-  let ready = false
-  const hitsShaft = (pill: Rectangle, includeStroke: boolean) => {
-    if (!ready) {
-      for (const other of access.edges) {
-        if (other === edge) continue
-        const data = access.edge(other)
-        if (data.style === 'invisible') continue
-        const extension = halo + edgeStrokeWidth(data, style.lineWidth ?? 1) / 2
-        let siblings = paths.get(extension)
-        if (!siblings) paths.set(extension, siblings = [])
-        siblings.push(access.points(other))
-      }
-      ready = true
-    }
-    for (const [extension, siblings] of paths) {
-      const knockout = includeStroke ? labelHaloRectangle(pill, extension) : pill
-      for (const path of siblings) for (let i = 1; i < path.length; i++) {
-        if (segmentEntersLabelRectangle(path[i - 1]!, path[i]!, knockout)) return true
-      }
-    }
-    return false
-  }
-  return {
-    onTrunk(point: Point) {
-      if (!triedTrunk) {
-        triedTrunk = true
-        return sharedTrunkGeometryConflict(edge, access.edges, access.edge, access.points, style, point) !== null
-      }
-      trunk ??= fixedTrunkTest(edge, access.edges, access.edge, access.points, style)
-      return trunk(pillRectangle(point.x, point.y, block))
-    },
-    intersectsPath: (pill: Rectangle) => hitsShaft(pill, false),
-    besideMasks: (point: Point) => !captionCentredOnRun(point, block, access.points(edge)) && hitsShaft(pillRectangle(point.x, point.y, block), true),
-  }
 }
 
 /** Owned label-only passes leave routes fixed. Reentrant host measurement
@@ -285,8 +241,7 @@ export function seatCaptionGeometry<Node, Edge, Group>(access: CaptionSeatAccess
     .sort((a, b) => a.distance - b.distance || a.index - b.index).map(entry => entry.seat)
   const points = access.points(edge)
   const seats = [...(routeDistance(target, points) <= ON_ROUTE ? [target] : []), ...nearest(routeSeats(points)), ...nearest([...routeSeats(points, allow - 1), ...routeSeats(points, 1 - allow)])]
-  const fixed = access.ownsInputs() ? fixedCaptionQueries(access, edge, style, block) : undefined
-  const offTrunk = (seat: Point): boolean => fixed ? !fixed.onTrunk(seat) : sharedTrunkGeometryConflict(edge, access.edges, value => access.edge(value), value => access.points(value), style, seat) === null
+  const offTrunk = (seat: Point): boolean => sharedTrunkGeometryConflict(edge, access.edges, value => access.edge(value), value => access.points(value), style, seat) === null
   const paint = labelGeometryPaintClearance(access, style), halo = labelHaloPadding(data, style)
   if (seatLayoutLabelGeometry(access, edge, style, seats, seat => offTrunk(seat) && !!paint.clearPaintRectangle(pillRectangle(seat.x, seat.y, block), halo, edge))) return
   seatLayoutLabelGeometry(access, edge, style, seats, offTrunk)

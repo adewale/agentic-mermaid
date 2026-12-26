@@ -959,41 +959,14 @@ export function sharedTrunkConflict(edge: PositionedEdge, edges: PositionedEdge[
   return sharedTrunkGeometryConflict(edge, edges, positionedTrunkEdge, positionedTrunkPoints, style, labelPosition)
 }
 
-type TrunkRead<Edge> = (edge: Edge) => Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'inlineStyle' | 'edgeIndex'>
-type TrunkRun = { sxLo: number; sxHi: number; syLo: number; syHi: number; rx: number; ry: number }
-
 /** Same trunk/caption predicate over explicit roster handles and the exact
  * authored stroke/occurrence fields. Invisible peers remain part of the rule.
  * Compare the result with null: a handle can be the number 0. */
-export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Edge[], read: TrunkRead<Edge>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle, labelPosition: Point | undefined): Edge | null {
+export function sharedTrunkGeometryConflict<Edge>(edge: Edge, edges: readonly Edge[], read: (edge: Edge) => Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'inlineStyle' | 'edgeIndex'>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle, labelPosition: Point | undefined): Edge | null {
   const data = read(edge)
   if (!data.label || !labelPosition) return null
   const m = data.labelBlock ?? graphEdgeTextBlock(resolveLabelContent(data.label, data.labelContent), style)
   const pill = pillRectangle(labelPosition.x, labelPosition.y, m)
-  return visitSharedRuns(edge, edges, read, points, style, data, pill)
-}
-
-function runMeetsPill(pill: Rectangle, sxLo: number, sxHi: number, syLo: number, syHi: number, rx: number, ry: number): boolean {
-  return sxHi >= pill.x - rx && sxLo <= pill.right + rx && syHi >= pill.y - ry && syLo <= pill.bottom + ry
-}
-
-/** A search moves just the subject's caption. The shared part of each
- * foreign run depends on the two paths and strokes, never the moving pill.
- * Compile those runs once, retaining the complete foreign run's bounds
- * (the contract tests the pill against that run, not its overlap alone).
- * Only valid until the next path write, even if that write rolls back. */
-export function fixedTrunkTest<Edge>(edge: Edge, edges: readonly Edge[], read: TrunkRead<Edge>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle): (pill: Rectangle) => boolean {
-  const runs: TrunkRun[] = []
-  visitSharedRuns(edge, edges, read, points, style, read(edge), undefined, runs)
-  return pill => {
-    for (const run of runs) {
-      if (runMeetsPill(pill, run.sxLo, run.sxHi, run.syLo, run.syHi, run.rx, run.ry)) return true
-    }
-    return false
-  }
-}
-
-function visitSharedRuns<Edge>(edge: Edge, edges: readonly Edge[], read: TrunkRead<Edge>, points: (edge: Edge) => readonly Point[], style: LabelMetricsStyle, data: ReturnType<TrunkRead<Edge>>, pill?: Rectangle, runs?: TrunkRun[]): Edge | null {
   // A caption beside a trunk, its halo against the line (captionBesideOffset),
   // names it as much as one on it: across the trunk the pill reaches as far
   // as its halo does.
@@ -1013,7 +986,8 @@ function visitSharedRuns<Edge>(edge: Edge, edges: readonly Edge[], read: TrunkRe
       const syLo = Math.min(a.y, b.y),
         syHi = Math.max(a.y, b.y)
       const rx = vertical ? reach : 0, ry = vertical ? 0 : reach
-      if (pill && !runMeetsPill(pill, sxLo, sxHi, syLo, syHi, rx, ry)) continue
+      const hitsPill = sxHi >= pill.x - rx && sxLo <= pill.right + rx && syHi >= pill.y - ry && syLo <= pill.bottom + ry
+      if (!hitsPill) continue
       // Shared trunk only when one of THIS edge's segments is collinear with the
       // other's; a plain perpendicular crossing is not.
       const ownPoints = points(edge)
@@ -1026,11 +1000,7 @@ function visitSharedRuns<Edge>(edge: Edge, edges: readonly Edge[], read: TrunkRe
         const cHi = vertical ? Math.max(c.y, d.y) : Math.max(c.x, d.x)
         const oLo = vertical ? syLo : sxLo
         const oHi = vertical ? syHi : sxHi
-        if (Math.min(cHi, oHi) - Math.max(cLo, oLo) > EPS) {
-          if (!runs) return other
-          runs.push({ sxLo, sxHi, syLo, syHi, rx, ry })
-          break
-        }
+        if (Math.min(cHi, oHi) - Math.max(cLo, oLo) > EPS) return other
       }
     }
   }

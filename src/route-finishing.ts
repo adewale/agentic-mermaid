@@ -6,7 +6,7 @@ import { labelPaintInputsStable, labelSeatPaintContext, measureLabelGeometryPain
 import { positionedCaptionAccess, type CaptionSeatAccess } from './layout/caption-geometry.ts'
 import { measureLabelGeometryConflicts, measureLabelConflicts } from './layout/label-conflicts.ts'
 import type { PortLanePresentation } from './layout/passes/port-access.ts'
-import { fixedCaptionQueries, besideGeometrySeatMasks, captionGeometryMasksLine, labelHaloPadding, labelGeometryPaintClearance, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatLayoutLabelGeometry, seatOnRoute } from './layout/label-seat.ts'
+import { besideGeometrySeatMasks, captionGeometryMasksLine, labelHaloPadding, labelGeometryPaintClearance, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatLayoutLabelGeometry, seatOnRoute } from './layout/label-seat.ts'
 import {
   CLEARANCE,
   EPS,
@@ -413,8 +413,7 @@ export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeat
       for (const offset of [0, shift, -shift]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
       yield* routeSeats(points(edge))
     }
-    const fixed = access.ownsInputs() ? fixedCaptionQueries(access, edge, style, m) : undefined
-    const admit = (point: Point): boolean => !!paint.clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && (fixed ? !fixed.onTrunk(point) : shared(edge, point) === null)
+    const admit = (point: Point): boolean => !!paint.clearPaintRectangle(pillRectangle(point.x, point.y, m), halo, edge) && shared(edge, point) === null
     if (!seatLayoutLabelGeometry(access, edge, style, candidates(), admit, true)) channels.push({ edge, width: m.width })
   }
   // Seat short captions before wide ones reserve the outer channels. Label-
@@ -812,14 +811,13 @@ function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<N
     // suspended. Start afresh for every search, including after a joint move.
     // Borrowed searches and host measurement can move peers between trials.
     const peerHalos: (Rectangle | null)[] | undefined = graphSeats && !rescue ? [] : undefined
-    const fixed = graphSeats && !rescue && !seats && !options?.preserveRouteClearance ? fixedCaptionQueries(access, edge, style, m) : undefined
     let recorded = 0, replay = 0
     const clearAt = (x: number, y: number, maskFree: boolean): boolean => {
       if (relaxed) {
         if (maskFree) recorded++
         else if (recorded) return !!relaxed[replay++]
       }
-      if (options?.clippedOnly && (fixed ? fixed.besideMasks({ x, y }) : besideGeometrySeatMasks(access, edge, { x, y }, style))) return false
+      if (options?.clippedOnly && besideGeometrySeatMasks(access, edge, { x, y }, style)) return false
       if (rescue) return rescue.pay(3) && rescue.clear({ x, y }) && shared(edge, { x, y }) === null
       if (seats) return seats.clear(edge, x, y, maskFree, others)
       if (options?.preserveRouteClearance && routeWork <= 0) return false
@@ -833,12 +831,11 @@ function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<N
       }
       // Separating opaque label halos must not move a label onto a shared
       // route and undo the earlier ownership repair.
-      if (fixed ? fixed.onTrunk({ x, y }) : shared(edge, { x, y }) !== null) return false
+      if (shared(edge, { x, y }) !== null) return false
       if (relaxed && maskFree) relaxed[recorded - 1] = 1
       // The opaque pill may not mask another edge's line. The legacy ELK
       // ladder allows it as a last resort (parallel siblings closer than two
       // pills have no other seat), after every offset that masks nothing.
-      if (fixed) return !maskFree || !fixed.intersectsPath(pill)
       if (options?.preserveRouteClearance || maskFree) for (const other of access.edges) {
         if (other === edge || data(other).style === 'invisible') continue
         for (let index = 1; index < points(other).length; index++) {
