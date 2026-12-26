@@ -21,7 +21,6 @@ import { resolveLabelContent } from '../../../shared/display-text.ts'
 import { generatedIds } from '../../../shared/generated-identity.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
-import { checkedAuthoredStyle } from '../../../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, type ResolvedRenderStyle, titleOnlyCanvas } from '../../../styles.ts'
 import type { Direction, Point, PositionedEdge, PositionedNode } from '../../../types.ts'
 import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels, retainedErCaptions } from './labels.ts'
@@ -672,12 +671,12 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
   for (const entity of diagram.entities) entityLookup.set(entity.id, entity)
 
   const solved = new Map<string, number>()
-  const defaultStyle = checkedAuthoredStyle(diagram.classDefs.get('default'), 'classDef default')
+  const defaultStyle = diagram.classDefs.get('default')
   for (const child of solve.entities) {
     const entity = entityLookup.get(child.id)
     if (entity) {
       const classStyle: Record<string, string> = { ...defaultStyle }
-      for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, checkedAuthoredStyle(diagram.classDefs.get(name), `classDef ${name}`))
+      for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, diagram.classDefs.get(name))
       solved.set(entity.id, child.box)
       const measured = entitySizes.get(entity.id)!
       addEntity(layout, {
@@ -689,7 +688,7 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
         rowHeight: M.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
         ...(Object.keys(classStyle).length > 0 || entity.inlineStyle ? {
-          inlineStyle: { ...classStyle, ...checkedAuthoredStyle(entity.inlineStyle, `style ${entity.id}`) },
+          inlineStyle: { ...classStyle, ...entity.inlineStyle },
         } : {}),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
         ...measured.text,
