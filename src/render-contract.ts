@@ -1296,10 +1296,6 @@ function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: numb
   if (typeof value === 'string') totals.chars += value.length
 }
 
-function plusTotals(a: ReceiptTotals, b: ReceiptTotals): ReceiptTotals {
-  return { chars: a.chars + b.chars, nodes: a.nodes + b.nodes, values: a.values + b.values }
-}
-
 /** The `capabilities` field of a shared request receipt, and the `output`
  * and `capabilities` fields of a full one. Both decisions are frozen cached
  * snapshots (deeply immutable), so what they charge is measured once per
@@ -1329,26 +1325,38 @@ function outputFieldTotals(output: RenderOutput, capabilities: CapabilityDecisio
   return totals
 }
 
-/** Charge a whole receipt: its fields and the record that holds them. Totals
- * that could cross a bound admit the receipt itself instead, so the error
- * keeps the walk's exact type and path. */
-function admitReceiptTotals(fields: ReceiptTotals, receipt: () => object, sourceCharacters: number): void {
-  if (fields.chars <= FAMILY_DATA_MAX_CHARS && fields.nodes < FAMILY_DATA_MAX_NODES
-    && fields.values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes) return
-  admitWholeReceipt(() => admitRenderContractDigestInput(receipt()), sourceCharacters)
+/** Whether a receipt whose fields charge these totals stays inside every
+ * bound with the record that holds them. When it might not, the caller admits
+ * the receipt itself, so the error keeps the walk's exact type and path. */
+function receiptTotalsFit(chars: number, nodes: number, values: number): boolean {
+  return chars <= FAMILY_DATA_MAX_CHARS && nodes < FAMILY_DATA_MAX_NODES && values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes
+}
+
+function admitWholeReceipt(receipt: object, sourceCharacters: number): void {
+  try {
+    admitRenderContractDigestInput(receipt)
+  } catch (error) {
+    throw receiptAdmissionError(error, sourceCharacters)
+  }
+}
+
+/** The output options, admitted as the last field of the full receipt whose
+ * other fields charged `seed`: the `{ outputOptions }` record stands for the
+ * whole receipt, which `whole` gives for the captured record. */
+function admitOutputOptionsField(outputOptions: unknown, seed: ReceiptTotals, whole: (field: { readonly outputOptions?: unknown }) => object, sourceCharacters: number): unknown {
+  try {
+    return (admitRenderContractDigestInput({ outputOptions }, seed, whole as (snapshot: unknown) => unknown) as { readonly outputOptions?: unknown }).outputOptions
+  } catch (error) {
+    throw receiptAdmissionError(error, sourceCharacters)
+  }
 }
 
 /** A capture that overflows the character budget is a source too large for
  * this host. Node, depth and value errors name the data that crossed them. */
-function admitWholeReceipt<T>(admit: () => T, sourceCharacters: number): T {
-  try {
-    return admit()
-  } catch (error) {
-    if (error instanceof TypeError && /-character aggregate limit/.test(error.message)) {
-      throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
-    }
-    throw error
-  }
+function receiptAdmissionError(error: unknown, sourceCharacters: number): unknown {
+  return error instanceof TypeError && /-character aggregate limit/.test(error.message)
+    ? new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
+    : error
 }
 
 function lazyDigest(receipt: () => object): () => string {
@@ -2281,42 +2289,48 @@ export function resolveRenderRequestForExecution(
   const sourceCharacters = source.originalText.length + source.text.length
   const textMeasurement = executionPlan.textMeasurement?.identity
   const sharedCapabilities = sharedCapabilityDecisionOf(capabilityDecision)
-  const requestFields = {
+  const requestFields: Record<string, unknown> = {
     version: RENDER_CONTRACT_VERSION,
     authoredSource: source.originalText,
     source: source.text,
-    ...(textMeasurement ? { textMeasurement } : {}),
   }
-  const contextTotals = resolvedContext.receiptTotals
+  if (textMeasurement) requestFields.textMeasurement = textMeasurement
   const sharedRequestReceipt = () => ({
     ...requestFields,
     ...resolvedContext.receiptFields,
     capabilities: sharedCapabilities,
   })
-  const outputFields = { output, capabilities: capabilityDecision }
-  const fullRequestReceipt = (outputOptions?: unknown) => ({
+  const fullRequestReceipt = (field?: { readonly outputOptions?: unknown }) => ({
     ...sharedRequestReceipt(),
-    ...outputFields,
-    outputOptions,
+    output,
+    capabilities: capabilityDecision,
+    outputOptions: field?.outputOptions,
   })
-  // The capability fields are cached admitted decisions, so their shares are
-  // measured once per decision; the request's own fields once per request.
-  const requestTotals = plusTotals(contextTotals, receiptFieldTotals(requestFields))
-  admitReceiptTotals(plusTotals(requestTotals, sharedCapabilityTotals(sharedCapabilities)), sharedRequestReceipt, sourceCharacters)
-  const internalTotals = plusTotals(requestTotals, outputFieldTotals(output, capabilityDecision))
-  admitReceiptTotals(internalTotals, fullRequestReceipt, sourceCharacters)
-  // The `{ outputOptions }` record stands for the whole receipt: its key and
-  // value are charged after every internal field, as in the receipt.
-  const admittedOutputOptions = (admitWholeReceipt(
-    () => admitRenderContractDigestInput({ outputOptions }, internalTotals, snapshot => fullRequestReceipt((snapshot as { outputOptions?: unknown }).outputOptions)),
-    sourceCharacters,
-  ) as { readonly outputOptions?: unknown }).outputOptions
+  // One record charges the receipt's internal fields: the appearance
+  // context's share as measured when it was resolved, this request's own
+  // fields, then the capability shares, which are measured once per cached
+  // decision. Receipts are built only where a bound could be crossed.
+  const contextTotals = resolvedContext.receiptTotals
+  const internalTotals = { chars: contextTotals.chars, nodes: contextTotals.nodes, values: contextTotals.values }
+  chargeReceiptFields(requestFields, internalTotals)
+  const shared = sharedCapabilityTotals(sharedCapabilities)
+  if (!receiptTotalsFit(internalTotals.chars + shared.chars, internalTotals.nodes + shared.nodes, internalTotals.values + shared.values)) {
+    admitWholeReceipt(sharedRequestReceipt(), sourceCharacters)
+  }
+  const outputShare = outputFieldTotals(output, capabilityDecision)
+  internalTotals.chars += outputShare.chars
+  internalTotals.nodes += outputShare.nodes
+  internalTotals.values += outputShare.values
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
+    admitWholeReceipt(fullRequestReceipt(), sourceCharacters)
+  }
+  const admittedOutputOptions = admitOutputOptionsField(outputOptions, internalTotals, fullRequestReceipt, sourceCharacters)
   // The shared receipt deliberately excludes the output-specific resolution:
   // callers use its digest to prove that SVG, PNG, terminal and layout
   // transports received the same source and appearance request. The full
   // request receipt restores the exact output negotiation decision.
   const sharedRequestDigest = lazyDigest(sharedRequestReceipt)
-  const requestDigest = lazyDigest(() => fullRequestReceipt(admittedOutputOptions))
+  const requestDigest = lazyDigest(() => fullRequestReceipt({ outputOptions: admittedOutputOptions }))
   const request: ResolvedRenderRequest = Object.freeze({
     version: RENDER_CONTRACT_VERSION,
     output,
