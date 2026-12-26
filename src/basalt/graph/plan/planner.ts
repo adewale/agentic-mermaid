@@ -27,7 +27,7 @@ import { containerRouteGeometry } from '../../../route-contracts.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
-import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
+import { tightenRouteOuterFeedback } from '../route/feedback.ts'
 import { createPlanProofs, type PlanProofInput } from './proofs.ts'
 import { hookedElbow } from '../../../layout/passes/shared.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
@@ -760,23 +760,23 @@ function planContainers(state: RouteStorage, report: GapPlanReport): void {
 /** Feedback edges, decided once the forward routes are written, by the house
  * rule for them: a straight lane back against the flow where one is clear
  * (a reciprocal pair's return); else ELK's outer channel, entered and left
- * through the channel-facing side ports; and, with every other route
- * written, a side lane just clear of the nodes it passes when that is
- * markedly shorter (route-feedback.ts). */
+ * through the channel-facing side ports. A channel route stays a subject of
+ * the second planning pass, which proves the nearer side lane
+ * (route-feedback.ts) once the routes the plan declined are written: proving
+ * it here as well ran the house's side-lane search twice for every channel
+ * route (mermaid-5060's four failing searches cost about 10 ms of a 60 ms
+ * render). */
 function planFeedback(state: RouteStorage, report: GapPlanReport, sign: 1 | -1): void {
   const backward = report.status.flatMap((status, at) => status === 'kept:backward' ? [at] : [])
   if (!backward.length) return
   const lanes = createRouteProducerLanes(state), axis = lanes.axis, reversed = { ...axis, sign: (sign === 1 ? -1 : 1) as 1 | -1 }
-  const side: number[] = []
   for (const at of backward) {
     const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
     if (source === undefined || target === undefined) continue
     if (lanes.straighten(at, source, target, reversed).applied) { report.status[at] = 'feedback:straight'; continue }
     if (feedbackDetourKind({ points: lanes.points(at) }, 'feedback', lanes.shape(source), lanes.shape(target), axis) === 'outer-feedback') tightenRouteOuterFeedback(state, at)
     report.status[at] = 'feedback:channel'
-    side.push(at)
   }
-  for (const at of side) if (shortenRouteFeedback(state, at)) report.status[at] = 'feedback:side'
 }
 
 /** The route enters no node but its own two, no title band and no caption

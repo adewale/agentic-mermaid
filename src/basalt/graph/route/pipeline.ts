@@ -158,7 +158,7 @@ function gapPlannerConstruction(): ReadonlySet<string> {
   return new Set((environment('AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT') ?? GAP_PLANNER_CONSTRUCT_DEFAULT).split(',').filter(Boolean))
 }
 /** Plan statuses whose route the plan decided; the second pass proves the rest. */
-const decidedByPlan = (status: string | undefined): boolean => status !== undefined && (status === 'straight' || status.startsWith('bent') || status === 'side' || status === 'feedback:straight' || status === 'feedback:side' || status === 'group:straight')
+const decidedByPlan = (status: string | undefined): boolean => status !== undefined && (status === 'straight' || status.startsWith('bent') || status === 'side' || status === 'feedback:straight' || status === 'group:straight')
 
 /** Stages 2-6 place nodes as before; the planner then decides every end, track
  * and caption seat and writes the routes once (with stage 8's clip as part of
