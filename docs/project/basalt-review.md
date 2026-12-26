@@ -3917,3 +3917,27 @@ Response: fixed (integrator, after batch 6). `eval/basalt/first-render.ts` is de
 
 Response:
 
+## Round 33 — 2026-12-26: batch 7 (`basalt/batch-7` fa473318b against 439521def) and Venn stroke units (e7f916ec9)
+
+Reviewer A (correctness and safety): no findings. 669 real diagrams and hostile cases over 19 surfaces each, identical to base with no cross-render leak; option order across 8 families and 14 option sets identical; late certificate reads under another measurement profile identical; Venn bare values now read as their quoted forms (the 1,000,000-unit bound still applies). Reviewer B: two minor findings, both confirmed in cross-examination and by the integrator's check.
+
+### R33-1. Minor. Deferred certificate records have no deferred reader, so the direct drawing keeps two ways to compute the same extrema
+
+- Where: `src/scene/direct-drawing.ts` at fa473318b: `paintExtrema` (236-260), the `certified` branch and `get paint()` getter with `capturedTextMeasurement` (443-460), `inspectPaint`'s own extrema fold (197-225); `src/text-measurement-profile.ts:127-131`; `src/scene/positioned.ts:93`.
+- Claim: an uncertified drawing defers its certificate records behind a getter; a certified one builds them at once, so the extrema come from two walks that must agree. No public entry reads `paint` later from an uncertified drawing: late receipt and layout certificates lay out and draw again with the certificate asked; strict and verify use the Scene adapter. The only reader is `layoutMermaid` with `debug: true` (`src/agent/family-layouts.ts:142`), which draws uncertified and reads `paint` in the same call. The captured-measurement closure serves no deferred caller.
+- Evidence: counters over 669 real diagrams and hostile cases on every public surface: deferred builds 0 everywhere except layout debug (656, all from `positionedPaintCertification` in the same call); immediate builds 402 under `certify: true`, late receipt reads and `withCertificationAsked`, 656 for late layout certificates. Both folds use the same bounds helpers; output identical on every surface. Introduced by c8e4c49aa.
+- Suggested change: keep one mode. Either always defer (delete the `certified` parameter and `inspectPaint`'s extrema fold), or draw debug with `certified: true` passed directly (not via the process-wide `withCertificationAsked`) and delete the getter and `capturedTextMeasurement`.
+- How to confirm: `git grep capturedTextMeasurement` finds nothing, or `drawDirect` has no `certified` parameter; debug layout JSON and certificates byte-equal over the corpus.
+
+Response:
+
+### R33-2. Minor. The default shell's stylesheet and scope template are split across two module singletons, a flag and two equality guards
+
+- Where: `src/basalt/svg/common-header.ts:12-37` (`CommonHeader.default`, `defaultScoping`, `defaultShellScoping`), `src/basalt/svg/document.ts:20-21,62` (`scoped` and the `css === header.css` guard), `src/basalt/svg/graph-document.ts:558-559`, `src/theme.ts:848-857` (`commonColorPhaseKey` reads the shell singleton), 1006-1042, and the positional `rootStyle` parameter at 446/476.
+- Claim: the phased default stylesheet is a constant (default palette with the shell's two constant contexts), yet its scope template lives in a second singleton found on the first render and re-checked by string equality on every render; the colour-phase key reads a third piece of state that exists only once `commonHeader` has run. `defaultShellScoping`'s equality check only re-checks that constant, and the guard in `writeSvgDocument` matters only when shadow CSS is namespaced, which the default shell (shadow off) never has. About 100 lines over 6 files for about 0.6% of a small render (inclusive profile of flowchart-7: commonHeader 0.41→0.10%, writeSvgDocument 0.78→0.52%, colour phase 0.19→0.10%, scopeCss 0.15→0%).
+- Evidence: read and profiled at fa473318b; output identical over the corpus and the option-order probe. Introduced by 1b3b22e11.
+- Suggested change: compute the phased default stylesheet and its scope template once with the default shell (in `common-header.ts`, so `theme.ts` need not import the scoper) and carry them on it; pass the template straight through; delete `defaultScoping`, `defaultShellScoping`, `CommonHeader.default` and both guards. The colour-phase shortcut can go only if the body's resolver is also carried on the shell.
+- How to confirm: `git grep -n "defaultShellScoping\|readonly default:"` finds nothing; SVG digests unchanged over the 34 look/option/theme cells; `property-svg-style-scope.test.ts` passes.
+
+Response:
+
