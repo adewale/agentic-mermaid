@@ -1257,37 +1257,62 @@ function canonicalJson(value: unknown, depth = 0): string {
 }
 
 /** Stable, browser-safe FNV-1a-64 receipt (not a security primitive). */
-/** The characters the request-data walk would charge for an internal
- * receipt part: string lengths and object keys. An admitted snapshot charges
- * its recorded total. Internal parts are small; only source text is large,
- * and it is charged by length. */
-function receiptCharacters(value: unknown): number {
-  if (typeof value === 'string') return value.length
-  if (value === null || typeof value !== 'object') return 0
-  const admitted = ADMITTED_FAMILY_DATA.get(value)
-  if (admitted) return admitted.chars
-  let chars = 0
-  if (Array.isArray(value)) for (const item of value) chars += receiptCharacters(item)
-  else for (const [key, child] of Object.entries(value)) chars += key.length + receiptCharacters(child)
-  return chars
+/** What the request-data walk charges for a receipt's fields: characters
+ * (keys and strings), containers and visited values. The record holding the
+ * fields is not counted, so the shares of one receipt add. An admitted
+ * snapshot charges its recorded totals; internal parts are otherwise small. */
+interface ReceiptTotals { readonly chars: number; readonly nodes: number; readonly values: number }
+
+function receiptFieldTotals(...records: readonly Readonly<Record<string, unknown>>[]): ReceiptTotals {
+  const totals = { chars: 0, nodes: 0, values: 0 }
+  const fields = (record: Readonly<Record<string, unknown>>): void => {
+    for (const [key, child] of Object.entries(record)) {
+      totals.chars += key.length
+      if (child !== undefined) visit(child)
+    }
+  }
+  const visit = (value: unknown): void => {
+    if (value !== null && typeof value === 'object') {
+      const admitted = ADMITTED_FAMILY_DATA.get(value)
+      if (admitted) {
+        totals.chars += admitted.chars
+        totals.nodes += admitted.nodes
+        totals.values += admitted.values
+        return
+      }
+      totals.values++
+      totals.nodes++
+      if (Array.isArray(value)) for (const item of value) visit(item)
+      else fields(value as Record<string, unknown>)
+      return
+    }
+    totals.values++
+    if (typeof value === 'string') totals.chars += value.length
+  }
+  for (const record of records) fields(record)
+  return totals
 }
 
-/** Output options are the one caller-supplied part of a request receipt.
- * Admit them once, as the receipt's `outputOptions` field, so depth, node and
- * path diagnostics read as they did inside the whole receipt. A capture that
- * overflows the character budget is a source too large for this host. */
-function admittedOutputOptions(outputOptions: unknown, sourceCharacters: number): { readonly value: unknown; readonly chars: number } {
-  let wrapped: unknown
+/** Charge a whole receipt: its fields and the record that holds them. Totals
+ * that could cross a bound admit the receipt itself instead, so the error
+ * keeps the walk's exact type and path. */
+function admitReceiptTotals(fields: ReceiptTotals, receipt: () => object, sourceCharacters: number): void {
+  if (fields.chars <= FAMILY_DATA_MAX_CHARS && fields.nodes < FAMILY_DATA_MAX_NODES
+    && fields.values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes) return
+  admitWholeReceipt(() => admitRenderContractDigestInput(receipt()), sourceCharacters)
+}
+
+/** A capture that overflows the character budget is a source too large for
+ * this host. Node, depth and value errors name the data that crossed them. */
+function admitWholeReceipt<T>(admit: () => T, sourceCharacters: number): T {
   try {
-    wrapped = admitRenderContractDigestInput({ outputOptions })
+    return admit()
   } catch (error) {
-    if (error instanceof TypeError && /aggregate limit/.test(error.message)) {
+    if (error instanceof TypeError && /-character aggregate limit/.test(error.message)) {
       throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
     }
     throw error
   }
-  const value = (wrapped as { readonly outputOptions?: unknown }).outputOptions
-  return { value, chars: receiptCharacters(value) }
 }
 
 function lazyDigest(receipt: () => object): () => string {
@@ -1330,7 +1355,11 @@ function deferredAdmittedDigest(admitted: unknown): () => string {
   }
 }
 
-function admitRenderContractDigestInput(value: unknown): unknown {
+/** `seed` admits `value` as the last field of a larger receipt whose other
+ * fields the walk charged already; `whole` gives that receipt with the
+ * captured value, for the full JSON validator when the counting admission
+ * cannot settle validity alone. */
+function admitRenderContractDigestInput(value: unknown, seed?: ReceiptTotals, whole?: (snapshot: unknown) => unknown): unknown {
   // Public digest callers may supply accessor-backed values. Materialize that
   // graph once under the request-data bounds, then validate and canonicalize
   // only the immutable snapshot. Otherwise a getter can present valid data to
@@ -1339,16 +1368,16 @@ function admitRenderContractDigestInput(value: unknown): unknown {
   // Capture already proves acyclicity, plain containers and a stricter text
   // bound. Account for the remaining JSON rules without a second valid walk.
   // Uncertain captures retain the original validator and diagnostic ordering.
-  const admission = { nodes: 0, valid: FAMILY_DATA_MAX_CHARS <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextCharacters
+  const admission = { nodes: seed?.values ?? 0, valid: FAMILY_DATA_MAX_CHARS <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextCharacters
     && FAMILY_DATA_MAX_CHARS * 3 <= JSON_CONFIG_ADMISSION_LIMITS.maxAggregateTextBytes }
   try {
-    snapshot = boundedImmutableJsonSnapshot(value, 'render contract digest input', admission)
+    snapshot = boundedImmutableJsonSnapshot(value, 'render contract digest input', admission, seed)
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error))
       .replace('data exceeds maximum depth', 'data exceeds maximum nesting depth')
     throw new TypeError(message)
   }
-  if (!admission.valid) assertJsonConfigAdmission(snapshot, 'render contract digest input', {
+  if (!admission.valid) assertJsonConfigAdmission(whole ? whole(snapshot) : snapshot, 'render contract digest input', {
     allowUndefinedObjectProperties: true,
   })
   return snapshot
@@ -1429,13 +1458,17 @@ function immutableSnapshot<T>(value: T, path = '$', ancestors?: Set<object>, cop
  * recursion/aggregate guard used for family data, then freeze only that fresh
  * value. Validation must consume this snapshot: validating a live accessor
  * graph and cloning it later would permit a different value at execution. */
-function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: NonNullable<FamilyDataNormalizationBudget['admission']>): T {
+function boundedImmutableJsonSnapshot<T>(value: T, context: string, admission?: NonNullable<FamilyDataNormalizationBudget['admission']>, seed?: ReceiptTotals): T {
   try {
+    const budget = familyDataBudget(admission)
+    if (seed) {
+      budget.chars = seed.chars
+      budget.nodes = seed.nodes
+      budget.values = seed.values
+    }
     // A non-JSON leaf stays unbranded until the ordinary snapshot walk names
     // it, after the complete budget/accessor pass has kept its error order.
-    return immutableSnapshot(admission
-      ? omitUndefinedObjectFields(value, '$', 0, new Set(), familyDataBudget(admission))
-      : omitUndefinedObjectFields(value)) as T
+    return immutableSnapshot(omitUndefinedObjectFields(value, '$', 0, new Set(), budget)) as T
   } catch (error) {
     throw new TypeError(`${context} could not be snapshotted: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -2013,10 +2046,11 @@ export interface ResolvedAppearanceContext {
   readonly renderOptions: Readonly<RenderOptions>
   readonly appearance: ResolvedAppearance
   readonly familyConfig?: Readonly<Record<string, unknown>>
-  /** What its share of a request receipt charges against the request-data
-   * character budget: the options receipt, appearance digest and family
-   * config, with their keys. Charged once, here. */
-  readonly receiptCharacters: number
+  /** Its fields of every request receipt (options receipt, appearance
+   * digest, family config) and what they charge against the request-data
+   * budget, measured once, here. */
+  readonly receiptFields: Readonly<Record<string, unknown>>
+  readonly receiptTotals: ReceiptTotals
 }
 
 /**
@@ -2085,14 +2119,17 @@ export function resolveAppearance(input: ResolveAppearanceInput): ResolvedAppear
   })
   const renderOptions = immutableSnapshot(normalized.renderOptions)
   const familyConfig = normalized.familyConfig
-  const characters = 'options'.length + receiptCharacters(optionsReceiptOf(renderOptions))
-    + 'appearance'.length + appearance.digest.length
-    + (familyConfig ? 'familyConfig'.length + receiptCharacters(familyConfig) : 0)
+  const receiptFields = {
+    options: optionsReceiptOf(renderOptions),
+    appearance: appearance.digest,
+    ...(familyConfig ? { familyConfig } : {}),
+  }
   return immutableSnapshot({
     renderOptions,
     appearance,
     ...(familyConfig ? { familyConfig } : {}),
-    receiptCharacters: characters,
+    receiptFields,
+    receiptTotals: receiptFieldTotals(receiptFields),
   })
 }
 
@@ -2200,45 +2237,52 @@ export function resolveRenderRequestForExecution(
   )
   const capabilityDecision = executionPlan.capabilityDecision
 
-  // Every part of the receipt but the source is internal and already admitted,
-  // or (output options) admitted here. The request-data budget is then a sum:
-  // the source by length, the appearance context's share charged once when
-  // it was resolved, and the per-request parts by their recorded totals.
+  // Every part of the receipt but the output options is internal and already
+  // admitted. The request-data budget charges the appearance context's fields
+  // as measured when it was resolved, this request's fields by measuring them,
+  // and admits the output options last, from those totals, as the walk of the
+  // whole receipt would.
   const sourceCharacters = source.originalText.length + source.text.length
   const textMeasurement = executionPlan.textMeasurement?.identity
   const sharedCapabilities = sharedCapabilityDecisionOf(capabilityDecision)
-  const sharedCharacters = sourceCharacters + resolvedContext.receiptCharacters
-    + 'version'.length + 'authoredSource'.length + 'source'.length + 'capabilities'.length
-    + (textMeasurement ? 'textMeasurement'.length + receiptCharacters(textMeasurement) : 0)
-  if (sharedCharacters + receiptCharacters(sharedCapabilities) > FAMILY_DATA_MAX_CHARS) {
-    throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
+  const requestFields = {
+    version: RENDER_CONTRACT_VERSION,
+    authoredSource: source.originalText,
+    source: source.text,
+    ...(textMeasurement ? { textMeasurement } : {}),
   }
-  const admittedOutput = admittedOutputOptions(outputOptions, sourceCharacters)
-  if (sharedCharacters + receiptCharacters(capabilityDecision) + 'output'.length + output.length
-    + 'outputOptions'.length + admittedOutput.chars > FAMILY_DATA_MAX_CHARS) {
-    throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
-  }
+  const contextTotals = resolvedContext.receiptTotals
+  const sharedRequestReceipt = () => ({
+    ...requestFields,
+    ...resolvedContext.receiptFields,
+    capabilities: sharedCapabilities,
+  })
+  const outputFields = { output, capabilities: capabilityDecision }
+  const fullRequestReceipt = (outputOptions?: unknown) => ({
+    ...sharedRequestReceipt(),
+    ...outputFields,
+    outputOptions,
+  })
+  const plus = (...parts: ReceiptTotals[]): ReceiptTotals => ({
+    chars: parts.reduce((sum, part) => sum + part.chars, 0),
+    nodes: parts.reduce((sum, part) => sum + part.nodes, 0),
+    values: parts.reduce((sum, part) => sum + part.values, 0),
+  })
+  admitReceiptTotals(plus(contextTotals, receiptFieldTotals(requestFields, { capabilities: sharedCapabilities })), sharedRequestReceipt, sourceCharacters)
+  const internalTotals = plus(contextTotals, receiptFieldTotals(requestFields, outputFields))
+  admitReceiptTotals(internalTotals, fullRequestReceipt, sourceCharacters)
+  // The `{ outputOptions }` record stands for the whole receipt: its key and
+  // value are charged after every internal field, as in the receipt.
+  const admittedOutputOptions = (admitWholeReceipt(
+    () => admitRenderContractDigestInput({ outputOptions }, internalTotals, snapshot => fullRequestReceipt((snapshot as { outputOptions?: unknown }).outputOptions)),
+    sourceCharacters,
+  ) as { readonly outputOptions?: unknown }).outputOptions
   // The shared receipt deliberately excludes the output-specific resolution:
   // callers use its digest to prove that SVG, PNG, terminal and layout
   // transports received the same source and appearance request. The full
   // request receipt restores the exact output negotiation decision.
-  const sharedRequestReceipt = () => ({
-    version: RENDER_CONTRACT_VERSION,
-    authoredSource: source.originalText,
-    source: source.text,
-    options: optionsReceiptOf(renderOptions),
-    appearance: appearance.digest,
-    ...(familyConfig ? { familyConfig } : {}),
-    ...(textMeasurement ? { textMeasurement } : {}),
-    capabilities: sharedCapabilities,
-  })
   const sharedRequestDigest = lazyDigest(sharedRequestReceipt)
-  const requestDigest = lazyDigest(() => ({
-    ...sharedRequestReceipt(),
-    output,
-    outputOptions: admittedOutput.value,
-    capabilities: capabilityDecision,
-  }))
+  const requestDigest = lazyDigest(() => fullRequestReceipt(admittedOutputOptions))
   const request: ResolvedRenderRequest = Object.freeze({
     version: RENDER_CONTRACT_VERSION,
     output,

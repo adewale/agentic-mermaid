@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import type { ElkNode } from 'elkjs'
 import { parseMermaid } from '../parser.ts'
 import { renderMermaidSVG, renderMermaidASCII, parseSequenceDiagram as parseTypedSequenceDiagram } from '../index.ts'
-import { verifyMermaid } from '../agent/index.ts'
+import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import * as elkAdapter from '../elk-instance.ts'
@@ -97,6 +97,17 @@ describe('graph work admission', () => {
     expect(configured.length + normalizeMermaidSource(configured).text.length).toBeLessThanOrEqual(DIAGRAM_WORK_LIMITS.sourceCharacters)
     expect(() => renderMermaidSVG(configured)).toThrow(DiagramWorkLimitError)
     expect(() => renderMermaidSVG(configured)).toThrow(/, with its configuration, exceeds/)
+  })
+
+  // Output options are the last field of the request receipt, so their
+  // containers share its node budget with the receipt's internal fields, and
+  // crossing it names the node limit, not the source.
+  test.each([
+    [99_925, /JSON\/config admission: \$\.outputOptions\.regions\[24\]\[3924\] exceeds the aggregate 100000-node limit/],
+    [100_500, /could not be snapshotted: data exceeds the 100000-node aggregate limit at \$\.outputOptions\.regions/],
+  ])('layout output options of %i empty objects cross the receipt node limit', (count, error) => {
+    const regions = Array.from({ length: Math.ceil(count / 4000) }, (_, chunk) => Array.from({ length: Math.min(4000, count - chunk * 4000) }, () => ({})))
+    expect(() => layoutMermaidWithReceipt('flowchart TD\nA-->B', { regions } as never)).toThrow(error)
   })
 
   test('metadata YAML expansion shares the source budget and retains its resource error', () => {
