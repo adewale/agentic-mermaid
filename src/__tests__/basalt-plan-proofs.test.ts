@@ -34,6 +34,14 @@ test('planner-native proofs refuse a run or hop through a foreign box, its clear
     ['hop along the title band', [190, 20], [190, 40], false],
   ]
   for (const [name, a, b, clear] of cases) expect(proofs.segmentClear(0, a, b), name).toBe(clear)
+  // Two routes into one node may run side by side on their last runs into
+  // its face; a route that ends on a group's frame attaches to it there.
+  const fanIn = createPlanProofs({ ...input, ends: [[0, 1], [3, undefined], [2, 1]], visible: [true, true, true] }, [undefined, [[20, 100], [150, 100], [150, 300]], [[110, 34], [200, 34]]], [undefined, undefined, undefined])
+  expect(fanIn.segmentClear(0, [150, 32], [200, 32]), 'last run beside another into the same face').toBe(true)
+  expect(fanIn.segmentClear(0, [120, 32], [180, 32]), 'run beside another short of the face').toBe(false)
+  const frame = (ends?: ReadonlySet<number>) => createPlanProofs({ ...input, groups: [{ ...input.groups[0]!, holds: new Set<number>(), ...(ends ? { ends } : {}) }] }, [undefined, undefined], [undefined, undefined])
+  expect(frame(new Set([0])).segmentClear(0, [196, 20], [230, 20]), 'run within the frame the route ends on').toBe(true)
+  expect(frame().segmentClear(0, [196, 20], [230, 20]), 'run within a frame the route does not end on').toBe(false)
   expect(proofs.crossings(0, [[20, 20], [120, 20], [120, 140], [200, 140]])).toBe(2)
   expect(proofs.crossings(0, [[20, 20], [170, 20], [170, 140], [200, 140]])).toBe(0)
   expect(proofs.crossings(0, [[20, 20], [200, 20]])).toBe(0)
@@ -70,6 +78,8 @@ test('a planned end leaves the arrowheads of kept routes alone, so the first can
   const cases: Array<[string, string, Record<string, string>]> = [
     ['xmiksay-mermaid-397, skip', 'xmiksay-mermaid-397', { AGENTIC_MERMAID_GAP_PLANNER: 'skip', AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT: 'declined,postfreeze,captions,clipped,finish' }],
     ['xmiksay-mermaid-397, apply', 'xmiksay-mermaid-397', { AGENTIC_MERMAID_GAP_PLANNER: 'apply' }],
+    // The plan's own closing moves the six X --> Z arrivals off B's title.
+    ['mermaid-6131, skip with the plan closing its routes', 'mermaid-6131', { AGENTIC_MERMAID_GAP_PLANNER: 'skip', AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT: 'declined,close,captions,clipped' }],
   ]
   const observer = Symbol.for('agentic-mermaid.performance-observer.v1'), host = globalThis as Record<symbol, unknown>
   const saved = { observer: host[observer], planner: process.env.AGENTIC_MERMAID_GAP_PLANNER, construct: process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT }

@@ -25,8 +25,9 @@ export type PlanRoute = readonly (readonly [number, number])[]
 export interface PlanProofInput {
   /** Node boxes, normalised. */
   nodes: readonly PlanRect[]
-  /** Group frames with the nodes each holds; title bands. */
-  groups: readonly { frame: PlanRect; holds: ReadonlySet<number> }[]
+  /** Group frames with the nodes each holds and the edges that end on the
+   * frame itself; title bands. */
+  groups: readonly { frame: PlanRect; holds: ReadonlySet<number>; ends?: ReadonlySet<number> }[]
   /** A group's title band, with what crossing it beside its title needs
    * (graph-group-header's crossesHeaderBesideTitle): which planner run is
    * vertical on the page, the painted title's extent along that run's fixed
@@ -111,6 +112,8 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
     for (const title of input.titles) if (overlaps(title.band, mLo, mHi, cLo, cHi, 0) && !besideTitle(source, target, title, mLo, mHi, cLo, cHi)) return false
     for (const group of input.groups) {
       const f = group.frame
+      // A route that ends on the frame attaches to it there.
+      if (group.ends?.has(edge)) continue
       if ((source !== undefined && group.holds.has(source)) || (target !== undefined && group.holds.has(target))) {
         // Inside a group the route belongs to, a run beside the frame still
         // reads as the frame (route-clearance's borderRun): only crossing it is free.
@@ -129,8 +132,19 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
     if (mHi - mLo <= EPS && cHi - cLo <= EPS) return true
     if (!boxesClear(edge, mLo, mHi, cLo, cHi)) return false
     // Another route's run on (or within the clearance of) the same line.
-    if (cHi - cLo <= EPS) return !within(along, ac - CLEARANCE, ac + CLEARANCE, seg => seg.edge !== edge && Math.min(mHi, seg.hi) - Math.max(mLo, seg.lo) > EPS && !sharedEnd(edge, seg, ac, mHi))
-    return !within(across, am - CLEARANCE, am + CLEARANCE, seg => seg.edge !== edge && Math.min(cHi, seg.hi) - Math.max(cLo, seg.lo) > EPS)
+    if (cHi - cLo <= EPS) return !within(along, ac - CLEARANCE, ac + CLEARANCE, seg => seg.edge !== edge && Math.min(mHi, seg.hi) - Math.max(mLo, seg.lo) > EPS && !sharedEnd(edge, seg, ac, mHi) && !converging(edge, seg, true, mLo, mHi))
+    return !within(across, am - CLEARANCE, am + CLEARANCE, seg => seg.edge !== edge && Math.min(cHi, seg.hi) - Math.max(cLo, seg.lo) > EPS && !converging(edge, seg, false, cLo, cHi))
+  }
+  /** Two routes into one node may run side by side on their last runs into
+   * one face, as the house's fan-ins do (mermaid-3430's O->B beside OS->B,
+   * pele-3-grouped-fan-in's arrivals at store). */
+  const converging = (edge: number, seg: Seg, alongFlow: boolean, lo: number, hi: number): boolean => {
+    const target = input.ends[edge]![1]
+    if (target === undefined || target !== input.ends[seg.edge]![1]) return false
+    const r = input.nodes[target]!, near = alongFlow ? r.mLo : r.cLo, far = alongFlow ? r.mHi : r.cHi
+    const face = (a: number, b: number): number => Math.abs(b - near) < 1 + EPS ? -1 : Math.abs(a - far) < 1 + EPS ? 1 : 0
+    const own = face(lo, hi)
+    return own !== 0 && own === face(seg.lo, seg.hi)
   }
   /** Two edges into one target may converge on its port's last run (the house's fan-in exception). */
   const sharedEnd = (edge: number, seg: Seg, c: number, mHi: number): boolean => {

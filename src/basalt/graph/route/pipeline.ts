@@ -22,6 +22,7 @@ import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
 import { planRouteGaps, gapPlanOf } from '../plan/planner.ts'
+import { closeDeclinedRoutes } from '../plan/close.ts'
 
 /** Run a stage that has a metric budget. One that worsens its own metric throws
  * after its writes; the journal undoes them and the drawing goes on from the
@@ -150,8 +151,9 @@ export function gapPlannerMode(): GapPlannerMode {
 /** House stages the planned pipeline runs once as construction, after the
  * plan and before the detectors (the routing geometry experiment, decision
  * 80): `declined` is the second planning pass, the contract producer over the
- * routes the plan declined; `captions` the caption seat stage; `clipped`
- * finishing's clipped-caption seating. `contracts`, `postfreeze` and `finish`
+ * routes the plan declined; `close` the plan's own closing of those routes
+ * with its proofs (plan/close.ts); `captions` the caption seat stage;
+ * `clipped` finishing's clipped-caption seating. `contracts`, `postfreeze` and `finish`
  * run a whole stage, for evaluation. */
 const GAP_PLANNER_CONSTRUCT_DEFAULT = 'declined,captions'
 function gapPlannerConstruction(): ReadonlySet<string> {
@@ -196,8 +198,11 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
     stage(() => runRouteContractStage(state, parallel, { subjects }))
     observeRouteStage('construct:declined', state)
   }
+  const declined = (): ReadonlySet<number> => { const status = gapPlanOf(state)?.status ?? []; return new Set(state.edges.flatMap((_, at) => decidedByPlan(status[at]) ? [] : [at])) }
+  if (construct.has('close')) { closeDeclinedRoutes(state, declined(), 'marker'); observeRouteStage('construct:close', state) }
   if (construct.has('postfreeze')) { titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs; observeRouteStage('construct:postfreeze', state) }
   if (construct.has('captions')) { placeRouteCaptions(state); observeRouteStage('construct:captions', state) }
+  if (construct.has('close')) { closeDeclinedRoutes(state, declined(), 'fold'); observeRouteStage('construct:fold', state) }
   if (construct.has('clipped')) { seatClippedRouteCaptions(state); observeRouteStage('construct:clipped', state) }
   if (construct.has('finish')) { stage(() => runRouteFinishingStage(state)); observeRouteStage('construct:finish', state) }
   if (mode !== 'skip') titleBandRepairs = runRouteDetectors(state, parallel, mode, construct.has('declined')) || titleBandRepairs

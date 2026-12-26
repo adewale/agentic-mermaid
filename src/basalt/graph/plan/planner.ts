@@ -83,9 +83,9 @@ const reports = new WeakMap<object, GapPlanReport>()
 export function gapPlanOf(state: RouteStorage): GapPlanReport | undefined { return reports.get(state) }
 const debug = () => Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AM_GAP_DEBUG)
 
-export function planRouteGaps(state: RouteStorage): GapPlanReport {
-  const report: GapPlanReport = { planned: 0, straight: 0, bent: 0, kept: 0, pieces: 0, tracks: 0, status: state.edges.map(() => 'kept') }
-  reports.set(state, report)
+/** What the planner and its proofs read of a storage, in planner
+ * coordinates: `m` along the flow, `c` across it. */
+export function planFrame(state: RouteStorage) {
   const axis: Axis = axisFor(state.graph.direction), sign = axis.sign
   const M = (p: Point) => sign * p[axis.main], C = (p: Point) => p[axis.cross]
   const toPoint = (m: number, c: number): Point => axis.main === 'y' ? { x: c, y: sign * m } : { x: sign * m, y: c }
@@ -94,31 +94,17 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const c0 = axis.cross === 'x' ? x : y, c1 = axis.cross === 'x' ? x + width : y + height
     return { mLo: Math.min(m0, m1), mHi: Math.max(m0, m1), cLo: c0, cHi: c1 }
   }
-  const style = state.setup.style
   const nodeIndex = new Map(state.nodes.map((node, at) => [node.source.id, at]))
   const shapes = state.nodes.map(node => routeNodeShape(node, state.box(node.box)))
   const rects = shapes.map(shape => rectOf(shape.x, shape.y, shape.width, shape.height))
-  const presentation = (at: number) => state.edges[at]!.presentation
 
-  // Ranks: bands of overlapping node extents along the flow; gaps between them.
+  // Ranks: bands of overlapping node extents along the flow.
   const order = rects.map((_, at) => at).sort((a, b) => rects[a]!.mLo - rects[b]!.mLo)
   const bands: Gap[] = []
   for (const at of order) {
     const r = rects[at]!, last = bands.at(-1)
     if (last && r.mLo < last.hi - TOL) last.hi = Math.max(last.hi, r.mHi)
     else bands.push({ lo: r.mLo, hi: r.mHi })
-  }
-  const gaps: Gap[] = []
-  for (let k = 1; k < bands.length; k++) gaps.push({ lo: bands[k - 1]!.hi, hi: bands[k]!.lo })
-  const gapAt = (m: number): number => gaps.findIndex(g => m > g.lo - TOL && m < g.hi + TOL)
-
-  // Blocked areas: node boxes, group title bands, and (below) caption pills
-  // and straight lanes as they are decided.
-  const obstacles: Obstacle[] = rects.map((r, node) => ({ ...r, node }))
-  for (const group of state.groups) {
-    if (!(group.headerHeight > 0)) continue
-    const b = state.box(group.box)
-    obstacles.push(rectOf(b.x, b.y, b.width, group.headerHeight))
   }
   const pillAt = (at: number, m: number, c: number): Rect | undefined => {
     const edge = state.edges[at]!
@@ -132,18 +118,6 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const p = state.point(edge.label)
     return pillAt(at, M(p), C(p))
   }
-  const clear = (route: readonly [number, number][], plan: Pick<Plan, 'edge' | 'source' | 'target'>, pill?: Rect): boolean =>
-    clearRoute(route, obstacles, plan) && (!pill || !obstacles.some(o => o.edge !== plan.edge && o.node !== plan.source && o.node !== plan.target && overlaps(o, pill, CLEAR)))
-
-  // Nodes inside a group laid out in another direction: their ranks are not
-  // the graph's, so the plan leaves their edges alone.
-  const turned = new Set<number>()
-  for (const group of state.groups) {
-    const direction = (group.source as { direction?: string }).direction
-    if (!direction || axisFor(direction as typeof state.graph.direction).main === axis.main) continue
-    const b = state.box(group.box)
-    rects.forEach((_, node) => { const s = shapes[node]!; if (s.x >= b.x - TOL && s.y >= b.y - TOL && s.x + s.width <= b.x + b.width + TOL && s.y + s.height <= b.y + b.height + TOL) turned.add(node) })
-  }
 
   // The state planner-native proofs read (proofs.ts): bands with their
   // nodes, foreign group frames and title bands; routes and pills are added
@@ -153,7 +127,8 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const centreIn = (b: { x: number; y: number; width: number; height: number }, node: number) => { const s = shapes[node]!, x = s.x + s.width / 2, y = s.y + s.height / 2; return x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height }
   const proofInput: PlanProofInput = {
     nodes: rects,
-    groups: state.groups.map(group => { const b = state.box(group.box); return { frame: rectOf(b.x, b.y, b.width, b.height), holds: new Set(rects.flatMap((_, node) => centreIn(b, node) ? [node] : [])) } }),
+    groups: state.groups.map(group => { const b = state.box(group.box); return { frame: rectOf(b.x, b.y, b.width, b.height), holds: new Set(rects.flatMap((_, node) => centreIn(b, node) ? [node] : [])),
+      ends: new Set(state.edges.flatMap((edge, at) => edge.presentation.source === group.source.id || edge.presentation.target === group.source.id ? [at] : [])) } }),
     titles: state.groups.flatMap((group, at) => {
       if (!(group.headerHeight > 0) || group.source.concurrencyRegion) return []
       const b = state.box(group.box), text = rectOf(groupTitleStartX(b.x, state.setup.style), b.y, group.labelBlock.width, group.headerHeight)
@@ -166,6 +141,41 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     visible: state.edges.map(edge => edge.presentation.style !== 'invisible'),
   }
   const normalised = (at: number) => state.pathPoints(state.edges[at]!.path).map(p => [M(p), C(p)] as const)
+  return { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised }
+}
+
+export function planRouteGaps(state: RouteStorage): GapPlanReport {
+  const report: GapPlanReport = { planned: 0, straight: 0, bent: 0, kept: 0, pieces: 0, tracks: 0, status: state.edges.map(() => 'kept') }
+  reports.set(state, report)
+  const { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised } = planFrame(state)
+  const style = state.setup.style
+  const presentation = (at: number) => state.edges[at]!.presentation
+
+  // Gaps between the ranks.
+  const gaps: Gap[] = []
+  for (let k = 1; k < bands.length; k++) gaps.push({ lo: bands[k - 1]!.hi, hi: bands[k]!.lo })
+  const gapAt = (m: number): number => gaps.findIndex(g => m > g.lo - TOL && m < g.hi + TOL)
+
+  // Blocked areas: node boxes, group title bands, and (below) caption pills
+  // and straight lanes as they are decided.
+  const obstacles: Obstacle[] = rects.map((r, node) => ({ ...r, node }))
+  for (const group of state.groups) {
+    if (!(group.headerHeight > 0)) continue
+    const b = state.box(group.box)
+    obstacles.push(rectOf(b.x, b.y, b.width, group.headerHeight))
+  }
+  const clear = (route: readonly [number, number][], plan: Pick<Plan, 'edge' | 'source' | 'target'>, pill?: Rect): boolean =>
+    clearRoute(route, obstacles, plan) && (!pill || !obstacles.some(o => o.edge !== plan.edge && o.node !== plan.source && o.node !== plan.target && overlaps(o, pill, CLEAR)))
+
+  // Nodes inside a group laid out in another direction: their ranks are not
+  // the graph's, so the plan leaves their edges alone.
+  const turned = new Set<number>()
+  for (const group of state.groups) {
+    const direction = (group.source as { direction?: string }).direction
+    if (!direction || axisFor(direction as typeof state.graph.direction).main === axis.main) continue
+    const b = state.box(group.box)
+    rects.forEach((_, node) => { const s = shapes[node]!; if (s.x >= b.x - TOL && s.y >= b.y - TOL && s.x + s.width <= b.x + b.width + TOL && s.y + s.height <= b.y + b.height + TOL) turned.add(node) })
+  }
 
   // Which edges the plan routes, and their lanes through intermediate ranks.
   const pairs = new Map<string, number>()
