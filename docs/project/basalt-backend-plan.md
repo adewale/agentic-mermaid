@@ -2411,14 +2411,22 @@ rule (no slower than `da600fbee`) still holds.
 The owner approved deleting the old Flowchart/State layout orchestration (layoutGraphSync's
 Flowchart/State path, the passes only it reaches, the per-stage parity tools) with the
 painter, and moving the gates that compared against it (G1a, G1b and the heap gate) to a
-pinned reference revision, `5ba757a3d`, built in CI and cached by revision, with no outputs
-committed. The tests that lose their subject go; checks of live code keep a direct test.
+pinned reference revision, `5ba757a3d`, fetched and built from that revision in the job (no
+cache action; the integrator's first wording said cached), with no outputs committed; a failed
+fetch fails the gate. The tests that lose their subject go; checks of live code keep a direct test.
 
 **79. G's narrower final check (26 December).** When candidate certification already covered
 a Flowchart or State layout, the final family check folds the stored layout instead of
-copying the projection; titled or uncertified diagrams keep the complete check. A defect
-written after selection is then caught by the paint certificate when one is asked for, not
-by the final check. Approved by the owner under decisions 45-47.
+copying the projection; titled or uncertified diagrams keep the complete check. Approved by
+the owner under decisions 45-47. Correction (integrator, same day): the record above first
+said a defect written after selection "is then caught by the paint certificate when one is
+asked for". Fault injection on the CI pass showed that false for edges: an edge label or
+edge end moved off the canvas after selection drew, and `certify: true` passed, because the
+SVG writer enlarges the viewBox to hold the stray ink; a node of negative width drew with a
+failed certificate where the base refused. No real or generated diagram triggers it. The
+integrator is keeping the base's refusal for these (route points, edge-label boxes and node
+boxes stay in the short check) before the merge, and reports the cost; the paint
+certificate measuring against the enlarged canvas is reported to the owner separately.
 
 **80. The routing geometry experiment (26 December).** The owner authorised the experiment
 on the two pieces planning alone cannot reach (perf log row 12): the whole-diagram fixed
