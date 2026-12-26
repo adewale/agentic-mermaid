@@ -1,5 +1,4 @@
 import type { MermaidSubgraph } from '../../../types.ts'
-import { orderPlacementConcurrencyRegions } from './concurrency-regions.ts'
 import { resolveClassInlineStyle, resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { graphGroupTitleBlocks, groupHeaderHeight } from '../../../layout/graph-measurement.ts'
 import { graphTextBlock } from '../../../graph-text.ts'
@@ -41,43 +40,4 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
     return undefined
   }
   for (const child of placement.nodes[placement.root]!.children ?? []) visit(child)
-}
-
-/** Translate the actual raw slab subtree. Placed kernel pieces are immutable
- * local-coordinate inputs; extraction rebases them using the moved container. */
-function translateSubtree(state: RouteStorage, root: number, dx: number, dy: number): void {
-  const { placement, geometry } = state, inside = new Set<number>(), boxes = new Set<number>()
-  const visit = (at: number): void => { inside.add(at); boxes.add(placement.nodes[at]!.box); for (const child of placement.nodes[at]!.children ?? []) visit(child) }
-  visit(root)
-  for (const [at, port] of placement.ports.entries()) if (inside.has(port.node)) {
-    boxes.add(port.box)
-    const index = state.portPoints[at]!, point = state.point(index)
-    state.setAnchorPoint(index, { owner: geometry.points.owner[index]!, role: 'port', x: point.x + dx, y: point.y + dy })
-  }
-  for (const label of placement.labels) if (inside.has(label.frame)) boxes.add(label.box)
-  for (const at of boxes) state.translateBox(at, dx, dy)
-}
-
-/** Same ordering/reachability arithmetic as the default producer, now writing
- * actual slab boxes and source contacts instead of a temporary JSON subtree. */
-export function orderRouteConcurrencyRegions(state: RouteStorage): void {
-  const { placement } = state
-  const sourceId = (handle: number): string => handle < placement.nodes.length ? placement.nodes[handle]!.id : placement.ports[handle - placement.nodes.length]!.id
-  orderPlacementConcurrencyRegions<number, number>(placement.root, state.graph, {
-    id: at => placement.nodes[at]!.id,
-    children: at => placement.nodes[at]!.children ?? [],
-    ports: at => placement.nodes[at]!.ports.map(port => placement.ports[port]!.id),
-    edges: at => placement.nodes[at]!.edges ?? [],
-    container: at => placement.nodes[placement.edges[at]!.container]!.id,
-    ends: at => [...placement.edges[at]!.sources, ...placement.edges[at]!.targets].map(sourceId),
-    value(at, field) {
-      const node = placement.nodes[at]!, value = state.box(node.box)
-      return field === 'width' || field === 'height' ? value[field] : value[field] - (node.parent === undefined ? 0 : state.box(placement.nodes[node.parent]!.box)[field])
-    },
-    setAxis(at, axis, value) {
-      const node = placement.nodes[at]!, parent = node.parent === undefined ? 0 : state.box(placement.nodes[node.parent]!.box)[axis]
-      const delta = value + parent - state.box(node.box)[axis]
-      translateSubtree(state, at, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-    },
-  })
 }
