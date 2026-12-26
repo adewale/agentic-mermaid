@@ -1,6 +1,7 @@
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
 import type { PositionedErDiagram } from '../../../er/types.ts'
 import { runElkGraphBackend } from '../../../layout/backend.ts'
+import { demandErModules } from './demands.ts'
 import { erRelationshipBlock, type ErWork } from './labels.ts'
 import { admitErModel, type ErModel } from './model.ts'
 import { measureErEntities, placeEr } from './place.ts'
@@ -19,6 +20,7 @@ export function layoutBasaltEr(ctx: FamilyLayoutContext): PositionedErDiagram {
  * positionedErView projects them. */
 export function layoutErModel(model: ErModel): ErLayout {
   const { diagram, options } = model, work: ErWork = { operations: 0 }
+  demandErModules(diagram)
   if (diagram.entities.length === 0) {
     return runElkGraphBackend(options, () => {
       const layout = createErLayout(model, createGeometrySlab('raw-pixel', model.identities))

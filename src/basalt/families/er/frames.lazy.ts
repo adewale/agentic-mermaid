@@ -10,10 +10,10 @@ let pending: Promise<void> | undefined
 function load(): Promise<void> {
   return pending ??= import('./frames.ts').then(module => { implementation = module }).catch(error => { pending = undefined; throw error })
 }
-function frames(): Frames {
+export function demandErFrames(): Frames {
   if (!implementation) throw new DeferredDependencyError('ER subgraph frames', load)
   return implementation
 }
 
-export const deriveErFrames: Frames['deriveErFrames'] = (...input) => frames().deriveErFrames(...input)
-export const layoutErGroupsOnly: Frames['layoutErGroupsOnly'] = (...input) => frames().layoutErGroupsOnly(...input)
+export const deriveErFrames: Frames['deriveErFrames'] = (...input) => demandErFrames().deriveErFrames(...input)
+export const layoutErGroupsOnly: Frames['layoutErGroupsOnly'] = (...input) => demandErFrames().layoutErGroupsOnly(...input)
