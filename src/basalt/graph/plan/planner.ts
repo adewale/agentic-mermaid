@@ -487,7 +487,11 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const into = (at: number) => state.edges.flatMap((edge, other) => other !== at && edge.presentation.target === presentation(at).target ? [other] : [])
     for (const plan of plans) {
       const at = plan.edge, status = report.status[at]!
-      if (!(status === 'straight' || status.startsWith('bent')) || jogAtSource.has(at)) continue
+      // A route the plan declined at its write (its tracks failed, or the
+      // track route met an obstacle) is still offered the straight: the
+      // house's arrival on its source's lane (stage 12).
+      const declined = status === 'kept:blocked' || status === 'kept:tracks'
+      if (!(declined || status === 'straight' || status.startsWith('bent')) || jogAtSource.has(at)) continue
       const S = shapes[plan.source]!, T = shapes[plan.target]!
       const points = state.pathPoints(state.edges[at]!.path), route = normalised(at), bends = route.length - 2
       const contacts = (first: Point, last: Point) => Number(Boolean(portAt(S, first))) + Number(Boolean(portAt(T, last)))
@@ -506,15 +510,24 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
         seatEnds(at, true)
         report.status[at] = status
       }
-      /** A caption's pill on a run, at its middle, a third or two thirds. */
+      // A caption's pill on a run, at its middle, a third or two thirds, in
+      // the caption stage's own order: centred on the run, then shifted to
+      // either side with the shaft still inside the pill (route-finishing's
+      // labelSegmentSamples offsets [0, shift, -shift]).
       const seatOn = (lo: number, hi: number, c: number): Rect | undefined => {
-        for (const f of [1 / 2, 1 / 3, 2 / 3]) { const value = pillAt(at, lo + (hi - lo) * f, c); if (value && value.mHi - value.mLo < hi - lo && proofs.pillClear(at, value)) return value }
+        const centred = pillAt(at, (lo + hi) / 2, c)
+        if (!centred) return undefined
+        const shift = Math.min(centred.mHi - centred.mLo, centred.cHi - centred.cLo) / 2 - 1
+        for (const offset of [0, shift, -shift]) for (const f of [1 / 2, 1 / 3, 2 / 3]) {
+          const value = pillAt(at, lo + (hi - lo) * f, c + offset)
+          if (value && value.mHi - value.mLo < hi - lo && proofs.pillClear(at, value)) return value
+        }
         return undefined
       }
       // A diamond side carrying one line emits from its vertex (the house's
       // port ranking): straight on the vertex lane, else a hook into the
       // target's facing side port, else a Z from the vertex.
-      const vertex = hasFacetAttachments(S) && exits.get(plan.source) === 1
+      const vertex = !declined && hasFacetAttachments(S) && exits.get(plan.source) === 1
       if (vertex) {
         const lane = portLane(plan.source), a = anchorOf(plan.source, lane, 1)
         if (a === undefined) continue
@@ -549,7 +562,6 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
           const lo = search.isPortLane(c) ? search.relaxedLo : search.overlapLo, hi = search.isPortLane(c) ? search.relaxedHi : search.overlapHi
           if (c < lo - 0.01 || c > hi + 0.01 || held(plan.source, 1, c, at) || held(plan.target, -1, c, at)) continue
           const a = anchorOf(plan.source, c, 1), b = anchorOf(plan.target, c, -1)
-          if (debug()) console.error('straight?', at, c, a, b, a !== undefined && b !== undefined && proofs.segmentClear(at, [a, c], [b, c]), label ? Boolean(a !== undefined && b !== undefined && seatOn(a, b, c)) : '-', a !== undefined && b !== undefined ? [proofs.crossings(at, [[a, c], [b, c]]), proofs.crossings(at, route)] : '')
           if (a === undefined || b === undefined || b - a <= EPS || !proofs.segmentClear(at, [a, c], [b, c])) continue
           const pill = label ? seatOn(a, b, c) : undefined
           if (label && !pill) continue
@@ -558,7 +570,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
           write([[a, c], [b, c]], pill, 'straight'); straight = true
           break
         }
-        if (straight || !(bends > 2 || priorContacts < 2)) continue
+        if (straight || declined || !(bends > 2 || priorContacts < 2)) continue
       } else continue
       const push = (list: number[], value: number) => { if (list.every(prev => Math.abs(prev - value) > 0.5)) list.push(value) }
       const c1s: number[] = [], c2s: number[] = []
