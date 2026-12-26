@@ -58,3 +58,25 @@ test('prepared header geometry requires no missing label or fallback text fields
     expect(actual.block).toBe(block)
   }
 })
+
+test.each([
+  // A link back from one group to another: the forecast SEPARATE candidate
+  // passes the first-certified check alone, the drawing the comparison picks.
+  ['official flowchart #6', 'flowchart LR\nsubgraph Client\nUI[Web app]\nCache[(Local cache)]\nend\nsubgraph Services\nAPI[API gateway]\nAuth[Auth service]\nOrders[Order service]\nend\nsubgraph Storage\nDB[(Orders DB)]\nend\nUI --> API\nUI --> Cache\nAPI --> Auth\nAPI --> Orders\nOrders --> DB\nAuth -. token .-> UI', 'predicted'],
+  // A title wider than its members: forecast, but the SEPARATE candidate
+  // crosses, so selection runs as without the switch.
+  ['xmiksay-mermaid-397', fixture('xmiksay-mermaid-397'), 'unreadableTitles'],
+  // Every link crosses a group boundary: no forecast (SEPARATE crosses 82 times).
+  ['pele-100', fixture('pele-100'), 'edgeCrossings'],
+])('APL_PREDICT_HIERARCHY keeps the selected geometry (%s)', (_name, source, reason) => {
+  const geometry = (positioned: ReturnType<typeof layoutGraphSync>) => ({ nodes: positioned.nodes, edges: positioned.edges.map(edge => edge.points), groups: positioned.groups })
+  const off = layoutGraphSync(parseMermaid(source))
+  process.env.APL_PREDICT_HIERARCHY = '1'
+  let on: ReturnType<typeof layoutGraphSync>
+  try { on = layoutGraphSync(parseMermaid(source)) } finally { delete process.env.APL_PREDICT_HIERARCHY }
+  expect(on.certification?.strategy).toBe(off.certification!.strategy)
+  expect(on.certification?.preference.reason).toBe(reason)
+  if (reason === 'predicted') expect(on.certification).toMatchObject({ attempts: 1, preference: { compared: [{ strategy: 'separate-hierarchy' }] } })
+  else expect(on.certification).toEqual(off.certification)
+  expect(geometry(on)).toEqual(geometry(off))
+})

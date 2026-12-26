@@ -11,7 +11,9 @@ import { hasParallelGeometryPair } from '../../../layout/passes/parallel-lanes.t
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { MermaidGraph, PositionedEdge } from '../../../types.ts'
 import type { LinkRankFallback } from '../../../layout/passes/index.ts'
-import { type ElkConversionOptions, type LayoutEngineOptions, corankFanInBalancingLabels, usesSeparateHierarchy } from './setup.ts'
+import { type ElkConversionOptions, type LayoutEngineOptions, corankFanInBalancingLabels, graphPlacementSetup, usesSeparateHierarchy } from './setup.ts'
+import { predictsSeparateHierarchy } from './hierarchy-prediction.ts'
+import type { LayoutCandidateLead } from '../../../layout/certification.ts'
 
 /** Necessary precondition for lane splitters. Avoid measuring their crossing
  * budgets when the diagram has no directed parallel pair to separate. */
@@ -99,7 +101,21 @@ export function graphCandidatePolicy(graph: MermaidGraph, options: LayoutEngineO
   if (layoutCost) recipes.length = Math.min(recipes.length, layoutCost.maxCandidates)
   const last = recipes.at(-1)!, materialize = last.options
   last.options = () => ({ ...materialize(), linkRankFallback: 'unmoved' })
-  return { recipes, reuse, allowUncertified }
+  return { recipes, reuse, allowUncertified, lead: hierarchyLead(graph, options, style, recipes) }
+}
+
+/** Off by default (layout debug switches). With APL_PREDICT_HIERARCHY a
+ * structural forecast that SEPARATE wins produces that candidate first, and
+ * keeps it without producing the default when it passes the first-certified
+ * check; otherwise selection proceeds exactly as without the switch. With
+ * APL_TRUST_HIERARCHY_PREDICTION it is kept whenever it certifies with
+ * readable titles. Either can select another drawing than the comparison
+ * would; the default candidate remains the fallback. */
+function hierarchyLead(graph: MermaidGraph, options: LayoutEngineOptions, style: ResolvedRenderStyle, recipes: readonly GraphCandidateRecipe[]): LayoutCandidateLead | undefined {
+  const trust = layoutEnvFlag('APL_TRUST_HIERARCHY_PREDICTION')
+  if (!trust && !layoutEnvFlag('APL_PREDICT_HIERARCHY')) return undefined
+  const index = recipes.findIndex(recipe => recipe.strategy === 'separate-hierarchy' && recipe.qualityAlternative === true)
+  return index > 0 && predictsSeparateHierarchy(graph, graphPlacementSetup(options).opts, style) ? { index, accept: trust ? 'certified' : 'clean' } : undefined
 }
 
 /** The original authored-cost/contraction decision precedes candidate policy.

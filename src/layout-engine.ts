@@ -897,7 +897,7 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   // fails. Family placement discards these generic routes, so only titles count.
   const preferReadableTitles = (positioned: PositionedGraph) => groupsNarrowerThanTitles(positioned.groups, graph, style)
   const detoured = (positioned: PositionedGraph) => purpose !== 'placement' && TITLE_BAND_DETOURS.has(positioned)
-  const { recipes, reuse, allowUncertified } = graphCandidatePolicy(graph, options, style, layoutCost)
+  const { recipes, reuse, allowUncertified, lead } = graphCandidatePolicy(graph, options, style, layoutCost)
   const candidates: LayoutCertificationCandidate[] = recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => produceCandidate(recipe.options()),
     preferNext: preferReadableTitles, detoured, ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
   }))
@@ -912,8 +912,8 @@ function layoutElkGraph(graph: MermaidGraph, requestOptions: LayoutEngineOptions
   // A long link is a request for distance, not a reason to draw nothing: the
   // last bounded candidate keeps its placement unmoved where no reconnect
   // route after the rank move is proven (mermaid#5094 under a styled face).
-  if (purpose === 'placement') return certifyLayoutPlacementCandidates(graph, style, candidates, undefined, allowUncertified)
-  const selected = withLayoutCost(certifyLayoutCandidates(graph, style, candidates, undefined, allowUncertified), layoutCost)
+  if (purpose === 'placement') return certifyLayoutPlacementCandidates(graph, style, candidates, undefined, allowUncertified, lead)
+  const selected = withLayoutCost(certifyLayoutCandidates(graph, style, candidates, undefined, allowUncertified, lead), layoutCost)
   return improveGraphCandidateOrder(graph, options, selected, {
     receipt: value => value.certification, produce: produceCandidate, preferNext: preferReadableTitles,
     certify: candidate => certifyCandidate(graph, style, candidate),

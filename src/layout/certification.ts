@@ -62,7 +62,7 @@ export interface LayoutPreferenceEvidence {
   /** Score of the returned geometry. */
   selectedScore: ComparedLayoutScore
   /** Placement-strategy decision. */
-  reason: PreferenceCriterion | 'misleadingRoutes' | 'candidate-order' | 'first-certified' | 'work-budget' | 'no-alternative' | 'alternative-invalid' | 'non-regressing'
+  reason: PreferenceCriterion | 'misleadingRoutes' | 'candidate-order' | 'first-certified' | 'work-budget' | 'no-alternative' | 'alternative-invalid' | 'non-regressing' | 'predicted'
   /** Certified placement scores. */
   compared: readonly { strategy: string; score: ComparedLayoutScore }[]
 }
@@ -537,11 +537,18 @@ function bestDrawableCandidate<Value>(read: FinalCandidateAuthority<Value>, draw
   return best?.candidate
 }
 
-function selectCertifiedCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary: LayoutCertificationCandidate | undefined, purpose: 'final' | 'placement', allowUncertified: boolean): CertifiedSelection | UncertifiedSelection {
-  return selectLayoutCandidateValues(positionedCandidateAuthority(graph, style), candidates, preliminary, purpose, allowUncertified)
+function selectCertifiedCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary: LayoutCertificationCandidate | undefined, purpose: 'final' | 'placement', allowUncertified: boolean, lead?: LayoutCandidateLead): CertifiedSelection | UncertifiedSelection {
+  return selectLayoutCandidateValues(positionedCandidateAuthority(graph, style), candidates, preliminary, purpose, allowUncertified, lead)
 }
 
-export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority<Value>, candidates: readonly LayoutCertificationCandidate<Value>[], preliminary: LayoutCertificationCandidate<Value> | undefined, purpose: 'final' | 'placement', allowUncertified: boolean): CertifiedSelection<Value> | UncertifiedSelection<Value> {
+/** A candidate to produce before the others, kept without them when it
+ * certifies and passes `accept`: 'clean' is the first-certified check (no
+ * crossings, label conflicts, detour or unreadable title), 'certified' asks
+ * only readable titles. Otherwise selection runs in candidate order, reusing
+ * the lead's production. `index` counts in `candidates`. */
+export interface LayoutCandidateLead { index: number; accept: 'clean' | 'certified' }
+
+export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority<Value>, candidates: readonly LayoutCertificationCandidate<Value>[], preliminary: LayoutCertificationCandidate<Value> | undefined, purpose: 'final' | 'placement', allowUncertified: boolean, lead?: LayoutCandidateLead): CertifiedSelection<Value> | UncertifiedSelection<Value> {
   const attempts: LayoutCertificationAttempt[] = []
   const drawable: DrawableCandidate<Value>[] = []
   // A conditional producer must not evict the fourth established fallback.
@@ -553,14 +560,25 @@ export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority
   const compared: CertifiedSelection<Value>['compared'] = []
   const accept = (selected: CertifiedCandidate<Value>, reason: LayoutPreferenceEvidence['reason']): CertifiedSelection<Value> =>
     ({ selected, reason, compared, attempts: attempts.length })
+  const leading = lead && lead.index < fallbacks.length ? bounded[lead.index + (preliminary ? 1 : 0)] : undefined
+  let led: LayoutCandidateResult<Value> | undefined
+  if (leading) {
+    led = certifyLayoutCandidateValue(read, leading, false, purpose)
+    attempts.push(led.attempt)
+    const certified = led.certified
+    if (certified && !certified.score.unreadableTitles && (lead!.accept === 'certified' || (certified.score.edgeCrossings === 0 && certified.score.labelConflicts === 0 && !certified.detoured))) {
+      compared.push({ strategy: certified.strategy, score: certified.score })
+      return accept(certified, 'predicted')
+    }
+  }
   for (const [index, candidate] of bounded.entries()) {
     if (deferred && probe === 'routing' && candidate.qualityAlternative === false) continue
     if (rejected) {
       observeFallback('layout-candidate', 'candidate-rejected', attempts.length + 1)
       rejected = false
     }
-    const result = certifyLayoutCandidateValue(read, candidate, false, purpose)
-    attempts.push(result.attempt)
+    const result = candidate === leading ? led! : certifyLayoutCandidateValue(read, candidate, false, purpose)
+    if (candidate !== leading) attempts.push(result.attempt)
     if (result.drawable) drawable.push(result.drawable)
     const certified = result.certified
     if (certified) {
@@ -622,8 +640,8 @@ export function retainLayoutSelection<Value>(read: Pick<FinalCandidateAuthority<
 /** @internal Family placement retains every authored relationship's influence
  * but returns no generic routes or route certificate for a family to misuse.
  * An uncertified placement is left to the family's final certification. */
-export function certifyLayoutPlacementCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary?: LayoutCertificationCandidate, allowUncertified = false): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
-  const selection = selectCertifiedCandidates(graph, style, candidates, preliminary, 'placement', allowUncertified)
+export function certifyLayoutPlacementCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary?: LayoutCertificationCandidate, allowUncertified = false, lead?: LayoutCandidateLead): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
+  const selection = selectCertifiedCandidates(graph, style, candidates, preliminary, 'placement', allowUncertified, lead)
   const positioned = 'uncertified' in selection ? selection.uncertified.positioned : selection.selected.positioned
   retainAuthoredMembership(graph, positioned)
   const { width, height, nodes, groups } = positioned
@@ -635,15 +653,15 @@ export function certifyLayoutPlacementCandidates(graph: MermaidGraph, style: Res
  * Stable candidate-order ties never initiate another expensive production.
  * With `allowUncertified` (report layout safety), a graph no candidate
  * certifies returns its best drawable candidate with an uncertified receipt. */
-export function certifyLayoutCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary?: LayoutCertificationCandidate, allowUncertified = false): PositionedGraph {
-  const selection = selectCertifiedCandidates(graph, style, candidates, preliminary, 'final', allowUncertified)
+export function certifyLayoutCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary?: LayoutCertificationCandidate, allowUncertified = false, lead?: LayoutCandidateLead): PositionedGraph {
+  const selection = selectCertifiedCandidates(graph, style, candidates, preliminary, 'final', allowUncertified, lead)
   return 'uncertified' in selection ? retainUncertified(graph, selection) : retainSelection(graph, selection)
 }
 
 
 /** Final-only lifecycle. Production handles stay live through all source
  * alternatives and fallback completion; this never clones their geometry. */
-export function certifyLayoutCandidateValues<Value>(read: FinalCandidateAuthority<Value>, candidates: readonly LayoutCertificationCandidate<Value>[], preliminary?: LayoutCertificationCandidate<Value>, allowUncertified = false): Value {
-  const selection = selectLayoutCandidateValues(read, candidates, preliminary, 'final', allowUncertified)
+export function certifyLayoutCandidateValues<Value>(read: FinalCandidateAuthority<Value>, candidates: readonly LayoutCertificationCandidate<Value>[], preliminary?: LayoutCertificationCandidate<Value>, allowUncertified = false, lead?: LayoutCandidateLead): Value {
+  const selection = selectLayoutCandidateValues(read, candidates, preliminary, 'final', allowUncertified, lead)
   return 'uncertified' in selection ? retainLayoutUncertified(read, selection) : retainLayoutSelection(read, selection)
 }

@@ -43,7 +43,7 @@ export function withFamilyPlacement<T>(graph: MermaidGraph, options: RouteProduc
       produce: () => producer.produce(recipe.options(), policy.reuse), preferNext, detoured: () => false,
       ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
     }))
-    const selection = selectLayoutCandidateValues(authority, candidates, undefined, 'placement', policy.allowUncertified)
+    const selection = selectLayoutCandidateValues(authority, candidates, undefined, 'placement', policy.allowUncertified, policy.lead)
     const selected = 'uncertified' in selection ? selection.uncertified.positioned : selection.selected.positioned
     authority.retainMembership(selected)
     const value = facts(selected)

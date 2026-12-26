@@ -4,7 +4,7 @@ import { runElkGraphBackend, type GraphLayoutDecision } from '../../layout/backe
 import { graphCandidatePolicy, groupsNarrowerThanTitlesBy, improveGraphCandidateOrder, withLayoutCost } from './place/candidates.ts'
 import type { LayoutOptimizationEvidence } from '../../layout/optimization-budget.ts'
 import type { LayoutCostReceipt } from '../../layout/layout-cost.ts'
-import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
+import { certifyLayoutCandidateValues, certifyLayoutCandidateValue, retainLayoutSelection, layoutGeometryFindings, LayoutCertificationError, type FinalCandidateAuthority, type LayoutCandidateLead, type LayoutCertificationCandidate, type LayoutCertificationReceipt } from '../../layout/certification.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import type { ProducedRouteGeometry, RouteGeometryProducer } from './production.ts'
@@ -34,7 +34,7 @@ export interface CertifiedRouteLayoutEvidence {
   readonly layoutOptimization?: LayoutOptimizationEvidence
 }
 type UntitledContinuation<Produced> = (selected: Produced, authority: FinalCandidateAuthority<Produced>, receipt: (value: Produced) => LayoutCertificationReceipt | undefined, compare: (first: Produced, other: Produced) => boolean) => Produced
-type RouteCandidatePlan<Produced> = { readonly candidates: readonly LayoutCertificationCandidate<Produced>[]; readonly complete: UntitledContinuation<Produced> }
+type RouteCandidatePlan<Produced> = { readonly candidates: readonly LayoutCertificationCandidate<Produced>[]; readonly lead?: LayoutCandidateLead; readonly complete: UntitledContinuation<Produced> }
 type SelectedConsumer<T, Produced> = (produced: Produced, checkTitle: (title: RouteTitle | undefined) => CertifiedRouteLayoutEvidence, selectedRead: () => CertifiedRouteSelection) => T
 export type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 
@@ -43,7 +43,7 @@ export function selectRouteCandidateProduction<T, Produced extends ProducedRoute
   const { facts, authority } = createRouteCandidateRead(producer)
   const selectUntitled = (): Produced => {
     const plan = prepareColdRouteCandidates(producer)
-    let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
+    let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict', plan.lead)
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
     handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => layoutOptimization()?.nonRegressingAlternativeRead<Produced, PreparedMember, number>(first, other, {
       width: value => facts(value).read.width(), height: value => facts(value).read.height(),
@@ -113,7 +113,7 @@ function prepareColdRouteCandidates<Produced extends ProducedRouteGeometry>(prod
   return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
     detoured: handle => handle.titleBandRepairs > 0,
     ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
-  })), complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<Produced>(producer.graph, producer.options, selected, {
+  })), lead: policy.lead, complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<Produced>(producer.graph, producer.options, selected, {
     receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
     certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
     retain: selection => retainLayoutSelection(authority, selection),

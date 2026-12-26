@@ -195,6 +195,13 @@ export type LayoutDebugEnv = {
   // matches the other APL_NO_* pass switches. See the layout-engine
   // label-injection sites and centerPeerBarycenters.
   APL_NO_CORANK_FANIN?: string
+  // Off by default: produce the SEPARATE hierarchy candidate first when a
+  // structural forecast says it wins (place/hierarchy-prediction.ts), keeping
+  // it alone when it passes the first-certified check.
+  APL_PREDICT_HIERARCHY?: string
+  // Off by default: as above, but keep the forecast candidate whenever it
+  // certifies with readable titles.
+  APL_TRUST_HIERARCHY_PREDICTION?: string
 }
 
 export function layoutEnvFlag(name: keyof LayoutDebugEnv): boolean {
