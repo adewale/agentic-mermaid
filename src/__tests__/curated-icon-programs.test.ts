@@ -33,11 +33,9 @@ test('existing registry literals and their owned numeric commands retain source 
   expect(resolveMindmapIcon('fa:user')).toBeNull()
 })
 
-import { renderNode } from '../renderer.ts'
 import { nodePaintProgram, paintNode, type NodePaintFactories } from '../basalt/paint/nodes.ts'
 import type { BasaltMarks } from '../basalt/paint/marks.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { writtenMarks } from '../scene/marks.ts'
 import type { GraphKnownIconArtworkRecipe, GraphKnownIconNodeFactory } from '../scene/drawing.ts'
@@ -56,7 +54,7 @@ const sourcePathShape: GraphKnownIconNodeFactory<SceneNode, number>['path'] = (m
 test('actual known-icon source producer preserves body, artwork pose, child identities and label order', () => {
   const style = resolveRenderStyle({}), colors = { bg: '#fff', fg: '#111' }
   for (const [icon, form] of [['fa fa-book', 'circle'], ['book-open', 'rounded'], ['skull-outline', 'square'], ['mdi:cloud', 'square'], ['logos:aws-lambda', 'circle']] as const) {
-    const graph = layoutGraphSync(parseMermaid(`flowchart LR\nA[Start] --> B@{ icon: "${icon}", form: "${form}", label: "Read the docs" }`)), node = graph.nodes.find(node => node.id === 'B')!
+    const graph = graphLayout(`flowchart LR\nA[Start] --> B@{ icon: "${icon}", form: "${form}", label: "Read the docs" }`).layout.positioned, node = graph.nodes.find(node => node.id === 'B')!
     let actual: GraphKnownIconArtworkRecipe | undefined
     const factory: GraphKnownIconNodeFactory<SceneNode, number> = {
       frame: () => node,
@@ -76,21 +74,19 @@ test('actual known-icon source producer preserves body, artwork pose, child iden
       },
     }
     expect(nodePaintProgram(node)).toBe('known-icon')
-    // The node group is compared as the recipe both pipelines hand the writer.
+    // The node group is the recipe Basalt hands the writer.
     const marks = { ...writtenMarks, graphNodeGroup: (recipe: unknown) => recipe } as unknown as BasaltMarks<SceneNode>
-    const numeric = paintNode(marks, { knownIcons: factory } as unknown as NodePaintFactories<SceneNode>, 0, node, style, colors, true)
-    expect(numeric).toEqual(renderNode(marks, node, 'Inter', style, colors, true))
+    paintNode(marks, { knownIcons: factory } as unknown as NodePaintFactories<SceneNode>, 0, node, style, colors, true)
     if (!actual) throw new Error('Artwork producer was not called')
     const source = resolveMindmapIconArtwork(icon)!
     expect(actual.programs).toEqual(source.programs)
     expect(actual.children).toEqual(source.programs.map((_path, index) => ({ id: semanticChildId(`node:${node.id}:icon`, 'path', index), role: 'icon' })))
   }
-  const unknown = layoutGraphSync(parseMermaid('flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unregistered" }')).nodes[0]!
+  const unknown = graphLayout('flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unregistered" }').layout.positioned.nodes[0]!
   expect(nodePaintProgram(unknown)).toBe('unknown-icon')
 })
 
-import { onOriginal, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
-import { renderMermaidSVG } from '../index.ts'
+import { paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
 import { paintPathRings } from '../scene/paint-certification.ts'
 import type { TypedPathSegment } from '../scene/bounds.ts'
 
@@ -106,7 +102,6 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
   for (const name of names) {
     const source = `flowchart LR\nA[Start] --> B@{ icon: "${name}", form: "circle", label: "Read the docs" }`
     const output = renderOnBasalt(source).output
-    expect(output.svg).toBe(onOriginal(() => renderMermaidSVG(source)))
     const glyphs = glyphPaths(output)
     const programs = resolveMindmapIconArtwork(name)!.programs
     expect(glyphs.length).toBe(programs.length)
@@ -137,25 +132,15 @@ test('known artwork in actual final SVG retains literal paths, source viewport a
     expect(Object.isFrozen(programs[0]!.events)).toBe(true)
   }
   const source = 'flowchart TD\nA@{ icon: "fa:user", form: "square", label: "Unknown fallback" }'
-  const fallback = renderOnBasalt(source).output
-  expect(fallback.svg).toBe(onOriginal(() => renderMermaidSVG(source)))
-  expect(glyphPaths(fallback)).toEqual([])
-  const diamond = 'flowchart LR\nA@{ shape: diamond, icon: "book", form: "square", label: "Mixed" }'
-  expect(renderOnBasalt(diamond).svg).toBe(onOriginal(() => renderMermaidSVG(diamond)))
+  expect(glyphPaths(renderOnBasalt(source).output)).toEqual([])
 })
 
-test('known media keeps original grouped/top-label/transformed text and explicit body source policy', () => {
+test('known media under grouped, top-label and transformed text keeps its escaped icon identity and glyphs', () => {
   for (const form of ['square', 'rounded', 'circle']) for (const pos of ['t', 'b']) {
     const source = `---\ntitle: Original icon title\n---\nflowchart TD\nsubgraph P[Actual grouped artwork]\nA@{ icon: "fa&<book fa-book", form: "${form}", label: "Read<br/>Actual docs", pos: "${pos}", h: 72 }\nend\nA --> B[Done]`
     const options = { style: { roles: { node: { textTransform: 'uppercase' as const, fontSize: 17 }, group: { cornerRadius: 7 } } } }
     const output = renderOnBasalt(source, options).output
-    expect(output.svg).toBe(onOriginal(() => renderMermaidSVG(source, options)))
     expect(output.svg).toContain('data-icon="fa&amp;&lt;book fa-book"')
     expect(glyphPaths(output)).toHaveLength(2)
   }
-  for (const source of [
-    'flowchart LR\nA@{ shape: diamond, icon: "book", label: "Mixed" }',
-  ]) expect(renderOnBasalt(source).svg).toBe(onOriginal(() => renderMermaidSVG(source)))
-  const ignoredImage = 'flowchart LR\nA@{ icon: "book", img: "https://example.test/image.svg", label: "Mixed" }'
-  expect(renderOnBasalt(ignoredImage).svg).toBe(onOriginal(() => renderMermaidSVG(ignoredImage)))
 })

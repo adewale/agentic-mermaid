@@ -1,4 +1,5 @@
 import { loadNativeGraphicalRenderer } from '../native-graphical.ts'
+import '../../basalt/flowchart-state-layout.lazy.ts'
 import descriptorData from '../generated/descriptors/flowchart.ts'
 import { createBrowserFamilyDescriptor } from '../family.ts'
 import { FLOWCHART_SVG_HOOKS } from '../../svg-family-hooks/flowchart.ts'

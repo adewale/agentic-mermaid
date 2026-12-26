@@ -1,8 +1,8 @@
 // Family-agnostic route audit over the public RenderedLayout.
 //
-// auditRouteContracts (route-contracts.ts) audits the ELK route pipeline using
-// route certificates, so it only applies to the graph families that flow
-// through layoutGraphSync (flowchart, state, legacy). This audits the route
+// auditRouteContracts (route-contracts.ts) audits the graph route pipeline
+// using route certificates, so it only applies to the graph families that
+// Basalt lays out (flowchart, state). This audits the route
 // invariant that EVERY family's edges must satisfy at the rendered level — an
 // edge label may not sit on a segment that runs collinear with, and overlapping,
 // another edge's segment (ROUTE_LABEL_ON_SHARED_TRUNK, route-contracts §11.4):

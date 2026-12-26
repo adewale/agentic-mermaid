@@ -53,7 +53,7 @@ export function subgraphsFollowingParentDirection(graph: MermaidGraph): Subgraph
   const out: SubgraphFollowingParent[] = []
   // A direction the parent's already is changes nothing to follow; dropping
   // it would only change how the layout is computed (the direction-override
-  // hierarchy handling in layout-engine.ts).
+  // hierarchy handling in basalt/graph/place/setup.ts).
   const same = (a: Direction, b: Direction) => (a === 'TD' ? 'TB' : a) === (b === 'TD' ? 'TB' : b)
   const visit = (sg: MermaidSubgraph, inherited: Direction) => {
     const drops = sg.direction !== undefined && !same(sg.direction, inherited) && crossed.has(sg) && !linked.has(sg)
@@ -68,7 +68,7 @@ export function subgraphsFollowingParentDirection(graph: MermaidGraph): Subgraph
 /**
  * The direction each subgraph is laid out in, by id: its own `direction`,
  * else its nearest directed ancestor's, else the diagram's. The SVG layout
- * (layout-engine.ts) and the terminal grid (ascii/converter.ts) both read
+ * (basalt/graph/place/setup.ts) and the terminal grid (ascii/converter.ts) both read
  * it, from flowchartLayoutGraph's graph for a flowchart, so a direction that
  * graph drops resolves to the parent's in both, and a nested subgraph
  * without a direction inherits its directed parent's in both.

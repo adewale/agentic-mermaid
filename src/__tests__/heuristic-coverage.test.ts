@@ -17,20 +17,67 @@
 // ============================================================================
 
 import { describe, expect, it } from 'bun:test'
-import {
-  alignLayerNodes,
-  orthogonalizeEdgePoints,
-  layoutGraphSync,
-  convertToElkFormat,
-} from '../layout-engine.ts'
+import '../index.ts'
+import type { ElkNode } from 'elkjs'
+import { orthogonalizeEdgePoints } from '../layout/passes/orthogonalize.ts'
+import { alignLayerGeometry } from '../layout/passes/layer-alignment.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import { parseMermaid } from '../parser.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { createPlacementTopology } from '../basalt/graph/place/topology.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import { clipEdgeToShape } from '../shape-clipping.ts'
 import { trimBoundaryEndpointRuns } from '../route-contracts.ts'
-import type { PositionedNode, PositionedEdge, PositionedGroup, Point } from '../types.ts'
+import type { Direction, MermaidGraph, PositionedNode, PositionedEdge, PositionedGroup, Point } from '../types.ts'
+
+/** A fresh roster the layout owns, as route extraction fills it. */
+function createLayoutRouteEdges(style: ReturnType<typeof resolveRenderStyle>): PositionedEdge[] {
+  const edges: PositionedEdge[] = []
+  bindLayoutRouteEligibility(edges, style)
+  return edges
+}
+
+/** The shared layer controller Basalt's layer stage calls, over positioned
+ * rows, with the stage's route lookups: routes near a box or a moved run, and
+ * routes incident on a node. */
+function alignLayerNodes(nodes: PositionedNode[], edges: PositionedEdge[], direction: Direction, groups: PositionedGroup[] = []): void {
+  const frames: PositionedGroup[] = []
+  const visit = (values: readonly PositionedGroup[]) => { for (const group of values) { frames.push(group); visit(group.children) } }
+  visit(groups)
+  const near = (x: number, y: number, right: number, bottom: number) => edges.filter(edge => edge.points.length > 0
+    && Math.min(...edge.points.map(point => point.x)) <= right && Math.max(...edge.points.map(point => point.x)) >= x
+    && Math.min(...edge.points.map(point => point.y)) <= bottom && Math.max(...edge.points.map(point => point.y)) >= y)
+  alignLayerGeometry<PositionedNode, PositionedEdge>({
+    nodes, edges, id: node => node.id, box: node => node,
+    shape: (node, box) => box ? { ...node, ...box } : node,
+    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
+    setAxis: (node, axis, value) => { node[axis] = value }, setPoints: (edge, points) => { edge.points = [...points] },
+    frames: () => frames,
+    queries: {
+      nearBox: (x, y, right, bottom, pad) => near(x - pad, y - pad, right + pad, bottom + pad),
+      nearRoute(before, after, pad) {
+        const points = [...before, ...after]
+        return points.length ? near(Math.min(...points.map(point => point.x)) - pad, Math.min(...points.map(point => point.y)) - pad, Math.max(...points.map(point => point.x)) + pad, Math.max(...points.map(point => point.y)) + pad) : []
+      },
+      incident: id => edges.filter(edge => edge.source === id || edge.target === id),
+    },
+  }, direction)
+}
+
+/** Basalt's placement input for a graph, read back as the ELK tree its
+ * request-local topology records. */
+function convertToElkFormat(graph: MermaidGraph): ElkNode {
+  const { target, topology } = createPlacementTopology()
+  const { elkGraph } = prepareGraphPlacement(graph, {}, target)
+  const tree = (at: number): ElkNode => {
+    const row = topology.nodes[at]!
+    return { ...row.input, ...(row.children ? { children: row.children.map(tree), edges: row.edges!.map(edge => topology.edges[edge]!.input) } : {}) } as ElkNode
+  }
+  return tree(elkGraph)
+}
 
 // --- tiny builders for synthetic positioned geometry --------------------------
 function mkNode(id: string, x: number, y: number, w = 40, h = 30): PositionedNode {
@@ -42,7 +89,7 @@ function mkEdge(source: string, target: string, points: Point[]): PositionedEdge
 
 // ============================================================================
 // HEURISTIC #13 — occlusion-safe `alignLayerNodes` (the `snapOccludes`
-// pre-check, src/layout-engine.ts).
+// pre-check, src/layout/passes/layer-alignment.ts).
 //
 // What it pins: after ELK routes edges, `alignLayerNodes` snaps same-layer
 // nodes to a common flow-axis coordinate for tidiness. The guard refuses a
@@ -158,7 +205,7 @@ describe('occlusion-safe alignLayerNodes — the snapOccludes guard', () => {
       edges.push(own, mkEdge('S', 'T', [{ x: -30, y }, { x: -80, y }]))
       // The departure would move from 115 to 125. Exactly four pixels
       // clear the other shaft, but a closer run blocks the whole layer.
-      alignLayerNodes([P, Q, W], edges, 'TD', [], style)
+      alignLayerNodes([P, Q, W], edges, 'TD')
       expect(P.y).toBe(expected)
       expect(own.points[1]!.y).toBe(expected + 15)
     })
@@ -268,7 +315,7 @@ describe('occlusion-safe alignLayerNodes — the snapOccludes guard', () => {
 
   it('end-to-end: chained hubs keep a circular spoke normal when its layer snap would consume the route channel', () => {
     const source = 'flowchart BT\nP0{a longer label goes here} --> H1["hub one"]\nP1((x)) -->|warnings| H1["hub one"]\nQ1 --> P1\nP2(["errors"]) --> H1["hub one"]\nH1 -->|done| H2["hub two"]\nR0((done)) --> H2\nR1(["same word ok"]) --> H2\nR2[/"errors"/] -->|a longer label goes here| H2\nR3["warnings"] --> H2\nH2 --> Z["end"]'
-    const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
+    const graph = parseMermaid(source), positioned = graphLayout(source).layout.positioned
     const node = positioned.nodes.find(node => node.id === 'R0')!, edge = positioned.edges.find(edge => edge.source === 'R0' && edge.target === 'H2')!
     const p = edge.points[0]!, q = edge.points.find(point => point.x !== p.x || point.y !== p.y)!
     expect((p.x - node.x - node.width / 2) * (q.x - p.x) +
@@ -288,7 +335,7 @@ describe('occlusion-safe alignLayerNodes — the snapOccludes guard', () => {
   X --> E
   X --> F`
     const graph = parseMermaid(src)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(src).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'X'])
     expect(positioned.edges.map(edge => [edge.source, edge.target])).toEqual([['A', 'X'], ['B', 'X'], ['C', 'X'], ['X', 'D'], ['X', 'E'], ['X', 'F']])
     const result = assessLayout(graph, positioned)
@@ -351,7 +398,7 @@ describe('cross-hierarchy orthogonalizer — orthogonalizeEdgePoints', () => {
   Outside --> A
   B --> Sink`
     const graph = parseMermaid(src)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(src).layout.positioned
     const result = assessLayout(graph, positioned)
 
     expect(result.metrics.diagonalSegments).toBe(0)
@@ -376,11 +423,11 @@ describe('cross-hierarchy orthogonalizer — orthogonalizeEdgePoints', () => {
 })
 
 // ============================================================================
-// HEURISTIC #20 — ELK crash degradation ladder (`layoutGraphSync`).
+// HEURISTIC #20 — ELK crash degradation ladder (Basalt placement candidates).
 //
 // What it pins: ELK's bundled (GWT-compiled) engine can throw internal
 // exceptions, or return a nominal success with NaN geometry, on rare graphs.
-// Crash-freedom is part of this renderer's contract, so `layoutGraphSync`
+// Crash-freedom is part of this renderer's contract, so Basalt's placement
 // retries through a ladder of progressively plainer ELK option sets (tier 1
 // drops feedbackEdges, tier 2 also drops post-compaction, tier 3 also drops
 // forced model order / high-degree treatment) and only rethrows if *every*
@@ -410,7 +457,7 @@ const ISSUE_34_HISTORIC_TIER0_CRASH = `flowchart TD
   N0 --> N1
   N0 --> N1`
 
-// Tier-1 options, the first rung of the ladder (see layoutGraphSync).
+// Tier-1 options, the first rung of the ladder (see basalt/graph/place/candidates.ts).
 const TIER1_OVERRIDES = { 'elk.layered.feedbackEdges': 'false' }
 
 /** What raw ELK does with a graph under the given option overrides. */
@@ -425,8 +472,8 @@ function rawElkOutcome(src: string, overrides: Record<string, string> = {}): 'ok
   }
 }
 
-describe('ELK degradation ladder — layoutGraphSync', () => {
-  const assertFinitePositionedGraph = (positioned: ReturnType<typeof layoutGraphSync>) => {
+describe('ELK degradation ladder — Basalt placement', () => {
+  const assertFinitePositionedGraph = (positioned: { nodes: readonly PositionedNode[]; edges: readonly PositionedEdge[] }) => {
     expect(positioned.nodes.length).toBeGreaterThan(0)
     for (const n of positioned.nodes) {
       expect(Number.isFinite(n.x)).toBe(true)
@@ -444,7 +491,7 @@ describe('ELK degradation ladder — layoutGraphSync', () => {
 
   const assertValidLayout = (src: string) => {
     const graph = parseMermaid(src)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(src).layout.positioned
     assertFinitePositionedGraph(positioned)
     expect({ nodes: positioned.nodes.map(n => n.id).sort(), edges: positioned.edges.length })
       .toEqual({ nodes: [...graph.nodes.keys()].sort(), edges: graph.edges.length })
@@ -458,7 +505,7 @@ describe('ELK degradation ladder — layoutGraphSync', () => {
     // ladder. Keep the fixture pinned so dropping those hints reopens #34.
     expect(() => elkLayoutSync(convertToElkFormat(graph))).not.toThrow()
 
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(ISSUE_34_HISTORIC_TIER0_CRASH).layout.positioned
     assertFinitePositionedGraph(positioned)
     expect(positioned.nodes.map(n => n.id).sort()).toEqual(['N0', 'N1', 'N2'])
     expect(positioned.edges.length).toBe(9)
@@ -496,7 +543,7 @@ describe('ELK degradation ladder — layoutGraphSync', () => {
 describe('dense-graph crash-freedom smoke (tier 0 succeeds today)', () => {
   const layoutIsFinite = (src: string) => {
     const graph = parseMermaid(src)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(src).layout.positioned
     const numbers = [
       ...positioned.nodes.flatMap(n => [n.x, n.y, n.width, n.height]),
       ...positioned.edges.flatMap(e => e.points.flatMap(p => [p.x, p.y])),

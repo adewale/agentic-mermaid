@@ -705,6 +705,28 @@ describe('async family-loaded browser renderer', () => {
     }
   })
 
+  test('a plain chain draws without the ELK chunk; a branch then requests it once', async () => {
+    const page = await browser.newPage()
+    const requests: string[] = []
+    page.on('request', request => requests.push(new URL(request.url()).pathname.replace(/^\/dist\//, '')))
+    try {
+      await page.goto(`${base}/blank.html`)
+      const render = (source: string) => page.evaluate(async ([entryUrl, source]) => {
+        const api = await import(entryUrl)
+        return api.renderMermaidSVGAsync(source, { security: 'strict' })
+      }, [`${base}/dist/browser-lazy/index.js`, source] as const)
+      // One node per rank: placed by linear rank placement, not the solver.
+      const chain = 'flowchart TD\n  A[Start] --> B[Middle] --> C[End]'
+      expect(await render(chain)).toBe(renderMermaidSVG(chain, { security: 'strict' }))
+      expect(requests.filter(path => path === lazyImplementationChunk())).toHaveLength(0)
+      const branch = 'flowchart TD\n  A[Start] --> B[Middle]\n  A --> C[Other]'
+      expect(await render(branch)).toBe(renderMermaidSVG(branch, { security: 'strict' }))
+      expect(requests.filter(path => path === lazyImplementationChunk())).toHaveLength(1)
+    } finally {
+      await page.close()
+    }
+  })
+
   test('ordinary diagrams fetch no YAML and a wrapped named-reference cycle loads every demanded provider once', async () => {
     const page = await browser.newPage()
     const requests: string[] = []

@@ -24,7 +24,7 @@ import type { ResolvedStateVisualConfig, StateRenderOptions } from '../../../sta
 import type { ResolvedRenderStyle } from '../../../styles.ts'
 import { resolveRenderStyle } from '../../../styles.ts'
 import type { Direction, MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, RenderOptions, RouteClass } from '../../../types.ts'
-import type { LinkRankFallback } from '../../../layout/passes/index.ts'
+import type { LinkRankFallback } from '../../../layout/passes/rank-distance.ts'
 
 export interface LayoutEngineOptions extends RenderOptions {
   /** @internal Family-owned geometry for placement; labels do not size these

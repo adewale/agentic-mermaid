@@ -1,5 +1,5 @@
-// Certificate completeness is a CONTRACT, not a habit: applyRouteContracts
-// certifies every edge, and any post-freeze repair that re-routes an edge must
+// Certificate completeness is a CONTRACT, not a habit: Basalt's route stages
+// certify every edge, and any post-freeze repair that re-routes an edge must
 // re-issue its certificate (recertifyReroutedEdge) — an uncertified edge is
 // exactly what the certificate system exists to forbid. Issue #83: the
 // shared-trunk label lane shipped `routeCertificate === undefined` on a
@@ -9,12 +9,13 @@
 // sweep of dense duplicate-edge graphs.
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { trackedExamples } from '../../eval/heuristic-tracker/catalog.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 function uncertified(source: string): string[] {
   const graph = parseMermaid(source)
-  const p = layoutGraphSync(graph)
+  const p = graphLayout(source).layout.positioned
   expect(p.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
   expect(p.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
   return p.edges.filter(e => e.routeCertificate === undefined).map(e => `${e.source}->${e.target}`)

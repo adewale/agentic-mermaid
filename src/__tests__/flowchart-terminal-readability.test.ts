@@ -16,14 +16,13 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { resolveRenderRequest } from '../render-contract.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { graphEdgeMarkerPaintRegions, graphEdgePathProjection } from '../graph-connectors.ts'
 import { terminalHookLength } from '../layout/route-geometry.ts'
 import { labelHaloExtension, labelRectangle } from '../shared/edge-label-geometry.ts'
-import type { Point, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
+import type { Point, PositionedEdge, PositionedGraph, PositionedNode, RenderOptions } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const LINEAGE = `flowchart TD
   subgraph MermaidFamily[Mermaid lineage]
@@ -86,10 +85,9 @@ const STYLES: Array<{ name: string; options: Record<string, unknown> }> = [
 type Box = { x0: number; y0: number; x1: number; y1: number }
 
 function laidOut(source: string, options: Record<string, unknown>) {
-  const styleFace = resolveRenderRequest(source, options, 'svg').appearance.face
-  const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph, { ...options, styleFace })
-  return { positioned, horizontal: graph.direction === 'LR' || graph.direction === 'RL', style: resolveRenderStyle(options, undefined, styleFace) }
+  const { request, layout } = graphLayout(source, options as RenderOptions)
+  const direction = parseMermaid(source).direction
+  return { positioned: layout.positioned, horizontal: direction === 'LR' || direction === 'RL', style: resolveRenderStyle(options, undefined, request.appearance.face) }
 }
 
 function nodeBox(node: PositionedNode): Box {

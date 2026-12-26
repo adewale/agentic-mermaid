@@ -100,9 +100,10 @@ let selection: CapturedGraphicalSelection = { render: null, resolveAsync: undefi
 // The graph-kit switch (Basalt plan decision 14). Under 'kit', the default
 // since decision 41's cutover, Basalt serves the graph-kit families the entry
 // loads (basalt/graph-kit.ts).
-// 'current' keeps them on the current pipeline, for comparisons with it (G1b,
-// G7). Every other family has only the current pipeline. It is not a render
-// option.
+// They have no other layout (decision 71, and ER's cutover), so 'current' takes
+// it through the family hook and draws it as a Scene, without the staged
+// writer, for comparisons (G1b, G7). Every other family has only the current
+// pipeline. It is not a render option.
 export type BasaltGraphKitSelection = 'current' | 'kit'
 let basaltGraphKit: BasaltGraphKitSelection = 'kit'
 // The staged SVG writers, installed by the modules that own them

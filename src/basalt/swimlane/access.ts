@@ -3,7 +3,7 @@ import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGraph, P
 import type { Rectangle } from '../../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
-import type { layoutElkGraphPlacementSync } from '../../layout-engine.ts'
+import type { LayoutEngineOptions } from '../graph/place/setup.ts'
 import type { BundledLabelCandidate } from '../../layout/passes/bundled-labels.ts'
 import type { SwimlaneFieldWrite } from './controller.ts'
 
@@ -11,7 +11,7 @@ export type SwimlaneFrame = Pick<Rectangle, 'x' | 'y' | 'width' | 'height'>
 export type SwimlaneNodeData = Omit<PositionedNode, keyof SwimlaneFrame>
 export type SwimlaneEdgeData = Omit<PositionedEdge, 'points' | 'labelPosition'>
 export type SwimlaneGroupData<Group> = Omit<PositionedGroup, keyof SwimlaneFrame | 'children'> & { children: Group[] }
-export type SwimlaneOptions = NonNullable<Parameters<typeof layoutElkGraphPlacementSync>[1]>
+export type SwimlaneOptions = LayoutEngineOptions
 export interface SwimlaneFinalRead<Node, Group, Edge> {
   width(): number
   height(): number

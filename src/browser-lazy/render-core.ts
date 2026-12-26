@@ -23,7 +23,7 @@ export async function renderLoadedFamilySvg(
  * lazy stand-in uses. An unlisted name is an error, not a download. */
 const AWAITED_DEPENDENCIES: ReadonlySet<string> = new Set([
   'ELK', 'YAML', 'Agentic layout', 'Forest layout', 'Bundled Inter metrics', 'Layout optimization', 'Authored parser positions',
-  'State comments', 'Indexed crossings', 'Swimlane layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours',
+  'State comments', 'Indexed crossings', 'Swimlane layout', 'Graph layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours',
 ])
 
 export async function renderLoadedFamilySvgWithReceipt(

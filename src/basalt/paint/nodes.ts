@@ -96,10 +96,6 @@ export function isNumericNodeBody(node: Body): boolean {
 }
 /** The writer's admission of a classic numeric body. */
 export function isClassicNumericNodeBody(node: Body): boolean { return classicBody(node) }
-/** The writer's admission of a numeric semantic body. */
-export function isNumericSemanticNodeBody(node: Body): boolean { return numericSemanticBody(node) }
-/** The writer's admission of a semantic path body. */
-export function isSemanticPathNodeBody(node: Body): boolean { return semanticPathBody(node) }
 
 /** These bodies draw their first or only rectangle as the whole source frame;
  * the others derive their outline, even where Float64 makes them coincide. */

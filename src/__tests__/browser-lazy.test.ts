@@ -147,13 +147,13 @@ describe('async browser SVG entry', () => {
     expect(position(1, 5)).toEqual({ line: 5, column: 7 })
     expect(position(2, 3)).toEqual({ line: 6, column: 7 })
   })
-  test.each(['Agentic layout', 'Forest layout'])('replays YAML, %s, ELK, entities, State comments, indexed crossings, the Swimlane layout and the ER frames, arches and detours without changing the admitted request', async producer => {
+  test.each(['Agentic layout', 'Forest layout'])('replays YAML, %s, ELK, entities, State comments, indexed crossings, the Swimlane layout, the graph layout and the ER frames, arches and detours without changing the admitted request', async producer => {
     const { default: descriptor } = await import('../browser-lazy/families/pie.ts')
     const source = 'pie\n "One" : 1'
     // The receipts are compared, so the renders ask for their certificates (plan decision 52).
     const expected = await renderLoadedFamilySvgWithReceipt(source, { certify: true }, descriptor)
     const loaded: string[] = []
-    const names = ['YAML', producer, 'ELK', 'HTML entities', 'Layout optimization', 'Authored parser positions', 'State comments', 'Indexed crossings', 'Swimlane layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours']
+    const names = ['YAML', producer, 'ELK', 'HTML entities', 'Layout optimization', 'Authored parser positions', 'State comments', 'Indexed crossings', 'Swimlane layout', 'Graph layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours']
     const dependencies = names.map(name => {
       const load = async () => { loaded.push(name) }
       return name === 'HTML entities' ? new HtmlEntityTableNotLoadedError('&hearts;', load)

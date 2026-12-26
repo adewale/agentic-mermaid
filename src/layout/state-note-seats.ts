@@ -1,14 +1,14 @@
 // ============================================================================
 // How a placed State note reads beside the states around it.
 //
-// Placement (placeStateNotes in src/layout-engine.ts) seats a note beside its
+// Placement (Basalt's placeStateNotes stage, src/basalt/graph/route/notes.ts) seats a note beside its
 // own state, or across the flow below or above it. The same reading
 // names, after layout, each note that landed beside or nearer another state
 // than its own; verify reports those as NOTE_NEAR_OTHER_STATE, an advisory
 // finding that does not change the drawing's certification.
 // ============================================================================
 
-import type { MermaidGraph, Point, PositionedGraph, PositionedGroup, PositionedStateNote } from '../types.ts'
+import type { MermaidGraph, Point, PositionedGraph, PositionedGroup, PositionedNode, PositionedStateNote } from '../types.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import { resolveLabelContent } from '../shared/display-text.ts'
@@ -564,3 +564,19 @@ function someBoxMeeting({ order, index, reach }: OutwardOrder, run: Rectangle, v
 type FallbackSeat = { x: number; y: number; cost: [number, number, number] }
 const fewerFallbackCost = (a: FallbackSeat['cost'], b: FallbackSeat['cost']): boolean =>
   a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2]
+
+/** Reserved note seats depend only on the actual current scalar frames. */
+export function stateNoteRoomFromFrames(nodes: readonly Pick<PositionedNode, 'id' | 'x' | 'y' | 'width' | 'height'>[], groups: readonly Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height'>[], graph: MermaidGraph, style: ResolvedRenderStyle, noteGap: number): Rectangle[] {
+  if (!graph.stateNotes?.length) return []
+  const across = notesAcrossFlow(graph), stacks = across ? stateNoteStacks(graph, style) : undefined
+  return graph.stateNotes.flatMap(spec => {
+    const anchor = nodes.find(n => n.id === spec.target) ?? groups.find(g => g.id === spec.target)
+    if (!anchor) return []
+    if (stacks) {
+      const { outward, along } = stacks.get(noteSideKey(spec))!, x = anchor.x + (anchor.width - along) / 2
+      return [spec.side === 'left' ? rectangleFromSize(x, anchor.y - outward - noteGap, along, outward + noteGap) : rectangleFromSize(x, anchor.y + anchor.height, along, outward + noteGap)]
+    }
+    const width = stateNoteSize(spec, style).width + noteGap
+    return [spec.side === 'left' ? rectangleFromSize(anchor.x - width, anchor.y, width, anchor.height) : rectangleFromSize(anchor.x + anchor.width, anchor.y, width, anchor.height)]
+  })
+}

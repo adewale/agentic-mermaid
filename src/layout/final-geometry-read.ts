@@ -1,21 +1,7 @@
 import { segmentEntersBox } from '../shared/frame-containment.ts'
-import { graphGroupHeader, routeEntersOrLeavesGroup } from '../graph-group-header.ts'
-import { positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
-import type { Point, PositionedGraph, PositionedGroup } from '../types.ts'
-import type { ResolvedRenderStyle } from '../styles.ts'
+import type { Point } from '../types.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 import type { CertificationFinding, FinalLayoutRead } from './certification.ts'
-
-
-export function positionedHeaderRouteFindings(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): CertificationFinding[] {
-  return layoutHeaderRouteFindings<PositionedGraph['nodes'][number], PositionedGraph['edges'][number], PositionedGroup, NonNullable<PositionedGraph['notes']>[number]>({ get edges() { return positioned.edges }, get groups() { return positioned.groups },
-    groupId: group => group.id, groupWidth: group => group.width, entersOrLeaves: routeEntersOrLeavesGroup,
-    children: group => group.children,
-    concurrency: group => group.concurrencyRegion, sideHeader: group => group.sideHeader, header: group => graphGroupHeader(group, style),
-    edge: edge => edge, points: edge => edge.points,
-    warnings() { const ids = positionedEdgeWarningIds(positioned.edges); return edge => ids.get(edge)! },
-  }, ownership)
-}
 
 export function layoutHeaderRouteFindings<Node, Edge, Group, Note>(read: Pick<FinalLayoutRead<Node, Edge, Group, Note>, 'groups' | 'edges' | 'warnings' | 'concurrency' | 'header' | 'groupWidth' | 'groupId' | 'edge' | 'points' | 'sideHeader' | 'entersOrLeaves' | 'children'>, ownership = true): CertificationFinding[] {
   const failures: CertificationFinding[] = []

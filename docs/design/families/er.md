@@ -45,7 +45,7 @@ the stable `CUSTOMER` endpoint.
 
 `direction TB|BT|LR|RL` (shared grammar in
 `src/shared/direction-statement.ts`) is parsed into `ErDiagram.direction`
-and mapped through `directionToElk` from `src/layout-engine.ts` — the same
+and mapped through `directionToElk` from `src/layout/backend.ts` — the same
 mapping the flowchart engine uses, not a copy.
 
 **Deliberate divergence**: the fork's default ER flow stays **LR** (upstream

@@ -1,24 +1,20 @@
 import { crossesHeaderBesideTitle } from '../../graph-group-header.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
-import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { Direction, Point, PositionedEdge } from '../../types.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import { shapeOutline, type ShapeRoutingInput } from '../../shape-outline.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
-import { nodePaintBounds, shapePaintBounds, paintedStrokeExtent } from '../../scene/bounds.ts'
-import { shape } from '../../scene/marks.ts'
+import { shapePaintBounds, paintedStrokeExtent } from '../../scene/bounds.ts'
 import { formatSvgNumber } from '../../shared/svg-number.ts'
 import { createInkIndex } from '../../shared/ink-index.ts'
-import { routeNeighborhood } from '../route-neighborhood.ts'
-import { createLayoutRouteEdges, ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintRegions } from '../route-marker-clearance.ts'
-import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, paintsAlike, terminalAssignment, type TerminalAssignment, type TerminalEnd, type TerminalPresentation } from '../terminal-assignment.ts'
-import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
+import { routeMarkerPaintRegions } from '../route-marker-clearance.ts'
+import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH, paintsAlike, type TerminalAssignment, type TerminalEnd, type TerminalPresentation } from '../terminal-assignment.ts'
 import { opposingRoutePartners } from '../../shared/edge-overlaps.ts'
 import { countPointPairCrossings } from '../../shared/edge-crossing-pair.ts'
 import { bendCount, CLEARANCE, RECT_LIKE, terminalHookLength } from '../route-geometry.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../../shared/edge-crossings.ts'
 import { hookedElbow } from './shared.ts'
-import { positionedRouteAccess, type PortLaneRead, type PortLaneAccess } from './port-access.ts'
-import { joinTerminal } from './arrival-slots.ts'
+import { type PortLaneRead, type PortLaneAccess } from './port-access.ts'
 
 /** Keeps a member's end off the corners of its face. */
 const MEMBER_FACE_MARGIN = 5
@@ -61,11 +57,6 @@ function shapeSupport(node: ShapeRoutingInput, style: ResolvedRenderStyle, bound
   const border = numericWidth(node.inlineStyle?.['stroke-width'], style.nodeLineWidth)
   if (border === undefined) return undefined
   return bounds(shapeOutline(node, { fill: '#000', stroke: '#000', strokeWidth: String(border) }, style.cornerRadius))
-}
-
-function nodeSupport(node: PositionedNode, style: ResolvedRenderStyle): Rectangle | undefined {
-  return shapeSupport(node, style, outline => nodePaintBounds(shape({ id: node.id, role: 'node', geometry: outline.geometry, paint: outline.paint,
-    ...(outline.childPaints ? { childPaints: outline.childPaints } : {}) })))
 }
 
 /** The same current shape supports, without constructing a Scene mark. */
@@ -242,36 +233,6 @@ export interface BundleGeometryAccess<Node, Edge, Group> extends Pick<PortLaneRe
   neighborhood(): BundleNeighborhood<Edge>
   join(edge: Edge, node: Node, at: Point, end: TerminalEnd): BundleJoin | undefined
   retain(members: readonly Edge[], processed: Set<Edge>): void
-}
-
-export function bundleEdgePaths(edges: PositionedEdge[], nodes: PositionedNode[], groups: PositionedGroup[], direction: Direction, style: ResolvedRenderStyle, terminals: TerminalAssignment = terminalAssignment(edges), chargeWork?: (operations: number) => void): Set<PositionedEdge> {
-  const access = positionedRouteAccess(nodes, edges, groups, style), owned = ownsLayoutRouteInputs(edges, style)
-  let stagedRoster: PositionedEdge[] | undefined, previous: ReadonlyMap<PositionedEdge, Point[]> | undefined, routes: ReturnType<typeof routeNeighborhood> | undefined
-  return bundleGeometry({ ...access, support: node => nodeSupport(node, style),
-    stageMarkers(candidates) {
-      const row = (edge: PositionedEdge) => routes?.ordinal(edge) ?? edges.indexOf(edge)
-      const staged: PositionedEdge[] = owned ? stagedRoster ??= createLayoutRouteEdges(style) : []
-      if (previous && previous.size + candidates.size < edges.length) {
-        for (const edge of previous.keys()) staged[row(edge)] = edge
-        for (const [edge, points] of candidates) staged[row(edge)] = { ...edge, points }
-      } else {
-        staged.length = 0
-        for (const edge of edges) staged.push(candidates.has(edge) ? { ...edge, points: candidates.get(edge)! } : edge)
-      }
-      if (owned) previous = candidates
-      return edge => !routeCandidateMarkerBlocker(edge, candidates.get(edge)!, staged, style, staged[row(edge)]!)
-    },
-    neighborhood() {
-      const index = routeNeighborhood(edges, undefined, true); routes = index
-      return { ...index, trial(changes, check) {
-        let accepted = false
-        try { for (const [edge, points] of changes) index.replace(edge, points); accepted = check(); return accepted }
-        finally { if (!accepted) for (const edge of changes.keys()) index.replace(edge, edge.points) }
-      } }
-    },
-    join(edge, node, at, end) { const copy = { ...edge }; return joinTerminal(copy, node, at, end) ? { points: copy.points, labelPosition: copy.labelPosition } : undefined },
-    retain: retainConstructedBundleRoutes,
-  }, direction, style, terminals, chargeWork)
 }
 
 /** The existing fan/bus producer and trade predicates over explicit handles. */

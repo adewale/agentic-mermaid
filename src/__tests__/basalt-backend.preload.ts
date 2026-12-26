@@ -4,9 +4,10 @@
 //                            families, as in every shipped entry
 //                            (basalt/graph-kit.ts).
 //   AM_TEST_BACKEND=basalt   the same since ER cut over (the unit-basalt job).
-//   AM_TEST_BACKEND=current  the current pipeline serves Flowchart and State,
-//                            for comparing a failure with it. The other
-//                            families have only Basalt.
+//   AM_TEST_BACKEND=current  Basalt still lays them out, having the only
+//                            layouts, but each drawing goes through the Scene
+//                            instead of a staged writer, for comparing a
+//                            failure with it.
 // A request Basalt declines takes the current pipeline, as do the other
 // families and ASCII. A scope a test opens itself (`withBasaltPublicSvg`, a
 // probe renderer, the async native selection) still wins, and `onOriginalPath`
@@ -50,7 +51,7 @@ const installedAfterLoad = <T>(standIn: T, installed: () => T | undefined, slot:
 }
 // These families have no other layout, so `current` needs them too. This runs
 // before the selection: basaltServes answers for the selected pipeline.
-for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'usecase', 'swimlane'] as const) {
+for (const id of ['agentflow', 'architecture', 'c4', 'class', 'er', 'flowchart', 'state', 'usecase', 'swimlane'] as const) {
   if (basaltServes(id)) continue
   const real = () => installedAfterLoad(standIn, () => basaltFamily<PositionedDiagram>(id), id)
   const standIn: BasaltFamily<PositionedDiagram> = { layout: ctx => real().layout(ctx), draw: (marks, ctx) => real().draw!(marks, ctx) }

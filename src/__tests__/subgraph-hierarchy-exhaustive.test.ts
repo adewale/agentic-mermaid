@@ -6,7 +6,6 @@ import { layoutMermaidWithReceipt } from '../agent/index.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import type { ElkNode, ElkExtendedEdge } from 'elkjs'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
@@ -17,8 +16,23 @@ import { resolveRenderStyle } from '../styles.ts'
 import { routeBreaksHeader } from '../graph-group-header.ts'
 import { scanSvgStartTags, decodedSvgAttributeValue } from '../svg-structure.ts'
 import { measureRenderedText, renderedTextReady } from './helpers/rendered-text.ts'
-import { extractEdgesRecursively, type ElkHierarchySegment } from '../layout/passes/elk-edges.ts'
-import type { MermaidGraph, PositionedEdge } from '../types.ts'
+import { joinLayoutSegments } from '../layout/passes/elk-edges.ts'
+import { createPlacementTopology } from '../basalt/graph/place/topology.ts'
+import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import type { MermaidGraph } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+
+/** Basalt's placement input for a graph, read back as the ELK tree its
+ * request-local topology records. */
+function convertToElkFormat(graph: MermaidGraph, options: LayoutEngineOptions = {}): ElkNode {
+  const { target, topology } = createPlacementTopology()
+  const { elkGraph } = prepareGraphPlacement(graph, options, target)
+  const tree = (at: number): ElkNode => {
+    const row = topology.nodes[at]!
+    return { ...row.input, ...(row.children ? { children: row.children.map(tree), edges: row.edges!.map(edge => topology.edges[edge]!.input) } : {}) } as ElkNode
+  }
+  return tree(elkGraph)
+}
 
 beforeAll(renderedTextReady)
 
@@ -34,14 +48,9 @@ test.each([
   ['roundoff corner', [[0, 0], [348.04, 0]], [[348.03999999999996, 20], [400, 20]], [[0, 0], [348.04, 0], [348.04, 20], [400, 20]]],
   ['sub-pixel corner beyond roundoff', [[0, 0], [348.04, 0]], [[348.04001, 20], [400, 20]], [[0, 0], [348.04, 0], [348.04001, 20], [400, 20]]],
 ] as const)('hierarchy extraction preserves ink at a %s', (_name, first, second, expected) => {
-  const graph = parseMermaid('flowchart LR\nA-->B')
-  const segments: ElkHierarchySegment[] = [first, second].map((points, order) => ({
-    id: `part-${order}`, sources: ['A'], targets: ['B'], hierarchySegment: { edgeIndex: 0, order },
-    sections: [{ id: `section-${order}`, startPoint: { x: points[0][0], y: points[0][1] }, endPoint: { x: points[1][0], y: points[1][1] } }],
-  }))
-  const edges: PositionedEdge[] = []
-  extractEdgesRecursively({ id: 'root', edges: segments }, graph, edges, 0, 0)
-  expect(edges[0]!.points.map(point => [point.x, point.y])).toEqual(expected.map(point => [...point]))
+  // Basalt joins each source edge's ordered hierarchy parts with this rule.
+  const parts = [first, second].map((points, order) => ({ order, points: points.map(([x, y]) => ({ x, y })) }))
+  expect(joinLayoutSegments(parts, false).points.map(point => [point.x, point.y])).toEqual(expected.map(point => [...point]))
 })
 
 // The whole bounded model: every ordered pair of distinct endpoints among a
@@ -71,7 +80,7 @@ function nestedGraph(withDirectionOverride: boolean, from: string, to: string): 
 
 function assertCleanHierarchyCase(source: string, from: string, to: string) {
   const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(source).layout.positioned
   const edge = positioned.edges.find(e => e.source === from && e.target === to)
   expect(edge, `${from}->${to} edge should be present`).toBeDefined()
   expect(edge!.points.length).toBeGreaterThanOrEqual(2)
@@ -333,7 +342,7 @@ describe('group titles and hierarchy handling', () => {
     for (const name of [undefined, ...knownStyles()]) {
       const { style, face } = resolveStyleStackWithFace(name)
       const options = { style, styleFace: face }
-      const positioned = layoutGraphSync(parseMermaid(TITLED_GROUPS), options)
+      const positioned = graphLayout(TITLED_GROUPS, name === undefined ? {} : { style: name }).layout.positioned
       const group = positioned.groups.find(candidate => candidate.id === 'edge')!
       const web = positioned.nodes.find(candidate => candidate.id === 'web')!
       const noise = 8 * Number.EPSILON * Math.max(1, positioned.width, positioned.height)
@@ -469,7 +478,7 @@ describe('hierarchy parameter compatibility', () => {
   )
 
   test('nested adjacency retains one feasible sibling order with coherent fixed ports', () => {
-    const graph = parseMermaid(`flowchart LR
+    const source = `flowchart LR
       subgraph Outer
         direction TB
         X[First]
@@ -482,7 +491,8 @@ describe('hierarchy parameter compatibility', () => {
         X --> Z
         Y --> Z
         Z --> A
-      end`)
+      end`
+    const graph = parseMermaid(source)
     const layoutHints = { adjacent: [['Y', 'X']], shortEdges: ['Z->A'] }
     const elk = convertToElkFormat(graph, { layoutHints }), outer = hierarchyScope(elk, 'Outer')
     expect(outer.children!.slice(0, 2).map(node => node.id)).toEqual(['Y', 'X'])
@@ -492,7 +502,7 @@ describe('hierarchy parameter compatibility', () => {
     expect(elk.layoutOptions!['elk.layered.crossingMinimization.forceNodeModelOrder']).toBe('true')
 
     expectSharedHierarchyPorts(graph, { layoutHints }, 1)
-    const positioned = layoutGraphSync(graph, { layoutHints })
+    const positioned = graphLayout(source, { layoutHints }).layout.positioned
     const node = (id: string) => positioned.nodes.find(candidate => candidate.id === id)!
     // This connected same-rank fan-in is a feasible preference witness, not an
     // absolute adjacency guarantee for arbitrary hinted diagrams.
@@ -649,7 +659,7 @@ describe('protected UP synthetic boundary ports', () => {
   // and ran along the strip under its title into Workflow's right face.
   test('arrivals from the left enter an LR group through its left frame', () => {
     const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/xmiksay-mermaid-397.mmd'), 'utf8')
-    const positioned = layoutGraphSync(parseMermaid(source))
+    const positioned = graphLayout(source).layout.positioned
     const flow = positioned.nodes.find(node => node.id === 'flow')!
     for (const from of ['monitor', 'secrets']) {
       const points = positioned.edges.find(edge => edge.source === from && edge.target === 'flow')!.points
