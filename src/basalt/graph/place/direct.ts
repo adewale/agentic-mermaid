@@ -76,18 +76,12 @@ function finiteEmission(...values: number[]): void {
   if (values.some(value => !Number.isFinite(value))) throw new NonFiniteDirectPlacementError()
 }
 
-/** Source dimensions are fitted before kernel primitive admission. Missing
- * and non-finite fields are zero; a genuinely present undefined keeps the
- * source error. The rule is stated here, not imported from the kernel's JSON
- * adapter, which a browser fetches with the solver only when a solve needs it. */
+/** A dimension the solve starts from, fitted to the layout grid when asked.
+ * Missing and non-finite fields are zero. */
 function inputNumber(input: { x?: number; y?: number; width?: number; height?: number }, key: 'x' | 'y' | 'width' | 'height', fit = false): number {
-  if (!(key in input)) return 0
-  // Fitting materializes an inherited dimension just as the source fitBox
-  // does. Unfitted members retain the legacy adapter's own-member read.
-  const value = fit || Object.hasOwn(input, key) ? input[key] : undefined
-  if (value === undefined) throw new TypeError("Cannot read properties of null (reading 'isNumber')")
-  const admitted = fit ? fitSizeToLayoutGrid(value) : value
-  return typeof admitted === 'number' && Number.isFinite(admitted) ? admitted : 0
+  const value = input[key]
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return fit ? fitSizeToLayoutGrid(value) : value
 }
 
 type Frame = { x: number; y: number; snappedX: number; snappedY: number }
