@@ -378,6 +378,18 @@ gone from code and current docs. Dated documents may keep old words.
   contract (`basalt/swimlane/access.ts`) has one implementation. Specialize
   the controller to Basalt's slab and drop the contract.
 
+- [ ] **TRANS-20 — ER charges work its layout no longer does** (`todo`). The
+  work ledger still counts checks that Basalt's ER layout skips, so that every
+  diagram refused at the 400,000 limit stays refused at the same point: the
+  frame checks of a diagram without frames and the reused contact pass
+  (`contactWork`, `extractErLayout`), the reused glyph and shaft ink
+  (`glyphWork`, `inkWork`, `finishErGeometry`), all in
+  `src/basalt/families/er/route.ts`, and the self-relationship scan in
+  `src/basalt/families/er/frames.ts`. Decision 11 deletes such charges at the
+  family's cutover. Deleting them changes which diagrams reach the limit, so
+  the owner reviews that difference first; then delete them with the numbers
+  `repairErFrameRoutes` and `settleErRoutes` return only to be charged.
+
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
   `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
