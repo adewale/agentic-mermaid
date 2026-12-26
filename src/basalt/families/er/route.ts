@@ -7,7 +7,6 @@
  * only authored fields. */
 import { erCardinalityInk, erLabelPillInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
 import { ErLabelWorkLimitError, ErRouteGeometryError } from '../../../er/errors.ts'
-import { erInkIndex } from '../../../er/ink-index.ts'
 import type { ErEntity, PositionedErRelationship } from '../../../er/types.ts'
 import { simplifyPolyline } from '../../../route-contracts.ts'
 import { visitTypedPathSegments } from '../../../scene/bounds.ts'
@@ -15,7 +14,7 @@ import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-pa
 import { segmentThroughShape } from '../../../shape-footprint-crossing.ts'
 import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
-import { chargeComparisons } from '../../../shared/ink-index.ts'
+import { chargeComparisons, createInkIndex } from '../../../shared/ink-index.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, titleOnlyCanvas } from '../../../styles.ts'
@@ -432,12 +431,12 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     charge(glyph.pieces.length)
     return pieceBounds(glyph.pieces)
   }
-  const obstacleQuery = erInkIndex(obstacles, o => o.box, charge, relationships.length * 8)
+  const obstacleQuery = createInkIndex(obstacles, o => o.box, charge, relationships.length * 8)
   // Ink of routes that have not moved is reused.
   const snapshot = () => {
     const currentGlyphs = glyphs(), currentShafts = shafts()
     const bounds = new Map(currentGlyphs.map(g => [g, glyphBox(g)]))
-    return { currentGlyphs, currentShafts, bounds, glyphQuery: erInkIndex(currentGlyphs, g => bounds.get(g)!, charge, currentGlyphs.length), shaftQuery: erInkIndex(currentShafts, s => s.box, charge, currentGlyphs.length) }
+    return { currentGlyphs, currentShafts, bounds, glyphQuery: createInkIndex(currentGlyphs, g => bounds.get(g)!, charge, currentGlyphs.length), shaftQuery: createInkIndex(currentShafts, s => s.box, charge, currentGlyphs.length) }
   }
   let retained = snapshot()
   let changed = false
@@ -662,9 +661,9 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     charge(glyph.pieces.length * 4 + 1)
     return [glyph, moved ? pieceBounds(glyph.pieces) : retained.bounds.get(glyph)!] as const
   }))
-  const glyphQuery = erInkIndex(allGlyphs, glyph => glyphBounds.get(glyph)!, charge, allGlyphs.length + allLabels.length)
-  const shaftQuery = erInkIndex(allShafts, shaft => shaft.box, charge, allGlyphs.length * 4 + allLabels.length)
-  const labelQuery = erInkIndex(allLabels, label => label.box, charge, allLabels.length)
+  const glyphQuery = createInkIndex(allGlyphs, glyph => glyphBounds.get(glyph)!, charge, allGlyphs.length + allLabels.length)
+  const shaftQuery = createInkIndex(allShafts, shaft => shaft.box, charge, allGlyphs.length * 4 + allLabels.length)
+  const labelQuery = createInkIndex(allLabels, label => label.box, charge, allLabels.length)
   for (const glyph of allGlyphs) for (const other of glyphQuery(glyphBounds.get(glyph)!)) {
     charge()
     if (other.index * 2 + other.end <= glyph.index * 2 + glyph.end) continue
