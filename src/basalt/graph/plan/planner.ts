@@ -30,6 +30,7 @@ import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
 import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
 import { createPlanProofs, type PlanProofInput } from './proofs.ts'
 import { hookedElbow } from '../../../layout/passes/shared.ts'
+import { groupTitleStartX } from '../../../shared/group-title.ts'
 import type { RouteStorage } from '../route/model.ts'
 
 const TOL = 0.5
@@ -152,7 +153,13 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const proofInput: PlanProofInput = {
     nodes: rects,
     groups: state.groups.map(group => { const b = state.box(group.box); return { frame: rectOf(b.x, b.y, b.width, b.height), holds: new Set(rects.flatMap((_, node) => centreIn(b, node) ? [node] : [])) } }),
-    titles: state.groups.flatMap(group => { if (!(group.headerHeight > 0)) return []; const b = state.box(group.box); return [rectOf(b.x, b.y, b.width, group.headerHeight)] }),
+    titles: state.groups.flatMap((group, at) => {
+      if (!(group.headerHeight > 0) || group.source.concurrencyRegion) return []
+      const b = state.box(group.box), text = rectOf(groupTitleStartX(b.x, state.setup.style), b.y, group.labelBlock.width, group.headerHeight)
+      // A run vertical on the page crosses the band: along the flow when it runs down the page.
+      const vertical = axis.main === 'y' ? 'along' as const : 'across' as const
+      return [{ band: rectOf(b.x, b.y, b.width, group.headerHeight), vertical, text: vertical === 'along' ? [text.cLo, text.cHi] as const : [text.mLo, text.mHi] as const, group: at }]
+    }),
     bands: bands.map((band, k) => ({ ...band, nodes: bandNodes[k]! })),
     ends: state.edges.map(edge => [nodeIndex.get(edge.presentation.source), nodeIndex.get(edge.presentation.target)] as const),
     visible: state.edges.map(edge => edge.presentation.style !== 'invisible'),

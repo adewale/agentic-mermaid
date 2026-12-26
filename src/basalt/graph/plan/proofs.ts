@@ -27,7 +27,11 @@ export interface PlanProofInput {
   nodes: readonly PlanRect[]
   /** Group frames with the nodes each holds; title bands. */
   groups: readonly { frame: PlanRect; holds: ReadonlySet<number> }[]
-  titles: readonly PlanRect[]
+  /** A group's title band, with what crossing it beside its title needs
+   * (graph-group-header's crossesHeaderBesideTitle): which planner run is
+   * vertical on the page, the painted title's extent along that run's fixed
+   * coordinate, and the group (index into groups). */
+  titles: readonly { band: PlanRect; vertical: 'along' | 'across'; text: readonly [number, number]; group: number }[]
   /** Rank bands along the flow: the node indices each holds. */
   bands: readonly { lo: number; hi: number; nodes: readonly number[] }[]
   /** Each edge's ends (node indices, or undefined for a group end) and whether it draws. */
@@ -88,13 +92,23 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
     if (mHi - mLo <= EPS) return (Math.abs(mLo - f.mLo) < CLEARANCE || Math.abs(mLo - f.mHi) < CLEARANCE) && Math.min(cHi, f.cHi) - Math.max(cLo, f.cLo) > BORDER_RUN
     return false
   }
+  /** The one way a run may meet a title band: a route entering or leaving
+   * the group crosses it edge to edge, vertical on the page, beside the
+   * painted title (graph-group-header's crossesHeaderBesideTitle). */
+  const besideTitle = (source: number | undefined, target: number | undefined, title: PlanProofInput['titles'][number], mLo: number, mHi: number, cLo: number, cHi: number): boolean => {
+    const holds = input.groups[title.group]!.holds
+    if (source === undefined || target === undefined || holds.has(source) === holds.has(target)) return false
+    const b = title.band, [tLo, tHi] = title.text
+    if (title.vertical === 'along') return cHi - cLo <= EPS && mLo <= b.mLo && mHi >= b.mHi && !(cLo > tLo && cLo < tHi)
+    return mHi - mLo <= EPS && cLo <= b.cLo && cHi >= b.cHi && !(mLo > tLo && mLo < tHi)
+  }
   const boxesClear = (edge: number, mLo: number, mHi: number, cLo: number, cHi: number): boolean => {
     const [source, target] = input.ends[edge]!
     for (const band of input.bands) {
       if (band.hi + CLEARANCE < mLo || band.lo - CLEARANCE > mHi) continue
       for (const node of band.nodes) if (node !== source && node !== target && overlaps(input.nodes[node]!, mLo, mHi, cLo, cHi, CLEARANCE)) return false
     }
-    for (const title of input.titles) if (overlaps(title, mLo, mHi, cLo, cHi, 0)) return false
+    for (const title of input.titles) if (overlaps(title.band, mLo, mHi, cLo, cHi, 0) && !besideTitle(source, target, title, mLo, mHi, cLo, cHi)) return false
     for (const group of input.groups) {
       const f = group.frame
       if ((source !== undefined && group.holds.has(source)) || (target !== undefined && group.holds.has(target))) {
