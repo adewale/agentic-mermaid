@@ -1,4 +1,4 @@
-import { routeFinalCheck, swimlaneFinalCheck } from './final-fields.ts'
+import { routeFinalReceipt, swimlaneFinalCheck } from './final-fields.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { withRequestLayoutOptimization, familyLayoutPolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
@@ -100,12 +100,12 @@ function withRouteGraphSvgContinuation<T>(scope: RouteGraphRequest, use: (value:
       () => selectRouteCandidateProduction(producer, (produced, checkTitle, selected) =>
         withRouteTitle(produced.state, produced.canvas, request, title => {
           const checked = checkTitle(title)
-          const uncertifiedLayout = routeFinalCheck(selected().read(), request, strategy).uncertifiedLayout
+          const uncertifiedLayout = routeFinalReceipt(selected().read(), request, strategy)
           const layout = { ...checked, certification: uncertifiedLayout ? undefined : checked.certification, uncertifiedLayout }
           return use({ layout, write: () => ({ output: writeSelectedRoute(produced, title, request), layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
         }))))
     const search = viewportCandidateBindings(trial => {
-      const uncertifiedLayout = routeFinalCheck(trial.selected().read(), request, strategy).uncertifiedLayout
+      const uncertifiedLayout = routeFinalReceipt(trial.selected().read(), request, strategy)
       const layout = { ...trial.layout, certification: uncertifiedLayout ? undefined : trial.layout.certification, uncertifiedLayout }
       return use({ layout, write: () => ({ output: writeSelectedRoute(trial.produced, trial.title, request),
         layout: { ...layout, layoutOptimization: layoutOptimization()?.layoutOptimizationEvidenceOf(request) } }) })
