@@ -7,7 +7,7 @@
 // The parser supports a wider Mermaid edge-syntax range — bidirectional
 // arrows, dotted/thick links, circle/cross endpoint markers, `&` multi-edge
 // chains, and both edge-label syntaxes — and every one of those reaches
-// layoutGraphSync as an ordinary MermaidEdge. These tests pin that the
+// the graph layout as an ordinary MermaidEdge. These tests pin that the
 // heuristics treat the whole supported range uniformly.
 //
 // Deliberately covered in link-grammar.test.ts instead: `~~~` invisible
@@ -18,16 +18,17 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
 import { labelRectangle, shapePorts } from '../route-contracts.ts'
 import { ARROW_HEAD, FLOWCHART_DOTTED_DASH, resolveRenderStyle } from '../styles.ts'
-import type { EdgeMarker, EdgeStyle, PositionedEdge } from '../types.ts'
+import type { EdgeMarker, EdgeStyle, PositionedEdge, PositionedGraph, RenderOptions } from '../types.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 
 function layoutEdges(source: string): PositionedEdge[] {
-  const graph = parseMermaid(source), positioned = layoutGraphSync(graph)
+  const graph = parseMermaid(source), positioned = graphLayout(source).layout.positioned
   expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
   expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
   return positioned.edges
@@ -47,7 +48,7 @@ function isStraight(e: PositionedEdge): boolean {
 
 function geometry(source: string): string {
   const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(source).layout.positioned
   expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
   expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
   return JSON.stringify({
@@ -58,7 +59,7 @@ function geometry(source: string): string {
 
 function zeroHardViolations(source: string): void {
   const graph = parseMermaid(source)
-  const positioned = layoutGraphSync(graph)
+  const positioned = graphLayout(source).layout.positioned
   expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
   expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
   expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
@@ -234,7 +235,7 @@ function expectBalancedTerminalLabelCorridor(
   expect(bendToLabel).toBeCloseTo(labelToTarget, 3)
 }
 
-function stableProductLoopGeometry(positioned: ReturnType<typeof layoutGraphSync>) {
+function stableProductLoopGeometry(positioned: PositionedGraph) {
   expect(positioned.nodes.map(node => node.id).sort()).toEqual(['A', 'B', 'C', 'D'])
   expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual([['A', 'B', undefined], ['B', 'C', 'yes'], ['B', 'D', 'needs work']])
   const round = (n: number) => Math.round(n * 1000) / 1000
@@ -265,12 +266,14 @@ function stableProductLoopGeometry(positioned: ReturnType<typeof layoutGraphSync
   }
 }
 
-const PRODUCT_LOOP_STYLE_OPTIONS = {
-  styleFace: {
-    text: { fontSize: 13, letterSpacing: 0.1 },
-    node: { fontSize: 15, fontWeight: 600, letterSpacing: -0.1, paddingX: 22, paddingY: 14, cornerRadius: 16, lineWidth: 1.5 },
-    edge: { fontSize: 12, fontWeight: 600, letterSpacing: 0.1, lineWidth: 2.25, bendRadius: 12 },
-    group: { fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase' as const, paddingX: 24, paddingY: 18, cornerRadius: 18, borderColor: '#f97316', lineWidth: 1.5 },
+const PRODUCT_LOOP_STYLE_OPTIONS: RenderOptions = {
+  style: {
+    roles: {
+      label: { fontSize: 13, letterSpacing: 0.1 },
+      node: { fontSize: 15, fontWeight: 600, letterSpacing: -0.1, paddingX: 22, paddingY: 14, cornerRadius: 16, lineWidth: 1.5 },
+      edge: { fontSize: 12, fontWeight: 600, letterSpacing: 0.1, lineWidth: 2.25, bendRadius: 12 },
+      group: { fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', paddingX: 24, paddingY: 18, cornerRadius: 18, borderColor: '#f97316', lineWidth: 1.5 },
+    },
   },
 }
 
@@ -320,7 +323,7 @@ describe('property: issue #37 edge vocabulary reaches route contracts uniformly'
           const label = labeled && form.allowsPipeLabel ? '|go|' : ''
           const source = `flowchart ${dir}\n  A[One]\n  B[Two]\n  A ${form.op}${label} B`
           const graph = parseMermaid(source)
-          const positioned = layoutGraphSync(graph)
+          const positioned = graphLayout(source).layout.positioned
           const edge = positioned.edges[0]!
 
           expect(edge.style).toBe(form.style)
@@ -455,8 +458,8 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
     // while tackling #38: the branch spread is good (SW/SE bundle anchors),
     // but the label pill must not ride up into the decision diamond.
     const source = productLoopSource()
-    const positioned = layoutGraphSync(parseMermaid(source), PRODUCT_LOOP_STYLE_OPTIONS)
-    const style = resolveRenderStyle(PRODUCT_LOOP_STYLE_OPTIONS)
+    const { request, layout: { positioned } } = graphLayout(source, PRODUCT_LOOP_STYLE_OPTIONS)
+    const style = resolveRenderStyle(PRODUCT_LOOP_STYLE_OPTIONS, undefined, request.appearance.face)
     const decision = positioned.nodes.find(n => n.id === 'B')!
     const decisionSouth = shapePorts(decision).S.y
     const yes = findEdge(positioned.edges, 'B', 'C')
@@ -488,11 +491,11 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
   })
 
   it('Product Loop geometry is invariant across visible branch style permutations', () => {
-    const baseline = stableProductLoopGeometry(layoutGraphSync(parseMermaid(productLoopSource()), PRODUCT_LOOP_STYLE_OPTIONS))
+    const baseline = stableProductLoopGeometry(graphLayout(productLoopSource(), PRODUCT_LOOP_STYLE_OPTIONS).layout.positioned)
     for (const yesStyle of PRODUCT_LOOP_BRANCH_STYLES) {
       for (const needsWorkStyle of PRODUCT_LOOP_BRANCH_STYLES) {
         const source = productLoopSource(yesStyle.op, needsWorkStyle.op)
-        expect(stableProductLoopGeometry(layoutGraphSync(parseMermaid(source), PRODUCT_LOOP_STYLE_OPTIONS)))
+        expect(stableProductLoopGeometry(graphLayout(source, PRODUCT_LOOP_STYLE_OPTIONS).layout.positioned))
           .toEqual(baseline)
       }
     }
@@ -505,7 +508,7 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
   Q -->|beta path| B[Beta]
   Q -.->|gamma| C[Gamma]`
     const graph = parseMermaid(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     const style = resolveRenderStyle({})
@@ -538,7 +541,7 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
   D --> F
   E --> F`
     const graph = parseMermaid(source)
-    const positioned = layoutGraphSync(graph)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     const style = resolveRenderStyle({})
@@ -579,8 +582,7 @@ describe('syntax range — & multi-edge chains hit the same fan heuristics', () 
   Q{Ready?}
   Q -->|${labelA}| A[Alpha]
   Q -.->|${labelB}| B[Beta]`
-          const graph = parseMermaid(source)
-          const positioned = layoutGraphSync(graph)
+          const positioned = graphLayout(source).layout.positioned
           const style = resolveRenderStyle({})
           const nodes = new Map(positioned.nodes.map(n => [n.id, n]))
           const labelRects: Rectangle[] = []

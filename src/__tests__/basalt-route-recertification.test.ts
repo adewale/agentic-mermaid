@@ -1,18 +1,17 @@
 import { expect, test } from 'bun:test'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { readFileSync } from 'node:fs'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { recertifyReroutedEdge, recertifyReroutedGeometry } from '../route-finishing.ts'
 import { portAt } from '../layout/route-geometry.ts'
 import { hasConstructedBundleRoute, transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
 import type { RouteCertificate } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const straightSource = officialDiagrams().find(row => row.source.trim() === 'flowchart LR\n    Start --> Stop')!.source
 
 test('source recertification keeps actual metadata references and explicit absent-claim publication', () => {
-  const positioned = layoutGraphSync(parseMermaid(straightSource)), edge = { ...positioned.edges[0]! }, saved = edge.routeCertificate
+  const positioned = graphLayout(straightSource).layout.positioned, edge = { ...positioned.edges[0]! }, saved = edge.routeCertificate
   if (!saved || saved.invariant !== 'straight') throw new Error('Missing genuine source straight claim')
   const source = positioned.nodes.find(node => node.id === edge.source), target = positioned.nodes.find(node => node.id === edge.target)
   recertifyReroutedEdge(edge, saved, source, target)
@@ -37,7 +36,7 @@ test('source recertification keeps actual metadata references and explicit absen
 })
 
 test('recertification uses actual private bundle construction, not a copied bundle claim', () => {
-  const source = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!.source, positioned = layoutGraphSync(parseMermaid(source))
+  const source = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#82')!.source, positioned = graphLayout(source).layout.positioned
   const original = positioned.edges.find(edge => edge.routeCertificate?.invariant === 'bundle' && edge.points.length > 2 && hasConstructedBundleRoute(edge))
   if (!original?.routeCertificate) throw new Error('Missing genuine real-source constructed bundle')
   const edge = { ...original }, saved = original.routeCertificate
@@ -54,7 +53,7 @@ test('recertification uses actual private bundle construction, not a copied bund
 })
 
 test('real self-loop side presence survives recertification and scalar handle zero does not skip a real port read', () => {
-  const text = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8'), graph = parseMermaid(normalizeMermaidSource(text).familyText), positioned = layoutGraphSync(graph)
+  const text = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-5060.mmd', import.meta.url), 'utf8'), positioned = graphLayout(text).layout.positioned
   const original = positioned.edges.find(edge => edge.source === edge.target && edge.routeCertificate?.loopSide !== undefined)
   if (!original?.routeCertificate) throw new Error('Missing actual real-source loop side')
   const edge = { ...original }, saved = original.routeCertificate, source = positioned.nodes.find(node => node.id === edge.source)!

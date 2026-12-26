@@ -11,22 +11,77 @@
 import { describe, test, expect } from 'bun:test'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { parseMermaid } from '../parser.ts'
-import { elkLayoutSync } from '../elk-instance.ts'
-import { convertToElkFormat, LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
 import { sharedTrunkConflict } from '../layout/route-lanes.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { auditRouteContracts, invalidEndpointApproaches } from '../route-contracts.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { honorLinkRankDistance } from '../layout/passes/rank-distance.ts'
+import { honorRankGeometry, type LinkRankFallback } from '../layout/passes/rank-distance.ts'
+import { positionedRouteAccess } from '../layout/passes/port-access.ts'
+import { seatMeetingGeometry, type TerminalGeometryAccess } from '../layout/passes/arrival-slots.ts'
+import { seatCaptionGeometry } from '../layout/label-seat.ts'
+import { positionedCaptionAccess } from '../layout/caption-geometry.ts'
+import { indistinctGeometryPairs } from '../layout/route-marker-clearance.ts'
+import { terminalAssignment } from '../layout/terminal-assignment.ts'
+import { countPolylineCrossings } from '../shared/edge-crossings.ts'
+import { resolveRenderStyle } from '../styles.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { minimumLinkRankGap } from '../layout/link-rank-gap.ts'
 import { LayoutCertificationError as RankReconnectCertificationError } from '../layout/certification-error.ts'
-import type { Point, PositionedNode, PositionedEdge, PositionedGroup, RenderOptions } from '../types.ts'
+import type { MermaidGraph, Point, PositionedNode, PositionedEdge, PositionedGroup, RenderOptions } from '../types.ts'
 import { segmentEntersBox } from './helpers/segment-box.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { clipEdgeToShape } from '../shape-clipping.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
+
+/** The shared rank-distance controller Basalt's rank stage calls, wired over
+ * positioned rows as that stage wires it over its storage. */
+function honorLinkRankDistance(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph, fallback: LinkRankFallback = 'refuse'): void {
+  const style = resolveRenderStyle({}), access = positionedRouteAccess(nodes, edges, groups, style), terminals = terminalAssignment(edges)
+  let undo: Array<() => void> | undefined
+  const terminalAccess: TerminalGeometryAccess<PositionedNode, PositionedEdge> = {
+    nodes, edges, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge,
+    setPoints(edge, points) { const saved = edge.points; undo?.push(() => { edge.points = saved }); edge.points = points },
+    setLabel(edge, label) { const saved = edge.labelPosition; undo?.push(() => { edge.labelPosition = saved }); edge.labelPosition = label },
+    checkpoint() {
+      const previous = undo, writes: Array<() => void> = []
+      undo = writes
+      return () => { for (const write of writes.toReversed()) write(); undo = previous }
+    },
+    crossingScore(group) {
+      const involved = new Set(group.map(edge => edges.indexOf(edge)))
+      return () => countPolylineCrossings(edges.map(edge => ({ points: edge.points, visible: edge.style !== 'invisible' })), involved)
+    },
+  }
+  honorRankGeometry({ ...access,
+    setGroupBox(group, frame) { Object.assign(group, frame) },
+    checkpoint(kind) {
+      const allGroups: PositionedGroup[] = []
+      const visit = (values: readonly PositionedGroup[]) => { for (const group of values) { allGroups.push(group); visit(group.children) } }
+      visit(groups)
+      const boxes = kind === 'placement' ? [...nodes, ...allGroups].map(box => ({ box, x: box.x, y: box.y, width: box.width, height: box.height })) : []
+      const routes = edges.map(edge => ({ edge, points: edge.points, labelPosition: edge.labelPosition })), original = new Map(routes.map(row => [row.edge, row.points]))
+      return { beforePoints: edge => original.get(edge)!, commit() {}, rollback() {
+        for (const { box, x, y, width, height } of boxes) Object.assign(box, { x, y, width, height })
+        for (const { edge, points, labelPosition } of routes) { edge.points = points; edge.labelPosition = labelPosition }
+      } }
+    },
+    seat: (placed, assignment, end) => seatMeetingGeometry(terminalAccess, placed, assignment, end),
+    caption: (edge, preferred) => seatCaptionGeometry(positionedCaptionAccess({ nodes, edges, groups }, style), edge, style, preferred),
+    indistinct: () => indistinctGeometryPairs(edges, edge => edge, edge => edge.points, terminalAssignment(edges)),
+  }, graph, terminals, style, fallback)
+}
+
+/** Basalt's storage read back as positioned rows at a stage boundary. */
+function positionedView(state: RouteStorage): { nodes: PositionedNode[]; edges: PositionedEdge[] } {
+  const nodes = state.nodes.map((node, at): PositionedNode => ({ ...state.lanes.nodeShape(at), id: node.source.id, label: node.source.label, shape: node.source.shape }))
+  const edges = state.edges.map((edge): PositionedEdge => ({ ...edge.data, points: state.pathPoints(edge.path).map(point => ({ x: point.x, y: point.y })),
+    labelPosition: edge.label === undefined ? undefined : { x: state.point(edge.label).x, y: state.point(edge.label).y } }) as PositionedEdge)
+  return { nodes, edges }
+}
 import { scanSvgStartTags } from '../svg-structure.ts'
 
 const cases: [string, string][] = [
@@ -63,19 +118,23 @@ const cases: [string, string][] = [
 describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocked rebuilt routes', () => {
   test('uniform long links have their requested span in the placement itself without widening a mixed chain', () => {
     for (const text of ['A ---> B\nB ---> C', 'A ---> B\nB --> C']) {
-      const graph = parseMermaid('flowchart LR\n' + text)
-      const placed = elkLayoutSync(convertToElkFormat(graph)), [a, b, c] = placed.children!
+      // The placement is read before any route stage moves a body.
+      const placements: PositionedNode[][] = []
+      const final = withRouteStageObserver((pass, state) => { if (pass === 'extractEdgesRecursively') placements.push(positionedView(state).nodes) },
+        () => graphLayout('flowchart LR\n' + text, { layoutSafety: 'strict' }).layout.positioned)
       const expected = text.endsWith(' ---> C') ? 136 : 48
-      expect(b!.x! - a!.x! - a!.width!).toBeCloseTo(expected)
-      expect(c!.x! - b!.x! - b!.width!).toBeCloseTo(expected)
-      const final = layoutGraphSync(graph, { layoutSafety: 'strict' })
+      expect(placements.length).toBeGreaterThan(0)
+      for (const [a, b, c] of placements) {
+        expect(b!.x - a!.x - a!.width).toBeCloseTo(expected)
+        expect(c!.x - b!.x - b!.width).toBeCloseTo(expected)
+      }
       expect(final.nodes[1]!.x - final.nodes[0]!.x - final.nodes[0]!.width).toBeCloseTo(136)
     }
   })
 
   test.each(['G ---> A', 'A ---> G'])('a public ELK ancestor link preserves the real outward leaf contact without a rank move: %s', relationship => {
     const source = `flowchart TD\nsubgraph G[Group]\nA[Leaf]\nend\n${relationship}`, graph = parseMermaid(source)
-    const placed = layoutGraphSync(graph, { graphLayout: {} }), edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!
+    const placed = graphLayout(source, { graphLayout: {} }).layout.positioned, edge = placed.edges[0]!, leaf = placed.nodes.find(node => node.id === 'A')!
     expect(graph.edges[0]!.length).toBe(2)
     expect([edge.source, edge.target]).toEqual(relationship.startsWith('G') ? ['G', 'A'] : ['A', 'G'])
     expect(invalidEndpointApproaches(edge, edge.source === 'A' ? leaf : undefined, edge.target === 'A' ? leaf : undefined)).toBe(0)
@@ -117,7 +176,7 @@ describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocke
   for (const [name, src] of cases) {
     test(`${name}: no nodeOverlaps, no edgeThroughNode`, () => {
       const g = parseMermaid(src)
-      const p = layoutGraphSync(g)
+      const p = graphLayout(src).layout.positioned
       expect(p.nodes.map(node => node.id).sort()).toEqual([...g.nodes.keys()].sort())
       expect(p.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(g.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
       const bad = hardViolations(assessLayout(g, p))
@@ -129,7 +188,7 @@ describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocke
   test('packing preserves every requested long-link gap in all four directions', () => {
     const template = (dir: 'LR' | 'RL' | 'TD' | 'BT') =>
       `flowchart ${dir}\n  N2((x))\n  N9 ===>|x| N6\n  N7 ----> N0\n  N2 ---> N7`
-    const mainGap = (positioned: ReturnType<typeof layoutGraphSync>, dir: 'LR' | 'RL' | 'TD' | 'BT'): number => {
+    const mainGap = (positioned: { nodes: readonly PositionedNode[] }, dir: 'LR' | 'RL' | 'TD' | 'BT'): number => {
       const source = positioned.nodes.find(n => n.id === 'N7')!
       const target = positioned.nodes.find(n => n.id === 'N0')!
       switch (dir) {
@@ -141,7 +200,7 @@ describe('honorLinkRankDistance packing: a shove never leaves overlaps or blocke
     }
     for (const dir of ['LR', 'RL', 'TD', 'BT'] as const) {
       const graph = parseMermaid(template(dir))
-      const positioned = layoutGraphSync(graph)
+      const positioned = graphLayout(template(dir)).layout.positioned
       // `---->` parses as length 3: 48 + 2 × (48 + 40) = 224px.
       expect(mainGap(positioned, dir)).toBeGreaterThanOrEqual(223.5)
       expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
@@ -178,7 +237,7 @@ describe('issue #87 link-rank evidence fixtures keep the requested gap', () => {
       const text = readFileSync(join(FIXTURES, fixture.file), 'utf8')
       const direction = /^flowchart (LR|RL|TD|BT)\b/m.exec(text)![1] as 'LR' | 'RL' | 'TD' | 'BT'
       const graph = parseMermaid(text)
-      const positioned = layoutGraphSync(graph)
+      const positioned = graphLayout(text).layout.positioned
       const source = positioned.nodes.find(n => n.id === fixture.source)!
       const target = positioned.nodes.find(n => n.id === fixture.target)!
       const gap = direction === 'LR' ? target.x - (source.x + source.width)
@@ -392,7 +451,7 @@ describe('rank reconnection preserves owned header-safe geometry', () => {
       expect(edges[0]!.points).toBe(original)
       // The last bounded candidate keeps the placement as it was instead.
       const unmoved = structuredClone(before)
-      honorLinkRankDistance(unmoved.nodes, unmoved.edges, unmoved.groups, graph, undefined, undefined, 'unmoved')
+      honorLinkRankDistance(unmoved.nodes, unmoved.edges, unmoved.groups, graph, 'unmoved')
       expect(unmoved).toEqual(before)
       return
     }
@@ -448,14 +507,14 @@ describe('rebuilt feedback routes never share one lane', () => {
     `flowchart ${dir}\n  A ---> B\n  B --> C\n  C -->|retry| A\n  B -->|again| A`,
   ]
   test.each(['LR', 'RL', 'TD', 'BT'] as const)('%s', dir => {
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'honorLinkRankDistance')!, run = pass.run
     // A lane runs along the flow: a vertical run in TD/BT.
     const along = dir === 'TD' || dir === 'BT' ? 'x' : 'y', main = along === 'x' ? 'y' : 'x'
     const runs = (edge: PositionedEdge) => edge.points.slice(1).map((b, i) => [edge.points[i]!, b] as const).filter(([a, b]) => a[along] === b[along])
     for (const source of sources(dir)) {
       let observed: { lanes: string[][]; trunks: string[] } | undefined
-      pass.run = context => {
-        run(context)
+      const observe = (pass: string, state: RouteStorage) => {
+        if (pass !== 'honorLinkRankDistance') return
+        const context = positionedView(state)
         const feedback = context.edges.filter(edge => edge.label)
         const lanes: string[][] = []
         for (let i = 0; i < feedback.length; i++) for (let j = i + 1; j < feedback.length; j++) {
@@ -464,9 +523,9 @@ describe('rebuilt feedback routes never share one lane', () => {
             if (Math.abs(a[along] - c[along]) < 4 && overlap > 1) lanes.push([feedback[i]!.label!, feedback[j]!.label!])
           }
         }
-        observed = { lanes, trunks: feedback.filter(edge => sharedTrunkConflict(edge, context.edges, context.style)).map(edge => edge.label!) }
+        observed = { lanes, trunks: feedback.filter(edge => sharedTrunkConflict(edge, context.edges, state.setup.style)).map(edge => edge.label!) }
       }
-      try { layoutGraphSync(parseMermaid(source)) } finally { pass.run = run }
+      withRouteStageObserver(observe, () => graphLayout(source))
       expect(observed).toEqual({ lanes: [], trunks: [] })
     }
   })
@@ -484,10 +543,12 @@ describe('rebuilt routes stay outside their own endpoint bodies', () => {
     'flowchart TD\n  subgraph G1[group 1]\n    N3["Node 3"]\n    N5["Node 5"]\n  end\n  subgraph G2[group 2]\n    N4(("Node 4"))\n  end\n  N0["Node 0"]\n  N1["Node 1"]\n  N2{"Node 2"}\n  N6["Node 6"]\n  N5 ---> N3\n  N0 --->|"no"| N1\n  N0 --->|"one<br/>two<br/>three"| N5\n  N6 ---> N0\n  N3 ==> N5\n  N6 -.->|"yes"| N0',
   ]
   test.each(sources)('%s', source => {
-    const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'honorLinkRankDistance')!, run = pass.run
     const crossings: string[] = []
-    pass.run = context => {
-      run(context)
+    let observed = 0
+    const observe = (pass: string, state: RouteStorage) => {
+      if (pass !== 'honorLinkRankDistance') return
+      observed++
+      const context = positionedView(state)
       const nodes = new Map(context.nodes.map(node => [node.id, node]))
       for (const edge of context.edges) for (const id of new Set([edge.source, edge.target])) {
         const node = nodes.get(id)!
@@ -496,7 +557,8 @@ describe('rebuilt routes stay outside their own endpoint bodies', () => {
         if (edge.points.slice(1).some((b, i) => segmentThroughShape(edge.points[i]!, b, body))) crossings.push(`${edge.source}->${edge.target} through ${id}`)
       }
     }
-    try { layoutGraphSync(parseMermaid(source)) } finally { pass.run = run }
+    withRouteStageObserver(observe, () => graphLayout(source))
+    expect(observed).toBeGreaterThan(0)
     expect(crossings).toEqual([])
   })
 })

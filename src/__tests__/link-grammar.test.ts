@@ -7,8 +7,11 @@
 import { describe, expect, it } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
 import { renderMermaidSVG } from '../index.ts'
+import type { PositionedGraph } from '../types.ts'
 import { parseRegisteredMermaid as agentParse, serializeMermaid, verifyMermaid } from '../agent/index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
+
+const layoutGraphSource = (source: string): PositionedGraph => graphLayout(source).layout.positioned
 
 function edges(src: string) {
   return parseMermaid(src).edges
@@ -163,9 +166,8 @@ describe('link length is preserved through round-trip', () => {
 
 describe('link length affects layout rank distance', () => {
   it('a longer LR arrow places the target farther away than a base arrow', () => {
-    const { layoutGraphSync } = require('../layout-engine.ts') as typeof import('../layout-engine.ts')
-    const base = layoutGraphSync(parseMermaid('flowchart LR\n  A[One] --> B[Two]'))
-    const long = layoutGraphSync(parseMermaid('flowchart LR\n  A[One] ----> B[Two]'))
+    const base = layoutGraphSource('flowchart LR\n  A[One] --> B[Two]')
+    const long = layoutGraphSource('flowchart LR\n  A[One] ----> B[Two]')
     const gap = (g: typeof base): number => {
       const a = g.nodes.find(n => n.id === 'A')!
       const b = g.nodes.find(n => n.id === 'B')!
@@ -212,9 +214,8 @@ describe('link length is honored across a feedback (back) edge', () => {
     `flowchart ${dir}\n  A[One] ${op} B[Two]\n  B --> C[Three]\n  C --> A`
 
   it('a lengthened forward edge still pushes its target despite a back edge (LR)', () => {
-    const { layoutGraphSync } = require('../layout-engine.ts') as typeof import('../layout-engine.ts')
-    const base = layoutGraphSync(parseMermaid(cyclic('LR', '-->')))
-    const long = layoutGraphSync(parseMermaid(cyclic('LR', '---->')))
+    const base = layoutGraphSource(cyclic('LR', '-->'))
+    const long = layoutGraphSource(cyclic('LR', '---->'))
     const gap = (g: typeof base): number => {
       const a = g.nodes.find(n => n.id === 'A')!
       const b = g.nodes.find(n => n.id === 'B')!
@@ -253,7 +254,7 @@ describe('link length is honored across a feedback (back) edge', () => {
 // rank constraints (target → source), so lengthening it widens the return span
 // without pulling the upstream target through the cycle.
 describe('a lengthened feedback edge sets minimum rank distance', () => {
-  const gap = (layout: ReturnType<typeof layoutGraphSync>, dir: 'LR' | 'RL' | 'TD' | 'BT', first: string, last: string): number => {
+  const gap = (layout: PositionedGraph, dir: 'LR' | 'RL' | 'TD' | 'BT', first: string, last: string): number => {
     const a = layout.nodes.find(n => n.id === first)!
     const b = layout.nodes.find(n => n.id === last)!
     switch (dir) {
@@ -267,8 +268,8 @@ describe('a lengthened feedback edge sets minimum rank distance', () => {
   it('widens a reciprocal pair in all four directions while staying feedback', () => {
     for (const dir of ['LR', 'RL', 'TD', 'BT'] as const) {
       const source = (op: string) => `flowchart ${dir}\n  A --> B\n  B ${op} A`
-      const base = layoutGraphSync(parseMermaid(source('-->')))
-      const long = layoutGraphSync(parseMermaid(source('---->')))
+      const base = layoutGraphSource(source('-->'))
+      const long = layoutGraphSource(source('---->'))
       expect(gap(long, dir, 'A', 'B')).toBeGreaterThanOrEqual(223.5)
       expect(gap(long, dir, 'A', 'B')).toBeGreaterThan(gap(base, dir, 'A', 'B') + 80)
       expect(long.edges[1]!.routeCertificate?.routeClass).toBe('feedback')
@@ -283,8 +284,8 @@ describe('a lengthened feedback edge sets minimum rank distance', () => {
   it('widens the return span of a three-node cycle', () => {
     for (const dir of ['LR', 'RL', 'TD', 'BT'] as const) {
       const source = (op: string) => `flowchart ${dir}\n  A --> B\n  B --> C\n  C ${op} A`
-      const base = layoutGraphSync(parseMermaid(source('-->')))
-      const long = layoutGraphSync(parseMermaid(source('---->')))
+      const base = layoutGraphSource(source('-->'))
+      const long = layoutGraphSource(source('---->'))
       expect(gap(long, dir, 'A', 'C')).toBeGreaterThanOrEqual(223.5)
       expect(gap(long, dir, 'A', 'C')).toBeGreaterThan(gap(base, dir, 'A', 'C') + 40)
       expect(long.edges[2]!.routeCertificate?.routeClass).toBe('feedback')
@@ -379,8 +380,7 @@ describe('link length is honored across subgraph boundaries', () => {
       expect(mainGap(long, dir, 'A', 'B')).toBeGreaterThan(mainGap(base, dir, 'A', 'B') + 40)
     }
     // route class is unchanged — still a cross-hierarchy link, just spaced further.
-    const { layoutGraphSync } = require('../layout-engine.ts') as typeof import('../layout-engine.ts')
-    const pos = layoutGraphSync(parseMermaid(tpl('LR', '---->')))
+    const pos = layoutGraphSource(tpl('LR', '---->'))
     expect(pos.edges[0]!.routeCertificate?.routeClass).toBe('cross-hierarchy')
   })
 
@@ -394,8 +394,7 @@ describe('link length is honored across subgraph boundaries', () => {
       expect(long.warnings.filter(w => w.code.startsWith('ROUTE_'))).toEqual([])
       expect(mainGap(long, dir, 'S1', 'T')).toBeGreaterThan(mainGap(base, dir, 'S1', 'T') + 40)
     }
-    const { layoutGraphSync } = require('../layout-engine.ts') as typeof import('../layout-engine.ts')
-    const pos = layoutGraphSync(parseMermaid(tpl('LR', '---->')))
+    const pos = layoutGraphSource(tpl('LR', '---->'))
     expect(pos.edges[0]!.routeCertificate?.routeClass).toBe('container')
   })
 
@@ -425,8 +424,7 @@ describe('link length is honored across subgraph boundaries', () => {
 
 describe('variable-length links interact correctly with the straightener', () => {
   it('a long dotted arrow still straightens and keeps its dotted style', () => {
-    const pos = parseMermaid('flowchart LR\n  A[One] -..-> B[Two]')
-    const positioned = (require('../layout-engine.ts').layoutGraphSync)(pos)
+    const positioned = layoutGraphSource('flowchart LR\n  A[One] -..-> B[Two]')
     const e = positioned.edges[0]!
     expect(e.style).toBe('dotted')
     expect(e.points.length).toBe(2) // straight

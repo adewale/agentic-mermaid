@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { contractBipartiteBlocks } from '../layout/junction-contraction.ts'
 import { parseMermaid } from '../parser.ts'
 import type { Point, PositionedGraph, PositionedNode } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const ids = (prefix: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${prefix}${i}`)
 const product = (from: string, to: string, n: number, op = '-->'): string => `${ids(from, n).join(' & ')} ${op} ${ids(to, n).join(' & ')}`
@@ -102,7 +102,7 @@ describe('dense complete-bipartite layouts above the cost thresholds', () => {
   for (const { name, source, flow } of cases) {
     test(`${name}: every authored edge keeps its identity on a shared, one-way bus`, () => {
       const graph = parseMermaid(source)
-      const positioned: PositionedGraph = layoutGraphSync(graph)
+      const positioned: PositionedGraph = graphLayout(source).layout.positioned
       // The receipt names the relaxation and the graph actually laid out.
       expect(positioned.layoutCost?.relaxed[0]).toBe('junction-contraction')
       expect(positioned.layoutCost?.estimate.edges).toBe(graph.edges.length)

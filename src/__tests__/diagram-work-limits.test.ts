@@ -4,7 +4,6 @@ import type { ElkNode } from 'elkjs'
 import { parseMermaid } from '../parser.ts'
 import { renderMermaidSVG, renderMermaidASCII, parseSequenceDiagram as parseTypedSequenceDiagram } from '../index.ts'
 import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import * as elkAdapter from '../elk-instance.ts'
 import * as terminalGrid from '../ascii/grid.ts'
@@ -123,16 +122,6 @@ describe('graph work admission', () => {
       expect(verified.checks?.renderability).toBe('failed')
       expect(verified.warnings).toContainEqual({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('DIAGRAM_WORK_LIMIT') })
     }
-  })
-
-  test('programmatic graphs are bounded before graph conversion', () => {
-    const graph = parseMermaid('flowchart TD\nA --> B')
-    graph.edges = Array.from({ length: 5001 }, () => ({ ...graph.edges[0]! }))
-    const elk = spyOn(elkAdapter, 'elkLayoutSync').mockImplementation(() => { throw new Error('ELK started before work admission') })
-    try {
-      expect(() => layoutGraphSync(graph)).toThrow(/DIAGRAM_WORK_LIMIT.*edges/)
-      expect(elk).not.toHaveBeenCalled()
-    } finally { elk.mockRestore() }
   })
 
   test('counts existing containers when later source statements add nodes', () => {

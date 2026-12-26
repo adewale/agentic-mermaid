@@ -9,8 +9,10 @@ import type { AgentflowBody } from '../agentflow/types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { MermaidSyntaxError, parseAgentflowModel, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { positionResolvedFamily } from '../positioning.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import type { PositionedGraph } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
@@ -178,12 +180,13 @@ test('AgentFlow typed metadata and identity edits keep family-owned records and 
 })
 
 test('collapsed flows retarget cross-boundary edges while the editable model keeps their children', () => {
-  const body = parseAgentflow(`${source}\nwriter@{ view: collapsed }
+  const collapsed = `${source}\nwriter@{ view: collapsed }
 linkStyle default interpolate step
 linkStyle 0 interpolate linear stroke:red
 linkStyle 1 interpolate basis stroke:blue
 linkStyle 2 interpolate cardinal stroke:green
-transfer@{ curve: linear }`)
+transfer@{ curve: linear }`
+  const body = parseAgentflow(collapsed)
   const original = structuredClone(body.graph)
   const projected = projectAgentflowGraph(body)
   expect(body.graph.nodes.has('write')).toBe(true)
@@ -193,7 +196,8 @@ transfer@{ curve: linear }`)
   expect(projected.edges.find(edge => edge.id === 'transfer')).toMatchObject({ source: 'writer', target: 'publish', curve: 'linear' })
   expect([...projected.linkCurves!]).toEqual([['default', 'step'], [0, 'basis'], [1, 'cardinal']])
   expect(projected.edges.map((_, index) => resolveEdgeInlineStyle(index, projected)?.stroke)).toEqual(['blue', 'green'])
-  expect(layoutGraphSync(projected).edges.map(edge => edge.curve)).toEqual(['basis', 'linear'])
+  const positioned = positionResolvedFamily('agentflow', resolveRenderRequestForExecution(collapsed, {}, 'svg')).positioned as PositionedGraph
+  expect(positioned.edges.map(edge => edge.curve)).toEqual(['basis', 'linear'])
   expect(body.graph).toEqual(original)
 })
 
