@@ -2513,6 +2513,22 @@ disagreeing is an invariant bug; (6) the two-hourly perf check adds the repeat-r
 comparison against the reference (`cold.mjs paired warm corpus`). Left with the owner: how
 an invalid style value that applies to nothing drawn is treated.
 
+**89. The owner's yeses of 26 December, about 23:55 UTC ("Yes to all, fix pele-3 first").**
+(1) ER's compatibility work charges are deleted with the limit outcomes the ER lane listed:
+no real diagram changes; over 7,224 generated ER sizes, 62 refused at the route work limit now
+draw and 8 still-refused ones change from the label limit to the route limit (decision 87,
+item 6). (2) Planner-native route proofs: the next round fixes pele-3 (its under-title runs and
+crossings, its certification downgrade and its second render) before adoption of
+skip-with-construction comes back to the owner (decision 75). (3) The construct lane's two
+decision-88 branches (`basalt/layer-reuse`, `basalt/edge-names`) are pushed. (4) The internal
+'current' graph-kit selection and its unit mode are removed; one focused test keeps the
+agreement of Basalt's staged SVG writer and the Scene drawing over the real diagrams, since
+both stay live. (5) An authored style value Agentic Mermaid cannot use is refused in every
+output when it applies to something drawn, and drawn with a `verify` warning when it applies
+to nothing drawn (an unused `classDef`, a style for a missing node, `font-size` on a space
+block); ER's width fallback refuses as before. (6) Edges without an author's id are named one
+way across SVG, certificates, layout JSON, ASCII and `verify`.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),

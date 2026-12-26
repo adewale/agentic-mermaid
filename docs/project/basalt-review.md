@@ -4062,3 +4062,27 @@ Response:
 - How to confirm: `git grep -w` finds none of the five; typecheck and lint clean; marker-clearance and route tests pass; digest `941988ad53012461` unchanged.
 
 Response:
+
+## Round 37 — 2026-12-26: the next integration candidate (basalt-backend 8e91793b3 with ER, `basalt/construct` cb3bb807a, `basalt/g7-reference` 35d941bb3; local ee63f2ef8, against round 36's 2d55eafd9)
+
+Concentrated on what no round had seen: ER's commits after round 35 (b0785dd65, 0246f8192, d5df92369, 3bc6da369) and the merge e2fc67d4d, whose resolution dropped batch 9's three re-checks of authored style in ER's router; construct's R36-1/R36-2 fixes (76ad00ec0, a96f0e22d) and cb3bb807a; and how the merges combine. Reviewer A (correctness and safety): no findings. 669 real and hostile diagrams × 19 surfaces equal at both revisions, no cross-render leak; 44 ER cases × 11 surfaces (hostile stroke widths, several classes, `classDef default`, unused and unknown-target styles, frames with self-relationships, escaping) equal including refusal messages, apart from the two frame self-loops the base crashes on; every ER layout route (SVG, PNG, strict, sketch, layout JSON, verify, lazy chunk) passes through `admitErModel`, ASCII checks the same styles, only a test helper calls `erModel` directly; lazy-path SVG equals Node's on 8 frame and arch cases; R31-1's boundary byte-identical to round 36. Reviewer B (design, size and speed): two minor findings, both confirmed in cross-examination and by the integrator's check. Non-test src +1,588/-4,421 over the candidate.
+
+### R37-1. Minor. The ELK adapter's comment says direct placement uses the same number rule; since R35-3 they differ
+
+- Where: `src/elk-layered/kernel/json.ts:33-35` (doc comment on `layoutPrimitiveNumber`); `src/basalt/graph/place/direct.ts:79-85` (`inputNumber`).
+- Claim: the comment says direct placement "states the same primitive rule for itself". Since d5df92369, `inputNumber` reads a present `undefined` as 0, while `layoutPrimitiveNumber` throws on it. The two still agree on a missing member, NaN, ±Infinity and non-numbers. The code is right (the change is recorded as a contract change); the comment is false.
+- Evidence: code read at ee63f2ef8; d5df92369 changed `direct.ts` and its test but not this comment. No output changes (full corpus equal; no caller row has a present-undefined dimension).
+- Suggested change: say that direct placement reads plain numbers and maps missing, undefined and non-finite values to 0, or drop the cross-reference.
+- How to confirm: read the comment against `inputNumber`.
+
+Response:
+
+### R37-2. Minor. `src/er/ink-index.ts` only renames a shared function; ER's cutover left it in place
+
+- Where: `src/er/ink-index.ts:1` (`export { createInkIndex as erInkIndex } from '../shared/ink-index.ts'`), imported by `src/basalt/families/er/route.ts:10`, `labels.ts:5`, `arches.ts:6`.
+- Claim: a forwarding-only rename (decision 9 rules these out) whose only importers are Basalt's ER modules; C4 imports `createInkIndex` directly. It has no bundle-boundary role: the lazy ER redirect matches only demands, frames, arches and detours under `basalt/families/er`, and `scripts/build/runtime-render-contract.ts:429-430` redirects the shared file by resolved path, so a direct import is redirected the same way. Already present at 2d55eafd9; the new `arches.ts` added a third importer.
+- Evidence: `git grep erInkIndex` over src, eval, scripts, tests, the tsup configs and website/src: the three ER files only.
+- Suggested change: delete the file and import `createInkIndex` from `src/shared/ink-index.ts` in the three ER modules.
+- How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
+
+Response:
