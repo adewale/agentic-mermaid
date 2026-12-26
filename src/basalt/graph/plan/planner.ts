@@ -21,6 +21,7 @@ import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { routeNodeShape } from '../route/data.ts'
 import { createRouteProducerLanes } from '../route/contract-lanes.ts'
+import { createRouteSelfLoopRouter } from '../route/self-loops.ts'
 import { laneSearchGeometry } from '../../../layout/route-lanes.ts'
 import { containerRouteGeometry } from '../../../route-contracts.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
@@ -394,9 +395,19 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   }
   planContainers(state, report)
   planFeedback(state, report, sign)
+  planLoops(state, report)
   normalizeKept(state, report)
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
+}
+
+/** Self-loops, by the house's loop router once every other route is
+ * written: each takes the side and arc its allocation proves. */
+function planLoops(state: RouteStorage, report: GapPlanReport): void {
+  const loops = report.status.flatMap((status, at) => status === 'kept:loop' ? [at] : [])
+  if (!loops.length) return
+  const route = createRouteSelfLoopRouter(state)
+  for (const at of loops) if (route(at)) report.status[at] = 'loop'
 }
 
 /** The routes the plan keeps lose the collinear and occluded points ELK's
