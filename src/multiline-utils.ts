@@ -173,7 +173,7 @@ function displayRunAttributes(seg: DisplayRun, fontWeight = 400): string[] {
   return attrs
 }
 
-export function renderDisplayRuns(segments: readonly DisplayRun[], fontWeight = 400, observe?: XmlScalarObserver): string {
+function renderDisplayRuns(segments: readonly DisplayRun[], fontWeight = 400, observe?: XmlScalarObserver): string {
   if (segments.length === 0) return ''
 
   // If all segments are unstyled, just escape

@@ -41,7 +41,7 @@ export function emittedDefaultTextBands(input: EmittedDefaultTextPlacement): Rea
 
 /** Existing fitted-band arithmetic, also used for each actual written line or
  * positioned fragment. The genuine preparation retains allocation reserves. */
-export function emittedTextBand(width: number, height: number, x: number, baseline: number, fontSize: number, anchor: string, ink: Readonly<{ left: number; right: number; below: number }>): Readonly<{ allocation: Rectangle; occupied: Rectangle }> | undefined {
+function emittedTextBand(width: number, height: number, x: number, baseline: number, fontSize: number, anchor: string, ink: Readonly<{ left: number; right: number; below: number }>): Readonly<{ allocation: Rectangle; occupied: Rectangle }> | undefined {
   const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x
   const centre = baseline - fontSize * 0.35
   const allocation = rectangleFromEdges(left, centre - height / 2, left + width, centre + height / 2)
