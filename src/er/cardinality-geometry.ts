@@ -1,6 +1,6 @@
 import type { Cardinality } from './types.ts'
 import type { Geometry, MarkPaint, ScenePoint } from '../scene/ir.ts'
-import { nodePaintBounds, unionSceneBounds } from '../scene/bounds.ts'
+import { expandSceneBounds, geometryBounds, lineStrokeReadBounds, nodePaintBounds, paintedStrokeExtent, unionSceneBounds } from '../scene/bounds.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
 
 export interface ErCardinalityPiece { geometry: Geometry; paint: MarkPaint }
@@ -122,9 +122,15 @@ export function erCardinalityInk(point: ScenePoint, toward: ScenePoint, cardinal
   const paint = { stroke: '#000', strokeWidth: String(lineWidth + 0.25) }
   const pieces = erCardinalityPieces(point, toward, cardinality, paint)
   const bounds: Rectangle[] = []
-  for (const piece of pieces) {
-    const bound = nodePaintBounds({ kind: 'shape', id: 'cardinality', role: 'cardinality', geometry: piece.geometry, paint: piece.paint })
-    if (!bound || ![bound.x, bound.y, bound.right, bound.bottom].every(Number.isFinite)) return undefined
+  // Every piece of a glyph has the one stroke, so its reach is read once. Only
+  // the parent diamond has joins, and it is the only polygon.
+  const extent = paintedStrokeExtent(paint, cardinality === 'parent')
+  if (extent === undefined) return pieces.length ? undefined : bounds
+  for (const { geometry } of pieces) {
+    const box = geometryBounds(geometry)
+    if (!box) return undefined
+    const bound = geometry.kind === 'line' ? lineStrokeReadBounds(box, field => geometry[field], extent, undefined) : expandSceneBounds(box, extent)
+    if (!Number.isFinite(bound.x) || !Number.isFinite(bound.y) || !Number.isFinite(bound.right) || !Number.isFinite(bound.bottom)) return undefined
     bounds.push(bound)
   }
   return bounds
