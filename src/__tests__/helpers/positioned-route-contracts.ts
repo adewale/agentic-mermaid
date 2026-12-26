@@ -17,10 +17,9 @@ import { feedbackDetourKind, shortenFeedbackRouteGeometry, tightenOuterFeedbackG
 import { CLEARANCE, EPS, allocateRoutePorts, buildRouteLaneContext, classifyRoutes, flattenGroups, indexRouteNodes, invalidEndpointApproaches, isStraightenable,
   setRoutePoints, withinLayoutPreferenceBudget, type Axis, type LabelMetricsStyle, type LaneContext } from '../../layout/route-geometry.ts'
 import { countRouteCrossings, diamondSpreadLane, diamondSpreadTargetPortConstraint, directLaneGeometryBlockers, findLabelSlot, hasDirectLaneBlocker, laneContextFor,
-  routeAddsCrossings, routePairContact, routeThroughNodeGeometry, satisfiesDiamondSpreadTargetPortConstraint, sharedTrunkConflict, straightGeometryLaneFor, tryStraighten, zLabelSlots,
+  routeAddsCrossings, routePairContact, routeThroughNodeGeometry, satisfiesDiamondSpreadTargetPortConstraint, sharedTrunkConflict, straightGeometryLaneFor, tryStraighten,
   type LaneProofRead } from '../../layout/route-lanes.ts'
 import { laneMarkerBlocker, ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeCandidateMarkersClear, routeMarkerPaintRegions } from '../../layout/route-marker-clearance.ts'
-import { routeNeighborhood } from '../../layout/route-neighborhood.ts'
 import { createSelfLoopGeometryRouter } from '../../layout/route-self-loops.ts'
 import { terminalAssignment, type TerminalAssignment } from '../../layout/terminal-assignment.ts'
 import { clearanceBoxes, routeClearanceFindings } from '../../route-clearance.ts'
@@ -48,8 +47,6 @@ export function positionedLaneRead(ctx: LaneContext): LaneProofRead<PositionedNo
       const indexed = index && cell !== null, from = indexed ? index.offsets[cell] ?? 0 : 0, to = indexed ? index.offsets[cell + 1] ?? 0 : ctx.nodes.length
       for (let at = from; at < to; at++) yield ctx.nodes[indexed ? index.ordinals[at]! : at]!
     },
-    lanePeers: (axis, cross, lo, hi) => ctx.routeIndex?.nearLane(axis.cross, cross, lo, hi) ?? ctx.edges,
-    routePeers: points => ctx.routeIndex?.nearRoute(points) ?? ctx.edges,
     channelPredicate() { const channels = ctx.routeChannelGeometry; return channels ? (edge, axis, cross, lo, hi) => routeChannelMayBlock(channels, edge, axis.cross, cross, lo, hi, CLEARANCE, EPS) : undefined },
     spreadLane: (edge, source, axis) => diamondSpreadLane(edge, source, ctx, axis),
     cacheCrossings: () => Boolean(ctx.nodeLaneIndexes && !customTextMeasurementActive()),
@@ -108,7 +105,6 @@ export function applyRouteContracts(
   const classes = classifyRoutes(graph)
   const { axis, ctx } = buildRouteLaneContext(positioned, graph, style, classes, edge => bundled.has(edge) && hasConstructedBundleRoute(edge), Boolean(options?.preserveLabels))
   ctx.fixedLabels = Boolean(options?.preserveLabels)
-  if (ctx.edges.length >= 16 && ownsLayoutRouteInputs(ctx.edges, style)) ctx.routeIndex = routeNeighborhood(ctx.edges, new Set(), true)
   const { nodeMap, sourceOf, targetOf, someIncoming } = routeContractIncidence({ nodes: positioned.nodes, edges: positioned.edges, id: node => node.id, edge: edge => edge })
   const terminals = positioned.terminals ?? terminalAssignment(positioned.edges)
   ctx.terminals = terminals
@@ -155,7 +151,7 @@ export function applyRouteContracts(
     marker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
     throughNode: edge => routeThroughNodeGeometry(lanes, edge), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
     crossings: (edge, points, limit) => countRouteCrossings(points, edge, ctx, limit),
-    findSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx), labelSlots: edge => zLabelSlots(edge, ctx),
+    findSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx), labelSlots: edge => (start, end) => findLabelSlot(edge, start, end, ctx),
     caption: (edge, preferred) => { seatCaption(edge, ctx, ctx.style, preferred) },
     spreadConstraint: (edge, source, target, axis) => diamondSpreadTargetPortConstraint(edge, source, target, ctx, axis),
     tightenFeedback, shortenFeedback,

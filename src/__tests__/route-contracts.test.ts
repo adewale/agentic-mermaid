@@ -1862,7 +1862,7 @@ describe('directLaneBlockers (unit)', () => {
     })
     // The caller passes the axis, so the proof itself reads the context from
     // its node index on.
-    const expected = ['nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'routeIndex', 'edges']
+    const expected = ['nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'edges']
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
       expect(trace.splice(0)).toEqual(expected)

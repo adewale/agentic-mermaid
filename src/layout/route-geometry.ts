@@ -1,5 +1,4 @@
 import { formatSvgNumber } from '../shared/svg-number.ts'
-import type { routeNeighborhood } from './route-neighborhood.ts'
 import type { TerminalAssignment } from './terminal-assignment.ts'
 import { type NodeLaneIndex } from '../shared/node-lane-index.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
@@ -454,9 +453,6 @@ export interface LaneContext {
   nodeLaneIndexes?: { x?: NodeLaneIndex | null; y?: NodeLaneIndex | null }
   /** Owner invalidation follows every route write; labels remain live. */
   routeChannelGeometry?: RouteChannelGeometry
-  /** Only during private route production. Every route write and rollback
-   * in this interval goes through setRoutePoints. */
-  routeIndex?: ReturnType<typeof routeNeighborhood>
   /** The caller's terminal assignment; otherwise the one recorded for `edges`. */
   terminals?: TerminalAssignment
 }
@@ -600,10 +596,9 @@ export function invalidateRouteGeometry(ctx: Pick<LaneContext, 'routeChannelGeom
   ctx.routeChannelGeometry?.delete(edge)
 }
 
-export function setRoutePoints(ctx: Pick<LaneContext, 'routeChannelGeometry' | 'routeIndex'>, edge: PositionedEdge, points: Point[]): void {
+export function setRoutePoints(ctx: Pick<LaneContext, 'routeChannelGeometry'>, edge: PositionedEdge, points: Point[]): void {
   invalidateRouteGeometry(ctx, edge)
   edge.points = points
-  ctx.routeIndex?.replace(edge, points)
 }
 
 export function indexRouteNodes(nodes: readonly PositionedNode[]): Map<string, PositionedNode> {

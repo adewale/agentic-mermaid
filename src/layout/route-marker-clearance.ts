@@ -1,6 +1,5 @@
 import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../graph-connectors.ts'
 import { routeScratch, withRouteScratch } from './route-scratch.ts'
-import { packedBounds } from './route-neighborhood.ts'
 import { inflateRectangle, rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 import { formatSvgNumber } from '../shared/svg-number.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
@@ -182,8 +181,6 @@ interface MarkerPeers {
   index?: MarkerPeerIndex<RetainedPeer>
   layoutStyle?: LabelMetricsStyle
   style?: RecordRevision
-  paint?: Pick<LabelMetricsStyle, 'lineWidth' | 'edgeStrokeColor' | 'edgeBendRadius'>
-  writes?: Set<number>
 }
 let markerExecutions: WeakMap<object, MarkerPeers> | undefined
 
@@ -262,17 +259,11 @@ function markerIndex<Entry extends MarkerIndexEntry>(entries: Entry[]): MarkerPe
   }
 }
 
-function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle, writes?: Set<number>): MarkerPeerIndex<RetainedPeer> | undefined {
+function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetricsStyle): MarkerPeerIndex<RetainedPeer> | undefined {
   if (!ownsLayoutRouteInputs(peers, style)) return undefined
   const retained = markerExecutions!.get(peers)!
-  // In the private pass only width, colour and bend radius determine the
-  // marker projection. At every owner transition check the whole record.
-  const tracked = writes && retained.writes === writes
-  const sameStyle = tracked && retained.paint
-    ? Object.is(retained.paint.lineWidth, style.lineWidth) && Object.is(retained.paint.edgeBendRadius, style.edgeBendRadius)
-      && retained.paint.edgeStrokeColor === style.edgeStrokeColor
-    : retained.style !== undefined && sameRevision(retained.style, style)
-  if (!sameStyle || retained.entries.length !== peers.length || retained.writes !== writes) retained.index = undefined
+  const sameStyle = retained.style !== undefined && sameRevision(retained.style, style)
+  if (!sameStyle || retained.entries.length !== peers.length) retained.index = undefined
   const refresh = (order: number) => {
     const peer = peers[order]!
     const prior = retained.entries[order]
@@ -287,22 +278,10 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
     if (prior && slots(prior) === slots(entry)) retained.index?.replace(entry)
     else retained.index = undefined
   }
-  // A write set belongs to just one route-production pass. The first
-  // lookup, a different owner, a style change and any ordinary live query
-  // all require full validation. Only that same writer can report deltas.
-  if (writes && tracked && retained.index) {
-    for (const order of writes) refresh(order)
-  } else {
-    for (let order = 0; order < peers.length; order++) refresh(order)
-  }
+  for (let order = 0; order < peers.length; order++) refresh(order)
   retained.entries.length = peers.length
   retained.index ??= markerIndex(retained.entries)
   if (!sameStyle) retained.style = recordRevision(style)
-  if (writes && (!tracked || !sameStyle)) {
-    retained.paint = { lineWidth: style.lineWidth, edgeBendRadius: style.edgeBendRadius, edgeStrokeColor: style.edgeStrokeColor }
-  }
-  retained.writes = writes
-  writes?.clear()
   return retained.index
 }
 
@@ -311,7 +290,7 @@ function indexedMarkerPeers(peers: readonly PositionedEdge[], style: LabelMetric
  * Unchanged endpoint occurrences keep their existing proof/status, while a
  * changed one must separate from ALL peers and its staged opposite marker. */
 export function laneMarkerBlocker(ctx: LaneContext, edge: PositionedEdge, points: readonly Point[], peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
-  return checkMarkers(edge, points, ctx.edges, ctx.style, peerOwner, ctx.routeIndex?.changes)
+  return checkMarkers(edge, points, ctx.edges, ctx.style, peerOwner)
 }
 
 export function routeCandidateMarkerBlocker(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge = edge): RouteBlocker | undefined {
@@ -327,12 +306,12 @@ export interface GeometryMarkerPeers<Edge> {
   query?(bounds: Rectangle): readonly GeometryMarkerPeer<Edge>[] | undefined
 }
 
-function checkMarkers(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge, writes?: Set<number>): RouteBlocker | undefined {
+function checkMarkers(edge: PositionedEdge, points: readonly Point[], peers: readonly PositionedEdge[], style: LabelMetricsStyle, peerOwner: PositionedEdge): RouteBlocker | undefined {
   let indexed: MarkerPeerIndex<RetainedPeer> | undefined
   return geometryCandidateMarkerBlocker(edge, edge, points, {
     edges: peers, geometry: peer => peer,
     shares: (a, b, end) => terminalAssignment(peers).shares(a, b, end),
-    query(bounds) { indexed ??= indexedMarkerPeers(peers, style, writes); return indexed?.query(bounds) },
+    query(bounds) { indexed ??= indexedMarkerPeers(peers, style); return indexed?.query(bounds) },
   }, style, peerOwner)
 }
 
@@ -445,4 +424,66 @@ function refreshRetainedMarkerPeers<Edge>(retained: GeometryMarkerRetention<Edge
   retained.index ??= markerIndex(retained.entries)
   if (!sameStyle) retained.style = recordRevision(style)
   return retained.index
+}
+
+/** A fixed roster of route or marker bounds. The tree occupies
+ * 2N rows of four doubles. Branch i has children 2i and 2i+1. Leaves N..2N
+ * follow spatial order, but their boxes stay in roster order for direct
+ * access. Refit touches only the moved leaf's ancestors. */
+function packedBounds(n: number, bounds: (index: number) => Rectangle, temporary: boolean, pad?: number) {
+  const boxes = routeScratch(Float64Array, 8 * n, temporary)
+  const order = routeScratch(Uint32Array, n, temporary)
+  function write(row: number, b: Rectangle): void {
+    boxes[row] = b.x; boxes[row + 1] = b.y; boxes[row + 2] = b.right; boxes[row + 3] = b.bottom
+  }
+  function row(i: number): number {
+    return 4 * (i < n ? i : n + order[i - n]!)
+  }
+  function refit(i: number): void {
+    const left = row(i * 2), right = row(i * 2 + 1), parent = 4 * i
+    boxes[parent] = Math.min(boxes[left]!, boxes[right]!)
+    boxes[parent + 1] = Math.min(boxes[left + 1]!, boxes[right + 1]!)
+    boxes[parent + 2] = Math.max(boxes[left + 2]!, boxes[right + 2]!)
+    boxes[parent + 3] = Math.max(boxes[left + 3]!, boxes[right + 3]!)
+  }
+  for (let i = 0; i < n; i++) {
+    order[i] = i
+    write(4 * (n + i), bounds(i))
+  }
+  // Sort-tile-recursive packing in two dimensions. Sort once per axis,
+  // without allocating child arrays or sorting again on a route change.
+  const stripe = Math.ceil(Math.sqrt(n))
+  order.sort((a, b) => boxes[4 * (n + a)]! - boxes[4 * (n + b)]!)
+  for (let i = 0; i < n; i += stripe) {
+    order.subarray(i, i + stripe).sort((a, b) => boxes[4 * (n + a) + 1]! - boxes[4 * (n + b) + 1]!)
+  }
+  for (let i = n - 1; i > 0; i--) refit(i)
+  function replace(leaf: number, box: Rectangle): void {
+    write(row(leaf), box)
+    for (let parent = Math.floor(leaf / 2); parent; parent = Math.floor(parent / 2)) refit(parent)
+  }
+  function read(leaf: number): Rectangle {
+    const offset = row(leaf)
+    return rectangleFromEdges(boxes[offset]!, boxes[offset + 1]!, boxes[offset + 2]!, boxes[offset + 3]!)
+  }
+  function near(offset: number, b: Rectangle): boolean {
+    // Marker bounds already include their numerical tolerance. Keep their
+    // strict overlap distinct from the inclusive route proximity test.
+    if (pad === undefined) return boxes[offset]! < b.right && boxes[offset + 2]! > b.x
+      && boxes[offset + 1]! < b.bottom && boxes[offset + 3]! > b.y
+    return boxes[offset]! <= b.right + pad && boxes[offset + 2]! + pad >= b.x
+      && boxes[offset + 1]! <= b.bottom + pad && boxes[offset + 3]! + pad >= b.y
+  }
+  function query(before: Rectangle, after?: Rectangle): number[] {
+    const hits: number[] = []
+    function visit(i: number): void {
+      const offset = row(i)
+      if (!near(offset, before) && !(after && near(offset, after))) return
+      if (i >= n) hits.push(order[i - n]!)
+      else { visit(i * 2); visit(i * 2 + 1) }
+    }
+    if (n) visit(1)
+    return hits
+  }
+  return { order, replace, read, query }
 }

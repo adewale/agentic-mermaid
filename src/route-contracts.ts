@@ -5,7 +5,7 @@ import type { BundleRouteGeometry } from './layout/bundle-routes.ts'
 import type { RoutePortAllocation } from './layout/route-geometry.ts'
 import type { StraightenAttempt, DiamondSpreadTargetPortConstraint } from './layout/route-lanes.ts'
 import { CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, attachSpan, axisPoint, bendCount, facingSide, hasFacetAttachments, isMonotoneStaircase, isStraightenable, onRectPerimeter, orthogonalizeResidualDiagonals, perpendicularAxis, portAt, routesCrossOrOverlap, shapePorts, simplifyPolyline, terminalHookLength, type Axis, type CrossSpan, type LabelMetricsStyle } from './layout/route-geometry.ts'
-import { dedupeBlockers, edgeId, portSharpness, zLabelSlots } from './layout/route-lanes.ts'
+import { dedupeBlockers, edgeId, portSharpness } from './layout/route-lanes.ts'
 import { routeScratch } from './layout/route-scratch.ts'
 import { routeMeetsSelfLoop } from './layout/route-self-loops.ts'
 import { type TerminalAssignment } from './layout/terminal-assignment.ts'
@@ -405,7 +405,7 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     // label-free probe and lazily compute the unchanged route's crossing count.
     const unlabeled = read.unlabelled(edge)
     let priorCrossings: number | undefined
-    let labelSlot: ReturnType<typeof zLabelSlots> | undefined
+    let labelSlot: ((start: Point, end: Point) => Point | null) | undefined
     // A successful candidate's first geometry/label write immediately returns.
     // Until then this Boolean proof depends only on the source leg and which
     // probe owns the label/self-exclusion rules. Keep its cache inside this

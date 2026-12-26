@@ -13,7 +13,7 @@ import { shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
-import { laneMarkerBlocker, ownsLayoutRouteInputs } from './route-marker-clearance.ts'
+import { laneMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
 import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGeometryGroupFrame } from './label-conflicts.ts'
@@ -58,8 +58,6 @@ function positionedLaneProofRead(ctx: LaneContext): LaneProofRead<PositionedNode
       const indexed = index && cell !== null, from = indexed ? index.offsets[cell] ?? 0 : 0, to = indexed ? index.offsets[cell + 1] ?? 0 : ctx.nodes.length
       for (let at = from; at < to; at++) yield ctx.nodes[indexed ? index.ordinals[at]! : at]!
     },
-    lanePeers: (axis, cross, lo, hi) => ctx.routeIndex?.nearLane(axis.cross, cross, lo, hi) ?? ctx.edges,
-    routePeers: points => ctx.routeIndex?.nearRoute(points) ?? ctx.edges,
     channelPredicate() { const channels = ctx.routeChannelGeometry; return channels ? (edge, axis, cross, lo, hi) => routeChannelMayBlock(channels, edge, axis.cross, cross, lo, hi, CLEARANCE, EPS) : undefined },
     spreadLane: (edge, source, axis) => diamondSpreadLane(edge, source, ctx, axis),
     cacheCrossings: () => Boolean(ctx.nodeLaneIndexes && !customTextMeasurementActive()),
@@ -380,14 +378,6 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
 }
 
 type Obstacle = { x: number; y: number; w: number; h: number; x1: number; y1: number; gap: number }
-
-/** Z candidates for one edge see the same nodes, captions and shafts until
- * the first write ends the search. Each leg still clips that ordered list to
- * its own band. A caller or host measurement may change obstacles mid-search. */
-export function zLabelSlots(edge: PositionedEdge, ctx: LaneContext) {
-  const fixed = ownsLayoutRouteInputs(ctx.edges, ctx.style) ? { obstacles: undefined } : undefined
-  return (start: Point, end: Point) => searchLabelSlot(edge, start, end, ctx, fixed)
-}
 
 function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext, fixed?: { obstacles: Obstacle[] | undefined }): Point | null {
   return searchLabelGeometrySlot(positionedLaneProofRead(ctx), edge, start, end, fixed)
