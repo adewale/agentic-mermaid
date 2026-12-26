@@ -405,11 +405,13 @@ gone from code and current docs. Dated documents may keep old words.
 
 - [ ] **TRANS-19 — The old graph painter behind Flowchart and State**
   (`todo`). Swimlane and Agentflow draw only from Basalt's rows, and refuse a
-  layout a host edited (owner, Basalt plan decisions 51 and 61). Flowchart's
-  and State's Scene, sketch looks, strict layout safety, layout JSON and
-  `verify` still come from `src/renderer.ts`, because their old layout still
-  serves some renders. This ends when that layout is gone and `renderer.ts`'s
-  painter with it. The growth the owner accepted in decision 46 (Swimlane
+  layout a host edited (owner, Basalt plan decisions 51 and 61). Since
+  decision 71 Flowchart and State do too: their hooks take Basalt's layout
+  (`src/basalt/flowchart-state-layout.ts`) and draw its retained rows, so
+  their Scene, sketch looks, strict layout safety, layout JSON, `verify`, PNG
+  and terminal output read it under every selection, and no entry reaches
+  `src/renderer.ts`'s graph painter or `layoutGraphSync`. This ends when that
+  painter and the old layout are deleted with the tests that call them. The growth the owner accepted in decision 46 (Swimlane
   +14.5%, Agentflow +14.7%) is almost all Basalt's own layout, writer and
   paint code, which a default drawing runs. Use Case +7.2% and Architecture
   +6.8% also pass the 2% gate, for other reasons, so the cutover's pull

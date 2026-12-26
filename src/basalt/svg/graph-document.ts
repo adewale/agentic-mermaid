@@ -46,7 +46,7 @@ import { certifyWrittenGraphPaint } from './paint-read.ts'
 import { createReadPaintRecorder } from './paint-recorder.ts'
 import { compoundRead, connectorPathRead, connectorRead, iconPathRead, pathRead, pointsRead, scalarRead } from './read-records.ts'
 import { visitSemanticPathRefs } from './semantic-path.ts'
-import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, subgraphGroupTag } from './group-tags.ts'
+import { edgeLabelGroupTag, iconGroupTag, imageGroupTag, nodeGroupTag, stateNoteGroupTag, subgraphGroupTag } from './group-tags.ts'
 import { lowerRouteRectangleDrawing, partNames, prepareRouteDrawing, requestAppearance, routeDrawingReads, type RouteDrawingData, type RouteDrawingFactories, type RouteRectangleDrawing } from './route-graph-source.ts'
 
 type Point = Readonly<{ x: number; y: number }>
@@ -488,7 +488,7 @@ export function writeRouteGraphSvg(data: RouteDrawingData, request: ResolvedRend
     graphNodeGroup: r => group(nodeGroupTag(r, r.role), r.publicId, r.id, 'node', r.children),
     graphSubgraphGroup: r => group(subgraphGroupTag(r, 'group'), r.publicId, r.id, 'group', r.children),
     graphEdgeLabelGroup: r => group(edgeLabelGroupTag(r), undefined, r.id, 'edge-label', r.children),
-    graphStateNoteGroup: r => group(`<g${attribute('class', 'state-note') + attribute('data-id', r.publicId) + attribute('data-target', r.target) + attribute('data-side', r.side) + attribute('data-role', 'note')}>`, r.publicId, r.id, 'note', r.children),
+    graphStateNoteGroup: r => group(stateNoteGroupTag(r, 'note'), r.publicId, r.id, 'note', r.children),
     graphHeaderBand: band,
     graphConnector: refuse, connector: refuse, group: refuse, pathArtwork: refuse, documentOpen: refuse, documentContent: refuse, documentText: refuse, definitions: refuse,
   }

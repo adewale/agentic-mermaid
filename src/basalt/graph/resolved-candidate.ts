@@ -1,4 +1,10 @@
-import { routeFinalCheck, swimlaneFinalCheck } from './final-fields.ts'
+import { routeFinalCheck, swimlaneFinalCheck, swimlanePositionedGraph } from './final-fields.ts'
+import { retainedRoutePositionedGraph, retainRouteDrawing } from './retained-drawing.ts'
+import type { FamilyLayoutContext } from '../../agent/family-registry.ts'
+import { finishPositionedGraph } from '../../layout/positioned-values.ts'
+import { DEFAULTS } from '../../layout/geometry.ts'
+import { frontmatterTitle } from '../../mermaid-source.ts'
+import type { PositionedGraph } from '../../types.ts'
 import { withGraphLayoutDecisionObserver, type GraphLayoutDecision } from '../../layout/backend.ts'
 import { withRequestLayoutOptimization, familyLayoutPolicy, retainRequestGraphLayoutDecision } from '../../positioning.ts'
 import type { ViewportSearchRead } from '../../layout/flowchart-viewport-search.ts'
@@ -7,9 +13,9 @@ import { writeSelectedRoute } from './checked-route.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { layoutOptimization } from '../../layout/optimization-context.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
-import { withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
+import { routeGraphContextScope, withResolvedRouteGraphRequest, type RouteGraphRequest, type RouteGraphProducer, type RouteProduction, type ProducedRoute } from './resolved-produce.ts'
 import { authoredWidthsWritable } from './authored-widths.ts'
-import { applyRouteTitle, withRouteTitle, type RouteTitle } from './route/title.ts'
+import { applyRouteTitle, projectRouteTitle, withRouteTitle, type RouteTitle } from './route/title.ts'
 import { selectRouteCandidateProduction, type PreparedMember, type CertifiedRouteLayoutEvidence, type CertifiedRouteSelection } from './candidate-selection.ts'
 
 export interface CertifiedRouteSvgResult {
@@ -18,32 +24,35 @@ export interface CertifiedRouteSvgResult {
   readonly layout: CertifiedRouteLayoutEvidence
 }
 
-interface ViewportTrial {
-  readonly producer: RouteGraphProducer
-  readonly produced: ProducedRoute
+interface ViewportTrial<Request extends ResolvedRenderRequest | undefined = ResolvedRenderRequest> {
+  readonly producer: RouteGraphProducer<Request>
+  readonly produced: ProducedRoute<Request>
   readonly title: RouteTitle | undefined
   readonly layout: CertifiedRouteLayoutEvidence
   readonly selected: () => CertifiedRouteSelection
   readonly nodes: readonly number[]
 }
 
-/** Search results keyed by the actual production. */
-function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
-  const trials = new Map<RouteProduction, ViewportTrial>()
-  const facts = (handle: RouteProduction) => {
+/** Search results keyed by the actual production. `title` places each
+ * production's title band: the request's, unless the scope has none. */
+function viewportCandidateBindings<T, Request extends ResolvedRenderRequest | undefined = ResolvedRenderRequest>(consume: (trial: ViewportTrial<Request>) => T,
+  title: (produced: ProducedRoute<Request>) => RouteTitle | undefined = produced => applyRouteTitle(produced.state, produced.canvas, produced.request!)) {
+  type Handle = RouteProduction<Request>
+  const trials = new Map<Handle, ViewportTrial<Request>>()
+  const facts = (handle: Handle) => {
     const trial = trials.get(handle)
     if (!trial) throw new TypeError('Viewport selection requires its actual checked candidate')
     const input = (trial.produced.state).final
     return { trial, input }
   }
-  const width = (handle: RouteProduction) => { const { input, trial } = facts(handle); return input.geometry.boxes.width[trial.produced.canvas]! }
-  const height = (handle: RouteProduction) => { const { input, trial } = facts(handle); return input.geometry.boxes.height[trial.produced.canvas]! }
-  const read: ViewportSearchRead<RouteProduction, number> = {
+  const width = (handle: Handle) => { const { input, trial } = facts(handle); return input.geometry.boxes.width[trial.produced.canvas]! }
+  const height = (handle: Handle) => { const { input, trial } = facts(handle); return input.geometry.boxes.height[trial.produced.canvas]! }
+  const read: ViewportSearchRead<Handle, number> = {
     width, height,
     nodes: handle => facts(handle).trial.nodes,
     labelWidth: (handle, at) => facts(handle).input.nodes[at]!.labelBlock?.width,
     label: (handle, at) => facts(handle).input.nodes[at]!.source.label,
-    nonRegressing: (first, other) => layoutOptimization()?.nonRegressingAlternativeRead<RouteProduction, PreparedMember, number>(first, other, {
+    nonRegressing: (first, other) => layoutOptimization()?.nonRegressingAlternativeRead<Handle, PreparedMember, number>(first, other, {
       width, height,
       edges: handle => facts(handle).input.edges.map((_, at) => at),
       style: (handle, at) => facts(handle).input.edges[at]!.presentation.style,
@@ -53,18 +62,31 @@ function viewportCandidateBindings<T>(consume: (trial: ViewportTrial) => T) {
     }) ?? false,
   }
   return {
-    place(producer: RouteGraphProducer): RouteProduction {
+    place(producer: RouteGraphProducer<Request>): Handle {
       return selectRouteCandidateProduction(producer, (produced, checkTitle, selected) => {
-        const title = applyRouteTitle(produced.state, produced.canvas, produced.request)
-        const layout = checkTitle(title)
+        const placed = title(produced)
+        const layout = checkTitle(placed)
         const input = (produced.state).final
-        trials.set(produced, { producer, produced, title, layout, selected, nodes: input.nodes.map((_, at) => at) })
+        trials.set(produced, { producer, produced, title: placed, layout, selected, nodes: input.nodes.map((_, at) => at) })
         return produced
       })
     },
     read,
-    use(handle: RouteProduction): T { const value = facts(handle); return consume(value.trial) },
+    use(handle: Handle): T { const value = facts(handle); return consume(value.trial) },
   }
+}
+
+/** Basalt's Flowchart or State layout from a family layout context alone,
+ * for the family's layout hook: the Scene adapter's scope and selection,
+ * without a request. The positioning seam keeps its text measurement, layout
+ * optimization and decision observers around the hook. */
+export function layoutRouteGraphFromContext(family: 'flowchart' | 'state', context: FamilyLayoutContext): PositionedGraph {
+  const scope = routeGraphContextScope(family, context)
+  if (scope.layoutKind === 'swimlane') return scope.withSwimlane(drawing => retainRouteDrawing(drawing, swimlanePositionedGraph(drawing)))
+  const title = frontmatterTitle(context.source.frontmatter), padding = context.renderOptions.padding ?? DEFAULTS.padding
+  const search = viewportCandidateBindings<PositionedGraph, undefined>(trial => finishPositionedGraph(retainedRoutePositionedGraph(trial.selected().read())),
+    produced => projectRouteTitle(produced.state, produced.canvas, title, padding))
+  return scope.withViewportCandidateSearch(search.place, search.read, search.use)
 }
 
 /** The existing default bounded strategy policy on cold, uncontracted actual

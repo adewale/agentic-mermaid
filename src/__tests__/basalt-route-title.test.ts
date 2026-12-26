@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test'
 import '../index.ts'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths } from '../basalt/graph/route/index.ts'
+import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths } from '../basalt/graph/route/index.ts'
 import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import { applyRouteTitle } from '../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { withGraphPlacementInputObserver, translatePositionedGraph } from '../layout-engine.ts'
-import { resolvedRenderExecutionPlanOf, resolvedFamilyRenderContextOf, resolveRenderRequestForExecution, type RenderExecutionResolutionOptions } from '../render-contract.ts'
+import { translatePositionedGraph } from '../layout-engine.ts'
+import { placedRoutes } from './helpers/placed-routes.ts'
+import type { RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { withTextMeasurementExecution, createTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { hasDefaultPixelTextMeasurement } from '../shared/prepared-text.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
@@ -20,29 +18,7 @@ import type { RenderOptions, PositionedNode, PositionedGroup, PositionedEdge, Po
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 function routeRequest(source: string, options: RenderOptions = {}, resolution: RenderExecutionResolutionOptions = {}) {
-  const request = resolveRenderRequestForExecution(source, options, 'svg', undefined, resolution), plan = resolvedRenderExecutionPlanOf(request), context = resolvedFamilyRenderContextOf(request)
-  let selected: RouteStorage | undefined
-  withGraphPlacementInputObserver(event => {
-    if (selected) return
-    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
-      for (const group of values) {
-        const at = identities.intern({ id: group.id, role: 'group', parent })
-        for (const id of group.nodeIds) parents.set(id, at)
-        groups(group.children, at)
-      }
-    }
-    groups(event.graph.subgraphs)
-    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
-    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
-    selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
-  }, () => withTextMeasurementExecution(plan.textMeasurement, () => {
-    if (!plan.family.layout) throw new Error('Missing actual family layout producer')
-    plan.family.layout({ source: request.source, ...context })
-  }))
-  if (!selected) throw new Error('Source did not execute real direct placement')
-  return { state: selected, request }
+  return placedRoutes(source, options, resolution)
 }
 
 function project(state: RouteStorage) {

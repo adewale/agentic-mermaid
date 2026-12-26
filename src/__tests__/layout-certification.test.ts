@@ -169,28 +169,6 @@ describe('bounded final layout certification', () => {
     }
   })
 
-  test.each([false, true])('optional order search preserves the last mandatory recovery with balanced=%s', balanced => {
-    const first = LAYOUT_PIPELINE[0]!, run = first.run
-    let mandatory = 0, optional = 0
-    first.run = context => {
-      const relaxed = context.elkResult?.layoutOptions?.['elk.layered.crossingMinimization.forceNodeModelOrder'] === 'false'
-      if (relaxed) optional++
-      else mandatory++
-      if (relaxed || mandatory < 3) throw new Error('rejected geometry candidate')
-      run(context)
-    }
-    try {
-      // LAYOUT_PIPELINE is the original pipeline's pass list.
-      const result = onOriginalPath(() => withPerformanceExperiments([], () => renderMermaidSVGWithReceipt('flowchart LR\nA --> B', {
-        graphLayout: { ...(balanced ? { quality: 'balanced' as const } : {}) },
-      })))
-      expect(mandatory).toBe(3)
-      expect(optional).toBe(0)
-      expect(result.svg).toContain('data-id="A"')
-      if (balanced) expect(result.receipt.layoutOptimization?.additionalProducerCalls).toBe(0)
-    } finally { first.run = run }
-  })
-
   test('optional geometry cannot cross a published symmetry rounding boundary', () => {
     const { graph, first, style } = crossingWitness()
     const other = { ...first, width: first.width - 1 }
