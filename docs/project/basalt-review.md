@@ -3929,7 +3929,7 @@ Reviewer A (correctness and safety): no findings. 669 real diagrams and hostile 
 - Suggested change: keep one mode. Either always defer (delete the `certified` parameter and `inspectPaint`'s extrema fold), or draw debug with `certified: true` passed directly (not via the process-wide `withCertificationAsked`) and delete the getter and `capturedTextMeasurement`.
 - How to confirm: `git grep capturedTextMeasurement` finds nothing, or `drawDirect` has no `certified` parameter; debug layout JSON and certificates byte-equal over the corpus.
 
-Response:
+Response: fixed in 49cc10182: a direct drawing builds its certificate records only when they are asked for (a `certified` flag; layout debug asks directly, not through the process-wide flag); the deferred getter and `capturedTextMeasurement` are deleted. Always-defer was measured first and made `certify: true` 1.25% slower, so it was not taken; two extrema folds remain, one per mode, held equal by crisp-drawing.test.ts.
 
 ### R33-2. Minor. The default shell's stylesheet and scope template are split across two module singletons, a flag and two equality guards
 
@@ -3939,7 +3939,7 @@ Response:
 - Suggested change: compute the phased default stylesheet and its scope template once with the default shell (in `common-header.ts`, so `theme.ts` need not import the scoper) and carry them on it; pass the template straight through; delete `defaultScoping`, `defaultShellScoping`, `CommonHeader.default` and both guards. The colour-phase shortcut can go only if the body's resolver is also carried on the shell.
 - How to confirm: `git grep -n "defaultShellScoping\|readonly default:"` finds nothing; SVG digests unchanged over the 34 look/option/theme cells; `property-svg-style-scope.test.ts` passes.
 
-Response:
+Response: fixed in 6b2878e26: the phased default stylesheet and its scope template are computed once with the default shell and carried on its header; `defaultScoping`, `defaultShellScoping`, `CommonHeader.default` and both equality guards are deleted. The colour-phase key shortcut stays: 320 direct drawings use it.
 
 ## Round 34 — 2026-12-26: the decision-71/78 batch (`basalt/construct` c6eeb4926 against basalt-backend 6d0a59d10)
 

@@ -90,6 +90,19 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — Batch 8: review round 33's fixes
+
+- Merge of `basalt/r33-fixes` `6b2878e26` (R33-1, R33-2; design, identical
+  output). G's narrower final check was withdrawn (decision 85) and is not in
+  this batch. One CI pass on the integration machine. Output: digest unchanged
+  in three modes; G1a passes; G1b 818 renders, 0 differ; 656 real diagrams
+  base-identical across 16 looks, receipts, strict, verify, layout JSON
+  (25,584 rows), late and certified receipts (7,872), PNG (3,936); 34,768
+  themed SVGs; 4,200 generated sources; 8,000 post-selection faults identical
+  to base. Units 21,245/0 in three modes; ci-local fails only the Firefox/WebKit
+  rows. Speed: no measurable change on the 217 or the 439 (first render
+  0.999-1.002, repeat 0.998-1.001). Heap flat. Index gzip -69 B.
+
 ### 2026-12-26 — Decisions 71 and 78: Basalt serves every Flowchart/State consumer; the old painter and layout are deleted
 
 - Merge of `basalt/construct` `c6eeb4926`. Basalt now serves every Flowchart and
