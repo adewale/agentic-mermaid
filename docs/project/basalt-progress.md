@@ -95,7 +95,9 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   values, 9,500 + 6,808 generated inputs, 0 differences. Units 21,241/0 in
   three modes; ci-local fails only the four Firefox/WebKit rows. Speed against
   `290d0115a`: first render 0.957, repeat 0.806, with receipt 0.967 (eight
-  orders); Agent H's twin harness 0.937 [0.920, 0.954] on the 217. Payload:
+  orders, but two base copies beside one candidate copy, a design that reads
+  the lone copy about 5% slow, so these understate the gain); Agent H's twin
+  harness 0.937 [0.920, 0.954] on the 217 is the unbiased figure. Payload:
   Flowchart and State +1.7 kB gzip (accepted by decision 73), request counts
   unchanged; 100 of 217 Flowchart/State diagrams and all 21 Swimlanes no longer
   load the layered solver. Heap: the 600-render gate figure rises 1.4 kB a
