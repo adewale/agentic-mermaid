@@ -30,7 +30,7 @@ import type { Direction, EdgeMarker, EdgeStyle, MermaidEdge, MermaidGraph, Merma
 export { parseStyleProps } from './shared/style-props.ts'
 import { detectCompatibilityGraphFamilyFromFirstLine } from './shared/family-router.ts'
 import { classifyMermaidFamilyFromFirstLine } from './family-detection.ts'
-import { checkedFlowchartStyleProps, coalesceFlowchartLines, independentFlowchartRows, flowchartGroupPosition, type FlowchartLineGroup, commaInNodeId, continuesNodeId, findTextArrow, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartNodeIdLength, flowchartRegionAt, flowchartStatementSpans, labelReferencesAsEntityCodes, labelTextHoldsDelimiter, matchFlowchartLink, matchTextArrow, subgraphTitleUnreadable } from './flowchart-lexer.ts'
+import { checkedFlowchartStyleProps, coalesceFlowchartLines, flowchartGroupPosition, type FlowchartLineGroup, commaInNodeId, continuesNodeId, findTextArrow, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartNodeIdLength, flowchartRegionAt, flowchartStatementSpans, labelReferencesAsEntityCodes, labelTextHoldsDelimiter, matchFlowchartLink, matchTextArrow, subgraphTitleUnreadable } from './flowchart-lexer.ts'
 import { consumeClassShorthandPrefix,
   MERMAID_IDENTIFIER_SOURCE } from './shared/mermaid-identifiers.ts'
 import { metadataText, readMetadataBlock } from './shared/metadata-yaml.ts'
@@ -155,14 +155,6 @@ export function splitInlineHeaderStatements(line: string): { header: string; sta
  * keep matching and the label normalizer restores '\n'.
  */
 function coalesceStatementLines(lines: string[]): Array<{ text: string; source: FlowchartLineGroup; breaks?: number[] }> {
-  if (independentFlowchartRows(lines)) {
-    const rows = []
-    for (let line = 0; line < lines.length; line++) {
-      const raw = lines[line]!, text = raw.trim()
-      if (text && !text.startsWith('%%')) rows.push({ text, source: { text: raw, line } })
-    }
-    return rows
-  }
   return coalesceFlowchartLines(lines).flatMap(group => {
     const text = group.text.trim()
     if (!text || text.startsWith('%%')) return []
@@ -1496,23 +1488,6 @@ function parseEdgeLine(
   // here as well for labels containing unmatched quote-like characters, where
   // the conservative splitter intentionally leaves the line intact.
   let remaining = line.trim().replace(/;\s*$/, '').trim()
-  // The most common complete production can be emitted without constructing
-  // node-group arrays or edge intermediates. Its restricted ASCII identifiers
-  // contain no class suffix, metadata, text delimiters or marker operators.
-  // Keep the token reader when tracing or collecting conformance notes.
-  if (!notes && !parserObservationActive('flowchart')) {
-    const edge = /^(\w+)\s*-->\s*(\w+)$/.exec(remaining)
-    if (edge) {
-      const source = edge[1]!, target = edge[2]!
-      mentionNode(graph, source, declaredSubgraphIds)
-      trackInSubgraph(subgraphStack, source)
-      mentionNode(graph, target, declaredSubgraphIds)
-      trackInSubgraph(subgraphStack, target)
-      assertDiagramWorkLimit('edges', graph.edges.length + 1)
-      graph.edges.push({ source, target, label: undefined, style: 'solid', hasArrowStart: false, hasArrowEnd: true, startMarker: undefined, endMarker: 'arrow' })
-      return { ok: true }
-    }
-  }
   const nodeNotes = notes ? flowchartNodeNotes(remaining, notes) : undefined
 
   // Parse the first node group (possibly with & separators). A structured
