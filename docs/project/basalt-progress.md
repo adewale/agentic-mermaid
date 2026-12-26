@@ -86,6 +86,23 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-26 — Batch 6: PNG chunk CRC table and the editor's PNG receipts
+
+- Merge of `basalt/batch-6` `cfae917c5` (decision 76 programme, identical-output
+  work). The PNG chunk CRC-32 uses a 256-entry table; the editor worker posts
+  PNG receipts without the certificate the caller did not ask for (posting
+  copied the receipt, which read the lazy certificate and redrew the diagram).
+  Text receipts keep their terminal certificate (the editor's text contract).
+  One CI run on the integration machine plus Agent H in Chromium; review
+  round 32 (no correctness finding; R32-1 below). Output: SVG digest
+  unchanged in three modes, G1a/G1b 0 differences; PNG bytes identical on
+  651 real diagrams in two styles, every chunk CRC equal to zlib's. Editor in
+  Chromium: PNG redraws 51 → 0, exported bytes equal, editor e2e 55/0,
+  browser 22/0. Units 21,243/0 in three modes. PNG render 0.893
+  [0.890, 0.897] of base (twins, repeat renders); SVG first render 1.004
+  (no change, as expected). Heap flat over 2,400 renders. Payload +66 B gzip
+  at most.
+
 ### 2026-12-26 — The direct-render port and Swimlane placement (decision 73)
 
 - Merge of `basalt/construct` `d48279711` (decision 73): the direct-render port
