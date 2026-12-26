@@ -43,18 +43,19 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-26T12:20:42Z at `6d0a59d10`
+## Latest: 2026-12-26T16:23:56Z at `029a6b66c`
 
-Paired, G7(a) gate in per-thread CPU time: Basalt ÷ public **0.607** (95% 0.597–0.618; A/A 1.001), 0/217 diagrams slower than the A/A band of 1.045; self-against-self beyond the band: 7 (public 4, Basalt 3). Two-run count: needs a second check at this head. Wall time, not the gate: 0.607 (95% 0.596–0.617; A/A 1.002), 0/217 slower than its A/A band of 1.04. Run took 125 s.
+No paired run.
 
-G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -5386 B gzip; flowchart 93376 B, state 97332 B; initial 7914 B.
+G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -5162 B gzip; flowchart 69763 B, state 73810 B; initial 7913 B.
 
-Basalt ÷ base 0.58 (noise band ±8%), head ÷ base 0.58, Mermaid 13 ÷ base 0.069, Pele ÷ base 0.034. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.47 (noise band ±8%), head ÷ base 0.65, Mermaid 13 ÷ base 0.042, Pele ÷ base 0.023. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired CPU (slower, self) | Paired wall (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-26 16:23 | `029a6b66c` | — | — | 0.47 | 0.92 | 0.65 | 0.042 | 0.023 | 216/216 | — | 490 | 341 / 334 / 333 | 61 / 60 |
 | 2026-12-26 12:20 | `6d0a59d10` | 0.607 (0, 7) | 0.607 (0) | 0.58 | 1.08 | 0.58 | 0.069 | 0.034 | 216/216 | 0.68 | 146 | 359 / 342 / 338 | 63 / 62 |
 | 2026-12-26 08:19 | `439521def` | 0.632 (0, 14) | 0.632 (0) | 0.64 | 1.12 | 0.66 | 0.078 | 0.030 | 216/216 | 0.61 | 111 | 352 / 337 / 342 | 63 / 62 |
 | 2026-12-26 06:40 | `674dc50ab` | 0.634 (0, 25) | 0.633 (0) | 0.60 | 1.03 | 0.60 | 0.073 | 0.028 | 216/216 | 0.64 | 113 | 358 / 342 / 343 | 63 / 62 |
