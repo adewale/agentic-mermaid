@@ -2411,8 +2411,9 @@ rule (no slower than `da600fbee`) still holds.
 The owner approved deleting the old Flowchart/State layout orchestration (layoutGraphSync's
 Flowchart/State path, the passes only it reaches, the per-stage parity tools) with the
 painter, and moving the gates that compared against it (G1a, G1b and the heap gate) to a
-pinned reference revision, `5ba757a3d`, built in CI and cached by revision, with no outputs
-committed. The tests that lose their subject go; checks of live code keep a direct test.
+pinned reference revision, `5ba757a3d`, fetched and built from that revision in the job (no
+cache action; the integrator's first wording said cached), with no outputs committed; a failed
+fetch fails the gate. The tests that lose their subject go; checks of live code keep a direct test.
 
 **79. G's narrower final check (26 December).** When candidate certification already covered
 a Flowchart or State layout, the final family check folds the stored layout instead of
