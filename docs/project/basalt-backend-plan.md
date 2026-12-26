@@ -2363,6 +2363,26 @@ held families it is per-render overhead outside layout.
     layout check, final scan), measured per family, output unchanged;
     anything touching decisions 45–47 goes back to the owner.
 
+75. Owner direction of 26 December 2026, about 02:00 UTC: three
+    architectural investigations at once, plus one on dependencies. "The
+    10× opportunity requires redesigning the entire rendering pipeline."
+    1. Unified geometry and routing: solve attachment order, lane
+       allocation, marker clearance and caption space together before
+       geometry is committed, and find whether the corrective traversals
+       after it can be removed.
+    2. Direct source-to-drawing production: remove intermediate
+       representations and repeated traversal.
+    3. Construction-time correctness evidence: keep the guarantees while
+       reducing retrospective inspection.
+    4. Dependencies: whether better alternatives or configurations exist
+       (ELK and the others).
+    These are investigations: each reports a design, its measured or
+    estimated gain on real diagrams, what drawings it would change, and the
+    smallest experiment that would settle it. A design that changes
+    geometry, or relaxes decisions 45–47 (certification, admission, the
+    final scan), comes back to the owner before any implementation; §9's
+    Phase B rule (real-diagram evidence under `diagram-quality.md`) applies.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
