@@ -65,6 +65,10 @@ export default defineConfig({
       // A flowchart reaches the Swimlane layout only with `layout: swimlane`.
       build.onResolve({ filter: /\/flowchart-lanes\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
+      // An ER diagram reaches these only with a subgraph, or with a card joined
+      // to itself or a solved route that cannot stay.
+      build.onResolve({ filter: /\/(?:frames|arches|detours)\.ts$/ }, args =>
+        args.kind === 'dynamic-import' || !args.resolveDir.endsWith('/basalt/families/er') ? undefined : { path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) })
       build.onResolve({ filter: /\/builtin-font-metrics\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
     },

@@ -6,7 +6,8 @@ import { admitErModel, type ErModel } from './model.ts'
 import { measureErEntities, placeEr } from './place.ts'
 import { createErLayout, type ErLayout, positionedErView } from './positioned.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
-import { extractErLayout, finishErGeometry, layoutErGroupsOnly, prepareErText, withErTitle } from './route.ts'
+import { layoutErGroupsOnly } from './frames.ts'
+import { extractErLayout, finishErGeometry, prepareErText, repairErFrameRoutes, withErTitle } from './route.ts'
 
 /** The er family on Basalt's own stages, from admission through placement,
  * routing and finishing. */
@@ -22,7 +23,7 @@ export function layoutErModel(model: ErModel): ErLayout {
     return runElkGraphBackend(options, () => {
       const layout = createErLayout(model, createGeometrySlab('raw-pixel', model.identities))
       if (diagram.groups.length) {
-        layoutErGroupsOnly(layout, work)
+        layoutErGroupsOnly(layout, work, repairErFrameRoutes)
         prepareErText(layout)
         withErTitle(layout, diagram.title)
         finishErGeometry(layout, work)
