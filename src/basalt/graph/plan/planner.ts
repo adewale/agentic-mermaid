@@ -28,6 +28,7 @@ import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
 import { shortenRouteFeedback, tightenRouteOuterFeedback } from '../route/feedback.ts'
+import { createPlanProofs, type PlanProofInput, type PlanRect } from './proofs.ts'
 import type { RouteStorage } from '../route/model.ts'
 
 const TOL = 0.5
@@ -139,6 +140,22 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     rects.forEach((_, node) => { const s = shapes[node]!; if (s.x >= b.x - TOL && s.y >= b.y - TOL && s.x + s.width <= b.x + b.width + TOL && s.y + s.height <= b.y + b.height + TOL) turned.add(node) })
   }
 
+  // The state planner-native proofs read (proofs.ts): bands with their
+  // nodes, foreign group frames and title bands; routes and pills are added
+  // as they are written.
+  const bandNodes: number[][] = bands.map(() => [])
+  rects.forEach((r, node) => { const k = bands.findIndex(band => r.mLo >= band.lo - TOL && r.mLo <= band.hi + TOL); if (k >= 0) bandNodes[k]!.push(node) })
+  const centreIn = (b: { x: number; y: number; width: number; height: number }, node: number) => { const s = shapes[node]!, x = s.x + s.width / 2, y = s.y + s.height / 2; return x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height }
+  const proofInput: PlanProofInput = {
+    nodes: rects,
+    groups: state.groups.map(group => { const b = state.box(group.box); return { frame: rectOf(b.x, b.y, b.width, b.height), holds: new Set(rects.flatMap((_, node) => centreIn(b, node) ? [node] : [])) } }),
+    titles: state.groups.flatMap(group => { if (!(group.headerHeight > 0)) return []; const b = state.box(group.box); return [rectOf(b.x, b.y, b.width, group.headerHeight)] }),
+    bands: bands.map((band, k) => ({ ...band, nodes: bandNodes[k]! })),
+    ends: state.edges.map(edge => [nodeIndex.get(edge.presentation.source), nodeIndex.get(edge.presentation.target)] as const),
+    visible: state.edges.map(edge => edge.presentation.style !== 'invisible'),
+  }
+  const normalised = (at: number) => state.pathPoints(state.edges[at]!.path).map(p => [M(p), C(p)] as const)
+
   // Which edges the plan routes, and their lanes through intermediate ranks.
   const pairs = new Map<string, number>()
   for (const edge of state.edges) { const key = `${edge.presentation.source}\u0000${edge.presentation.target}`; pairs.set(key, (pairs.get(key) ?? 0) + 1) }
@@ -209,11 +226,15 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   for (const plan of plans) exits.set(plan.source, (exits.get(plan.source) ?? 0) + 1)
   const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
   const lanes = createRouteProducerLanes(state)
+  // A long edge runs straight through any lane clear of the ranks between
+  // (planner-native proofs against the routes the plan keeps, the captions
+  // reserved so far and the lanes already decided); a captioned one carries
+  // its pill at the middle of the run.
+  const keptNow = new Set(plans.map(plan => plan.edge))
+  const longProofs = createPlanProofs(proofInput, state.edges.map((_, at) => keptNow.has(at) ? undefined : normalised(at)),
+    state.edges.map((_, at) => obstacles.find(o => o.edge === at && o.cHi - o.cLo > 2 * TOL + 1e-9)))
   for (const plan of plans) {
     const p = presentation(plan.edge)
-    // A long edge runs straight through the ranks between where one lane is
-    // clear of them all; a captioned one keeps its label layer's seat.
-    if (plan.lanes.length && p.label) continue
     // The house's port ranking and spans (route-lanes.ts laneSearch): a
     // reciprocal pair straddles its centre line, a diamond side carrying one
     // line emits from its vertex and one carrying several spreads over its
@@ -229,10 +250,16 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       const pill = p.label ? pillAt(plan.edge, (a + b) / 2, c) : undefined
       if (p.label && !pill) continue
       if (!clear([[a, c], [b, c]], plan, pill)) continue
-      // Through the ranks between, the house's lane proof: a node's border clearance too.
-      // A long edge straightens only through a port.
-      if (plan.lanes.length && (!search.isPortLane(c) || lanes.blocked(plan.edge, c, Math.min(sign * a, sign * b), Math.max(sign * a, sign * b), axis))) continue
+      // Through the ranks between, the planner's own lane proof: node
+      // borders with their clearance, foreign frames, pills and kept runs.
+      if (plan.lanes.length && (!longProofs.segmentClear(plan.edge, [a, c], [b, c]) || (pill && !longProofs.pillClear(plan.edge, pill)))) continue
+      if (plan.lanes.length && plan.seat === 'fixed') {
+        // The label layer's seat is given up for the pill on the straight run.
+        for (let k = obstacles.length - 1; k >= 0; k--) if (obstacles[k]!.edge === plan.edge) obstacles.splice(k, 1)
+        plan.pill = undefined; plan.seat = undefined
+      }
       plan.ends = [c, c]; plan.straight = true; plan.lanes = plan.lanes.map(() => c)
+      longProofs.write(plan.edge, [[a, c], [b, c]], pill)
       claim(plan.source, 1, c, plan.edge); claim(plan.target, -1, c, plan.edge)
       obstacles.push({ mLo: a, mHi: b, cLo: c - TOL, cHi: c + TOL, edge: plan.edge })
       if (pill) { plan.pill = pill; plan.seat = 'straight'; plan.caption = c; obstacles.push({ ...pill, edge: plan.edge }) }
