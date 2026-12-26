@@ -21,6 +21,7 @@ import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { routeNodeShape } from '../route/data.ts'
 import { createRouteProducerLanes } from '../route/contract-lanes.ts'
+import { laneSearchGeometry } from '../../../layout/route-lanes.ts'
 import { containerRouteGeometry } from '../../../route-contracts.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
@@ -175,10 +176,12 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     }
     plans.push(plan)
   })
-  // Seats of the captions the plan does not move are reserved first.
+  // Seats of the captions the plan does not move are reserved first; a
+  // feedback edge's caption moves with it, after the forward plan.
   const planOf = new Map(plans.map(plan => [plan.edge, plan]))
   state.edges.forEach((_, at) => {
     const plan = planOf.get(at)
+    if (report.status[at] === 'kept:backward') return
     const pill = plan ? plan.seat === 'fixed' ? plan.pill : undefined : currentPill(at)
     if (pill) obstacles.push({ ...pill, edge: at })
   })
@@ -198,20 +201,18 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const exits = new Map<number, number>()
   for (const plan of plans) exits.set(plan.source, (exits.get(plan.source) ?? 0) + 1)
   const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
+  const lanes = createRouteProducerLanes(state)
   for (const plan of plans) {
     if (plan.lanes.length) continue
     const p = presentation(plan.edge)
-    const sSpan = attachSpan(shapes[plan.source]!, axis, 1, Boolean(p.hasArrowStart)), tSpan = attachSpan(shapes[plan.target]!, axis, -1, Boolean(p.hasArrowEnd))
-    if (!sSpan || !tSpan) continue
-    const lo = Math.max(sSpan.lo, tSpan.lo), hi = Math.min(sSpan.hi, tSpan.hi)
-    if (lo > hi + 0.01) continue
-    // The house's port ranking: a reciprocal pair straddles its centre line;
-    // a diamond emitting a single line emits from its vertex.
-    const reciprocal = !p.label && state.edges.some((other, at) => at !== plan.edge && other.presentation.source === p.target && other.presentation.target === p.source && !other.presentation.label)
-    const S = shapes[plan.source]!, T = shapes[plan.target]!
-    const vertex = hasFacetAttachments(S) && (exits.get(plan.source) ?? 0) === 1 && (hasFacetAttachments(S) ? 2 : 1) >= (hasFacetAttachments(T) ? 2 : 1)
-    const order = reciprocal ? [(lo + hi) / 2 - PAIR_SEPARATION / 2, facePort(plan.target), facePort(plan.source)] : vertex ? [facePort(plan.source), facePort(plan.target)] : [facePort(plan.target), facePort(plan.source)]
-    for (const c of [...order, (lo + hi) / 2]) {
+    // The house's port ranking and spans (route-lanes.ts laneSearch): a
+    // reciprocal pair straddles its centre line, a diamond side carrying one
+    // line emits from its vertex and one carrying several spreads over its
+    // facets, then the ports; a port lane may reach a diamond's relaxed span.
+    const search = laneSearchGeometry(lanes.read, plan.edge, plan.source, plan.target, axis)
+    if (!search || search.emptyRelaxed) continue
+    for (const c of search.candidates) {
+      const lo = search.isPortLane(c) ? search.relaxedLo : search.overlapLo, hi = search.isPortLane(c) ? search.relaxedHi : search.overlapHi
       if (c < lo - 0.01 || c > hi + 0.01) continue
       if (heldAgainst(plan.source, 1, c, plan.edge) || heldAgainst(plan.target, -1, c, plan.edge)) continue
       const a = anchorOf(plan.source, c, 1), b = anchorOf(plan.target, c, -1)
