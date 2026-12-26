@@ -21,7 +21,7 @@ import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
-import { planRouteGaps } from '../plan/planner.ts'
+import { planRouteGaps, gapPlanOf } from '../plan/planner.ts'
 
 /** Run a stage that has a metric budget. One that worsens its own metric throws
  * after its writes; the journal undoes them and the drawing goes on from the
@@ -106,7 +106,7 @@ export function runRoutePlacementStages(state: RouteStorage): void {
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
   const planner = gapPlannerMode()
-  if (planner !== 'off' && state.features.edges) return runPlannedRouteGraphStages(state, planner, tracks)
+  if (planner !== 'off' && planner !== 'floor' && state.features.edges) return runPlannedRouteGraphStages(state, planner, tracks)
   runRoutePlacementStages(state)
   const { edges } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
@@ -126,6 +126,8 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   observeRouteStage('settleEdgeLabels', state, edges)
   if (edges) stage(() => runRouteFinishingStage(state))
   observeRouteStage('closeRouteContracts', state, edges)
+  // The floor: what the detectors would still rewrite on the house's own drawing.
+  if (edges && planner === 'floor') runRouteDetectors(state, parallel, 'measure')
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
   const notes = runRouteStateNoteStage(state)
@@ -137,19 +139,33 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
  * unless selected. `apply` plans the routes, then runs the stages it replaces
  * as before, so they repair what the plan leaves; `measure` runs them on the
  * plan and undoes their writes, so the drawing is the plan's and an observer
- * can count what each would still rewrite; `skip` does not run them. */
-export type GapPlannerMode = 'off' | 'apply' | 'measure' | 'skip'
+ * can count what each would still rewrite; `skip` does not run them;
+ * `floor` draws as `off`, then measures the detectors on that drawing. */
+export type GapPlannerMode = 'off' | 'apply' | 'measure' | 'skip' | 'floor'
 const GAP_PLANNER_DEFAULT: GapPlannerMode = 'off'
+const environment = (name: string): string | undefined => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]
 export function gapPlannerMode(): GapPlannerMode {
-  const value = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AGENTIC_MERMAID_GAP_PLANNER
-  return value === 'apply' || value === 'measure' || value === 'skip' || value === 'off' ? value : GAP_PLANNER_DEFAULT
+  const value = environment('AGENTIC_MERMAID_GAP_PLANNER')
+  return value === 'apply' || value === 'measure' || value === 'skip' || value === 'off' || value === 'floor' ? value : GAP_PLANNER_DEFAULT
 }
+/** House stages the planned pipeline runs once as construction, after the
+ * plan and before the detectors (the routing geometry experiment, decision
+ * 80): `declined` is the second planning pass, the contract producer over the
+ * routes the plan declined; `captions` the caption seat stage; `clipped`
+ * finishing's clipped-caption seating. `contracts`, `postfreeze` and `finish`
+ * run a whole stage, for evaluation. */
+const GAP_PLANNER_CONSTRUCT_DEFAULT = 'declined,captions'
+function gapPlannerConstruction(): ReadonlySet<string> {
+  return new Set((environment('AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT') ?? GAP_PLANNER_CONSTRUCT_DEFAULT).split(',').filter(Boolean))
+}
+/** Plan statuses whose route the plan decided; the second pass proves the rest. */
+const decidedByPlan = (status: string | undefined): boolean => status !== undefined && (status === 'straight' || status.startsWith('bent') || status === 'side' || status === 'feedback:straight' || status === 'feedback:side' || status === 'group:straight')
 
 /** Stages 2-6 place nodes as before; the planner then decides every end, track
  * and caption seat and writes the routes once (with stage 8's clip as part of
  * that write); parallel and duplicate lanes stay constructive. The stages the
  * plan replaces (7, 9, 12-17) follow as detectors. */
-function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlannerMode, 'off'>, tracks?: ParallelTracks) {
+function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlannerMode, 'off' | 'floor'>, tracks?: ParallelTracks) {
   const { fans, rankDistance } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
   stage(() => alignRouteLayers(state))
@@ -173,7 +189,32 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   const duplicate = keepingRoutes<ReturnType<typeof routeDuplicateLanes>>(state, () => routeDuplicateLanes(state, parallel), { ran: true })
   observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
   let titleBandRepairs = 0
-  if (mode !== 'skip') {
+  const construct = gapPlannerConstruction()
+  if (construct.has('contracts')) { stage(() => runRouteContractStage(state, parallel)); observeRouteStage('construct:contracts', state) }
+  if (construct.has('declined')) {
+    const status = gapPlanOf(state)?.status ?? []
+    const subjects = new Set(state.edges.flatMap((_, at) => decidedByPlan(status[at]) ? [] : [at]))
+    stage(() => runRouteContractStage(state, parallel, { subjects }))
+    observeRouteStage('construct:declined', state)
+  }
+  if (construct.has('postfreeze')) { titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs; observeRouteStage('construct:postfreeze', state) }
+  if (construct.has('captions')) { placeRouteCaptions(state); observeRouteStage('construct:captions', state) }
+  if (construct.has('clipped')) { seatClippedRouteCaptions(state); observeRouteStage('construct:clipped', state) }
+  if (construct.has('finish')) { stage(() => runRouteFinishingStage(state)); observeRouteStage('construct:finish', state) }
+  if (mode !== 'skip') titleBandRepairs = runRouteDetectors(state, parallel, mode) || titleBandRepairs
+  translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
+  observeRouteStage('translateGeometryToNonNegativeOrigin', state)
+  const notes = runRouteStateNoteStage(state)
+  observeRouteStage('placeStateNotes', state, notes.ran)
+  return { tracksSeated: parallel.tracksSeated, titleBandRepairs, notes }
+}
+
+/** The stages the plan replaces, run as detectors: `measure` undoes their writes. */
+function runRouteDetectors(state: RouteStorage, parallel: ReturnType<typeof routeParallelLanes>, mode: 'apply' | 'measure'): number {
+  const { fans } = state.features
+  const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
+  let titleBandRepairs = 0
+  {
     const frame = state.checkpoint()
     if (fans) bundleRoutePaths(state)
     observeRouteStage('detect:bundleEdgePaths', state, fans)
@@ -194,9 +235,5 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
     if (mode === 'measure') { state.rollback(frame); titleBandRepairs = 0; observeRouteStage('detect:rollback', state) }
     else state.commit(frame)
   }
-  translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
-  observeRouteStage('translateGeometryToNonNegativeOrigin', state)
-  const notes = runRouteStateNoteStage(state)
-  observeRouteStage('placeStateNotes', state, notes.ran)
-  return { tracksSeated: parallel.tracksSeated, titleBandRepairs, notes }
+  return titleBandRepairs
 }

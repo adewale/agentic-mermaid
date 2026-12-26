@@ -12,7 +12,7 @@ import { type RouteStorage } from './model.ts'
 import { createRouteSelfLoopRouter } from './self-loops.ts'
 import type { ArrivalProposal } from '../../../layout/passes/arrival-slots.ts'
 
-export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }
+export interface RouteContractOptions { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean; subjects?: ReadonlySet<number> }
 
 /** Source12/13 settle a fresh points-only copy with the actual raw producer,
  * under the eligibility the stage itself will run with. The enclosing required stage14 allowance is not part of this
@@ -84,7 +84,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
  * Every allowance is at least zero, so a pass that worsens none of the
  * budgeted metrics passes whatever its conditions read: they are read, over
  * the routes after the pass and those before it, only when one worsened. */
-export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<typeof import('./parallel.ts').routeParallelLanes>) {
+export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<typeof import('./parallel.ts').routeParallelLanes>, extra?: RouteContractOptions) {
   const measure = <Readings>(read: (storage: RouteStorage) => Readings): Readings => {
     try { return read(state) }
     catch (error) {
@@ -94,7 +94,7 @@ export function runRouteContractStage(state: RouteStorage, parallel: ReturnType<
   }
   let before: Partial<RouteContractMetrics> = measure(measureRouteContractBudgets)
   const entry = state.captureRoutes()
-  const certificates = applyDirectRouteContracts(state, parallel.tracksSeated ? { preserveStraightRoutes: true } : undefined)
+  const certificates = applyDirectRouteContracts(state, parallel.tracksSeated || extra ? { ...(parallel.tracksSeated ? { preserveStraightRoutes: true } : {}), ...extra } : undefined)
   let after: Partial<RouteContractMetrics> = measure(measureRouteContractBudgets)
   const change = (metric: RubricMetric): number => {
     const first = (before as PassMetrics)[metric], last = (after as PassMetrics)[metric]

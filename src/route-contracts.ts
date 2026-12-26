@@ -178,7 +178,7 @@ export interface RouteContractGeometry<Node, Edge, Probe = Edge> {
   setPoints(edge: Edge, points: readonly Point[]): void; setLabel(edge: Edge, label: Point | undefined): void; setClaim(edge: Edge, claim: RouteCertificate): void
 }
 
-export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContractGeometry<Node, Edge, Probe>, options?: { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean }): RouteCertificate[] {
+export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContractGeometry<Node, Edge, Probe>, options?: { preserveSelfLoops?: boolean; preserveLabels?: boolean; preserveStraightRoutes?: boolean; subjects?: ReadonlySet<Edge> }): RouteCertificate[] {
   const axis = read.axis
   const drafts: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
   const arrivedStraight = new Set<Edge>()
@@ -798,6 +798,14 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   const retry: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
   const produced = new Map<Edge, readonly Point[]>()
   for (const edge of read.edges) {
+    // A route a plan decided is certified as it stands (experiment: the
+    // per-gap planner's second pass proves only the routes it declined).
+    if (options?.subjects && !options.subjects.has(edge)) {
+      const edgeIndex = read.edge(edge).edgeIndex ?? -1
+      const cert: DraftRouteCertificate = { edgeIndex, routeClass: read.classes[edgeIndex] ?? 'primary-forward', bendCount: bendCount(read.points(edge)), invariant: read.points(edge).length === 2 ? 'straight' : 'explained-detour' }
+      drafts.push({ edge, cert })
+      continue
+    }
     const original = read.captureOriginal(edge)
     if (original !== undefined) produced.set(edge, original)
     const bundle = read.isBundled(edge) ? read.bundleBefore(edge) : undefined

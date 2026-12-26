@@ -465,12 +465,35 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       if (Math.abs(next.x - anchor.x) > 1e-9 || Math.abs(next.y - anchor.y) > 1e-9) state.setLabel(plan.edge, next)
     }
   }
+  seatPlannedCaptions(state, report)
   planContainers(state, report)
   planFeedback(state, report, sign)
   planLoops(state, report)
   normalizeKept(state, report)
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
+}
+
+/** Captions on the routes the plan wrote take the house's slot on the run
+ * that carries them (route-lanes.ts searchLabelGeometrySlot, as the
+ * contracts seat a straightened or Z route's caption), once every planned
+ * route is written. */
+function seatPlannedCaptions(state: RouteStorage, report: GapPlanReport): void {
+  const lanes = createRouteProducerLanes(state)
+  state.edges.forEach((edge, at) => {
+    const status = report.status[at]!
+    if (edge.label === undefined || !edge.presentation.label || !(status === 'straight' || status.startsWith('bent') || status === 'side')) return
+    const points = state.pathPoints(edge.path), anchor = state.point(edge.label)
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!, b = points[i]!
+      const on = (Math.abs(a.x - b.x) <= TOL && Math.abs(anchor.x - a.x) <= TOL && anchor.y >= Math.min(a.y, b.y) - TOL && anchor.y <= Math.max(a.y, b.y) + TOL)
+        || (Math.abs(a.y - b.y) <= TOL && Math.abs(anchor.y - a.y) <= TOL && anchor.x >= Math.min(a.x, b.x) - TOL && anchor.x <= Math.max(a.x, b.x) + TOL)
+      if (!on) continue
+      const slot = lanes.findLabelSlot(at, a, b)
+      if (slot && (Math.abs(slot.x - anchor.x) > 1e-9 || Math.abs(slot.y - anchor.y) > 1e-9)) state.setLabel(at, slot)
+      return
+    }
+  })
 }
 
 /** Self-loops, by the house's loop router once every other route is
