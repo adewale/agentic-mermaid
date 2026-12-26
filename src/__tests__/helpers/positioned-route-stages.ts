@@ -190,7 +190,6 @@ export function applyParallelDuplicateLanes(nodes: PositionedNode[], edges: Posi
       return routes.flatMap(edge => graphEdgeMarkerPaintRegions(edge, style)).flatMap(marker => marker.bounds ? [{ x: marker.bounds.x, y: marker.bounds.y, width: marker.bounds.right - marker.bounds.x, height: marker.bounds.bottom - marker.bounds.y }] : [])
     },
     labelLabelConflicts: rows => measureLabelConflicts({ nodes: [], edges: [...rows] }, style).labelLabel,
-    labelAdmission,
     admit(proposed, options) {
       const involved = new Set(proposed.map(value => value.edge)), oldCrossings = access.crossings!(involved as never), oldOverlaps = overlaps(involved)
       const frame = access.begin()

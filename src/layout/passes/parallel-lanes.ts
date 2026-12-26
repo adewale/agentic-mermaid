@@ -219,7 +219,6 @@ export interface DuplicateParallelAccess<Node, Edge, Group> extends ParallelGeom
   draftLabelPeers(member: ParallelLaneProposal<Edge>, proposed: ParallelLaneProposal<Edge>[], neighbors: readonly Edge[]): (box: LabelBox) => boolean
   markerBoxes(proposed: ParallelLaneProposal<Edge>[], outside: readonly Edge[]): FlowBox[]
   labelLabelConflicts(edges: readonly Edge[]): number
-  labelAdmission(proposed: ParallelLaneProposal<Edge>[], style: ResolvedRenderStyle): boolean
   admit(proposed: ParallelLaneProposal<Edge>[], options?: { labelClearance?: ResolvedRenderStyle }): boolean | 'marker-blocked'
   withinBudget(): boolean
   inkClear(proposed: ParallelLaneProposal<Edge>[], budget: { remaining: number }): boolean
@@ -228,7 +227,7 @@ export interface DuplicateParallelAccess<Node, Edge, Group> extends ParallelGeom
 
 /** Existing duplicate bucket controller; source factories and direct handle
  * storage supply their own real staged admission and publication boundaries. */
-export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: DuplicateParallelAccess<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle, preserveLabels?: ResolvedRenderStyle): void {
+export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: DuplicateParallelAccess<Node, Edge, Group>, graph: MermaidGraph, style: LabelMetricsStyle): void {
   const { nodes, edges } = access, shape = access.shape, data = access.edge, pointsOf = access.points
   const frames = function* (groups: readonly Group[]): Generator<FlowBox> { for (const group of groups) { yield access.group(group); yield* frames(access.children(group)) } }
   const inside = (node: Node) => nodeInsideFrames(shape(node), frames(access.groups))
@@ -237,7 +236,6 @@ export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: Duplic
   const TARGET_SEP = 14
   const MARGIN = 5
   const BASE_GAP = 16
-  const proposalOptions = { ...(preserveLabels ? { labelClearance: preserveLabels } : {}) }
   const mainSize = (n: Node) => (f.isHorizontal ? shape(n).width : shape(n).height)
   const crossSize = (n: Node) => (f.isHorizontal ? shape(n).height : shape(n).width)
   const mk = (mainVal: number, crossVal: number): Point =>
@@ -387,7 +385,6 @@ export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: Duplic
         labels.push(haloBoxAt(p.edge, p.label))
       }
     }
-    if (proposalOptions.labelClearance && !access.labelAdmission(proposed, proposalOptions.labelClearance)) return false
     access.publish(proposed, preSeparated)
     return true
   }
@@ -562,7 +559,7 @@ export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: Duplic
       return proposed
     }
     let proposed = proposalFor(0)
-    let firstAdmission = proposed ? access.admit(proposed, proposalOptions) : false
+    let firstAdmission = proposed ? access.admit(proposed) : false
     // When the flow gap cannot hold every full step, a column past it falls
     // back to the gap's midpoint and the staircase may no longer nest. A
     // refused proposal is harmless while the current routes still reach both
@@ -580,7 +577,7 @@ export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: Duplic
         const full = col
         col = columns(tightened)
         const retry = proposalFor(0)
-        if (retry && access.admit(retry, proposalOptions) === true) { proposed = retry; firstAdmission = true }
+        if (retry && access.admit(retry) === true) { proposed = retry; firstAdmission = true }
         else col = full
       }
     }
@@ -599,7 +596,7 @@ export function applyParallelDuplicateGeometry<Node, Edge, Group>(access: Duplic
       }
       if (!Number.isFinite(low) || !Number.isFinite(high) || low > 0 || high < 0) return
       const budget = portLaneInkWork()
-      const guardedOptions = { ...proposalOptions, labelClearance: style as ResolvedRenderStyle }
+      const guardedOptions = { labelClearance: style as ResolvedRenderStyle }
       let accepted: ParallelLaneProposal<Edge>[] | undefined
       for (const offset of [low, high]) {
         if (budget.remaining <= 0) break
