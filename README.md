@@ -46,7 +46,7 @@ Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 ## Latest: 2026-12-26T22:26:33Z at `8e91793b3`
 
 Paired, G7(a) gate in per-thread CPU time: head ÷ reference 5ba757a3d **0.615** (95% 0.604–0.626; A/A 0.993), 0/217 diagrams slower than the A/A band of 1.091; self-against-self beyond the band: 10 (reference 4, head 6). Two-run count: needs a second check at this head. Wall time, not the gate: 0.616 (95% 0.604–0.626; A/A 0.992), 0/217 slower than its A/A band of 1.09. Run took 138 s.
-Repeat renders (G7(b), caches on, `cold.mjs paired warm corpus`): Paired in wall time (before the CPU-time gate): head ÷ reference 5ba757a3d 0.618 (95% 0.607–0.630; A/A 1.002), 0/217 slower than its A/A band of 1.11.
+Repeat renders (G7(b), caches on, `cold.mjs paired warm corpus`): Paired in wall time (before the CPU-time gate): head ÷ reference 5ba757a3d 1.107 (95% 1.095–1.120; A/A 1.004), 24/217 slower than its A/A band of 1.20 (worst mermaid-rs-renderer-162-through-target.mmd 1.64×).
 
 G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -6659 B gzip; flowchart 68691 B, state 72737 B; initial 7913 B.
 
