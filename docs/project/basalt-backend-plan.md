@@ -2439,6 +2439,33 @@ point of bundling and route contracts that settles Z routes, and caption seats (
 after placement). It runs on a branch with the full quality comparison and galleries;
 merging geometry still comes back to the owner (decision 75).
 
+**81. Style values read right at the source (26 December).** The owner approved Venn's unquoted
+`stroke-width:3px` drawing as the quoted form does (one decision-46 matrix cell, refused to
+drawn), and asked for the root cause to be fixed, with every other place making the same
+mistake, and the consequences checked: a reader that rebuilds a value from tokens and leaves a
+later stage to refuse what it rebuilt is the mistake. The aim is correctness by construction:
+read and admit a value once, where it is read, so later stages need no second check or repair.
+A change that makes a drawn input refused comes back to the owner.
+
+**82. The heap gate fits the plateau (26 December).** The owner approved starting the heap gate's
+fit at render 900, with the run long enough (about 1,500 renders) to fit 600 renders of
+plateau, keeping the 5 KB limit.
+
+**83. A design for the caches (26 December).** The owner asked for a sensible and performant
+approach to the many caches in Agentic Mermaid and Basalt, checking that their interactions make
+renders better rather than worse (first render, repeat render and memory). Investigation and
+prototype first; the existing caches stay as they are until the owner has the design.
+
+**84. Planner-native route proofs (26 December).** The owner authorised a prototype of route
+proofs the planner can make from what it knows during construction (row 15's next step). It
+runs on a branch with the full quality comparison; merging geometry still comes back to the
+owner (decision 75).
+
+**85. Decision 79 withdrawn (26 December).** The owner dropped G's narrower final check: every
+check the short path skipped was one a write after selection could defeat, and the version that
+kept the edge and node checks still drew a node outside its group under strict layout safety,
+for about 1%. The final family check stays complete.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
