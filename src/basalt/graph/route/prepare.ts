@@ -1,5 +1,5 @@
 import type { MermaidSubgraph } from '../../../types.ts'
-import { orderPlacementConcurrencyRegions } from '../../../layout-engine.ts'
+import { orderPlacementConcurrencyRegions } from './concurrency-regions.ts'
 import { resolveClassInlineStyle, resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { graphGroupTitleBlocks, groupHeaderHeight } from '../../../layout/graph-measurement.ts'
 import { graphTextBlock } from '../../../graph-text.ts'

@@ -370,20 +370,6 @@ gone from code and current docs. Dated documents may keep old words.
   `assertMermaidGraphWork` stays in `shared/diagram-limits.ts` (so in the core)
   because `basalt/graph/resolved-produce.ts` imports it there. Point those imports at the new modules, then drop the
   re-export and move the graph check beside the other family checks.
-- [ ] **TRANS-9 — Graph placement setup re-exported by `layout-engine.ts`**
-  (`todo`). The placement input (ELK graph construction, port hints, state
-  note room) moved to `basalt/graph/place/setup.ts` and the candidate policy
-  (production, degradation ladder, strategy recipes, order improvement, title
-  preference) to `basalt/graph/place/candidates.ts`; the old pipeline imports
-  them from there. `layout-engine.ts` re-exports `prepareGraphPlacement`,
-  `buildRoutePortHints`, `placementPortPitches`, `ELK_PORT_SPACING`,
-  `graphPlacementSetup`, `graphCandidatePolicy`, `graphPlacementRoutingSetup`,
-  `groupsNarrowerThanTitlesBy` and `prepareGraphLayoutText` for
-  `basalt/graph/route/ports.ts` and tests. Point those at the new modules, then drop the re-exports. Basalt's placement cache still keys
-  and stores through `elk-instance.ts`, shared with the old path so a public
-  render and a Basalt render of one graph reuse one ELK result; give Basalt
-  its own store only when the old graph path is gone.
-
 - [ ] **TRANS-11 — The Class marker-ink verdict nothing reads** (`todo`).
   `ClassPlacement.markerInk` is `'unverified'` when the marker-ink check stops
   before every pair (its work ledger, a rounded bend), and no receipt says so;
@@ -394,33 +380,13 @@ gone from code and current docs. Dated documents may keep old words.
   marker-ink check and 0.986 [0.981, 0.991] without `assertOwnedSurfaces`
   (controls 0.997 to 1.000; reviewer's figures on 87fb31cef).
 
-- [ ] **TRANS-10 — Swimlane's original path on Basalt's lane controller**
-  (`todo`). The lane controller (`basalt/swimlane/lanes.ts`, with its retry
-  controller and access contract beside it) is Basalt's, and so is the
-  Swimlane family's layout. The original path, `swimlane/layout.ts`, which
-  runs that controller on positioned records
-  (`swimlane/positioned-access.ts`), is held only by flowcharts with
-  `layout: swimlane` under the `'current'` selection
-  (`swimlane/flowchart-lanes.ts`). Delete both with that selection, then
-  specialize the controller to Basalt's slab and drop the generic
-  `SwimlaneAccess` contract.
-
-- [ ] **TRANS-19 — The old Flowchart and State layout**
-  (`todo`). Swimlane and Agentflow draw only from Basalt's rows, and refuse a
-  layout a host edited (owner, Basalt plan decisions 51 and 61). Since
-  decision 71 Flowchart and State do too: their hooks take Basalt's layout
-  (`src/basalt/flowchart-state-layout.ts`) and draw its retained rows, so
-  their Scene, sketch looks, strict layout safety, layout JSON, `verify`, PNG
-  and terminal output read it under every selection. The old graph painter
-  (`src/renderer.ts`) is deleted. The old layout (`src/layout-engine.ts`,
-  `layoutGraphSync`, its pass manifest and the passes only it runs) is
-  reached by no shipped entry; the tests and tools TRANS-18 lists still call
-  it. Deleting it, and the gates that compare with it, waits on the owner.
-  The growth the owner accepted in decision 46 (Swimlane
-  +14.5%, Agentflow +14.7%) is almost all Basalt's own layout, writer and
-  paint code, which a default drawing runs. Use Case +7.2% and Architecture
-  +6.8% also pass the 2% gate, for other reasons, so the cutover's pull
-  request needs the `payload-growth-approved` label for all four.
+- [ ] **TRANS-10 — One implementation behind the generic Swimlane access contract**
+  (`todo`). The lane controller (`basalt/swimlane/lanes.ts`) is Basalt's. Its
+  other caller, the original path over positioned records
+  (`swimlane/layout.ts`, `swimlane/positioned-access.ts`), went with the old
+  Flowchart and State layout (decision 71), so the generic `SwimlaneAccess`
+  contract (`basalt/swimlane/access.ts`) has one implementation. Specialize
+  the controller to Basalt's slab and drop the contract.
 
 - [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
   (`todo`). The graph-kit switch (`basaltGraphKit` in
@@ -441,56 +407,19 @@ gone from code and current docs. Dated documents may keep old words.
   delete the scopes and the switch with them, and point the tests that open a
   scope at the default path.
 
-  **Dead for Flowchart and State, and what still holds it.** Since decision
-  71 the Flowchart and State `layout` hooks take Basalt's layout under every
-  selection, and the old graph painter is deleted, so no shipped entry
-  reaches the old layout. Its remaining parts are held only by tests and
-  tools (listed below):
-  - `layoutFlowchartViewport` (`src/layout/flowchart-viewport.ts`) and the
-    `layoutFlowchartLanes` re-export with its lazy twin
-    (`src/swimlane/flowchart-lanes.ts`, `flowchart-lanes.lazy.ts`).
-  - `layoutGraphSync`, and `layoutElkGraphPlacementSync`, which
-    `src/swimlane/positioned-access.ts` calls for `swimlane/layout.ts`.
-  - `src/layout-engine.ts`, `LAYOUT_PIPELINE` and `runPipeline`
-    (`src/layout/pass.ts`). Basalt still imports helpers from
-    `layout-engine.ts` (`orderPlacementConcurrencyRegions`,
-    `stateNoteRoomFromFrames`, `estimateNodeSize`, `translateGraphGeometryY`,
-    and the re-exports of TRANS-9) and error classes from `layout/pass.ts`;
-    move those first.
-  - `projectGraphPositioned` (`src/positioned-views/graph.ts`) is not dead:
-    debug layout JSON (`layoutMermaid` with `debug: true`) reaches it through
-    the Flowchart, State, Swimlane and Agentflow hooks' `projectPositioned`.
-
-  **Before the parity tests or the old engine go: what still reads it.**
-  The tests that judged the old engine's geometry for a public contract read
-  Basalt now (`helpers/placed-routes.ts` `graphLayout`, or the public API),
-  or drive the shared rule Basalt's route stage calls, with the same inputs
-  and expected values. Two of them meet Basalt defects that the public render
-  had already drawn at 5ba757a3d, and mark only those cases `failing`:
+  Flowchart and State have no current pipeline since decision 71: the old
+  layout (`layout-engine.ts`, the pass manifest and the passes only it ran)
+  and the old graph painter are deleted, and `'current'` lays them out with
+  Basalt too (decisions 71 and 78). Their G1a, G1b and heap-gate baseline is
+  rendered by a reference checkout at 5ba757a3d (`eval/basalt/reference.ts`),
+  and G7 times that checkout's build as the second copy. Two tests mark Basalt
+  defects the public render had already drawn at 5ba757a3d as `failing`:
   `property-edge-distinctness` (mermaid-ascii-56 LR and RL, strict
   high-contrast: a caption 24.1px off its lane) and `flowchart-v11-shapes`
-  (a wide hub's first answer settles 5px clear of its own run). What still
-  reads the old engine:
-  - `layout-equivalence` is the catcher that survives. With two route stages
-    removed (`alignRouteLayers` and `centerRoutePeers`), G1a and the tracker
-    test pass and it fails. Keep it when the comparisons go.
-  - The `basalt-*` files that compare Basalt with the engine stage by stage,
-    and `swimlane.test.ts` (`layoutSwimlane`). Their Basalt-side assertions
-    stay; the comparison goes with the engine.
-  - `route-contracts`: each route contract and repair on the real and named
-    cases; the rest of the file is the shared contract code.
-  - `layout-pass` (`runPipeline` and `LAYOUT_PIPELINE`; its geometry cases
-    need a public test first), `layout-certification` (candidate selection,
-    fallbacks and receipts; the refusal and receipt rules need a public test
-    first), `layout-hints`, and the Architecture tests that import helpers
-    through `layout-engine.ts`.
-  - Outside the unit tests: `eval/degenerate-etn/enumerate.ts`,
-    `eval/benchmark/micro-bench-cases.ts` (`layout:graph-*` and the input of
-    `layout:rubric-mesh50`), `eval/basalt/kit-oracle.ts` (the B arm's old
-    layout), `eval/basalt/place.ts` and `route.ts` (stage parity),
-    `eval/elk-layered/capture.ts` (solver inputs) and
-    `scripts/pr-assets/linkrank-feedback-packing-evidence.ts` (evidence for
-    one old PR).
+  (a wide hub's first answer settles 5px clear of its own run). `layout-equivalence`, which compares
+  the public layout with a committed baseline, catches route-stage losses that
+  G1a does not: with `alignRouteLayers` and `centerRoutePeers` removed, G1a
+  passes and it fails.
 
 - [ ] **TRANS-2 — Retire the last legacy "native" key** (`blocked`). Release
   0.6.0 renamed the public values and repository keys that kept the old word

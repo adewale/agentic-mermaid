@@ -1,13 +1,12 @@
-import { positionedFinalRead } from './positioned-final-read.ts'
-import { positionedHeaderRouteFindings, layoutHeaderRouteFindings } from './final-geometry-read.ts'
-export { positionedHeaderRouteFindings, layoutHeaderRouteFindings } from './final-geometry-read.ts'
+
+import { layoutHeaderRouteFindings } from './final-geometry-read.ts'
+export { layoutHeaderRouteFindings } from './final-geometry-read.ts'
 import { frameContains, PRODUCER_ROUNDOFF, RENDERED_ROUNDING } from '../shared/frame-containment.ts'
-import { assessLayout, hardViolations, measureLayoutRouteContacts, type RubricMetrics, type RubricResult } from '../layout-rubric.ts'
+import { hardViolations, type RubricMetrics, type RubricResult } from '../layout-rubric.ts'
 import type { RouteContacts } from '../shared/edge-crossings.ts'
-import { layoutOptimization } from './optimization-context.ts'
 import type { ResolvedRenderStyle } from '../styles.ts'
-import type { MermaidGraph, MermaidSubgraph, MermaidNode, MermaidEdge, PositionedGraph, PositionedGroup, Point } from '../types.ts'
-import { LayoutPassContractError, withinLayoutPreferenceBudget } from './pass.ts'
+import type { MermaidSubgraph, MermaidNode, MermaidEdge, PositionedGraph, PositionedGroup, Point } from '../types.ts'
+import { LayoutPassContractError } from './pass.ts'
 export { MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES, withinLayoutPreferenceBudget } from './pass.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
 import { DeferredDependencyError, LayoutCertificationError, type LayoutCertificationAttempt } from './certification-error.ts'
@@ -152,10 +151,6 @@ export interface FinalLayoutRead<Node, Edge, Group, Note> {
   title(): PositionedGraph['title']
 }
 
-function correspondenceViolations(graph: MermaidGraph, positioned: PositionedGraph, style: ResolvedRenderStyle): CertificationFinding[] {
-  return layoutCorrespondenceFindings(graph, positionedFinalRead(positioned, style), style)
-}
-
 /** The complete existing authored-meaning gate over actual source rosters. */
 export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: LayoutAuthoredGraph, read: FinalLayoutRead<Node, Edge, Group, Note>, style: LayoutMeaningStyle): CertificationFinding[] {
   const failures: CertificationFinding[] = []
@@ -269,10 +264,6 @@ export function layoutCorrespondenceFindings<Node, Edge, Group, Note>(graph: Lay
   return failures
 }
 
-function retainAuthoredMembership(graph: MermaidGraph, positioned: PositionedGraph): void {
-  retainLayoutMembership(graph, { get groups() { return positioned.groups }, groupId: group => group.id, children: group => group.children, membership: group => group.nodeIds, retainMembership(group, members) { group.nodeIds = members } })
-}
-
 export function retainLayoutMembership<Node, Edge, Group, Note>(graph: LayoutAuthoredGraph, read: Pick<FinalLayoutRead<Node, Edge, Group, Note>, 'groups' | 'groupId' | 'children' | 'membership' | 'retainMembership'>): void {
   const authored = new Map<string, LayoutAuthoredGroup>()
   const collect = (groups: readonly LayoutAuthoredGroup[]): void => {
@@ -291,25 +282,6 @@ export function retainLayoutMembership<Node, Edge, Group, Note>(graph: LayoutAut
     }
   }
   retain(read.groups)
-}
-
-/* How final routes may meet a group's painted header (graphGroupHeader): a
- * header is crossed edge to edge by a segment across the band (vertical for a
- * top band, level for a side band) clear of the title ink;
- * no segment travels inside the band or crosses the title, and no route ends
- * inside the band. With `ownership` (graph subgraphs and State composites, the
- * default) only a route entering or leaving the group may cross its header
- * (routeEntersOrLeavesGroup). Swimlane lanes pass `false`: a lane header is a
- * transparent responsibility boundary any hand-off may cross. */
-
-/** Internal final-route proof over the painted header bands. */
-export function positionedHeaderRouteViolations(positioned: PositionedGraph, style: ResolvedRenderStyle, ownership = true): string[] {
-  return findingTexts(positionedHeaderRouteFindings(positioned, style, ownership))
-}
-
-/** Bounds are checked on final retained geometry, independently of ELK's success flag. */
-function positionedGeometryBaseViolations(positioned: PositionedGraph, style: ResolvedRenderStyle): string[] {
-  return layoutGeometryBaseViolations(positionedFinalRead(positioned, style))
 }
 
 export function layoutGeometryBaseViolations<Node, Edge, Group, Note>(read: FinalLayoutRead<Node, Edge, Group, Note>): string[] {
@@ -349,17 +321,6 @@ export function layoutGeometryBaseViolations<Node, Edge, Group, Note>(read: Fina
     box('diagram title', title.x - block.width / 2, title.y - block.height / 2, block.width, block.height)
   }
   return failures
-}
-
-/** Final graph geometry includes the header routing contract. */
-export function positionedGeometryViolations(positioned: PositionedGraph, style: ResolvedRenderStyle): string[] {
-  return findingTexts(positionedGeometryFindings(positioned, style))
-}
-
-/** Base geometry failures (non-finite, off-canvas, missing routes or label
- * geometry) lose content and are never drawable; header-band entries are. */
-export function positionedGeometryFindings(positioned: PositionedGraph, style: ResolvedRenderStyle): CertificationFinding[] {
-  return layoutGeometryFindings(positionedFinalRead(positioned, style))
 }
 
 export function layoutGeometryFindings<Node, Edge, Group, Note>(read: FinalLayoutRead<Node, Edge, Group, Note>): CertificationFinding[] {
@@ -431,27 +392,6 @@ export interface FinalCandidateAuthority<Value> {
   retainMembership(value: Value): void
   retainReceipt(value: Value, receipt: LayoutCertificationReceipt): Value
   retainUncertified(value: Value, receipt: UncertifiedLayoutReceipt): Value
-}
-
-function positionedCandidateAuthority(graph: MermaidGraph, style: ResolvedRenderStyle): FinalCandidateAuthority<PositionedGraph> {
-  return { correspondence: positioned => correspondenceViolations(graph, positioned, style), baseGeometry: positioned => positionedGeometryBaseViolations(positioned, style),
-    geometry: positioned => positionedGeometryFindings(positioned, style), assess: positioned => assessLayout(graph, positioned, style),
-    area: positioned => positioned.width * positioned.height, routeContacts: positioned => measureLayoutRouteContacts(positioned.edges),
-    retainMetrics: (positioned, metrics, unreadable) => layoutOptimization()?.retainComparisonMetrics(positioned, metrics, unreadable),
-    optionalBudgetExceeded: error => layoutOptimization()?.isOptionalLayoutBudgetExceeded(error), withinPreferenceBudget: () => withinLayoutPreferenceBudget(graph),
-    retainMembership: positioned => retainAuthoredMembership(graph, positioned),
-    retainReceipt(positioned, receipt) { positioned.certification = receipt; return positioned },
-    retainUncertified(positioned, receipt) { delete positioned.certification; positioned.uncertifiedLayout = receipt; return positioned },
-  }
-}
-
-/** Final candidates cannot opt out of any final geometry contract. */
-export function certifyCandidate(graph: MermaidGraph, style: ResolvedRenderStyle, candidate: LayoutCertificationCandidate, strictProducer = false): ReturnType<typeof certifyCandidateForPurpose> {
-  return certifyCandidateForPurpose(graph, style, candidate, strictProducer)
-}
-
-function certifyCandidateForPurpose(graph: MermaidGraph, style: ResolvedRenderStyle, candidate: LayoutCertificationCandidate, strictProducer = false, purpose: 'final' | 'placement' = 'final'): LayoutCandidateResult<PositionedGraph> {
-  return certifyLayoutCandidateValue(positionedCandidateAuthority(graph, style), candidate, strictProducer, purpose)
 }
 
 export interface LayoutCandidateResult<Value> {
@@ -537,10 +477,6 @@ function bestDrawableCandidate<Value>(read: FinalCandidateAuthority<Value>, draw
   return best?.candidate
 }
 
-function selectCertifiedCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary: LayoutCertificationCandidate | undefined, purpose: 'final' | 'placement', allowUncertified: boolean): CertifiedSelection | UncertifiedSelection {
-  return selectLayoutCandidateValues(positionedCandidateAuthority(graph, style), candidates, preliminary, purpose, allowUncertified)
-}
-
 export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority<Value>, candidates: readonly LayoutCertificationCandidate<Value>[], preliminary: LayoutCertificationCandidate<Value> | undefined, purpose: 'final' | 'placement', allowUncertified: boolean): CertifiedSelection<Value> | UncertifiedSelection<Value> {
   const attempts: LayoutCertificationAttempt[] = []
   const drawable: DrawableCandidate<Value>[] = []
@@ -591,23 +527,11 @@ export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority
   throw new LayoutCertificationError(attempts)
 }
 
-function retainUncertified(graph: MermaidGraph, selection: UncertifiedSelection): PositionedGraph {
-  return retainLayoutUncertified({ retainMembership: positioned => retainAuthoredMembership(graph, positioned),
-    retainUncertified(positioned, receipt) { delete positioned.certification; positioned.uncertifiedLayout = receipt; return positioned },
-  }, selection)
-}
-
 export function retainLayoutUncertified<Value>(read: Pick<FinalCandidateAuthority<Value>, 'retainMembership' | 'retainUncertified'>, selection: UncertifiedSelection<Value>): Value {
   const { uncertified: { positioned, strategy, violations }, attempts } = selection
   read.retainMembership(positioned)
   const receipt: UncertifiedLayoutReceipt = { status: 'uncertified', strategy, attempts, violations }
   return read.retainUncertified(positioned, receipt)
-}
-
-export function retainSelection(graph: MermaidGraph, selection: CertifiedSelection): PositionedGraph {
-  return retainLayoutSelection({ retainMembership: positioned => retainAuthoredMembership(graph, positioned),
-    retainReceipt(positioned, receipt) { positioned.certification = receipt; return positioned },
-  }, selection)
 }
 
 export function retainLayoutSelection<Value>(read: Pick<FinalCandidateAuthority<Value>, 'retainMembership' | 'retainReceipt'>, selection: CertifiedSelection<Value>): Value {
@@ -618,28 +542,6 @@ export function retainLayoutSelection<Value>(read: Pick<FinalCandidateAuthority<
     preference: { selectedScore: selected.score, reason, compared },
   })
 }
-
-/** @internal Family placement retains every authored relationship's influence
- * but returns no generic routes or route certificate for a family to misuse.
- * An uncertified placement is left to the family's final certification. */
-export function certifyLayoutPlacementCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary?: LayoutCertificationCandidate, allowUncertified = false): Pick<PositionedGraph, 'width' | 'height' | 'nodes' | 'groups'> {
-  const selection = selectCertifiedCandidates(graph, style, candidates, preliminary, 'placement', allowUncertified)
-  const positioned = 'uncertified' in selection ? selection.uncertified.positioned : selection.selected.positioned
-  retainAuthoredMembership(graph, positioned)
-  const { width, height, nodes, groups } = positioned
-  return { width, height, nodes, groups }
-}
-
-/** Hard feasibility gates every candidate. One additional certified alternative
- * may improve a title or a bounded graph with label conflicts or crossings.
- * Stable candidate-order ties never initiate another expensive production.
- * With `allowUncertified` (report layout safety), a graph no candidate
- * certifies returns its best drawable candidate with an uncertified receipt. */
-export function certifyLayoutCandidates(graph: MermaidGraph, style: ResolvedRenderStyle, candidates: readonly LayoutCertificationCandidate[], preliminary?: LayoutCertificationCandidate, allowUncertified = false): PositionedGraph {
-  const selection = selectCertifiedCandidates(graph, style, candidates, preliminary, 'final', allowUncertified)
-  return 'uncertified' in selection ? retainUncertified(graph, selection) : retainSelection(graph, selection)
-}
-
 
 /** Final-only lifecycle. Production handles stay live through all source
  * alternatives and fallback completion; this never clones their geometry. */

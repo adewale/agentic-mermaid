@@ -7,41 +7,11 @@ import { measureRenderStage } from './render-stages.ts'
 import { elkSolver } from './elk-solver.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from './shared/layout-grid.ts'
 
-export type ElkPlacementKind = 'elk' | 'single-node'
-export interface ElkPlacementObservation { readonly kind: ElkPlacementKind; readonly graph: ElkNode }
-type ElkPlacementObserver = (event: ElkPlacementObservation) => void
-let placementObserver: ElkPlacementObserver | undefined
-
-/** Diagnostic-only synchronous scope. Copy geometry in the callback; no live
- * layout object or observer survives the scope, including failures/reentrancy. */
-export function withElkPlacementObserver<T>(observer: ElkPlacementObserver, run: () => T): T {
-  const previous = placementObserver
-  placementObserver = observer
-  try {
-    const result = run()
-    if (result !== null && typeof result === 'object' && 'then' in result && typeof result.then === 'function') {
-      void Promise.resolve(result).catch(() => {})
-      throw new TypeError('ELK placement observation scopes must be synchronous')
-    }
-    return result
-  } finally { placementObserver = previous }
-}
-
-/** Called only after the boundary has snapped all boxes, ports and routes. */
-export function observeElkPlacement(graph: ElkNode, kind: ElkPlacementKind): void {
-  const observer = placementObserver
-  if (!observer) return
-  placementObserver = undefined
-  try { observer({ graph, kind }) } finally { placementObserver = observer }
-}
-
 export function elkLayoutSync(graph: ElkNode, reuse?: LayerReuse): ElkNode {
   return measureRenderStage('elk', () => {
     const fitted = fitElkSizesToLayoutGrid(graph)
     assertLayoutGraphWork(fitted)
-    const result = snapElkLayoutToGrid(elkSolver()(fitted, reuse))
-    observeElkPlacement(result, 'elk')
-    return result
+    return snapElkLayoutToGrid(elkSolver()(fitted, reuse))
   })
 }
 

@@ -1,15 +1,17 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { layoutGraphSync, type LayoutPassContext } from '../layout-engine.ts'
-import { withLayoutPassObserver } from '../layout/pass.ts'
+import '../index.ts'
 import { parseMermaid } from '../parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { repairLabelsOnSharedTrunks, settleGraphEdgeLabels, closeRouteContracts, seatClippedGraphCaptions, findRouteHitches } from '../route-finishing.ts'
+import { repairLabelsOnSharedTrunks, findRouteHitchesGeometry } from '../route-finishing.ts'
 import { captionMasksLine, captionGeometryMasksLine } from '../layout/label-seat.ts'
-import { createLayoutRouteEdges } from '../layout/route-marker-clearance.ts'
-import { bundleRouteBeforeRewrite, retainBundleRouteAfterRewrite, transferConstructedBundleRoute } from '../layout/bundle-routes.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import { createRouteAuditLanes } from '../basalt/graph/route/contract-lanes.ts'
+import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
+import { placeRouteCaptions, seatClippedRouteCaptions } from '../basalt/graph/route/labels.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import type { Point } from '../types.ts'
+import type { PositionedEdge } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const cases = [
   { name: 'mermaid-2131', look: undefined, closed: [0], clipped: [1] },
@@ -18,7 +20,9 @@ const cases = [
   { name: 'cyclic-labelled-9-chains', look: undefined, closed: [0, 0], clipped: [1, 1] },
   { name: 'frankenmermaid-14', look: undefined, closed: [2, 3], clipped: [0, 0] },
   { name: 'mermaid-v13-674-flowchart-markers', look: 'look:tufte', closed: [2], clipped: [0] },
-  { name: 'xmiksay-mermaid-397', look: 'look:tufte', closed: [2, 4], clipped: [0, 6] },
+  // Through the public request, as the old pipeline also laid it out at the
+  // reference revision; the deleted bare entry measured it as [2, 4] and [0, 6].
+  { name: 'xmiksay-mermaid-397', look: 'look:tufte', closed: [1, 6], clipped: [0, 3] },
 ]
 
 test('whole actual source16 then17 preserves real excursion/clipped repairs and every source attempt', () => {
@@ -26,39 +30,34 @@ test('whole actual source16 then17 preserves real excursion/clipped repairs and 
   for (const scenario of cases) {
     let attempts = 0
     const source = readFileSync(new URL(`../../eval/layout-compare/fixtures/${scenario.name}.mmd`, import.meta.url), 'utf8')
-    withLayoutPassObserver((pass, value) => {
+    withRouteStageObserver((pass, state) => {
       if (pass !== 'rerouteEdgesThroughNodes') return
-      const attempt = attempts++
+      const attempt = attempts++, frame = state.checkpoint(), untouched = JSON.stringify(state.geometry.snapshot().points)
+      const routes = () => state.edges.map(edge => JSON.stringify(state.pathPoints(edge.path)))
+      const labels = () => state.edges.map(edge => edge.label === undefined ? undefined : JSON.stringify(state.point(edge.label)))
       try {
-        const c = value as LayoutPassContext, before = JSON.stringify({ nodes: c.nodes, edges: c.edges, groups: c.groups }), edges = createLayoutRouteEdges(c.style), copies = new WeakMap<Point, Point>()
-        const copied = (point: Point): Point => { let result = copies.get(point); if (!result) { result = { ...point }; copies.set(point, result) } return result }
-        for (const edge of c.edges) {
-          const copy = { ...edge, points: edge.points.map(copied), ...(edge.labelPosition ? { labelPosition: copied(edge.labelPosition) } : {}) }, construction = bundleRouteBeforeRewrite(edge)
-          transferConstructedBundleRoute(edge, copy); retainBundleRouteAfterRewrite(copy, construction); edges.push(copy)
-        }
-        const positioned = { nodes: c.nodes.map(node => ({ ...node })), edges, groups: c.groups }
-        repairLabelsOnSharedTrunks(positioned, c.graph, c.style)
-        settleGraphEdgeLabels(positioned, c.graph, c.style)
-        const routes = edges.map(edge => edge.points)
-        expect(findRouteHitches(positioned, c.graph, c.style)).toEqual([])
-        const certificates = closeRouteContracts(positioned, c.graph, c.style)
-        expect(certificates.length).toBe(edges.filter(edge => edge.routeCertificate).length)
-        expect(edges.filter((edge, at) => edge.points !== routes[at]).length).toBe(scenario.closed[attempt]!)
-        expect(findRouteHitches(positioned, c.graph, c.style)).toEqual([])
-        const labels = edges.map(edge => edge.labelPosition), finalRoutes = edges.map(edge => edge.points)
-        seatClippedGraphCaptions(positioned, c.graph, c.style)
-        expect(edges.filter((edge, at) => edge.labelPosition !== labels[at]).length).toBe(scenario.clipped[attempt]!)
-        for (const [at, edge] of edges.entries()) expect(edge.points).toBe(finalRoutes[at]!)
-        expect(JSON.stringify({ nodes: c.nodes, edges: c.edges, groups: c.groups })).toBe(before)
-      } catch (error) { errors.push(error) }
-    }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText), scenario.look ? { style: scenario.look } : {}))
+        placeRouteCaptions(state)
+        const settled = routes()
+        expect(findRouteHitchesGeometry(createRouteAuditLanes(state))).toEqual([])
+        const certificates = finishRouteContracts(state)
+        expect(certificates.length).toBe(state.edges.filter(edge => edge.presentation.routeCertificate).length)
+        const closed = routes()
+        expect(closed.filter((route, at) => route !== settled[at]).length).toBe(scenario.closed[attempt]!)
+        expect(findRouteHitchesGeometry(createRouteAuditLanes(state))).toEqual([])
+        const anchors = labels()
+        seatClippedRouteCaptions(state)
+        expect(labels().filter((label, at) => label !== anchors[at]).length).toBe(scenario.clipped[attempt]!)
+        expect(routes()).toEqual(closed)
+      } catch (error) { errors.push(error) } finally { state.rollback(frame) }
+      expect(JSON.stringify(state.geometry.snapshot().points)).toBe(untouched)
+    }, () => graphLayout(source, scenario.look ? { style: scenario.look } : {}, /^\s*(%%[^\n]*\n\s*)*stateDiagram/.test(source) ? 'state' : 'flowchart'))
     expect(attempts).toBe(scenario.closed.length)
   }
   if (errors.length) throw errors[0]
 })
 
 test('actual own-shaft handle zero remains excluded while genuine foreign masking stays visible', () => {
-  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8'), positioned = layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)), style = resolveRenderStyle({}), edges = positioned.edges.map((_, at) => at)
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-2131.mmd', import.meta.url), 'utf8'), positioned = graphLayout(source, {}, 'state').layout.positioned, style = resolveRenderStyle({}), edges = positioned.edges.map((_, at) => at)
   const read = { edges, edge: (at: number) => positioned.edges[at]!, points: (at: number) => positioned.edges[at]!.points }, first = positioned.edges[0]!
   if (!first.labelPosition) throw new Error('Expected actual source caption')
   expect(captionGeometryMasksLine(read, 0, first.labelPosition, style)).toBe(false)
@@ -75,7 +74,7 @@ test('a private peer channel must clear its distinct actual owner caption before
   // Actual original9dd preserves every route at x=30 and changes peers3/4 at
   // x=120. These are deliberately seeded real source states, not corpus defects.
   for (const [x, changed] of [[30, []], [120, [3, 4]]] as const) {
-    const graph = parseMermaid(normalizeMermaidSource(source).familyText), style = resolveRenderStyle({}), original = layoutGraphSync(graph), edges = createLayoutRouteEdges(style)
+    const graph = parseMermaid(normalizeMermaidSource(source).familyText), style = resolveRenderStyle({}), original = graphLayout(source, {}, 'state').layout.positioned, edges: PositionedEdge[] = []
     for (const edge of original.edges) edges.push({ ...edge, points: edge.points.map(point => ({ ...point })), ...(edge.labelPosition ? { labelPosition: { ...edge.labelPosition } } : {}) })
     const positioned = { nodes: original.nodes.map(node => ({ ...node })), edges, groups: original.groups }
     for (const node of positioned.nodes) {

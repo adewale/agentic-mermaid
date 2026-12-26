@@ -5,7 +5,7 @@ import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import { applyRouteTitle } from '../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { translatePositionedGraph } from '../layout-engine.ts'
+import { translateRoute } from '../layout/route-values.ts'
 import { placedRoutes } from './helpers/placed-routes.ts'
 import type { RenderExecutionResolutionOptions } from '../render-contract.ts'
 import { withTextMeasurementExecution, createTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -37,13 +37,21 @@ function prepared(source: string, options: RenderOptions = {}, resolution: Rende
   if (value.state.graph.stateNotes?.length) placeRouteStateNotes(value.state, value.state.setup.layoutPadding, value.state.setup.stateNoteMargin)
   return { ...value, canvas: appendFinalRouteCanvas(value.state) }
 }
+// A title band moves every frame, route and caption down by its height.
+function translatedDown(graph: ReturnType<typeof project>, dy: number): void {
+  const move = (group: PositionedGroup): void => { group.y += dy; group.children.forEach(move) }
+  for (const node of graph.nodes) node.y += dy
+  graph.groups.forEach(move)
+  for (const edge of graph.edges) translateRoute(edge, 0, dy)
+  for (const note of graph.notes) note.y += dy
+}
 function titled(body: string, title = 'A genuine diagram title') { return `---\ntitle: ${JSON.stringify(title)}\n---\n${body}` }
 function checkTranslated(value: ReturnType<typeof prepared>) {
   const { state, request, canvas } = value, before = project(state), frame = state.box(canvas)
   const recipe = applyRouteTitle(state, canvas, request)
   if (!recipe) throw new Error('Missing source title')
   const band = { text: recipe.text, width: recipe.block.width, height: recipe.block.height + DIAGRAM_TITLE_GAP, block: recipe.block }
-  translatePositionedGraph({ ...before, width: frame.width, height: frame.height }, band.height)
+  translatedDown(before, band.height)
   expect(project(state)).toEqual(before)
   const expectedTitle = positionDiagramTitle(band, state.box(canvas).width, state.setup.layoutPadding)
   expect(state.point(recipe.anchor)).toEqual({ x: expectedTitle.x, y: expectedTitle.y })

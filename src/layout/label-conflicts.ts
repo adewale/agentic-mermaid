@@ -2,7 +2,6 @@ import { positionedCaptionAccess, type CaptionGeometry } from './caption-geometr
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup } from '../types.ts'
 import type { RenderedLayout } from '../agent/types.ts'
 import { LABEL_PILL_PADDING, LABEL_INTERIOR_TOLERANCE as INTERIOR_TOLERANCE, segmentEntersLabelRectangle, labelRectangle } from '../shared/edge-label-geometry.ts'
-import { ownsLayoutRouteInputs } from './route-marker-clearance.ts'
 import { calculatePathMidpoint } from './geometry.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -136,24 +135,6 @@ export function movingCaptionGeometryScore<Node, Edge, Group>(access: CaptionGeo
     counts.total = counts.labelLabel + counts.labelNode + counts.labelEdge + counts.labelGroup
     return counts
   }
-}
-
-/** Arrival proposals change only the involved routes and anchors. Keep this
- * projection local to the comparison: settlement can call out or roll back. */
-export function addsLabelConflicts(positioned: Graph, staged: PositionedEdge[], style: Style, involved: ReadonlySet<number>): boolean {
-  if (!ownsLayoutRouteInputs(positioned.edges, style)) {
-    return measureLabelConflicts({ ...positioned, edges: staged }, style, involved).total > measureLabelConflicts(positioned, style, involved).total
-  }
-  const labels = positionedLabels(staged, style)
-  if (!labels.length) return false
-  const nodes = positioned.nodes.map(node => rectangleFromSize(node.x, node.y, node.width, node.height))
-  const frames = positionedFrames(positioned.groups ?? [])
-  const routes = staged.map(edge => ({ points: edge.points, hidden: edge.style === 'invisible' }))
-  const after = countLabelConflicts(labels, nodes, routes, involved, frames).total
-  for (const at of involved) routes[at]!.points = positioned.edges[at]!.points
-  // Even a route-only change moves a caption with an implicit midpoint.
-  for (const label of labels) if (involved.has(label.edgeIndex)) label.pill = positionedPill(positioned.edges[label.edgeIndex]!, style)!
-  return after > countLabelConflicts(labels, nodes, routes, involved, frames).total
 }
 
 /** Same painted frame predicate over genuine current group boxes. */

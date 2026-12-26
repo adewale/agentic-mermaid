@@ -20,13 +20,6 @@ function retain(owner: object, edge: BundleSource, points: readonly Point[]): vo
   constructed.set(owner, { source: edge.source, target: edge.target, edgeIndex: edge.edgeIndex, coordinates })
 }
 
-/** Commit the related routes just built by a bounded bundle/lane producer.
- * Shared fans and parallel/reciprocal lanes have different geometry, but each
- * needs at least two related relationships. A membership set is not proof. */
-export function retainConstructedBundleRoutes(edges: readonly PositionedEdge[], bundled: Set<PositionedEdge>): void {
-  retainConstructedGeometryRoutes(edges, edge => edge, edge => edge.points, edge => edge, bundled)
-}
-
 /** Construction evidence belongs to the actual source occurrence and its
  * route. A stable request-owned token may identify a slab path; no positioned
  * carrier or semantic-ID spelling is required. */
@@ -85,12 +78,6 @@ export function retainConstructedGeometryAfterRewrite(owner: object, edge: Bundl
 export function checkpointConstructedGeometry(owner: object): () => void {
   const before = constructed.get(owner)
   return () => { if (before) constructed.set(owner, before); else constructed.delete(owner) }
-}
-
-/** Junction expansion renumbers a layout-graph edge to its authored index
- * without moving its ink; ownership follows the same constructed route. */
-export function reindexConstructedBundleRoute(edge: PositionedEdge, before: BundleRouteGeometry | undefined): void {
-  reindexConstructedGeometryRoute(edge, edge, before)
 }
 
 /** The same known occurrence-index rewrite on a constructor-owned slab token. */

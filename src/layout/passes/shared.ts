@@ -60,14 +60,6 @@ export function nodeInsideFrames(node: FlowBox, frames: Iterable<FlowBox>): bool
   return false
 }
 
-export function flattenPositionedGroups(groups: PositionedGroup[], out: PositionedGroup[] = []): PositionedGroup[] {
-  for (const group of groups) {
-    out.push(group)
-    flattenPositionedGroups(group.children, out)
-  }
-  return out
-}
-
 export function rectInsideGroup(rect: { x: number; y: number; width: number; height: number }, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): boolean {
   return rect.x >= group.x - 0.5 &&
     rect.y >= group.y - 0.5 &&

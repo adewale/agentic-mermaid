@@ -196,10 +196,10 @@ Namespaces lay out as ELK compound nodes — the flowchart-subgraph pattern:
 - each compound reserves a header band via top padding, so members clear the
   label by construction;
 - relationships are hosted on the lowest-common-ancestor compound and
-  extraction adds the host's absolute offset back (the exact
-  `extractEdgesRecursively` convention from `src/layout-engine.ts`);
+  extraction adds the host's absolute offset back (the convention
+  Basalt's graph extraction uses);
 - the direction→ELK mapping is `directionToElk`, imported from
-  `src/layout-engine.ts` — no parallel copy.
+  `src/layout/backend.ts` — no parallel copy.
 
 `PositionedClassDiagram.namespaces` is a flattened parent-first list with
 absolute coordinates; the renderer draws each as rect + header band + label

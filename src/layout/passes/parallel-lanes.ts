@@ -1,20 +1,17 @@
 import { extendTerminalRuns } from '../terminal-clearance.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
-import { measureLabelConflicts } from '../label-conflicts.ts'
-import type { Direction, MermaidGraph, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { Direction, MermaidGraph, Point, PositionedEdge } from '../../types.ts'
 import { clipEdgeToShape } from '../../shape-clipping.ts'
-import { countEdgeCrossings, countParallelRouteOverlaps, onShapeOutline } from '../../layout-rubric.ts'
+import { onShapeOutline } from '../../layout-rubric.ts'
 import { PORT_EXACT, simplifyPolyline, centerOutLabelSamples } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, nodeCrossSize, boxesWithinGap } from '../geometry.ts'
-import { nodeInsideFrames, routeClearOfNodes, type FlowBox } from './shared.ts'
+import { nodeInsideFrames, type FlowBox } from './shared.ts'
 import { labelBoxAt, longestSegmentMidpoint, readableLabelGap, bundledLabelCandidates } from './bundled-labels.ts'
 import type { BundledLabelCandidate } from './bundled-labels.ts'
-import { retainConstructedBundleRoutes } from '../bundle-routes.ts'
 import { labelHaloExtension } from '../../shared/edge-label-geometry.ts'
-import { graphEdgeMarkerPaintRegions, graphEdgeTerminalClearance } from '../../graph-connectors.ts'
-import { routeCandidateMarkerBlocker } from '../route-marker-clearance.ts'
-import { portLaneInkClear, portLaneInkWork, withinPortLaneBudget } from './port-lanes.ts'
+import { graphEdgeTerminalClearance } from '../../graph-connectors.ts'
+import { portLaneInkWork } from './port-lanes.ts'
 import type { PortLaneRead } from './port-access.ts'
 
 /** Original stage10/11 enablement over the actual relationship metadata. */
@@ -42,10 +39,6 @@ export function segmentTouchesLabelBox(ax: number, ay: number, bx: number, by: n
     return ay >= y1 && ay <= y2 && hi >= x1 && lo <= x2
   }
   return false
-}
-
-export function labelTouchesNeighborRoute(edge: PositionedEdge, labelBox: { x: number; y: number; w: number; h: number }, edges: PositionedEdge[]): boolean {
-  return labelTouchesGeometryRoutes(edge, labelBox, edges, edge => edge.points)
 }
 
 export function labelTouchesGeometryRoutes<Edge>(member: Edge, labelBox: { x: number; y: number; w: number; h: number }, edges: Iterable<Edge>, points: (edge: Edge) => readonly Point[]): boolean {
@@ -95,26 +88,6 @@ export interface SymmetricParallelAccess<Node, Edge, Group> extends ParallelGeom
   clearRoute(points: readonly Point[], exclude: ReadonlySet<string>): boolean
   admit(proposed: ParallelLaneProposal<Edge>[]): boolean | 'marker-blocked'
   publish(proposed: ParallelLaneProposal<Edge>[]): void
-}
-
-export function applySymmetricParallelEdgeLanes(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  groups: PositionedGroup[],
-  graph: MermaidGraph,
-  bundled: Set<PositionedEdge>,
-  style: LabelMetricsStyle,
-): void {
-  applySymmetricParallelGeometry({ nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
-    group: group => group, children: group => group.children,
-    draftLabelPeers(member, proposed, neighbors) {
-      const routes = [...neighbors, ...proposed.filter(other => other !== member).map(other => ({ ...other.edge, points: other.points }))]
-      return box => labelTouchesNeighborRoute(member.edge, box, routes)
-    },
-    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
-    admit: proposed => parallelLaneProposalAllowed(edges, proposed, style),
-    publish: proposed => publishParallelLanes(proposed, bundled),
-  }, graph, style)
 }
 
 /** Current symmetric labelled-pair controller. Source factories retain their
@@ -232,57 +205,6 @@ export function applySymmetricParallelGeometry<Node, Edge, Group>(access: Symmet
  */
 export type ParallelLaneProposal<Edge = PositionedEdge> = { edge: Edge; points: Point[]; label?: Point }
 
-/** Publish only admitted proposals, preserving edge identity and replacing
- * route certificates before recording constructed bundle ownership. */
-function publishParallelLanes(proposed: ParallelLaneProposal[], bundled: Set<PositionedEdge>, preSeparated?: Set<PositionedEdge>): void {
-  for (const { edge, points, label } of proposed) {
-    edge.points = points
-    edge.labelPosition = label
-    edge.routeCertificate = undefined
-    preSeparated?.add(edge)
-  }
-  retainConstructedBundleRoutes(proposed.map(proposal => proposal.edge), bundled)
-}
-type ParallelLabelClearance = { nodes: PositionedNode[]; style: ResolvedRenderStyle }
-
-function parallelLaneLabelAdmission(edges: PositionedEdge[], proposed: ParallelLaneProposal[], clearance: ParallelLabelClearance): boolean {
-  const proposals = new Map(proposed.map(candidate => [candidate.edge, candidate]))
-  const involved = new Set<number>()
-  const candidate = edges.map((edge, index) => {
-    const proposal = proposals.get(edge)
-    if (!proposal) return edge
-    involved.add(index)
-    // Prove exactly the seat the publisher will use. A guessed midpoint may
-    // reject a safe seat or certify geometry that will never be emitted.
-    return { ...edge, points: proposal.points, labelPosition: proposal.label }
-  })
-  const { nodes, style } = clearance
-  return measureLabelConflicts({ nodes, edges: candidate }, style, involved).total <= measureLabelConflicts({ nodes, edges }, style, involved).total
-}
-
-function parallelLaneProposalAllowed(edges: PositionedEdge[], proposed: ParallelLaneProposal[], style: LabelMetricsStyle, options?: { allowCrossingsForOverlap: boolean; labelClearance?: ParallelLabelClearance }): boolean | 'marker-blocked' {
-  const points = new Map(proposed.map(candidate => [candidate.edge, candidate.points]))
-  const involved = new Set<number>()
-  const candidate = edges.map((edge, index) => {
-    const route = points.get(edge)
-    if (!route) return edge
-    involved.add(index)
-    return { ...edge, points: route }
-  })
-  // Slot allocation is optional. Preserve the live labelled/unrelated seats
-  // too, measuring every proposed occurrence against the SAME staged roster.
-  // Rejecting the whole proposal leaves all old routes and labels untouched.
-  for (const index of involved) {
-    const edge = edges[index]!, staged = candidate[index]!
-    if (routeCandidateMarkerBlocker(edge, staged.points, candidate, style, staged)) return 'marker-blocked'
-  }
-  if (options?.labelClearance && !parallelLaneLabelAdmission(edges, proposed, options.labelClearance)) return false
-  const extraCrossings = countEdgeCrossings(candidate, involved) - countEdgeCrossings(edges, involved)
-  if (!options?.allowCrossingsForOverlap) return parallelCrossingBudgetAccepts(extraCrossings)
-  const repairedPairs = countParallelRouteOverlaps(edges, involved) - countParallelRouteOverlaps(candidate, involved)
-  return parallelCrossingBudgetAccepts(extraCrossings, repairedPairs)
-}
-
 /** Same source budget on this proposal alone; unrelated buckets cannot pay. */
 export function parallelCrossingBudgetAccepts(extraCrossings: number, repairedPairs?: number): boolean {
   if (repairedPairs === undefined) return extraCrossings <= 0
@@ -302,34 +224,6 @@ export interface DuplicateParallelAccess<Node, Edge, Group> extends ParallelGeom
   withinBudget(): boolean
   inkClear(proposed: ParallelLaneProposal<Edge>[], budget: { remaining: number }): boolean
   publish(proposed: ParallelLaneProposal<Edge>[], preSeparated?: Set<Edge>): void
-}
-
-export function applyParallelDuplicateLanes(
-  nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], graph: MermaidGraph,
-  bundled: Set<PositionedEdge>, style: LabelMetricsStyle, preserveLabels?: ResolvedRenderStyle,
-): void {
-  applyParallelDuplicateGeometry({ nodes, edges, groups, id: node => node.id, shape: node => node, edge: edge => edge,
-    points: edge => edge.points, label: edge => edge.labelPosition, group: group => group, children: group => group.children,
-    clearRoute: (points, exclude) => routeClearOfNodes(points, nodes, exclude),
-    draftLabelPeers(member, proposed, neighbors) {
-      const routes = [...neighbors, ...proposed.filter(other => other !== member).map(other => ({ ...other.edge, points: other.points }))]
-      return box => labelTouchesNeighborRoute(member.edge, box, routes)
-    },
-    markerBoxes(proposed, outside) {
-      const candidateRoutes = [...outside, ...proposed.map(p => ({ ...p.edge, points: p.points }))]
-      return candidateRoutes.flatMap(edge => graphEdgeMarkerPaintRegions(edge, style)).flatMap(marker => marker.bounds ? [{ x: marker.bounds.x, y: marker.bounds.y, width: marker.bounds.right - marker.bounds.x, height: marker.bounds.bottom - marker.bounds.y }] : [])
-    },
-    labelLabelConflicts: edges => measureLabelConflicts({ nodes: [], edges }, style).labelLabel,
-    labelAdmission: (proposed, style) => parallelLaneLabelAdmission(edges, proposed, { nodes, style }),
-    admit: (proposed, options) => parallelLaneProposalAllowed(edges, proposed, style, { allowCrossingsForOverlap: true, ...(options?.labelClearance ? { labelClearance: { nodes, style: options.labelClearance } } : {}) }),
-    withinBudget: () => withinPortLaneBudget(nodes, edges, groups),
-    inkClear(proposed, budget) {
-      const updates = new Map(proposed.map(proposal => [proposal.edge, proposal.points]))
-      const staged = edges.map(edge => updates.has(edge) ? { ...edge, points: updates.get(edge)! } : edge)
-      return portLaneInkClear(nodes, staged, nodes, edges, groups, style, budget)
-    },
-    publish: (proposed, preSeparated) => publishParallelLanes(proposed, bundled, preSeparated),
-  }, graph, style, preserveLabels)
 }
 
 /** Existing duplicate bucket controller; source factories and direct handle

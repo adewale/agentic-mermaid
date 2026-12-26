@@ -35,11 +35,11 @@ export default defineConfig({
     name: 'lazy-browser-dependencies',
     setup(build) {
       // The lazy SVG API exposes rendering and receipts, not the Node option
-      // and pass/shape inspectors. Omit their literal documentation prose while
+      // and shape inspectors. Omit their literal documentation prose while
       // retaining validation, shape aliases/geometry and executable contracts.
       // The SVG graph excludes agent verification, which uses shape prose in
       // substitution warnings; Node/IIFE keep that public documentation.
-      build.onLoad({ filter: /\/(?:layout-engine|render-contract|flowchart-shapes)\.ts$/ }, async args => ({
+      build.onLoad({ filter: /\/(?:render-contract|flowchart-shapes)\.ts$/ }, async args => ({
         contents: (await readFile(args.path, 'utf8')).replace(/\b(doc|description): '(?:\\.|[^'\\])*'/g, "$1: ''"),
         loader: 'ts',
       }))

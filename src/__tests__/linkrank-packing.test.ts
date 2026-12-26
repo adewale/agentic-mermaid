@@ -18,7 +18,7 @@ import { auditRouteContracts, invalidEndpointApproaches } from '../route-contrac
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { honorRankGeometry, type LinkRankFallback } from '../layout/passes/rank-distance.ts'
-import { positionedRouteAccess } from '../layout/passes/port-access.ts'
+import { positionedRouteAccess } from './helpers/positioned-route-access.ts'
 import { seatMeetingGeometry, type TerminalGeometryAccess } from '../layout/passes/arrival-slots.ts'
 import { seatCaptionGeometry } from '../layout/label-seat.ts'
 import { positionedCaptionAccess } from '../layout/caption-geometry.ts'

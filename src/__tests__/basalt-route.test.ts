@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import type { ParallelTracks } from '../layout/rank-reservations.ts'
-import type { Point, RouteClass } from '../types.ts'
+import type { Point, PositionedGraph, RouteClass } from '../types.ts'
 import { keepRouteGroupEndsOffCorners } from '../basalt/graph/route/extract.ts'
 import { type RouteStorage } from '../basalt/graph/route/model.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -15,6 +15,15 @@ import { shapeRoutingProfile } from '../shape-outline.ts'
  * scopes before it is returned. */
 function routeSource(source: string, visit?: (state: RouteStorage, tracks?: ParallelTracks) => void): RouteStorage {
   return withPlacedRoutes(source, ({ state, tracks }) => { visit?.(state, tracks); return state })
+}
+
+/** Basalt's public positioned records for a source: mutable carriers of the
+ * authored metadata the positioned forms of shared rules read. Tests replace
+ * their boxes and points before use. */
+async function positionedRecords(source: string): Promise<PositionedGraph> {
+  await import('../index.ts')
+  const { graphLayout } = await import('./helpers/placed-routes.ts')
+  return graphLayout(source).layout.positioned
 }
 
 test('slab extraction retains source occurrences, prepared text and presentation separately from kernel IDs', () => {
@@ -163,13 +172,15 @@ test('real peer sizing replaces its two-point route atomically and restores rang
 
 
 test('port-lane ownership follows the actual execution, effective style and live custom profile', async () => {
-  const { bindLayoutRouteEligibility, createLayoutRouteEdges, ownsLayoutRouteInputs, withRouteMarkerCache } = await import('../layout/route-marker-clearance.ts')
+  const { bindLayoutRouteEligibility, ownsLayoutRouteInputs, withRouteMarkerCache } = await import('../layout/route-marker-clearance.ts')
   const { createTextMeasurementExecution, withTextMeasurementExecution } = await import('../text-measurement-profile.ts')
   const { resolveRenderStyle } = await import('../styles.ts')
   const style = resolveRenderStyle({}), raw = bindLayoutRouteEligibility({}, style)
   expect(raw(style)).toBe(false)
   const state = routeSource(officialDiagrams().find(diagram => diagram.id === 'official/flowchart:flowchart.md#7')!.source, current => {
-    const edges = createLayoutRouteEdges(current.setup.style)
+    // A roster registered in this execution, as a route stage registers its own.
+    const edges: unknown[] = []
+    bindLayoutRouteEligibility(edges, current.setup.style)
     expect(current.ownsLayoutInputs()).toBe(true)
     expect(ownsLayoutRouteInputs(edges, current.setup.style)).toBe(true)
     const owner = {}, bound = bindLayoutRouteEligibility(owner, current.setup.style)
@@ -304,7 +315,7 @@ test('centering rejects a mixed free fan-out regression and restores every journ
   const { calculatePathMidpoint } = await import('../layout/geometry.ts')
   const { centerRoutePeers } = await import('../basalt/graph/route/center.ts')
   const { measureRubricMetrics } = await import('../layout-rubric.ts')
-  const { routeGeometry } = await import('../../eval/basalt/route.ts')
+  const { routeGeometry } = await import('../../eval/basalt/oracle.ts')
   const state = routeSource('flowchart LR\nS0 -->|caption| H\nS1 --> H\nH --> T0\nH --> T1\nX ~~~|hidden| Y')
   const frames: Record<string, [number, number]> = { S0: [0, 0], S1: [0, 100], H: [100, 150], T0: [200, 200], T1: [200, 300], X: [1000, 1000], Y: [1200, 1000] }
   for (const node of state.nodes) {
@@ -786,44 +797,36 @@ test('a simple edge disables duplicate routing without slab writes', async () =>
   })
 })
 
+// The positioned applySymmetricParallelEdgeLanes/applyParallelDuplicateLanes
+// oracle was deleted with the old engine; route parity is G1a/G1b's. The
+// independent checks here are the rescue's own observable writes.
 test('blocked outer lanes retain the actual labelled inner rescue, private peer marker bounds and label seating', async () => {
   const routes = await import('../basalt/graph/route/index.ts')
   const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
-  const { parseMermaid } = await import('../parser.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
-  const { applySymmetricParallelEdgeLanes, applyParallelDuplicateLanes } = await import('../layout/passes/parallel-lanes.ts')
   const { countEdgeCrossings, countParallelRouteOverlaps } = await import('../layout-rubric.ts')
   const source = 'flowchart LR\nA[Source] -->|first| B[Target]\nA -->|second| B\nC[Upper]\nD[Lower]'
   routeSource(source, (state, tracks) => {
-    // Robustness branch: mutable oracle-side records borrow genuine public
-    // metadata; both consumers receive independent numeric controls. Legacy
-    // output supplies no candidate coordinates or final direct geometry.
-    const output = layoutGraphSync(parseMermaid(source))
-    const legacy = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }, bundled = new Set<typeof output.edges[number]>()
     routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
     const access = createRouteAccess(state), boxes = new Map([
       ['A', { x: 0, y: 0, width: 100, height: 100 }], ['B', { x: 400, y: 0, width: 100, height: 100 }],
       ['C', { x: 0, y: -200, width: 500, height: 199 }], ['D', { x: 0, y: 101, width: 500, height: 200 }],
     ])
-    for (const node of legacy.nodes) Object.assign(node, boxes.get(node.id)!)
     for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
-    for (const edge of legacy.edges) { edge.points = [{ x: 100, y: 50 }, { x: 400, y: 50 }]; edge.labelPosition = { x: 250, y: 50 }; edge.routeCertificate = undefined }
     for (const at of access.edges) { access.setPoints(at, [{ x: 100, y: 50 }, { x: 400, y: 50 }]); access.setLabel(at, { x: 250, y: 50 }); state.clearRouteCertificate(at) }
     expect(tracks).toBeUndefined()
-    applySymmetricParallelEdgeLanes(legacy.nodes, legacy.edges, legacy.groups, state.graph, bundled, state.setup.style)
     const parallel = routes.routeParallelLanes(state, tracks)
     expect(parallel.tracksSeated).toBe(false)
-    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(legacy.edges.map(edge => edge.points))
-    expect(legacy.edges.every(edge => edge.points.length === 2 && edge.points[0]!.y === 50)).toBe(true)
+    // Both outer lanes are walled in by C and D: the symmetric pass leaves the shared run.
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual([[{ x: 100, y: 50 }, { x: 400, y: 50 }], [{ x: 100, y: 50 }, { x: 400, y: 50 }]])
     const before = state.geometry.snapshot(), rows = [...state.edges], frame = state.checkpoint()
-    applyParallelDuplicateLanes(legacy.nodes, legacy.edges, legacy.groups, state.graph, bundled, state.setup.style)
     const result = routes.routeDuplicateLanes(state, parallel)
     expect(result.ran).toBe(true)
-    expect(bundled.size).toBe(2)
-    expect(legacy.edges[0]!.labelPosition).not.toEqual(legacy.edges[1]!.labelPosition)
-    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(legacy.edges.map(edge => edge.points))
-    expect(state.edges.map(edge => state.point(edge.label!))).toEqual(legacy.edges.map(edge => edge.labelPosition!))
-    expect(result.after).toEqual({ crossings: countEdgeCrossings(legacy.edges), parallelOverlaps: countParallelRouteOverlaps(legacy.edges) })
+    const drawn = state.edges.map(edge => ({ source: edge.presentation.source, target: edge.presentation.target, style: edge.presentation.style, points: [...state.pathPoints(edge.path)] }))
+    expect(state.point(state.edges[0]!.label!)).not.toEqual(state.point(state.edges[1]!.label!))
+    // The rescue stays inside the A-B channel between the walls.
+    for (const { points } of drawn) for (const point of points) expect(point.y > -1 && point.y < 101).toBe(true)
+    expect(countParallelRouteOverlaps(drawn)).toBe(0)
+    expect(result.after).toEqual({ crossings: countEdgeCrossings(drawn), parallelOverlaps: countParallelRouteOverlaps(drawn) })
     expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true])
     state.rollback(frame)
     const after = state.geometry.snapshot()
@@ -837,12 +840,11 @@ test.each([false, true])('straightener writes real slab ranges or retains the so
   const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts')
   const { geometryCandidateMarkerBlocker, geometryMarkerPeers, ownsLayoutRouteInputs } = await import('../layout/route-marker-clearance.ts')
   const { countOpposingRouteOverlaps } = await import('../shared/edge-overlaps.ts')
-  const { parseMermaid } = await import('../parser.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
   const { axisFor } = await import('../layout/route-geometry.ts')
   const source = `flowchart LR\nS[Contract source] --> T[Contract target]\nC[${blocked ? 'Blocked' : 'Clear'}]`
+  const output = await positionedRecords(source)
   routeSource(source, state => {
-    const output = layoutGraphSync(parseMermaid(source)), nodes = output.nodes.map(node => ({ ...node })), edges = output.edges.map(edge => ({ ...edge }))
+    const nodes = output.nodes.map(node => ({ ...node })), edges = output.edges.map(edge => ({ ...edge }))
     const boxes = new Map([['S', { x: 0, y: 0, width: 100, height: 100 }], ['T', { x: 300, y: 32, width: 100, height: 100 }], ['C', { x: blocked ? 150 : 1000, y: 0, width: 80, height: 132 }]])
     const access = createRouteAccess(state)
     for (const node of nodes) Object.assign(node, boxes.get(node.id)!)
@@ -872,12 +874,10 @@ test.each([false, true])('straightener writes real slab ranges or retains the so
 })
 
 test('actual producer certificates preserve object identity, own presence and nested rollback without changing source references', async () => {
-  const { parseMermaid } = await import('../parser.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
   const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
   const source = 'flowchart LR\nS[Claim source] -->|caption| T[Claim target]'
+  const certificate = (await positionedRecords(source)).edges[0]!.routeCertificate!
   routeSource(source, state => {
-    const certificate = layoutGraphSync(parseMermaid(source)).edges[0]!.routeCertificate!
     const row = state.edges[0]!, keys = Object.keys(row.presentation), geometry = state.geometry.snapshot(), references = state.sourceReferences(0)
     const access = createRouteAccess(state)
     const data = row.data
@@ -990,10 +990,10 @@ test.each([false, true])('fresh direct audit and BASE probes match original lane
   const { laneContextFor, tryStraighten } = await import('../layout/route-lanes.ts')
   const { buildRouteLaneContext, allocateRoutePorts } = await import('../layout/route-geometry.ts')
   const { parseMermaid } = await import('../parser.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
   const source = `flowchart LR\nS[Audit source] --> T[Audit target]\nC[${blocked ? 'Audit blocker' : 'Audit clearance'}]`
+  const output = await positionedRecords(source)
   routeSource(source, state => {
-    const graph = parseMermaid(source), output = layoutGraphSync(graph)
+    const graph = parseMermaid(source)
     const positioned = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
     const boxes = new Map([['S', { x: 0, y: 0, width: 100, height: 100 }], ['T', { x: 300, y: 32, width: 100, height: 100 }], ['C', { x: blocked ? 150 : 1000, y: 0, width: 80, height: 132 }]])
     const access = createRouteAccess(state)
@@ -1041,10 +1041,10 @@ test('BASE and final audit retain their distinct real caption clearance policies
   const { laneContextFor, tryStraighten } = await import('../layout/route-lanes.ts')
   const { LABEL_PILL_PADDING } = await import('../shared/edge-label-geometry.ts')
   const { parseMermaid } = await import('../parser.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
   const source = 'flowchart LR\nS[Caption source] -->|handoff| T[Caption target]\nC[Clearance band]'
+  const output = await positionedRecords(source)
   routeSource(source, state => {
-    const graph = parseMermaid(source), output = layoutGraphSync(graph)
+    const graph = parseMermaid(source)
     const positioned = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
     const height = state.edges[0]!.labelBlock!.height, access = createRouteAccess(state)
     const boxes = new Map([['S', { x: 0, y: 46, width: 100, height: 8 }], ['T', { x: 300, y: 46, width: 100, height: 8 }], ['C', { x: 100, y: 50 + height / 2 + LABEL_PILL_PADDING + 5, width: 200, height: 40 }]])
@@ -1090,11 +1090,11 @@ test.each(['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) => ['clear', 'node
   const { buildRouteLaneContext, classifyRoutes } = await import('../layout/route-geometry.ts')
   const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
   const { parseMermaid } = await import('../parser.ts')
-  const { layoutGraphSync } = await import('../layout-engine.ts')
   const source = `flowchart ${direction}\nA[Slab return target] --> B[Slab intermediate]\nB --> C[Slab return source]\nC -->|return| A\nWall[Slab channel wall]${blocker === 'node' ? '\nN[Slab channel blocker]' : blocker === 'crossing' ? '\nD[Slab crossing from] --- E[Slab crossing to]' : ''}`
   const rotate = (point: { x: number; y: number }) => { let { x, y } = point; for (let at = 0; at < turns; at++) [x, y] = [500 - y, x]; return { x, y } }
+  const output = await positionedRecords(source)
   routeSource(source, state => {
-    const graph = parseMermaid(source), output = layoutGraphSync(graph)
+    const graph = parseMermaid(source)
     const oracle = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
     const values: [string, number, number, number, number][] = [['A', 300, 0, 40, 40], ['B', 300, 100, 40, 40], ['C', 100, 200, 40, 40], ['Wall', 360, -60, 10, 340]]
     if (blocker === 'node') values.push(['N', 90, 210, 10, 20])
@@ -1162,7 +1162,7 @@ test('the actual source hard allowance counts records rather than bend magnitude
   const { createRouteAuditLanes } = await import('../basalt/graph/route/contract-lanes.ts')
   const { findRouteHitchesGeometry } = await import('../route-finishing.ts')
   const { measureRubricMetrics } = await import('../layout-rubric.ts')
-  const { routeGeometry } = await import('../../eval/basalt/route.ts')
+  const { routeGeometry } = await import('../../eval/basalt/oracle.ts')
   const real = officialDiagrams().find(row => row.source.trim() === 'flowchart LR\n    Start --> Stop')!
   for (const invisible of [false, true]) {
     const source = invisible ? real.source.replace('-->', '~~~') : real.source

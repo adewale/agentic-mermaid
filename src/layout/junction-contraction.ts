@@ -26,10 +26,8 @@
 // intentional shared ink, not as unexplained detours.
 // ============================================================================
 
-import type { MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, Point, PositionedEdge, PositionedGraph, PositionedGroup, RouteCertificate } from '../types.ts'
+import type { MermaidEdge, MermaidGraph, MermaidNode, MermaidSubgraph, Point, RouteCertificate } from '../types.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
-import { positionedEdgeFromAuthored } from './passes/elk-edges.ts'
-import { bundleRouteBeforeRewrite, reindexConstructedBundleRoute, retainConstructedBundleRoutes } from './bundle-routes.ts'
 
 /** One contracted block: authored edges `sources × targets` meet at `junction`. */
 export interface JunctionBlock {
@@ -297,39 +295,4 @@ export function expandJunctionRoutes<Edge extends object>(contraction: JunctionC
   // Each source's members share its collector route up to the junction.
   read.retain(bySource.values())
   return edges
-}
-
-export function expandJunctionLayout(authored: MermaidGraph, contraction: JunctionContraction, positioned: PositionedGraph): PositionedGraph {
-  const junctions = new Set(contraction.blocks.map(block => block.junction))
-  const edges = expandJunctionRoutes(contraction, {
-    edges: positioned.edges, index: edge => edge.edgeIndex, points: edge => edge.points, claim: edge => edge.routeCertificate,
-    kept(edge, index) {
-      const before = bundleRouteBeforeRewrite(edge)
-      const projected = positionedEdgeFromAuthored(authored, index, edge.points, edge.labelPosition)
-      const result = Object.assign(edge, projected, edge.routeCertificate ? { routeCertificate: { ...edge.routeCertificate, edgeIndex: index } } : {})
-      reindexConstructedBundleRoute(edge, before)
-      return result
-    },
-    joined(index, points) {
-      const edge = positionedEdgeFromAuthored(authored, index, points, undefined)
-      delete edge.labelPosition
-      return edge
-    },
-    setClaim(edge, certificate) { edge.routeCertificate = certificate },
-    source: edge => edge.source,
-    retain(fans) {
-      const owned = new Set<PositionedEdge>()
-      for (const fan of fans) if (fan.length >= 2) retainConstructedBundleRoutes(fan, owned)
-    },
-  })
-  positioned.nodes = positioned.nodes.filter(node => !junctions.has(node.id))
-  const prune = (groups: PositionedGroup[]): void => {
-    for (const group of groups) {
-      if (group.nodeIds) group.nodeIds = group.nodeIds.filter(id => !junctions.has(id))
-      prune(group.children)
-    }
-  }
-  prune(positioned.groups)
-  positioned.edges = edges
-  return positioned
 }

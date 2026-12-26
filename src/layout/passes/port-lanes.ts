@@ -1,18 +1,16 @@
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
-import { positionedRouteAccess, type PortLaneAccess, type PortLaneRead } from './port-access.ts'
-import type { DiamondFacet, Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import { type PortLaneAccess, type PortLaneRead } from './port-access.ts'
+import type { DiamondFacet, Direction, Point } from '../../types.ts'
 import { shiftRoute, shiftTerminalRun } from '../route-values.ts'
 import { countEdgeCrossings, portGeometryCounts } from '../../layout-rubric.ts'
 import { segmentThroughShape } from '../../shape-footprint-crossing.ts'
 import { diamondFacetPorts, invalidEndpointApproaches, labelRectangle, PORT_EXACT, shapePorts, simplifyPolyline } from '../../route-contracts.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { DEFAULTS, graphReachability, layoutDebug, layoutEnvFlag } from '../geometry.ts'
-import { reanchorOffOutlineEndpoints } from './obstacle-routing.ts'
 import { isCardinalDiamond, flowForwardish } from './shared.ts'
 import { symmetricFanoutGeometry } from './fanout.ts'
-import { seatMeetingArrivals } from './arrival-slots.ts'
-import { indistinctGeometryPairs, ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
-import { terminalAssignment, type TerminalAssignment } from '../terminal-assignment.ts'
+import { indistinctGeometryPairs } from '../route-marker-clearance.ts'
+import { type TerminalAssignment } from '../terminal-assignment.ts'
 import { shapeOutline } from '../../shape-outline.ts'
 import { shapePaintBounds, unionSceneBounds } from '../../scene/bounds.ts'
 import { rectangleFromEdges, type Rectangle } from '../../shared/rectangle.ts'
@@ -23,10 +21,6 @@ import { STROKE_WIDTHS } from '../../styles.ts'
 
 import { finiteBox, boxesMeet, edgeInk, shaftBreaksHeader, type GraphPaintStyle as PortLaneStyle } from '../graph-paint-support.ts'
 
-export function withinPortLaneBudget(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], groups: readonly PositionedGroup[]): boolean {
-  return withinPortLaneGeometryBudget({ nodes, edges, groups, children: group => group.children })
-}
-
 export function withinPortLaneGeometryBudget<Group>(access: { nodes: readonly unknown[]; edges: readonly unknown[]; groups: readonly Group[]; children(group: Group): readonly Group[] }): boolean {
   if (access.nodes.length > MAX_PREFERENCE_NODES || access.edges.length > MAX_PREFERENCE_EDGES) return false
   let remaining = MAX_PREFERENCE_NODES - access.nodes.length
@@ -34,22 +28,8 @@ export function withinPortLaneGeometryBudget<Group>(access: { nodes: readonly un
   return fits(access.groups)
 }
 
-const routeChanged = (edge: PositionedEdge, previous: PositionedEdge): boolean => edge.points.length !== previous.points.length
-  || edge.points.some((point, index) => point.x !== previous.points[index]!.x || point.y !== previous.points[index]!.y)
-
-
 export function portLaneInkWork(): { remaining: number } {
   return { remaining: MAX_PREFERENCE_NODES * MAX_PREFERENCE_EDGES }
-}
-
-export function portLaneInkClear(nodes: readonly PositionedNode[], edges: readonly PositionedEdge[], beforeNodes: readonly PositionedNode[], beforeEdges: readonly PositionedEdge[], groups: readonly PositionedGroup[], style: PortLaneStyle, budget = portLaneInkWork()): boolean {
-  const after = positionedRouteAccess(nodes, edges, groups, style)
-  return portLaneGeometryInkClear(after, positionedPortBefore(after, beforeNodes, beforeEdges), style, budget)
-}
-
-function positionedPortBefore(after: PortLaneRead<PositionedNode, PositionedEdge, PositionedGroup>, nodes: readonly PositionedNode[], edges: readonly PositionedEdge[]): PortLaneRead<PositionedNode, PositionedEdge, PositionedGroup> {
-  const nodeAt = new Map(after.nodes.map((node, at) => [node, at])), edgeAt = new Map(after.edges.map((edge, at) => [edge, at]))
-  return { ...after, shape: node => nodes[nodeAt.get(node)!]!, edge: edge => edges[edgeAt.get(edge)!]!, points: edge => edges[edgeAt.get(edge)!]!.points, label: edge => edges[edgeAt.get(edge)!]!.labelPosition }
 }
 
 export function portLaneRouteChanged<Node, Edge, Group>(after: PortLaneRead<Node, Edge, Group>, before: PortLaneRead<Node, Edge, Group>, edge: Edge): boolean {
@@ -142,67 +122,6 @@ export function portLaneGeometryInkClear<Node, Edge, Group>(after: PortLaneRead<
   } catch { return false }
 }
 
-function portLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge[]): { nodes: PositionedNode[]; edges: PositionedEdge[] } {
-  return { nodes: nodes.map(node => ({ ...node })), edges: edges.map(edge => ({ ...edge, points: edge.points.map(point => ({ ...point })), ...(edge.labelPosition ? { labelPosition: { ...edge.labelPosition } } : {}) })) }
-}
-
-function publishPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge[], candidateNodes: PositionedNode[], candidateEdges: PositionedEdge[]): void {
-  nodes.forEach((node, index) => {
-    if (node.x !== candidateNodes[index]!.x) node.x = candidateNodes[index]!.x
-    if (node.y !== candidateNodes[index]!.y) node.y = candidateNodes[index]!.y
-  })
-  edges.forEach((edge, index) => {
-    const candidate = candidateEdges[index]!
-    if (routeChanged(candidate, edge)) edge.points = candidate.points
-    if (candidate.labelPosition?.x !== edge.labelPosition?.x || candidate.labelPosition?.y !== edge.labelPosition?.y) edge.labelPosition = candidate.labelPosition
-    if (candidate.routeCertificate !== edge.routeCertificate) edge.routeCertificate = candidate.routeCertificate
-  })
-}
-
-/**
- * Port-lane alignment, the placement repair for "straight but off-port":
- * a 2-point flow-axis edge whose endpoints' midpoint ports sit on different
- * cross lanes is floating through the overlap sliver of two side spans —
- * ELK's BALANCED node placement averages competing pulls and aligns such a
- * node with neither neighbor. Sliding ONE endpoint node by the lane
- * difference makes the edge midpoint-to-midpoint: port-exact AND straight,
- * the combination no routing-side repair can reach (port-aware coordinate
- * assignment in the Brandes–Köpf tradition, Rüegg et al. GD'15).
- *
- * Every move is proof-gated, mirroring alignLayerNodes' occlusion doctrine:
- * - only rect-like endpoints (their flow-side boundary is flat, so the
- *   edge's main-axis anchors survive a cross slide);
- * - the slid node's OTHER edges must be bent with a perpendicular segment
- *   to absorb the shift (their terminal run translates); a second straight
- *   edge or a group membership vetoes the move;
- * - the new bbox must keep clear of nodes, foreign edge corridors, and
- *   label pills.
- * The target node is tried first (often alone in its layer, the freest),
- * then the source.
- */
-export function alignPortLanes(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  groups: PositionedGroup[],
-  direction: Direction,
-  style: PortLaneStyle,
-  terminals: TerminalAssignment = terminalAssignment(edges),
-  reservedRoom: readonly Rectangle[] = [],
-  reservedPitch: ReadonlyMap<string, number> = new Map(),
-): void {
-  if (!withinPortLaneBudget(nodes, edges, groups)) return
-  const { nodes: candidateNodes, edges: candidateEdges } = portLaneCandidate(nodes, edges)
-  alignPortLaneCandidate(candidateNodes, candidateEdges, groups, direction, style, terminals)
-  // Rebuilt port-to-port runs may meet at one port. Those that may not share
-  // its arrowhead take their planned slots before any proof below.
-  seatMeetingArrivals(candidateNodes, candidateEdges, candidateEdges.filter((edge, index) => routeChanged(edge, edges[index]!)), terminals)
-  const after = positionedRouteAccess(candidateNodes, candidateEdges, groups, style), before = positionedPortBefore(after, nodes, edges)
-  if (!admitPortLaneGeometry(after, before, style, terminals, reservedRoom, reservedPitch,
-    changed => reanchorOffOutlineEndpoints(candidateNodes, changed, { direction }, style, { nodes: candidateNodes, edges: candidateEdges, groups }),
-    () => ownsLayoutRouteInputs(edges, style))) return
-  publishPortLaneCandidate(nodes, edges, candidateNodes, candidateEdges)
-}
-
 /** The existing final port-lane admission, shared by the legacy private
  * candidate and the direct journaled candidate. Every predicate sees the
  * geometry actually proposed, with the original finite-work policy. */
@@ -262,11 +181,6 @@ function closerGeometryThanPitch<Node, Edge, Group>(before: PortLaneRead<Node, E
   }
   return false
 }
-
-export function alignPortLaneCandidate(nodes: PositionedNode[], edges: PositionedEdge[], groups: PositionedGroup[], direction: Direction, style: LabelMetricsStyle, terminals: TerminalAssignment = terminalAssignment(edges)): void {
-  alignPortLaneGeometry(positionedRouteAccess(nodes, edges, groups, style), direction, style, terminals)
-}
-
 
 export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<Node, Edge, Group>, direction: Direction, style: LabelMetricsStyle, terminals: TerminalAssignment<Edge>): void {
   const { nodes, edges } = access
