@@ -89,6 +89,11 @@ export interface LayoutCertificationCandidate<Value = PositionedGraph> {
    * without groups). It remains available after failure, but is not a quality
    * probe. At most one eligible alternative is produced after certification. */
   qualityAlternative?: boolean
+  /** The same production in two steps, for a producer whose `preferNext` is
+   * settled before its routes are: `unreadable` is what `preferNext` returns
+   * on the finished value, and `finish` completes it. Selection uses it only
+   * to stop a first candidate the next one outranks on titles. */
+  staged?: () => { readonly unreadable: boolean; finish(): Value }
 }
 
 /** A certification failure. A drawable one leaves every authored element
@@ -352,6 +357,9 @@ export interface CertifiedSelection<Value = PositionedGraph> {
   reason: LayoutPreferenceEvidence['reason']
   compared: Array<{ strategy: string; score: ComparedLayoutScore }>
   attempts: number
+  /** Present when the selection is decided but its reason and compared scores
+   * still wait on a stopped candidate: completing it settles them. */
+  settle?: () => Pick<CertifiedSelection<Value>, 'reason' | 'compared'>
 }
 
 /** A produced candidate whose every failure is drawable. `violations` holds
@@ -489,13 +497,16 @@ export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority
   const compared: CertifiedSelection<Value>['compared'] = []
   const accept = (selected: CertifiedCandidate<Value>, reason: LayoutPreferenceEvidence['reason']): CertifiedSelection<Value> =>
     ({ selected, reason, compared, attempts: attempts.length })
+  const early = purpose === 'final' ? outrankedFirstCandidate(read, bounded) : undefined
+  if (early && 'selection' in early) return early.selection
   for (const [index, candidate] of bounded.entries()) {
     if (deferred && probe === 'routing' && candidate.qualityAlternative === false) continue
     if (rejected) {
       observeFallback('layout-candidate', 'candidate-rejected', attempts.length + 1)
       rejected = false
     }
-    const result = certifyLayoutCandidateValue(read, candidate, false, purpose)
+    const result = index === 0 && early ? certifyLayoutCandidateValue(read, early.first, false, purpose)
+      : index === 1 && early?.next ? early.next : certifyLayoutCandidateValue(read, candidate, false, purpose)
     attempts.push(result.attempt)
     if (result.drawable) drawable.push(result.drawable)
     const certified = result.certified
@@ -527,6 +538,40 @@ export function selectLayoutCandidateValues<Value>(read: FinalCandidateAuthority
   throw new LayoutCertificationError(attempts)
 }
 
+const cleanCandidate = (candidate: CertifiedCandidate<unknown>): boolean => candidate.score.edgeCrossings === 0 && candidate.score.labelConflicts === 0 && !candidate.detoured
+
+/** Title readability is the first preference, and a candidate whose
+ * `staged` producer reports unreadable titles keeps them once finished. When
+ * the next candidate certifies with readable titles it is the selection
+ * whatever the first does: certified, the first loses on titles; rejected,
+ * the next is the first certified candidate and nothing after it is produced
+ * (it is clean, over the work budget, or no quality alternative follows). The
+ * first then stops before its routes, and the receipt's reason and compared
+ * scores, which depend on its outcome, settle by finishing it when read.
+ * Otherwise the loop runs as always, with both results in candidate order. */
+function outrankedFirstCandidate<Value>(read: FinalCandidateAuthority<Value>, bounded: readonly LayoutCertificationCandidate<Value>[]):
+  { selection: CertifiedSelection<Value> } | { first: LayoutCertificationCandidate<Value>; next?: LayoutCandidateResult<Value> } | undefined {
+  const head = bounded[0], second = bounded[1]
+  if (!head?.staged || !second) return undefined
+  let staged: ReturnType<NonNullable<typeof head.staged>> | undefined, failure: { error: unknown } | undefined
+  try { staged = head.staged() } catch (error) { failure = { error } }
+  // A failed placement is replayed through the ordinary attempt below.
+  const first: LayoutCertificationCandidate<Value> = { ...head, produce: () => { if (failure) throw failure.error; return staged!.finish() } }
+  if (!staged?.unreadable) return { first }
+  const next = certifyLayoutCandidateValue(read, second, false, 'final'), certified = next.certified
+  if (!certified || certified.score.unreadableTitles !== 0
+    || !(cleanCandidate(certified) || !read.withinPreferenceBudget() || !bounded.slice(2).some(alternative => alternative.qualityAlternative !== false))) return { first, next }
+  const settle = (): Pick<CertifiedSelection<Value>, 'reason' | 'compared'> => {
+    const outcome = certifyLayoutCandidateValue(read, first, false, 'final').certified
+    if (!outcome) return { reason: cleanCandidate(certified) ? 'first-certified' : !read.withinPreferenceBudget() ? 'work-budget' : 'no-alternative', compared: [{ strategy: certified.strategy, score: certified.score }] }
+    if (outcome.score.unreadableTitles !== 1) throw new TypeError(`Candidate '${head.strategy}' reported unreadable titles before its routes and readable ones after`)
+    return { reason: 'unreadableTitles', compared: [{ strategy: outcome.strategy, score: outcome.score }, { strategy: certified.strategy, score: certified.score }] }
+  }
+  let settled: Pick<CertifiedSelection<Value>, 'reason' | 'compared'> | undefined
+  const resolved = () => settled ??= settle()
+  return { selection: { selected: certified, get reason() { return resolved().reason }, get compared() { return resolved().compared }, attempts: 2, settle: resolved } }
+}
+
 export function retainLayoutUncertified<Value>(read: Pick<FinalCandidateAuthority<Value>, 'retainMembership' | 'retainUncertified'>, selection: UncertifiedSelection<Value>): Value {
   const { uncertified: { positioned, strategy, violations }, attempts } = selection
   read.retainMembership(positioned)
@@ -535,12 +580,24 @@ export function retainLayoutUncertified<Value>(read: Pick<FinalCandidateAuthorit
 }
 
 export function retainLayoutSelection<Value>(read: Pick<FinalCandidateAuthority<Value>, 'retainMembership' | 'retainReceipt'>, selection: CertifiedSelection<Value>): Value {
-  const { selected, reason, compared, attempts } = selection
+  const { selected, attempts, settle } = selection
   read.retainMembership(selected.positioned)
   return read.retainReceipt(selected.positioned, {
     status: 'passed', strategy: selected.strategy, attempts, hardViolations: 0,
-    preference: { selectedScore: selected.score, reason, compared },
+    preference: settle ? settledPreference(selected.score, settle) : { selectedScore: selected.score, reason: selection.reason, compared: selection.compared },
   })
+}
+
+/** Preference evidence whose reason and compared scores are computed on first
+ * read, then kept as plain fields in the eager evidence's key order. */
+function settledPreference(selectedScore: ComparedLayoutScore, settle: () => Pick<LayoutPreferenceEvidence, 'reason' | 'compared'>): LayoutPreferenceEvidence {
+  const evidence = { selectedScore } as LayoutPreferenceEvidence
+  const resolve = <Key extends 'reason' | 'compared'>(key: Key): LayoutPreferenceEvidence[Key] => {
+    const { reason, compared } = settle()
+    Object.defineProperties(evidence, { reason: { value: reason, writable: true, enumerable: true, configurable: true }, compared: { value: compared, writable: true, enumerable: true, configurable: true } })
+    return evidence[key]
+  }
+  return Object.defineProperties(evidence, { reason: { get: () => resolve('reason'), enumerable: true, configurable: true }, compared: { get: () => resolve('compared'), enumerable: true, configurable: true } })
 }
 
 /** Final-only lifecycle. Production handles stay live through all source

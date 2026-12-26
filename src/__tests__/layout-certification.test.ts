@@ -230,6 +230,38 @@ describe('bounded final layout certification', () => {
     for (const { score } of selected.certification!.preference.compared) expect(score).not.toHaveProperty('routeContacts')
   })
 
+  // A staged first candidate whose titles are already unreadable stops before
+  // its routes when the next one certifies readable: the selection, and the
+  // receipt once read, are the unstaged run's. Otherwise it finishes first.
+  test.each([
+    ['certified', true, true, 0],
+    ['rejected', false, true, 0],
+    ['next also unreadable', true, false, 1],
+  ] as const)('a first candidate outranked on titles stops before its routes (%s)', (_, firstValid, nextReadable, finishedAtSelection) => {
+    const graph = parseMermaid('flowchart LR\nsubgraph S[A deliberately long container heading whose complete readable text needs additional horizontal space]\nA --> B\nend\nC --> D')
+    const title = graph.subgraphs[0]!.label, style = resolveRenderStyle({})
+    const placed = (width: number) => {
+      const positioned = width > 320
+        ? routeWitness(graph, { A: [20, 140], B: [260, 140], C: [140, 20], D: [140, 220] }, [[[60, 160], [260, 160]], [[180, 40], [890, 40], [890, 120], [160, 120], [160, 220]]], 900)
+        : routeWitness(graph, { A: [20, 140], B: [260, 140], C: [20, 20], D: [300, 220] }, [[[60, 160], [260, 160]], [[40, 60], [40, 80], [320, 80], [320, 220]]])
+      positioned.groups = [{ id: 'S', label: title, x: 0, y: 80, width, height: 120, children: [] }]
+      return positioned
+    }
+    const preferNext = (positioned: PositionedGraph) => positioned.groups[0]!.width < graphTextBlock(title, style, 'group').width + 24
+    const first = () => { const positioned = placed(320); if (!firstValid) positioned.edges[0]!.points = []; return positioned }
+    const next = () => placed(nextReadable ? 880 : 320)
+    const eager = certifyLayoutCandidates(graph, style, [{ strategy: 'first', produce: first, preferNext }, { strategy: 'next', produce: next, preferNext }])
+    let finished = 0
+    const staged = certifyLayoutCandidates(graph, style, [
+      { strategy: 'first', produce: first, preferNext, staged: () => ({ unreadable: true, finish: () => { finished++; return first() } }) },
+      { strategy: 'next', produce: next, preferNext },
+    ])
+    expect(finished).toBe(finishedAtSelection)
+    expect(staged.certification?.strategy).toBe(eager.certification!.strategy)
+    expect(JSON.stringify(staged.certification)).toBe(JSON.stringify(eager.certification))
+    expect(finished).toBe(1)
+  })
+
   test.each([
     { kind: 'shared corner', run: 0, contacts: { touches: 1, overlaps: 0 } },
     { kind: 'shared run', run: 60, contacts: { touches: 0, overlaps: 1 } },

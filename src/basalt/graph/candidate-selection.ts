@@ -103,14 +103,17 @@ export function withSelectedColdRoute<T, Produced extends ProducedRouteGeometry>
 
 function prepareColdRouteCandidates<Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>): RouteCandidatePlan<Produced> {
   const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
-  const preferNext = (handle: Produced): boolean => {
-    const produced = handle, input = produced.state.final
-    const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
+  // Group widths are final once the placement stages ran (runRouteLaneStages
+  // sizes no group), so a staged production reads the same titles.
+  const unreadable = (state: RouteStorage): boolean => {
+    const input = state.final
+    return groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
       id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children,
     })
-    return result
   }
+  const preferNext = (handle: Produced): boolean => unreadable(handle.state)
   return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+    staged: () => { const staged = producer.stage(recipe.options(), policy.reuse); return { unreadable: unreadable(staged.state), finish: staged.finish } },
     detoured: handle => handle.titleBandRepairs > 0,
     ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
   })), complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<Produced>(producer.graph, producer.options, selected, {

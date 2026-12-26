@@ -105,6 +105,12 @@ export function runRoutePlacementStages(state: RouteStorage): void {
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
   runRoutePlacementStages(state)
+  return runRouteLaneStages(state, tracks)
+}
+
+/** Stages 10 to 19, after runRoutePlacementStages. None of them sizes a node
+ * or a group: they route, seat captions and move the whole drawing. */
+export function runRouteLaneStages(state: RouteStorage, tracks?: ParallelTracks) {
   const { edges } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
   const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })

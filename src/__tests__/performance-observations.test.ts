@@ -87,9 +87,9 @@ test('public rendering signals support and actual output-cache bypass; observer 
 
 test('a rejected layout producer reports its fallback without its private detail', () => {
   // Basalt's first candidate fails while routing; the second is certified.
-  const original = routeStages.runRouteGraphStages
+  const original = routeStages.runRouteLaneStages
   let produced = 0
-  const spy = spyOn(routeStages, 'runRouteGraphStages').mockImplementation((state, tracks) => {
+  const spy = spyOn(routeStages, 'runRouteLaneStages').mockImplementation((state, tracks) => {
     if (++produced === 1) throw Error('private producer detail')
     return original(state, tracks)
   })

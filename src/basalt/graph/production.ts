@@ -12,7 +12,7 @@ import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
 import { placeLinearRanks } from './place/linear.ts'
 import { placeGraph, placeUnarranged, NonFiniteDirectPlacementError, type DirectPlacement } from './place/direct.ts'
-import { extractDirectRoutes, prepareUnroutedNodes, runRouteGraphStages, runRoutePlacementStages } from './route/index.ts'
+import { extractDirectRoutes, prepareUnroutedNodes, runRouteLaneStages, runRoutePlacementStages } from './route/index.ts'
 import { appendFinalRouteCanvas } from './route/canvas.ts'
 import { type RouteStorage } from './route/model.ts'
 import type { RouteProductionOptions } from './prepared-producer.ts'
@@ -32,6 +32,8 @@ export interface RouteGeometryProducer<Produced extends ProducedRouteGeometry = 
   readonly options: Readonly<RouteProductionOptions>
   readonly style: RouteStorage['setup']['style']
   produce(options?: RouteProductionOptions, reuse?: LayerReuse): Produced
+  /** `produce` in two steps: nodes and groups at their final sizes, then routes. */
+  stage(options?: RouteProductionOptions, reuse?: LayerReuse): { readonly state: RouteStorage; finish(): Produced }
 }
 /** Shared actual construction. Request association and final publication stay
  * with the canonical request owner, outside this geometry-only lifecycle. */
@@ -58,13 +60,19 @@ export function withUnroutedPlacements<T>(graph: MermaidGraph, options: RoutePro
 function createProductions<Request extends ResolvedRenderRequest | undefined>(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: Request,
   recordLayoutProducer: () => void) {
   const placements = createPlacements(graph, production, style, request, recordLayoutProducer)
-  return { ...placements, request,
-    produce(candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) {
-      const { routes, tracks, style, contraction } = placements.place(candidateOptions, reuse)
-      const routed = runRouteGraphStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
+  /** One production in two steps: placed, with every stage that sizes or
+   * moves a node or group against another; then routed, with its canvas. */
+  const stage = (candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) => {
+    const { routes, tracks, style, contraction } = placements.place(candidateOptions, reuse)
+    runRoutePlacementStages(routes)
+    return { state: routes, finish() {
+      const routed = runRouteLaneStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
       if (contraction) (routes).publishJunctionExpansion()
       return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style }
-    },
+    } }
+  }
+  return { ...placements, request, stage,
+    produce: (candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) => stage(candidateOptions, reuse).finish(),
   }
 }
 /** The identities of a graph's groups and nodes, under one root. */

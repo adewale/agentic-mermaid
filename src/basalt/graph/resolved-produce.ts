@@ -38,6 +38,8 @@ export interface RouteGraphProducer<Request extends ScopeRequest = ResolvedRende
   /** One candidate placed and its direct routes extracted, before any
    * routing stage runs. */
   place(options: RouteProductionOptions, reuse?: LayerReuse): { readonly routes: RouteStorage; readonly tracks?: ParallelTracks }
+  /** `produce` in two steps: nodes and groups at their final sizes, then routes. */
+  stage(options?: RouteProductionOptions, reuse?: LayerReuse): { readonly state: RouteStorage; finish(): RouteProduction<Request> }
 }
 
 function unsupported(): never { throw new TypeError('Cold direct production requires the original ordinary ELK Flowchart/State path without viewport/swimlane layout') }

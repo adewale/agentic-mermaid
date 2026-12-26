@@ -54,6 +54,6 @@ export { runRouteContractStage } from './contracts.ts'
 export { repairRoutePostFreeze } from './post-freeze.ts'
 export { placeRouteCaptions } from './labels.ts'
 export { translateRouteOrigin } from './origin.ts'
-export { runRouteGraphStages, runRoutePlacementStages, runRouteFinishingStage, runRouteStateNoteStage } from './pipeline.ts'
+export { runRouteGraphStages, runRouteLaneStages, runRoutePlacementStages, runRouteFinishingStage, runRouteStateNoteStage } from './pipeline.ts'
 
 export { withRouteStageObserver } from './observation.ts'
