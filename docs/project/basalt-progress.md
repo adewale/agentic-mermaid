@@ -6,42 +6,40 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 24 December 2026, 00:20 UTC, by the integrator (owner's session).
-Decisions 24–38 (plan §10) set the current rules. Lane and review rules are
-in `basalt-lanes.md`; local CI, the lane check and the corpus digest are in
-`eval/basalt/ci/`. CI, timing, reviewers and independent lanes run as
-separate cloud sessions (decisions 35 and 36).
+Updated 25 December 2026, about 22:10 UTC, by the integrator (owner's
+session). Decisions 1-70 (plan §10) set the rules; lane and review rules are
+in `basalt-lanes.md`. CI, timing and lanes run as separate cloud sessions.
 
-- **State.**
-  - Batches 1, 2 and 3 are merged (see the integration record below).
-  - The Flowchart and State cutover is the candidate `basalt/cutover-a2`
-    (`basalt/cutover-a1` plus the fixes for review round 13). It makes the
-    graph-kit switch three-valued: `'current'`, `'flowchart-state'` (the
-    new default) and `'kit'`.
-  - Batch 4 is ready on lane branches: `basalt/r9-4b`, `basalt/small-fixes`,
-    `basalt/route-savings` and `basalt/matrix`.
-- **Gates.**
-  - G1: the digest `5c26de4c5e29c74a` over 1,312 renders holds on
-    `basalt-backend` and on the cutover candidate in its three modes. G1a:
-    0 failing. G1b: 0 differences. G4: passes in three modes.
-  - G5: passes (decision 37). G6: passes; 0 geometry changes over 656 real
-    diagrams.
-  - G7(a), on `basalt/cutover-a1`, on the timing machine: 0.942
-    [0.933–0.950] and 0.946 [0.937–0.955]; no diagram slower in both runs.
-    Batch 4's `route-savings` lane measures 0.927 and 0.926.
-  - G7(b): 1.004 [0.997–1.011].
-  - G8: passes on `basalt-backend` after the report fix in batch 3.
-  - Memory at shipped defaults: peak RSS level (349 against 350 MB on one
-    large diagram, 317 against 314 MB over the corpus); heap after GC 2–3
-    MB higher on Basalt.
-  - Cold start, packaged build under Node: 310 against 307 ms.
-- **Running.** The cutover fixes (`cutover-fixes`), the option matrix on
-  the cutover candidate (`matrix`), CI on the cutover candidate, the
-  inward-approach bounds (`route-savings`), and a study of a crash on two
-  generated Flowcharts.
-- **Next.** Merge the cutover after its fixes, CI and a re-review; then
-  batch 4; then decision 38's order: the eight families already on Basalt,
-  then symbols and emoji for `layoutSafety: 'strict'`.
+- **State at `290d0115a`.**
+  - On Basalt by default: Flowchart, State (graph kit) and Class,
+    Architecture, C4, Block, Use Case, Agentflow, Swimlane (their old layout
+    paths deleted). ER has a Basalt layout but no entry loads it
+    (`src/basalt/graph-kit-pending.ts`): its cutover, due with the
+    certification opt-in batch, was missed and is assigned (kit-cutover lane).
+  - Merged on 25 December: the one-pass SVG writer (batch 7), batch 8,
+    caption seating (decision 62), construct (Basalt's own work units,
+    direct drawing, opt-in certification, `uncertifiedLayout`, decisions 56,
+    61, 63), kit-cutover (Swimlane, Agentflow and Class drawn from their own
+    rows; edited layouts refused), and the receipt-text memo.
+  - Decision 64 is withdrawn (68): the final SVG scan stays on every render.
+- **Gates at `ff1e59cad`** (perf watch, one 4-vCPU container, and CI).
+  - G1: digest `941988ad53012461` over 1,312 renders in three modes; G1b
+    0 of 818; G1a passes; 0 of 656 real diagrams changed in 16 looks.
+  - G4: identical receipts in either call order; parity over 1,856 diagrams.
+  - G7(a): 0.645 [0.636, 0.655], A/A 1.000, 0 beyond the band. G7(b): not
+    re-measured since 24 December (1.004 then).
+  - G8: passes; Flowchart +90.9 KB and State +94.9 KB gzip over `9dd3e47`
+    (+2.8 KB each on 25 December); median family -6.3 KB.
+  - Memory: peak RSS 342 MB against 356 MB base; heap after GC 61.7 against
+    62.8 MB; heap per render 2-4 KB (limit 5).
+  - G5: passes (25 December, `7304104ab`, Trident `dbf2015f0`): every
+    count equals the baseline candidate's. First renders: 2.9× Mermaid 13
+    in Node SVG (baseline 4.1×), 1.0× in PNG. The A1 report is in plan §9.
+- **Running.** One CI run for Swimlane placement (decisions 65, 67) and the
+  direct-render port (decision 69) combined, on the next `basalt/construct`
+  head; timing of both render labs; ER's cutover.
+- **Next.** Merge Swimlane placement, then the port; ER; then the A1 report
+  (§9) and the owner's answer on the 23 held families (decision 38 step 3).
 - **Known, not from real input.** Two side findings in shared routing code
   occur in no real diagram and have no fix: the arrival trial and the real
   stage choose a captioned self-loop's side differently, and the closing
@@ -87,6 +85,45 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-24 to 2026-12-25 — Cutovers, the one-pass writer, construct
+
+Each merge had one CI run and one review round on its exact candidate; the
+merge commit carries the evidence. In order on `basalt-backend`:
+
+- `d5ff94967` Flowchart and State on Basalt by default (layer 1 of decision
+  41), with admission of authored style values and the final SVG scan
+  (decisions 46, 47). `227461d8a` batch 4, the fix for #651 and decision 39
+  (layer 2). `7e01d6c5b` review rounds 17-18 fixes and the faster final
+  scan. `557d8f8ef` batch 5 (round-15 fixes, backend self-test out of draw
+  time, route savings, the general rollback of a pass that worsens its
+  metric).
+- `fde013648` Class, Block, Architecture, C4, Agentflow, Use Case and
+  Swimlane on Basalt, old paths deleted (decisions 46, 49, 53); ER was meant
+  to follow with the certification opt-in batch and did not (assigned 25
+  December, 22:05).
+- `0274bf3b2` batch 6, `e9be4cde2` batch 7 (the one-pass SVG writer; the
+  recording writer deleted), `3de653408` batch 8, `43afeac3b` the writer's
+  own accounting and outer checks (decisions 55, 56, 59).
+- `da600fbee` caption seating in one place, route repair kept (decisions 57,
+  62). `92416044c` construct: Basalt's own work units, direct drawing,
+  opt-in certification, `uncertifiedLayout` (decisions 45, 52, 56, 61, 63;
+  review rounds 26 and 28). `0676869ea` kit-cutover: Swimlane, Agentflow and
+  Class drawn from their own rows, edited layouts refused (review round 27);
+  its message wrongly says the old renderer was deleted: `renderer.ts` still
+  serves Flowchart and State (TRANS-19, decision 71). `ff1e59cad` the
+  receipt-text memo (repeat render with receipt read 0.528 [0.520, 0.533]).
+- Evidence at `ff1e59cad`: digest `941988ad53012461`, G1b 0 of 818, 0 of 656
+  real diagrams changed in 16 looks, units 21,239/0 in three modes, 21,438
+  hostile values per pipeline with 0 differences; G7(a) 0.645
+  [0.636, 0.655]; peak RSS 342 MB and heap after GC 61.7 MB (base 356 and
+  62.8); G8 passes, Flowchart +90.9 KB and State +94.9 KB gzip over
+  `9dd3e47`. Review round 29 (everything above since rounds 27-28): no
+  findings.
+- Decided and not merged: decision 64 withdrawn (68), `basalt/scan-skip`
+  unmerged; the two builder timing commits on `basalt/canonical-memo` and
+  `basalt/route-reuse` (UTF-8 bound, marker view) not merged: neither showed
+  a gain over 12 processes in all load orders.
 
 ### 2026-12-24 — Batch 3 merged after CI and review round 12
 

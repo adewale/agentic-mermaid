@@ -642,7 +642,7 @@ flowchart TD
 | 0 | `oracle` | `eval/basalt/` differential harness | Dumps current geometry after each pass and at the end, per real diagram; compares with a slab; stage and edit benches |
 | 0 | `contracts` | `src/basalt/core/` interfaces only | Reviewed slab, table, index, paint-list and evidence interfaces; no behaviour |
 | 1 | `slab` | `src/basalt/core/slab`, `index`, `ids` | Property-tested store, write log and rollback, index queries equal to brute force |
-| 1 | `text` | `MeasuredTextTable` in `src/basalt/core/tables.ts` (the unshipped `core/text.ts` prototype was deleted) | Widths and breaks equal to today's measurement on the corpus |
+| 1 | `text` | Text measurement shared with the current pipeline; no Basalt text table (`MeasuredTextTable` was deleted in `d8ca00546`: Class, its only user, prepares text on its model) | Widths and breaks equal to today's measurement on the corpus |
 | 1 | `writer` | `src/basalt/svg` | Byte-identical SVG from recorded paint lists; security inspectors agree on the corpus |
 | 2 | `place` | `src/basalt/graph/place` | G1 after ELK for all nine ELK families; elkjs differential unchanged |
 | 2 | `route` | `src/basalt/graph/route` | G1 after each of the 19 passes; two agents may split pre-freeze and post-freeze passes |
@@ -725,6 +725,79 @@ After A1, report flowchart's and state's ratios to Mermaid 13 and to the
 current pipeline before staffing A2. Continue while each cutover is faster
 than what it replaces. Stop and report if a correctness gate cannot be met, or
 if a family's Basalt path is not faster than its current one.
+
+### A1 report (26 December 2026, decision 72)
+
+Measured on `basalt-backend` `7304104ab` (code as at `ff1e59cad`), before the
+direct-render port. Ratios are new ÷ other; below 1.00 is faster.
+
+**Flowchart and State against the pre-Basalt pipeline (`9dd3e47`).** First
+render (finished-output reuse off, ELK cache off, a never-seen source each
+time), thread CPU, both commits twice in one process, 8 balanced orders, A/A
+0.999 and 1.002:
+
+| | Diagrams | Geomean [95%] | Range | Sum ratio |
+| --- | --- | --- | --- | --- |
+| Flowchart | 180 | 0.597 [0.585, 0.610] | 0.458–0.806 | 0.678 |
+| State | 37 | 0.640 [0.620, 0.662] | 0.517–0.799 | 0.672 |
+| Both | 217 | 0.604 [0.593, 0.616] | | 0.677 |
+
+No diagram is slower, and the SVG is byte-identical on 217 of 217.
+
+**Against Mermaid 13 and Pele (G5, Trident `dbf2015f0`, frozen baseline
+catalog).** Trident's own medians include our output cache answering
+repeated inputs (1,342 inputs are 662 sources), so the first-occurrence
+split is the comparison. Median ms per first render, ours / Mermaid 13 /
+Pele:
+
+| Lane | Flowchart (144) | State (26) | All 32 families, geomean ÷ M13 (baseline) |
+| --- | --- | --- | --- |
+| Node SVG | 2.54 / 0.65 / 0.22 (3.9×) | 7.53 / 1.25 / 0.45 (6.0×) | 2.92 (4.06) |
+| Chromium SVG | 2.05 / 0.60 / 0.30 (3.4×) | 5.80 / 1.25 / 0.60 (4.6×) | 2.38 (3.96) |
+| PNG | 6.05 / 6.05 / 3.95 (1.0×) | 13.8 / 9.45 / 6.15 (1.5×) | 1.00 (1.25) |
+
+Against Pele the Node SVG geomean is 11.4× (baseline 19.4×).
+
+**Gates (Flowchart and State).**
+
+| Gate | State | Evidence |
+| --- | --- | --- |
+| G1a, G1b | pass | digest `941988ad53012461` over 1,312 renders in three modes; G1b 0 of 818; 0 of 656 real diagrams changed in 16 looks (25 Dec, `0676869ea` and `ff1e59cad`) |
+| G2 | pass | units 21,239/0 in default, current and Basalt modes (25 Dec, `ff1e59cad`) |
+| G3 | pass | receipts and certificates equal across pipelines over 656 diagrams in 16 looks; 21,438 hostile values per pipeline, 0 differ (25 Dec) |
+| G4 | pass | 15,744 receipts identical in either order and after changed option objects; parity over 1,856 diagrams (25 Dec) |
+| G5 | pass | every Trident count equal to the baseline candidate's; Fidelity on the re-score of decision 37 (25 Dec, `7304104ab`) |
+| G6 | `quality:impact` passes; `track` not comparable | 0 of 656 changed in 16 looks; the tracker's baseline dates from 2 November (R14-4) |
+| G7(a) | pass | 0.645 [0.636, 0.655], A/A 1.000, 0 beyond the band (25 Dec, `ff1e59cad`, perf watch) |
+| G7(b) | pass when last run | 1.004 (24 Dec); repeat renders with receipt 0.528 after the memo (25 Dec) |
+| G8 | pass | within every ceiling; Flowchart +90.9 KB and State +94.9 KB gzip over `9dd3e47` (25 Dec) |
+
+**Where the remaining time goes.** Share of first-render thread time
+(Bun's sampling profiler, about 107,000 samples per column; "total" weights
+diagrams by their time, "typical" weights each diagram equally):
+
+| Stage | Flowchart total | typical | State total | typical |
+| --- | --- | --- | --- | --- |
+| Route passes, all | 46.9 | 28.3 | 49.7 | 39.3 |
+| of which route contracts | 10.5 | 5.8 | 13.3 | 11.3 |
+| ELK placement | 19.6 | 14.0 | 18.4 | 19.3 |
+| SVG writer | 7.7 | 13.4 | 8.7 | 11.1 |
+| Placement set-up | 5.1 | 8.2 | 4.5 | 6.2 |
+| Layout check and certification | 5.1 | 7.3 | 5.3 | 6.3 |
+| Text preparation and measurement | 4.6 | 6.3 | 4.3 | 5.1 |
+| Parse | 4.2 | 9.0 | 2.1 | 2.9 |
+| Source reading and normalization | 2.5 | 4.6 | 2.5 | 3.5 |
+| Request and receipt admission | 2.2 | 5.2 | 2.0 | 3.3 |
+| Final document scan | 1.9 | 3.0 | 2.1 | 2.7 |
+
+Routing and ELK are two thirds of a large diagram's time. On a typical
+(small) diagram the stages every family pays (source, parse, admission,
+text, writer, certification, scan) are more than half. That is also what the
+23 held families show: on first render they are 1.5–5× Mermaid 13 in Node SVG
+(Sequence 3.4×, Pie 3.3×, Mindmap 3.0×, Timeline 3.0×, GitGraph 4.9×, Gantt
+1.5×; Venn alone faster, 0.87×) with layouts far simpler than a graph's.
+Mermaid 13's remaining lead on graphs is routing (§10, decision 38); on the
+held families it is per-render overhead outside layout.
 
 ## 10. Risks and owner decisions
 
@@ -2230,6 +2303,65 @@ if a family's Basalt path is not faster than its current one.
     Decision 67 stands as corrected above: 0 of 21 real Swimlane drawings
     change; 41 of 1,800 generated drawings lose a width match to a
     neighbouring task (up to 167 px); default Swimlane renders 24-30% faster.
+
+71. Owner decision of 25 December 2026, about 22:15 UTC, answering "Shall
+    I pull forward deleting the old Flowchart and State painter (TRANS-19),
+    so later checks compare against stored baselines instead of the old
+    pipeline?": "yes". This brings part of stage A3 forward for Flowchart
+    and State only.
+    - **Scope.** Basalt serves every consumer of a Flowchart or State
+      layout that `src/renderer.ts` still serves (Scene, sketch looks,
+      `layoutSafety: 'strict'`, layout JSON, `verify`, PNG, terminal
+      where it reads the positioned layout), drawn from Basalt's own rows
+      as Swimlane and Agentflow are (decisions 51 and 61). Then the old
+      Flowchart and State layout and `renderer.ts`'s graph painter are
+      deleted, with the `'current'` graph-kit selection for these two
+      families, in the same change (§4.4). TRANS-19 ends; TRANS-18 is
+      updated.
+    - **Comparisons after deletion.** The last revision with the old path is
+      pinned as the reference. G1a and G1b compare against its stored
+      outputs (corpus digest and the G1b renders); G7 times Basalt against
+      that revision loaded as a second copy in the same process, as the
+      performance watch already loads its base tree; G2 tests that select
+      `'current'` are removed or point at the stored outputs.
+    - **Judged on.** No real diagram's SVG, terminal output, certificate or
+      receipt changes in any look; the Flowchart and State lazy and
+      synchronous payloads shrink (the change is expected to be the largest
+      payload reduction available); heap and speed no worse.
+
+72. Owner decision of 25 December 2026, about 22:15 UTC, answering "Shall
+    I run G5 on Trident and write the A1 ratio report now, as the evidence
+    for reconsidering the 23 held families?": "yes". The timing machine
+    runs §5.2's collection for the current `basalt-backend` head on one
+    quiet machine (completions, Drawing Correctness, Fidelity, warm median
+    per family, Mermaid 13 and Pele included), against the baseline
+    candidate's counts in Trident's `results/basalt/README.md`. The
+    integrator then writes §9's A1 report: Flowchart's and State's ratios
+    to Mermaid 13 and to the pre-Basalt pipeline, G1-G8 with dates, and
+    where the remaining time goes, as the evidence for decision 38 step 3.
+
+73. Owner decision of 26 December 2026, about 01:45 UTC, answering "Shall I
+    merge the port with the five fast paths deleted, accepting its remaining
+    download growth, once CI passes on this head?": "yes". The direct-render
+    port (decision 69) merges at `basalt/construct` `d48279711` with
+    Swimlane placement once its CI passes. Its review round 30 fixes delete
+    the second source reader, the parser row shortcut and regex, the row
+    pre-check, the compiled caption query and the second text writer: none
+    alone carried a gain beyond A/A noise, together about 2.5% of Flowchart
+    and State first-render time, given up for one path per rule (decisions 8
+    and 9). The remaining download growth (about +3.6 KB gzip for Flowchart
+    and State before the deletions) is accepted; 35 more real Flowchart and
+    State diagrams no longer download the 66 KB ELK chunk.
+
+74. Owner decision of 26 December 2026, about 01:45 UTC, answering "Shall
+    the 23 held families stay held, with the next work aimed at the shared
+    per-render overhead every family pays?": "yes". This is decision 38 step
+    3, on the A1 report (§9): the held families are 1.5–5× Mermaid 13 on
+    first render with layouts far simpler than a graph's, so their cost is
+    not in layout. The next speed work is the stages every family pays
+    (source reading, parse, request and receipt admission, text, writing,
+    layout check, final scan), measured per family, output unchanged;
+    anything touching decisions 45–47 goes back to the owner.
 
 ## 11. Sources
 

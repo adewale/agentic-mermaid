@@ -531,7 +531,13 @@ or tag sequence, by the Unicode emoji sequence rules: a keycap needs U+FE0F) is
 measured as one emoji, as the PNG output and colour emoji fonts draw it, and
 takes two terminal cells; a host font that draws one as separate components, such as a
 flag as two letters where it has no flag glyphs, draws it wider than its band. Final certificates state their Scene scope (`'builtin-scene'`);
-they are not post-raster glyph checks. Test long and formatted labels across
+they are not post-raster glyph checks. Text outside printable ASCII and
+Latin-1/Latin Extended-A, such as `→` or `★`, carries no fitted width, so its
+certificate vouches for it only in the bundled faces it was measured in: exactly
+in PNG output, where every generic family (`serif`, `sans-serif`, `monospace`)
+is drawn in bundled Inter, and in SVG only where the viewer draws the named
+face; a browser that draws a generic family, or the default stack without Inter
+installed, in another face may draw those glyphs wider. Test long and formatted labels across
 target families and output formats for visual quality.
 
 ## Troubleshooting
