@@ -67,8 +67,6 @@ test('nodes that overlap in every candidate are drawn with an uncertified layout
   expect(() => render({ embedFontImport: false, layoutSafety: 'strict' })).toThrow('default: nodeOverlaps: A overlaps B')
 })
 
-// An overlap written after selection is the final family check's: the
-// selected candidate never read it.
 test('the final family check reports an overlap that appears after selection', () => {
   const source = 'flowchart LR\nActualVetoAlpha --> ActualVetoBeta'
   const paint = withSelectedDefect(overlap, () => onBasalt(() => renderMermaidSVGWithReceipt(source, { embedFontImport: false }))).receipt.layoutCertification

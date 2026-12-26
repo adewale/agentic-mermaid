@@ -17,7 +17,7 @@ import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { withPreparedRouteProducer } from '../../graph/prepared-producer.ts'
 import { withCheckedColdRouteGraph } from '../../graph/checked-route.ts'
-import { routeFinalReceipt } from '../../graph/final-fields.ts'
+import { routeFinalCheck } from '../../graph/final-fields.ts'
 import { agentflowRouteSource } from './layout.ts'
 
 /** The original staging predicate, for the Agentflow family's own hooks.
@@ -47,7 +47,7 @@ export function renderAgentflowSvg(request: ResolvedRenderRequest, diagnostics: 
       const { graph, options } = agentflowRouteSource(effectiveFamilyLayoutContext(request))
       if (!authoredWidthsWritable(graph)) return undefined
       return withPreparedRouteProducer(graph, options, request, producer => withCheckedColdRouteGraph(producer,
-        read => routeFinalReceipt(read, request, 'agentflow:final'),
+        read => routeFinalCheck(read, request, 'agentflow:final').uncertifiedLayout,
         (layout, write) => {
           closeLayout()
           const output = measureRenderStage('drawing', write)
