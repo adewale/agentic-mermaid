@@ -136,6 +136,16 @@ export function scopeCss(css: string, scope: string): string {
   return out + css.slice(preludeStart)
 }
 
+/** scopeCss of one stylesheet for any scope: scopeCss copies the scope in
+ * where each selector takes it and reads nothing else of it, so its output
+ * for a separator the stylesheet does not hold, split there, is the parts
+ * every scope is joined into. */
+export function scopeCssTemplate(css: string): ((scope: string) => string) | undefined {
+  if (css.includes('\u0000')) return undefined
+  const parts = scopeCss(css, '\u0000').split('\u0000')
+  return scope => parts.join(scope)
+}
+
 function scopedRule(prelude: string, block: string, scope: string): string {
   const comments = prelude.match(/^(?:\s*\/\*[\s\S]*?\*\/)*/)![0]
   const selectorText = prelude.slice(comments.length)
