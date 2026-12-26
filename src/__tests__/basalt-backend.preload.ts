@@ -3,7 +3,6 @@
 //   AM_TEST_BACKEND=default  (or unset) Basalt serves the ten graph-kit
 //                            families, as in every shipped entry
 //                            (basalt/graph-kit.ts).
-//   AM_TEST_BACKEND=basalt   the same since ER cut over (the unit-basalt job).
 //   AM_TEST_BACKEND=current  Basalt still lays them out, having the only
 //                            layouts, but each drawing goes through the Scene
 //                            instead of a staged writer, for comparing a
@@ -28,8 +27,8 @@ class BasaltStandInError extends Error {
 }
 
 const backend = process.env.AM_TEST_BACKEND
-if (backend !== undefined && backend !== 'current' && backend !== 'default' && backend !== 'basalt') {
-  throw new Error(`AM_TEST_BACKEND must be 'current', 'default', 'basalt' or unset, got: ${JSON.stringify(backend)}`)
+if (backend !== undefined && backend !== 'current' && backend !== 'default') {
+  throw new Error(`AM_TEST_BACKEND must be 'current', 'default' or unset, got: ${JSON.stringify(backend)}`)
 }
 
 // The synchronous entries install Basalt when a test loads them. A test that

@@ -70,8 +70,8 @@ Every gate and probe here that takes a pipeline takes one of three values
 | `basalt` | all ten graph-kit families on Basalt: the default, plus, in a checkout older than ER's cutover, the families no entry loads. |
 
 They are the values of `g1b.ts capture --pipeline`, `kit-oracle.ts --pipeline`
-(arm B: `default` or `basalt`), `ci/digest.ts <checkout> <pipeline>` and the
-unit run's `AM_TEST_BACKEND`. `probe/cold.mjs` and `probe/profile.mjs` name
+(arm B: `default` or `basalt`) and `ci/digest.ts <checkout> <pipeline>`; the
+unit run's `AM_TEST_BACKEND` takes `current` or `default`. `probe/cold.mjs` and `probe/profile.mjs` name
 their arms `public` (`current`) and `basalt` (Basalt's private public-render
 scope); `cold.mjs heap` compares the reference checkout's `current` (the
 diagram is a Flowchart, whose old pipeline is deleted here) with `default`.

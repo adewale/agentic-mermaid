@@ -386,9 +386,6 @@ gone from code and current docs. Dated documents may keep old words.
   `install.ts` in the lazy entry). None of the ten has another layout.
   `'current'` selects the drawing through the Scene in place of the staged
   writers, for comparisons (`AM_TEST_BACKEND=current`).
-  `AM_TEST_BACKEND=basalt` and the gates' `basalt` pipeline select what ships
-  since ER, the last family, cut over: the unit-basalt job repeats the default
-  run and can go.
   The earlier private scopes remain:
   `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
   the per-family staging predicates and their hook-identity checks. When
