@@ -2477,6 +2477,23 @@ deferred families on hold and solve the shared architectural problem first (deci
 stage observer, refresh the stale progress document; (6) keep publishing negative results in
 the engineering log.
 
+**87. Answers to the open questions with clear answers (26 December).** The owner said yes to:
+(1) G7 compares Flowchart and State with the pinned reference `5ba757a3d` (decision 78's
+reference), timed in one process with an in-run A/A control, keeping its interval and its count
+of diagrams beyond the A/A band; (2) Venn `stroke-width:1e7` on a text node is refused, as its
+quoted form always was (batch 9); (3) Gantt's `todayMarker` values are admitted at read
+whatever the date; (4) Block and Requirement merge admitted style records instead of re-joining
+and re-reading text, removing their layout re-check; (5) once ER is merged, the `basalt` unit
+mode is removed from CI, local checks and the code (it now runs what the default run does);
+(6) once ER is merged, ER's Phase A compatibility work charges are deleted as decision 11
+requires, the changed work-limit outcomes coming to the owner as a reviewed difference;
+(7) from the cache design (decision 83, perf log row 16): adopt its rules 1-6, delete the
+normalized-source store, bound the PNG font caches, and resolve one palette record per request
+after the style lane lands. Still open: whether an invalid style value that applies to nothing
+drawn refuses the render (with `font-size` on space blocks and ER's width fallback), output-cache
+admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
+investigation).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
