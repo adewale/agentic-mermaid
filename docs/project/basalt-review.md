@@ -3905,7 +3905,7 @@ Reviewer A (correctness and safety): no findings. PNG chunk CRCs equal `zlib.crc
 - Suggested change: delete `eval/basalt/first-render.ts`; point the recipe at `first-render-panel.ts build` / `run` (twins by default), or mark the section historical with its recorded revision.
 - How to confirm: `git grep -n "first-render.ts" -- eval docs` finds only historical rows; the remaining harness refuses an uneven arm set.
 
-Response:
+Response: fixed (integrator, after batch 6). `eval/basalt/first-render.ts` is deleted; the recipe in `eval/basalt/DIRECT-RENDER.md` builds with `first-render-panel.ts` and runs base, trial and Pele through it (twin copies by default), and says that figures from the old recipe before 26 December carry the lone-arm bias.
 
 ### R32-2. Minor. ER layout finishing reads back and re-checks caption centres it has just written
 
