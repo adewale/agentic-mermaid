@@ -89,12 +89,11 @@ describe('a written direct drawing carries its finished colours', () => {
   })
 })
 
-// A drawing no certificate was asked of folds only its envelopes and builds
-// its records when a certificate first reads them, after the drawing
-// returns; one asked builds them as it draws. Both must describe the drawing
-// as written: text measured in the caller's profile, and the same viewport
-// the records' unconditional envelopes give.
-test('a direct drawing read for its certificate later describes the drawing as written', () => {
+// A drawing no certificate is asked of folds only its envelopes; one asked
+// builds its records as it draws and folds them. Both must describe the
+// drawing as written: text measured in the caller's profile, and the same
+// viewport the records' unconditional envelopes give.
+test('a direct drawing folds the viewport its certificate records give, whether or not they are asked for', () => {
   const colors = { bg: '#ffffff', fg: '#27272a' }
   const wide = createTextMeasurementExecution({ id: 'wide-test-glyphs', version: '1.0.0', measure: input => Array.from(input.text).length * 50 }, 'Inter')
   const draw = (certified: boolean) => withTextMeasurementExecution(wide, () => drawDirect(f => ({ family: 'flowchart', width: 120, height: 80, colors, transparent: false, parts: [
@@ -105,11 +104,11 @@ test('a direct drawing read for its certificate later describes the drawing as w
       children: [{ node: f.shape({ id: 'box', role: 'node', geometry: { kind: 'rect', x: 0, y: 40, width: 20, height: 20 }, paint: { fill: '#888' } }), indent: 2 }] }),
     f.documentClose(),
   ] }), { positioned: { width: 120, height: 80 }, colors, resolved: { renderOptions: {} } } as never, 'flowchart', undefined, true, certified))
-  const late = draw(false), asked = draw(true)
-  const text = late.paint.primitives.find(primitive => primitive.id === 'wide')!
+  const unasked = draw(false), asked = draw(true), paint = asked.paint!
+  const text = paint.primitives.find(primitive => primitive.id === 'wide')!
   expect(text.bounds!.right - text.bounds!.x).toBeGreaterThanOrEqual(4 * 50)
-  expect(late.paint.primitives.find(primitive => primitive.id === 'box')!.bounds!.x).toBeLessThanOrEqual(-30)
-  expect(late.extrema).toEqual(paintEnvelopeExtrema(120, 80, late.paint.primitives))
-  expect(asked.extrema).toEqual(late.extrema)
-  expect(asked.paint).toEqual(late.paint)
+  expect(paint.primitives.find(primitive => primitive.id === 'box')!.bounds!.x).toBeLessThanOrEqual(-30)
+  expect(asked.extrema).toEqual(paintEnvelopeExtrema(120, 80, paint.primitives))
+  expect(unasked.extrema).toEqual(asked.extrema)
+  expect(unasked.paint).toBeUndefined()
 })
