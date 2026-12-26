@@ -79,36 +79,48 @@ memory to the results-only branch `basalt-perf-watch`:
 `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`.
 
 `cold.mjs heap [renders]` checks what a long-lived process keeps (decision 35).
-It renders `fixture/pele-100.mmd` 600 times, each render with a fresh
+It renders `fixture/pele-100.mmd` 1,500 times (at least), each render with a fresh
 `idPrefix` and one label changed, so a store keyed by prefix, by source or by
 text grows with the renders. The current pipeline (`public`) and the shipped
 default (`basalt`) run at once, in a process each, with every cache at its
 shipped default (it clears `AGENTIC_MERMAID_ELK_CACHE` and
-`AGENTIC_MERMAID_EXPERIMENTS`). From render 300 it reads the JavaScript heap
-after four full collections every 10 renders (31 points) and fits a line by
-least squares: the KB each render leaves behind. It exits 1 when Basalt's
+`AGENTIC_MERMAID_EXPERIMENTS`). It reads the JavaScript heap after four full
+collections every 10 renders and fits a line by least squares to the samples
+from render 900 on (61 points): the KB each render leaves behind. It exits 1 when Basalt's
 slope is over 5 KB a render above the current pipeline's. The slopes are
 compared, not the levels, so a fixed difference between the pipelines passes.
-`heap 600 text-spans` turns the output cache off in both arms, so what still
-grows is kept outside it. A run takes 51 to 57 s on a quiet 4-vCPU machine.
+`heap 1500 text-spans` turns the output cache off in both arms, so what still
+grows is kept outside it. A run takes 179 to 204 s on a quiet 4-vCPU machine.
 `lane-check.sh` runs it for a lane that changes `src` outside the tests.
 
-Sampling starts at render 300 because the output cache holds 256 renders.
-While it fills, the heap grows about 40 KB a render on both pipelines, and the
-cache holds each SVG itself, so a second holder of that SVG costs nothing
-until the cache evicts it.
+The fit starts at render 900 (decision 82). The output cache holds 256
+renders; while it fills, the heap grows about 40 KB a render on both
+pipelines, and the cache holds each SVG itself, so a second holder of that SVG
+costs nothing until the cache evicts it. After the cache is full both
+pipelines still climb, about 0.7 to 1.1 KB a render, until render 900, and are
+flat after it (three 2,400-render runs of each, 26 December: -1.0 to +0.45 KB
+a render from 900 on). A fit that starts at 300 measures that settling; from
+900 it measures what a render keeps.
 
 The limit comes from measurement on the tree that deleted the unread written
 fields (review B15-1), each leak planted in a scratch copy of
 `src/basalt/graph/public-staging.ts`:
 
-| Run | Basalt's slope above public's, KB a render | Verdict |
+| Run (fit from render 300) | Basalt's slope above public's, KB a render | Verdict |
 | --- | --- | --- |
 | clean, 13 runs | 0.5, −0.4, 0.4, −1.0, −0.5, −0.3, 0.3, −0.4, 1.5, 0.0, 0.7, 0.3, 0.2 | pass |
 | every render's tape kept | 11.3 | fail |
 | every output SVG string kept | 35.3 | fail |
 | one written document kept per distinct source | 748.0 | fail |
 | every render's written components and SVG kept | 602.7 | fail |
+
+From render 900 (decision 82), on the tree after the old layout's deletion
+(26 December), public in the reference checkout:
+
+| Run (fit from render 900, 61 points) | Basalt's slope above public's, KB a render | Verdict |
+| --- | --- | --- |
+| clean, 3 runs | −0.2, 0.2, −0.2 | pass |
+| every output SVG string kept (in `renderMermaidSVG`) | 34.5 | fail |
 
 5 KB is over three times the largest clean reading and under half the
 smallest plant. A leak under about 5 KB a render passes. The check

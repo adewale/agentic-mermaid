@@ -7,7 +7,7 @@
 # changed lintable files; SVG corpus digest (must be 941988ad53012461 with 0 errors); the test
 # files under src/__tests__ and eval/ related to the change, in the default (Basalt) and
 # current-pipeline (AM_TEST_BACKEND=current) modes; and, when anything under src outside src/__tests__ changed,
-# the heap kept per render (probe/cold.mjs heap, about a minute). "Changed" = working tree (committed + uncommitted + untracked)
+# the heap kept per render (probe/cold.mjs heap, about three minutes). "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
 # changed module's basename, test files importing a changed module (direct imports, by grep),
 # plus every src/__tests__/basalt-*.test.ts and the REQUIRED files when anything under src/basalt or
