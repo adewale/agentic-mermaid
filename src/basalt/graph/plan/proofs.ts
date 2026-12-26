@@ -74,9 +74,10 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
     for (let i = a; i < list.length && list[i]!.at < hi; i++) if (visit(list[i]!)) return true
     return false
   }
+  /** An extent meets an interval: a point strictly inside it, a run by more than EPS. */
+  const meets = (lo: number, hi: number, rLo: number, rHi: number): boolean => hi - lo <= EPS ? lo > rLo && lo < rHi : Math.min(hi, rHi) - Math.max(lo, rLo) > EPS
   const overlaps = (r: PlanRect, mLo: number, mHi: number, cLo: number, cHi: number, grow: number): boolean =>
-    Math.min(mHi, r.mHi + grow) - Math.max(mLo, r.mLo - grow) > EPS && cLo < r.cHi + grow && cHi > r.cLo - grow
-    && (cHi > cLo + EPS || (cLo > r.cLo - grow && cLo < r.cHi + grow))
+    meets(mLo, mHi, r.mLo - grow, r.mHi + grow) && meets(cLo, cHi, r.cLo - grow, r.cHi + grow)
 
   const boxesClear = (edge: number, mLo: number, mHi: number, cLo: number, cHi: number): boolean => {
     const [source, target] = input.ends[edge]!
@@ -89,7 +90,7 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
       if ((source !== undefined && group.holds.has(source)) || (target !== undefined && group.holds.has(target))) continue
       const f = group.frame
       // A run through the frame, or along it within the clearance, reads as entering the group.
-      if (Math.min(mHi, f.mHi - 1) - Math.max(mLo, f.mLo + 1) > EPS && cLo < f.cHi + CLEARANCE && cHi > f.cLo - CLEARANCE) return false
+      if (meets(mLo, mHi, f.mLo + 1, f.mHi - 1) && meets(cLo, cHi, f.cLo - CLEARANCE, f.cHi + CLEARANCE)) return false
     }
     for (let other = 0; other < pill.length; other++) { const p = pill[other]; if (p && other !== edge && overlaps(p, mLo, mHi, cLo, cHi, CLEARANCE)) return false }
     return true
