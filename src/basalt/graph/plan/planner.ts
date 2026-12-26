@@ -14,8 +14,8 @@
 // `c` across it. Edges it cannot plan (self-loops, group ends, feedback,
 // same-rank, repeated pairs, shapes without a straight side) keep the route
 // they have.
-import type { Point } from '../../../types.ts'
-import { PAIR_SEPARATION, anchorMain, attachSpan, axisFor, hasFacetAttachments, isStraightenable, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
+import type { Point, PortSide } from '../../../types.ts'
+import { PAIR_SEPARATION, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
@@ -68,6 +68,8 @@ interface Plan {
   /** The caption seat: its pill, the lane through it, and which part of the route carries it. */
   pill?: Rect; seat?: 'fixed' | 'source' | 'target' | 'straight'
   caption?: number
+  /** A side entry's route, decided whole. */
+  fixed?: [number, number][]
 }
 export interface GapPlanReport { planned: number; straight: number; bent: number; kept: number; pieces: number; tracks: number; status: string[] }
 const reports = new WeakMap<object, GapPlanReport>()
@@ -190,6 +192,8 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   })
 
   const facePort = (node: number) => centre(rects[node]!)
+  /** The port on the side facing increasing (1) or decreasing (-1) cross. */
+  const sideOf = (dir: 1 | -1): PortSide => axis.cross === 'x' ? (dir === 1 ? 'E' : 'W') : (dir === 1 ? 'S' : 'N')
   const anchorOf = (node: number, c: number, facing: 1 | -1): number | undefined => {
     const value = anchorMain(shapes[node]!, c, axis, facing)
     return value === null ? undefined : sign * value
@@ -236,13 +240,51 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     }
   }
 
+  // The ends of the routes the plan keeps hold their places on their faces.
+  const planned = new Set(plans.map(plan => plan.edge))
+  state.edges.forEach((edge, at) => {
+    const status = report.status[at]!
+    if (planned.has(at) || !status.startsWith('kept') || status === 'kept:backward' || status === 'kept:loop' || status === 'kept:group' || status === 'kept:invisible') return
+    const source = nodeIndex.get(edge.presentation.source), target = nodeIndex.get(edge.presentation.target)
+    const points = state.pathPoints(edge.path)
+    if (source === undefined || target === undefined || points.length < 2) return
+    const first = points[0]!, last = points.at(-1)!
+    if (Math.abs(M(first) - rects[source]!.mHi) <= 1) claim(source, 1, C(first), at)
+    if (Math.abs(M(last) - rects[target]!.mLo) <= 1) claim(target, -1, C(last), at)
+  })
+  // Side entry: a Z whose target's flow port is held by an end it may not
+  // share, and whose source lane passes beside the target, enters by the
+  // target's side port instead, one bend from the source (the house's
+  // cross-side entry, route-contracts.ts).
+  for (const plan of plans) {
+    if (plan.straight || plan.lanes.length) continue
+    const T = rects[plan.target]!, port = facePort(plan.target)
+    if (!heldAgainst(plan.target, -1, port, plan.edge)) continue
+    const c = facePort(plan.source)
+    if (c > T.cLo - CLEAR && c < T.cHi + CLEAR) continue
+    if (heldAgainst(plan.source, 1, c, plan.edge)) continue
+    const a = anchorOf(plan.source, c, 1)
+    const entry = shapePorts(shapes[plan.target]!)[sideOf(c > T.cHi ? 1 : -1)]
+    if (a === undefined) continue
+    const em = M(entry), ec = C(entry)
+    if (em <= a + PITCH) continue
+    const route: [number, number][] = [[a, c], [em, c], [em, ec]]
+    const pill = presentation(plan.edge).label ? pillAt(plan.edge, (a + em) / 2, c) : undefined
+    if (presentation(plan.edge).label && !pill) continue
+    if (!clear(route, plan, pill)) continue
+    plan.fixed = route; plan.ends = [c, ec]
+    claim(plan.source, 1, c, plan.edge)
+    obstacles.push({ mLo: a, mHi: em, cLo: c - TOL, cHi: c + TOL, edge: plan.edge })
+    if (pill) { plan.pill = pill; plan.seat = 'straight'; plan.caption = c; obstacles.push({ ...pill, edge: plan.edge }) }
+  }
+
   // End slots for the other ends: one rule per face. Ends that may share a
   // terminal share it; the other sets take slots about the port, ordered by
   // where they go. A set that may share a straight end's lane takes it.
   const faces = new Map<string, { node: number; facing: 1 | -1; ends: Plan[] }>()
   const nextLane = (plan: Plan, facing: 1 | -1): number => facing === 1 ? plan.lanes[0] ?? facePort(plan.target) : plan.lanes.at(-1) ?? facePort(plan.source)
   for (const plan of plans) for (const facing of [1, -1] as const) {
-    if (plan.straight) continue
+    if (plan.straight || plan.fixed) continue
     const node = facing === 1 ? plan.source : plan.target, key = `${node}:${facing}`
     let face = faces.get(key)
     if (!face) faces.set(key, face = { node, facing, ends: [] })
@@ -271,7 +313,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   // lane serves.
   const jogAtSource = new Set<number>()
   for (const plan of plans) {
-    if (plan.straight || plan.lanes.length) continue
+    if (plan.straight || plan.fixed || plan.lanes.length) continue
     const spread = lanes.spreadConstraint(plan.edge, plan.source, plan.target, axis)
     if (!spread) continue
     plan.ends = [spread.sourceLane, spread.targetLane]
@@ -285,7 +327,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   // source's, with its jog one hook before the target.
   const hooks = (at: number) => [terminalHookLength(style, presentation(at), 'start'), terminalHookLength(style, presentation(at), 'end')] as const
   for (const plan of plans) {
-    if (plan.straight || plan.lanes.length || !presentation(plan.edge).label) continue
+    if (plan.straight || plan.fixed || plan.lanes.length || !presentation(plan.edge).label) continue
     const [hookS, hookT] = hooks(plan.edge)
     const a = anchorOf(plan.source, plan.ends[0], 1), b = anchorOf(plan.target, plan.ends[1], -1)
     if (a === undefined || b === undefined) continue
@@ -304,7 +346,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   const byGap = new Map<number, Piece[]>()
   const pieceLists = new Map<Plan, Piece[]>()
   for (const plan of plans) {
-    if (report.status[plan.edge] === 'kept:seat') continue
+    if (report.status[plan.edge] === 'kept:seat' || plan.fixed) continue
     const [hookS, hookT] = hooks(plan.edge)
     const sm = anchorOf(plan.source, plan.ends[0], 1), em = anchorOf(plan.target, plan.ends[1], -1)
     if (sm === undefined || em === undefined) { report.status[plan.edge] = 'kept:anchor'; continue }
@@ -391,6 +433,13 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
 
   // Write once.
   for (const plan of plans) {
+    if (plan.fixed) {
+      state.setRoute(plan.edge, plan.fixed.map(([m, c]) => toPoint(m, c)))
+      report.planned++; report.bent++; report.status[plan.edge] = 'side'
+      const edge = state.edges[plan.edge]!
+      if (plan.pill && edge.label !== undefined) state.setLabel(plan.edge, toPoint((plan.pill.mLo + plan.pill.mHi) / 2, (plan.pill.cLo + plan.pill.cHi) / 2))
+      continue
+    }
     const list = pieceLists.get(plan)
     if (!list) continue
     if (failed.has(plan.edge)) { report.status[plan.edge] = 'kept:tracks'; continue }
