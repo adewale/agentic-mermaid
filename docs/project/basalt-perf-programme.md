@@ -6,8 +6,17 @@ without losing correctness, quality, determinism or security. Baseline (owner, 3
 1.4.4, thread CPU, five randomized first-render traversals in fresh processes): Basalt 9,296 ms
 total, 19.68 ms geomean; Pele 1.13.0 746 ms, 1.70 ms (12.5× / 11.6×). Geometry is 73% of the gap.
 
+Harness baseline (Agent H, `d48279711`, same method, all arms in one process): Basalt 2,414 ms
+total / 5.63 ms geomean; Pele 213 / 0.745 (11.3× / 7.6×). With Pele in its own process the gap
+is 15.4× / 11.8×; report both. 100 diagrams skip the layered solver (65 single-node, 35 chains).
+Validity: compare Basalt builds in one process (separate processes read identical builds 9%
+apart); resample processes as well as diagrams; claims use 20 processes, geomean, by group
+(resolution then about −1.4/+2.0% geomean).
+
 One row per experiment. Ratios are new ÷ control of the same revision unless stated.
 
 | # | Hypothesis | Baseline | Change | Ceiling | Result | Quality | Decision | Next step |
 |---|---|---|---|---|---|---|---|---|
 | 1 | PNG chunk CRC-32 is computed bit by bit over every byte twice | `e989854f7`, 651 real PNGs, 27,651 ms | 256-entry table (`basalt/png-crc` `ae4c0e5d9`) | ≈12% of PNG | PNG 0.879 (24,312 ms) | PNG bytes identical (sha256 `790add52000e6651`) | Keep; merge with the next batch | — (PNG only; no effect on SVG) |
+| 2 | Editor exports post receipts whose lazy certificate structured cloning computes, drawing each diagram again | `558011ce9`, 80 real F+S PNG exports through the real worker, 4,182 ms wall | Worker posts receipts without the certificate unless `certify: true`, as the CLI and MCP do (`basalt/editor-receipt` `32e04530e`) | One extra drawing per export | 0.93 wall including rasterization | Output unchanged; new worker test red without the fix | Keep; merge with the next batch | QUALITY-4: measurement scripts that read unasked receipts (Agent H list) |
+| 3 | Corrective route passes are removable one by one (Agent A audit) | `d48279711`, 2,170 paired renders | None (audit) | All route stages 1.85×; perfect gates 1.12×; up-front candidate 1.15×; caption intervals 1.09×; bundling 1.04× | 64–93% of each corrective pass's rewrites repair another post-ELK pass; 10.9% of CPU in stages that change nothing; six invariants enforced by 3–7 passes each | — | Reject piecemeal removal; the gain needs plan-then-write geometry | Per-gap planner prototype (Agent B) |
