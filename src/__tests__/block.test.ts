@@ -650,6 +650,35 @@ describe('built-in block', () => {
       expect(() => renderMermaidASCII(source)).not.toThrow()
     }
   })
+  // Mermaid reads what follows the header keyword on its line as statements: after `block;` the
+  // `;` starts a block's name. The renderer, the typed body and the writer read it alike.
+  test('a `;` after the header is a block, as in Mermaid, on every surface', async () => {
+    const { startUpstreamMermaid } = await import('./helpers/upstream-mermaid.ts')
+    const upstream = startUpstreamMermaid()
+    try {
+      for (const [source, blocks] of [
+        ['block;\n  columns 3\n  a b c d', '; a b c d'],
+        ['block-beta;\n  a b', '; a b'],
+        ['block ;\n  a b', '; a b'],
+        ['block;a b', ';a b'],
+      ] as const) {
+        const parsed = structured(source),
+          written = serializeMermaid(parsed)
+        const drawn = scanSvgStartTags(renderMermaidSVG(source))
+          .map(tag => Object.fromEntries(tag.attributes.map(attribute => [attribute.name, attribute.value])))
+          .filter(attrs => attrs['data-role'] === 'node')
+          .map(attrs => attrs['data-id'])
+        expect(drawn.join(' '), source).toBe(blocks)
+        expect(blockTree(parsed.body.root.children), source).toBe(blocks)
+        expect(blockTree(structured(written).body.root.children), source).toBe(blocks)
+        for (const text of [source, written]) {
+          const upstreamBlocks = await upstream.project(text, diagram => diagram.db.getBlocksFlat().filter((block: { id: string }) => block.id !== 'root').map((block: { id: string }) => block.id).join(' '))
+          expect(upstreamBlocks, text).toEqual({ ok: true, value: blocks })
+        }
+        expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX'), source).toEqual([])
+      }
+    } finally { upstream.close() }
+  })
   test('unknown statements remain opaque', () => {
     const unknown = parse('block\nA\nunknown syntax {')
     expect(unknown.ok).toBe(true)

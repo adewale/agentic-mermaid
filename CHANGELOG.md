@@ -621,6 +621,15 @@ read **Breaking changes** before upgrading.
   quoted label (`` root["a`b (c)"] ``), which Mermaid accepts. No real diagram in
   the quality corpus was affected.
 
+- **Block's typed body keeps a `;` after the header.** Mermaid 12.2.0 reads
+  `block;` or `block-beta;` as the header and a block named `;` (and
+  `block;a b` as blocks `;a` and `b`). The renderer drew that block, but the
+  typed body, summary and serializer dropped the header line's statements:
+  `block;\n  columns 3\n  a b c d` had five blocks drawn and four typed, and
+  `block;a b` was left as preserved source. The typed reader now reads the
+  header line as the renderer does, so every surface has the same blocks. No
+  real diagram in the quality corpus was affected.
+
 - **Gantt tasks dated by time of day can be edited.** Under
   `dateFormat HH:mm`, renaming a task such as `Initial milestone :
   milestone, m1, 17:49, 2m`, or setting its dates, flags or id, was refused
