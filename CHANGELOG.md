@@ -625,8 +625,10 @@ read **Breaking changes** before upgrading.
   where that reading leaves no valid statement, as in `root["a\" b"]` (which
   Mermaid rejects), is `\"` read as a quote in the label, and `verify`
   reports `UNSUPPORTED_SYNTAX` as before. An icon's text runs
-  to its first `)`, so `::icon(fa ") %% note` now reads as Mermaid reads it,
-  and `verify` no longer reports `UNSUPPORTED_SYNTAX` for a backtick in a
+  to its first `)`, across lines and quotes included, so `::icon(fa ") %% note`
+  and `::icon("fa)` now read as Mermaid reads them. An inline `accTitle` or
+  `accDescr` keeps a `%%` in its value in every reader: the typed writer no
+  longer also writes the text after it as a comment line. `verify` no longer reports `UNSUPPORTED_SYNTAX` for a backtick in a
   quoted label (`` root["a`b (c)"] ``), which Mermaid accepts. No real diagram in
   the quality corpus was affected.
 
