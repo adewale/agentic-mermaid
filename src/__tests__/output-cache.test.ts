@@ -13,6 +13,7 @@ import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verify
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
+import { verifyEvidenceEnabled } from '../output-cache.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
@@ -95,10 +96,12 @@ const agentSteps: { shape: string, layouts: number, entries: number, families?: 
     const verify = json(verifyMermaid(source)), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
     return { verify, svg: svg.svg, layout: json(layout.layout), receipts: () => json([svg.receipt, layout.receipt]) }
   } },
-  // Verify's certificate records its own path's work, not a render's, and a
-  // layout's is its Scene's: the entries hold neither, and reading each
-  // certificate lays the source out again, as an uncached read does.
-  { shape: 'library, receipts read', layouts: 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // The opt-in path must deliver the same two independent certificates
+  // without repeating layout when either receipt is serialized.
+  { shape: 'library, receipts read', layouts: verifyEvidenceEnabled() ? 1 : 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  { shape: 'library, certificates requested', layouts: verifyEvidenceEnabled() ? 1 : 3, entries: 2, step: source => ({
+    verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source, { certify: true })), layout: json(layoutMermaidWithReceipt(source, { certify: true })),
+  }) },
   // Code Mode's receipt calls ask for a certificate, so they draw and lay
   // out again: verify keeps only the SVG, which a plain render reads and an
   // asked one replaces.
@@ -183,6 +186,31 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
       expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
   }
+})
+
+test('verification upgrades earlier uncertified answers without sharing caller-owned records', () => {
+  const source = 'flowchart LR\n  Before[Before verification] -->|caption| After[After verification]'
+  const read = (certify: boolean) => [renderMermaidSVGWithReceipt(source, { certify }), layoutMermaidWithReceipt(source, { certify })]
+  const cold = withCache(false, () => read(true))
+  const expected = json(cold)
+  withCache(true, () => {
+    read(false) // Populate both entries without consuming their receipts.
+    let layouts = 0
+    withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units
+    }, () => {
+      const verified = verifyMermaid(source)
+      expect(verified.ok).toBe(true)
+      scribble(verified.layout)
+      scribble(verified.layoutCertification)
+      const late = read(false)
+      expect(json(late)).toEqual(expected)
+      expect(frozenness(late)).toEqual(frozenness(cold))
+      scribble(late)
+      expect(json(read(true))).toEqual(expected)
+    })
+    if (verifyEvidenceEnabled()) expect(layouts).toBe(1)
+  })
 })
 
 test('a layout has the shape of a cold one: no two labels share a container object', () => {
