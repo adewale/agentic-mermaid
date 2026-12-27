@@ -639,7 +639,9 @@ read **Breaking changes** before upgrading.
   `mutate` and `build` keep nothing. Verify keeps them only after drawing them
   as the ordinary render would, so a source the render refuses at a host limit
   (such as the Scene text and serialization byte budgets, which verify's own
-  drawing is not charged) is still refused after verify. Outputs are
+  drawing is not charged) is still refused after verify. A request that asks
+  for its certificate (strict layout safety, `certify: true`) draws again
+  whatever is kept, so verify keeps nothing for it. Outputs are
   byte-identical.
 
 - MCP `verify`, the verify inside `preview`, and `am verify`'s default

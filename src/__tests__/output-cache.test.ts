@@ -99,6 +99,13 @@ const agentSteps: { shape: string, layouts: number, entries: number, families?: 
   // layout's is its Scene's: the entries hold neither, and reading each
   // certificate lays the source out again, as an uncached read does.
   { shape: 'library, receipts read', layouts: 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // A request that asks for its certificate never reads an entry that holds
+  // none, so verify under strict layout safety or `certify: true` keeps
+  // nothing; the SVG keeps its own, certificate included.
+  ...[{ layoutSafety: 'strict' }, { certify: true }].map(options => ({ shape: `library with ${json(options)}`, layouts: 3, entries: 1, step: (source: string) => {
+    const verify = json(verifyMermaid(source, { renderOptions: options as RenderOptions })), svg = renderMermaidSVGWithReceipt(source, options as RenderOptions), layout = layoutMermaidWithReceipt(source, options as RenderOptions)
+    return { verify, svg: svg.svg, layout: json(layout.layout) }
+  } })),
   // Code Mode's receipt calls ask for a certificate, so they draw and lay
   // out again: verify keeps only the SVG, which a plain render reads and an
   // asked one replaces.
