@@ -43,20 +43,21 @@ timed in the same run against pre-Basalt AM (`renderMermaidSVG` at `9dd3e47`).
 Fetch: `git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`
 (or `FETCH_HEAD:latest.json`, `FETCH_HEAD:history.jsonl`).
 
-## Latest: 2026-12-27T02:21:12Z at `c06d12aa9`
+## Latest: 2026-12-27T04:20:33Z at `3ab4f7d22`
 
-Paired, G7(a) gate in per-thread CPU time: head ÷ reference 5ba757a3d **0.640** (95% 0.629–0.651; A/A 1.000), 0/217 diagrams slower than the A/A band of 1.037; self-against-self beyond the band: 22 (reference 4, head 18). Two-run count: needs a second check at this head. Wall time, not the gate: 0.639 (95% 0.628–0.650; A/A 1.000), 0/217 slower than its A/A band of 1.04. Run took 110 s.
-One-shot, fresh process, head against pre-Basalt (median ms, 15 runs): node 296 against 366; cli 240 against 320; cli-wall 311 against 379; bun 449 against 483.
-Repeat renders (G7(b), caches on, `cold.mjs paired warm corpus`): Paired in wall time (before the CPU-time gate): head ÷ reference 5ba757a3d 1.014 (95% 1.004–1.024; A/A 0.997), 9/217 slower than its A/A band of 1.14 (worst official/flowchart:flowchart.md#37 1.32×).
+Paired, G7(a) gate in per-thread CPU time: head ÷ reference 5ba757a3d **0.648** (95% 0.636–0.660; A/A 0.997), 0/217 diagrams slower than the A/A band of 1.082; self-against-self beyond the band: 6 (reference 1, head 5). Two-run count: needs a second check at this head. Wall time, not the gate: 0.647 (95% 0.636–0.659; A/A 0.996), 0/217 slower than its A/A band of 1.09. Run took 109 s.
+One-shot, fresh process, head against pre-Basalt (median ms, 15 runs): node 307 against 372; cli 231 against 310; cli-wall 287 against 344; bun 409 against 432.
+Repeat renders (G7(b), caches on, `cold.mjs paired warm corpus`): Paired in wall time (before the CPU-time gate): head ÷ reference 5ba757a3d 1.028 (95% 1.019–1.038; A/A 1.002), 14/217 slower than its A/A band of 1.13 (worst official/flowchart:flowchart.md#13 1.3×).
 
 G8 lazy browser gate passes (passes at `9dd3e47` and `main`). Against `9dd3e47`, the median family grew -6584 B gzip; flowchart 67489 B, state 71536 B; initial 7917 B.
 
-Basalt ÷ base 0.64 (noise band ±5%), head ÷ base 0.58, Mermaid 13 ÷ base 0.071, Pele ÷ base 0.031. Basalt output byte-identical to head on 216/216 diagrams.
+Basalt ÷ base 0.63 (noise band ±5%), head ÷ base 0.63, Mermaid 13 ÷ base 0.080, Pele ÷ base 0.030. Basalt output byte-identical to head on 216/216 diagrams.
 
 ## History (newest first)
 
 | When (UTC) | Head | Paired CPU (slower, self) | Paired wall (slower) | Basalt ÷ base | A/A | Head ÷ base | M13 ÷ base | Pele ÷ base | Identical | Quick | flowchart-50 Basalt ms | Peak RSS MB base / head / Basalt | Heap after GC MB base / Basalt |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-27 04:20 | `3ab4f7d22` | 0.648 (0, 6) | 0.647 (0) | 0.63 | 1.02 | 0.63 | 0.080 | 0.030 | 216/216 | 0.62 | 106 | 356 / 341 / 338 | 63 / 62 |
 | 2026-12-27 02:21 | `c06d12aa9` | 0.640 (0, 22) | 0.639 (0) | 0.64 | 0.99 | 0.58 | 0.071 | 0.031 | 216/216 | 0.65 | 174 | 354 / 336 / 340 | 63 / 62 |
 | 2026-12-27 00:31 | `63b6fbd6f` | 0.622 (0, 6) | 0.622 (0) | 0.61 | 0.92 | 0.59 | 0.058 | 0.025 | 216/216 | 0.60 | 388 | 343 / 339 / 339 | 61 / 60 |
 | 2026-12-26 22:26 | `8e91793b3` | 0.615 (0, 10) | 0.616 (0) | 0.68 | 1.06 | 0.61 | 0.064 | 0.032 | 216/216 | 0.70 | 153 | 350 / 341 / 341 | 62 / 62 |
