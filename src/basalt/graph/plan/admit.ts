@@ -7,11 +7,19 @@ import { customTextMeasurementActive } from '../../../text-measurement-profile.t
  * An explicit curve also needs the original paint and terminal policy. */
 export function independentPlanEligible(state: RouteStorage): boolean {
   if (!state.ownsLayoutInputs() || customTextMeasurementActive()) return false
+  // Two captions converging at one target couple the choice of the
+  // flow port with the opposite side port. A one-axis fit cannot order
+  // them across faces. Leave this fan to the existing cross-side solver.
+  const labelled = new Set<string>()
   const pairs = new Map<string, Set<string>>()
   for (const { presentation: e } of state.edges) {
     if (e.curve || e.source === e.target) return false
     if (e.edgeIndex !== undefined && state.lanes.producerClasses[e.edgeIndex] === 'feedback') return false
     if (state.features.fans) {
+      if (e.label) {
+        if (labelled.has(e.target)) return false
+        labelled.add(e.target)
+      }
       const seen = pairs.get(e.source)
       if (seen?.has(e.target)) return false
       if (seen) seen.add(e.target)

@@ -568,8 +568,18 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       const straights = straightsByGap.get(g) ?? []
       for (const piece of straights) piece.bus = undefined
       markBuses([...moving, ...straights])
-      const components = construct?.has('gaps') ? independentTracks(moving, PITCH) : [moving]
+      // Preserve a viable shared depth. Only when its intersection is
+      // empty, retry unrelated columns with independent vertical ranges.
+      const joint = assignTracks(moving)
+      const placed = placeTracks(moving, joint, obstacles, fixedRuns, straights)
+      const components = placed !== true && construct?.has('gaps') ? independentTracks(moving, PITCH) : undefined
+      if (!components || components.length < 2) {
+        report.tracks += joint
+        if (placed !== true) for (const edge of placed.length ? placed : moving.map(piece => piece.edge)) failed.add(edge)
+        continue
+      }
       for (const members of components) {
+        for (const p of members) { p.track = -1; p.at = undefined }
         const count = assignTracks(members)
         report.tracks += count
         const result = placeTracks(members, count, obstacles, fixedRuns, straights)
@@ -578,6 +588,12 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       }
     }
     if (failed.size === before) break
+    // An owner that just declined is a new fixed obstacle. If there is
+    // no next round, none of the provisional tracks can be trusted.
+    if (round === 3) {
+      report.unsafeFace = true
+      for (const plan of pieceLists.keys()) failed.add(plan.edge)
+    }
   }
 
   /** Planned routes the house would still repair, a route of more than two
@@ -752,7 +768,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     }
     const list = pieceLists.get(plan)
     if (!list) continue
-    if (failed.has(plan.edge)) { report.status[plan.edge] = 'kept:tracks'; continue }
+    if (failed.has(plan.edge) || list.some(piece => Math.abs(piece.from - piece.to) > TOL && piece.at === undefined)) { report.status[plan.edge] = 'kept:tracks'; continue }
     const start = anchorOf(plan.source, plan.ends[0], 1)!, end = anchorOf(plan.target, plan.ends[1], -1)!
     const route: [number, number][] = [[start, plan.ends[0]]]
     for (const piece of list) if (piece.at !== undefined) route.push([piece.at, piece.from], [piece.at, piece.to])

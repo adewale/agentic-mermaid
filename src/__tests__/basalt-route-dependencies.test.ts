@@ -1,3 +1,4 @@
+import type { RouteBlocker } from '../types.ts'
 import { expect, test } from 'bun:test'
 import '../index.ts'
 import { createRouteProducerLanes } from '../basalt/graph/route/contract-lanes.ts'
@@ -9,7 +10,7 @@ test('a repeated lane query follows an entering route, its caption and nested ro
     const lanes = createRouteProducerLanes(state, undefined, true)
     // A clear strip outside all the original frames. It must depend on
     // its empty space even before the first blocker has arrived.
-    const ask = (kinds: string[]) => {
+    const ask = (kinds: RouteBlocker['kind'][]) => {
       expect(lanes.blocked(0, -500, -500, -100, lanes.axis)).toBe(kinds.length > 0)
       const blockers = directLaneGeometryBlockers(lanes.read, 0, -500, -500, -100, lanes.axis)
       expect(blockers.map(b => b.kind)).toEqual(kinds)
