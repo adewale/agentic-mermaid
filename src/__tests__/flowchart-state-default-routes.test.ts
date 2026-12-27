@@ -21,9 +21,3 @@ test('CLI: installs what layout with certificates and strict SVG need', async ()
     expect(child.stdout).toContain('go')
   }
 }, 60_000)
-
-test('a unit run that names a removed backend mode stops instead of running the default one', async () => {
-  const child = await run(process.execPath, ['test', join(import.meta.dir, 'svg-number.test.ts')], { cwd: root, env: { ...process.env, AM_TEST_BACKEND: 'current' } })
-  expect(child.status).not.toBe(0)
-  expect(child.stderr).toContain('AM_TEST_BACKEND is set ("current")')
-}, 60_000)

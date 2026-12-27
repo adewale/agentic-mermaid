@@ -384,7 +384,9 @@ gone from code and current docs. Dated documents may keep old words.
   with the pipeline it replaced, which only a reference checkout at 5ba757a3d
   has (`eval/basalt/reference.ts`), and `eval/basalt/pipelines.ts` and
   `scripts/build/browser-lazy-report.ts` still read an older checkout's
-  graph-kit switch. Remove both when the gates stop using that checkout.
+  graph-kit switch and its private layout scope (`withStagedGraphLayout`,
+  `pipelines.ts` only). Remove all of it when the gates stop using that
+  checkout.
 
   Two tests mark Basalt
   defects the public render had already drawn at 5ba757a3d as `failing`:
