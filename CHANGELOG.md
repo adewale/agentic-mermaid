@@ -615,13 +615,18 @@ read **Breaking changes** before upgrading.
 
 - MCP `verify`, and the verify inside `preview`, verify the source text under
   the hosted render policy, as `render_svg` draws it, instead of the parsed
-  diagram. The payload is unchanged on all 656 real diagrams. Where the
-  renderer reads the text differently from its parse, verify now reports what
-  `render_svg` draws: its `RENDER_FAILED` reason in place of one quoting lines
-  of the re-serialized source, and its layout counts (`block;` as a header
-  draws a block named `;`, so `layout.nodes` is 5 while `summary` still counts
-  the parse's 4 items); `ok` does not change. `am verify` still verifies the
-  parse, so on such a source its payload differs from MCP `verify`'s.
+  diagram. The payload is unchanged on all 656 real diagrams. It differs in
+  two cases. Where the renderer reads the text differently from its parse,
+  verify now reports what `render_svg` draws: its `RENDER_FAILED` reason in
+  place of one quoting lines of the re-serialized source, and its layout
+  counts (`block;` as a header draws a block named `;`, so `layout.nodes` is 5
+  while `summary` still counts the parse's 4 items); `ok` does not change.
+  Where the parse's canonical source does not read back, verifying the parse
+  fails while the text renders, so `ok` changes from false to true:
+  `mindmap\n  root((a)\)` serializes as `root("(a)\")`, which the mindmap
+  reader refuses (`RENDER_FAILED`), while `render_svg` draws `(a)\` and MCP
+  `verify` reports one node. `am verify` still verifies the parse, so on such
+  sources its payload differs from MCP `verify`'s.
 
 ### Fixed
 

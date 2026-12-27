@@ -100,11 +100,14 @@ export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
 /** The MCP verify payload for source, verifying the source text under the
  * hosted render policy, as render_svg and preview draw it, so their render of
  * the same source can read the SVG verify kept. The policy changes none of
- * verify's findings, but the text can: where the renderer reads the text
- * differently from its parse, verify reports what render_svg draws (its
- * RENDER_FAILED reason, its layout counts), while `summary` still describes
- * the parse. `am verify` verifies the parse, so on such a source its payload
- * differs from this one. */
+ * verify's findings, but the text can, in two cases. Where the renderer reads
+ * the text differently from its parse, verify reports what render_svg draws
+ * (its RENDER_FAILED reason, its layout counts), while `summary` still
+ * describes the parse. Where the parse's canonical source does not read back,
+ * verifying the parse fails while the text renders, so `ok` differs:
+ * `mindmap\n  root((a)\)` serializes as `root("(a)\")`, which the mindmap
+ * reader refuses, while render_svg draws `(a)\`. `am verify` verifies the
+ * parse, so on such sources its payload differs from this one. */
 function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, unknown> {
   return verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } }, true)
 }
@@ -112,7 +115,8 @@ function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, u
 /** The verify payload for source. `am verify` prints it with its own verify
  * options, verifying the parse; MCP verify sets `fromText`, verifying the
  * source text as a render of the text draws it. The two payloads are equal
- * unless the renderer reads the text differently from its parse. */
+ * unless the renderer reads the text differently from its parse, or the
+ * parse's canonical source does not read back (see hostedVerifyPayload). */
 export function verifySummaryPayload(source: string, options: VerifyOptions = {}, fromText = false): { ok: boolean } & Record<string, unknown> {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) {
