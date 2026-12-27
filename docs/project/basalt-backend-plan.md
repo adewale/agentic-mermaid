@@ -2529,6 +2529,17 @@ to nothing drawn (an unused `classDef`, a style for a missing node, `font-size` 
 block); ER's width fallback refuses as before. (6) Edges without an author's id are named one
 way across SVG, certificates, layout JSON, ASCII and `verify`.
 
+**90. The owner's yeses of 27 December, about 02:00 UTC ("Yes to all 3").** (1) Two
+typed-editing defects the real-usage benchmark found on real diagrams are fixed, each with a
+regression test at its owning boundary: an added Class member such as `+status: String` is
+written as `Name : +status: String`, which Mermaid 12.2.0 and 13 reject (the block form
+parses), and Gantt diagrams with `dateFormat HH:mm` (`gantt.md#4`, `#5`) refuse every typed
+edit. (2) Planner-native route proofs get one more round before adoption returns to the owner:
+merge batch 10 and re-qualify, then make the plan merge a fan's ends only where it can prove
+the shared trunk clear, as the house bundler does (pele-100, v13-674, mermaid-rs-renderer-29).
+(3) The construct lane's `basalt/layer-reuse` and `basalt/edge-names` are pushed (the lane
+asks the owner in its own session).
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
