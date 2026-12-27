@@ -130,3 +130,30 @@ test('a planned track into a titled group crosses its title band beside the titl
     }
   }
 })
+
+// Two labelled ends never share a terminal: one shaft would carry two
+// captions' relationships (terminal-assignment.ts). The plan used to seat
+// every end of a face on its port when the face had no room for a slot per
+// end, so mermaid-rs-renderer-29's labelled routes out of the Forseti and
+// Baldr circles left from one point and crossed three more routes than off.
+test('a face without room for a slot per end keeps its ends apart rather than on one port', () => {
+  const cases: Array<[string, string]> = [['mermaid-rs-renderer-29: labelled routes out of two circles', 'mermaid-rs-renderer-29']]
+  const saved = { planner: process.env.AGENTIC_MERMAID_GAP_PLANNER, construct: process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT }
+  Object.assign(process.env, { AGENTIC_MERMAID_GAP_PLANNER: 'skip', AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT: 'declined,close,captions,clipped' })
+  try {
+    for (const [name, fixture] of cases) {
+      const { layout } = layoutMermaidWithReceipt(readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8'))
+      const ends = new Map<string, string[]>()
+      for (const edge of layout.edges) for (const [node, [x, y], kind] of [[edge.from, edge.path[0]!, 'start'], [edge.to, edge.path.at(-1)!, 'end']] as const) {
+        if (!edge.label) continue
+        const key = `${node} ${kind} ${x!.toFixed(1)},${y!.toFixed(1)}`
+        ends.set(key, [...ends.get(key) ?? [], `${edge.from}->${edge.to}`])
+      }
+      expect([...ends.values()].filter(list => list.length > 1), name).toEqual([])
+    }
+  } finally {
+    for (const [key, value] of [['AGENTIC_MERMAID_GAP_PLANNER', saved.planner], ['AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT', saved.construct]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value
+    }
+  }
+})

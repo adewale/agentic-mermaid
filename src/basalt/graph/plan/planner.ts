@@ -40,6 +40,8 @@ const PITCH = 12, MIN_PITCH = 6
 /** Clearance kept between a track or lane and a box it passes, and between
  * a track and the rank it runs beside. */
 const CLEAR = 4, BAND_CLEAR = 12
+/** Keeps an end off the corners of its face (arrival-slots.ts). */
+const FACE_MARGIN = 5
 
 interface Rect { mLo: number; mHi: number; cLo: number; cHi: number }
 type Obstacle = Rect & {
@@ -364,11 +366,19 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const marked = face.ends.some(plan => face.facing === 1 ? presentation(plan.edge).hasArrowStart : presentation(plan.edge).hasArrowEnd)
     const span = attachSpan(shapes[face.node]!, axis, face.facing, Boolean(marked))
     const reach = span ? Math.max(0, Math.min(port - span.lo, span.hi - port)) : 0
-    const slots = terminals.terminalSlots(face.ends.map(plan => plan.edge), { port, reach, approach: at => nextLane(planOf.get(at)!, face.facing) }, end)[0]
+    // Slots within the span marked ends may meet; one that span cannot hold
+    // at the least pitch spreads over the whole face, as the house's arrival
+    // seats do (arrival-slots.ts seatFace).
+    const slotsWithin = (reach: number) => terminals.terminalSlots(face.ends.map(plan => plan.edge), { port, reach, approach: at => nextLane(planOf.get(at)!, face.facing) }, end)[0]
+    const r = rects[face.node]!
+    const slots = slotsWithin(reach) ?? slotsWithin(Math.max(0, Math.min(port - r.cLo, r.cHi - port) - FACE_MARGIN))
+    // A face too narrow for a slot per set keeps its ends' routes: seating
+    // them all on the port would share terminals the roster forbids.
+    if (!slots) { for (const plan of face.ends) report.status[plan.edge] = 'kept:terminal'; continue }
     const held = claimed.get(key) ?? []
     face.ends.forEach(plan => {
-      const index = slots ? slots.findIndex(slot => slot.members.includes(plan.edge)) : 0
-      let c = port + (slots ? slots[index]!.offset : 0)
+      const index = slots.findIndex(slot => slot.members.includes(plan.edge))
+      let c = port + slots[index]!.offset
       const straight = held.find(other => Math.abs(other.c - c) < PITCH && terminals.shares(other.edge, plan.edge, end))
       if (straight) { c = straight.c; plan.along.push(straight.edge) }
       else if (held.some(other => kept.has(other.edge) && Math.abs(other.c - c) < MIN_PITCH)) report.status[plan.edge] = 'kept:terminal'
