@@ -31,8 +31,10 @@ export interface PlanProofInput {
   /** A group's title band, with what crossing it beside its title needs
    * (graph-group-header's crossesHeaderBesideTitle): which planner run is
    * vertical on the page, the painted title's extent along that run's fixed
-   * coordinate, and the group (index into groups). */
-  titles: readonly { band: PlanRect; vertical: 'along' | 'across'; text: readonly [number, number]; group: number }[]
+   * coordinate, and the group (index into groups); its title strip, the band
+   * and the frame's interior down to the first member, where a run level on
+   * the page underlines the title (EDGE_UNDER_GROUP_TITLE). */
+  titles: readonly { band: PlanRect; vertical: 'along' | 'across'; text: readonly [number, number]; group: number; strip?: PlanRect }[]
   /** Rank bands along the flow: the node indices each holds. */
   bands: readonly { lo: number; hi: number; nodes: readonly number[] }[]
   /** Each edge's ends (node indices, or undefined for a group end) and whether it draws. */
@@ -109,7 +111,11 @@ export function createPlanProofs(input: PlanProofInput, routes: readonly (PlanRo
       if (band.hi + CLEARANCE < mLo || band.lo - CLEARANCE > mHi) continue
       for (const node of band.nodes) if (node !== source && node !== target && overlaps(input.nodes[node]!, mLo, mHi, cLo, cHi, CLEARANCE)) return false
     }
-    for (const title of input.titles) if (overlaps(title.band, mLo, mHi, cLo, cHi, 0) && !besideTitle(source, target, title, mLo, mHi, cLo, cHi)) return false
+    for (const title of input.titles) {
+      if (overlaps(title.band, mLo, mHi, cLo, cHi, 0) && !besideTitle(source, target, title, mLo, mHi, cLo, cHi)) return false
+      const level = title.vertical === 'along' ? mHi - mLo <= EPS : cHi - cLo <= EPS
+      if (title.strip && level && overlaps(title.strip, mLo, mHi, cLo, cHi, 0)) return false
+    }
     for (const group of input.groups) {
       const f = group.frame
       // A route that ends on the frame attaches to it there.

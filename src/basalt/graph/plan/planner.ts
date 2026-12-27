@@ -42,7 +42,15 @@ const PITCH = 12, MIN_PITCH = 6
 const CLEAR = 4, BAND_CLEAR = 12
 
 interface Rect { mLo: number; mHi: number; cLo: number; cHi: number }
-type Obstacle = Rect & { node?: number; edge?: number }
+type Obstacle = Rect & {
+  node?: number; edge?: number
+  /** A group's title band, which a route entering or leaving the group may
+   * cross beside the painted title (besideTitle). */
+  title?: TitleBand
+  /** A title strip blocks only runs level on the page: `across` the flow when the flow runs down the page. */
+  level?: 'along' | 'across'
+}
+type TitleBand = { vertical: 'along' | 'across'; text: readonly [number, number]; holds: ReadonlySet<number> }
 interface Gap { lo: number; hi: number }
 interface Piece {
   edge: number
@@ -134,7 +142,13 @@ export function planFrame(state: RouteStorage) {
       const b = state.box(group.box), text = rectOf(groupTitleStartX(b.x, state.setup.style), b.y, group.labelBlock.width, group.headerHeight)
       // A run vertical on the page crosses the band: along the flow when it runs down the page.
       const vertical = axis.main === 'y' ? 'along' as const : 'across' as const
-      return [{ band: rectOf(b.x, b.y, b.width, group.headerHeight), vertical, text: vertical === 'along' ? [text.cLo, text.cHi] as const : [text.mLo, text.mHi] as const, group: at }]
+      // The title strip: the band and the frame's interior down to its first
+      // member (compactness.ts titleStripRoutes); a title painted on the
+      // group's side has none.
+      const inner = state.groups.flatMap(other => { const o = state.box(other.box); return other !== group && o.x >= b.x - TOL && o.y >= b.y - TOL && o.x + o.width <= b.x + b.width + TOL && o.y + o.height <= b.y + b.height + TOL ? [o.y] : [] })
+      const first = Math.min(b.y + b.height, ...shapes.flatMap((shape, node) => centreIn(b, node) ? [shape.y] : []), ...inner)
+      const strip = !state.lanes.groups[at]?.sideHeader && first > b.y + group.headerHeight + TOL ? { strip: rectOf(b.x, b.y, b.width, first - b.y) } : {}
+      return [{ band: rectOf(b.x, b.y, b.width, group.headerHeight), vertical, text: vertical === 'along' ? [text.cLo, text.cHi] as const : [text.mLo, text.mHi] as const, group: at, ...strip }]
     }),
     bands: bands.map((band, k) => ({ ...band, nodes: bandNodes[k]! })),
     ends: state.edges.map(edge => [nodeIndex.get(edge.presentation.source), nodeIndex.get(edge.presentation.target)] as const),
@@ -158,14 +172,26 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
 
   // Blocked areas: node boxes, group title bands, and (below) caption pills
   // and straight lanes as they are decided.
+  // A title band blocks what crosses it other than beside its title; its
+  // title strip, down to the group's first member, blocks a run level on
+  // the page, which would underline the title (EDGE_UNDER_GROUP_TITLE).
   const obstacles: Obstacle[] = rects.map((r, node) => ({ ...r, node }))
-  for (const group of state.groups) {
-    if (!(group.headerHeight > 0)) continue
-    const b = state.box(group.box)
-    obstacles.push(rectOf(b.x, b.y, b.width, group.headerHeight))
-  }
+  state.groups.forEach((group, at) => {
+    if (!(group.headerHeight > 0)) return
+    const b = state.box(group.box), title = proofInput.titles.find(value => value.group === at)
+    if (!title) { obstacles.push(rectOf(b.x, b.y, b.width, group.headerHeight)); return }
+    obstacles.push({ ...title.band, title: { vertical: title.vertical, text: title.text, holds: proofInput.groups[at]!.holds } })
+    // A track level on the page keeps a rank band's clearance from the frame
+    // above the strip, as the bundler keeps a junction outside a group; a
+    // lane through the ranks (ELK's) keeps the clearance from the frame. Either
+    // may run right below the strip, beside the first member.
+    if (!title.strip) return
+    const s = title.strip
+    if (title.vertical === 'along') obstacles.push({ ...s, ...(sign === 1 ? { mLo: s.mLo - BAND_CLEAR } : { mHi: s.mHi + BAND_CLEAR }), level: 'across' })
+    else obstacles.push({ ...s, cLo: s.cLo - CLEAR, level: 'along' })
+  })
   const clear = (route: readonly [number, number][], plan: Pick<Plan, 'edge' | 'source' | 'target'>, pill?: Rect): boolean =>
-    clearRoute(route, obstacles, plan) && (!pill || !obstacles.some(o => o.edge !== plan.edge && o.node !== plan.source && o.node !== plan.target && overlaps(o, pill, CLEAR)))
+    clearRoute(route, obstacles, plan) && (!pill || !obstacles.some(o => !o.level && o.edge !== plan.edge && o.node !== plan.source && o.node !== plan.target && overlaps(o, pill, CLEAR)))
 
   // Nodes inside a group laid out in another direction: their ranks are not
   // the graph's, so the plan leaves their edges alone.
@@ -803,10 +829,21 @@ function clearRoute(route: readonly [number, number][], obstacles: readonly Obst
         if (Math.abs(cLo - cHi) <= 1e-9 && Math.abs(cLo - (o.cLo + o.cHi) / 2) < MIN_PITCH && mLo < o.mHi && mHi > o.mLo) return false
         continue
       }
+      if (o.level && !(o.level === 'across' ? mHi - mLo <= 1e-9 : cHi - cLo <= 1e-9)) continue
+      if (o.title && (cHi - cLo <= 1e-9 ? besideTitle(o.title, [plan.source, plan.target], 'along', o, cLo, mLo, mHi) : mHi - mLo <= 1e-9 && besideTitle(o.title, [plan.source, plan.target], 'across', o, mLo, cLo, cHi))) continue
       if (mLo < o.mHi - TOL && mHi > o.mLo + TOL && cLo < o.cHi - TOL && cHi > o.cLo + TOL) return false
     }
   }
   return true
+}
+/** A run vertical on the page (`along` the flow when it runs down the page)
+ * at `at` from `lo` to `hi` crosses a title band edge to edge beside the
+ * painted title, on a route entering or leaving the group
+ * (graph-group-header's crossesHeaderBesideTitle). */
+function besideTitle(title: TitleBand, nodes: readonly [number, number], run: 'along' | 'across', band: Rect, at: number, lo: number, hi: number): boolean {
+  if (title.vertical !== run || title.holds.has(nodes[0]) === title.holds.has(nodes[1])) return false
+  const [bLo, bHi] = run === 'along' ? [band.mLo, band.mHi] : [band.cLo, band.cHi]
+  return lo <= bLo + TOL && hi >= bHi - TOL && !(at > title.text[0] && at < title.text[1])
 }
 function centre(r: Rect): number { return (r.cLo + r.cHi) / 2 }
 function overlaps(a: Rect, b: Rect, clear: number): boolean {
@@ -939,10 +976,18 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
         if (Math.abs(piece.to - c) < MIN_PITCH && o.mLo < piece.next - TOL) list.push([Number.NEGATIVE_INFINITY, Math.min(o.mHi, piece.next)])
         continue
       }
-      if (o.cLo < piece.hi + CLEAR && o.cHi > piece.lo - CLEAR && !(piece.spread && o.node === piece.nodes[0])) list.push([o.mLo - CLEAR, o.mHi + CLEAR])
-      if (o.node !== undefined && piece.nodes.includes(o.node)) continue
-      if (o.cLo < piece.from + CLEAR && o.cHi > piece.from - CLEAR && o.mHi > piece.prev + TOL) list.push([Math.max(o.mLo - CLEAR, piece.prev), Number.POSITIVE_INFINITY])
-      if (o.cLo < piece.to + CLEAR && o.cHi > piece.to - CLEAR && o.mLo < piece.next - TOL) list.push([Number.NEGATIVE_INFINITY, Math.min(o.mHi + CLEAR, piece.next)])
+      // A title strip's extent already holds its clearance.
+      const clear = o.level ? 0 : CLEAR
+      if (o.level !== 'along' && o.cLo < piece.hi + clear && o.cHi > piece.lo - clear && !(piece.spread && o.node === piece.nodes[0])) {
+        // A run across the flow may cross a band across the page beside its title.
+        if (o.title && besideTitle(o.title, piece.nodes, 'across', o, Number.NaN, piece.lo, piece.hi)) list.push([o.title.text[0], o.title.text[1]])
+        else list.push([o.mLo - clear, o.mHi + clear])
+      }
+      if ((o.node !== undefined && piece.nodes.includes(o.node)) || o.level === 'across') continue
+      // A lane meets a band across the flow only by crossing it, beside its title or not.
+      const lane = (c: number) => o.cLo < c + clear && o.cHi > c - clear && !(o.title && besideTitle(o.title, piece.nodes, 'along', o, c, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY))
+      if (lane(piece.from) && o.mHi > piece.prev + TOL) list.push([Math.max(o.mLo - clear, piece.prev), Number.POSITIVE_INFINITY])
+      if (lane(piece.to) && o.mLo < piece.next - TOL) list.push([Number.NEGATIVE_INFINITY, Math.min(o.mHi + clear, piece.next)])
     }
     for (const run of fixed) if (run.lo < piece.hi + TOL && run.hi > piece.lo - TOL) list.push([run.m - pitch + TOL, run.m + pitch - TOL])
     return list

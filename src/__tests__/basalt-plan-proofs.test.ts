@@ -2,16 +2,20 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { renderMermaidSVG } from '../index.ts'
 import { createPlanProofs, type PlanProofInput } from '../basalt/graph/plan/proofs.ts'
+import { layoutMermaidWithReceipt } from '../agent/core.ts'
+import { compactnessFindings } from '../layout/compactness.ts'
+import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 
 // Planner coordinates: m along the flow, c across it. Node 0 is the source,
 // node 1 the target, node 2 a foreign box between them; edge 1 is another
 // route already written, running along the flow at c = 100 and across it at
 // m = 150. A group frame holds the target; its title band spans m 185..195
-// and the page runs down the flow, with the painted title over c -4..8.
+// and the page runs down the flow, with the painted title over c -4..8; its
+// title strip runs on to the target's top at m 200.
 const input: PlanProofInput = {
   nodes: [{ mLo: 0, mHi: 20, cLo: 0, cHi: 40 }, { mLo: 200, mHi: 220, cLo: 0, cHi: 40 }, { mLo: 90, mHi: 110, cLo: 50, cHi: 70 }, { mLo: 0, mHi: 20, cLo: 90, cHi: 110 }],
   groups: [{ frame: { mLo: 185, mHi: 240, cLo: -10, cHi: 60 }, holds: new Set([1]) }],
-  titles: [{ band: { mLo: 185, mHi: 195, cLo: -10, cHi: 60 }, vertical: 'along', text: [-4, 8], group: 0 }],
+  titles: [{ band: { mLo: 185, mHi: 195, cLo: -10, cHi: 60 }, vertical: 'along', text: [-4, 8], group: 0, strip: { mLo: 185, mHi: 200, cLo: -10, cHi: 60 } }],
   bands: [{ lo: 0, hi: 20, nodes: [0, 3] }, { lo: 90, hi: 110, nodes: [2] }, { lo: 200, hi: 220, nodes: [1] }],
   ends: [[0, 1], [3, undefined]], visible: [true, true],
 }
@@ -28,7 +32,8 @@ test('planner-native proofs refuse a run or hop through a foreign box, its clear
     ['hop along another route\'s run across the flow', [152, 110], [152, 200], false],
     ['a run inside its own end boxes', [0, 10], [220, 10], true],
     ['hop inside the target\'s group, beside its frame', [188, 0], [188, 40], false],
-    ['hop inside the target\'s group, clear of its frame', [197, 0], [197, 40], true],
+    ['hop inside the target\'s group under its title, in the title strip', [197, 0], [197, 40], false],
+    ['hop inside the target\'s group, clear of its frame and title', [230, 0], [230, 40], true],
     ['run into the target\'s group across its title band, beside the title', [20, 20], [200, 20], true],
     ['run into the target\'s group through the painted title', [20, 5], [200, 5], false],
     ['hop along the title band', [190, 20], [190, 40], false],
@@ -95,6 +100,31 @@ test('a planned end leaves the arrowheads of kept routes alone, so the first can
     }
   } finally {
     host[observer] = saved.observer
+    for (const [key, value] of [['AGENTIC_MERMAID_GAP_PLANNER', saved.planner], ['AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT', saved.construct]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value
+    }
+  }
+})
+
+// A route into a titled group from outside crosses the title band beside the
+// title; its track stays outside the group, clear of the title strip. The
+// plan used to forbid the crossing, so pele-3's ten arrivals into store took
+// a track under C's title and crossed the two routes it then declined: the
+// first candidate scored eight crossings and the layout was drawn again.
+test('a planned track into a titled group crosses its title band beside the title, never under it', () => {
+  const cases: Array<[string, string]> = [['pele-3: ten fan-in routes into store, in group C', 'pele-3-grouped-fan-in']]
+  const saved = { planner: process.env.AGENTIC_MERMAID_GAP_PLANNER, construct: process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT }
+  Object.assign(process.env, { AGENTIC_MERMAID_GAP_PLANNER: 'skip', AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT: 'declined,close,captions,clipped' })
+  try {
+    for (const [name, fixture] of cases) {
+      const { layout } = layoutMermaidWithReceipt(readFileSync(new URL(`../../eval/layout-compare/fixtures/${fixture}.mmd`, import.meta.url), 'utf8'))
+      expect(compactnessFindings({ ...layout, groups: layout.groups.map(group => ({ ...group, headerHeight: group.headerHeight ?? 0 })) }).titleStripRoutes, name).toEqual([])
+      const routes = layout.edges.map(edge => edge.path.map(([x, y]) => ({ x, y })))
+      let crossings = 0
+      routes.forEach((route, i) => { for (const other of routes.slice(i + 1)) crossings += countPointPairCrossings(route, other) })
+      expect(crossings, name).toBe(0)
+    }
+  } finally {
     for (const [key, value] of [['AGENTIC_MERMAID_GAP_PLANNER', saved.planner], ['AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT', saved.construct]] as const) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value
     }
