@@ -43,15 +43,12 @@ export function parseRequirementDiagram(input: string | string[], onStyle?: (dir
   const headerDelta = source.length - authored.length
   const db = new Database()
   parseRequirement(source.endsWith('\n') ? source : source + '\n', db, onStyle, onRequiredLineBreak ? offset => onRequiredLineBreak(offset - headerDelta) : undefined)
-  for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`)
-  for (const [id, styles] of db.authoredStyles) {
-    checkedAuthoredStyle(parseStyleProps(styles.join(',')), `style ${id}`)
-  }
-  // An unknown target stops applying the rest of its target list, so the
-  // effective node declarations can differ from the final authored ones.
-  for (const node of [...db.requirements.values(), ...db.elements.values()]) {
-    checkedAuthoredStyle(parseStyleProps((node.directStyles ?? []).join(',')), `style ${node.name}`)
-  }
+  const cards = [...db.requirements.values(), ...db.elements.values()]
+  for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`, () => cards.some(card => card.classes.includes(definition.id)))
+  for (const node of cards) checkedAuthoredStyle(parseStyleProps((node.directStyles ?? []).join(',')), `style ${node.name}`)
+  // An unknown target stops applying the rest of its target list, so only
+  // the declarations a card holds reach the drawing.
+  for (const [id, styles] of db.authoredStyles) checkedAuthoredStyle(parseStyleProps(styles.join(',')), `style ${id}`, () => cards.some(card => card.name === id && card.directStyles?.join(',') === styles.join(',')))
   return {
     kind: 'requirement',
     direction: db.direction as RequirementBody['direction'],

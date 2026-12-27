@@ -14,6 +14,7 @@ export function parseTreemapDiagram(input: string | readonly string[]): TreemapB
   const first = lines.findIndex(line => line.trim() && !line.trim().startsWith('%%'))
   if (!/^treemap(?:-beta)?\s*$/i.test(stripTrailingComment(lines[first]?.trim() ?? ''))) throw new Error('Treemap source must start with treemap')
   const body: TreemapBody = { kind: 'treemap', nodes: [], classDefs: Object.create(null), ...accessibilityFields(readAuthoredGrammarAccessibility(scanned.accessibility)) }
+  const definitions: { name: string; style: Record<string, string> }[] = []
   const stack: { indent: number; node: TreemapNode }[] = []
   for (let i = first + 1; i < lines.length; i++) {
     const raw = lines[i]!
@@ -28,7 +29,8 @@ export function parseTreemapDiagram(input: string | readonly string[]): TreemapB
     }
     const cls = /^classDef\s+([A-Za-z_]\w*)\s+(.+?);?$/.exec(line)
     if (cls) {
-      const style = checkedAuthoredStyle(parseStyleProps(cls[2]!), `classDef ${cls[1]}`)
+      const style = parseStyleProps(cls[2]!)
+      definitions.push({ name: cls[1]!, style })
       body.classDefs[cls[1]!] = { ...(body.classDefs[cls[1]!] ?? {}), ...style }
       observeParserMutation('treemap', 'define-class', { name: cls[1], style })
       continue
@@ -56,5 +58,6 @@ export function parseTreemapDiagram(input: string | readonly string[]): TreemapB
       remaining = suffix.slice(rowIndent)
     }
   }
+  for (const { name, style } of definitions) checkedAuthoredStyle(style, `classDef ${name}`, () => body.nodes.some(node => node.className === name))
   return body
 }

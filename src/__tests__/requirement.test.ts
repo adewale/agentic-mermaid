@@ -411,12 +411,11 @@ describe('built-in requirement', () => {
     expect(changed).toMatchObject({ ok: false, error: { code: 'INVALID_OP', message: expect.stringContaining('meaningful whitespace') } })
     expect(serializeMermaid(parsed)).toBe(before)
   })
-  test('all retained class and inline paints are admitted before output projection', () => {
+  test('every paint a card uses is admitted before output projection', () => {
     const body = 'requirementDiagram\nrequirement A {\ntext: "Card"\n}'
     for (const value of ['notacolor', 'rgb(x)', '#12345', 'rgb(1,2,3))', 'rgb (1,2,3)', 'rgb(1,2,3)(4)', 'rgb(1,2,3']) {
       for (const [directive, subject] of [
-        ['classDef unused', 'classDef unused'], ['classDef hot', 'classDef hot'], ['style A', 'style A'],
-        ['style missing', 'style missing'], ['style missing,A', 'style missing'], ['style A,missing', 'style A'],
+        ['classDef hot', 'classDef hot'], ['style A', 'style A'], ['style A,missing', 'style A'],
       ]) {
         const source = `${body}\n${directive} fill:${value}${directive === 'classDef hot' ? '\nclass A hot' : ''}`
         const named = `${subject}: fill ${JSON.stringify(value)} is not a CSS color`
@@ -432,8 +431,6 @@ describe('built-in requirement', () => {
     }
     for (const [directives, subject] of [
       ['style A fill:notacolor\nstyle missing,A fill:red', 'style A'],
-      ['style missing,A fill:notacolor\nstyle A fill:red', 'style missing'],
-      ['style A fill:red\nstyle missing,A fill:notacolor', 'style A'],
       ['style A fill:notacolor\nstyle missing,A fill:red\nclassDef hot fill:blue\nclass A hot', 'style A'],
     ]) {
       const source = `${body}\n${directives}`
@@ -445,6 +442,9 @@ describe('built-in requirement', () => {
     }
     for (const directives of [
       'style A fill:notacolor\nstyle A,missing fill:red',
+      // Mermaid stops at the first unknown id, so A never gets this fill.
+      'style missing,A fill:notacolor\nstyle A fill:red',
+      'style A fill:red\nstyle missing,A fill:notacolor',
       'style A fill:notacolor\nstyle missing,A fill:red\nstyle A fill:red',
       'classDef hot fill:notacolor\nclass A hot\nclassDef hot fill:red',
       'classDef hot fill:notacolor\nclassDef hot fill:red\nclass A hot',

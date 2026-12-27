@@ -1,5 +1,6 @@
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
-import { checkedAuthoredStyle, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
+import { checkedAuthoredStyle, unsafeStylePaint, usableFontSize, type StylePaint } from './authored-style-paint.ts'
+import { graphClassNames } from './graph-classes.ts'
 
 export { AuthoredStyleColorError, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
 
@@ -88,24 +89,34 @@ export function parseStyleDeclarations(source: string, options: { caseInsensitiv
   return props
 }
 
-/** Check every recorded directive, including an unused classDef, a style for
- * an undeclared node, or an out-of-range linkStyle. Checking only paint that
- * reaches a Scene would silently accept those authored mistakes. */
+/** Check every recorded directive: one that applies to a node, group or edge
+ * of the graph refuses a value that cannot be drawn, and any other (an unused
+ * classDef, a style for an undeclared state, an out-of-range linkStyle)
+ * reports it to verify. */
 export function checkAllGraphAuthoredStyles(graph: {
+  nodes: ReadonlyMap<string, unknown>
+  edges: readonly { id?: string }[]
+  subgraphs: readonly StyledGroup[]
+  classAssignments: ReadonlyMap<string, string>
   classDefs: ReadonlyMap<string, Readonly<Record<string, string>>>
   nodeStyles: ReadonlyMap<string, Readonly<Record<string, string>>>
   linkStyles: ReadonlyMap<number | 'default', Readonly<Record<string, string>>>
 }): void {
-  for (const [name, style] of graph.classDefs) checkedAuthoredStyle(style, `classDef ${name}`)
-  for (const [id, style] of graph.nodeStyles) checkedAuthoredStyle(style, `style ${id}`)
-  for (const [target, style] of graph.linkStyles) checkedAuthoredStyle(style, `linkStyle ${target}`)
+  const box = (id: string): boolean => graph.nodes.has(id) || hasGroup(graph.subgraphs, id)
+  const classed = (name: string): boolean => [...graph.classAssignments].some(([id, names]) => graphClassNames(names).includes(name) && (box(id) || graph.edges.some(edge => edge.id === id)))
+  for (const [name, style] of graph.classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => classed(name))
+  for (const [id, style] of graph.nodeStyles) checkedAuthoredStyle(style, `style ${id}`, () => box(id))
+  for (const [target, style] of graph.linkStyles) checkedAuthoredStyle(style, `linkStyle ${target}`, () => target === 'default' ? graph.edges.length > 0 : target < graph.edges.length)
 }
+
+interface StyledGroup { id: string; children: readonly StyledGroup[] }
+const hasGroup = (groups: readonly StyledGroup[], id: string): boolean => groups.some(group => group.id === id || hasGroup(group.children, id))
 
 export function checkAllClassLikeAuthoredStyles(
   classDefs: ReadonlyMap<string, Readonly<Record<string, string>>>,
-  nodes: readonly { id: string; inlineStyle?: Readonly<Record<string, string>> }[],
+  nodes: readonly { id: string; className?: string; inlineStyle?: Readonly<Record<string, string>> }[],
 ): void {
-  for (const [name, style] of classDefs) checkedAuthoredStyle(style, `classDef ${name}`)
+  for (const [name, style] of classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => name === 'default' ? nodes.length > 0 : nodes.some(node => graphClassNames(node.className).includes(name)))
   for (const node of nodes) checkedAuthoredStyle(node.inlineStyle, `style ${node.id}`)
 }
 
@@ -139,6 +150,6 @@ export function serializeStyleProps(style: Record<string, string>): string {
  *  Refused by name before the text engine sees a size it cannot use. */
 export function authoredFontSize(style: Readonly<Record<string, string>>, directive: string): number | undefined {
   const value = style['font-size'], size = Number.parseFloat(value ?? '')
-  if (size < 0 || size === Infinity) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(value)} must be a finite positive number` }])
+  if (value !== undefined && !usableFontSize(value)) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(value)} must be a finite positive number` }])
   return size || undefined
 }

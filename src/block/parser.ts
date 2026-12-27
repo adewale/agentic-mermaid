@@ -51,6 +51,8 @@ export interface BlockStyleTarget {
   read: boolean
   offset: number | undefined
 }
+/** The grid's root and its spaces hold room and draw nothing. */
+export const drawnBlock = (root: Block, block: Block): boolean => block !== root && block.type !== 'space'
 export function readBlockDiagram(input: string | string[]): { body: BlockBody; redeclared: BlockRedeclaration[]; chains: number[]; styleTargets: BlockStyleTarget[] } {
   const source = Array.isArray(input) ? input.join('\n') : input
   const db = new Database()
@@ -59,13 +61,13 @@ export function readBlockDiagram(input: string | string[]): { body: BlockBody; r
   parseBlock(source.endsWith('\n') ? source : source + '\n', db)
   const unknown = new Set(db.unresolvedStyleTargets())
   const styleTargets = db.styleTargets.filter(t => t.mermaid || t.early || unknown.has(t.id)).map(t => ({ id: t.id, kind: t.kind, mermaid: t.mermaid, unknown: unknown.has(t.id), early: t.early, read: db.reads(t.id), offset: db.offsets.get(t.statement) }))
-  for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`)
   const blocks = [db.root]
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index]!
-    checkedAuthoredStyle(parseStyleProps((block.styles ?? []).join(',')), `style ${block.id}`)
+    checkedAuthoredStyle(parseStyleProps((block.styles ?? []).join(',')), `style ${block.id}`, () => drawnBlock(db.root, block))
     blocks.push(...block.children ?? [])
   }
+  for (const { id, styles } of db.classes.values()) checkedAuthoredStyle(parseStyleProps(styles.join(',')), `classDef ${id}`, () => blocks.some(block => drawnBlock(db.root, block) && (id === 'default' || block.classes?.includes(id))))
   const redeclared = [...db.redeclared].map(([declaration, { id, what }]) => ({ id, what: [...what], offset: db.offsets.get(declaration) }))
   redeclared.sort((a, b) => (a.offset ?? Number.MAX_SAFE_INTEGER) - (b.offset ?? Number.MAX_SAFE_INTEGER))
   return { body: { kind: 'block', root: db.root, edges: db.edges, classDefs: [...db.classes.values()], title: db.title }, redeclared, chains: db.chains, styleTargets }

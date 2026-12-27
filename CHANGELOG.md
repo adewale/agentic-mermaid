@@ -356,6 +356,15 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **A style value that cannot be drawn is refused only where it is used.** An
+  authored colour, stroke width or text style that Agentic Mermaid cannot use
+  no longer fails the render when it applies to nothing drawn: an unused
+  `classDef`, a `linkStyle` past the last link, a style for an undeclared
+  State state or Requirement card, a class only Block spaces take, or a C4 tag
+  no element or visible legend uses. The diagram draws exactly as without the
+  directive, and `verify` names it (`INEFFECTIVE_CONFIG`, field
+  `classDef hot.fill`). The same value on anything drawn is still refused.
+
 - **Rendering no longer runs the built-in backends' SVG conformance.** The
   first draw of every process used to check the built-in backend; the test
   suite and the built-package check now do it. `registerBackend` still checks
@@ -662,8 +671,8 @@ read **Breaking changes** before upgrading.
 - An authored stroke width past the Scene extent (1,000,000 user units) is
   refused where the style is parsed, by directive, for every pipeline. A
   `style`, `classDef` or `linkStyle` `stroke-width` on a Flowchart, State,
-  Class, ER, Block, Requirement or Treemap diagram, or a Gantt `todayMarker`
-  width, above that bound now throws a `SceneValidationError`
+  Class, ER, Block, Requirement or Treemap diagram that applies to something
+  drawn, or a Gantt `todayMarker` width, above that bound now throws a `SceneValidationError`
   (`SCENE_BOUNDS`: `style A: stroke-width "2e6px" must not exceed 1000000 user
   units`), and `verify` reports it as `RENDER_FAILED` with origin `source`.
   Before, a node width near the float limit (`style A stroke-width:1.7e308px`)

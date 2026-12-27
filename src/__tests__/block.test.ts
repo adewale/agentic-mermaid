@@ -632,9 +632,9 @@ describe('built-in block', () => {
       expect(verifyMermaid(source).ok).toBe(true)
     }
   })
-  test('all retained class and inline paints are admitted before output projection', () => {
+  test('every paint a drawn block uses is admitted before output projection', () => {
     for (const value of ['notacolor', 'rgb(x)', '#12345']) {
-      for (const directive of ['classDef unused', 'classDef hot', 'style A']) {
+      for (const directive of ['classDef hot', 'style A']) {
         const source = `block\nA\n${directive} fill:${value}${directive === 'classDef hot' ? '\nclass A hot' : ''}`
         const named = `${directive}: fill ${JSON.stringify(value)} is not a CSS color`
         expect(() => renderMermaidSVG(source)).toThrow(named)

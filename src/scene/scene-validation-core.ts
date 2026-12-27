@@ -363,7 +363,7 @@ function numericCss(
   }
 }
 
-function validatePaint(
+export function validatePaint(
   value: unknown,
   path: string,
   diagnostics: MutableDiagnostic[],

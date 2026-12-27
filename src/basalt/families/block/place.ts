@@ -58,7 +58,8 @@ export function placeBlocks(model: BlockModel): BlockPlacement {
   const make = (block: Block): View => {
     const composite = block.type === 'composite', root = block === body.root, space = block.type === 'space'
     const declarations = [...(classes.get('default')?.styles ?? []), ...(block.classes ?? []).flatMap(name => classes.get(name)?.styles ?? []), ...(block.styles ?? [])]
-    const props = checkedAuthoredStyle(parseStyleProps(declarations.join(',')), `style ${block.id}`),
+    // The root and a space draw nothing, so nothing they are styled with is read.
+    const props = root || space ? {} : checkedAuthoredStyle(parseStyleProps(declarations.join(',')), `style ${block.id}`),
       fontSize = authoredFontSize(props, `style ${block.id}`) ?? (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
     const authoredWeight = props['font-weight']?.trim().toLowerCase(),
       fontWeight = authoredWeight === undefined ? (composite ? style.groupHeaderFontWeight : style.nodeLabelFontWeight) : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
