@@ -4075,7 +4075,7 @@ Concentrated on what no round had seen: ER's commits after round 35 (b0785dd65, 
 - Suggested change: say that direct placement reads plain numbers and maps missing, undefined and non-finite values to 0, or drop the cross-reference.
 - How to confirm: read the comment against `inputNumber`.
 
-Response:
+Response: fixed in `1864a6f1c` (the comment now says direct placement reads a present `undefined` as 0 where the adapter throws); integrated in batch 11.
 
 ### R37-2. Minor. `src/er/ink-index.ts` only renames a shared function; ER's cutover left it in place
 
@@ -4085,7 +4085,7 @@ Response:
 - Suggested change: delete the file and import `createInkIndex` from `src/shared/ink-index.ts` in the three ER modules.
 - How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
 
-Response:
+Response: fixed in `1864a6f1c` (`src/er/ink-index.ts` deleted; the three ER modules import `src/shared/ink-index.ts`); integrated in batch 11.
 
 ## Round 38 — 2026-12-27: unintegrated `basalt/kit-cutover` ef1896b7d (decision 87's ER batch, the sort-charging fix, R37 fixes, the 'current' selection removed), against its merge base 88e1ab80d
 
@@ -4099,7 +4099,7 @@ Reviewer A (correctness and safety) reported no findings: 656 real diagrams iden
 - Suggested change: drop `| null` from the plan field, `resolveRenderRequestForExecution` and `render-core`'s `selection`; delete the branch, the `explicitOff` case and the `'off'` scenario; delete `selected`, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` (eval can install and restore through `installStagedGraphLayout`); fix the comment.
 - How to confirm: typecheck passes with `null` removed from those types; `basalt-lazy-native` and `basalt-public-staging-async` pass; digest unchanged.
 
-Response:
+Response: fixed in `3ba6ce22f` (explicit-off `null`, the `selected` slot, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` deleted; eval installs and restores the shipped layout); integrated in batch 11.
 
 ### R38-2. Minor. Two counted stable merge sorts sit side by side in the ink-index module
 
@@ -4119,7 +4119,7 @@ Response:
 - Suggested change: restore the item in TRANS-18, or finish it: one shared eligibility predicate with family-specific extras, no hook-identity comparison, no `GraphicalStagingHooks` parameter.
 - How to confirm: removing the self-comparison changes no test or digest; `basalt-swimlane-family` and `basalt-agentflow-family` pass.
 
-Response:
+Response: fixed in `9c055a665` (one predicate, `graphicalStagingEligible`; the identity checks and `graphical-staging-eligibility.ts` deleted; CI machine 2: 0 of 144,320 eligibility rows differ with scene assertions off and on); integrated in batch 11.
 
 ## Round 39 — 2026-12-27: local merge 3cbc34a17 of `basalt/kit-cutover` 9c055a665 (c318788fc, R38-1, R38-3) with basalt-backend 3ab4f7d22 (the typed-edit fixes, decision 90), against round 38's ef1896b7d
 
@@ -4142,7 +4142,7 @@ Response: fixed in ebbe7c816 as suggested (stop at the first sibling whose splic
 - Suggested change: delete the test; keep the preload guard.
 - How to confirm: the suite no longer spawns a nested `bun test` for this; `AM_TEST_BACKEND=x bun test src/__tests__/svg-number.test.ts` still exits non-zero with the preload's message.
 
-Response:
+Response: fixed in `f60e9ac7c` (test deleted; the preload guard stays); integrated in batch 11.
 
 ### R39-3. Minor. The older-checkout branch kept in `eval/basalt/pipelines.ts` is not recorded under Open transitions
 
@@ -4151,4 +4151,4 @@ Response:
 - Suggested change: add "and its private layout scope (`withStagedGraphLayout`)" to TRANS-18; remove both when the gates stop using that checkout.
 - How to confirm: TRANS-18 names both old forms `pipelines.ts` reads.
 
-Response:
+Response: fixed in `f60e9ac7c` (TRANS-18 names the private layout scope); integrated in batch 11.
