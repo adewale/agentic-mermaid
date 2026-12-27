@@ -6,63 +6,55 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 26 December 2026, about 21:15 UTC, by the integrator (owner's
-session). Decisions 1-87 (plan §10) set the rules; the performance programme
+Updated 27 December 2026, about 00:30 UTC, by the integrator (owner's
+session). Decisions 1-89 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 
-- **State at `basalt-backend` (decisions up to 87).**
+- **State at `basalt-backend` (decisions up to 89).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
-    Use Case, Agentflow, Swimlane and, from this merge, ER. The other 23
-    families stay held (decisions 74, 86).
-  - Merged on 26 December: the direct-render port and Swimlane placement
-    (decision 73); batches 6 and 7; `basalt/construct` `c6eeb4926` (old
-    painter and old Flowchart/State layout deleted, decisions 71, 78); batch 8
-    (R33-1/R33-2); batch 9 (style values admitted once, decision 81; route
-    stage observer, decision 86); ER's cutover (decision 77).
-  - Withdrawn: decision 79, the narrower final check (decision 85). The
-    final family check and the final SVG scan stay complete.
-- **Gates at `f27bfcc52`** (perf watch, one 4-vCPU container, 26 December 20:22;
-  before ER).
-  - G1: digest `941988ad53012461` over 1,312 renders; G1a/G1b pass.
-  - G7(a): head ÷ pinned reference `5ba757a3d` 0.622 [0.611, 0.633], A/A
-    1.004, 0 beyond the band (decision 87's comparison; the old Basalt ÷
-    public comparison has no second pipeline since decision 78).
-  - G7(b): repeat renders 1.129 against the reference on this backend;
-    the construct follow-up's receipt-budget fixes bring it to 1.006-1.012
-    (not merged; how the gate reads about 1.01 is with the owner).
-  - G8: passes, 0 ceilings exceeded; Flowchart +70.0 KB and State +74.0 KB
-    gzip over `9dd3e47`; median family -5.9 KB. Batch 9 added one Flowchart
-    request (a 1.1 KB shared chunk for the paint-admission and style-property
-    modules), within the budget's headroom.
-  - Memory: Basalt peak RSS 335 MB against 353 MB base; heap after GC 61.5
-    against 61.9 MB.
-- **In CI now.** `basalt/construct` `a96f0e22d` with `basalt/g7-reference`
-  `35d941bb3` (R34-1..R34-5 and R36-1/R36-2 fixes, decision 82's heap fit,
-  R31-1's receipt budget made cheaper, the reference-based G7 tool), on the
-  integration machine.
-- **Next after ER.** ER lane: delete ER's compatibility charges with the list
-  of changed work-limit outcomes, and remove the `basalt` unit mode (decision
-  87); then the sort-charging determinism fix. Style lane follow-ups (decision
-  87): Gantt today-marker admitted at read, Block/Requirement admitted
-  records; then delete the normalized-source store, bound the PNG font
-  caches, per-request palette record.
-- **Experiments (branches, not merged).** Planner-native route proofs
-  (decision 84, `basalt/gap-planner`); cache design (decision 83,
-  `basalt/cache-design`); the dual-candidate early stop (decision 86,
-  `basalt/dual-candidate`).
-- **Waiting for the owner.** How G7(b) reads a mean of about 1.01; invalid
-  style values that apply to nothing drawn; the output-cache cost split and
-  config-warning store; deleting `LayerReuse`; holding the dual-candidate early
-  stop; the next route-proofs round; the `verify` edge-naming bug; a
-  repeat-render step in the two-hourly perf check.
+    Use Case, Agentflow, Swimlane and ER. The other 23 families stay held
+    (decisions 74, 86).
+  - Merged on 26-27 December: the direct-render port and Swimlane placement
+    (decision 73); batches 6-9; the old painter and old Flowchart/State layout
+    deleted (decisions 71, 78); ER's cutover (decision 77); batch 10 (review
+    rounds 34 and 36 fixed, decision 82's heap fit, receipts built only where a
+    bound could be crossed, G7 timed against the pinned reference).
+- **Gates.** G1: digest `941988ad53012461` over 1,312 renders; G1a/G1b pass.
+  G7(a) head ÷ reference `5ba757a3d` 0.608 [0.598, 0.619], 0 of 217 beyond
+  the band; G7(b) 1.000-1.027, passing as decision 88 reads it (both on
+  batch 10's code, integration machine). G8 passes (22:26 perf check:
+  Flowchart +68.7 KB, State +72.7 KB gzip over `9dd3e47`, median family
+  -6.7 KB). Memory flat against base. G5/G6: see the Trident collection
+  below; Fidelity not scored (needs a view review inside Trident).
+- **Trident, 26-27 December** (timing machine, Trident `dbf2015f0`, candidate
+  `7f4f9afa2` against Main `78dc57487`, Mermaid 12.3.0 and 13.0.0, Pele
+  1.13.0, BM 1.1.3, ZM 5.18.0; warm in-process API time on documentation
+  examples). First draws, family geomeans: head ÷ Main 0.72 in Node SVG and
+  0.70 in Chromium SVG (33 of 33 families faster), 0.87 PNG; head ÷ Mermaid
+  13 2.59 Node SVG, 2.52 Chromium SVG, 1.02 PNG, 1.74 terminal; Pele 7.5-10×
+  faster on SVG. Drawing Correctness SVG 125/127 (Main 125, Pele 125, M12 123,
+  ZM 120, BM 92), terminal 126/127. Completions of 1,342: head and Main 1,334,
+  M13 1,338, Pele 1,306, ZM 1,120, BM 513. Results stay on the timing machine.
+- **In progress.** Real-usage benchmarks (owner, 26 December): Node harness
+  (`basalt/usage`: agent edit loop, MCP, docs build, one-shot and CLIs) and
+  browser harness (`basalt/usage-browser`: page open, live preview, heap),
+  both against Main, Mermaid 13, Pele, BM and ZM, to run on the timing machine;
+  one-shot cost added to the two-hourly perf check. ER lane batch
+  (`basalt/kit-cutover` `1864a6f1c`: compatibility charges deleted with the
+  accepted limit outcomes, decision 89; `basalt` unit mode removed; sort
+  charging the same compiled and interpreted; R37-1/R37-2) on CI machine 2;
+  the lane then removes the 'current' selection (decision 89). Construct lane:
+  `layer-reuse` and `edge-names` (decisions 88, 89). Route proofs: pele-3
+  before adoption returns to the owner (decision 89).
+- **Next.** Style follow-ups (decision 87): Gantt today-marker, Block and
+  Requirement records, delete the normalized-source store, bound the PNG font
+  caches, per-request palette record; invalid style values that apply to
+  nothing drawn (decision 89). Cache-design branch `a6eff1b18` needs a CI pass.
 - **Known, not fixed.** `mermaid-ascii-56` caption geometry in LR/RL strict
   high-contrast (real input, `test.failing`, geometry: owner); ER packing can
-  set two cards edge to edge (1 of 1,500 generated, no real diagram); work
-  counts charged inside `Array.sort` differ once compiled (ER, Class,
-  obstacle routing); `verify`'s LAYOUT_UNCERTIFIED targets name edges by
-  scene id (`edge:A->B#k`) where the SVG, layout JSON and ASCII use the
-  author's id or none (predates Basalt).
+  set two cards edge to edge (1 of 1,500 generated, no real diagram); `verify`
+  edge naming (fix on `basalt/edge-names`).
 - **Where things are.**
   - Review findings: `docs/project/basalt-review.md`.
   - Engineering log, including negative results: `docs/project/basalt-perf-programme.md`.
@@ -104,6 +96,27 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-27 — Batch 10: review rounds 34 and 36, heap fit, receipts on demand, G7 against the reference
+
+- Merges of `basalt/construct` `cb3bb807a` and `basalt/g7-reference`
+  `35d941bb3`. Fixes R34-1..R34-5 and R36-1/R36-2 (see the review log);
+  decision 82's heap fit from render 900 over 1,500 renders; request receipts
+  built only where a receipt bound could be crossed (G7(b) back to the
+  reference's level); G7 timed against the pinned reference (decision 87);
+  `eval/basalt/reference.test.ts` in the unit suite.
+- Integration machine, combined tree (`cb3bb807a` + `35d941bb3` +
+  `8e91793b3`; the backend since differs by docs only): units 21,212 pass in
+  default, basalt and current modes; digest unchanged in all three; G1a/G1b
+  pass; ci-local 31 of 32 (the usual Firefox/WebKit rows); 4,500 generated ER
+  sources on 6 surfaces, 800 State concurrency sources, R31-1's boundary and
+  1,150 receipt-limit inputs 0 differ; gzip index -905 B, browser -1,084 B.
+  On the batch's code: G7(a) 0.608 [0.598, 0.619], 0 of 217 slower; G7(b)
+  1.000-1.027 in both load orders (the base itself 1.114-1.137); heap gate
+  passes; 656 real diagrams byte-equal in SVG, receipts, PNG and themed.
+- Integrator, merged tree: repo and core typecheck, lint, digest
+  `941988ad53012461`. Not run: Firefox, WebKit, test:mermaid-modern, Node
+  24, macOS, Windows.
 
 ### 2026-12-26 — ER on Basalt (decision 77)
 
