@@ -9,7 +9,7 @@ import { blockMarkers, blockMarkerTerminal } from '../../../block/markers.ts'
 import { blockTextPlan } from '../../../block/text.ts'
 import type { Block } from '../../../block/types.ts'
 import { preparePixelText, type PixelTextBlock } from '../../../shared/prepared-text.ts'
-import { authoredFontSize, checkedAuthoredStyle, parseStyleProps } from '../../../shared/style-props.ts'
+import { authoredFontSize, authoredFontWeight } from '../../../shared/style-props.ts'
 import { diagramTitleBand, type DiagramTitleBand } from '../../../styles.ts'
 import { createPlacedLayout, placeBox, type PlacedLayout } from '../../kits/placed/layout.ts'
 import type { BlockModel } from './model.ts'
@@ -20,7 +20,7 @@ export interface BlockCell {
   block: Block
   parentId?: string
   label: PixelTextBlock
-  style: Record<string, string>
+  style: Readonly<Record<string, string>>
 }
 
 export interface BlockPlacement {
@@ -38,9 +38,10 @@ export interface BlockPlacement {
 interface View extends Cell {
   block: Block
   label: PixelTextBlock
-  style: Record<string, string>
+  style: Readonly<Record<string, string>>
 }
 
+const UNSTYLED = {}
 const ANGLED = ['diamond', 'hexagon', 'lean_right', 'lean_left', 'trapezoid', 'inv_trapezoid']
 const ROUND = ['circle', 'doublecircle']
 
@@ -52,18 +53,13 @@ export function placeBlocks(model: BlockModel): BlockPlacement {
     blockMarkerTerminal(blockMarkers[`${edge.arrowTypeStart}:start`]?.id, style.lineWidth, 'start'),
     blockMarkerTerminal(blockMarkers[`${edge.arrowTypeEnd}:end`]?.id, style.lineWidth, 'end'))
   const gap = Math.max(terminalLead ? 2 * (terminalLead + style.edgeBendRadius) : 0, typeof config.padding === 'number' && config.padding >= 0 ? Math.min(config.padding, 200) : 20, ...edgeLabels.filter(b => b.text).map(b => b.width + 40))
-  const classes = new Map(body.classDefs.map(d => [d.id, d]))
   // The grid's root and a space draw no text, so they share one empty block.
   const blank = preparePixelText('', { fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight })
   const make = (block: Block): View => {
     const composite = block.type === 'composite', root = block === body.root, space = block.type === 'space'
-    const declarations = [...(classes.get('default')?.styles ?? []), ...(block.classes ?? []).flatMap(name => classes.get(name)?.styles ?? []), ...(block.styles ?? [])]
-    // The root and a space draw nothing, so nothing they are styled with is read.
-    const props = root || space ? {} : checkedAuthoredStyle(parseStyleProps(declarations.join(',')), `style ${block.id}`),
-      fontSize = authoredFontSize(props, `style ${block.id}`) ?? (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize)
-    const authoredWeight = props['font-weight']?.trim().toLowerCase(),
-      fontWeight = authoredWeight === undefined ? (composite ? style.groupHeaderFontWeight : style.nodeLabelFontWeight) : authoredWeight === 'normal' ? 400 : authoredWeight === 'bold' ? 700 : Number(authoredWeight)
-    if (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000) throw new Error(`style ${block.id}: font-weight must be normal, bold, or a number from 1 to 1000`)
+    const props = model.styles.get(block) ?? UNSTYLED,
+      fontSize = authoredFontSize(props) ?? (composite ? style.groupHeaderFontSize : style.nodeLabelFontSize),
+      fontWeight = authoredFontWeight(props) ?? (composite ? style.groupHeaderFontWeight : style.nodeLabelFontWeight)
     const label = root || space ? blank : preparePixelText(blockTextPlan(block.label ?? (composite ? '' : block.id)), {
       fontSize, fontWeight, maxWidth: 320,
       transform: composite ? style.groupTextTransform : style.nodeTextTransform,

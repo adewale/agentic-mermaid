@@ -360,6 +360,18 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
     }
   })
 
+  test.each<[string, (style: string) => string]>([
+    ['block style', style => `block-beta\nA B\nstyle A ${style}`],
+    ['block classDef', style => `block-beta\nA B\nclassDef c ${style}\nclass A c`],
+    ['requirement style', style => `requirementDiagram\nrequirement r {\nid: 1\n}\nstyle r ${style}`],
+    ['requirement classDef', style => `requirementDiagram\nrequirement r {\nid: 1\n}\nclassDef c ${style}\nclass r c`],
+  ])('a text size or weight that cannot be measured is refused where it is read, in every output: %s', (_name, make) => {
+    for (const style of ['font-size:-5px', 'font-weight:zqx', 'font-weight:0']) {
+      const named = new RegExp(`(?:style A|style r|classDef c): ${style.split(':')[0]} `)
+      for (const render of [renderMermaidSVG, renderMermaidASCII]) expect(() => render(make(style)), make(style)).toThrow(named)
+    }
+  })
+
   // A width Basalt cannot write sends the source to the positioned path. That
   // is decided on the parsed source, so the diagram is still placed and drawn
   // once. Lane layouts place without ELK, so their second pass shows as a

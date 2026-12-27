@@ -373,6 +373,12 @@ read **Breaking changes** before upgrading.
   `GanttModel.todayMarker.style` and the layout's `todayMarkerStyle` hold the
   admitted declarations (`{ applied, ignored }`) instead of the source text.
 
+- **Block and Requirement read authored styles once.** A `font-size` or
+  `font-weight` that text cannot be measured at is refused where the style is
+  read, so ASCII and Unicode refuse it as SVG and PNG already did, and it is
+  refused in an applied `classDef` or `style` even where another directive
+  overrides it, as a bad colour already was.
+
 - **Rendering no longer runs the built-in backends' SVG conformance.** The
   first draw of every process used to check the built-in backend; the test
   suite and the built-package check now do it. `registerBackend` still checks

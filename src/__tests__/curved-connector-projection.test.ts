@@ -8,7 +8,7 @@ import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
-import { parseBlockDiagram } from '../block/parser.ts'
+import { readBlockDiagram } from '../block/parser.ts'
 import { ER_SVG_HOOKS } from '../svg-family-hooks/er.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
@@ -381,7 +381,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('block rounded edges retain the same normal joins at offset %s', offset => {
-    const positioned = layoutBlockOnBasalt(parseBlockDiagram('block-beta\nA-->B'))
+    const positioned = layoutBlockOnBasalt(readBlockDiagram('block-beta\nA-->B'))
     assertRoundedProjection(onlyConnector(lowerBlockScene({
       positioned: {
         ...positioned,

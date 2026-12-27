@@ -146,10 +146,24 @@ export function serializeStyleProps(style: Record<string, string>): string {
   return Object.entries(style).map(([key, value]) => `${key}:${value}`).join(',')
 }
 
-/** The size text is measured at, or undefined where the author names none.
- *  Refused by name before the text engine sees a size it cannot use. */
-export function authoredFontSize(style: Readonly<Record<string, string>>, directive: string): number | undefined {
-  const value = style['font-size'], size = Number.parseFloat(value ?? '')
-  if (value !== undefined && !usableFontSize(value)) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(value)} must be a finite positive number` }])
-  return size || undefined
+/** `checkedAuthoredStyle` for a family that measures text at an authored size
+ *  and weight: both are refused by name where the style is read, before the
+ *  text engine sees a value it cannot use. */
+export function checkedAuthoredTextStyle(style: Record<string, string>, directive: string, applies: () => boolean = () => true): Record<string, string> {
+  checkedAuthoredStyle(style, directive, applies)
+  const size = style['font-size'], weight = authoredFontWeight(style)
+  if (size !== undefined && !usableFontSize(size) && applies()) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(size)} must be a finite positive number` }])
+  if (weight !== undefined && !(weight >= 1 && weight <= 1000) && applies()) throw new Error(`${directive}: font-weight must be normal, bold, or a number from 1 to 1000`)
+  return style
+}
+
+/** The size an admitted style measures text at, or undefined where it names none. */
+export function authoredFontSize(style: Readonly<Record<string, string>>): number | undefined {
+  return Number.parseFloat(style['font-size'] ?? '') || undefined
+}
+
+/** The weight an admitted style measures text at, or undefined where it names none. */
+export function authoredFontWeight(style: Readonly<Record<string, string>>): number | undefined {
+  const weight = style['font-weight']?.trim().toLowerCase()
+  return weight === undefined ? undefined : weight === 'normal' ? 400 : weight === 'bold' ? 700 : Number(weight)
 }
