@@ -525,23 +525,21 @@ export interface ResolvedColors {
   keyBadge: string
 }
 
-/** resolveColors is pure, and families ink text against its tones one label
- * at a time, so each palette's resolution is kept (a small, bounded cache). */
-const resolvedColorsCache = new WeightedLru<string, ResolvedColors>(64, 256 * 1024)
-
 /**
  * Resolve all derived colors from a DiagramColors to concrete hex values.
  * Starts from the CSS color-mix() derivations in buildStyleBlock(), then repairs
  * concrete text, connector and outline tones against their known backgrounds.
+ * Families ink text against these tones one label at a time, so they are kept
+ * with the palette's record.
  */
 export function resolveColors(colors: DiagramColors): ResolvedColors {
-  const key = [colors.bg, colors.fg, colors.line, colors.accent, colors.muted, colors.surface, colors.border].join('\n')
-  const cached = resolvedColorsCache.get(key)
-  if (cached) return cached
-  const resolved = Object.freeze(deriveColors(concretePalette(colors) ?? colors))
-  const weight = key.length * 2 + estimatedResidency(resolved, 256 * 1024)
-  resolvedColorsCache.set(key, resolved, weight)
-  return resolved
+  const palette = paletteByValue(colors)
+  if (!palette) return deriveResolvedColors(colors)
+  return palette.resolved ??= deriveResolvedColors(palette.colors)
+}
+
+function deriveResolvedColors(colors: DiagramColors): ResolvedColors {
+  return Object.freeze(deriveColors(concretePalette(colors) ?? colors))
 }
 
 /** Preserve the existing hex path (including alpha hex), and admit other
@@ -630,8 +628,10 @@ function legibleOnEvery(candidate: string, surfaces: readonly string[], fallback
  * keyed by name without the leading dashes, or undefined when the palette is
  * not concrete (live CSS theming cannot be resolved ahead of the host). */
 export function diagramColorVariables(colors: DiagramColors): Map<string, string> | undefined {
-  if (!concretePalette(colors)) return undefined
-  const rc = resolveColors(colors)
+  return concretePalette(colors) ? concreteColorVariables(colors, resolveColors(colors)) : undefined
+}
+
+function concreteColorVariables(colors: DiagramColors, rc: ResolvedColors): Map<string, string> {
   const vars = new Map<string, string>()
   // User-facing variables
   vars.set('bg', rc.bg)
@@ -686,7 +686,13 @@ const MAX_KEY_UNITS = 256 * 1024
 // Each resolution retains at most this many UTF-16 units of resolved values.
 const MEMO_UNITS = 16 * 1024
 const MEMO_WEIGHT = MEMO_UNITS * 2 + 4096
-type PaletteByValue = { key: string; colors: DiagramColors; variables: ReadonlyMap<string, string> | undefined }
+type PaletteByValue = {
+  key: string
+  colors: DiagramColors
+  /** Derived on first use where the palette is not concrete. */
+  resolved: ResolvedColors | undefined
+  variables: ReadonlyMap<string, string> | undefined
+}
 const palettes = new WeightedLru<string, PaletteByValue>(32, 256 * 1024)
 const frozenPalettes = new WeakMap<object, PaletteByValue>()
 const resolutions = new WeightedLru<string, ColorResolution | null>(8, 8 * (MEMO_WEIGHT * 2) + 2 * MAX_KEY_UNITS)
@@ -717,8 +723,9 @@ function paletteByValue(colors: DiagramColors): PaletteByValue | undefined {
   if (!palette) {
     const [bg, fg, line, accent, muted, surface, border, font] = fields as [string, string, ...(string | undefined)[]]
     const snapshot: DiagramColors = { bg, fg, line, accent, muted, surface, border, font }
-    palette = { key, colors: snapshot, variables: diagramColorVariables(snapshot) }
-    palettes.set(key, palette, key.length * 4 + 4096)
+    const resolved = concretePalette(snapshot) ? deriveResolvedColors(snapshot) : undefined
+    palette = { key, colors: snapshot, resolved, variables: resolved && concreteColorVariables(snapshot, resolved) }
+    palettes.set(key, palette, key.length * 6 + 6144)
   }
   if (Object.isFrozen(colors)) frozenPalettes.set(colors, palette)
   return palette

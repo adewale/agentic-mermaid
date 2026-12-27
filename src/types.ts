@@ -60,6 +60,9 @@ export interface MermaidNode {
   shape: NodeShape
   /** Authored rectangle border sides: l, r, t, b; absent means all sides. */
   borders?: string
+  /** Set by a projection on a box `classDef default` does not style: a
+   *  collapsed Agentflow flow, or any Use Case box. */
+  noDefaultClass?: true
   /** Authored note identity when this physical node is a floating annotation. */
   floatingNoteId?: string
   /** Mermaid v11 `@{ shape: ... }` semantic shape, normalized to the canonical

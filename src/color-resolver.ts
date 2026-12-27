@@ -4,7 +4,7 @@ import type { DiagramColors } from './theme.ts'
 import { DEFAULTS, resolvedColorValue } from './theme.ts'
 import type { MermaidRuntimeConfig, MermaidThemeVariables } from './mermaid-source.ts'
 import { safeCssPaint } from './shared/css-color.ts'
-import { graphClassNames } from './shared/graph-classes.ts'
+import { graphClassNames, takesDefaultClass } from './shared/graph-classes.ts'
 import { nearestName } from './shared/nearest-name.ts'
 
 const MERMAID_THEME_COLORS: Record<string, DiagramColors> = {
@@ -100,7 +100,8 @@ export function readThemeValue(vars: MermaidThemeVariables | undefined, ...keys:
 
 /**
  * Resolve inline node styles from Mermaid classDef/class/style directives.
- * Class styles are applied first; explicit style directives override them.
+ * `classDef default` comes first on a node, then its own classes, then its
+ * `style`. A group takes `default` only when it is given that class.
  * Every directive that applies to something in the graph was admitted where
  * its family read it (checkAllGraphAuthoredStyles), so the resolver reads
  * them as they are.
@@ -109,7 +110,9 @@ export function resolveNodeInlineStyle(
   nodeId: string,
   graph: MermaidGraph,
 ): Record<string, string> | undefined {
-  let result = resolveClassInlineStyle(nodeId, graph)
+  const node = graph.nodes.get(nodeId), defaults = node && takesDefaultClass(node) ? graph.classDefs.get('default') : undefined
+  const classStyle = resolveClassInlineStyle(nodeId, graph)
+  let result = defaults ? { ...defaults, ...classStyle } : classStyle
 
   const nodeStyle = graph.nodeStyles.get(nodeId)
   if (nodeStyle) result = result ? { ...result, ...nodeStyle } : { ...nodeStyle }

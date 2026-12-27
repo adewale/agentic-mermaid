@@ -457,9 +457,8 @@ function withLayoutFindings(result: VerifyResult, opts: VerifyOptions, positione
 
 // Gantt's todayMarker directive style payload: the wired line-paint
 // properties apply to the today line (src/gantt/today-marker.ts, the single
-// sanitize/wire table); every other property present in the payload — or a
-// wired one whose value failed sanitation — is named here per P4 instead of
-// being silently swallowed.
+// wire table); every other property present in the payload is named here per
+// P4 instead of being silently swallowed.
 function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
   try {
     const normalized = normalizeMermaidSource(d.canonicalSource)
@@ -467,7 +466,7 @@ function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
     return [...model.todayMarker?.style?.ignored ?? []].sort().map(prop => ({
       code: 'INEFFECTIVE_CONFIG',
       field: `todayMarker.${prop}`,
-      message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired, sanitized properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,
+      message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,
     }))
   } catch {
     return [] // unparseable gantt bodies surface via UNRESOLVABLE_SCHEDULE instead

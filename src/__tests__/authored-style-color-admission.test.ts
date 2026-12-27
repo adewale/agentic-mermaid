@@ -96,6 +96,7 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ['agentflow-beta\nA[a] --> B[b]', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     ['classDiagram\n  class A', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     ['erDiagram\n  A ||--o{ B : has', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef default fill:notacolor', 'classDef default.fill'],
     ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     [REQUIREMENT, 'classDef unused fill:notacolor', 'classDef unused.fill'],
     [REQUIREMENT, 'classDef unused font-weight:zqx', 'classDef unused.font-weight'],
@@ -161,6 +162,9 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     for (const [source, named] of [
       ['flowchart TD\n  A --> B\n  style Z fill:notacolor', 'style Z: fill "notacolor"'],
       ['flowchart TD\n  subgraph G\n  A\n  end\n  classDef hot fill:notacolor\n  class G hot', 'classDef hot: fill "notacolor"'],
+      ['flowchart TD\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['stateDiagram-v2\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['agentflow-beta\nA[a] --> B[b]\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],
       ['flowchart TD\n  A e1@--> B\n  classDef hot stroke:notacolor\n  class e1 hot', 'classDef hot: stroke "notacolor"'],
       ['flowchart TD\n  A --> B\n  linkStyle default stroke:notacolor', 'linkStyle default: stroke "notacolor"'],
       ['classDiagram\n  class A\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
@@ -338,7 +342,8 @@ describe('authored stroke width bound (R8-1)', () => {
 // name, P in the grammar; `=` draws as if the property were not written, and D
 // draws it. T departs: main's untyped RangeError is typed here. So does Venn's
 // bare `stroke-width:3px`, which main read as `3 px` and refused; it draws as
-// `stroke-width:"3px"` does (docs/project/divergences.md).
+// `stroke-width:"3px"` does (docs/project/divergences.md), and the Gantt today
+// marker, where main dropped `-5px`, `calc(…)` and `!important` (decision 92).
 describe('an authored value that cannot be drawn is refused as on main', () => {
   const VALUES = ['zqx', '-5px', '41em', '50%', '5 5zqx', 'url(#zq)', 'var(--zq)', 'calc(1px + 2px)', '3PX', '3.', '3px !important', '3px', '1.5', 'none', 'bold', '0.5', '4 4']
   const FLOW = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '========DDDDD==DD' }
@@ -348,7 +353,7 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
   const REQUIREMENT = { 'stroke-width': 'RRRPRRDRRPPDPRRPR', 'stroke-dasharray': 'RRRPRRRRRPPRPDRPD', 'font-size': '=TDPD===DPPDP==PD', 'font-weight': 'WWWPWWWWWPPWPWDPW' }
   const VENN = { 'stroke-width': 'RRRPRPPPRPPDDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
   const NONE = { 'stroke-width': '=================' }
-  const TODAY = { 'stroke-width': 'R=RRRRD=RR=DDRRDR', 'stroke-dasharray': 'R=RRRRR=RR=RDDRDD', opacity: 'R=RRRRD=RR=RRRRDR' }
+  const TODAY = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD', opacity: 'RRRRRRDRRRRRRRRDR' }
   const ROWS: [string, Record<string, string>, (paint: string) => string][] = [
     ['flowchart style', FLOW, paint => `flowchart TD\nA[Box] --> B\nstyle A ${paint}`],
     ['flowchart classDef', FLOW, paint => `flowchart TD\nA[Box]:::c --> B\nclassDef c ${paint}`],
