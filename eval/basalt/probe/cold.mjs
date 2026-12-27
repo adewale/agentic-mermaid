@@ -46,14 +46,18 @@
 // Memory is not measured here because both paths share the process: use `check`.
 //
 // `heap` (decision 35) renders one large real diagram `renders` times (default
-// 600), each with a fresh `idPrefix` and one label changed, so a store keyed
+// 1,500, the least), each with a fresh `idPrefix` and one label changed, so a store keyed
 // by prefix, source or text grows: the old pipeline (`public`) and the
 // shipped default (`basalt`) at once, a process each, every cache at its
 // shipped default. The diagram is a Flowchart, whose old pipeline is deleted
 // here (decisions 71 and 78), so `public` runs in the reference checkout
-// (eval/basalt/reference.ts) on its own cold.mjs. From render 300, when the output cache's 256 entries are
-// full, it reads the heap after four full collections every 10 renders and
-// fits a line: KB kept per render. It fails when Basalt's slope is over 5 KB a
+// (eval/basalt/reference.ts) on its own cold.mjs. It reads the heap after four
+// full collections every 10 renders and fits a line to the samples from render
+// 900 on, 600 renders of plateau (decision 82; the owner's gate change): KB
+// kept per render. The output cache's 256 entries are full by render 256, but
+// both pipelines still climb about 0.7 to 1.1 KB a render to render 900 and
+// are flat after it (2,400-render runs, 26 December), so an earlier start fit
+// the settling, not what a render keeps. It fails when Basalt's slope is over 5 KB a
 // render above public's. Measured (README "Memory over a long process"): 13
 // clean runs read -1.0 to +1.5 KB; keeping each render's tape reads +11, its
 // SVG +35, one written document per source +748. While the cache fills it
@@ -162,7 +166,7 @@ if (path === 'paired-both') {
 }
 // Heap samples start after this many renders and come this often; the limit
 // on Basalt's slope above public's is in KB per render (header comment).
-const HEAP_WARM_UP = 300, HEAP_STEP = 10, HEAP_LIMIT_KB = 5
+const HEAP_WARM_UP = 900, HEAP_PLATEAU = 600, HEAP_STEP = 10, HEAP_LIMIT_KB = 5
 if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   // One arm, in its own process: the current pipeline, or the shipped default.
   // The reference checkout runs `public`; this head has no old pipeline for it.
@@ -189,19 +193,21 @@ if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   process.exit(0)
 }
 if (path === 'heap') {
-  const last = Number(mode ?? 600), env = { ...process.env }
+  const last = Number(mode ?? HEAP_WARM_UP + HEAP_PLATEAU), env = { ...process.env }
   // Both arms run the shipped defaults, whatever the caller's shell sets.
   delete env.AGENTIC_MERMAID_ELK_CACHE
   delete env.AGENTIC_MERMAID_EXPERIMENTS
   if (third) env.AGENTIC_MERMAID_EXPERIMENTS = third
-  if (!Number.isInteger(last) || last < HEAP_WARM_UP + 200 || ![undefined, 'text-spans'].includes(third)) { console.error(`Usage: cold.mjs heap [renders, at least ${HEAP_WARM_UP + 200}] [text-spans]`); process.exit(2) }
+  if (!Number.isInteger(last) || last < HEAP_WARM_UP + HEAP_PLATEAU || ![undefined, 'text-spans'].includes(third)) { console.error(`Usage: cold.mjs heap [renders, at least ${HEAP_WARM_UP + HEAP_PLATEAU}] [text-spans]`); process.exit(2) }
   const { referenceRoot } = await import('../reference.ts')
   const script = { public: resolve(referenceRoot(), 'eval/basalt/probe/cold.mjs'), basalt: import.meta.path }
   const arm = async which => {
     const child = Bun.spawn([process.execPath, script[which], 'heap', String(last), which], { stdout: 'pipe', stderr: 'inherit', env })
     const out = await new Response(child.stdout).text()
     if (await child.exited !== 0) throw Error(`heap ${which} run exited ${child.exitCode}`)
-    const { id, heap } = JSON.parse(out), n = heap.length
+    // The reference's own cold.mjs samples from its own, earlier start: fit
+    // both arms from this one.
+    const read = JSON.parse(out), id = read.id, heap = read.heap.filter(([at]) => at >= HEAP_WARM_UP), n = heap.length
     // Least squares over (render, KB).
     const meanAt = heap.reduce((sum, [at]) => sum + at, 0) / n, meanKb = heap.reduce((sum, [, kb]) => sum + kb, 0) / n
     const slope = heap.reduce((sum, [at, kb]) => sum + (at - meanAt) * (kb - meanKb), 0) / heap.reduce((sum, [at]) => sum + (at - meanAt) ** 2, 0)

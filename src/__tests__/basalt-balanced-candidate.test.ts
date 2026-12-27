@@ -8,7 +8,7 @@ import { createRouteCandidateRead } from '../basalt/graph/candidate-read.ts'
 import { assessLayout } from '../layout-rubric.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { layoutOptimizationEvidenceOf, withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
-import { nonRegressingAlternative, nonRegressingAlternativeRead, retainComparisonMetrics } from '../layout/non-regressing-alternative.ts'
+import { nonRegressingAlternativeRead, retainComparisonMetrics } from '../layout/non-regressing-alternative.ts'
 import { certifyLayoutCandidateValue, certifyLayoutCandidateValues, retainLayoutSelection } from '../layout/certification.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
@@ -17,6 +17,17 @@ import { onBasalt } from './helpers/basalt-public.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 
 const CROSSING = 'flowchart TD\nA[One]\nB[Two]\nC[Three]\nD[Four]\nA --> D\nB --> C'
+
+/** Drive the live raw-vector comparison (the form Basalt's candidate
+ * selection calls) over positioned records: every edge, its style and
+ * points, nodes then edges as label members, and the drawing's dimensions. */
+function nonRegressingAlternative(first: PositionedGraph, other: PositionedGraph): boolean {
+  return nonRegressingAlternativeRead<PositionedGraph, PositionedGraph['nodes'][number] | PositionedGraph['edges'][number], PositionedGraph['edges'][number]>(first, other, {
+    edges: graph => graph.edges, style: (_graph, edge) => edge.style, points: (_graph, edge) => edge.points,
+    members: graph => [...graph.nodes, ...graph.edges], block: (_graph, member) => member.labelBlock,
+    width: graph => graph.width, height: graph => graph.height,
+  })
+}
 
 test('actual balanced source preserves paid unselected work and clear real-input skips', () => {
   for (const [name, extra, crossings] of [['frankenmermaid-14', 1, 31], ['pele-3-grouped-fan-in', 0, 0], ['mermaid-2131', 0, 0]] as const) {

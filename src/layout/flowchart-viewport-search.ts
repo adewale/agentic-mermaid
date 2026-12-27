@@ -1,6 +1,5 @@
 import type { MermaidGraph, RenderOptions, PositionedGraph } from '../types.ts'
 import type { GraphLayoutDecision } from './backend.ts'
-import { nonRegressingAlternative } from './non-regressing-alternative.ts'
 import { canExploreLayout, optionalLayout, selectedLayoutOptimization, layoutOptimizationSelections, restoreLayoutOptimizationSelections } from './optimization-budget.ts'
 
 export interface ViewportSearchBindings<Value = PositionedGraph> {
@@ -16,15 +15,6 @@ export interface ViewportSearchRead<Value, Node> {
   labelWidth(value: Value, node: Node): number | undefined
   label(value: Value, node: Node): string
   nonRegressing(first: Value, other: Value): boolean
-}
-
-/** The ordinary source adapter keeps its actual graph and label reads. */
-export function searchFlowchartViewport(graph: MermaidGraph, options: RenderOptions, bindings: ViewportSearchBindings): PositionedGraph {
-  return searchFlowchartViewportRead<PositionedGraph, PositionedGraph['nodes'][number]>(graph, options, bindings, {
-    width: value => value.width, height: value => value.height, nodes: value => value.nodes,
-    labelWidth: (_value, node) => node.labelBlock?.width, label: (_value, node) => node.label,
-    nonRegressing: nonRegressingAlternative,
-  })
 }
 
 /** The original optional search over actual placed values. Graph cloning and

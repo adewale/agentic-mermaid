@@ -142,6 +142,15 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   (decision 87). Not run: Firefox, WebKit, the Inter subset (Docker),
   test:mermaid-modern, Node 24, macOS, Windows.
 
+### 2026-12-26 — Strict and sketch-look Flowchart SVG names a taken made id `(part)`
+
+- Strict (`layoutSafety: 'strict'`) and hand-drawn Flowchart SVG now writes
+  `…(part)` for a part whose made id an author took (`node-shape:A --> A`,
+  `A node-shape:A@--> B`, a node `group-rect:S` in subgraph `S`), as the default
+  SVG already did; the old painter wrote the same `data-id` twice. A fix of a
+  base defect (R34-4), on hostile ids only; covered by the `(part)` rows in
+  `builtin-family-layout-backends.test.ts` (red at `6d0a59d10`).
+
 ### 2026-12-26 — Batch 9: style values admitted once (decision 81) and the route stage observer (decision 86)
 
 - Merges of `basalt/style-admission` `2882a2a2f` and `basalt/route-observer`

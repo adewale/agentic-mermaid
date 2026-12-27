@@ -45,7 +45,7 @@ export function offOutlineRoute(
  * (unlike applySymmetricFanoutEmissions): a link that skips a collinear node
  * (`A ===> C` over B) or a feedback whose return lane a peer moved into
  * (`T1 --> S1` past S2) is left running straight THROUGH that node.
- * applyRouteContracts cannot always repair it — its Z has no in-span escape lane
+ * the route-contract stage cannot always repair it — its Z has no in-span escape lane
  * when the obstacle is as tall as the endpoints, and its escape detour's exit stub
  * is rejected as a channel conflict when a sibling shares the source lane — so the
  * through-node route is certified as-is. Its endpoints stay port-exact (ON the

@@ -1084,18 +1084,13 @@ test('BASE and final audit retain their distinct real caption clearance policies
 })
 
 test.each(['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) => ['clear', 'node', 'crossing'].map(blocker => ({ direction, turns, blocker }))))('actual slab outer feedback preserves source channel, paint and rejection in $direction/$blocker', async ({ direction, turns, blocker }) => {
-  const { tightenRouteOuterFeedback } = await import('../basalt/graph/route/feedback.ts')
+  const { createRouteFeedbackProducer } = await import('../basalt/graph/route/feedback.ts')
+  const { createRouteProducerLanes } = await import('../basalt/graph/route/contract-lanes.ts')
   const { createRouteAccess } = await import('../basalt/graph/route/access.ts')
-  const { tightenOuterFeedback } = await import('../layout/route-feedback.ts')
-  const { buildRouteLaneContext, classifyRoutes } = await import('../layout/route-geometry.ts')
-  const { hasConstructedBundleRoute } = await import('../layout/bundle-routes.ts')
-  const { parseMermaid } = await import('../parser.ts')
   const source = `flowchart ${direction}\nA[Slab return target] --> B[Slab intermediate]\nB --> C[Slab return source]\nC -->|return| A\nWall[Slab channel wall]${blocker === 'node' ? '\nN[Slab channel blocker]' : blocker === 'crossing' ? '\nD[Slab crossing from] --- E[Slab crossing to]' : ''}`
   const rotate = (point: { x: number; y: number }) => { let { x, y } = point; for (let at = 0; at < turns; at++) [x, y] = [500 - y, x]; return { x, y } }
-  const output = await positionedRecords(source)
+  const rotated = (points: number[][]) => points.map(([x, y]) => rotate({ x: x!, y: y! }))
   routeSource(source, state => {
-    const graph = parseMermaid(source)
-    const oracle = { ...output, nodes: output.nodes.map(node => ({ ...node })), edges: output.edges.map(edge => ({ ...edge })) }
     const values: [string, number, number, number, number][] = [['A', 300, 0, 40, 40], ['B', 300, 100, 40, 40], ['C', 100, 200, 40, 40], ['Wall', 360, -60, 10, 340]]
     if (blocker === 'node') values.push(['N', 90, 210, 10, 20])
     if (blocker === 'crossing') values.push(['D', 88, 206, 4, 4], ['E', 88, 230, 4, 4])
@@ -1105,31 +1100,30 @@ test.each(['TD', 'RL', 'BT', 'LR'].flatMap((direction, turns) => ['clear', 'node
       boxes.set(name, { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) })
     }
     const access = createRouteAccess(state)
-    for (const node of oracle.nodes) Object.assign(node, boxes.get(node.id)!)
     for (const at of access.nodes) access.setBox(at, boxes.get(access.id(at))!)
     const routes = [[[320, 40], [320, 100]], [[320, 140], [320, 180], [120, 180], [120, 200]], [[120, 240], [120, 260], [80, 260], [80, -20], [320, -20], [320, 0]], ...(blocker === 'crossing' ? [[[90, 210], [90, 230]]] : [])]
-    for (const [at, edge] of oracle.edges.entries()) {
-      const points = () => routes[edge.edgeIndex!]!.map(([x, y]) => rotate({ x: x!, y: y! }))
-      edge.points = points(); state.setRoute(at, points())
-      if (edge.edgeIndex === 2) { edge.labelPosition = rotate({ x: 80, y: 100 }); state.setLabel(at, rotate({ x: 80, y: 100 })) }
+    for (const [at, edge] of state.edges.entries()) {
+      state.setRoute(at, rotated(routes[edge.presentation.edgeIndex!]!))
+      if (edge.presentation.edgeIndex === 2) state.setLabel(at, rotate({ x: 80, y: 100 }))
     }
-    const bundled = new Set<typeof oracle.edges[number]>(), { ctx } = buildRouteLaneContext(oracle, graph, state.setup.style, classifyRoutes(graph), edge => bundled.has(edge) && hasConstructedBundleRoute(edge))
-    const back = oracle.edges.find(edge => edge.edgeIndex === 2)!, at = state.edges.findIndex(edge => edge.presentation.edgeIndex === 2)
-    const expected = tightenOuterFeedback(back, ctx, new Map(oracle.nodes.map(node => [node.id, node])))
-    if (blocker === 'clear') {
-      expect(expected).toBe(true)
-      expect(back.points).toEqual([[100, 220], [80, 220], [80, 20], [300, 20]].map(([x, y]) => rotate({ x: x!, y: y! })))
-    }
-    if (blocker === 'crossing') expect(expected).toBe(false)
+    const at = state.edges.findIndex(edge => edge.presentation.edgeIndex === 2)
+    // The return loop wraps below C before reaching its x=80 channel. When
+    // clear, it leaves C's facing side straight onto the channel and keeps the
+    // channel's existing run to A. That one new hop (100,220)->(80,220) runs
+    // through N, and the D---E route crosses it: both keep the produced loop.
+    const tightened = blocker === 'clear'
+    const expected = state.edges.map(edge => rotated(edge.presentation.edgeIndex === 2 && tightened ? [[100, 220], [80, 220], [80, 20], [300, 20]] : routes[edge.presentation.edgeIndex!]!))
     const before = state.geometry.snapshot(), references = state.edges.map((_, index) => state.sourceReferences(index)), rows = [...state.edges], frame = state.checkpoint()
-    expect(tightenRouteOuterFeedback(state, at)).toBe(expected)
-    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(oracle.edges.map(edge => edge.points))
-    expect(state.point(state.edges[at]!.label!)).toEqual(back.labelPosition!)
+    // Basalt's route-contract stage builds this producer over these lanes.
+    expect(createRouteFeedbackProducer(state, createRouteProducerLanes(state)).tighten(at)).toBe(tightened)
+    expect(state.edges.map(edge => state.pathPoints(edge.path))).toEqual(expected)
+    // The caption already sits on the kept channel run (x=80), so it stays.
+    expect(state.point(state.edges[at]!.label!)).toEqual(rotate({ x: 80, y: 100 }))
     expect(Object.hasOwn(state.edges[at]!.presentation, 'routeCertificate')).toBe(Object.hasOwn(rows[at]!.presentation, 'routeCertificate'))
-    if (!expected) expect(state.geometry.snapshot()).toEqual(before)
+    if (!tightened) expect(state.geometry.snapshot()).toEqual(before)
     else {
       expect(state.sourceReferences(at).points).not.toBe(references[at]!.points)
-      expect(state.geometry.paths.pointCount[state.edges[at]!.path]).toBe(back.points.length)
+      expect(state.geometry.paths.pointCount[state.edges[at]!.path]).toBe(4)
     }
     state.rollback(frame)
     const after = state.geometry.snapshot()
@@ -1278,43 +1272,47 @@ test('private points-only settlement owns copied source references and restores 
 
 test('arrival settlement invokes the real raw contract producer inside the actual source points-copy lifetime', async () => {
   const { applyDirectRouteContracts, settleRouteContractTrial } = await import('../basalt/graph/route/contracts.ts')
-  const { applyRouteContracts } = await import('../route-contracts.ts')
   const { settledArrivalReadings } = await import('../layout/passes/arrival-slots.ts')
-  const { terminalAssignment } = await import('../layout/terminal-assignment.ts')
   const { countEdgeCrossings } = await import('../layout-rubric.ts')
   // The last two route wrongly when a marker view, or an obstacle list, is
   // reused after the write that made it stale.
   const reusing = ['flowchart TD\nn2 <--> n0\nn1 <--> n0\nn2 -->|step 78| n0\nn0 <--> n2', 'flowchart LR\nn0 <--> n1\nn1 --> n0\nn2 -->|step 93| n1\nn2 <--> n0\nn2 --> n1']
   for (const source of ['flowchart LR\nA[Settled source] -->|settled caption| B[Settled target]\nC[Settled peer] --> B', 'flowchart TD\nS[Settled loop] -->|again| S\nS --> T[Settled other]', ...reusing]) {
     routeSource(source, state => {
-      const input = (state).lanes, nodes = state.nodes.map(node => ({ ...node.source, ...state.box(node.box), labelBlock: node.labelBlock, inlineStyle: node.inlineStyle, classNames: node.classNames ? [...node.classNames] : undefined }))
+      const input = (state).lanes
       const before = state.geometry.snapshot(), rows = [...state.edges], refs = state.edges.map((_, at) => input.sourceReferences(at))
-      const routes = () => ({ paths: state.edges.map(row => state.pathPoints(row.path)), labels: state.edges.map(row => row.label === undefined ? undefined : state.point(row.label)), claims: state.edges.map(row => row.presentation.routeCertificate) })
-      const stage = () => { const frame = state.checkpoint(); applyDirectRouteContracts(state); const settled = routes(); state.rollback(frame); return settled }
-      const untried = stage()
+      // What a settled drawing shows: arrival readings, crossings, routes,
+      // captions and claims, read from the live rows.
+      const outcome = () => {
+        const handles = input.edges.map((_, at) => at), points = (at: number) => input.pathPoints(input.edges[at]!.path)
+        return { readings: settledArrivalReadings(handles, at => input.edges[at]!.presentation, points),
+          crossings: countEdgeCrossings(handles.map(at => ({ style: input.edges[at]!.presentation.style, points: points(at) }))), paths: handles.map(points), labels: input.edges.map(row => row.label === undefined ? undefined : input.point(row.label)), claims: input.edges.map(row => row.presentation.routeCertificate) }
+      }
+      const routes = () => { const { paths, labels, claims } = outcome(); return { paths, labels, claims } }
+      // The stage itself, run on the live rows (with any proposal written
+      // first) and rolled back.
+      const stage = <T>(read: () => T, proposal?: ReadonlyMap<number, { points: Point[]; labelPosition: Point | undefined }>) => {
+        const frame = state.checkpoint()
+        for (const [at, value] of proposal ?? []) { state.setRoute(at, value.points); state.setLabel(at, value.labelPosition) }
+        applyDirectRouteContracts(state); const settled = read(); state.rollback(frame); return settled
+      }
+      const untried = stage(routes)
       for (const staged of [false, true]) {
         const edge = state.edges[0]!, original = state.pathPoints(edge.path), anchor = edge.label === undefined ? undefined : state.point(edge.label)
         const proposal = staged ? new Map([[0, { points: original.map((point, at) => ({ x: point.x, y: point.y + (at === 0 ? 0.25 : 0) })), labelPosition: anchor }]]) : undefined
-        // Expected-only copies execute the genuine positioned source API.
-        // These records never enter the direct producer or its storage.
-        const copies = state.edges.map((row, at) => ({ ...row.presentation, ...(row.labelBlock ? { labelBlock: row.labelBlock } : {}),
-          points: (proposal?.get(at)?.points ?? state.pathPoints(row.path)).map(point => ({ ...point })),
-          labelPosition: proposal?.has(at) ? proposal.get(at)!.labelPosition : row.label === undefined ? undefined : state.point(row.label) }))
-        applyRouteContracts({ nodes: nodes.map(node => ({ ...node })), edges: copies, groups: [], terminals: terminalAssignment(copies) }, state.graph, new Set(), state.setup.style)
-        const expected = { readings: settledArrivalReadings(copies, edge => edge, edge => edge.points), crossings: countEdgeCrossings(copies), paths: copies.map(edge => edge.points), labels: copies.map(edge => edge.labelPosition), claims: copies.map(edge => edge.routeCertificate) }
+        // The trial predicts the stage run on the proposed routes.
+        const expected = stage(outcome, proposal)
         const actual = settleRouteContractTrial(state, proposal, () => {
           expect(input.ownsInputs()).toBe(true)
-          const handles = input.edges.map((_, at) => at), points = (at: number) => input.pathPoints(input.edges[at]!.path)
-          return { readings: settledArrivalReadings(handles, at => input.edges[at]!.presentation, points),
-            crossings: countEdgeCrossings(handles.map(at => ({ style: input.edges[at]!.presentation.style, points: points(at) }))), paths: handles.map(points), labels: input.edges.map(row => row.label === undefined ? undefined : input.point(row.label)), claims: input.edges.map(row => row.presentation.routeCertificate) }
+          return outcome()
         })
         expect(actual).toEqual(expected)
-        // The trial predicts the stage, and neither a discarded trial nor one
-        // that fails part-way leaves the stage anything but its own inputs.
+        // Neither a discarded trial nor one that fails part-way leaves the
+        // stage anything but its own inputs.
         if (!staged) expect({ paths: actual.paths, labels: actual.labels, claims: actual.claims }).toEqual(untried)
-        expect(stage()).toEqual(untried)
+        expect(stage(routes)).toEqual(untried)
         expect(() => settleRouteContractTrial(state, proposal, () => { state.checkpoint(); state.setRoute(0, [{ x: 1, y: 2 }, { x: 3, y: 4 }]); throw new Error('Actual trial failure') })).toThrow('Actual trial failure')
-        expect(stage()).toEqual(untried)
+        expect(stage(routes)).toEqual(untried)
         const { revision: _revision, ...columns } = state.geometry.snapshot(), { revision: _oldRevision, ...oldColumns } = before
         expect(columns).toEqual(oldColumns); expect(state.edges).toEqual(rows)
         for (const [at, ref] of refs.entries()) { expect(input.sourceReferences(at).points).toBe(ref.points); expect(input.sourceReferences(at).label).toBe(ref.label) }
@@ -1323,4 +1321,3 @@ test('arrival settlement invokes the real raw contract producer inside the actua
     })
   }
 })
-

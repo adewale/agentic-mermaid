@@ -28,6 +28,7 @@ import type { MermaidGraph, PositionedEdge, PositionedGraph, PositionedNode } fr
 import type { MetricBudget, RubricMetric } from '../layout/pass.ts'
 import { onOriginalPath } from './helpers/original-path.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
+import { applyRouteContracts } from './helpers/positioned-route-contracts.ts'
 import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 
@@ -662,7 +663,7 @@ S1["same word ok"] --> D`],
     }
     const edges: PositionedEdge[] = graph.edges.map((edge, edgeIndex) => ({ ...edge, edgeIndex, points: routes[`${edge.source}>${edge.target}`]!.map(([x, y]) => ({ x, y })) }))
     expect(countOpposingRouteOverlaps(edges)).toBe(1)
-    routeContracts.applyRouteContracts({ nodes, edges, groups: [] }, graph, new Set([edges[1]!, edges[4]!]), resolveRenderStyle())
+    applyRouteContracts({ nodes, edges, groups: [] }, graph, new Set([edges[1]!, edges[4]!]), resolveRenderStyle())
     expect(countOpposingRouteOverlaps(edges)).toBe(0)
   })
 
