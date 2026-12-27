@@ -1,7 +1,7 @@
 // G1b (plan §6, decision 25): classify every byte difference between two SVG
 // sets, a baseline and a candidate (two pipelines, or two revisions).
 //
-//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline current|default|basalt]
+//   bun eval/basalt/g1b.ts capture --out <dir> [--root <checkout>] [--pipeline default|current|basalt]
 //                                  [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]
 //   bun eval/basalt/g1b.ts classify <baseline-dir> <candidate-dir> [--approvals <file>] [--json]
 //
@@ -15,9 +15,10 @@
 // cell. It writes one `<n>.svg` per entry and `index.json` with each entry's
 // id, source, certificate (without its work count, which decision 28 never
 // compares between pipelines), public layout and painting, which the quality
-// scorer reads, and which pipeline drew it. `--pipeline` is `current` (the
-// value when it is left out), `default` (what ships) or `basalt` (all ten
-// families on Basalt); see pipelines.ts. Run it twice to get the two sets. A
+// scorer reads, and which pipeline drew it. `--pipeline` is `default` (what
+// ships; the value when it is left out), `current` (the pipeline Basalt
+// replaced, in a checkout that has it) or `basalt` (all ten families on
+// Basalt); see pipelines.ts. Run it twice to get the two sets. A
 // `basalt` capture fails when a family in it never ran on Basalt.
 //
 // `classify` pairs the sets by diagram id (a directory of bare `.svg` files
@@ -229,7 +230,7 @@ export async function classify(baselineDir: string, candidateDir: string, approv
 async function capture(argv: string[]) {
   const value = (name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : undefined }
   const list = (name: string) => value(name)?.split(',').map(item => item.trim()).filter(Boolean)
-  const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = pipelineNamed(value('--pipeline') ?? 'current')
+  const out = value('--out'), root = resolve(value('--root') ?? ROOT), pipeline = pipelineNamed(value('--pipeline') ?? 'default')
   if (!out) { console.error(`usage: g1b.ts capture --out <dir> [--root <checkout>] [--pipeline ${PIPELINES.join('|')}] [--families a,b] [--ids a,b] [--sources <file.json>] [--cells a,b]`); process.exit(2) }
   const pipelines = await pipelinesOf(root, pipeline === 'basalt')
   pipelines.select(pipeline)

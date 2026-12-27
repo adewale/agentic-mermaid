@@ -26,7 +26,6 @@ import { withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
 import { invalidEndpointApproaches, laneContextFor } from '../route-contracts.ts'
 import { directLaneBlockers } from './helpers/positioned-route-contracts.ts'
 import type { MermaidGraph, PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
 
 /** Run `render` counting Basalt candidate productions (first route stage
  * observations); `fail` throws in the chosen ones. */

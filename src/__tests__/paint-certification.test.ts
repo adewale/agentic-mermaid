@@ -24,7 +24,6 @@ import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import type { RenderOptions } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
@@ -158,9 +157,8 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
 ]
 
 // Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
-// makes no direct drawing, unless the run selects the current pipeline.
+// makes no direct drawing.
 test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
-  const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
   const probe = paintTemp.file('direct-drawing-contexts.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')};
@@ -168,9 +166,8 @@ test('a cold public render draws every built-in family once, with its own produc
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
     import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')};
-    import {selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
+    import {stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
     let drawn = [];
-    if (${current}) selectBasaltGraphKit('current');
     const writer = stagedGraphicalRenderer();
     const recorded = (request, diagnostics) => {
       const written = writer(request, diagnostics);
@@ -183,7 +180,7 @@ test('a cold public render draws every built-in family once, with its own produc
       drawn = [];
       const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
       const render = () => withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options));
-      const svg = withPerformanceObserver(observe, () => writer ? withStagedGraphicalRenderer(recorded, render) : render()).receipt.layoutCertification;
+      const svg = withPerformanceObserver(observe, () => withStagedGraphicalRenderer(recorded, render)).receipt.layoutCertification;
       return {name, drawn, svg: proof(svg), layout: proof(withCertificationAsked('refuse', () => layoutMermaidWithReceipt(source, options)).receipt.layoutCertification)};
     })));
   `)
@@ -192,7 +189,7 @@ test('a cold public render draws every built-in family once, with its own produc
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
+  const producer = (name: string) => ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
@@ -728,7 +725,7 @@ test('missing preparation, opaque content and conditional output remain unverifi
 // adds the symbols it draws inside layout's reserve; a wider one stays out:
 // 60 U+2194 are wider than their node, which nothing else checks.
 const unfittedTextChild = useTestChildren(30_000)
-test('both pipelines certify text drawn without a fitted advance only when its ink was measured', async () => {
+test('both drawings certify text drawn without a fitted advance only when its ink was measured', async () => {
   const node = (label: string) => `flowchart LR\nA["${label}"] --> B[x]`
   const cases = [
     [node('↔'.repeat(60)), {}, 'node-label:A', "U+2194 '↔'"],
@@ -749,16 +746,16 @@ test('both pipelines certify text drawn without a fitted advance only when its i
   const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
     { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
+  const results = JSON.parse(child.stdout) as Array<Record<'scene' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
   for (const [at, [source, , id, reason]] of cases.entries()) {
-    const { current, basalt } = results[at]!
-    expect(basalt.svg, source).toBe(current.svg)
-    for (const proof of [current, basalt]) {
+    const { scene, basalt } = results[at]!
+    expect(basalt.svg, source).toBe(scene.svg)
+    for (const proof of [scene, basalt]) {
       expect(proof.status, source).toBe(id ? 'unverified' : 'passed')
       expect(proof.issues.map(issue => issue.code), source).toEqual(id ? ['OUTPUT_SCOPE'] : [])
       expect(proof.strict, source).toBe(id ? 'refused' : 'accepted')
     }
-    if (id) expect(current.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
+    if (id) expect(scene.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
   }
 }, 60_000)
 

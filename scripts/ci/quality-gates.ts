@@ -27,9 +27,9 @@ export const QUALITY_CHECKS: readonly QualityCheck[] = [
   { id: 'browser-sync', label: 'Verify the synchronous bundle size ceilings', command: ['bun', 'run', 'check:browser-sync'] },
   { id: 'rendered-corpora', label: 'Audit rendered corpora and family structural evidence', command: ['bun', 'run', 'audit:ugly'] },
   // G1a (plan §6, decision 25): the graph-kit families' real diagrams and
-  // one-step variants on both pipelines. G1b runs as a diagnostic in the
+  // one-step variants. G1b runs as a diagnostic in the
   // layout-evidence job.
-  { id: 'g1a-graph-kit', label: 'G1a: graph-kit real diagrams and variants on both pipelines', command: ['bun', 'eval/basalt/kit-oracle.ts', '--g1a'] },
+  { id: 'g1a-graph-kit', label: 'G1a: graph-kit real diagrams and variants', command: ['bun', 'eval/basalt/kit-oracle.ts'] },
   { id: 'lint', label: 'Lint TypeScript', command: ['bun', 'run', 'lint:biome'] },
   { id: 'typecheck', label: 'Type check', command: ['bun', 'run', 'typecheck'] },
 ]

@@ -1,6 +1,5 @@
 import { expect, spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceipt } from '../../index.ts'
-import { withBasaltPublicSvg } from '../../basalt/graph/public-staging.ts'
 import * as routeCanvas from '../../basalt/graph/route/canvas.ts'
 import * as routeTitle from '../../basalt/graph/route/title.ts'
 import type { RouteStorage } from '../../basalt/graph/route/model.ts'
@@ -14,7 +13,7 @@ import type { ResolvedRenderRequest } from '../../render-contract.ts'
 import type { RenderOptions } from '../../types.ts'
 import { withCertificationAsked } from '../../shared/certification-ask.ts'
 import { withoutCertificationOperations } from './certification-operations.ts'
-import { onOriginalPath } from './original-path.ts'
+import { withSceneDrawing } from './scene-drawing.ts'
 
 const uncached = <T>(run: () => T): T => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), run)
 
@@ -26,12 +25,12 @@ function directly<T>(run: () => T): T {
   try { return uncached(run) } finally { crossChecks.mockRestore() }
 }
 
-/** Public renders on Basalt's pipeline. They ask for certification (plan
+/** Public renders, on Basalt's staged writer where it serves them. They ask for certification (plan
  * decision 45), as these helpers compare and read certificates. */
-export function onBasalt<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => withBasaltPublicSvg(run))) }
+export function onBasalt<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', run)) }
 
-/** The same renders on the original pipeline. */
-export function onOriginal<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => onOriginalPath(run))) }
+/** The same renders drawn through the Scene. */
+export function onScene<T>(run: () => T): T { return directly(() => withCertificationAsked('refuse', () => withSceneDrawing(run))) }
 
 export interface BasaltRender extends ReturnType<typeof renderMermaidSVGWithReceipt> {
   /** The drawing this render's one paint certification read, and its result. */
@@ -83,7 +82,7 @@ export function withSelectedDefect<T>(plant: (state: RouteStorage, canvas: numbe
 /** Basalt draws the original's bytes with the original's receipt, apart from
  * the checker's own work count, which the pipelines do not share. */
 export function expectOriginalRender(source: string, options: RenderOptions = {}, render: typeof renderMermaidSVGWithReceipt = renderMermaidSVGWithReceipt) {
-  const expected = onOriginal(() => render(source, options)), actual = onBasalt(() => render(source, options))
+  const expected = onScene(() => render(source, options)), actual = onBasalt(() => render(source, options))
   expect(actual.svg).toBe(expected.svg)
   expect(withoutCertificationOperations(actual.receipt)).toEqual(withoutCertificationOperations(expected.receipt))
   return actual

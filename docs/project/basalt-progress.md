@@ -6,12 +6,12 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 27 December 2026, about 00:30 UTC, by the integrator (owner's
+Updated 27 December 2026, about 05:30 UTC, by the integrator (owner's
 session). Decisions 1-89 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 
-- **State at `basalt-backend` (decisions up to 89).**
+- **State at `basalt-backend` (decisions up to 90).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
     Use Case, Agentflow, Swimlane and ER. The other 23 families stay held
     (decisions 74, 86).
@@ -19,7 +19,10 @@ session). Decisions 1-89 (plan §10) set the rules; the performance programme
     (decision 73); batches 6-9; the old painter and old Flowchart/State layout
     deleted (decisions 71, 78); ER's cutover (decision 77); batch 10 (review
     rounds 34 and 36 fixed, decision 82's heap fit, receipts built only where a
-    bound could be crossed, G7 timed against the pinned reference).
+    bound could be crossed, G7 timed against the pinned reference); the typed-edit
+    fixes (decision 90); batch 11 (ER work budgets, the internal switch and
+    its unit mode removed, one staging predicate, review rounds 37-39 fixed
+    except R38-2).
 - **Gates.** G1: digest `941988ad53012461` over 1,312 renders; G1a/G1b pass.
   G7(a) head ÷ reference `5ba757a3d` 0.608 [0.598, 0.619], 0 of 217 beyond
   the band; G7(b) 1.000-1.027, passing as decision 88 reads it (both on
@@ -96,6 +99,63 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-27 — Batch 11: ER work budgets, the internal switch removed, one staging predicate (decision 89); add_member reopens at the first rejected line (R39-1)
+
+- Merge of `basalt/kit-cutover` `f60e9ac7c`. ER charges only work its layout
+  does, and sorts in ER, Class and shared layout code cost the same on every
+  render (`chargeComparisons` counts its own merge instead of `Array.sort`
+  comparator calls, which change once the engine compiles the sort); the
+  changed ER work-limit outcomes are accepted (decision 89, item 1). The
+  internal graph-kit switch, its `current` selection and the basalt unit mode
+  are removed, keeping one test that the staged SVG writer and the Scene
+  drawing agree (item 4); the unit preload refuses `AM_TEST_BACKEND`. Fixes
+  R37-1, R37-2, R38-1, R38-3, R39-2, R39-3. R38-2 (two counted merge sorts
+  side by side) stays open pending a work-count sweep.
+- Merge of `basalt/edit-reopen` `ebbe7c816` (R39-1): a source-preserving
+  `add_member` stops at the first member line Mermaid's single-line rule
+  rejects and reopens the class block there, instead of trying a sibling of
+  another kind and falling back to a canonical rewrite (Mermaid's own
+  annotation example `official/class:classDiagram.md#24`). Its test fails
+  without the fix.
+- CI machine 2, no blocker on `1864a6f1c`, `c318788fc` and `9c055a665`:
+  units 21,206-21,207 pass; ci-local 30 of 31 (the usual Firefox/WebKit row);
+  656 real diagrams in 16 forms and 16 looks, shape, port, strict, CLI,
+  admission and 64,314 hostile inputs: 0 differ; ER 4,440 sizes: only
+  `gen460` changes its refusal code (label limit to route limit); work counts
+  equal with a different sort algorithm (0 of 6,513 rows); staging
+  eligibility old against new, 144,320 rows with scene assertions off and on:
+  0 differ; lazy entry equals sync over 4,592 renders; G1a and G1b pass (the
+  reference capture still drawn by the old pipeline, 289 of 289); G7(a)
+  0.644-0.656, G7(b) 0.991-0.998; heap passes; payload requests equal for all
+  33 families, whole-closure gzip -108 to -236 B. Integrator: repo and core
+  typecheck, digest `941988ad53012461`.
+- Correction to the previous entry: the +1 KB gzip on index, ascii and svg
+  is module order inside a shared chunk, not new code (integration machine:
+  same module sets, raw size +2 to +10 B, Brotli +366 B; the rejected-syntax
+  table is in none of those entries). Left as is.
+
+### 2026-12-27 — Typed edits: Class members Mermaid can read; Gantt dates with a colon (decision 90)
+
+- Merge of `basalt/edit-fixes` `aeed27214`, found by the real-usage benchmark's
+  edit generator. A source-preserving `add_member` copied a neighbouring
+  `Name : member` line, writing `BankAccount : +status: String`, which Mermaid
+  12.2.0 and 13 reject; it now writes the class block when Mermaid's single-line
+  rule (no `:` or `;` in the text) rejects the line. The rejected-syntax rules
+  moved to `src/agent/upstream-rejected-syntax.ts`, shared with `verify`. Gantt
+  task dates may contain `:` (Mermaid reads task data as `:[^#\n;]+`); `,`,
+  `#`, `;`, `%%` and line breaks are still refused.
+- Integration machine, against `c06d12aa9`: typecheck, lint; units 21,215 pass;
+  ci-local 31 of 32 (the usual Firefox/WebKit rows); packed build; digest
+  unchanged; 80 agent, MCP and edit test files 2,691 pass; verify output
+  identical over the 656 real diagrams in three spellings each and over 5,132
+  edited sources; SVG, receipts, layout and verify identical in 16 looks.
+  Edit generator outputs rejected by Mermaid 12.2.0, among originals Mermaid
+  accepts: 14 to 0 (the remaining 8 are in a Swimlane fixture whose own header
+  Mermaid rejects). Generated Class adds rejected 564 to 0 of 714; Gantt dates
+  in three formats 0 rejected. Gzip index +1,036 B, within budget (the editor
+  now imports the whole rule table). Integrator: repo typecheck, digest
+  `941988ad53012461`. Not run: Firefox, WebKit, test:mermaid-modern, Node 24.
 
 ### 2026-12-27 — Batch 10: review rounds 34 and 36, heap fit, receipts on demand, G7 against the reference
 

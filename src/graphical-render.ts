@@ -54,7 +54,7 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { basaltGraphKitSelected, servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -270,15 +270,14 @@ export function finishBackendGraphicalDrawing(
   }), diagnostics: secured.diagnostics }
 }
 
-/** The staged producer that serves a request: the SVG writer a Basalt scope
- * or the graph-kit switch selected, or none for the current pipeline. A
- * layout consumer needs the positioned layout, so it takes the current one. */
+/** The staged producer that serves a request: the installed SVG
+ * writers or a scope's own, or none. A layout consumer needs the positioned
+ * layout, so it takes none. */
 function stagedRendererFor(request: ResolvedRenderRequest, consumeLayout?: GraphicalLayoutConsumer): StagedGraphicalRenderer | undefined {
   // A staged writer serves PNG too: the raster is drawn from the SVG it
   // writes (Basalt plan decision 19). Layout JSON keeps the positioned path.
   if (!graphicalStagingOutput(request) || consumeLayout) return undefined
-  const captured = resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer
-  return (captured === undefined ? stagedGraphicalRenderer() : captured) ?? undefined
+  return resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer ?? stagedGraphicalRenderer()
 }
 
 /** Public-renderer adapter: position once, then consume that exact result. */
@@ -355,7 +354,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
  * receipts may differ. A layout consumer's render is never cached. */
 // The pipeline is part of the key: its producers' receipts may differ.
 function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): string | undefined {
-  return consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout(), basaltGraphKitSelected()])
+  return consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()])
 }
 
 /**
@@ -373,7 +372,7 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  */
 export function retainPositionedOutputs(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: readonly OutputSecurityDiagnostic[], layout: RenderedLayout, uncertifiedLayout: UncertifiedLayoutReceipt | undefined): void {
   const layoutDecisions = graphLayoutDecisionsOf(request), evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
-  const svgKey = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout(), basaltGraphKitSelected()], sceneAssertionsEnabled())
+  const svgKey = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
   if (svgKey !== undefined) retainGraphicalOutput(svgKey, {
     svg: rendered.svg, securityDiagnostics, layoutDecisions,
     ...(evidence ? { layoutOptimization: evidence } : {}), ...(rendered.uncertifiedLayout ? { uncertifiedLayout: rendered.uncertifiedLayout } : {}),

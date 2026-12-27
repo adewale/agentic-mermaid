@@ -15,7 +15,7 @@ import { graphGroupTitleBlocks, groupTitleWidth } from '../layout/graph-measurem
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
-import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onBasalt, onScene } from './helpers/basalt-public.ts'
 
 const fan = (prefix: string, count: number) => Array.from({ length: count }, (_, at) => `${prefix}${at}`).join(' & ')
 
@@ -122,7 +122,7 @@ test('placement failures take the original fallbacks for the original reasons', 
   ]
   for (const [source, reasons] of cases) {
     const actual = observed(onBasalt, source)
-    expect(actual).toEqual(observed(onOriginal, source))
+    expect(actual).toEqual(observed(onScene, source))
     expect(actual.fallbacks.map(event => event.kind === 'fallback' ? [event.owner, event.reason] : [])).toEqual(reasons)
   }
 })

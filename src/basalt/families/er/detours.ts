@@ -7,6 +7,7 @@ import { rerouteEdgesThroughNodes } from '../../../layout/passes/obstacle-routin
 import { simplifyPolyline } from '../../../route-contracts.ts'
 import { segmentThroughShape } from '../../../shape-footprint-crossing.ts'
 import { generatedIds } from '../../../shared/generated-identity.ts'
+import { chargeComparisons } from '../../../shared/ink-index.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import type { Point, PositionedEdge, PositionedNode } from '../../../types.ts'
 import { entityBox, erSimpleRoute, groupBox } from './geometry.ts'
@@ -133,8 +134,8 @@ export function detourErRoute(layout: ErLayout, blocks: readonly PixelTextBlock[
         xs.push(node.x - glyphStroke, node.x + node.width + glyphStroke)
         ys.push(node.y - glyphStroke, node.y + node.height + glyphStroke)
       }
-      xs.sort((a, b) => { charge(1); return Math.abs(a - (from.x + to.x) / 2) - Math.abs(b - (from.x + to.x) / 2) || a - b })
-      ys.sort((a, b) => { charge(1); return Math.abs(a - (from.y + to.y) / 2) - Math.abs(b - (from.y + to.y) / 2) || a - b })
+      chargeComparisons(xs, (a, b) => Math.abs(a - (from.x + to.x) / 2) - Math.abs(b - (from.x + to.x) / 2) || a - b, () => charge(1))
+      chargeComparisons(ys, (a, b) => Math.abs(a - (from.y + to.y) / 2) - Math.abs(b - (from.y + to.y) / 2) || a - b, () => charge(1))
       charge((xs.length + ys.length + 2) * 4)
       const candidates = [
         [from, { x: to.x, y: from.y }, to], [from, { x: from.x, y: to.y }, to],

@@ -7,7 +7,6 @@
  * only authored fields. */
 import { erCardinalityInk, erLabelPillInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
 import { ErLabelWorkLimitError, ErRouteGeometryError } from '../../../er/errors.ts'
-import { erInkIndex } from '../../../er/ink-index.ts'
 import type { ErEntity, PositionedErRelationship } from '../../../er/types.ts'
 import { simplifyPolyline } from '../../../route-contracts.ts'
 import { visitTypedPathSegments } from '../../../scene/bounds.ts'
@@ -15,6 +14,7 @@ import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-pa
 import { segmentThroughShape } from '../../../shape-footprint-crossing.ts'
 import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
+import { chargeComparisons, createInkIndex } from '../../../shared/ink-index.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, titleOnlyCanvas } from '../../../styles.ts'
@@ -83,14 +83,11 @@ function canonicalErContacts(layout: ErLayout, work: ErGeometryWork): boolean {
 }
 
 /** Keep every relationship whose route clears unrelated cards and group
- * headers and has room for its glyphs, and detour the others. Returns the
- * contact work when nothing moved, so that the same check on the same layout
- * need only be charged. */
-function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, caption?: { indices: ReadonlySet<number>; admit: (index: number, points: Point[]) => boolean }, scope?: (index: number) => boolean): number | undefined {
+ * headers and has room for its glyphs, and detour the others. Returns whether
+ * nothing moved, contacts included. */
+function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, caption?: { indices: ReadonlySet<number>; admit: (index: number, points: Point[]) => boolean }, scope?: (index: number) => boolean): boolean {
   const { style, styleFace } = layout.model, { entities, groups, relationships } = layout
-  const before = work.operations
   let settled = canonicalErContacts(layout, work)
-  const contactWork = work.operations - before
   // A relationship's own cards never block it; a card whose id also names a
   // frame is not its end.
   const obstacles = [
@@ -138,19 +135,20 @@ function repairErFrameRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[]
     detourErRoute(layout, blocks, work, index, points, caption?.admit)
     settled = false
   }
-  return settled ? contactWork : undefined
+  return settled
 }
 
 /** Repair every route, and arch the relationships of a card or frame to itself.
  * Other routes settle first so arches keep clear of their final ink; only
- * loops left on producer routes then take the generic repair. */
-export function settleErRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, framePadding?: ReadonlyMap<string, number>, bottomPadding?: ReadonlyMap<string, number>): { looped: boolean; contactWork?: number } {
+ * loops left on producer routes then take the generic repair. Returns whether
+ * the contacts are canonical as they stand. */
+export function settleErRoutes(layout: ErLayout, blocks: readonly PixelTextBlock[], work: ErGeometryWork, framePadding?: ReadonlyMap<string, number>, bottomPadding?: ReadonlyMap<string, number>): boolean {
   const loop = (index: number) => erSelfLoop(layout, layout.relationships[index]!)
-  const contactWork = repairErFrameRoutes(layout, blocks, work, undefined, index => !loop(index))
-  if (!layout.relationships.some((_, index) => loop(index))) return { looped: false, contactWork }
+  const settled = repairErFrameRoutes(layout, blocks, work, undefined, index => !loop(index))
+  if (!layout.relationships.some((_, index) => loop(index))) return settled
   const arched = erSelfLoopArches(layout, blocks, work, framePadding, bottomPadding)
   repairErFrameRoutes(layout, blocks, work, undefined, index => loop(index) && !arched.has(index))
-  return { looped: true }
+  return true
 }
 
 /** Project the ELK solve through the ER-owned geometry rules: the cards on
@@ -191,9 +189,6 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
 
   const original = (id: string): ErBox | undefined => { const at = solved.get(id); return at === undefined ? undefined : boxAt(layout, at) }
   const frames = diagram.groups.length ? deriveErFrames(layout, solve.routes, original, relationshipBlocks, work) : undefined
-  // The ledger is one budget for every layout: without frames, the frame
-  // checks are only counted.
-  if (!frames) erCharge(work, diagram.entities.length + diagram.relationships.length)
   for (let i = 0; i < diagram.relationships.length; i++) {
     const rel = diagram.relationships[i]!
     const from = subjectBox(layout, rel.entity1), to = subjectBox(layout, rel.entity2)
@@ -217,12 +212,7 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
     }, points, solvedPath)
   }
 
-  const { looped, contactWork } = settleErRoutes(layout, relationshipBlocks, work, frames?.framePadding, frames?.bottomPadding)
-  if (!looped) {
-    erCharge(work, layout.relationships.length)
-    if (contactWork === undefined) canonicalErContacts(layout, work)
-    else erCharge(work, contactWork)
-  }
+  if (!settleErRoutes(layout, relationshipBlocks, work, frames?.framePadding, frames?.bottomPadding)) canonicalErContacts(layout, work)
 
   // Nested group padding can extend left/top of ELK's entity-only canvas, and
   // group endpoints are routed after ELK. Translate the complete geometry as
@@ -441,16 +431,12 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     charge(glyph.pieces.length)
     return pieceBounds(glyph.pieces)
   }
-  const obstacleQuery = erInkIndex(obstacles, o => o.box, charge, relationships.length * 8)
-  // Ink read again from routes that have not moved is reused, at its cost.
-  let glyphWork = 0, inkWork = 0
+  const obstacleQuery = createInkIndex(obstacles, o => o.box, charge, relationships.length * 8)
+  // Ink of routes that have not moved is reused.
   const snapshot = () => {
-    const before = work.operations, currentGlyphs = glyphs()
-    glyphWork = work.operations - before
-    const currentShafts = shafts()
-    inkWork = work.operations - before
+    const currentGlyphs = glyphs(), currentShafts = shafts()
     const bounds = new Map(currentGlyphs.map(g => [g, glyphBox(g)]))
-    return { currentGlyphs, currentShafts, bounds, glyphQuery: erInkIndex(currentGlyphs, g => bounds.get(g)!, charge, currentGlyphs.length), shaftQuery: erInkIndex(currentShafts, s => s.box, charge, currentGlyphs.length) }
+    return { currentGlyphs, currentShafts, bounds, glyphQuery: createInkIndex(currentGlyphs, g => bounds.get(g)!, charge, currentGlyphs.length), shaftQuery: createInkIndex(currentShafts, s => s.box, charge, currentGlyphs.length) }
   }
   let retained = snapshot()
   let changed = false
@@ -458,7 +444,6 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
   // contact remain fixed; the actual glyph, caption and foreign shaft ranges
   // determine any required shift along that face, never an arbitrary pitch.
   const faceGroups = new Map<string, Map<string, ReturnType<typeof glyphs>>>()
-  charge(glyphWork)
   for (const terminal of retained.currentGlyphs) {
     charge()
     const horizontal = terminal.point.y === terminal.toward.y
@@ -467,11 +452,13 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     const peers = owner.get(face) ?? []
     peers.push(terminal); owner.set(face, peers); faceGroups.set(terminal.id, owner)
   }
-  const ordered = [...faceGroups.values()].flatMap(owner => [...owner.values()].flatMap(peers => peers.sort((a, b) => {
-    charge()
-    const horizontal = a.point.y === a.toward.y
-    return (horizontal ? a.point.y - b.point.y : a.point.x - b.point.x) || a.index * 2 + a.end - b.index * 2 - b.end
-  })))
+  const ordered = [...faceGroups.values()].flatMap(owner => [...owner.values()].flatMap(peers => {
+    chargeComparisons(peers, (a, b) => {
+      const horizontal = a.point.y === a.toward.y
+      return (horizontal ? a.point.y - b.point.y : a.point.x - b.point.x) || a.index * 2 + a.end - b.index * 2 - b.end
+    }, charge)
+    return peers
+  }))
   const order = new Map(ordered.map((terminal, index) => [terminal.index * 2 + terminal.end, index]))
   charge(ordered.length * 2)
   for (const terminal of ordered) {
@@ -557,7 +544,7 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
       forbidden.push([(horizontal ? other.y : other.x) - ((horizontal ? piece.bottom : piece.right) - current) - gap,
         (horizontal ? other.bottom : other.right) - ((horizontal ? piece.y : piece.x) - current) + gap])
     }
-    forbidden.sort((a, b) => { charge(); return a[0] - b[0] || a[1] - b[1] })
+    chargeComparisons(forbidden, (a, b) => a[0] - b[0] || a[1] - b[1], charge)
     for (const [lo, hi] of forbidden) { charge(); if (candidate > lo && candidate < hi) candidate = hi }
     if (candidate > high) {
       // Preserve the existing forward seat priority. A crowded port near the
@@ -626,7 +613,6 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     captions = finalizeErCaptions(layout, work)
   }
   const moved = changed || rerouted
-  if (!moved) charge(inkWork)
   const allGlyphs = moved ? glyphs() : retained.currentGlyphs, allShafts = moved ? shafts() : retained.currentShafts, allLabels = labelBoxes(false)
   for (const [index, rel] of relationships.entries()) if (!erSimpleRoute(routes[index]!, work)) throw new ErRouteGeometryError(rel.entity1, rel.entity2)
   // Strict body/header interiors apply to every raw segment, including an
@@ -675,9 +661,9 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     charge(glyph.pieces.length * 4 + 1)
     return [glyph, moved ? pieceBounds(glyph.pieces) : retained.bounds.get(glyph)!] as const
   }))
-  const glyphQuery = erInkIndex(allGlyphs, glyph => glyphBounds.get(glyph)!, charge, allGlyphs.length + allLabels.length)
-  const shaftQuery = erInkIndex(allShafts, shaft => shaft.box, charge, allGlyphs.length * 4 + allLabels.length)
-  const labelQuery = erInkIndex(allLabels, label => label.box, charge, allLabels.length)
+  const glyphQuery = createInkIndex(allGlyphs, glyph => glyphBounds.get(glyph)!, charge, allGlyphs.length + allLabels.length)
+  const shaftQuery = createInkIndex(allShafts, shaft => shaft.box, charge, allGlyphs.length * 4 + allLabels.length)
+  const labelQuery = createInkIndex(allLabels, label => label.box, charge, allLabels.length)
   for (const glyph of allGlyphs) for (const other of glyphQuery(glyphBounds.get(glyph)!)) {
     charge()
     if (other.index * 2 + other.end <= glyph.index * 2 + glyph.end) continue

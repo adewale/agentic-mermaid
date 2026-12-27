@@ -20,7 +20,8 @@ process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 const root = resolve(process.argv[2] ?? resolve(import.meta.dir, '../../..'))
 const load = path => import(resolve(root, path))
 const { renderMermaidSVG } = await load('src/index.ts')
-const { withBasaltPublicSvg } = await load('src/basalt/graph/public-staging.ts')
+// A checkout older than the graph-kit cutover reaches Basalt through a scope.
+const { withBasaltPublicSvg: onBasalt = run => run() } = await load('src/basalt/graph/public-staging.ts')
 const { withRenderStageObserver } = await load('src/render-stages.ts')
 const { withRouteStageObserver } = await load('src/basalt/graph/route/observation.ts')
 const { parseMermaid } = await load('src/parser.ts')
@@ -76,7 +77,7 @@ function sample(source) {
   try {
     withRenderStageObserver(stage => { from = cpu(); stages.push({ name: stage.stage, start: from - stage.ms, end: from, depth: stage.depth }) }, () =>
       withRouteStageObserver(pass => { const end = cpu(); passes.push({ name: `route/${pass}`, start: from, end, depth: Infinity }); from = end }, () =>
-        withBasaltPublicSvg(() => renderMermaidSVG(source))))
+        onBasalt(() => renderMermaidSVG(source))))
   } finally { performance.now = wallClock }
   const total = cpu() - start, ms = { other: total }
   const spans = [...stages, ...passes]

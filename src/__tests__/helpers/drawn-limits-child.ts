@@ -9,8 +9,9 @@ export type DrawnLimitsRequest = { source: string } & (
   /** Does the validator accept Basalt's drawing with each limit at its bound,
    * and an ASCII drawing with each byte limit at a third of it? */
   | { ask: 'bounds'; options: RenderOptions }
-  /** What does each pipeline answer with one limit changed? */
-  | { ask: 'pipelines'; limit: string; value: number })
+  /** What do the Scene drawing and the staged writer answer with one limit
+   * changed? */
+  | { ask: 'drawings'; limit: string; value: number })
 /** 'accepted', the refusal, or null when Basalt does not write the request. */
 export type DrawnLimitsAnswer = string | null | readonly string[]
 
@@ -18,9 +19,9 @@ const limits = await openSceneLimits()
 const { renderMermaidSVG } = await import('../../index.ts')
 const drawnLimits = await import('../../basalt/graph/drawn-limits.ts')
 const { withResolvedCertifiedRouteGraph } = await import('../../basalt/graph/resolved-candidate.ts')
-const { originalGraphicalStagingEligible } = await import('../../graphical-staging-eligibility.ts')
+const { graphicalStagingEligible } = await import('../../graphical-staging-policy.ts')
 const { resolveRenderRequestForExecution } = await import('../../render-contract.ts')
-const { selectBasaltGraphKit } = await import('../../render-options-snapshot.ts')
+const { withSceneDrawing } = await import('./scene-drawing.ts')
 
 function answerWith(changed: Partial<SceneLimits>, run: () => void): string {
   const real = { ...limits }
@@ -33,12 +34,10 @@ function answerWith(changed: Partial<SceneLimits>, run: () => void): string {
 }
 
 function answer(asked: DrawnLimitsRequest): DrawnLimitsAnswer {
-  if (asked.ask === 'pipelines') return (['current', 'kit'] as const).map(pipeline => {
-    selectBasaltGraphKit(pipeline)
-    return answerWith({ [asked.limit]: asked.value }, () => renderMermaidSVG(asked.source))
-  })
+  if (asked.ask === 'drawings') return [withSceneDrawing, <T>(run: () => T): T => run()].map(drawn =>
+    answerWith({ [asked.limit]: asked.value }, () => drawn(() => renderMermaidSVG(asked.source))))
   const request = resolveRenderRequestForExecution(asked.source, asked.options, 'svg')
-  if (!originalGraphicalStagingEligible(request)) return null
+  if (!graphicalStagingEligible(request, 'flowchart', 'state')) return null
   // The writer walks its own marks when its bounds ask for it: ask always, and
   // keep the marks to walk them once more with the limits changed.
   const charge = drawnLimits.chargeDrawnGraph

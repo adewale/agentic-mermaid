@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { scenePrimitiveMatrix } from '../scene/inspection.ts'
-import { onOriginal, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
+import { onScene, paintRecords, renderOnBasalt } from './helpers/basalt-public.ts'
 
 /** The public drawing, which has the original's bytes. */
 function original(source: string) {
   const { svg, output } = renderOnBasalt(source)
-  expect(svg).toBe(onOriginal(() => renderMermaidSVG(source)))
+  expect(svg).toBe(onScene(() => renderMermaidSVG(source)))
   expect(output.svg).toBe(svg)
   return output
 }

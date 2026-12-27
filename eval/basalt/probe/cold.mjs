@@ -204,9 +204,9 @@ if (path === 'paired-both') {
 // Heap samples start after this many renders and come this often; the limit
 // on Basalt's slope above public's is in KB per render (header comment).
 const HEAP_WARM_UP = 900, HEAP_PLATEAU = 600, HEAP_STEP = 10, HEAP_LIMIT_KB = 5
-if (path === 'heap' && ['public', 'basalt'].includes(third)) {
-  // One arm, in its own process: the current pipeline, or the shipped default.
-  // The reference checkout runs `public`; this head has no old pipeline for it.
+if (path === 'heap' && third === 'basalt') {
+  // This checkout's arm, in its own process. The reference checkout runs
+  // `public`, on its own copy of this file.
   const { heapStats } = await import('bun:jsc')
   const { LARGE_DIAGRAM, optionCells } = await import('../option-matrix.ts')
   const { realDiagrams } = await import('../../quality/real-diagrams.ts')
@@ -216,9 +216,8 @@ if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   const label = source.match(/\["([^"]+)"\]/)
   if (!label) throw Error(`${LARGE_DIAGRAM} has no quoted label to vary`)
   const render = at => renderMermaidSVG(source.replace(label[0], `["${label[1]} ${at}"]`), cell.options(at))
-  pipelines.select(third === 'public' ? 'current' : 'default')
   // Two arms on one pipeline would always agree.
-  assertArm(pipelines, `${third} ${LARGE_DIAGRAM}`, third === 'public' ? 'current' : 'basalt', () => render(0))
+  assertArm(pipelines, `${third} ${LARGE_DIAGRAM}`, 'basalt', () => render(0))
   const last = Number(mode), heap = []
   for (let at = 1; at <= last; at++) {
     render(at)

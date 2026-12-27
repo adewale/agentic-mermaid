@@ -21,7 +21,6 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { observeCache } from './performance-observations.ts'
 import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
-import { basaltGraphKitSelected } from './render-options-snapshot.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
 import type { PaintLayoutCertification } from './scene/paint-certification.ts'
@@ -67,24 +66,23 @@ function identityOf(value: object | null | undefined): number {
   return id
 }
 
-/** The cache key of a graphical request on a pipeline (the staged producers
- * that will serve it and the graph-kit switch), or undefined when the request renders uncached: an
+/** The cache key of a graphical request and the staged producers that will
+ * serve it, or undefined when the request renders uncached: an
  * extension family or host backend, whose hooks this package cannot vouch
  * are pure, and requests whose inputs a key cannot hold. `asserted` is
  * whether the request's Scenes are cross-checked; verify, whose own request
  * is, keeps its drawing for the ordinary request, which is not. */
-export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | boolean | string | undefined)[], asserted = sceneAssertionsEnabled(request)): string | undefined {
+export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | undefined)[], asserted = sceneAssertionsEnabled(request)): string | undefined {
   const plan = cacheablePlan(request, 'graphical-output')
   if (!plan) return undefined
   const resolved = resolvedRequestKey(request)
   if ('bypass' in resolved) return bypass('graphical-output', resolved.bypass)
-  const parts = [...pipelineParts(pipeline), identityOf(plan.family), identityOf(plan.backend?.backend), request.output, asserted ? 1 : 0]
+  const parts = [...pipeline.map(identityOf), identityOf(plan.family), identityOf(plan.backend?.backend), request.output, asserted ? 1 : 0]
   return `${parts.join('|')}|${resolved.key}`
 }
 
 /** The cache key of a request's layout JSON on the positioned pipeline it is
- * laid out on (the staged layout and the graph-kit switch; layout JSON never
- * takes a staged writer), for a request of any output: the layout reads the
+ * laid out on (the staged layout; layout JSON never takes a staged writer), for a request of any output: the layout reads the
  * request's inputs, which its resolved key holds, and never its output, paint
  * backend object or Scene checks. Undefined when the layout is not cached, as
  * for a graphical request. */
@@ -93,7 +91,7 @@ export function layoutOutputKey(request: ResolvedRenderRequest): string | undefi
   if (!plan) return undefined
   const resolved = resolvedRequestKey(request)
   if ('bypass' in resolved) return bypass('layout-output', resolved.bypass)
-  return `${[...pipelineParts([stagedGraphLayout(), basaltGraphKitSelected()]), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`
+  return `${[identityOf(stagedGraphLayout()), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`
 }
 
 function cacheablePlan(request: ResolvedRenderRequest, owner: OutputOwner): ReturnType<typeof resolvedRenderExecutionPlanOf> | undefined {
@@ -102,10 +100,6 @@ function cacheablePlan(request: ResolvedRenderRequest, owner: OutputOwner): Retu
   if (plan.family.id.startsWith('family:')) return bypass(owner, 'external-family')
   if (plan.backend && !isBuiltInBackend(plan.backend.backend)) return bypass(owner, 'host-backend')
   return plan
-}
-
-function pipelineParts(pipeline: readonly (object | boolean | string | undefined)[]): (number | string)[] {
-  return pipeline.map(part => typeof part === 'boolean' ? Number(part) : typeof part === 'string' ? part : identityOf(part))
 }
 
 type OutputOwner = 'graphical-output' | 'layout-output'

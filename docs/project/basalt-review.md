@@ -4075,7 +4075,7 @@ Concentrated on what no round had seen: ER's commits after round 35 (b0785dd65, 
 - Suggested change: say that direct placement reads plain numbers and maps missing, undefined and non-finite values to 0, or drop the cross-reference.
 - How to confirm: read the comment against `inputNumber`.
 
-Response:
+Response: fixed in `1864a6f1c` (the comment now says direct placement reads a present `undefined` as 0 where the adapter throws); integrated in batch 11.
 
 ### R37-2. Minor. `src/er/ink-index.ts` only renames a shared function; ER's cutover left it in place
 
@@ -4085,7 +4085,7 @@ Response:
 - Suggested change: delete the file and import `createInkIndex` from `src/shared/ink-index.ts` in the three ER modules.
 - How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
 
-Response:
+Response: fixed in `1864a6f1c` (`src/er/ink-index.ts` deleted; the three ER modules import `src/shared/ink-index.ts`); integrated in batch 11.
 
 ## Round 38 — 2026-12-27: unintegrated `basalt/kit-cutover` ef1896b7d (decision 87's ER batch, the sort-charging fix, R37 fixes, the 'current' selection removed), against its merge base 88e1ab80d
 
@@ -4099,7 +4099,7 @@ Reviewer A (correctness and safety) reported no findings: 656 real diagrams iden
 - Suggested change: drop `| null` from the plan field, `resolveRenderRequestForExecution` and `render-core`'s `selection`; delete the branch, the `explicitOff` case and the `'off'` scenario; delete `selected`, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` (eval can install and restore through `installStagedGraphLayout`); fix the comment.
 - How to confirm: typecheck passes with `null` removed from those types; `basalt-lazy-native` and `basalt-public-staging-async` pass; digest unchanged.
 
-Response:
+Response: fixed in `3ba6ce22f` (explicit-off `null`, the `selected` slot, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` deleted; eval installs and restores the shipped layout); integrated in batch 11.
 
 ### R38-2. Minor. Two counted stable merge sorts sit side by side in the ink-index module
 
@@ -4119,4 +4119,36 @@ Response:
 - Suggested change: restore the item in TRANS-18, or finish it: one shared eligibility predicate with family-specific extras, no hook-identity comparison, no `GraphicalStagingHooks` parameter.
 - How to confirm: removing the self-comparison changes no test or digest; `basalt-swimlane-family` and `basalt-agentflow-family` pass.
 
-Response:
+Response: fixed in `9c055a665` (one predicate, `graphicalStagingEligible`; the identity checks and `graphical-staging-eligibility.ts` deleted; CI machine 2: 0 of 144,320 eligibility rows differ with scene assertions off and on); integrated in batch 11.
+
+## Round 39 — 2026-12-27: local merge 3cbc34a17 of `basalt/kit-cutover` 9c055a665 (c318788fc, R38-1, R38-3) with basalt-backend 3ab4f7d22 (the typed-edit fixes, decision 90), against round 38's ef1896b7d
+
+Both reviewers found staging eligibility unchanged on every request kind (with and without process-wide scene assertions), SVG byte-identical through the sync and lazy entries, the explicit-off removal unreachable from production, and the rejected-syntax move pure. Three minor findings survived cross-examination and the integrator's check.
+
+### R39-1. Minor. Source-preserving `add_member` rewrites the whole document for the Mermaid docs' annotation example instead of reopening the class block
+
+- Where (3cbc34a17): `src/agent/source-projection.ts:1015-1020`, the sibling loop in `analogous` (6a0870e05).
+- Claim: when the nearest member-line sibling's splice is rejected by Mermaid's single-line rule, the loop goes on to siblings of another kind; for `<<interface>> Shape` the splice gives `+label: String Shape`, which the rule does not reject, so it is returned, `sameSourceMeaning` refuses it, and the edit falls back to a canonical rewrite that reformats every authored line. The output is Mermaid-readable with the right meaning and reported as `preservation.method: "canonical"`; the base wrote `Shape : +label: String`, which Mermaid rejects. So this is a preservation shortfall against the fix's own intent, not a regression in meaning.
+- Evidence: real diagram `official/class:classDiagram.md#24` (`classDiagram\nclass Shape\n<<interface>> Shape\nShape : noOfVertices\nShape : draw()\n`), op `add_member {class:'Shape', text:'+label: String'}`, source-preserving: whole document rewritten as a block. Over 14 real add_member probes: 3 local, 2 canonical (base 4 local, one of them Mermaid-rejected, 1 canonical).
+- Suggested change: stop at the first sibling whose splice is defined (`reopen = line; break` in place of `reopen ??= line`). Cross-examined on 11 cases: the annotation case becomes local (`…Shape : draw()\nclass Shape {\n  +label: String\n}\n`), the other 10 unchanged, all parsed by Mermaid 12.2.0 with the same members, generics, labels, classes and namespaces; with no closing `}` after a rejected splice the edit is refused as stranded rather than trying unlike siblings.
+- How to confirm: a row in `CASES` of `src/__tests__/agent-source-preserving-edit.test.ts` with the annotation source and reference `[['Shape : draw()\n', 'Shape : draw()\nclass Shape {\n  +label: String\n}\n']]` fails at 3cbc34a17 and passes with the change.
+
+Response: fixed in ebbe7c816 as suggested (stop at the first sibling whose splice is defined); the CASES row fails without it. Integrated on basalt-backend.
+
+### R39-2. Minor. A new suite test checks the unit-test preload, a test of a test helper
+
+- Where (3cbc34a17): `src/__tests__/flowchart-state-default-routes.test.ts:24-29` (c318788fc) spawns a child `bun test svg-number.test.ts` with `AM_TEST_BACKEND=current` and asserts that `src/__tests__/basalt-backend.preload.ts:15` refuses.
+- Claim: CLAUDE.md forbids tests of test helpers; the test protects no product behaviour or public contract (nothing in `.github`, `scripts`, `package.json` or `bunfig.toml` sets `AM_TEST_BACKEND` since a9ff62dcb), and it sits in a file about CLI default routes. The guard itself is worth keeping.
+- Suggested change: delete the test; keep the preload guard.
+- How to confirm: the suite no longer spawns a nested `bun test` for this; `AM_TEST_BACKEND=x bun test src/__tests__/svg-number.test.ts` still exits non-zero with the preload's message.
+
+Response: fixed in `f60e9ac7c` (test deleted; the preload guard stays); integrated in batch 11.
+
+### R39-3. Minor. The older-checkout branch kept in `eval/basalt/pipelines.ts` is not recorded under Open transitions
+
+- Where (3cbc34a17): `eval/basalt/pipelines.ts:82-90` (`scene.withStagedGraphLayout`, used only when the checkout still has it); `TODO.md` TRANS-18 (381-387).
+- Claim: R38-1 deleted `withStagedGraphLayout` from `src` but the harness keeps a path for older checkouts. The path is needed: the pinned reference 5ba757a3d's `installStagedGraphLayout` takes `(layout, active)`, so the new one-argument install would throw there, and CI's G1b reference capture (`.github/workflows/ci.yml:374`, `g1b.ts:261`) reaches it. TRANS-18 names only the older checkout's graph-kit switch, so retiring it could leave this branch behind.
+- Suggested change: add "and its private layout scope (`withStagedGraphLayout`)" to TRANS-18; remove both when the gates stop using that checkout.
+- How to confirm: TRANS-18 names both old forms `pipelines.ts` reads.
+
+Response: fixed in `f60e9ac7c` (TRANS-18 names the private layout scope); integrated in batch 11.
