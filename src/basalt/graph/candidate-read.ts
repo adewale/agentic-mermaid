@@ -10,7 +10,7 @@ import { indistinctGeometryPairs } from '../../layout/route-marker-clearance.ts'
 import { findRouteHitchesGeometry } from '../../route-finishing.ts'
 import { graphGroupHeaderFromBlock, routeEntersOrLeavesGroup } from '../../graph-group-header.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
-import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
+import { positionedEdgePublicIds } from '../../shared/edge-selectors.ts'
 import { rectangleFromSize } from '../../shared/rectangle.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
@@ -40,7 +40,7 @@ function finalRead(produced: ProducedRouteGeometry, retained: Retained) {
       curve: value.curve, animate: value.animate, animation: value.animation, inlineStyle: value.inlineStyle, classNames: value.classNames }
   }
   const claim = (at: number) => input.edges[at]!.presentation.routeCertificate
-  const warnings = () => { const ids = positionedEdgeWarningIds(input.edges.map(row => row.presentation)); return (at: number) => ids.get(edge(at))! }
+  const warnings = () => { const ids = positionedEdgePublicIds(input.edges.map(row => row.presentation), new Set([...input.nodes.map(node => node.source.id), ...input.groups.map(group => group.id)])); return (at: number) => ids.get(edge(at))! }
   const group = (at: number) => ({ ...groupBox(at), id: input.groups[at]!.id, headerHeight: input.groups[at]!.headerHeight, labelBlock: input.groups[at]!.labelBlock, concurrencyRegion: input.groups[at]!.concurrencyRegion })
   const children = (at: number) => input.groups[at]!.children
   const read: FinalLayoutRead<number, number, number, number> = {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { edgePublicIds, graphHeldIds } from '../shared/edge-selectors.ts'
 import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidWithActions } from '../agent/index.ts'
 import { terminalDocumentOf, terminalOwnedStrokeMask, type TerminalDocument, type TerminalMarker, type TerminalRegion } from '../ascii/terminal-document.ts'
@@ -178,7 +179,8 @@ A --() \`${name}\``, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
 test.each([false, true])('dense parallel relationships retain connected owned ink and physical markers (ASCII=%s)', useAscii => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd', import.meta.url), 'utf8')
   const { doc } = render(source, useAscii)
-  const edge = doc.regions().find(region => region.id === 'edge#19:n3->n5')!
+  const parsed = parseMermaid(source), id = edgePublicIds(parsed.edges, graphHeldIds(parsed))[19]
+  const edge = doc.regions().find(region => region.id === id)!
   expect(edge).toMatchObject({ from: 'n3', to: 'n5' })
   expect(hasOwnedRoute(doc, edge)).toBe(true)
   expect(edge.ports!.some(port => port.markerProjection)).toBe(false)
@@ -231,7 +233,7 @@ const NOTE_FOLD = ['◥', '\\'] as const
 test.each(['TB', 'BT', 'LR', 'RL'].flatMap(direction => [false, true].map(useAscii => [direction, useAscii] as const)))('a note is folded and its connector is a dashed line without markers (%s, ASCII=%p)', (direction, useAscii) => {
   for (const [source, relationships] of [
     [`classDiagram\ndirection ${direction}\nDuck -- Pond\nDuck .. Lake\nnote for Duck "a note"`, { 'relationship:0': [['─', '│'], ['-', '|']], 'relationship:1': NOTE_CONNECTOR_GLYPHS }],
-    [`stateDiagram-v2\ndirection ${direction}\nA --> B\nnote ${direction === 'LR' ? 'left' : 'right'} of A : a note`,{ 'edge#0:A->B': [['─', '│'], ['-', '|']] }],
+    [`stateDiagram-v2\ndirection ${direction}\nA --> B\nnote ${direction === 'LR' ? 'left' : 'right'} of A : a note`,{ 'A->B': [['─', '│'], ['-', '|']] }],
     ['sequenceDiagram\nA->>B: hi\nNote right of A: a note', {}],
   ] as const) {
     const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none' })
@@ -1049,17 +1051,17 @@ test.each(Object.keys(denseLabelledFlows).flatMap(fixture => [false, true].map(u
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: {} })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], budget: { exhausted: false, maxOperations: 1_000_000 } })
   const parsed = parseMermaid(source), doc = terminalDocumentOf(result)!, regions = doc.regions()
-  const edges = regions.filter(region => region.kind === 'edge')
+  const edges = regions.filter(region => region.kind === 'edge'), ids = edgePublicIds(parsed.edges, graphHeldIds(parsed))
   expect(edges).toHaveLength(parsed.edges.length)
   for (const [index, authored] of parsed.edges.entries()) {
-    const edge = edges.find(region => region.id === `edge#${index}:${authored.source}->${authored.target}`)!
+    const edge = edges.find(region => region.id === ids[index])!
     expect(edge, `occurrence ${index}`).toBeDefined()
     expect(edge).toMatchObject({ from: authored.source, to: authored.target })
     expect(edge.ports).toHaveLength(2)
     if (authored.label) expect(edge.projectedText).toContain(authored.label)
   }
   for (const index of affected) {
-    const authored = parsed.edges[index]!, edge = edges.find(region => region.id === `edge#${index}:${authored.source}->${authored.target}`)!
+    const edge = edges.find(region => region.id === ids[index])!
     expect(hasOwnedRoute(doc, edge), edge.id).toBe(true)
     expect(edge.ports!.some(port => port.markerProjection)).toBe(false)
   }

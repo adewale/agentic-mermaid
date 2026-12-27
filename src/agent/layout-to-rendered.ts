@@ -14,7 +14,7 @@ import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { flowchartImagePlacement } from '../flowchart-image.ts'
 import type { ShapeRoutingInput } from '../shape-outline.ts'
 import { shapeLabelCenter } from '../shape-label-room.ts'
-import { edgeEndpointSelectors, edgeSelectorIndices } from '../shared/edge-selectors.ts'
+import { edgePublicIds } from '../shared/edge-selectors.ts'
 
 export function positionedToRenderedLayout(p: PositionedGraph, kind: FamilyId, opts: { debug?: boolean } = {}): RenderedLayout {
   const view = positionedGraphToRenderedView(p, opts)
@@ -101,15 +101,12 @@ export function projectGraphFields<Node, Edge, Group, Value>(read: GraphProjecti
   const sourceEdges = read.edges().map((value, index) => ({ value, index }))
     .sort((a, b) => (read.edge(a.value).edgeIndex ?? a.index) - (read.edge(b.value).edgeIndex ?? b.index)).map(entry => entry.value)
   const metadata = sourceEdges.map(read.edge)
-  const selectors = edgeEndpointSelectors(metadata), selectorIndices = edgeSelectorIndices(metadata)
   const reserved = new Set(read.nodes().map(read.nodeId)), groups = [...read.groups()]
   for (const group of groups) { reserved.add(read.groupId(group)); groups.push(...read.children(group)) }
   const parents = new Map<string, string>()
   for (const group of groups) for (const id of read.members(group) ?? []) parents.set(id, read.groupId(group))
-  const identities = new Map(sourceEdges.map((value, index) => {
-    const authored = read.edge(value).id, selector = selectors[index]!, alias = selector.replace(/#0$/, '')
-    return [value, authored && !reserved.has(authored) && selectorIndices.get(authored) === index ? authored : selectorIndices.get(alias) === index ? alias : selector]
-  }))
+  const publicIds = edgePublicIds(metadata, reserved)
+  const identities = new Map(sourceEdges.map((value, index) => [value, publicIds[index]!]))
   const node = (value: Node): Value => {
     const at = projectedNodeLabelPoint(read, value)
     const fields: Array<readonly [string, Value]> = [

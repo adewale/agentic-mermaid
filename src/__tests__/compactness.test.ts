@@ -10,7 +10,7 @@ import { compactnessFindings, type CompactnessEdge, type CompactnessGeometry, ty
 import { verifyMermaid } from '../agent/index.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { positionFamilyArtifact } from '../agent/family-layouts.ts'
-import { positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
+import { positionedEdgePublicIds, positionedHeldIds } from '../shared/edge-selectors.ts'
 import type { Direction, MermaidGraph, PositionedGraph, PositionedGroup } from '../types.ts'
 
 // Rows are flow-axis layers 100px apart; nodes are 120x60 in TB.
@@ -201,7 +201,7 @@ describe('verify reports the compactness lint', () => {
     if (!parsed.ok) throw new Error('fixture must parse')
     const graph = (parsed.value.body as { graph: MermaidGraph }).graph
     const positioned = positionFamilyArtifact(parsed.value)!.positioned as PositionedGraph
-    const ids = positionedEdgeWarningIds(positioned.edges)
+    const ids = positionedEdgePublicIds(positioned.edges, positionedHeldIds(positioned))
     const groups: CompactnessGroup[] = []
     const visit = (group: PositionedGroup, parentId?: string): void => {
       groups.push({ id: group.id, x: group.x, y: group.y, w: group.width, h: group.height, headerHeight: group.headerHeight ?? 0, members: group.nodeIds ?? [], ...(parentId ? { parentId } : {}) })

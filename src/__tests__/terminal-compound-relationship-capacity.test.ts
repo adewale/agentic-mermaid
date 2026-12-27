@@ -83,9 +83,11 @@ edge-0-1 -->|self| edge-0-1`,
       { id: 'edge-0', kind: 'node', text: '日本 👩‍💻\né' },
       { id: 'edge-0-1', kind: 'node', text: 'Server' },
     ],
+    // The nodes keep the ids the two links also have, so every surface names
+    // those links by their endpoints and occurrence.
     edges: [
-      { id: 'edge-0', from: 'edge-0', to: 'edge-0-1', text: '界 👩‍💻 = é', marker: 'circle' },
-      { id: 'edge-0-1', from: 'edge-0', to: 'edge-0-1', text: '界 👩‍💻 = é', marker: 'cross' },
+      { id: 'edge-0->edge-0-1', from: 'edge-0', to: 'edge-0-1', text: '界 👩‍💻 = é', marker: 'circle' },
+      { id: 'edge-0->edge-0-1#1', from: 'edge-0', to: 'edge-0-1', text: '界 👩‍💻 = é', marker: 'cross' },
       { from: 'edge-0', to: 'edge-0-1', text: 'third' }, { from: 'edge-0-1', to: 'edge-0', text: '戻る' },
       { from: 'edge-0-1', to: 'edge-0-1', text: 'self' },
     ],

@@ -8,7 +8,7 @@ import { geometryCandidateMarkerBlocker, geometryMarkerPeers, type GeometryMarke
 import { countOpposingRouteOverlaps } from '../../../shared/edge-overlaps.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
-import { positionedEdgeWarningIds } from '../../../shared/edge-selectors.ts'
+import { positionedEdgePublicIds } from '../../../shared/edge-selectors.ts'
 import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
 import { LABEL_PILL_PADDING, labelRectangle } from '../../../shared/edge-label-geometry.ts'
 
@@ -131,7 +131,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   // route write changes, so they are built when a hitch first names one.
   let warnings: string[] | undefined
   const warning = (at: number): string => {
-    if (!warnings) { const inputs = input.edges.map(edge => edge.presentation), ids = positionedEdgeWarningIds(inputs); warnings = inputs.map(edge => ids.get(edge)!) }
+    if (!warnings) { const inputs = input.edges.map(edge => edge.presentation), ids = positionedEdgePublicIds(inputs, new Set([...input.nodes.map(node => node.source.id), ...input.groups.map(group => group.id)])); warnings = inputs.map(edge => ids.get(edge)!) }
     return warnings[at]!
   }
   const nodeMap = new Map(nodes.map(at => [id(at), at]))

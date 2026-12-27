@@ -31,24 +31,43 @@ export function edgeSelectorIndices(edges: readonly SelectableEdge[]): Map<strin
   return indices
 }
 
-/** The id a warning names each edge by: its authored identity when that
- * resolves to it, else its endpoint occurrence `A->B#k`. Either way the edge
- * operations (edgeSelectorIndices) resolve it to exactly that edge, so two
- * parallel edges or self-loops are never named alike. */
-export function edgeWarningIds(edges: readonly SelectableEdge[]): string[] {
+/** Each edge's one public id, the name every surface gives it (SVG data-id,
+ * certificates, layout JSON, ASCII regions, verify): its authored id when
+ * that selects it and no node or group in `held` has it; else its endpoint
+ * pair `A->B`, when that selects it; else its occurrence `A->B#k`, k counted
+ * per ordered pair in source order. Each id resolves through
+ * edgeSelectorIndices to its own edge, so parallel edges and self-loops are
+ * never named alike. */
+export function edgePublicIds(edges: readonly SelectableEdge[], held: ReadonlySet<string> = NONE_HELD): string[] {
   const indices = edgeSelectorIndices(edges)
   return edgeEndpointSelectors(edges).map((selector, index) => {
-    const authored = edges[index]!.id
-    return authored && indices.get(authored) === index ? authored : selector
+    const authored = edges[index]!.id, pair = selector.slice(0, selector.lastIndexOf('#'))
+    if (authored && !held.has(authored) && indices.get(authored) === index) return authored
+    return selector.endsWith('#0') && !held.has(pair) && indices.get(pair) === index ? pair : selector
   })
 }
+const NONE_HELD: ReadonlySet<string> = new Set()
 
-/** edgeWarningIds for laid-out edges. Occurrences count in source order
+/** edgePublicIds for laid-out edges. Occurrences count in source order
  * (`edgeIndex`), even when the layout collected the edges in another order. */
-export function positionedEdgeWarningIds<E extends SelectableEdge & { edgeIndex?: number }>(edges: readonly E[]): Map<E, string> {
+export function positionedEdgePublicIds<E extends SelectableEdge & { edgeIndex?: number }>(edges: readonly E[], held?: ReadonlySet<string>): Map<E, string> {
   const ordered = edges.map((edge, index) => ({ edge, index }))
     .sort((a, b) => (a.edge.edgeIndex ?? a.index) - (b.edge.edgeIndex ?? b.index))
     .map(entry => entry.edge)
-  const ids = edgeWarningIds(ordered)
+  const ids = edgePublicIds(ordered, held)
   return new Map(ordered.map((edge, index) => [edge, ids[index]!]))
+}
+
+interface HeldGroup { readonly id: string; readonly children: readonly HeldGroup[] }
+const holdGroups = (held: Set<string>, groups: readonly HeldGroup[]): Set<string> => {
+  for (const group of groups) { held.add(group.id); holdGroups(held, group.children) }
+  return held
+}
+/** The node and group ids of a parsed graph, which an authored edge id yields to. */
+export function graphHeldIds(graph: { readonly nodes: ReadonlyMap<string, unknown>; readonly subgraphs: readonly HeldGroup[] }): Set<string> {
+  return holdGroups(new Set(graph.nodes.keys()), graph.subgraphs)
+}
+/** The node and group ids of a laid-out graph, which an authored edge id yields to. */
+export function positionedHeldIds(graph: { readonly nodes: readonly { readonly id: string }[]; readonly groups: readonly HeldGroup[] }): Set<string> {
+  return holdGroups(new Set(graph.nodes.map(node => node.id)), graph.groups)
 }

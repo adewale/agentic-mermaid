@@ -163,36 +163,43 @@ test.each([
   if (!body.includes('node-shape:A --> A')) return
   // A's thick outline covers the arrowhead of the edge that reaches it.
   const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
-  expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])
+  expect(covered).toEqual([['node-shape:A(part)', 'node-shape:A->A']])
 })
 
-// The certificate proves the SVG it is issued with, so it names an edge as
-// that SVG does: by the author's id when there is one. B's thick outline covers
-// each arrowhead that reaches it.
-test.each<{ body: string; authored: string[]; written: string[] }>([
-  { body: 'A e1@--> B', authored: ['e1'], written: ['e1'] },
-  { body: 'A --> B', authored: [], written: ['edge:A->B#0'] },
-  { body: 'A --> B\nA e2@--> B', authored: ['e2'], written: ['edge:A->B#0', 'e2'] },
-  { body: 'A e1@--> B\nA e2@--> B', authored: ['e1', 'e2'], written: ['e1', 'e2'] },
-  // Authored ids spelled like the ids made for parts and for other edges.
-  { body: 'A node-shape:A@--> B', authored: ['node-shape:A'], written: ['node-shape:A'] },
-  { body: 'A --> B\nA edge:A@--> B', authored: ['edge:A'], written: ['edge:A->B#0', 'edge:A'] },
-])('the certificate and verify name a covered edge as every drawing does: $body', ({ body, authored, written }) => {
-  const source = `flowchart LR\n${body}\nstyle B stroke-width:300px`
+// Every surface names an edge alike (edgePublicIds): by the author's id,
+// unless a node or group has it; else by its endpoints `A->B`; else by its
+// occurrence `A->B#k` among edges A to B in source order. B's thick outline
+// covers each arrowhead that reaches it, so the certificate names those too.
+test.each<{ source: string; names: string[] }>([
+  { source: 'flowchart LR\nA e1@--> B', names: ['e1'] },
+  { source: 'flowchart LR\nA --> B', names: ['A->B'] },
+  { source: 'flowchart LR\nA --> B\nA e2@--> B\nA --> B', names: ['A->B', 'e2', 'A->B#2'] },
+  { source: 'flowchart LR\nA e1@--> B\nA e2@--> B', names: ['e1', 'e2'] },
+  { source: 'flowchart LR\nB --> B\nB --> B', names: ['B->B', 'B->B#1'] },
+  // Ids spelled like made ones: a part's, another edge's, an occurrence's.
+  { source: 'flowchart LR\nA node-shape:A@--> B', names: ['node-shape:A'] },
+  { source: 'flowchart LR\nA --> B\nA edge:A@--> B', names: ['A->B', 'edge:A'] },
+  { source: 'flowchart LR\nA --> B#1\nA --> B\nA --> B', names: ['A->B#1#0', 'A->B', 'A->B#1'] },
+  // Node A keeps the id A, so the link is named by its endpoints.
+  { source: 'flowchart LR\nA A@--> B', names: ['A->B'] },
+  { source: 'stateDiagram-v2\nA --> B\nA --> B\nB --> B', names: ['A->B', 'A->B#1', 'B->B'] },
+])('every surface names an edge alike: $source', ({ source: body, names }) => {
+  const source = body.startsWith('flowchart') ? `${body}\nstyle B stroke-width:300px` : body
+  const covered = body.startsWith('flowchart') ? names.filter((_, at) => [...body.matchAll(/^\S+ \S*-->? ?(\S+)$/gm)][at]?.[1] === 'B') : []
   // A hand-drawn arrowhead's ink is not proved covered, only overlapped.
   for (const [options, code] of [[{}, 'MARKER_OCCLUDED'], [{ style: 'hand-drawn' }, 'POTENTIAL_OCCLUSION']] as const) {
     const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
-    const edges = [...svg.matchAll(/ data-id="([^"]*)" data-role="edge"/g)].map(match => match[1]!.replaceAll('&gt;', '>'))
-    expect(edges).toEqual(written)
+    expect([...svg.matchAll(/ data-id="([^"]*)" data-role="edge"/g)].map(match => match[1]!.replaceAll('&gt;', '>'))).toEqual(names)
     const issues = receipt.layoutCertification!.issues as readonly PaintCertificationIssue[]
-    const marked = issues.filter(issue => issue.code === code && issue.by === 'node-shape:B' && !issue.id!.startsWith('node-label:') && !issue.id!.endsWith('(part)'))
-    expect(marked.map(issue => [issue.id, issue.by])).toEqual(written.map(id => [id, 'node-shape:B']))
+    for (const id of issues.flatMap(issue => [issue.id, issue.by])) if (id?.includes('->')) expect(names).toContain(id)
+    if (body.startsWith('flowchart')) expect(issues.filter(issue => issue.code === code && issue.by === 'node-shape:B' && names.includes(issue.id!)).map(issue => issue.id)).toEqual(covered)
   }
-  const covered = verifyMermaid(source).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? warning.targets ?? [] : [])
-  expect(covered).toEqual([...written, 'node-shape:B'].sort())
-  // An authored id is the edge's name in the layout and in ASCII too.
+  const warnings = verifyMermaid(source).warnings
+  const occluded = warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? warning.targets ?? [] : [])
+  expect(occluded).toEqual(covered.length ? [...covered, 'node-shape:B'].sort() : [])
+  for (const warning of warnings) if (warning.code === 'DUPLICATE_EDGE') expect(names).toContain(warning.edge)
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error('unparsed')
-  expect(layoutMermaidWithReceipt(parsed.value).layout.edges.map(edge => edge.id).filter(id => authored.includes(id!))).toEqual(authored)
-  expect(renderMermaidASCIIWithMeta(source).regions.filter(region => region.kind === 'edge' && authored.includes(region.id)).map(region => region.id)).toEqual(authored)
+  expect(layoutMermaidWithReceipt(parsed.value).layout.edges.map(edge => edge.id)).toEqual(names)
+  expect(renderMermaidASCIIWithMeta(source).regions.filter(region => region.kind === 'edge').map(region => region.id).sort()).toEqual([...names].sort())
 })

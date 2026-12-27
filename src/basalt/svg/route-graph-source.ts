@@ -5,6 +5,7 @@ import { type ResolvedRenderRequest } from '../../render-contract.ts'
 import { graphicalOutputColors } from '../../shared/graphical-output.ts'
 
 import { paintNode, type NodePaintSource } from '../paint/nodes.ts'
+import { positionedEdgePublicIds } from '../../shared/edge-selectors.ts'
 import { connectorOccurrences, paintConnectors, type ConnectorOccurrence, type ConnectorSource } from '../paint/connectors.ts'
 import { paintGroups } from '../paint/groups.ts'
 import { connectorMarkers, paintMarkerDefinitions } from '../paint/markers.ts'
@@ -110,7 +111,8 @@ export function prepareRouteDrawing({ drawing: source, groupRoots, canvas, title
   const notes = source.notes.map((row, reference) => ({ reference, owner: row.owner, box: row.box, targetOwner: row.targetOwner, targetKind: row.targetKind,
     metadata: { id: row.source.id, target: row.source.target, side: row.source.side, text: row.source.text, textBlock: row.textBlock } }))
   const references = source.edges.map((_, index) => index)
-  const occurrences = connectorOccurrences(references, reference => source.edges[reference]!.presentation, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
+  const publicIds = positionedEdgePublicIds(source.edges.map(edge => edge.presentation), new Set([...nodes.map(node => node.metadata.id), ...groups.map(group => group.metadata.id)]))
+  const occurrences = connectorOccurrences(references, reference => source.edges[reference]!.presentation, reference => source.geometry.paths.pointCount[source.edges[reference]!.path]!, reference => publicIds.get(source.edges[reference]!.presentation)!)
   const { width, height } = size ?? { width: source.geometry.boxes.width[canvas]!, height: source.geometry.boxes.height[canvas]! }
   const header: CommonDocumentRecipe = { id: 'prelude', width, height, colors: appearance.colors, transparent: appearance.transparent, font: appearance.font, hasMonoFont: false }
   return { source, header, ...(title ? { title } : {}), nodes, groups, groupRoots, noteInputs: { notes: source.notes }, notes, references, occurrences, appearance }

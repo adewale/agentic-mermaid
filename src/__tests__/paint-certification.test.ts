@@ -357,7 +357,7 @@ test.each([
   for (const primitive of inspectScenePrimitives(lowerPositionedFamilyScene(request, positionResolvedFamily('flowchart', request))).primitives) {
     const node = scenePrimitiveSource(primitive)
     if (node?.kind !== 'connector' || node.route.geometry.kind !== 'polyline') continue
-    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${node.id.replace(/[>]/g, '&gt;')}"`))
+    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${(node.identity?.id ?? node.id).replace(/[>]/g, '&gt;')}"`))
     expect(element).not.toBeNull()
     expect(node.route.geometry.points.map(point => `${point.x},${point.y}`).join(' ')).toBe(element![1]!)
     checked++
@@ -467,16 +467,16 @@ test('public ELK thick-arrow and borderless-state markers retain clipping and ac
     expect(result.svg).toContain('refX="8"')
     expect(result.svg).not.toContain('overflow="visible"')
     if (source.startsWith('flowchart')) {
-      expect(result.svg).toContain('data-id="edge:A-&gt;B#0"')
+      expect(result.svg).toContain('data-id="A-&gt;B"')
       expect(result.svg).toContain('stroke-width="2"')
     } else {
-      expect(result.svg).toContain('data-id="edge:_start-&gt;fork_state#0"')
-      expect(result.svg).toContain('data-id="edge:State3-&gt;join_state#0"')
+      expect(result.svg).toContain('data-id="_start-&gt;fork_state"')
+      expect(result.svg).toContain('data-id="State3-&gt;join_state"')
       const join = result.svg.match(/<rect\b[^>]*data-id="node-shape:join_state"[^>]*>/)![0]
       const top = Number(join.match(/\by="([^"]+)"/)![1])
       expect(join).toContain('stroke="none"')
       for (const from of ['State2', 'State3']) {
-        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="edge:${from}-&gt;join_state#0"[^>]*>`))![0]
+        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="${from}-&gt;join_state"[^>]*>`))![0]
         const points = edge.match(/\bpoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
         expect(points.at(-1)![1]).toBe(top)
         expect(points.at(-2)![0]).toBe(points.at(-1)![0]!)

@@ -9,6 +9,20 @@ read **Breaking changes** before upgrading.
 
 ### Breaking changes
 
+- **A Flowchart, State, Swimlane or Agentflow edge without an author's id has
+  one name everywhere.** The SVG `data-id`, paint certificate findings,
+  `verifyMermaid` warnings and ASCII/Unicode regions now name it as layout JSON
+  and the edit operations always did: `A->B` for the first edge from `A` to
+  `B`, then `A->B#1`, `A->B#2`. An authored id (`A e1@--> B`) is kept unless a
+  node or subgraph has it, or an earlier edge has it. Before, the SVG and
+  certificate said `edge:A->B#0`, ASCII said `edge#3:A->B` (counted over all
+  edges), Swimlane ASCII said `A->B#3`, and `verifyMermaid` said `A->B#0`.
+  Over the 656 real diagrams, layout JSON and the drawn ASCII text are
+  unchanged; 174 SVGs and their certificate digests, and the ASCII region ids
+  (and bundle names built from them) of the same 174, change only in these
+  names; 21 `verifyMermaid` results
+  change only `A->B#0` to `A->B`. Architecture edges keep their ids.
+
 - **Default CLI and MCP render output no longer carries a layout certificate.**
   A render computes its paint or terminal certificate only when a caller
   asks, so `am render --json` (every format, ASCII and Unicode included,
