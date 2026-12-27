@@ -181,24 +181,17 @@ const INPUT_DEMANDS: readonly RegExp[] = [
   /node_modules\/elkjs\//,
 ]
 // Basalt's staged writers add one more edge: the loaded family's
-// resolveNativeGraphicalRenderer fetches its Basalt entry. That edge is the
-// family module's own dynamic import, or, for a family module that names none
-// (Flowchart, State), the shared graph entry's in native-graphical.ts. A
+// resolveNativeGraphicalRenderer fetches its Basalt entry, the family module's
+// own dynamic import (Flowchart and State import theirs statically). A
 // measured older checkout may have a switch for that edge: 'kit' takes it for
 // every graph-kit family, 'flowchart-state' for those two, 'current' for none.
-const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
 const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
 const outputOfInput = new Map<string, string>()
 for (const path of outputNames) for (const input of Object.keys(metafile.outputs[path]!.inputs)) outputOfInput.set(input, path)
 for (const path of outputNames) { const entryPoint = metafile.outputs[path]!.entryPoint; if (entryPoint) outputOfInput.set(entryPoint, path) }
 const familyModules = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, metafile.outputs[familyOutputs[id]]!.entryPoint!])) as Record<BrowserBuiltinFamilyId, string>
-const switchModules = new Set([...Object.values(familyModules), SHARED_GRAPH_RESOLVER])
-function switchTargets(id: BrowserBuiltinFamilyId): string[] {
-  const own = dynamicTargets(familyModules[id])
-  if (own.length) return own
-  const shared = (metafile.inputs[familyModules[id]]?.imports ?? []).some(imported => imported.kind !== 'dynamic-import' && imported.path === SHARED_GRAPH_RESOLVER)
-  return shared ? dynamicTargets(SHARED_GRAPH_RESOLVER) : []
-}
+const switchModules = new Set(Object.values(familyModules))
+const switchTargets = (id: BrowserBuiltinFamilyId): string[] => dynamicTargets(familyModules[id])
 function outputFor(input: string): string {
   const output = outputOfInput.get(input)
   if (!output) throw new Error(`Metafile has no output for dynamic import ${input}`)

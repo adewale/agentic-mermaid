@@ -12,9 +12,6 @@ interface BrowserRuntimeGraph {
   entry: string
   core: string
   families: string
-  /** Shared module whose dynamic import fetches the Basalt kit of a family
-   * module that names none itself. */
-  kitLoader?: string
   /** On-demand provider fetched beside many families' paths. A module it
    * shares with only some of them stays out of the groups they merge: the
    * provider would fetch the whole group for every family that uses it. */
@@ -30,7 +27,7 @@ interface BrowserRuntimeGraph {
 // switch-off download grows by more than about 8 KB gzip.
 const publicSvgGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-lazy.ts', core: 'src/browser-lazy/render-core.ts', families: 'src/browser-lazy/families/',
-  kitLoader: 'src/browser-lazy/native-graphical.ts', provider: 'src/elk-layered/kernel/layout.ts', requestBytes: 2000,
+  provider: 'src/elk-layered/kernel/layout.ts', requestBytes: 2000,
 }
 const editorWorkerGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-preview-worker.ts', core: 'src/agent/verify.ts', families: 'src/browser-lazy/generated/verified/',
@@ -121,18 +118,13 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   const closures = families.map(([path]) => closure([core[0], path]))
   const shared = new Set([...closures[0]!].filter(path => !initial.has(path) && !meta.outputs[path]!.entryPoint && closures.every(group => group.has(path))))
   if (shared.size < 2) return
-  // A family with a staged writer also fetches its Basalt kit: the
-  // family module's own dynamic import or, when it names none, the kit
-  // loader's. That is a second render path per kit family, so a kit's
-  // modules, and the old-path modules a kit imports, group by the paths that
-  // load them rather than by the families without one alone.
+  // A family with a staged writer may also fetch its Basalt kit: the family
+  // module's own dynamic import. That is a second render path per kit family,
+  // so a kit's modules, and the old-path modules a kit imports, group by the
+  // paths that load them rather than by the families without one alone.
   const outputOfEntry = new Map(entries.flatMap(([path, output]) => output.entryPoint ? [[output.entryPoint, path] as const] : []))
   const dynamicTargets = (input: string) => (meta.inputs[input]?.imports ?? []).filter(edge => edge.kind === 'dynamic-import').map(edge => edge.path)
-  const kitTargets = (input: string) => {
-    const own = dynamicTargets(input)
-    const viaLoader = !own.length && graph.kitLoader && meta.inputs[input]?.imports.some(edge => edge.kind !== 'dynamic-import' && edge.path === graph.kitLoader)
-    return (viaLoader ? dynamicTargets(graph.kitLoader!) : own).map(target => outputOfEntry.get(target)!)
-  }
+  const kitTargets = (input: string) => dynamicTargets(input).map(target => outputOfEntry.get(target)!)
   const kits = families.map(([path, output]) => [path, kitTargets(output.entryPoint!)] as const).filter(([, kit]) => kit.length)
   const kitEntries = new Set(kits.flatMap(([, kit]) => kit))
   const paths = [...closures, ...kits.map(([path, kit]) => closure([core[0], path, ...kit]))]
