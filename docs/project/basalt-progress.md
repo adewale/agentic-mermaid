@@ -50,7 +50,16 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
   reproduced under Bun from source: import and first render equal in twin arms, 25 runs).
   Peers on the SVG edit loop, peer time ÷ A: Mermaid 13 0.27, Pele 0.09, BM 0.52, ZM 0.41.
   All AM arms draw 5,679 of 5,679 sources; the harness still leaves 18 MCP steps untimed.
-  Browser run next.
+  Browser results below.
+- **Real-usage benchmarks, browser** (same arms; Chromium 159, 64 diagrams, 644 preview
+  sequences; Main ÷ arm): page open local A 1.23 [1.20, 1.27] (medians 128-134 ms against
+  Main 159-174), 4G 1.03 [1.02, 1.04]; agent-step B equal to A. The 4G State and Flowchart
+  losses OLD had are gone (OLD ÷ A 1.19-1.28 on those pages); State on 4G is level with
+  Main at A (0.98-1.01), which predates State's early ELK fetch; Swimlane 4G 1.18. Live
+  preview median 3.71 ms (Main 4.89), Main ÷ A 1.32 [1.23, 1.50]. Heap after preview
+  about 46 MB (OLD 48-49, Main 46-47). Peer page open ÷ A, small diagrams, local and 4G:
+  Mermaid 13 lazy 0.67 and 0.89, Pele 0.43-0.47 and 0.47-0.75, BM 1.61 and 0.68, ZM 1.74
+  and 0.84; edit latency Mermaid 0.26, Pele 0.14. Every AM arm drew 64 of 64.
 - **In progress.**
   - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
     and layout only inside a keeping scope; `am verify` verifies the source text
