@@ -10,7 +10,7 @@ import type { RouteStorage } from './model.ts'
 
 /** Stage7 publishes only actual accepted fan/bus routes. Trial neighborhood
  * ranges are real slab edits and always roll back before publication. */
-export function bundleRoutePaths(state: RouteStorage): ReadonlySet<number> {
+export function bundleRoutePaths(state: RouteStorage, published?: (members: readonly number[]) => void): ReadonlySet<number> {
   if (!state.setup.mergeEdges) return new Set()
   const access = createRouteAccess(state), { edges, edge: data, points, shape } = access
   const terminals = assignTerminalRoster(edges, data)
@@ -55,6 +55,25 @@ export function bundleRoutePaths(state: RouteStorage): ReadonlySet<number> {
     },
     neighborhood,
     join: (at, node, tip, end) => joinedTerminalGeometry(points(at), { labelPosition: access.label(at), labelBlock: data(at).labelBlock }, shape(node), tip, end),
-    retain(members, processed) { state.retainBundles(members); for (const at of members) processed.add(at) },
+    retain(members, processed) { state.retainBundles(members); for (const at of members) processed.add(at); published?.(members) },
   }, state.graph.direction, state.setup.style, terminals)
+}
+
+/** The fans stage 7 proves over the routes as they stand: each published
+ * fan's members share its hub's terminal (the source's for a fan-out, the
+ * target's for a fan-in) only after the bundler proved the shared trunk and
+ * its markers clear and the trade no worse (crossings, bends, contact, false
+ * readings). The bundler runs as a trial and its writes are undone. Answers
+ * whether `a` and `b` share their `end` in one proven fan. */
+export function provenRouteFans(state: RouteStorage): (a: number, b: number, end: 'start' | 'end') => boolean {
+  const hub = new Map<number, { fan: number; end: 'start' | 'end' }>()
+  const frame = state.checkpoint()
+  try {
+    bundleRoutePaths(state, members => {
+      const fan = hub.size, first = state.edges[members[0]!]!.presentation
+      const end = members.every(at => state.edges[at]!.presentation.source === first.source) ? 'start' : 'end'
+      for (const at of members) hub.set(at, { fan, end })
+    })
+  } finally { state.rollback(frame) }
+  return (a, b, end) => { const x = hub.get(a), y = hub.get(b); return x !== undefined && y !== undefined && x.fan === y.fan && x.end === end && y.end === end }
 }

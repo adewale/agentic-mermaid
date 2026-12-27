@@ -154,7 +154,8 @@ export function gapPlannerMode(): GapPlannerMode {
  * routes the plan declined; `close` the plan's own closing of those routes
  * with its proofs (plan/close.ts); `captions` the caption seat stage;
  * `clipped` finishing's clipped-caption seating. `contracts`, `postfreeze` and `finish`
- * run a whole stage, for evaluation. */
+ * run a whole stage, for evaluation; `fans` lets the plan share a terminal
+ * only in a fan stage 7 proves (bundles.ts provenRouteFans), for evaluation. */
 const GAP_PLANNER_CONSTRUCT_DEFAULT = 'declined,captions'
 function gapPlannerConstruction(): ReadonlySet<string> {
   return new Set((environment('AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT') ?? GAP_PLANNER_CONSTRUCT_DEFAULT).split(',').filter(Boolean))
@@ -182,7 +183,8 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   // Fan-out emission moves nodes: it is placement, so it runs before the plan.
   if (fans) stage(() => emitRouteFanouts(state))
   observeRouteStage('applySymmetricFanoutEmissions', state, fans)
-  planRouteGaps(state)
+  const construct = gapPlannerConstruction()
+  planRouteGaps(state, { provenFans: construct.has('fans') })
   stage(() => clipRouteShapes(state))
   observeRouteStage('gapPlanner', state)
   const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })
@@ -190,7 +192,6 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   const duplicate = keepingRoutes<ReturnType<typeof routeDuplicateLanes>>(state, () => routeDuplicateLanes(state, parallel), { ran: true })
   observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
   let titleBandRepairs = 0
-  const construct = gapPlannerConstruction()
   if (construct.has('contracts')) { stage(() => runRouteContractStage(state, parallel)); observeRouteStage('construct:contracts', state) }
   if (construct.has('declined')) {
     const status = gapPlanOf(state)?.status ?? []

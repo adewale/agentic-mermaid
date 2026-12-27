@@ -162,6 +162,18 @@ export function assignTerminalRoster<Edge>(edges: readonly Edge[], presentationO
   }
 }
 
+/** The same assignment where two ends share a terminal only when `proven`
+ * also holds for them: a producer that has proved some shared terminals
+ * clear seats every other end in a slot of its own. */
+export function narrowTerminalSharing<Edge>(assignment: TerminalAssignment<Edge>, proven: (a: Edge, b: Edge, end: TerminalEnd) => boolean): TerminalAssignment<Edge> {
+  return {
+    shares: (a, b, end) => assignment.shares(a, b, end) && (a === b || proven(a, b, end)),
+    terminalSlots(ends, face, end) {
+      return planTerminalSlots((a, b) => this.shares(a, b, end), ends, face)
+    },
+  }
+}
+
 /** Record the default positioned-edge roster with its existing lazy authority. */
 export function assignTerminals(edges: readonly PositionedEdge[]): TerminalAssignment {
   return assignTerminalRoster(edges, edge => edge)

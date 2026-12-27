@@ -16,7 +16,7 @@
 // they have.
 import type { Point, PortSide } from '../../../types.ts'
 import { CLEARANCE as LANE_CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, portAt, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
-import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
+import { assignTerminalRoster, narrowTerminalSharing } from '../../../layout/terminal-assignment.ts'
 import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { routeNodeShape } from '../route/data.ts'
@@ -28,6 +28,7 @@ import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
 import { createRouteFeedbackProducer } from '../route/feedback.ts'
+import { provenRouteFans } from '../route/bundles.ts'
 import { createPlanProofs, type PlanProofInput } from './proofs.ts'
 import { hookedElbow } from '../../../layout/passes/shared.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
@@ -160,7 +161,7 @@ export function planFrame(state: RouteStorage) {
   return { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised }
 }
 
-export function planRouteGaps(state: RouteStorage): GapPlanReport {
+export function planRouteGaps(state: RouteStorage, options: { provenFans?: boolean } = {}): GapPlanReport {
   const report: GapPlanReport = { planned: 0, straight: 0, bent: 0, kept: 0, pieces: 0, tracks: 0, status: state.edges.map(() => 'kept') }
   reports.set(state, report)
   const { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised } = planFrame(state)
@@ -270,7 +271,12 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   // captioned one carries its pill at the middle of the run.
   const claimed = new Map<string, { c: number; edge: number }[]>()
   const claim = (node: number, facing: 1 | -1, c: number, edge: number) => { const key = `${node}:${facing}`; const list = claimed.get(key); if (list) list.push({ c, edge }); else claimed.set(key, [{ c, edge }]) }
-  const terminals = assignTerminalRoster(state.edges.map((_, at) => at), presentation)
+  // With `provenFans`, two ends share a terminal (one arrowhead, one shaft
+  // into a trunk) only in a fan stage 7 proves clear over the routes as they
+  // stand (the house bundler's proof, provenRouteFans); every other end takes
+  // a slot and a track of its own.
+  const roster = assignTerminalRoster(state.edges.map((_, at) => at), presentation)
+  const terminals = options.provenFans ? narrowTerminalSharing(roster, provenRouteFans(state)) : roster
   // The ends of the routes the plan keeps (feedback routes included) hold
   // their seats on whichever face they meet, before any planned end is
   // chosen: a planned end on one would share an arrowhead the terminal
