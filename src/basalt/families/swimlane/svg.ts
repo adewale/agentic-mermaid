@@ -2,10 +2,8 @@ import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
-import { isOwnedFamily } from '../../../experimental/owned-family.ts'
-import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
-import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
+import { graphicalStagingEligible } from '../../../graphical-staging-policy.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
 import { layoutOptimization } from '../../../layout/optimization-context.ts'
@@ -13,19 +11,15 @@ import { familyLayoutPolicy, retainRequestGraphLayoutDecision, withRequestLayout
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
-import { SWIMLANE_SVG_HOOKS } from '../../../svg-family-hooks/swimlane.ts'
 import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { swimlaneFinalCheck } from '../../graph/final-fields.ts'
 import { withWrittenGraphSvgPaint, writeRouteGraphSvg } from '../../svg/graph-document.ts'
 import { swimlaneDrawing, swimlaneGraph } from './layout.ts'
 
-/** The original staging predicate, for the Swimlane family's own hooks. */
+/** The shared staging predicate. Scene assertions switched on for the whole
+ * process also decline, so those runs cross-check the family's Scene. */
 export function swimlaneStagingEligible(request: ResolvedRenderRequest): boolean {
-  const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
-    || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
-  if (family.id !== 'swimlane' || family.layout !== SWIMLANE_SVG_HOOKS.layout || family.lowerScene !== SWIMLANE_SVG_HOOKS.lowerScene) return false
-  return request.renderOptions.layoutSafety !== 'strict'
+  return graphicalStagingEligible(request, 'swimlane') && !sceneAssertionsEnabled(request)
 }
 
 export function renderStagedSwimlane(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {
