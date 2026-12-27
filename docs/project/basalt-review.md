@@ -4086,3 +4086,37 @@ Response:
 - How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
 
 Response:
+
+## Round 38 — 2026-12-27: unintegrated `basalt/kit-cutover` ef1896b7d (decision 87's ER batch, the sort-charging fix, R37 fixes, the 'current' selection removed), against its merge base 88e1ab80d
+
+Reviewer A (correctness and safety) reported no findings: 656 real diagrams identical across default, receipt, warm repeat, strict, hand-drawn, layout JSON, verify, ASCII, Unicode, tufte and an idPrefix theme; the lazy async entry equal to sync on 229 real graph diagrams; `chargeComparisons` fuzzed against `Array.prototype.sort` (20,000 arrays, stable, counts fixed across compiled runs); ER's removed charges paid only for work not done; the agreement test certifies each arm with its own writer and holds over 17 option variants. Reviewer B's three findings below survived A's cross-examination and the integrator's check. All three are minor.
+
+### R38-1. Minor. The removed selection's explicit-off `null` and the private `selected` layout slot survive with only test and eval setters
+
+- Where (ef1896b7d): `src/basalt/scene/layout.ts:62-64` (`plan.stagedGraphicalRenderer === null` branch, comment rewritten by 69ad2146f); `src/render-contract.ts:705, 1927, 2171` (`StagedGraphicalRenderer | null | undefined`); `src/browser-lazy/render-core.ts:16, 33, 40-41`; `src/graphical-render.ts:278-279`; `src/basalt/scene/selection.ts:13, 19, 27-49` (`selected`, `withStagedGraphLayout`, `captureStagedGraphLayoutScope`); `src/shared/render-scope.ts:5-11` (comment still says "and graph kit").
+- Claim: `null` was how the lazy path encoded the removed 'current' selection. No production entry can produce it now: `captureGraphicalSelection` returns either a non-null scoped renderer or `familyResolved`, for which `render-core` passes a forwarding function; CLI, MCP, PNG, verify, Scene and ASCII pass nothing. Only two test children (`lazy-native-lifecycle.ts:36`, the `'off'` scenario of `public-staging-async.ts:77-89`) pass `null`. `withStagedGraphLayout` is called only from `eval/basalt/kit-oracle.ts:79` and `eval/basalt/pipelines.ts:82`, yet every render captures and restores the slot.
+- Evidence: callers traced by both reviewers; 136 real Flowchart/State diagrams rendered with `null` and through the Scene drawing: identical SVG and certificate status in 136 of 136.
+- Suggested change: drop `| null` from the plan field, `resolveRenderRequestForExecution` and `render-core`'s `selection`; delete the branch, the `explicitOff` case and the `'off'` scenario; delete `selected`, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` (eval can install and restore through `installStagedGraphLayout`); fix the comment.
+- How to confirm: typecheck passes with `null` removed from those types; `basalt-lazy-native` and `basalt-public-staging-async` pass; digest unchanged.
+
+Response:
+
+### R38-2. Minor. Two counted stable merge sorts sit side by side in the ink-index module
+
+- Where (ef1896b7d): `src/shared/ink-index.ts:11-25` `chargeInkSort` (top-down, allocates slices per level, charges elements and merge steps) and `:31-51` `chargeComparisons` (bottom-up natural merge, comparisons only; new in 6fc54ed94, used by route-finishing, obstacle-routing, measured-route-safety, Class and ER).
+- Claim: one module holds two implementations of the same job, and the general one lives in a spatial-index file. They charge different ledgers (A measured random n=1,000: 28,488 against 9,182; reversed: 25,995 against 999), so a plain swap would move limit outcomes for ER's ink indexes (`er/route.ts`) and the Scene paint kernel (`src/scene/paint-kernels.ts:58/62`).
+- Evidence: code read; A's `r38/b2.ts` counts; B's scan finds no comparator left charging inside `Array.sort`.
+- Suggested change: keep `chargeComparisons` in a leaf of its own (for example `src/shared/counted-sort.ts`); have `buildInkTree` and the paint kernels call it and charge their per-level linear term explicitly so ledgers stay equal, or accept a measured ledger change with the ER/Class work sweep and the Flowchart paint-kernel corpus.
+- How to confirm: one sort implementation remains; ink-index tests pass; the work-count sweep shows no limit outcome change.
+
+Response:
+
+### R38-3. Minor. TRANS-18 no longer lists the per-family staging predicates, which remain, and the Flowchart/State identity check compares a descriptor with itself
+
+- Where (ef1896b7d): `TODO.md:381-388`; `src/graphical-staging-eligibility.ts:10-13` passes `{ flowchart: family, state: family }` into `src/graphical-staging-policy.ts:22-28`, which tests `family.layout === hooks.layout && family.lowerScene === hooks.lowerScene` with `hooks === family`; `GraphicalStagingHooks.swimlane` is never passed; near-copies of the predicate in `src/basalt/families/swimlane/svg.ts:23-29` and `agentflow/svg.ts:27-32`.
+- Claim: 69ad2146f removed "the per-family staging predicates and their hook-identity checks" from TRANS-18, but the code is still present (the comparison has been empty since fca3a2d3b, before this lane). CLAUDE.md keeps an Open-transitions entry until the old form is gone from code. The Flowchart/State identity test is always true on its one call site (`src/basalt/graph/public-staging.ts:15`, used by the sync installer and the lazy native resolver); the Swimlane and Agentflow copies compare against their own hooks.
+- Evidence: `git diff 88e1ab80d ef1896b7d -- TODO.md` (the removed line); code read by both reviewers.
+- Suggested change: restore the item in TRANS-18, or finish it: one shared eligibility predicate with family-specific extras, no hook-identity comparison, no `GraphicalStagingHooks` parameter.
+- How to confirm: removing the self-comparison changes no test or digest; `basalt-swimlane-family` and `basalt-agentflow-family` pass.
+
+Response:
