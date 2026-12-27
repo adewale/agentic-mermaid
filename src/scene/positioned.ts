@@ -8,7 +8,9 @@ import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
-import { certificationAsked } from '../shared/certification-ask.ts'
+import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
+import { captureRenderScope } from '../shared/render-scope.ts'
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { admitFamilyScene } from './admission.ts'
 import { ordinarySceneAssertionsEnabled, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
@@ -162,20 +164,51 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
  * specific to SVG, so its Scene proof cannot stand in for a layout proof. */
 export function validateOrdinaryPositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult, certify = false): PaintLayoutCertification | undefined {
   const chosen = positionedDirectProducer(request, layout, true)
-  if ('bypass' in chosen) {
-    if (!certify || request.appearance.inferredBackend !== 'default') return undefined
-    const plan = resolvedRenderExecutionPlanOf(request)
-    return plan.backend && isBuiltinDefaultBackend(plan.backend.backend) ? retained.get(layout)?.get(request)?.certification : undefined
-  }
+  if ('bypass' in chosen) return certify ? ordinarySceneCertification(request, layout) : undefined
   const drawing = drawPositionedDirect(request, layout, chosen, certify)
   return certify ? directCertification(request, layout, drawing) : undefined
 }
 
+function ordinarySceneCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification | undefined {
+  if (request.appearance.inferredBackend !== 'default') return undefined
+  const plan = resolvedRenderExecutionPlanOf(request)
+  return plan.backend && isBuiltinDefaultBackend(plan.backend.backend) ? retained.get(layout)?.get(request)?.certification : undefined
+}
+
+/** After verifying the ordinary drawing's limits, share one deferred proof
+ * between layout JSON and any SVG drawn by this same producer. Verify keeps
+ * its projection private. Take a new wrapper so the Scene and inspection
+ * indexed by the original layout result can be collected immediately. */
+export function lazyOrdinaryCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): (() => PaintLayoutCertification | undefined) | undefined {
+  const chosen = positionedDirectProducer(request, layout, true)
+  if ('bypass' in chosen) {
+    const certification = ordinarySceneCertification(request, layout)
+    return certification ? () => certification : undefined
+  }
+  const drawingLayout = { ...layout }, projection = retainedFamilyProjection(layout)
+  const scope = captureRenderScope()
+  return sharedProof(() => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() =>
+    directCertification(request, drawingLayout, drawPositionedDirect(request, drawingLayout, chosen, true), projection)))))
+}
+
+/** Release the positioned geometry after either consumer has certified it. */
+function sharedProof(produce: (() => PaintLayoutCertification) | undefined): () => PaintLayoutCertification | undefined {
+  let certification: PaintLayoutCertification | undefined
+  return () => {
+    if (produce) {
+      const run = produce
+      produce = undefined
+      certification = run()
+    }
+    return certification
+  }
+}
+
 /** A direct drawing's own evidence, including the viewport it actually emits. */
-function directCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, evidence: DirectDrawing): PaintLayoutCertification {
+function directCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, evidence: DirectDrawing, projection = retainedFamilyProjection(layout)): PaintLayoutCertification {
   const paint = evidence.paint!
   const { repaired, viewport } = directViewport(evidence)
-  return withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
+  return withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, projection, { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {

@@ -51,7 +51,7 @@ import type { ConfigDiagnostic } from '../types.ts'
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
-import { cachedLayoutOutput, layoutOutputKey, outputEvidence, retainLayoutOutput, verifyEvidenceEnabled, verifyKeeping, type LayoutOutput } from '../output-cache.ts'
+import { cachedLayoutOutput, layoutOutputKey, lazyEvidenceFor, outputEvidence, retainLayoutOutput, verifyEvidenceEnabled, verifyEvidenceLazy, verifyKeeping, type LayoutOutput } from '../output-cache.ts'
 import { stagedGraphLayout } from '../basalt/scene/selection.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
@@ -174,15 +174,16 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
   const asked = certificationAsked(request), evidence = verifyEvidenceEnabled()
   const key = !options.debug && (!asked || evidence) ? finishedLayoutKey(d.kind, request) : undefined
   const cached = key === undefined ? undefined : cachedLayoutOutput(key)
-  if (cached) {
-    const certification = evidence ? cached.layoutCertification : undefined
+  if (cached && key !== undefined) {
+    const lazy = !cached.layoutCertification && verifyEvidenceLazy() ? lazyEvidenceFor(key) : undefined
+    const certification = evidence ? cached.layoutCertification ?? (asked ? lazy?.() : undefined) : undefined
     if (certification) {
       if (request.renderOptions.layoutSafety === 'strict' && certification.status !== 'passed') throw new PaintLayoutCertificationError(certification)
       retainRenderedPaintCertification(cached.layout, certification)
       return cached
     }
     if (!asked) {
-      if (!d.kind.startsWith('family:') && resolvedRenderExecutionPlanOf(request).family.lowerScene) retainRenderedPaintCertification(cached.layout, lateLayoutCertificate(d.kind, request, options))
+      if (!d.kind.startsWith('family:') && resolvedRenderExecutionPlanOf(request).family.lowerScene) retainRenderedPaintCertification(cached.layout, lateLayoutCertificate(d.kind, request, options, lazy))
       return cached
     }
   }
@@ -193,8 +194,8 @@ export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: Re
 /** Keep verify's layout as the answer a layout JSON request with the same
  * inputs would compute. The optional certificate comes from validation of
  * the ordinary positioned drawing, using the layout receipt's paint rules. */
-export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification?: PaintLayoutCertification): void {
-  if (verifyKeeping().layout) keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), certification)
+export function retainVerifiedLayout(artifact: ProjectedFamilyArtifact, certification?: PaintLayoutCertification, lazy?: () => PaintLayoutCertification | undefined): void {
+  if (verifyKeeping().layout) keepFinishedLayout(artifact, finishedLayoutKey(artifact.rendered.kind, artifact.request), certification, lazy)
 }
 
 /** The cache key of a family's layout JSON on the positioned pipeline, when
@@ -205,21 +206,19 @@ function finishedLayoutKey(kind: ParsedDiagram['kind'], request: ResolvedRenderR
 }
 
 /** The one layout JSON store: the answer and its evidence, kept under `key`. */
-function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined, certification?: PaintLayoutCertification): LayoutOutput {
+function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined, certification?: PaintLayoutCertification, lazy?: () => PaintLayoutCertification | undefined): LayoutOutput {
   const output: LayoutOutput = { layout: artifact.rendered, ...outputEvidence(artifact.request, artifact.layoutResult.uncertifiedLayout),
     ...(certification ? { layoutCertification: certification } : {}) }
-  if (key !== undefined) retainLayoutOutput(key, output)
+  if (key !== undefined) retainLayoutOutput(key, output, lazy)
   return output
 }
 
-/** A layout's certificate read late: the request laid out again under the
- * ask (review R26-3), with request-local caches as the layout had, so the
- * relayout fills no process-wide cache. Its own function, so the closure
- * holds only these arguments and not the layout result its caller's other
- * closures capture. */
-function lateLayoutCertificate(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions): () => PaintLayoutCertification {
+/** Read verify's deferred proof when available. If it was never kept or
+ * has been evicted, lay the request out again under the ask (review R26-3).
+ * The receipt retains no drawing or positioned result. */
+function lateLayoutCertificate(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions, lazy?: () => PaintLayoutCertification | undefined): () => PaintLayoutCertification {
   const scope = captureRenderScope()
-  return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+  return () => lazy?.() ?? scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
     observeWork('certificate-rerender', 1)
     return positionedPaintCertification(request, positionResolvedFamily(kind, request, request.source, options))
   })))
