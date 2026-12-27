@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+// Registers the built-in families.
+import '../index.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { basaltGraphFinalSource } from '../basalt/scene/layout.ts'
 import { withPerformanceExperiments, PERFORMANCE_EXPERIMENTS } from '../experimental-performance.ts'
