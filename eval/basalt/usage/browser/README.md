@@ -86,7 +86,7 @@ Without `--edits` the runner writes the edit sequences with
 work directory; `--edits <file.jsonl>` takes any file in the frozen format.
 The full run is five page-open rounds (three of them also under `4g`, three
 also with the live preview) over 64 page-open diagrams, about 640 edit
-sequences and ten arms; expect three to four hours. Results go to
+sequences and ten arms; expect about two and a half hours on 4 vCPUs. Results go to
 `../am-usage-browser/results/<UTC stamp>/`: `raw.jsonl` (every sample),
 `meta.json` (revisions, versions, entry hashes, Chromium, machine, load
 average at start and end), `summary.json` and `report.md`. Rebuild the report
