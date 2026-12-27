@@ -71,9 +71,10 @@ Every gate and probe here that takes a pipeline takes one of three values
 
 They are the values of `g1b.ts capture --pipeline`, `kit-oracle.ts --pipeline`
 (arm B: `default` or `basalt`), `ci/digest.ts <checkout> <pipeline>` and the
-unit run's `AM_TEST_BACKEND`. `probe/cold.mjs` and `probe/profile.mjs` name
-their arms `public` (`current`) and `basalt` (Basalt's private public-render
-scope); `cold.mjs heap` compares the reference checkout's `current` (the
+unit run's `AM_TEST_BACKEND`. `probe/profile.mjs` names its arms `public`
+(`current`) and `basalt` (Basalt's private public-render scope);
+`probe/cold.mjs` times this head's public render (`head`) against the
+reference checkout's `current` (`reference`, decision 87); `cold.mjs heap` compares the reference checkout's `current` (the
 diagram is a Flowchart, whose old pipeline is deleted here) with `default`.
 
 The names do not prove what ran, so each tool observes, untimed, whether
@@ -98,8 +99,8 @@ graph-kit switch at `'current'` (the current pipeline), and arm B, the same
 call on Basalt (`--pipeline`, see [Pipelines](#pipelines)): Basalt where it
 serves the request (the synchronous staging scope, or the lazy async one for
 `svg-lazy:default`). A family whose old layout is deleted has no arm A: the
-oracle names it and leaves it out. `probe/cold.mjs` and
-`probe/profile.mjs` likewise time their `public` arm on the current pipeline. Output kinds: SVG with
+oracle names it and leaves it out. `probe/profile.mjs` likewise times its
+`public` arm on the current pipeline. Output kinds: SVG with
 the default style, `look:tufte`, the three sketch looks and
 `layoutSafety: 'strict'`, lazy async SVG, PNG, the resolved Scene, layout
 JSON and `verify`. Every SVG kind also compares the certificate's verdicts
@@ -128,9 +129,9 @@ and B then A), against each arm's cold output.
 `probe/cold.mjs paired cold` does, and prints per family the geometric-mean
 B/A ratio with a seeded 95% bootstrap interval, the A/A control and the
 per-input A/A band, which is how per-family G7 is read. Flowchart and State
-have no arm A since decision 71: their G7 is `probe/first-render-panel.ts`
-with two arms, a build of the reference checkout (`reference.ts`) as the base
-and a build of the head, each run as twin copies. A later package that
+have no arm A since decision 71: their G7 is `probe/cold.mjs paired`, this
+head against the reference checkout (`reference.ts`) in one process (decision
+87); `probe/first-render-panel.ts` compares a build of each, run as twin copies. A later package that
 gives Basalt its own Scene or PNG producer adds a `basalt` function to that
 kind in `KINDS`; nothing else changes. Like the other tools here it writes
 nothing to the repository and has no tests of its own. Each diagram costs
