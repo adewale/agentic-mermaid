@@ -190,4 +190,3 @@ function trackView(input: PlanInput, coords: readonly PlanCoord[], values: reado
   })
   return [...tracks.entries()].sort((a, b) => values[a[0]]! - values[b[0]]!).map(([coord, pieces]) => ({ axis: main, coord, pieces }))
 }
-
