@@ -12,6 +12,7 @@ import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
 import { withVerifyKeeping, type VerifyKeeping } from '../output-cache.ts'
 import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { isPlainRecord } from '../shared/plain-data.ts'
 import type { RenderOptions } from '../types.ts'
 import type { ParsedDiagram, VerifyOptions, VerifyResult } from '../agent/types.ts'
 
@@ -27,10 +28,17 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
 /** What verify keeps during one source tool: the SVG that render_svg, or
  * this preview's own render, draws when it takes the hosted options alone,
  * which verify then verifies under; never layout JSON, which no MCP tool
- * draws. describe, mutate and build keep nothing: no tool reads what their
- * verify drew. */
+ * draws. A preview passing no options, or an empty options object, renders
+ * under the hosted options alone. describe, mutate and build keep nothing: no
+ * tool reads what their verify drew. */
 function sourceToolKeeping(name: SourceToolName, args: Record<string, unknown>): VerifyKeeping {
-  return { svg: name === 'verify' || (name === 'preview' && args.options === undefined), layout: false }
+  return { svg: name === 'verify' || (name === 'preview' && passesNoOptions(args)), layout: false }
+}
+
+/** Whether a tool call's render options are absent or an empty object. An
+ * invalid options value counts as passed; its render refuses it. */
+function passesNoOptions(args: Record<string, unknown>): boolean {
+  return args.options === undefined || (isPlainRecord(args.options) && Object.keys(args.options).length === 0)
 }
 
 function sourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: boolean } & Record<string, unknown> {

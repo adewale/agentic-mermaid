@@ -111,6 +111,7 @@ const agentSteps: { shape: string, layouts: number, entries: number, families?: 
   // hosted options alone; verify cannot know what follows it.
   { shape: 'MCP verify, render_svg with options', layouts: 2, entries: 2, step: source => ({ verify: mcp('verify', { source }), svg: mcp('render_svg', { source, options: { padding: 30 } }) }) },
   { shape: 'MCP preview', layouts: 1, entries: 1, step: source => ({ preview: mcp('preview', { source }) }) },
+  { shape: 'MCP preview with empty options', layouts: 1, entries: 1, step: source => ({ preview: mcp('preview', { source, options: {} }) }) },
   { shape: 'MCP preview with options', layouts: 2, entries: 1, step: source => ({ preview: mcp('preview', { source, options: { padding: 30 } }) }) },
   // describe, mutate and build verify what they report on; no tool reads it.
   { shape: 'MCP describe, render_svg', layouts: 2, entries: 1, step: source => ({ describe: mcp('describe', { source }), svg: mcp('render_svg', { source }) }) },
