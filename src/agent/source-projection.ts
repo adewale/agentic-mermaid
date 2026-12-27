@@ -76,9 +76,10 @@ import { describeMermaidFacts } from './facts.ts'
 import { parseRegisteredMermaid } from './parse.ts'
 import { serializeBodyStatements, serializeMermaid, wrapperPrefix } from './serialize.ts'
 import { sameSourceMeaning } from './source-mutation.ts'
-import type { DiagramBody, ParsedDiagram, Result, SourceMap } from './types.ts'
+import type { DiagramBody, ParsedDiagram, Result, SourceMap, ValidDiagram } from './types.ts'
 import { err, ok } from './types.ts'
 import { getFamily } from './families.ts'
+import { upstreamRejectedStatements } from './upstream-rejected-syntax.ts'
 
 /** How a source-preserving edit of a structured body was written. */
 export interface SourceEditPreservation {
@@ -300,6 +301,9 @@ interface LineReader {
    * read as nothing alone, since it applies only to what an earlier line
    * declares (a flowchart `click B` after `A --> B`). */
   after(context: readonly string[], text: string): Map<string, number> | undefined
+  /** Whether a statement on its own holds syntax our reader reads and pinned
+   * Mermaid rejects (the family's UNSUPPORTED_SYNTAX rule on its lines). */
+  rejected(text: string): boolean
 }
 
 const closesBlock = (statement: string) => statement.trim() === 'end' || statement.trim() === '}'
@@ -320,6 +324,7 @@ function difference(found: ReadonlyMap<string, number> | undefined, base: Readon
 function lineReader(wrapper: string, header: string, body: readonly string[]): LineReader {
   const cache = new Map<string, Map<string, number> | undefined>()
   const sources = new Map<string, Map<string, number> | undefined>()
+  const rejections = new Map<string, boolean>()
   const read = (source: string): Map<string, number> | undefined => {
     if (!sources.has(source)) {
       const parsed = parseRegisteredMermaid(source)
@@ -383,6 +388,14 @@ function lineReader(wrapper: string, header: string, body: readonly string[]): L
     },
     opensBrace(text) {
       return /\{\s*$/.test(text) && read(`${wrapper}${header}\n${text}`) === undefined && read(`${wrapper}${header}\n${text}\n}`) === undefined
+    },
+    rejected(text) {
+      if (!rejections.has(text)) {
+        const source = `${wrapper}${header}\n${text}`, parsed = parseRegisteredMermaid(source)
+        const first = `${wrapper}${header}`.split(/\r\n?|\n/).length + 1
+        rejections.set(text, parsed.ok && upstreamRejectedStatements(parsed.value as ValidDiagram, source).some(statement => statement.line !== undefined && statement.line >= first))
+      }
+      return rejections.get(text)!
     },
     opens(text) {
       const alone = read(`${wrapper}${header}\n${text}`)
@@ -985,7 +998,9 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
   }
   // A new statement inside a block no authored line opens is written like
   // an authored sibling (`Class : member`), that line with its changed
-  // tokens replaced.
+  // tokens replaced. Where the sibling's form cannot carry it (a colon in
+  // Class `Name : member` text, which Mermaid 12.2.0 rejects), the block is
+  // reopened around it as the canonical writer spells it.
   const analogous = (index: number): string | undefined => {
     if (!implicit?.size) return undefined
     const depth = depthOf(c1[index]!)
@@ -996,9 +1011,16 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
     let end = open + 1
     while (end < c1.length && (!c1[end]!.trim() || depthOf(c1[end]!) > depthOf(c1[open]!))) end++
     const siblings = Array.from({ length: end - open - 1 }, (_, offset) => open + 1 + offset).filter(at => at !== index && depthOf(c1[at]!) === depth && (sourceOf.get(at) ?? -1) >= 0 && owner[sourceOf.get(at)!]! >= 0).sort((a, b) => Math.abs(a - index) - Math.abs(b - index))
+    let reopen: number | undefined
     for (const at of siblings) {
       const line = owner[sourceOf.get(at)!]!, written = spliceLine(plan.text.get(line) ?? lines[line]!.text, c0[sourceOf.get(at)!]!, c1[index]!)
-      if (written !== undefined) return written
+      if (written === undefined) continue
+      if (!reader.rejected(written.trim())) return written
+      reopen ??= line
+    }
+    if (reopen !== undefined && end < c1.length && closesBlock(c1[end]!)) {
+      const indent = leading(lines[reopen]!.text), step = leading(c1[index]!).slice(leading(c1[open]!).length)
+      return [c1[open]!, c1[index]!, c1[end]!].map((text, at) => indent + (at === 1 ? step : '') + text.trim()).join(lines[reopen]!.eol || '\n')
     }
     stranded ??= `the new statement ${quote(c1[index]!)} belongs to a block written as separate lines, and no authored sibling line can be respelled for it`
     return undefined
