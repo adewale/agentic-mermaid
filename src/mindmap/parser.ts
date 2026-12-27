@@ -168,12 +168,12 @@ function* mindmapStatements(rawLines: readonly string[], from: number): Generato
     }
     // Keep each break in a shape's description, not the indentation after
     // it; a `%%` line in it is a comment, as upstream.
-    if (scanNodeFrame(raw.trimStart()) === 'open') {
+    if (statementFrame(raw.trimStart()) === 'open') {
       const comment = (line: string): boolean => /^\s*%%/.test(line)
       joined ??= rawLines.map(line => comment(line) ? '' : line).join('\n')
       lineStarts ??= rawLines.reduce<number[]>((starts, line, at) => (starts.push(at === 0 ? 0 : starts[at - 1]! + (comment(rawLines[at - 1]!) ? 0 : rawLines[at - 1]!.length) + 1), starts), [])
       const begin = lineStarts[index]! + raw.length - raw.trimStart().length
-      const frame = scanNodeFrame(joined.slice(begin))
+      const frame = statementFrame(joined.slice(begin))
       if (frame && frame !== 'open') {
         const end = index + joined.slice(begin, begin + frame.end).split('\n').length - 1
         raw = [rawLines[index]!.trimEnd(), ...rawLines.slice(index + 1, end + 1).filter(line => !comment(line)).map(line => line.trim())].join('\n')
@@ -216,17 +216,39 @@ export function mindmapNestedShapeLines(source: string): number[] {
 const MINDMAP_QUOTE = '"'
 
 /** Just past the closing quote of the quoted label whose opening quote is at
- * `at`, or -1 when the source ends before it closes. */
-function mindmapQuotedLabelEnd(source: string, at: number): number {
-  const closing = source.indexOf(MINDMAP_QUOTE, at + 1)
-  return closing < 0 ? -1 : closing + 1
+ * `at`, or -1 when the source ends before it closes. With `escapes`, the
+ * reading of a statement the strict one does not make valid: a backslash
+ * takes the next character, so `\"` is a quote in the text. Pinned Mermaid
+ * rejects such source and verify reports it (mindmapNonportableTextLines);
+ * the writer never writes `\"`, so its output always reads strictly. */
+function mindmapQuotedLabelEnd(source: string, at: number, escapes = false): number {
+  if (!escapes) {
+    const closing = source.indexOf(MINDMAP_QUOTE, at + 1)
+    return closing < 0 ? -1 : closing + 1
+  }
+  for (let end = at + 1; end < source.length; end++) {
+    if (source[end] === '\\') end++
+    else if (source[end] === MINDMAP_QUOTE) return end + 1
+  }
+  return -1
 }
 
 interface NodeFrame { id: string; label: string; shape: MindmapShape; end: number }
 
 function readNodeFrame(source: string): NodeFrame | null {
-  const frame = scanNodeFrame(source)
+  const frame = statementFrame(source)
   return frame === 'open' ? null : frame
+}
+
+/** The first shape of the statement at the start of `source`, read with
+ * Mermaid's quoted label; only when that leaves the statement's line
+ * unfinished, read with escapes in its quoted label (mindmapQuotedLabelEnd). */
+function statementFrame(source: string): NodeFrame | 'open' | null {
+  const ends = (frame: NodeFrame | 'open' | null): boolean => frame === 'open' || frame !== null && /^[ \t]*(?:%%|\r?\n|$)/.test(source.slice(frame.end))
+  const strict = scanNodeFrame(source)
+  if (ends(strict)) return strict
+  const escaped = scanNodeFrame(source, true)
+  return ends(escaped) ? escaped : strict
 }
 
 /** Read the first shape boundary in the same states as Mindmap's lexer:
@@ -234,7 +256,7 @@ function readNodeFrame(source: string): NodeFrame | null {
  * and a quote at the beginning of the description protects delimiters.
  * `open` when the source ends before the shape closes.
  */
-function scanNodeFrame(source: string): NodeFrame | 'open' | null {
+function scanNodeFrame(source: string, escapes = false): NodeFrame | 'open' | null {
   const opening = source.match(/^([^()[{}]*?)(\(\(|\{\{|\[|\)\)|\)|\()/)
   if (!opening) return null
   const opener = opening[2]!
@@ -245,7 +267,7 @@ function scanNodeFrame(source: string): NodeFrame | 'open' | null {
     if (closing < 0) return 'open'
     end = closing + 2
   } else if (source[begin] === MINDMAP_QUOTE) {
-    end = mindmapQuotedLabelEnd(source, begin)
+    end = mindmapQuotedLabelEnd(source, begin, escapes)
     if (end < 0) return 'open'
   } else {
     while (end < source.length && !/[)\](}]/.test(source[end]!)) end++
@@ -276,9 +298,15 @@ export function stripMindmapComment(line: string, shapedLabel = true): string {
     const comment = line.indexOf('%%', line.length - trimmed.length + closed)
     return comment < 0 ? line : line.slice(0, comment)
   }
+  // Mermaid's quoted label, unless that leaves a quote open on the line.
+  let escapes = false
+  for (let at = line.indexOf(MINDMAP_QUOTE); at >= 0; at = line.indexOf(MINDMAP_QUOTE, at)) {
+    at = mindmapQuotedLabelEnd(line, at)
+    if (at < 0) { escapes = true; break }
+  }
   for (let index = 0; index < line.length - 1; index++) {
     if (line[index] === MINDMAP_QUOTE) {
-      const end = mindmapQuotedLabelEnd(line, index)
+      const end = mindmapQuotedLabelEnd(line, index, escapes)
       if (end < 0) return line
       index = end - 1
       continue
@@ -473,9 +501,11 @@ export function mindmapNonportableTextLines(source: string): Array<{ line: numbe
     const node = readNode(text)?.node
     const payload = readNodeFrame(text)?.label
     // Mermaid's Markdown String holds no quote or backtick; ours reads one to
-    // its closing delimiter. A quoted label holds no quote (MINDMAP_QUOTE),
-    // and a backtick in it is text.
-    const unprotectedText = text.includes('%%{') || payload?.startsWith('"`') === true && /["`]/.test(payload.slice(2, -2))
+    // its closing delimiter. A quoted label holds a quote only when read with
+    // escapes (statementFrame); a backtick in it is text.
+    const unprotectedText = text.includes('%%{') || payload !== undefined && (payload.startsWith('"`')
+      ? /["`]/.test(payload.slice(2, -2))
+      : payload.startsWith(MINDMAP_QUOTE) && payload.slice(1, -1).includes(MINDMAP_QUOTE))
     const problem = unprotectedText ? 'Mindmap label delimiters need grammar escapes for pinned Mermaid; the writer preserves their literal text'
       : node ? mindmapSerializationProblem({ root: { ...node, children: [] } }, `mindmap\n${text}`)
       : /^::/.test(text) && text.includes('%%{') ? 'Mindmap decoration contains a directive opener with no portable spelling that preserves its text' : undefined
