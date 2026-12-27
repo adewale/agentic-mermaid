@@ -259,7 +259,18 @@ export function retainLayoutOutput(key: string, output: LayoutOutput, lazy?: Def
  * caller. */
 export function evidenceCopy(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
-  const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
+  if (Array.isArray(value)) {
+    const copy = value.map(evidenceCopy)
+    return Object.isFrozen(value) ? Object.freeze(copy) : copy
+  }
+  // Detaching verification as well as two receipts can copy many small
+  // boxes. Build the same plain record without a temporary pair per field.
+  const copy: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    const item = evidenceCopy((value as Record<string, unknown>)[key])
+    if (key === '__proto__') Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true })
+    else copy[key] = item
+  }
   return Object.isFrozen(value) ? Object.freeze(copy) : copy
 }
 
