@@ -128,6 +128,7 @@ export function buildReport(records: readonly RawRecord[], meta: Meta): { summar
     const edit = new Map() as Grid, first = new Map() as Grid
     const pooled = new Map<string, number[]>(), stepFailures = new Map<string, { failed: number; total: number }>()
     const familyOf = new Map<string, string>()
+    const ran = [...new Set(previews.map(record => record.round))].sort((a, b) => a - b)
     for (const record of previews) {
       familyOf.set(record.id, record.family)
       const failed = record.failure ?? record.steps.find(step => !step || step.failure)?.failure ?? (record.steps.some(step => !step) ? 'missing' : undefined)
@@ -136,9 +137,9 @@ export function buildReport(records: readonly RawRecord[], meta: Meta): { summar
       tally.total += record.steps.length
       tally.failed += record.steps.filter(step => !step || step.failure).length
       stepFailures.set(`${record.arm}|${record.family}`, tally)
-      put(first, record.arm, record.id, record.round, rounds, failed ?? latency[0]!)
+      put(first, record.arm, record.id, ran.indexOf(record.round), ran.length, failed ?? latency[0]!)
       if (record.steps.length > 1) {
-        put(edit, record.arm, record.id, record.round, rounds, failed ?? latency.slice(1).reduce((a, b) => a + b, 0) / (latency.length - 1))
+        put(edit, record.arm, record.id, ran.indexOf(record.round), ran.length, failed ?? latency.slice(1).reduce((a, b) => a + b, 0) / (latency.length - 1))
         if (!failed) pooled.set(`${record.arm}|${record.family}`, [...(pooled.get(`${record.arm}|${record.family}`) ?? []), ...latency.slice(1)])
       }
     }
@@ -158,7 +159,7 @@ export function buildReport(records: readonly RawRecord[], meta: Meta): { summar
       }
       return out
     }
-    summary.editLatency = section('Live preview: per-edit latency to SVG in the DOM', edit, 'Warm editor page, no debounce. Unit: an edit sequence; its value is the mean over steps after the first; median over sequences of the median over rounds. p95 pools single steps of succeeding sequences over all rounds. (n) counts sequences.', true)
+    summary.editLatency = section('Live preview: per-edit latency to SVG in the DOM', edit, `Warm editor page, no debounce, ${ran.length} rounds. Unit: an edit sequence; its value is the mean over steps after the first; median over sequences of the median over rounds. p95 pools single steps of succeeding sequences over all rounds. (n) counts sequences.`, true)
     summary.firstInEditor = section('Live preview: first render in an open editor (step 0)', first, 'The sequence\'s initial source in the already loaded page: includes any family code the page has not fetched yet.', false)
     const tallies: Record<string, unknown> = {}
     for (const [key, tally] of stepFailures) tallies[key] = tally

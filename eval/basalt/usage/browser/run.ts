@@ -23,6 +23,7 @@ const USAGE = `Usage: bun eval/basalt/usage/browser/run.ts [--quick] [options]
   --families <a,b,...>    subset of families
   --rounds <n>            interleaved rounds (default 5; quick 2)
   --throttled-rounds <n>  rounds that also open pages under the 4g profile (default 3; quick 0)
+  --preview-rounds <n>    rounds that also run the live preview (default 3; quick 2)
   --max-sequences <n>     sequences per family (default all; quick 2)
   --seed <n>              order and bootstrap seed (default 651)
   --bootstrap <n>         bootstrap resamples (default 2000; quick 400)
@@ -52,7 +53,7 @@ if (arg('--report')) {
 const quick = argv.includes('--quick'), verbose = argv.includes('--verbose')
 const repoRoot = resolve(import.meta.dir, '../../../..')
 const work = resolve(arg('--work') ?? join(repoRoot, '..', 'am-usage-browser'))
-const rounds = int('--rounds', quick ? 2 : 5), throttledRounds = int('--throttled-rounds', quick ? 0 : 3)
+const rounds = int('--rounds', quick ? 2 : 5), throttledRounds = int('--throttled-rounds', quick ? 0 : 3), previewRounds = Math.min(rounds, int('--preview-rounds', quick ? 2 : 3))
 const seed = int('--seed', 651), iterations = int('--bootstrap', quick ? 400 : 2000), maxSequences = int('--max-sequences', quick ? 2 : Number.MAX_SAFE_INTEGER)
 const families = list('--families') ?? (quick ? new Set(['flowchart', 'sequence', 'pie']) : undefined)
 if (rounds < 1) throw new Error('--rounds must be at least 1')
@@ -112,6 +113,7 @@ const meta: Meta = {
   mainSha,
   profiles: Object.fromEntries(profiles.map(id => [id, NETWORK_PROFILES[id]])),
   throttledRounds,
+  previewRounds,
   chromium: browser.version(),
   machine: { cpus: cpus().length, cpuModel: cpus()[0]?.model, memoryGB: Math.round(totalmem() / 2 ** 30), loadAverageStart: loadavg() },
   corpus: { diagrams: diagrams.length, undetected: undetected.length, openCases: cases.map(c => ({ key: c.key, id: c.diagram.id, bytes: c.diagram.bytes })) },
@@ -137,7 +139,7 @@ try {
         if (++done % 50 === 0) console.error(`[round ${round + 1}/${rounds}] open ${profileId} ${done}/${units.length}`)
       }
     }
-    if (sequences.length) {
+    if (sequences.length && round < previewRounds) {
       const order = shuffle(sequences, random)
       for (const arm of shuffle(arms, random)) {
         console.error(`[round ${round + 1}/${rounds}] preview ${arm.id}`)

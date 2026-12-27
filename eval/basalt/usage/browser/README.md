@@ -84,14 +84,14 @@ bun eval/basalt/usage/browser/run.ts --edits ../am-usage-browser/sequences.jsonl
 
 `eval/basalt/usage/sequences.ts` is the sibling edit-sequence generator; any
 file in the frozen format works. Without `--edits` only page-open is measured.
-The full run is five rounds (three of them also under `4g`) over 64 page-open
+The full run is five page-open rounds (three of them also under `4g`, three also with the live preview) over 64 page-open
 diagrams and ten arms; expect a few hours. Results go to
 `../am-usage-browser/results/<UTC stamp>/`: `raw.jsonl` (every sample),
 `meta.json` (revisions, versions, entry hashes, Chromium, machine, load
 average at start and end), `summary.json` and `report.md`. Rebuild the report
 from raw records with `--report <dir>/raw.jsonl`. Nothing is written to the
 repository. `--help` lists every option (`--arms`, `--families`, `--rounds`,
-`--throttled-rounds`, `--max-sequences`, `--seed`, `--wait-for <lock>`).
+`--throttled-rounds`, `--preview-rounds`, `--max-sequences`, `--seed`, `--wait-for <lock>`).
 
 ## Limits
 
