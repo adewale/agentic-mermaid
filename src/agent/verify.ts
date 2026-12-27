@@ -457,7 +457,7 @@ function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: Resolv
   const certify = verifyEvidenceEnabled() && keeping.layout && keeping.svg
   try {
     const defer = certify && verifyEvidenceLazy()
-    const ordinary = validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult, certify && !defer)
+    const ordinary = defer ? undefined : validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult, certify)
     const lazy = defer ? lazyOrdinaryCertification(artifact.request, artifact.layoutResult) : undefined
     if (lazy) privateLayouts.add(artifact.rendered)
     retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.layoutResult, ordinary, lazy)
