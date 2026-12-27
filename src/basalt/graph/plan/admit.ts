@@ -42,15 +42,29 @@ export function rejectCoupledPlan(plan: GapPlanReport): boolean {
  * A self-loop or an explicit curve has no two-face gap ordering. */
 export function componentPlanEligible(state: RouteStorage): boolean {
   if (!state.ownsLayoutInputs() || customTextMeasurementActive()) return false
-  const captions = new Map<string, Set<string>>()
+  // A pure fan with a group or captions has one shared decision. There
+  // is no independent component to keep if the fan must fall back.
+  const first = state.edges[0]
+  if (first && state.features.fans &&
+      (state.groups.length || state.edges.some(e => e.presentation.label)) &&
+      (state.edges.every(e => e.from === first.from) || state.edges.every(e => e.to === first.to))) return false
+  // Different label ownership on a repeated or reciprocal pair cannot be
+  // decided one edge at a time. Keep a symmetric endpoint-pair index.
+  const pairs = new Map<string, Map<string, boolean>>()
+  const incoming = new Set<string>()
   for (const { presentation: e } of state.edges) {
     if (e.curve || e.source === e.target) return false
-    if (!e.label) continue
-    if (captions.get(e.source)?.has(e.target)) return false
-    const sources = captions.get(e.target)
-    if (sources && !state.groups.length) return false
-    if (sources) sources.add(e.source)
-    else captions.set(e.target, new Set([e.source]))
+    const labelled = Boolean(e.label)
+    const previous = pairs.get(e.source)?.get(e.target)
+    const opposite = pairs.get(e.target)?.get(e.source)
+    if (previous !== undefined && previous !== labelled) return false
+    if (opposite !== undefined && (opposite || labelled)) return false
+    let row = pairs.get(e.source)
+    if (!row) pairs.set(e.source, row = new Map())
+    row.set(e.target, labelled)
+    if (!labelled) continue
+    if (!state.groups.length && incoming.has(e.target)) return false
+    incoming.add(e.target)
   }
   return true
 }
