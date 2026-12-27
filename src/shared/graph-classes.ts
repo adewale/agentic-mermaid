@@ -13,8 +13,14 @@ export function appendGraphClass(assignments: Map<string, string>, id: string, n
   assignments.set(id, appendClassName(assignments.get(id), name))
 }
 
-/** Whether `classDef default` styles this box. As in Mermaid, it styles every
- *  node, and no group, note or collapsed flow. */
-export function takesDefaultClass(node: Pick<MermaidNode, 'floatingNoteId' | 'noDefaultClass'>): boolean {
-  return !node.noDefaultClass && node.floatingNoteId === undefined
+/** Whether authored classes and `style` paint this node. State start, end,
+ *  fork and join markers keep their own paint. */
+export function takesAuthoredPaint(node: Pick<MermaidNode, 'shape'>): boolean {
+  return node.shape !== 'state-start' && node.shape !== 'state-end' && node.shape !== 'state-fork' && node.shape !== 'state-join'
+}
+
+/** Whether `classDef default` styles this node. As in Mermaid, it styles every
+ *  node that takes authored paint, and no group, note or collapsed flow. */
+export function takesDefaultClass(node: Pick<MermaidNode, 'shape' | 'floatingNoteId' | 'noDefaultClass'>): boolean {
+  return takesAuthoredPaint(node) && !node.noDefaultClass && node.floatingNoteId === undefined
 }

@@ -19,7 +19,7 @@ import { mkCanvas } from './canvas.ts'
 import { classifyRoutes } from '../route-contracts.ts'
 import { displayText } from '../multiline-utils.ts'
 import { wrapText } from './wrap.ts'
-import { resolveNodeInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
+import { resolveNodeInlineStyle, resolveGroupInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
 
 /**
  * Convert a parsed MermaidGraph into an AsciiGraph ready for grid layout.
@@ -159,7 +159,7 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
     canvas.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `node:${node.name}:style:${property}`, message: `Node ${node.name} style ${property} projects to a terminal card with text and border ink; its graphical fill, typography and dimensions remain source data.` })
   }
   if (containerKind === 'subgraph') for (const group of subgraphs) {
-    for (const property of Object.keys(resolveNodeInlineStyle(group.id, parsed) ?? {})) {
+    for (const property of Object.keys(resolveGroupInlineStyle(group.id, parsed) ?? {})) {
       canvas.report({ code: 'TERMINAL_FAMILY_PROJECTION', feature: `subgraph:${group.id}:style:${property}`, message: `Subgraph ${group.id} style ${property} is preserved in source. The terminal draws its title and cell border.` })
     }
   }
