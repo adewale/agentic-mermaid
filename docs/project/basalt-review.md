@@ -4152,3 +4152,26 @@ Response: fixed in `f60e9ac7c` (test deleted; the preload guard stays); integrat
 - How to confirm: TRANS-18 names both old forms `pipelines.ts` reads.
 
 Response: fixed in `f60e9ac7c` (TRANS-18 names the private layout scope); integrated in batch 11.
+
+## Round 40 — 2026-12-27: local merge 4a7089dc2 of `basalt/agent-step` 0edee6bf0 (unintegrated) with basalt-backend 2b38edc13 (lazy-depth, R39 fixes), against round 39's 3cbc34a17
+
+The correctness reviewer found no finding: cached and uncached answers (verify, SVG, layout JSON, both receipts, late certificates) were equal over 656 real diagrams in 8 option sets, about 1,900 generated and 104 hand-picked cases, with the cache hit in 655 of 656; stored data is plain and copied both ways; graphical and layout keys cannot collide; strict, debug and certificate-asking requests bypass the layout cache; the lazy-depth change leaves no reference to the deleted modules and keeps retries to the host. Two findings on `basalt/agent-step` survived cross-examination and the integrator's check.
+
+### R40-1. Important. Verify's stored entries are read only by bare library calls; MCP and Code Mode still lay out two or three times per step
+
+- Where (4a7089dc2): `src/agent/verify.ts:421` (`retainPositionedOutputs`); `src/graphical-render.ts:343` (a hit is used only if it holds a certificate or none is asked); `src/agent/family-layouts.ts:169` (no layout key when a certificate is asked); `src/mcp/source-tools.ts:100` (MCP `verify` calls `verifyMermaid(parsed.value, options)` while `render_svg` and `preview` use `svgOptions(args)` with `HOSTED_RENDER_OPTIONS`); `src/mcp/facade.ts:625` (Code Mode runs every `*WithReceipt` call under `withCertificationAsked('report')`).
+- Claim: the change's contract ("an agent's verify, SVG and layout JSON lay the source out once") holds only for library calls with no certificate ask and the same options. On the surfaces agents call, verify's entries are never used, and each successful verify now fills two of the 256 LRU slots nobody reads: an MCP verify + render_svg step takes 3 slots where it took 1, so the cache holds about a third as many reusable answers. Layout counts on those paths are no worse than at 3cbc34a17. Verify's certificate cannot be stored: it differs from a certified plain render on all 656 real diagrams.
+- Evidence (60 real Flowchart/State diagrams, `request-layout` count per step): library 1 (60 SVG and 60 layout hits); library with receipts read 3; Code Mode local 3 (hits redrawn); Code Mode hosted 3 (misses); MCP verify then render_svg 2 (misses); MCP preview 2 (misses).
+- Suggested change: either align the MCP surfaces so the stored entries are read, or do not store from verify until a surface that reads them is measured; state the contract as it is; add the Code Mode and MCP call shapes to `src/__tests__/output-cache.test.ts`. Cross-examination: aligning needs MCP `verify` to verify the source text with the hosted options (655 of 656 hits; verifying the parsed diagram keys on the serialized source and hits 29), which leaves its reported payload unchanged on all 656 real diagrams; a step whose render passes its own options would still miss. Routing `preview` through `renderAndVerifyMermaid` is not neutral: it asks certification with `refuse`, so a failing certificate would throw where `preview` returns an SVG today.
+- How to confirm: per-step `request-layout` counts and cache events for the six call shapes above; after a fix, the MCP rows show 1 layout with hits, or the test records why they cannot.
+
+Response:
+
+### R40-2. Minor. The cache-entry evidence is assembled in three places, and the layout half of verify's store lives outside the layout module
+
+- Where (4a7089dc2): `src/graphical-render.ts:373-384` (`retainPositionedOutputs`, building a graphical and a layout entry), `src/graphical-render.ts:386-396` (`retainRenderedOutput`), `src/agent/family-layouts.ts:178` (`finishedFamilyLayout`'s miss path); `src/output-cache.ts` imports `stagedGraphLayout` for the layout key while the graphical key takes its pipeline from the caller.
+- Claim: `layoutDecisions`, `layoutOptimization` and `uncertifiedLayout` are put together at three sites, two of which build layout entries; a receipt field added at one and missed at another would make a verify-stored entry answer differently from a render-stored one. No difference today (parity runs above all equal); structure only.
+- Suggested change: one helper for the evidence record; one layout store in `family-layouts.ts` used by verify and by the miss path; pass the layout pipeline into `layoutOutputKey` as `graphicalOutputKey` takes its pipeline.
+- How to confirm: one construction site for the record; `output-cache.test.ts` and `property-output-cache-soundness.test.ts` pass.
+
+Response:
