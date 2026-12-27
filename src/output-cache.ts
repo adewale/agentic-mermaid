@@ -5,12 +5,12 @@
 // drawing or certifying again.
 //
 // A request keeps the outputs it finished. Verify lays a request out once and
-// draws it, so it keeps the SVG and the layout JSON an ordinary request with
-// the same inputs would produce; an
-// agent's verify, SVG render and layout JSON of one source then lay it out
-// once. A surface whose later calls cannot read one of them has verify keep
-// less (`withVerifyKeeping`). Terminal output, the resolved Scene and verify's
-// own result are not cached.
+// draws it, and keeps the SVG and the layout JSON an ordinary request with the
+// same inputs would produce when the surface calling it says a following call
+// on it reads them (`withVerifyKeeping`): the library's verify keeps both, so
+// an agent's verify, SVG render and layout JSON of one source lay it out once.
+// Anywhere else verify keeps nothing. Terminal output, the resolved Scene and
+// verify's own result are not cached.
 
 import type { RenderedLayout } from './agent/types.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
@@ -65,18 +65,26 @@ export interface LayoutOutput extends OutputEvidence {
 /** Which of its finished outputs verify keeps for later calls. */
 export interface VerifyKeeping { readonly svg: boolean; readonly layout: boolean }
 
-let keeping: VerifyKeeping = { svg: true, layout: true }
+const KEEP_NOTHING: VerifyKeeping = Object.freeze({ svg: false, layout: false })
+let keeping: VerifyKeeping | undefined
 
-/** Run `run` with verify keeping only the outputs a later call of the same
- * surface can read: an entry nobody reads would only take a slot. */
+/** Run `run` with verify keeping the outputs a following call of the
+ * surface opening the scope reads. Outside every scope verify keeps nothing:
+ * an entry nobody reads would only take a slot. */
 export function withVerifyKeeping<T>(keep: VerifyKeeping, run: () => T): T {
   const previous = keeping
   keeping = keep
   try { return run() } finally { keeping = previous }
 }
 
-/** What verify keeps in the current scope: both outputs unless a surface said otherwise. */
-export function verifyKeeping(): VerifyKeeping { return keeping }
+/** `withVerifyKeeping`, unless a surface has already opened a scope: the
+ * library's own default, which a surface built on the library overrides. */
+export function withDefaultVerifyKeeping<T>(keep: VerifyKeeping, run: () => T): T {
+  return keeping ? run() : withVerifyKeeping(keep, run)
+}
+
+/** What verify keeps in the current scope: nothing outside one. */
+export function verifyKeeping(): VerifyKeeping { return keeping ?? KEEP_NOTHING }
 
 const MAX_ENTRIES = 256
 const MAX_WEIGHT = 32 * 1024 * 1024
@@ -149,10 +157,12 @@ export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined 
 /** Keep the cache's own copy of a finished render's output and evidence.
  * With `ifAbsent`, an entry already kept (which may hold a certificate) stays. */
 export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAbsent = false): void {
-  if (ifAbsent && outputs.has(key)) return
+  const kept = outputs.has(key)
+  if (ifAbsent && kept) return
   const weight = key.length * 2 + output.svg.length * 2 + 4096
-  if (weight > MAX_WEIGHT) observeCache('graphical-output', 'store-skipped', 'weight-limit')
-  else outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
+  if (weight > MAX_WEIGHT) return observeCache('graphical-output', 'store-skipped', 'weight-limit')
+  outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
+  observeCache('graphical-output', 'store', kept ? 'replace' : undefined)
 }
 
 /** A fresh copy of a cached layout JSON answer for one caller. */
@@ -167,8 +177,9 @@ export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
 export function retainLayoutOutput(key: string, output: LayoutOutput): void {
   if (outputs.has(key)) return
   const copy = evidenceCopy(output) as LayoutOutput, weight = key.length * 2 + 4096 + residency(copy)
-  if (weight > MAX_WEIGHT) observeCache('layout-output', 'store-skipped', 'weight-limit')
-  else outputs.set(key, copy, weight)
+  if (weight > MAX_WEIGHT) return observeCache('layout-output', 'store-skipped', 'weight-limit')
+  outputs.set(key, copy, weight)
+  observeCache('layout-output', 'store')
 }
 
 /** Receipt evidence and layout JSON are records, arrays and primitives. A

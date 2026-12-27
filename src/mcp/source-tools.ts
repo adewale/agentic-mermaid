@@ -9,7 +9,7 @@ import { editToolEnvelope } from './edit-tools.ts'
 import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
 import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
-import { withVerifyKeeping } from '../output-cache.ts'
+import { withVerifyKeeping, type VerifyKeeping } from '../output-cache.ts'
 import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import type { RenderOptions } from '../types.ts'
@@ -21,6 +21,19 @@ export type SourceToolName = 'render_svg' | 'render_ascii' | 'verify' | 'describ
  * runtime-neutral tool that parses and lays out a diagram. Adapters check
  * their own arguments and caps first and own the catch for a thrown error. */
 export function runSourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: boolean } & Record<string, unknown> {
+  return withVerifyKeeping(sourceToolKeeping(name, args), () => sourceTool(name, args))
+}
+
+/** What verify keeps during one source tool: the SVG that render_svg, or
+ * this preview's own render, draws when it takes the hosted options alone,
+ * which verify then verifies under; never layout JSON, which no MCP tool
+ * draws. describe, mutate and build keep nothing: no tool reads what their
+ * verify drew. */
+function sourceToolKeeping(name: SourceToolName, args: Record<string, unknown>): VerifyKeeping {
+  return { svg: name === 'verify' || (name === 'preview' && args.options === undefined), layout: false }
+}
+
+function sourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: boolean } & Record<string, unknown> {
   const source = args.source as string
   switch (name) {
     case 'render_svg': {
@@ -76,11 +89,11 @@ export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
 }
 
 /** The MCP verify payload for source, verifying the source text under the
- * hosted render policy, as render_svg and preview draw it: verify keeps the
- * SVG it drew for their render of the same source to read. The policy changes
- * none of verify's findings. MCP draws no layout JSON, so verify keeps none. */
+ * hosted render policy, as render_svg and preview draw it, so their render of
+ * the same source can read the SVG verify kept. The policy changes none of
+ * verify's findings. */
 function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, unknown> {
-  return withVerifyKeeping({ svg: true, layout: false }, () => verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } }, true))
+  return verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } }, true)
 }
 
 /** The verify payload for source; `am verify` prints the same payload,

@@ -6,7 +6,7 @@ export type PerformanceCacheOwner = 'graphical-output' | 'layout-output'
 export type PerformanceObservation =
   | { readonly version: 1; readonly kind: 'scope'; readonly owner: 'graphical' }
   | { readonly version: 1; readonly kind: 'cache'; readonly owner: PerformanceCacheOwner
-    readonly outcome: 'hit' | 'miss' | 'bypass' | 'store-skipped'; readonly reason?: string; readonly detail?: string }
+    readonly outcome: 'hit' | 'miss' | 'bypass' | 'store' | 'store-skipped'; readonly reason?: string; readonly detail?: string }
   | { readonly version: 1; readonly kind: 'fallback'; readonly owner: 'direct-drawing' | 'elk-degradation' | 'layout-candidate' | 'layout-pass'
     readonly reason: string; readonly attempt?: number }
   /** Deterministic work units, for scale probes that must not time a

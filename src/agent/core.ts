@@ -238,7 +238,7 @@ export type {
   XyChartValidDiagram,
 } from './types.ts'
 export { asC4, asArchitecture, asClass, asEr, asFlowchart, asGantt, asGitGraph, asJourney, asMindmap, asPie, asQuadrant, asRadar, asSankey, asSequence, asState, asTimeline, asXyChart, DEFAULT_LABEL_CHAR_CAP, err, ok, toFinite, WARNING_SEVERITY, WARNING_TIER } from './types.ts'
-export { verifyMermaid } from './verify.ts'
+export { libraryVerifyMermaid as verifyMermaid } from './verify.ts'
 
 import { renderMermaidSVG as _svg, renderMermaidSVGWithReceipt as _svgWithReceipt } from '../index.ts'
 
