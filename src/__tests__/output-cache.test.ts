@@ -3,12 +3,12 @@
 // These cases hold it to that at the public entries: every pipeline (the
 // current one, Basalt's staged SVG writer and the graph-kit switch), in both
 // orders over one source, for the families whose SVG a staged producer
-// writes; a caller that writes into its receipt; PNG; and the requests the
-// cache must not answer.
+// writes; an agent's verify, SVG and layout JSON of one source; a caller that
+// writes into its receipt; PNG; and the requests the cache must not answer.
 
 import { expect, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
-import { renderMermaidPNGWithReceipt } from '../agent/index.ts'
+import { layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
 import '../basalt/graph-kit.ts'
@@ -76,6 +76,28 @@ for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]
     }
   }, 120_000)
 }
+
+// An agent's step checks the edited source, draws it and reads its layout.
+// Verify lays the source out and draws it, so the SVG and layout JSON that
+// follow are answered from what it finished, as uncached calls answer: output
+// and receipt, certificate included. Staged and positioned families, and
+// Class, whose layout reads the paint backend.
+test("verify, SVG and layout JSON of one source lay it out once and answer as uncached calls do", () => {
+  const step = (source: string) => {
+    let layouts = 0
+    const answers = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units }, () => ({
+      verify: JSON.stringify(verifyMermaid(source)), svg: renderMermaidSVGWithReceipt(source), layout: layoutMermaidWithReceipt(source),
+    }))
+    // Receipts are read after the step: a late certificate lays out again.
+    return { layouts, verify: answers.verify, svg: answers.svg.svg, svgReceipt: JSON.stringify(answers.svg.receipt), layout: JSON.stringify(answers.layout.layout), layoutReceipt: JSON.stringify(answers.layout.receipt) }
+  }
+  for (const id of ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']) for (const name of Object.keys(pipelines)) {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${name}`, label = `${id} on ${name}`
+    const { layouts: _, ...cold } = pipeline(() => withCache(false, () => step(unique)))
+    const { layouts, ...cached } = pipeline(() => withCache(true, () => step(unique)))
+    expect({ label, layouts, ...cached }).toEqual({ label, layouts: 1, ...cold })
+  }
+}, 60_000)
 
 /** Try to write every array and record reachable from a receipt. */
 function scribble(value: unknown, seen = new Set<object>()): void {

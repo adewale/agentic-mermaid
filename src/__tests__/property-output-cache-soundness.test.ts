@@ -4,8 +4,10 @@
 // later, different request. Compare every cached render in a request sequence
 // with the same request rendered with the output cache disabled, across every
 // registered family's canonical example and the axes a key could forget: the
-// requested output (SVG, terminal text or the agent layout JSON, which resolve
-// paint differently from equal options), paint style, spacing, wrapping, font
+// requested output (SVG, terminal text, the agent layout JSON, which resolve
+// paint differently from equal options, or verify, which keeps the SVG and
+// layout JSON it finished for the ordinary requests of the same inputs),
+// paint style, spacing, wrapping, font
 // and quality options, and theme, look and family config in the frontmatter.
 
 import { expect, test } from 'bun:test'
@@ -14,13 +16,14 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
+import { verifyMermaid } from '../agent/verify.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
 import type { RenderOptions } from '../types.ts'
 
 const examples = BUILTIN_FAMILY_METADATA.flatMap(family => family.example ? [{ id: family.id, source: family.example }] : [])
 
 const variant = fc.record({
-  output: fc.constantFrom('svg', 'ascii', 'layout'),
+  output: fc.constantFrom('svg', 'ascii', 'layout', 'verify'),
   style: fc.constantFrom(undefined, 'crisp', 'hand-drawn', 'watercolor'),
   padding: fc.constantFrom(undefined, 12, 48),
   nodeSpacing: fc.constantFrom(undefined, 70),
@@ -63,7 +66,8 @@ test('a cached render equals the uncached render of the same request', () => {
         try {
           return withPerformanceExperiments(cache ? ['text-spans', 'output-cache'] : ['text-spans'],
             () => value.output === 'ascii' ? renderMermaidASCII(text, options)
-              : value.output === 'layout' ? JSON.stringify(layoutMermaidWithReceipt(text, options).layout) : renderMermaidSVG(text, options))
+              : value.output === 'layout' ? JSON.stringify(layoutMermaidWithReceipt(text, options).layout)
+                : value.output === 'verify' ? JSON.stringify(verifyMermaid(text, { renderOptions: options })) : renderMermaidSVG(text, options))
         } catch (error) {
           return `error: ${error instanceof Error ? error.message : String(error)}`
         }

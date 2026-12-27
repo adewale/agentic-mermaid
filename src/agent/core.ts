@@ -437,7 +437,7 @@ import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { receiptOf as _receiptOf, resolveRenderRequestForExecution as _resolveRenderRequest } from '../render-contract.ts'
 import type { RenderOptions } from '../types.ts'
 import { collectActionRecords as collectRenderedActionRecords } from './analyze.ts'
-import { positionResolvedFamilyArtifact } from './family-layouts.ts'
+import { finishedFamilyLayout } from './family-layouts.ts'
 import { frozenUncertifiedLayout } from '../layout/uncertified-layout.ts'
 import { parseRegisteredMermaid as _parse } from './parse.ts'
 import { prepareRenderInput } from './render-input.ts'
@@ -494,13 +494,21 @@ function layoutWithReceipt(input: ParsedDiagram | string, opts: LayoutRenderOpti
     diagram = parsed.value
   }
   const family = kind ?? diagram.kind
-  const artifact = positionResolvedFamilyArtifact({ kind: family }, request, { debug })
-  if (!artifact) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
-  const familyLayout = artifact.rendered
+  const finished = finishedFamilyLayout({ kind: family }, request, { debug })
+  if (!finished) throw new Error(`No public layout projection registered for Mermaid family "${family}"`)
+  const familyLayout = finished.layout
+  // The layout's evidence, as the request that laid it out recorded it: the
+  // same as this request's own when it laid the layout out.
+  const requestReceipt = _receiptOf(request)
+  const evidence = Object.freeze({
+    ...requestReceipt,
+    ...(finished.layoutOptimization ? { layoutOptimization: finished.layoutOptimization } : {}),
+    ...(finished.layoutDecisions.length ? { layoutDecisions: finished.layoutDecisions } : {}),
+  })
   // An uncertified drawn layout is recorded as a graphical receipt records it
   // (owner decision 63), asked or not.
-  const uncertified = artifact.layoutResult.uncertifiedLayout
-  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ..._receiptOf(request), uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : _receiptOf(request)
+  const uncertified = finished.uncertifiedLayout
+  const receipt: import('../render-contract.ts').RenderRequestReceipt = uncertified ? Object.freeze({ ...evidence, uncertifiedLayout: frozenUncertifiedLayout(uncertified) }) : evidence
   return {
     layout: enrichRenderedLayout(diagram, familyLayout, layoutOptions),
     // The certificate is read when the receipt's field is (plan decision 45),

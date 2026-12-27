@@ -49,6 +49,9 @@ import { AuthoredStyleColorError } from '../shared/style-props.ts'
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
+import { cachedLayoutOutput, layoutOutputKey, retainLayoutOutput, type LayoutOutput } from '../output-cache.ts'
+import { graphLayoutDecisionsOf } from '../layout/decision-evidence.ts'
+import { layoutOptimization } from '../layout/optimization-context.ts'
 import type { RenderOutput, ResolvedRenderRequest } from '../render-contract.ts'
 import { RenderConfigError, resolvedRenderExecutionPlanOf, resolveRenderRequest } from '../render-contract.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
@@ -154,6 +157,27 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
     }
   }
   return { request, layoutResult: result, positioned: result.positioned, rendered }
+}
+
+/** Layout JSON's answer for one resolved request: the answer the output
+ * cache holds for the same inputs (an earlier layout JSON or verify of them),
+ * or the request positioned and its answer kept there. A cached answer's
+ * certificate is read late, as an uncached one's is; a debug projection or an
+ * asked certificate is always positioned. */
+export function finishedFamilyLayout(d: Pick<ParsedDiagram, 'kind'>, request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions = {}): LayoutOutput | null {
+  const descriptor = resolvedRenderExecutionPlanOf(request).family
+  const key = !options.debug && !certificationAsked(request) && descriptor.id === d.kind && descriptor.layout && descriptor.projectPositioned ? layoutOutputKey(request) : undefined
+  const cached = key === undefined ? undefined : cachedLayoutOutput(key)
+  if (cached) {
+    if (descriptor.lowerScene && !d.kind.startsWith('family:')) retainRenderedPaintCertification(cached.layout, lateLayoutCertificate(d.kind, request, options))
+    return cached
+  }
+  const artifact = positionResolvedFamilyArtifact(d, request, options)
+  if (!artifact) return null
+  const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request), uncertifiedLayout = artifact.layoutResult.uncertifiedLayout
+  const output: LayoutOutput = { layout: artifact.rendered, layoutDecisions: graphLayoutDecisionsOf(request), ...(evidence ? { layoutOptimization: evidence } : {}), ...(uncertifiedLayout ? { uncertifiedLayout } : {}) }
+  if (key !== undefined) retainLayoutOutput(key, output)
+  return output
 }
 
 /** A layout's certificate read late: the request laid out again under the

@@ -1,12 +1,18 @@
-// One process-wide cache of finished graphical outputs. An entry is plain
-// data: the secured SVG and what a receipt reports about the render that
-// wrote it. A later request with the same key, on the same pipeline, is
-// answered from it without laying out, drawing or certifying again.
+// One process-wide cache of finished outputs: graphical renders (the secured
+// SVG) and layout JSON. An entry is plain data: the output and what a receipt
+// reports about the layout and drawing that produced it. A later request with
+// the same key, on the same pipeline, is answered from it without laying out,
+// drawing or certifying again.
 //
-// Nothing else is cached across requests: layout JSON, verify and terminal
-// output lay out afresh, and they share no geometry with graphical renders.
+// A request keeps the outputs it finished. Verify lays a request out once and
+// draws it, so it keeps both the SVG and the layout JSON an ordinary request
+// with the same inputs would produce; an agent's verify, SVG render and layout
+// JSON of one source then lay it out once. Terminal output, the resolved Scene
+// and verify's own result are not cached.
 
+import type { RenderedLayout } from './agent/types.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
+import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { performanceExperimentEnabled } from './experimental-performance.ts'
 import type { GraphLayoutDecision } from './layout/backend.ts'
@@ -15,6 +21,7 @@ import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { observeCache } from './performance-observations.ts'
 import { resolvedRequestKey } from './positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './render-contract.ts'
+import { basaltGraphKitSelected } from './render-options-snapshot.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
 import type { PaintLayoutCertification } from './scene/paint-certification.ts'
@@ -33,9 +40,20 @@ export interface GraphicalOutput {
   readonly layoutOptimization?: LayoutOptimizationEvidence
 }
 
+/** A finished layout JSON answer: the public layout and the evidence its
+ * receipt reports. Its certificate is never kept: a receipt reads it late,
+ * by laying the request out again, as an uncached layout's receipt does. */
+export interface LayoutOutput {
+  readonly layout: RenderedLayout
+  readonly uncertifiedLayout?: UncertifiedLayoutReceipt
+  readonly layoutDecisions: readonly GraphLayoutDecision[]
+  readonly layoutOptimization?: LayoutOptimizationEvidence
+}
+
 const MAX_ENTRIES = 256
 const MAX_WEIGHT = 32 * 1024 * 1024
-const outputs = new WeightedLru<string, GraphicalOutput>(MAX_ENTRIES, MAX_WEIGHT)
+// Graphical and layout keys are disjoint: a layout key names its output.
+const outputs = new WeightedLru<string, GraphicalOutput | LayoutOutput>(MAX_ENTRIES, MAX_WEIGHT)
 
 // Small numbers for the objects a key must tell apart by identity: the
 // pipeline's staged producers, the family descriptor and the paint backend.
@@ -52,21 +70,48 @@ function identityOf(value: object | null | undefined): number {
 /** The cache key of a graphical request on a pipeline (the staged producers
  * that will serve it and the graph-kit switch), or undefined when the request renders uncached: an
  * extension family or host backend, whose hooks this package cannot vouch
- * are pure, and requests whose inputs a key cannot hold. */
-export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | boolean | string | undefined)[]): string | undefined {
-  if (!performanceExperimentEnabled('output-cache')) return bypass('disabled')
-  const plan = resolvedRenderExecutionPlanOf(request)
-  if (plan.family.id.startsWith('family:')) return bypass('external-family')
-  if (plan.backend && !isBuiltInBackend(plan.backend.backend)) return bypass('host-backend')
+ * are pure, and requests whose inputs a key cannot hold. `asserted` is
+ * whether the request's Scenes are cross-checked; verify, whose own request
+ * is, keeps its drawing for the ordinary request, which is not. */
+export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | boolean | string | undefined)[], asserted = sceneAssertionsEnabled(request)): string | undefined {
+  const plan = cacheablePlan(request, 'graphical-output')
+  if (!plan) return undefined
   const resolved = resolvedRequestKey(request)
-  if ('bypass' in resolved) return bypass(resolved.bypass)
-  const parts = [...pipeline.map(part => typeof part === 'boolean' ? Number(part) : typeof part === 'string' ? part : identityOf(part)), identityOf(plan.family),
-    identityOf(plan.backend?.backend), request.output, sceneAssertionsEnabled(request) ? 1 : 0]
+  if ('bypass' in resolved) return bypass('graphical-output', resolved.bypass)
+  const parts = [...pipelineParts(pipeline), identityOf(plan.family), identityOf(plan.backend?.backend), request.output, asserted ? 1 : 0]
   return `${parts.join('|')}|${resolved.key}`
 }
 
-function bypass(reason: string): undefined {
-  observeCache('graphical-output', 'bypass', reason)
+/** The cache key of a request's layout JSON on the positioned pipeline it is
+ * laid out on (the staged layout and the graph-kit switch; layout JSON never
+ * takes a staged writer), for a request of any output: the layout reads the
+ * request's inputs, which its resolved key holds, and never its output, paint
+ * backend object or Scene checks. Undefined when the layout is not cached, as
+ * for a graphical request. */
+export function layoutOutputKey(request: ResolvedRenderRequest): string | undefined {
+  const plan = cacheablePlan(request, 'layout-output')
+  if (!plan) return undefined
+  const resolved = resolvedRequestKey(request)
+  if ('bypass' in resolved) return bypass('layout-output', resolved.bypass)
+  return `${[...pipelineParts([stagedGraphLayout(), basaltGraphKitSelected()]), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`
+}
+
+function cacheablePlan(request: ResolvedRenderRequest, owner: OutputOwner): ReturnType<typeof resolvedRenderExecutionPlanOf> | undefined {
+  if (!performanceExperimentEnabled('output-cache')) return bypass(owner, 'disabled')
+  const plan = resolvedRenderExecutionPlanOf(request)
+  if (plan.family.id.startsWith('family:')) return bypass(owner, 'external-family')
+  if (plan.backend && !isBuiltInBackend(plan.backend.backend)) return bypass(owner, 'host-backend')
+  return plan
+}
+
+function pipelineParts(pipeline: readonly (object | boolean | string | undefined)[]): (number | string)[] {
+  return pipeline.map(part => typeof part === 'boolean' ? Number(part) : typeof part === 'string' ? part : identityOf(part))
+}
+
+type OutputOwner = 'graphical-output' | 'layout-output'
+
+function bypass(owner: OutputOwner, reason: string): undefined {
+  observeCache(owner, 'bypass', reason)
   return undefined
 }
 
@@ -77,19 +122,49 @@ export function cachedGraphicalOutput(key: string): GraphicalOutput | undefined 
   return output && evidenceCopy(output) as GraphicalOutput
 }
 
-/** Keep the cache's own copy of a finished render's output and evidence. */
-export function retainGraphicalOutput(key: string, output: GraphicalOutput): void {
+/** Keep the cache's own copy of a finished render's output and evidence.
+ * With `ifAbsent`, an entry already kept (which may hold a certificate) stays. */
+export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAbsent = false): void {
+  if (ifAbsent && outputs.has(key)) return
   const weight = key.length * 2 + output.svg.length * 2 + 4096
   if (weight > MAX_WEIGHT) observeCache('graphical-output', 'store-skipped', 'weight-limit')
   else outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
 }
 
-/** Receipt evidence is records, arrays and primitives. A copy has the same
- * shape as what a cold render hands its caller, a record or array frozen
- * exactly where the original was, so a cached receipt is as mutable as an
- * uncached one and shares nothing with the cache or another caller. */
+/** A fresh copy of a cached layout JSON answer for one caller. */
+export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
+  const output = outputs.get(key)
+  observeCache('layout-output', output ? 'hit' : 'miss')
+  return output && evidenceCopy(output) as LayoutOutput
+}
+
+/** Keep the cache's own copy of a finished layout JSON answer, unless one is
+ * already kept. */
+export function retainLayoutOutput(key: string, output: LayoutOutput): void {
+  if (outputs.has(key)) return
+  const copy = evidenceCopy(output) as LayoutOutput, weight = key.length * 2 + 4096 + residency(copy)
+  if (weight > MAX_WEIGHT) observeCache('layout-output', 'store-skipped', 'weight-limit')
+  else outputs.set(key, copy, weight)
+}
+
+/** Receipt evidence and layout JSON are records, arrays and primitives. A
+ * copy has the same shape as what a cold render hands its caller, a record or
+ * array frozen exactly where the original was, so a cached answer is as
+ * mutable as an uncached one and shares nothing with the cache or another
+ * caller. */
 function evidenceCopy(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
   const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
   return Object.isFrozen(value) ? Object.freeze(copy) : copy
+}
+
+/** An estimate of a copied answer's residency: its strings, numbers, records
+ * and arrays. */
+function residency(value: unknown): number {
+  if (typeof value === 'string') return 16 + value.length * 2
+  if (value === null || typeof value !== 'object') return 8
+  let weight = 32
+  if (Array.isArray(value)) for (const item of value) weight += 8 + residency(item)
+  else for (const key of Object.keys(value)) weight += 8 + residency((value as Record<string, unknown>)[key])
+  return weight
 }
