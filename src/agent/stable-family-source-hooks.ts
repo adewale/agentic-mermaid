@@ -464,7 +464,7 @@ export const KANBAN_SOURCE_HOOKS = KANBAN_SOURCE_ADAPTER.operations
 export const REQUIREMENT_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('requirement', lines => parseRequirementBody(lines.slice(1)), renderRequirement, verifyRequirement, (text, source, accessibility) => parseRequirementBody(source ? preservedMermaidFamilyText(source, 'authored') : cleanupMermaidSource(text).authoredPayloadText, accessibility))
 export const REQUIREMENT_SOURCE_HOOKS = REQUIREMENT_SOURCE_ADAPTER.operations
 
-export const BLOCK_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('block', (lines, accessibility) => parseBlockBody(lines.slice(1), accessibility), renderBlock, verifyBlock, undefined, true)
+export const BLOCK_SOURCE_ADAPTER = /* @__PURE__ */ sourceAdapter('block', (lines, accessibility) => parseBlockBody(lines, accessibility), renderBlock, verifyBlock, undefined, true)
 // Mermaid builds blocks in statement order; a source-preserving edit keeps
 // each `style` and `class` below the block it names.
 export const BLOCK_SOURCE_HOOKS: Omit<FamilyOperations, 'mutate'> = { ...BLOCK_SOURCE_ADAPTER.operations, existingTargets: { targets: blockExistingTargets, premature: blockPrematureStatements } }

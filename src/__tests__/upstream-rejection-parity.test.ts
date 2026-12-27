@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { decodeXML } from 'entities'
 import { parseRegisteredMermaid, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import type { BuiltinFamilyId } from '../agent/families.ts'
-import { renderMermaidASCII } from '../index.ts'
+import { parseMindmap, renderMermaidASCII } from '../index.ts'
 import { parseMermaid } from '../parser.ts'
 import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
@@ -138,12 +138,18 @@ const MINDMAP_READ_GENEROUSLY: ReadonlyArray<GenerousRow> = [
   ['parentheses inside an anonymous rect', 'mindmap\n  root\n    [text (x)]', 'text (x)', 'mindmap_nested_shape_delimiters', 3],
   ['parentheses paired inside cloud text', 'mindmap\n  root\n    id)a (b) c(', 'a (b) c', 'mindmap_nested_shape_delimiters', 3],
   ['brackets paired in text across lines', 'mindmap\n  root[a\n  [b] c]', '[b] c', 'mindmap_nested_shape_delimiters', 2],
+  // Mermaid's quoted label ends at its next quote. Where that leaves no valid
+  // statement, ours reads `\"` as a quote in the label (the writer entity-encodes it).
+  ['an escaped quote inside a quoted label', 'mindmap\n  root["a\\" b"]', 'a\\&quot; b', 'mindmap_nonportable_text', 2],
+  ['escaped quotes before delimiters in a quoted label', 'mindmap\n  root("say \\"hi\\" (x)")', 'say \\&quot;hi\\&quot; (x)', 'mindmap_nonportable_text', 2],
   // Mermaid's lexer reads the space after the header, with its line break,
   // as one token that its grammar accepts there only before a line break.
   ['a blank line after the header', 'mindmap\n  \n    root[The r\r\noot]\n    :::m-4 p-8', 'oot', 'mindmap_space_after_header', 1],
   ['whitespace ending the header line', '%% lead\nmindmap \n  root', 'root', 'mindmap_space_after_header', 2],
   // Mermaid's mindmap has no accessibility statements: before the root, the line is a second root.
   ['an accTitle before the root', 'mindmap\n  accTitle: Ideas\n  root', 'root', 'mindmap_accessibility', 2],
+  // A quote Mermaid's reading leaves open on the line is read with escapes there too.
+  ['an accTitle with an escaped quote before %%', 'mindmap\n  accTitle: a "b \\" %% c"\n  root', 'b \\&quot; %% c', 'mindmap_accessibility', 2],
   ['an accDescr block before the root', 'mindmap\n  accDescr {\n    About\n  }\n  root', 'root', 'mindmap_accessibility', 2],
 ]
 
@@ -502,6 +508,9 @@ describe('read generously what pinned Mermaid rejects, and warn', () => {
   test.each(MINDMAP_READ_GENEROUSLY)('mindmap: %s is read, drawn and reported', async (_construct, source, text, syntax, line) => {
     expect((await upstream.parse(source)).ok).toBe(false)
     expect(readGenerously(source, text)).toEqual({ typed: 'mindmap', draws: true, reported: [`${syntax}@${line}`] })
+    // The Mindmap reader reads the accessibility title the shared reader does.
+    const parsed = parseRegisteredMermaid(source)
+    expect(parseMindmap(source).accessibilityTitle).toBe(parsed.ok ? parsed.value.meta.accessibility.title : 'parse error')
   })
 
   test.each(STATE_READ_GENEROUSLY)('state: %s is read, drawn and reported', async (_construct, source, text, syntax, line) => {
