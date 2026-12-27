@@ -34,3 +34,9 @@ export function sceneAssertionsEnabled(request?: ResolvedRenderRequest): boolean
 export function sceneChecksRequested(request: ResolvedRenderRequest): boolean {
   return assertedRequests.has(request) || request.renderOptions.layoutSafety === 'strict'
 }
+
+/** Whether a request with `request`'s inputs that verify did not mark has its
+ * Scenes cross-checked: the process-wide switch or strict layout safety. */
+export function ordinarySceneAssertionsEnabled(request: ResolvedRenderRequest): boolean {
+  return enabledByEnvironment || request.renderOptions.layoutSafety === 'strict'
+}

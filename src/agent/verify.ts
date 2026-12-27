@@ -17,10 +17,12 @@ import { deferredDependency } from '../layout/certification-error.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
 import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
-import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
+import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
+import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
+import { validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -45,7 +47,7 @@ import { renderErrorOrigin } from './error-origin.ts'
 import { builtinFamilyMetadata, extractLabelsGeneric, getFamily } from './families.ts'
 import { detectsFlowchartFamily, familyRoutingRevision } from '../shared/family-router.ts'
 import { WeightedLru } from '../experimental/weighted-lru.ts'
-import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact } from './family-layouts.ts'
+import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
 import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
@@ -161,6 +163,17 @@ function roundtripFaithfulnessWarnings(d: ParsedDiagram): LayoutWarning[] {
 }
 
 /** The legacy ok flag is an error gate, never a task-correctness certificate. */
+export function libraryVerifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
+  // A library caller's step renders and lays out the source it verified:
+  // verify keeps both answers for it, unless the surface calling the
+  // library said what its own following calls read.
+  return withDefaultVerifyKeeping(LIBRARY_KEEPING, () => verifyMermaid(input, opts))
+}
+
+const LIBRARY_KEEPING = Object.freeze({ svg: true, layout: true })
+
+/** Verify inside the package: keeps what the calling surface's scope asks
+ * for, and nothing outside one. */
 export function verifyMermaid(input: ParsedDiagram | string, opts: VerifyOptions = {}): VerifyResult {
   admitVerifyOptions(opts)
   // Verify asks for certification and is refused as the render would be.
@@ -412,12 +425,28 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
   try {
     const artifact = positioned()
     if (!artifact) throw new Error(`Mermaid family "${result.layout.kind}" has no positioned graphical artifact`)
-    const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, shared?.diagnostics ?? [])
+    const diagnostics = shared?.diagnostics ?? []
+    const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, diagnostics)
     if (shared) shared.rendered = rendered
+    keepVerifiedOutputs(artifact, rendered, diagnostics)
     return { ...result, ...(rendered.layoutCertification ? { layoutCertification: rendered.layoutCertification } : {}) }
   } catch (e) {
     return { ...result, ok: false, ...(e instanceof PaintLayoutCertificationError ? { layoutCertification: e.certification } : {}), warnings: [...result.warnings, positioned.failure(e)] }
   }
+}
+
+/** The SVG and layout JSON of this request are finished: keep them, as far
+ * as the surface's keeping scope asks, for an ordinary render and layout of
+ * the same inputs, which follow verify in an agent's step. Only when an
+ * ordinary request would draw them too: verify's cross-checked Scene is not
+ * charged every budget the ordinary drawing is, so that drawing is made, and
+ * a refusal keeps nothing. */
+function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
+  const keeping = verifyKeeping()
+  if (!keeping.svg && !keeping.layout) return
+  try { validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult) } catch { return }
+  retainVerifiedSvg(artifact.request, rendered, diagnostics)
+  retainVerifiedLayout(artifact)
 }
 
 /**

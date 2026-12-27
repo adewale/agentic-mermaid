@@ -24,6 +24,7 @@ import { withTextMeasurementExecution, textMeasurementCacheIdentity } from './te
 import type { PositionedDiagram } from './types.ts'
 import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
+import { observeWork } from './performance-observations.ts'
 
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
@@ -163,9 +164,23 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
   return withRequestLayoutOptimization(request, position)
 }
 
+let layingOut: ResolvedRenderRequest | undefined
+
 /** The existing isolated request allowance. Internal phases may still share
- * their actual enclosing allowance; new graphical requests use this scope. */
+ * their actual enclosing allowance; new graphical requests use this scope.
+ * Every layout of a request runs inside it, so it counts the request's
+ * layouts: one unit when a request starts laying out, none for a producer
+ * nested in that same layout. */
 export function withRequestLayoutOptimization<T>(request: ResolvedRenderRequest, run: () => T): T {
   const optimization = layoutOptimization(Boolean(request.renderOptions.graphLayout?.quality || request.renderOptions.graphLayout?.viewport))
-  return optimization ? optimization.withLayoutOptimizationBudget(request, request.renderOptions.graphLayout, run, true) : run()
+  const scoped = () => optimization ? optimization.withLayoutOptimizationBudget(request, request.renderOptions.graphLayout, run, true) : run()
+  if (layingOut === request) return scoped()
+  observeWork('request-layout', 1)
+  const previous = layingOut
+  layingOut = request
+  try {
+    return scoped()
+  } finally {
+    layingOut = previous
+  }
 }
