@@ -36,7 +36,7 @@ import { certificationAsked, withCertificationAsked } from './shared/certificati
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
-import { cachedGraphicalOutput, graphicalOutputKey, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
+import { cachedGraphicalOutput, graphicalOutputKey, lazyEvidenceFor, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
@@ -331,13 +331,18 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
   const key = graphicalRequestKey(request, staged, consumeLayout)
-  const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
-  // A hit answers a caller who asks only when it holds a certificate; an
-  // answer rendered without one is rendered again, asking (decision 45). The
+  let cached = key === undefined ? undefined : cachedGraphicalOutput(key)
+  // A plain hit never forces evidence. An explicit ask first tries the
+  // verified producer. If its inputs expired, use the ordinary render.
+  if (cached && key !== undefined && !cached.layoutCertification && certificationAsked(request)) {
+    const layoutCertification = lazyEvidenceFor(key)?.()
+    cached = layoutCertification && { ...cached, layoutCertification }
+  }
+  // A hit answers a caller who asks only when it holds a certificate. The
   // key does not hold the ask, so the refusal is decided here as a cold
   // render decides it: a certificate stored by a `report` ask refuses a
   // later `refuse` ask (review R26-1).
-  if (cached && (cached.layoutCertification || !certificationAsked(request))) {
+  if (cached) {
     if (cached.layoutCertification && paintCertificationRefuses(request, cached.layoutCertification)) throw new PaintLayoutCertificationError(cached.layoutCertification)
     return graphicalOutputArtifact(request, cached, staged, consumeLayout)
   }
@@ -364,22 +369,19 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * byte). Only evidence of the ordinary producer is kept. Verify's own
  * positioned certificate may differ in both work and viewport.
  */
-export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], layout: FamilyLayoutResult, ordinary?: PaintLayoutCertification): void {
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], layout: FamilyLayoutResult, ordinary?: PaintLayoutCertification, lazy?: () => PaintLayoutCertification | undefined): void {
   if (!verifyKeeping().svg) return
   const staged = servingStagedRenderer(stagedRendererFor(request))
   const key = graphicalOutputKey(request, [staged, stagedGraphLayout()], sceneAssertionsEnabled())
   if (key === undefined) return
-  let layoutCertification = ordinary
-  if (ordinary && staged) {
-    const produce = verifiedSvgProducer(staged)
-    // An unknown scoped writer can still use the existing SVG answer.
-    // It must supply its own paint proof on a later certificate request.
-    layoutCertification = produce?.(request, layout, rendered.svg, ordinary)
-  }
+  // An unknown scoped writer can still use the existing SVG answer.
+  // It must supply its own paint proof on a later certificate request.
+  const evidence = ordinary ?? lazy
+  const proof = evidence && staged ? verifiedSvgProducer(staged)?.(request, layout, rendered.svg, evidence) : evidence
   retainGraphicalOutput(key, {
     svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),
-    ...(layoutCertification ? { layoutCertification } : {}),
-  }, true)
+    ...(proof && typeof proof !== 'function' ? { layoutCertification: proof } : {}),
+  }, true, typeof proof === 'function' ? proof : undefined)
 }
 
 function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {
@@ -408,7 +410,10 @@ function certificateOnRequest(request: ResolvedRenderRequest, svg: string, stage
   return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
     const key = graphicalRequestKey(request, staged, consumeLayout)
     const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
-    if (cached?.layoutCertification) return cached.layoutCertification
+    if (cached && key !== undefined && cached.svg === svg) {
+      const proof = cached.layoutCertification ?? lazyEvidenceFor(key)?.()
+      if (proof) return proof
+    }
     observeWork('certificate-rerender', 1)
     const securityDiagnostics: OutputSecurityDiagnostic[] = []
     const rendered = consumeLayout
