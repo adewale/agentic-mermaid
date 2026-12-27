@@ -53,6 +53,11 @@ export interface DirectDrawing {
   readonly written: boolean
 }
 
+/** Private handoff from verify's validated drawing to its deferred proof. */
+export interface DeferredDirectPaint {
+  inspect?: () => ScenePaintGeometryInspection
+}
+
 /** Only the original built-in producers treat the factory result as opaque.
  * Reference the same occurrence list as paint inspection. Each parent needs
  * just the length and newline count to account for its own indentation. */
@@ -234,6 +239,24 @@ function inspectPaint(header: PaintInspectionHeader, parts: readonly Fragment[],
   return { paint: recorder.finish(), extrema: { x0, y0, x1, y1 } }
 }
 
+/** Keep only the emitted occurrences and their original allowance. A
+ * separate closure avoids retaining the producer, context or joined SVG.
+ * The one consumer resumes exactly where an eager inspection would start. */
+function deferredInspection(
+  header: DirectDrawing['header'], parts: readonly Fragment[],
+  { observe, finish }: ReturnType<typeof createDirectPaintEmission>,
+  drawn: WeakMap<Fragment, string>, emitted: PaintExtrema,
+): () => ScenePaintGeometryInspection {
+  return () => {
+    const { paint, extrema } = inspectPaint(header, parts, observe, drawn)
+    finish(paint, header)
+    if (extrema.x0 !== emitted.x0 || extrema.y0 !== emitted.y0 || extrema.x1 !== emitted.x1 || extrema.y1 !== emitted.y1) {
+      throw new Error('Deferred inspection disagrees with the original drawing envelope')
+    }
+    return paint
+  }
+}
+
 /** The canvas joined with the paint envelope of every leaf occurrence, from
  * the bounds its primitives would record (directLeafPaintEnvelope). A leaf
  * the allowance did not capture or observe still paints: the drawn viewport
@@ -295,7 +318,7 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
  * the document envelope or an XML parser (renderer-security.test.ts), or any
  * output or refusal that differs from full validation on the real corpus. */
 export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true): Required<DirectDrawing>
-export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean): DirectDrawing
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean, deferred?: DeferredDirectPaint): DirectDrawing
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
@@ -303,6 +326,7 @@ export function drawDirect(
   style?: StyleSpec,
   owned = false,
   certified = true,
+  deferred?: DeferredDirectPaint,
 ): DirectDrawing {
   const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
@@ -445,7 +469,11 @@ export function drawDirect(
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
   // A drawing no certificate is asked of folds only its envelopes; one asked
   // builds its records as it draws and folds them.
-  if (!certified) return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups }
+  if (!certified) {
+    const extrema = paintExtrema(paintHeader, parts)
+    if (deferred && privateGroups) deferred.inspect = deferredInspection(paintHeader, parts, emission, drawn, extrema)
+    return { svg, header: paintHeader, preparedText, extrema, written: privateGroups }
+  }
   const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
   emission.finish(paint, paintHeader)
   return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }

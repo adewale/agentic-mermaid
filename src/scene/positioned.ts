@@ -2,14 +2,14 @@ import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { isBuiltinDefaultBackend } from './backend.ts'
 import { directDrawingOf, isOriginalSceneLowering } from './drawing.ts'
-import { drawDirect, type DirectDrawing } from './direct-drawing.ts'
+import { drawDirect, type DeferredDirectPaint, type DirectDrawing } from './direct-drawing.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked, withCertificationAsked } from '../shared/certification-ask.ts'
-import { captureRenderScope } from '../shared/render-scope.ts'
+import { capturePerformanceExperimentScope } from '../experimental-performance.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { admitFamilyScene } from './admission.ts'
 import { ordinarySceneAssertionsEnabled, sceneAssertionsEnabled } from './assertions.ts'
@@ -28,7 +28,7 @@ interface PositionedScene { scene: SceneDoc; crossChecks: boolean; certification
 type RenderableDirectDrawing = Pick<DirectDrawing, 'svg' | 'preparedText' | 'written'>
 /** The viewport a direct drawing is written with, from the extrema it folded
  * as it was drawn (review R26-4). */
-const directViewport = ({ header, extrema }: DirectDrawing) => paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
+const directViewport = ({ header, extrema }: Pick<DirectDrawing, 'header' | 'extrema'>) => paintViewportFromExtrema(header.width, header.height, extrema.x0, extrema.y0, extrema.x1, extrema.y1)
 interface PositionedDirect { drawing: DirectDrawing; certification?: PaintLayoutCertification }
 const direct = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedDirect>>()
 const retained = new WeakMap<FamilyLayoutResult, WeakMap<ResolvedRenderRequest, PositionedScene>>()
@@ -88,12 +88,12 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
   return producer ? { producer, plan } : { bypass: bypass! }
 }
 
-/** Draw a positioned artifact directly, keeping nothing; `certified`, with
- * its certificate records. */
-function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }, certified: boolean): DirectDrawing {
+/** Draw a positioned artifact directly, optionally inspecting now or
+ * handing off an inspection of the same drawing to verify. */
+function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }, certified: boolean, deferred?: DeferredDirectPaint): DirectDrawing {
   const colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified))
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified, deferred))
 }
 
 /** Direct crisp work has no Scene document/group tree: the drawing, kept per
@@ -175,23 +175,34 @@ function ordinarySceneCertification(request: ResolvedRenderRequest, layout: Fami
   return plan.backend && isBuiltinDefaultBackend(plan.backend.backend) ? retained.get(layout)?.get(request)?.certification : undefined
 }
 
-/** After verifying the ordinary drawing's limits, share one deferred proof
- * between layout JSON and any SVG drawn by this same producer. Verify keeps
- * its projection private. Take a new wrapper so the Scene and inspection
- * indexed by the original layout result can be collected immediately. */
+/** Validate the ordinary drawing now. Its emitted fragments supply one
+ * deferred proof shared by layout JSON and SVG when both use this producer.
+ * Keep only the projection's private label inputs and geometry diagnostics,
+ * so the positioned layout and verify's Scene can be collected. */
 export function lazyOrdinaryCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): (() => PaintLayoutCertification | undefined) | undefined {
   const chosen = positionedDirectProducer(request, layout, true)
   if ('bypass' in chosen) {
     const certification = ordinarySceneCertification(request, layout)
     return certification ? () => certification : undefined
   }
-  const drawingLayout = { ...layout }, projection = retainedFamilyProjection(layout)
-  const scope = captureRenderScope()
-  return sharedProof(() => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() =>
-    directCertification(request, drawingLayout, drawPositionedDirect(request, drawingLayout, chosen, true), projection)))))
+  const deferred: DeferredDirectPaint = {}
+  const { header, extrema } = drawPositionedDirect(request, layout, chosen, false, deferred)
+  const { inspect } = deferred
+  if (!inspect) return undefined
+  const projection = retainedFamilyProjection(layout)
+  const labels = projection && { nodes: projection.nodes, labels: projection.labels }
+  const { uncertifiedLayout } = layout
+  const { layoutCost } = layout.positioned as { layoutCost?: PaintLayoutCertification['layoutCost'] }
+  const { textMeasurement } = chosen.plan
+  const supported = !request.appearance.colors.shadow
+  const scope = capturePerformanceExperimentScope()
+  return sharedProof(() => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+    const paint = withTextMeasurementExecution(textMeasurement, inspect)
+    return composeGeometryCertification(directPaintProof({ header, extrema, paint }, labels, supported), uncertifiedLayout, layoutCost)
+  }))))
 }
 
-/** Release the positioned geometry after either consumer has certified it. */
+/** Release the fragments after either consumer has certified them. */
 function sharedProof(produce: (() => PaintLayoutCertification) | undefined): () => PaintLayoutCertification | undefined {
   let certification: PaintLayoutCertification | undefined
   return () => {
@@ -205,10 +216,14 @@ function sharedProof(produce: (() => PaintLayoutCertification) | undefined): () 
 }
 
 /** A direct drawing's own evidence, including the viewport it actually emits. */
-function directCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, evidence: DirectDrawing, projection = retainedFamilyProjection(layout)): PaintLayoutCertification {
+function directCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, evidence: DirectDrawing): PaintLayoutCertification {
+  return withGeometryCertification(directPaintProof(evidence, retainedFamilyProjection(layout), !request.appearance.colors.shadow), layout)
+}
+
+function directPaintProof(evidence: Pick<DirectDrawing, 'header' | 'extrema' | 'paint'>, projection: Parameters<typeof certifyDirectPaint>[2], outputSupported: boolean): PaintLayoutCertification {
   const paint = evidence.paint!
   const { repaired, viewport } = directViewport(evidence)
-  return withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, projection, { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
+  return withUnmeasuredText(certifyDirectPaint(evidence.header, paint, projection, { outputSupported, emittedViewport: { expanded: repaired, viewport } }), paint)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
