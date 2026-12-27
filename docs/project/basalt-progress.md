@@ -35,11 +35,20 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
   `7f4f9afa2` against Main `78dc57487`): first draws head ÷ Main 0.72 Node SVG, 0.70 Chromium SVG, 0.87
   PNG; head ÷ Mermaid 13 2.59 Node SVG; Pele 7.5-10× faster on SVG. Drawing
   Correctness SVG 125/127 (Main 125). Results stay on the timing machine.
-- **Real-usage benchmarks** (`basalt/usage`, `basalt/usage-browser`), run on
-  `88e1ab80d`: page open local 129 ms (Main 160); live preview 3.4 ms/edit
-  (Main 4.9); browser heap 49 MB (Main 47); the agent step (verify, SVG, layout
-  JSON) 1.18× Main's time on large diagrams. A rerun on the current backend and
-  on the agent-step candidate is running on the timing machine.
+- **Real-usage benchmarks, Node** (timing machine, 27 December; A = backend `e0e69a34a`,
+  B = `basalt/agent-step` `76dc45064`, Main `78dc57487`, OLD `88e1ab80d`; 644 edit
+  sequences, 5,776 steps; Main ÷ arm, above 1 means the arm is faster): SVG edit loop A
+  1.43 [1.41, 1.45], B 1.43; agent step without receipts A 0.98, B 1.52 [1.50, 1.54] (no
+  family slower than Main); agent step reading both receipts A 0.72, B 0.91 [0.90, 0.93]
+  (B loses most on Architecture 0.67, State 0.76, C4 and Agentflow 0.77, Flowchart 0.80);
+  MCP verify then `render_svg` A 1.13, B 1.38; preview A 1.13, B 1.45; Code Mode local
+  plain A 0.94, B 1.09, with receipts 0.90 both; Code Mode hosted 0.99-1.02 both; docs
+  build 1.24 (A 6.04 s, Main 7.49 s); one-shot library 1.18, CLI 1.24. Against OLD every
+  lane is 0.99-1.01 except one-shot library 0.94 [0.90, 0.97] (A about 20 ms slower; not
+  reproduced under Bun from source: import and first render equal in twin arms, 25 runs).
+  Peers on the SVG edit loop, peer time ÷ A: Mermaid 13 0.27, Pele 0.09, BM 0.52, ZM 0.41.
+  All AM arms draw 5,679 of 5,679 sources; the harness still leaves 18 MCP steps untimed.
+  Browser run next.
 - **In progress.**
   - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
     and layout only inside a keeping scope; `am verify` verifies the source text
