@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { analyzeMermaid } from '../agent/analyze.ts'
+import { applyOps } from '../agent/apply.ts'
 import { describeMermaid } from '../agent/describe.ts'
 import { ganttGeometryWarnings } from '../agent/family-layouts.ts'
 import { layoutMermaid, renderMermaidASCIIWithMeta, renderMermaidSVG } from '../agent/index.ts'
@@ -113,6 +114,28 @@ describe('gantt structured parse', () => {
         expect(schedule.tasks.map(task => [task.start, task.end])).toEqual([
           [Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 3)], [Date.UTC(2024, 0, 3), Date.UTC(2024, 0, 4)],
         ])
+      }
+    } finally {
+      upstream.close()
+    }
+  })
+
+  // gantt.md#4: under `dateFormat HH:mm` a task's start is a time of day, and
+  // Mermaid reads its colon as part of the task data.
+  test('time-of-day dates keep every typed edit, written as Mermaid reads them', async () => {
+    const source = 'gantt\n    dateFormat HH:mm\n    axisFormat %H:%M\n    Initial milestone : milestone, m1, 17:49, 2m\n    Task A : 10m\n    Task B : 5m\n    Final milestone : milestone, m2, 18:08, 4m\n'
+    const edits: Array<[GanttMutationOp, string]> = [
+      [{ kind: 'rename_task', sectionIndex: 0, taskIndex: 0, label: 'Kickoff' }, source.replace('Initial milestone', 'Kickoff')],
+      [{ kind: 'set_task_dates', sectionIndex: 0, taskIndex: 1, start: '18:00', end: '18:20' }, source.replace('Task A : 10m', 'Task A : 18:00, 18:20')],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'Review', taskId: 'r1', start: '18:30', end: '2m' }, `${source}    Review : r1, 18:30, 2m\n`],
+    ]
+    const upstream = startUpstreamMermaid()
+    try {
+      for (const [op, reference] of edits) for (const mode of ['source-preserving', 'structured'] as const) {
+        const result = applyOps({ source, ops: [op], mode })
+        if (!result.ok) throw new Error(`${op.kind} ${mode}: ${JSON.stringify(result.error)}`)
+        const [written, expected] = await upstream.projectAll([result.source, reference], d => d.db.getTasks().map((task: any) => [task.task.trim(), task.id, task.milestone, task.startTime.getHours() * 60 + task.startTime.getMinutes(), task.endTime.getHours() * 60 + task.endTime.getMinutes()]))
+        expect(written, `${op.kind} ${mode}`).toEqual(expected)
       }
     } finally {
       upstream.close()
@@ -460,6 +483,9 @@ describe('gantt mutation ops (every declared op round-trips)', () => {
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', taskId: 'core', end: '1d' }, 'DUPLICATE_TASK'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'Has\nnewline', end: '1d' }, 'INVALID_OP'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: 'has, comma' }, 'INVALID_OP'],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: 'a#b' }, 'INVALID_OP'],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: '10:00; Y :1d' }, 'INVALID_OP'],
+      [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: '10:00 %% later' }, 'INVALID_OP'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', taskId: 'bad id', end: '1d' }, 'INVALID_OP'],
       [{ kind: 'add_task', sectionIndex: 0, label: 'X', end: '' }, 'INVALID_OP'],
       [{ kind: 'set_title', title: '' }, 'INVALID_OP'],

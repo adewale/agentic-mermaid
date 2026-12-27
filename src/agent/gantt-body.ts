@@ -254,9 +254,11 @@ function validateTask(task: GanttBodyTask): MutationError | null {
   if (task.taskId !== undefined && !TASK_ID_RE.test(task.taskId)) {
     return { code: 'INVALID_OP', message: `Gantt task id "${task.taskId}" must match ${TASK_ID_RE}` }
   }
+  // Mermaid reads task data as `:[^#\n;]+`, split at commas: a date may hold
+  // a colon (`17:49` under `dateFormat HH:mm`), never what ends or splits it.
   for (const field of [task.start, task.end]) {
-    if (field !== undefined && /[,:#\r\n]/.test(field)) {
-      return { code: 'INVALID_OP', message: 'Gantt task dates must not contain "," ":" "#" or newlines' }
+    if (field !== undefined && /[,#;\r\n]|%%/.test(field)) {
+      return { code: 'INVALID_OP', message: 'Gantt task dates must not contain "," "#" ";" "%%" or newlines' }
     }
   }
   if (!task.end) return { code: 'INVALID_OP', message: 'Gantt task end (date, duration, or "until id") is required' }

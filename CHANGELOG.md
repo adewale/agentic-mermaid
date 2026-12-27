@@ -581,6 +581,15 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **Gantt tasks dated by time of day can be edited.** Under
+  `dateFormat HH:mm`, renaming a task such as `Initial milestone :
+  milestone, m1, 17:49, 2m`, or setting its dates, flags or id, was refused
+  with `Gantt task dates must not contain "," ":" "#" or newlines`, and so was
+  adding a task dated `18:30`. Mermaid reads a colon in task data; a date may
+  now hold one. A `,`, `#`, `;`, `%%` or line break, which end or split
+  Mermaid's task data, is still refused. 2 real diagrams in the quality
+  corpus were affected.
+
 - **A source-preserving Class member edit writes text Mermaid reads.** Adding
   a member such as `+status: String` to a class whose members are written as
   `Name : member` lines wrote `Name : +status: String`, which Mermaid 12.2.0
