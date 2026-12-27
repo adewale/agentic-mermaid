@@ -207,6 +207,21 @@ export function mindmapNestedShapeLines(source: string): number[] {
   return nested
 }
 
+/** Mindmap's quoted label, as Mermaid's lexer reads one: a quote, any
+ * characters but a quote, a quote. Nothing in it is an escape; a backslash is
+ * text. The frame scanner, the comment stripper and the writer share this one
+ * definition: the writer reserves the quote in every quoted payload, writing
+ * a literal one as an entity, so the label it writes closes at its own
+ * closing quote and reads back as written. */
+const MINDMAP_QUOTE = '"'
+
+/** Just past the closing quote of the quoted label whose opening quote is at
+ * `at`, or -1 when the source ends before it closes. */
+function mindmapQuotedLabelEnd(source: string, at: number): number {
+  const closing = source.indexOf(MINDMAP_QUOTE, at + 1)
+  return closing < 0 ? -1 : closing + 1
+}
+
 interface NodeFrame { id: string; label: string; shape: MindmapShape; end: number }
 
 function readNodeFrame(source: string): NodeFrame | null {
@@ -229,19 +244,15 @@ function scanNodeFrame(source: string): NodeFrame | 'open' | null {
     const closing = source.indexOf('`"', begin + 2)
     if (closing < 0) return 'open'
     end = closing + 2
-  } else if (source[begin] === '"') {
-    end = begin + 1
-    while (end < source.length) {
-      if (source[end] === '\\') { end += 2; continue }
-      if (source[end++] === '"') break
-    }
-    if (source[end - 1] !== '"' || end === begin + 1) return 'open'
+  } else if (source[begin] === MINDMAP_QUOTE) {
+    end = mindmapQuotedLabelEnd(source, begin)
+    if (end < 0) return 'open'
   } else {
     while (end < source.length && !/[)\](}]/.test(source[end]!)) end++
   }
   const label = source.slice(begin, end)
   // A quoted description's shape closes on its closing quote's line.
-  const quoted = source[begin] === '"'
+  const quoted = source[begin] === MINDMAP_QUOTE
   while (end < source.length && (quoted ? /[ \t]/ : /\s/).test(source[end]!)) end++
   if (end === source.length) return quoted ? null : 'open'
   const closer = ['))', '}}', '((', '(-', '-)', ')', ']', '('].find(token => source.startsWith(token, end))
@@ -257,22 +268,26 @@ export function stripMindmapComment(line: string, shapedLabel = true): string {
   const inlineDirective = parseAccessibilityDirective([line], 0)?.form === 'inline'
   const trimmed = line.trimStart()
   const frame = shapedLabel && !trimmed.startsWith('::') ? readNodeFrame(trimmed) : null
-  if (frame) {
-    const comment = line.indexOf('%%', line.length - trimmed.length + frame.end)
+  // Shape and icon payloads consume %% as text. Once one closes, the lexer
+  // can start a trailing comment again. An icon runs to its first `)`, quotes
+  // included: its lexer state has no quoted label.
+  const closed = frame ? frame.end : /^::icon\([^)]*\)/i.exec(trimmed)?.[0].length
+  if (closed !== undefined) {
+    const comment = line.indexOf('%%', line.length - trimmed.length + closed)
     return comment < 0 ? line : line.slice(0, comment)
   }
-  let quoted = false
-  let escaped = false
   for (let index = 0; index < line.length - 1; index++) {
-    const char = line[index]!
-    if (escaped) { escaped = false; continue }
-    if (char === '\\') { escaped = true; continue }
-    if (char === '"') { quoted = !quoted; continue }
-    if (quoted || char !== '%' || line[index + 1] !== '%') continue
+    if (line[index] === MINDMAP_QUOTE) {
+      const end = mindmapQuotedLabelEnd(line, index)
+      if (end < 0) return line
+      index = end - 1
+      continue
+    }
+    if (line[index] !== '%' || line[index + 1] !== '%') continue
     const prefix = line.slice(0, index).trim()
-    // Bare-node, shape, icon and class payloads consume %% as text. Once a
-    // shape or icon closes, the lexer can start a trailing comment again.
-    if (!prefix || inlineDirective || /^::icon\([^)]*\)$/.test(prefix)) return line.slice(0, index)
+    // A bare node's text consumes %% as text; a shape read whole (nested
+    // delimiters) closes before it.
+    if (!prefix || inlineDirective) return line.slice(0, index)
     const node = parseNode(prefix)
     if (node && node.shape !== 'default') return line.slice(0, index)
   }
@@ -376,7 +391,7 @@ function markdownToInlineTags(value: string): string {
 
 function writeMindmapText(value: string, mode: 'bare' | 'quoted' | 'unquoted' | 'markdown', additionalReserved = ''): string {
   const text = (part: string) => {
-    const reserved = (mode === 'bare' ? '*()[{}' : '#&*' + (mode === 'unquoted' ? '' : '"`')) + additionalReserved + (part.includes('%%{') || mode === 'bare' && /^%%/.test(value) ? '%' : '')
+    const reserved = (mode === 'bare' ? '*()[{}' : '#&*' + (mode === 'unquoted' ? '' : MINDMAP_QUOTE + '`')) + additionalReserved + (part.includes('%%{') || mode === 'bare' && /^%%/.test(value) ? '%' : '')
     let written = encodeMermaidEntities(mode === 'markdown' ? part : part.replace(/\n/g, '<br/>'), reserved)
     if (mode === 'bare' && /^mindmap\b/i.test(written)) written = `#${written.codePointAt(0)!};${written.slice(1)}`
     return written
@@ -398,7 +413,7 @@ function writeMindmapNode(node: MindmapNode): string {
   const id = authored === plainLabel(node.label) && (/[()[\]{}\r\n]/.test(authored) || authored.includes('%%{') || !NODE_ID_TEXT.test(authored)) ? '' : authored
   return protectMermaidEntityPrepass(reserved => {
     const payload = writeMindmapText(node.label, mode, reserved)
-    const label = markdown ? `"\`${payload}\`"` : mode === 'quoted' ? `"${payload}"` : payload
+    const label = markdown ? `"\`${payload}\`"` : mode === 'quoted' ? MINDMAP_QUOTE + payload + MINDMAP_QUOTE : payload
     return node.shape === 'default' ? label
       : node.shape === 'rect' ? `${id}[${label}]`
       : node.shape === 'rounded' ? `${id}(${label})`
@@ -457,8 +472,10 @@ export function mindmapNonportableTextLines(source: string): Array<{ line: numbe
     if (!text || text.startsWith('%%') || /^acc(?:Title|Descr)\b/i.test(text)) continue
     const node = readNode(text)?.node
     const payload = readNodeFrame(text)?.label
-    const unprotectedText = text.includes('%%{') || payload !== undefined && /^"[\s\S]*"$/.test(payload)
-      && /["`]/.test(payload.slice(payload.startsWith('"`') ? 2 : 1, payload.endsWith('`"') ? -2 : -1))
+    // Mermaid's Markdown String holds no quote or backtick; ours reads one to
+    // its closing delimiter. A quoted label holds no quote (MINDMAP_QUOTE),
+    // and a backtick in it is text.
+    const unprotectedText = text.includes('%%{') || payload?.startsWith('"`') === true && /["`]/.test(payload.slice(2, -2))
     const problem = unprotectedText ? 'Mindmap label delimiters need grammar escapes for pinned Mermaid; the writer preserves their literal text'
       : node ? mindmapSerializationProblem({ root: { ...node, children: [] } }, `mindmap\n${text}`)
       : /^::/.test(text) && text.includes('%%{') ? 'Mindmap decoration contains a directive opener with no portable spelling that preserves its text' : undefined
