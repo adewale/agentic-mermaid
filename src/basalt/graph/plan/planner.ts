@@ -14,6 +14,7 @@
 // `c` across it. Edges it cannot plan (self-loops, group ends, feedback,
 // same-rank, repeated pairs, shapes without a straight side) keep the route
 // they have.
+import { freeSlots } from './slots.ts'
 import type { Point, PortSide } from '../../../types.ts'
 import { CLEARANCE as LANE_CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, portAt, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
@@ -27,12 +28,14 @@ import { containerRouteGeometry } from '../../../route-contracts.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
-import { tightenRouteOuterFeedback } from '../route/feedback.ts'
+import { createRouteFeedbackProducer } from '../route/feedback.ts'
 import { createPlanProofs, type PlanProofInput } from './proofs.ts'
 import { hookedElbow } from '../../../layout/passes/shared.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
 import { captionBesideOffset } from '../../../shared/edge-label-geometry.ts'
 import type { RouteStorage } from '../route/model.ts'
+import { bundleRoutePaths } from '../route/bundles.ts'
+import { fitTerminalSide } from './sides.ts'
 
 const TOL = 0.5
 /** Track pitch, and the least a crowded gap may squeeze it to. */
@@ -85,7 +88,7 @@ interface Plan {
   /** A side entry's route, decided whole. */
   fixed?: [number, number][]
 }
-export interface GapPlanReport { planned: number; straight: number; bent: number; kept: number; pieces: number; tracks: number; status: string[] }
+export interface GapPlanReport { planned: number; straight: number; bent: number; kept: number; pieces: number; tracks: number; status: string[]; unsafeFace?: boolean }
 const reports = new WeakMap<object, GapPlanReport>()
 /** The last plan of a storage, for evaluation. */
 export function gapPlanOf(state: RouteStorage): GapPlanReport | undefined { return reports.get(state) }
@@ -93,7 +96,7 @@ const debug = () => Boolean((globalThis as { process?: { env?: Record<string, st
 
 /** What the planner and its proofs read of a storage, in planner
  * coordinates: `m` along the flow, `c` across it. */
-export function planFrame(state: RouteStorage) {
+function buildFrame(state: RouteStorage) {
   const axis: Axis = axisFor(state.graph.direction), sign = axis.sign
   const M = (p: Point) => sign * p[axis.main], C = (p: Point) => p[axis.cross]
   const toPoint = (m: number, c: number): Point => axis.main === 'y' ? { x: c, y: sign * m } : { x: sign * m, y: c }
@@ -158,9 +161,26 @@ export function planFrame(state: RouteStorage) {
   return { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised }
 }
 
-export function planRouteGaps(state: RouteStorage): GapPlanReport {
+// The plan owns the fixed bodies for both closing phases. Its route and
+// label readers remain live. Crossing a private trial or changing the box
+// roster must not expose a stale node, group, edge or title interval.
+type FrozenFrame = { version: number; lanes: RouteStorage['lanes']; size: number; frame: ReturnType<typeof buildFrame> }
+const frames = new WeakMap<RouteStorage, FrozenFrame>()
+export function planFrame(state: RouteStorage) {
+  const cache = frames.get(state)
+  if (cache && cache.version === state.geometry.boxRevision && cache.lanes === state.lanes && cache.size === state.edges.length) return cache.frame
+  return buildFrame(state)
+}
+export function releaseGapFrame(state: RouteStorage): void { frames.delete(state) }
+
+export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<string>): GapPlanReport {
+  const collective = construct?.has('sides')
+  // A compatible marker pair is only permission to *try* a merge. Reserve
+  // shared seats exclusively for an accepted, obstacle-checked trunk.
+  if (collective && state.features.fans && !construct?.has('rawsides')) bundleRoutePaths(state)
   const report: GapPlanReport = { planned: 0, straight: 0, bent: 0, kept: 0, pieces: 0, tracks: 0, status: state.edges.map(() => 'kept') }
   reports.set(state, report)
+  if (construct?.has('gaps')) frames.set(state, { version: state.geometry.boxRevision, lanes: state.lanes, size: state.edges.length, frame: buildFrame(state) })
   const { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised } = planFrame(state)
   const style = state.setup.style
   const presentation = (at: number) => state.edges[at]!.presentation
@@ -168,6 +188,24 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   // Gaps between the ranks.
   const gaps: Gap[] = []
   for (let k = 1; k < bands.length; k++) gaps.push({ lo: bands[k - 1]!.hi, hi: bands[k]!.lo })
+  const firstGap = (m: number): number => {
+    let lo = 0, hi = gaps.length
+    while (lo < hi) {
+      const k = (lo + hi) >>> 1
+      if (gaps[k]!.lo < m - TOL) lo = k + 1
+      else hi = k
+    }
+    return lo === gaps.length ? -1 : lo
+  }
+  const lastGap = (m: number): number => {
+    let lo = 0, hi = gaps.length
+    while (lo < hi) {
+      const k = (lo + hi) >>> 1
+      if (gaps[k]!.hi <= m + TOL) lo = k + 1
+      else hi = k
+    }
+    return lo - 1
+  }
   const gapAt = (m: number): number => gaps.findIndex(g => m > g.lo - TOL && m < g.hi + TOL)
 
   // Blocked areas: node boxes, group title bands, and (below) caption pills
@@ -211,6 +249,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const p = edge.presentation, source = nodeIndex.get(p.source), target = nodeIndex.get(p.target)
     const keep = (why: string) => { report.status[at] = `kept:${why}` }
     if (p.style === 'invisible') return keep('invisible')
+    if (collective && state.isBundled(at) && state.hasConstructedBundle(at)) return keep('bundle')
     if (source === undefined || target === undefined) return keep('group')
     if (source === target) return keep('loop')
     if (turned.has(source) || turned.has(target)) return keep('direction')
@@ -218,7 +257,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     if (!isStraightenable(shapes[source]!) || !isStraightenable(shapes[target]!)) return keep('shape')
     const S = rects[source]!, T = rects[target]!
     if (T.mLo < S.mHi - TOL) return keep(T.mHi <= S.mLo + TOL ? 'backward' : 'same-rank')
-    const first = gaps.findIndex(g => g.lo >= S.mHi - TOL), last = gaps.findLastIndex(g => g.hi <= T.mLo + TOL)
+    const first = firstGap(S.mHi), last = lastGap(T.mLo)
     if (first < 0 || last < 0 || last < first) return keep('no-gap')
     // Lanes through every rank between: the route's run across that band.
     const points = state.pathPoints(edge.path), lanes: number[] = []
@@ -287,7 +326,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   })
   const exits = new Map<number, number>()
   for (const plan of plans) exits.set(plan.source, (exits.get(plan.source) ?? 0) + 1)
-  const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
+  const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && (collective || Math.abs(other.c - c) > TOL || !terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
   const lanes = createRouteProducerLanes(state)
   for (const plan of plans) {
     const p = presentation(plan.edge)
@@ -364,6 +403,27 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     const marked = face.ends.some(plan => face.facing === 1 ? presentation(plan.edge).hasArrowStart : presentation(plan.edge).hasArrowEnd)
     const span = attachSpan(shapes[face.node]!, axis, face.facing, Boolean(marked))
     const reach = span ? Math.max(0, Math.min(port - span.lo, span.hi - port)) : 0
+    if (collective) {
+      const occupied = claimed.get(key) ?? []
+      const index = face.facing === 1 ? 0 : 1
+      // Prefer the solver's contact if still on this face. The target or
+      // source lane determines order, independently of that preference.
+      const free = face.ends.map(plan => {
+        const route = state.pathPoints(state.edges[plan.edge]!.path)
+        const tip = index === 0 ? route[0] : route.at(-1)
+        const target = tip ? C(tip) : port
+        return { plan, approach: nextLane(plan, face.facing), preferred: Math.max(port - reach, Math.min(port + reach, target)) }
+      }).sort((a, b) => a.approach - b.approach || a.plan.edge - b.plan.edge)
+      const seats = free.length === 1 && !occupied.length ? [port] :
+        fitTerminalSide(free.map(e => e.preferred), free.map(e => e.approach), occupied.map(e => e.c), port - reach, port + reach)
+      for (let i = 0; i < free.length; i++) {
+        const plan = free[i]!.plan
+        if (!seats) { report.unsafeFace = true; report.status[plan.edge] = 'kept:terminal'; continue }
+        plan.ends[index] = seats[i]!
+        sets.set(`${plan.edge}:${face.facing}`, `${key}:private:${plan.edge}`)
+      }
+      continue
+    }
     const slots = terminals.terminalSlots(face.ends.map(plan => plan.edge), { port, reach, approach: at => nextLane(planOf.get(at)!, face.facing) }, end)[0]
     const held = claimed.get(key) ?? []
     face.ends.forEach(plan => {
@@ -385,6 +445,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
     if (plan.straight || plan.fixed || plan.lanes.length) continue
     const spread = lanes.spreadConstraint(plan.edge, plan.source, plan.target, axis)
     if (!spread) continue
+    if (collective && (report.status[plan.edge] === 'kept:terminal' || heldAgainst(plan.target, -1, spread.targetLane, plan.edge) || (faces.get(`${plan.target}:-1`)?.ends.length ?? 0) > 1)) continue
     plan.ends = [spread.sourceLane, spread.targetLane]
     jogAtSource.add(plan.edge)
     sets.set(`${plan.edge}:1`, `${plan.source}:1:spread:${spread.sourceLane}`)
@@ -523,7 +584,7 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
       }
     }
     state.edges.forEach((_, at) => seatEnds(at, true))
-    const held = (node: number, facing: 1 | -1, c: number, edge: number) => (seats.get(`${node}:${facing}`) ?? []).some(other => other.edge !== edge && Math.abs(other.c - c) < MIN_PITCH && !(Math.abs(other.c - c) <= TOL && terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
+    const held = (node: number, facing: 1 | -1, c: number, edge: number) => (seats.get(`${node}:${facing}`) ?? []).some(other => other.edge !== edge && Math.abs(other.c - c) < MIN_PITCH && (collective || Math.abs(other.c - c) > TOL || !terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
     const crossSize = (node: number) => axis.cross === 'x' ? shapes[node]!.width : shapes[node]!.height
     const portLane = (node: number) => shapes[node]![axis.cross] + crossSize(node) / 2
     const into = (at: number) => state.edges.flatMap((edge, other) => other !== at && edge.presentation.target === presentation(at).target ? [other] : [])
@@ -701,6 +762,9 @@ export function planRouteGaps(state: RouteStorage): GapPlanReport {
   planFeedback(state, report, sign)
   planLoops(state, report)
   normalizeKept(state, report)
+  // When a track or caption falls back to its incoming route, its endpoint
+  // can invalidate a whole face reservation. Let the guarded caller revert.
+  if (collective && state.features.fans && report.status.some(s => s === 'kept:tracks' || s === 'kept:blocked' || s === 'kept:seat' || s === 'kept:anchor')) report.unsafeFace = true
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
 }
@@ -810,7 +874,7 @@ function planFeedback(state: RouteStorage, report: GapPlanReport, sign: 1 | -1):
     const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
     if (source === undefined || target === undefined) continue
     if (lanes.straighten(at, source, target, reversed).applied) { report.status[at] = 'feedback:straight'; continue }
-    if (feedbackDetourKind({ points: lanes.points(at) }, 'feedback', lanes.shape(source), lanes.shape(target), axis) === 'outer-feedback') tightenRouteOuterFeedback(state, at)
+    if (feedbackDetourKind({ points: lanes.points(at) }, 'feedback', lanes.shape(source), lanes.shape(target), axis) === 'outer-feedback') createRouteFeedbackProducer(state, createRouteProducerLanes(state)).tighten(at)
     report.status[at] = 'feedback:channel'
   }
 }
@@ -994,7 +1058,8 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
   }
   for (const pitch of [PITCH, MIN_PITCH]) {
     const blocked = tracks.map(members => members.flatMap(piece => blockedOf(piece, pitch)))
-    const isFree = (t: number, x: number) => x >= limits[t]![0] - 1e-9 && x <= limits[t]![1] + 1e-9 && blocked[t]!.every(([a, b]) => x <= a || x >= b)
+    const slots = blocked.map(freeSlots)
+    const isFree = (t: number, x: number) => x >= limits[t]![0] - 1e-9 && x <= limits[t]![1] + 1e-9 && slots[t]!(x)
     const up = (t: number, x: number): number | undefined => {
       let best: number | undefined
       for (const y of [x, limits[t]![0], ...blocked[t]!.map(([, b]) => b)]) if (y >= x - 1e-9 && isFree(t, y) && (best === undefined || y < best)) best = y
@@ -1019,7 +1084,7 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
     const at: number[] = []
     for (let t = 0; t < n && ok; t++) {
       const lower = Math.max(early[t]!, ...preds[t]!.map(u => at[u]! + pitch))
-      const value = nearestFree(Math.min(Math.max(prefer[t]!, lower), late[t]!), lower, late[t]!, blocked[t]!)
+      const value = nearestFree(Math.min(Math.max(prefer[t]!, lower), late[t]!), lower, late[t]!, blocked[t]!, slots[t]!)
       if (value === undefined) ok = false; else at.push(value)
     }
     if (!ok) {
@@ -1031,9 +1096,9 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
   }
   return pieces.filter(piece => nearestFree(piece.prefer, piece.min, piece.max, blockedOf(piece, MIN_PITCH)) === undefined).map(piece => piece.edge)
 }
-function nearestFree(prefer: number, lo: number, hi: number, blocked: readonly [number, number][]): number | undefined {
+function nearestFree(prefer: number, lo: number, hi: number, blocked: readonly [number, number][], admits = freeSlots(blocked)): number | undefined {
   if (lo > hi + 1e-9) return undefined
-  const free = (x: number) => x >= lo - 1e-9 && x <= hi + 1e-9 && blocked.every(([a, b]) => x <= a || x >= b)
+  const free = (x: number) => x >= lo - 1e-9 && x <= hi + 1e-9 && admits(x)
   if (free(prefer)) return prefer
   const candidates = [lo, hi]
   for (const [a, b] of blocked) candidates.push(a, b)
