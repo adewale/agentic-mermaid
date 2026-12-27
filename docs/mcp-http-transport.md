@@ -89,7 +89,11 @@ memory containment requires OS/container enforcement. Node also has a controlled
 V8 heap guard, checked before accepting work; inherited Node heap options cannot
 enlarge that guard. Bun uses the sampled RSS budget without a V8 heap guarantee.
 Memory-budget exits return `RENDER_MEMORY_LIMIT`. No sampled reading is reported
-as an actual peak.
+as an actual peak. A warm subprocess keeps memory from earlier calls, so the call
+that crosses the budget need not be the one that used it: when a subprocess that
+served earlier calls exits over its budget, the call runs again, once, in a fresh
+subprocess within its deadline, and returns `RENDER_MEMORY_LIMIT` only if that one
+exceeds the budget too.
 
 Process messages are bounded before transfer: requests to 4 MiB and results to
 16 MiB of JSON. Oversized requests/results return `RENDER_REQUEST_LIMIT` or
