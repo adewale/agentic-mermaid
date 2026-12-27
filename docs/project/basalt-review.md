@@ -4232,3 +4232,37 @@ Response:
 - How to confirm: `share.ts` reports 0 shared containers over the 656 real diagrams; a row in `src/__tests__/output-cache.test.ts` (C4 with a legend, an XYChart) asserting no two labels of a cold layout share a `container` object fails at 76dc45064 and passes after.
 
 Response:
+
+## Round 43 — 2026-12-27: basalt-backend 41d747992, against e0e69a34a
+
+New since e0e69a34a: the Mindmap and Block readers (decisions 91, 92(10)), download-level ceilings and State's early ELK fetch (92(5), 92(6)), the MCP render child's rerun (92(3)), and unused-style reports collected around the family layout. Both reviewers found sound: 32,500 fuzzed Mindmap sources change no drawing, and about 16,000 written nodes read back exactly; Block `block;` agrees across the typed body, renderer and Mermaid 12.2.0; exactly one `INEFFECTIVE_CONFIG` per unused style on every surface, cold and warm; the MCP rerun runs at most once, keeps its deadline and still refuses a fresh child over budget; the download-level fixpoint is correct. One important and two minor findings survived cross-examination and the integrator's check.
+
+### R43-1. Important. A Mindmap icon value that starts with a quote, followed by a `%%` comment, silently drops the nodes after it
+
+- Where (41d747992): `src/mindmap/parser.ts:171` (`mindmapStatements` runs the shape-frame scan on `::icon(` lines) with `:296` (the icon path of `stripMindmapComment`, new in 64a2f44e8).
+- Claim: the frame scan reads `::icon("fa)` as an id `::icon`, an opener and an open quoted label, so it joins the following lines up to the first later quote before a closer (for example the `"(` our writer emits in `B3["(a)"]`); the icon path then cuts the joined statement at the first `%%` after the icon's `)`, and the joined lines are dropped as comment text. Mermaid 12.2.0's ICON state is `[^)]+`: it reads icon `"fa`, a comment, then the nodes.
+- Evidence: `mindmap\n  root\n    A\n    ::icon("fa) %% icon note\n    B1\n    B2\n    B3["(a)"]\n    C` draws root with children A (icon `"fa`) and C; B1, B2 and B3 are gone from SVG, ASCII, the typed body and its serialization; `verify` warns nothing. e0e69a34a refused the source; Mermaid 12.2.0 reads all five. Found by a 32,500-source differential (`/tmp/claude-0/s/930823238241/scratchpad/review/a/r43/`); reproduced in cross-examination (`b/mm/`) and by the integrator. Introduced by 64a2f44e8. The same source without the comment is refused at both revisions though Mermaid accepts it (already present).
+- Suggested change: join an icon line by the icon's own rule (to its first `)`, across line breaks), the rule `stripMindmapComment` already uses, and keep the shape frame for every other line. Cross-examination showed that skipping the join for every line starting `::` is wrong: it refuses `::a["x` / `y"]` (a node whose id starts `::` with a two-line label) and `::icon(fa` / `B)` (a two-line icon), both read by Mermaid and by e0e69a34a. A variant is at `/tmp/claude-0/s/930823238241/scratchpad/review/b/parser.iconjoin.ts` (547 Mindmap and parity tests pass).
+- How to confirm: rows in the icon table of `src/__tests__/mindmap-gitgraph-grammar.test.ts` for the source above (with and without the comment), the two-line `::a[...]` node and the two-line icon, checked against Mermaid 12.2.0's node list. The first fails at 41d747992; the last two fail under the skip-all-`::` fix.
+
+Response:
+
+### R43-2. Minor. `parseMindmap`'s accessibility title is a second reader of `%%`, and the new quote handling serves only it
+
+- Where (41d747992): `src/mindmap/parser.ts:61-62` (`parseMindmap` strips Mindmap comments from `accTitle`/`accDescr` lines with `stripMindmapComment(line, false)`) and `:301-312` (the `escapes` pre-scan and quoted-label skip in the `%%` loop).
+- Claim: that loop is reached only for accessibility lines (bare nodes never treat `%%` as a comment; shape lines return through `frame.end`). Its result feeds only the exported `parseMindmap`'s `accessibilityTitle`; the SVG `<title>`, `meta.accessibility`, the typed body and the serializer use the shared reader, which keeps `%%`. The rewrite adds a second escape-fallback rule without making the two readers agree.
+- Evidence: integrator's run: `accTitle: "a \" %% b` gives `"a \"` from `parseMindmap` and `"a \" %% b` from the shared reader (they agreed at e0e69a34a); `accTitle: a %% b` gives `a` against `a %% b` at both revisions. Cross-examination corrected the framing: over nine probes e0e69a34a disagrees on 7 and 41d747992 on 5, so the second reader predates this change. Scripts: `/tmp/claude-0/s/930823238241/scratchpad/review/b/mm/accagree.ts`, `accsvg.ts`; variant `b/parser.variant.ts` (981 tests pass, all 15 real Mindmap diagrams parse identically).
+- Suggested change: give `parseMindmap` the shared reader's accessibility lines without Mindmap comment stripping, and delete the loop's quote handling and `escapes` pre-scan (about 13 lines).
+- How to confirm: rows in `MINDMAP_READ_GENEROUSLY` (`src/__tests__/upstream-rejection-parity.test.ts`) for `accTitle: "a \" %% b` and `accTitle: a %% b`; the existing assertion that `parseMindmap(source).accessibilityTitle` equals the shared reader's title fails at 41d747992 and passes after.
+
+Response:
+
+### R43-3. Minor. The download-level report names State as the family that fetches ELK early, a hand copy of the lazy entry
+
+- Where (41d747992): `scripts/build/browser-lazy-report.ts:153` (`ELK_WITH_FAMILY = new Set(entryFetchesElk ? ['state'] : [])`), copying `src/browser-lazy.ts:30-38`.
+- Claim: the metafile shows only that the entry imports ELK, not which loader does (the script's own comment at :149-151 says so). If the early import moves to another loader, the dynamic-import count and the "State reaches ELK" check still pass, and decision 92(5)'s ceiling misses State's extra round trip.
+- Evidence: with the import moved to the Flowchart loader and rebuilt, the report exits 0 with state 4 / flowchart 5; the true values are state 5 (over its ceiling of 4) and flowchart 4 (`/tmp/claude-0/s/930823238241/scratchpad/review/b/`; confirmed in cross-examination with the report parameterised, `a/r43/b2/`). Introduced by a438a7622 and 49aac34f4.
+- Suggested change: one exported set of the families whose loader fetches ELK, beside the browser catalog; `src/browser-lazy.ts` reads it in its loader wrapper and the report uses it in place of the literal.
+- How to confirm: moving State's entry in that set to Flowchart (with the build) makes the report give state 5 and fail on `state levels: 5 > 4`.
+
+Response:
