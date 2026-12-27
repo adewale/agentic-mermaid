@@ -18,7 +18,8 @@ import { freeSlots } from './slots.ts'
 import type { Point, PortSide } from '../../../types.ts'
 import { CLEARANCE as LANE_CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, portAt, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
-import { pillRectangle } from '../../../shared/edge-label-geometry.ts'
+import { inkSeat } from './ink.ts'
+import { labelEndpointClearance, labelHaloExtension, LABEL_PILL_PADDING, pillRectangle } from '../../../shared/edge-label-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
 import { routeNodeShape } from '../route/data.ts'
 import { createRouteProducerLanes } from '../route/contract-lanes.ts'
@@ -185,6 +186,20 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
   const style = state.setup.style
   const presentation = (at: number) => state.edges[at]!.presentation
 
+  const ink = construct?.has('ink')
+  // Allocate the full caption interval before a track competes for it.
+  // A turn only needs room for the halo. A terminal also needs its marker
+  // and a visible stretch of shaft. Coordinates increase with the flow.
+  const reserve = (at: number, lo: number, hi: number, c: number, start: boolean, end: boolean): Rect | undefined => {
+    if (!ink) return pillAt(at, (lo + hi) / 2, c)
+    const block = state.edges[at]!.labelBlock
+    if (!block) return undefined
+    const edge = presentation(at), line = style.lineWidth ?? 1, halo = labelHaloExtension(edge, line)
+    const length = (axis.main === 'x' ? block.width : block.height) + 2 * LABEL_PILL_PADDING
+    const m = inkSeat(lo, hi, length, start ? labelEndpointClearance(edge, line, 'start') : halo, end ? labelEndpointClearance(edge, line, 'end') : halo)
+    return m === undefined ? undefined : pillAt(at, m, c)
+  }
+
   // Gaps between the ranks.
   const gaps: Gap[] = []
   for (let k = 1; k < bands.length; k++) gaps.push({ lo: bands[k - 1]!.hi, hi: bands[k]!.lo })
@@ -346,7 +361,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       if (heldAgainst(plan.source, 1, c, plan.edge) || heldAgainst(plan.target, -1, c, plan.edge)) continue
       const a = anchorOf(plan.source, c, 1), b = anchorOf(plan.target, c, -1)
       if (a === undefined || b === undefined || b <= a) continue
-      const pill = p.label ? pillAt(plan.edge, (a + b) / 2, c) : undefined
+      const pill = p.label ? reserve(plan.edge, a, b, c, true, true) : undefined
       if (p.label && !pill) continue
       if (!clear([[a, c], [b, c]], plan, pill)) continue
       // Through the ranks between, the house's lane proof: a node's border clearance too.
@@ -376,7 +391,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     const em = M(entry), ec = C(entry)
     if (em <= a + PITCH) continue
     const route: [number, number][] = [[a, c], [em, c], [em, ec]]
-    const pill = presentation(plan.edge).label ? pillAt(plan.edge, (a + em) / 2, c) : undefined
+    const pill = presentation(plan.edge).label ? reserve(plan.edge, a, em, c, true, false) : undefined
     if (presentation(plan.edge).label && !pill) continue
     if (!clear(route, plan, pill)) continue
     plan.fixed = route; plan.ends = [c, ec]
@@ -463,7 +478,8 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     if (a === undefined || b === undefined) continue
     const options: [NonNullable<Plan['seat']>, number, number][] = [['target', (a + hookS + b) / 2, plan.ends[1]], ['source', (a + b - hookT) / 2, plan.ends[0]]]
     for (const [seat, m, c] of options) {
-      const pill = pillAt(plan.edge, m, c)
+      const pill = !ink ? pillAt(plan.edge, m, c)
+        : seat === 'source' ? reserve(plan.edge, a, b - hookT, c, true, false) : reserve(plan.edge, a + hookS, b, c, false, true)
       if (!pill || !clear([[pill.mLo, c], [pill.mHi, c]], plan, pill)) continue
       plan.pill = pill; plan.seat = seat; plan.caption = c
       obstacles.push({ ...pill, edge: plan.edge })
@@ -747,8 +763,9 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     const edge = state.edges[plan.edge]!
     if (plan.pill && edge.label !== undefined) {
       let m = (plan.pill.mLo + plan.pill.mHi) / 2
-      // A seat on a leg sits at the middle of the leg as drawn.
-      if (plan.seat === 'target' || plan.seat === 'source') {
+      // An ink reservation is already bound to its track interval. Other
+      // modes recenter at the middle of the leg as drawn.
+      if (!ink && (plan.seat === 'target' || plan.seat === 'source')) {
         const piece = list.find(value => value.at !== undefined)
         if (piece) m = plan.seat === 'target' ? (piece.at! + end) / 2 : (start + piece.at!) / 2
       }
@@ -757,7 +774,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     }
   }
   zRoutes()
-  seatPlannedCaptions(state, report)
+  if (!ink) seatPlannedCaptions(state, report)
   planContainers(state, report)
   planFeedback(state, report, sign)
   planLoops(state, report)

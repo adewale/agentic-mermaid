@@ -61,7 +61,7 @@ export function reservePlanInk(state: RouteStorage): { reserved: boolean; stillC
   radius += 2 * CAPTION_BESIDE_GAP
   for (let at = 0; at < edges.length; at++) {
     const edge = edges[at]!, e = edge.presentation, points = state.pathPoints(edge.path)
-    if (e.curve || e.animate || points.length < 2 || points.length > 128) return fallback
+    if (e.curve || e.animate || points.length < 2 || points.length > 128 || fixed.length + points.length > 1024) return fallback
     const markers = routeMarkerPaintRegions({ ...e, points }, style)
     if (!markers) return fallback
     for (const marker of markers) fixed.push(marker.bounds!)
@@ -119,4 +119,14 @@ export function reservePlanInk(state: RouteStorage): { reserved: boolean; stillC
   const version = geometry.revision
   // Folding a run changes both its obstacle interval and its marker supports.
   return { reserved: true, stillClear: () => geometry.revision === version }
+}
+
+/** A provisional seat in flow coordinates. The hook guards the turn, while
+ * endpoint ink includes the arrow, halo and visible shaft even when the
+ * preferred midpoint would clip a terminal. An infeasible run is declined. */
+export function inkSeat(
+  lo: number, hi: number, extent: number, sourceSpace: number, targetSpace: number,
+): number | undefined {
+  const first = lo + sourceSpace + extent / 2, last = hi - targetSpace - extent / 2
+  return first > last ? undefined : Math.min(last, Math.max(first, (lo + hi) / 2))
 }
