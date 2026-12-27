@@ -1,6 +1,7 @@
 // Node 24+. One replay, isolated workers, one active step sequence at a time.
 // node lazy-receipts.mjs INPUT.jsonl OUT.json neither|svg|layout|both on|off NAME=BUILD ...
 // Known arms: base (three layouts), eager, lazy, twin (duplicate baseline).
+// Add -on to force an upfront ask in an off run, so both choices are paired.
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -12,7 +13,7 @@ import { pathToFileURL } from 'node:url'
 const [input, out, reads, ask, ...builds] = process.argv.slice(2)
 const hash = value => createHash('sha256').update(value).digest('hex')
 const micros = clock => clock.user + clock.system
-const flags = { base: '0', twin: '0', eager: '1', lazy: 'lazy' }
+const flags = { base: '0', twin: '0', eager: '1', lazy: 'lazy', 'base-on': '0', 'lazy-on': 'lazy' }
 if (!['neither', 'svg', 'layout', 'both'].includes(reads) || !['on', 'off'].includes(ask)) throw Error('expected receipt selection and on|off')
 if (process.send) {
   const api = await import(pathToFileURL(resolve(input, 'dist/agent.js')).href)
@@ -76,7 +77,7 @@ if (process.send) {
     for (const name of names) {
       const env = { ...process.env, AGENTIC_MERMAID_VERIFY_EVIDENCE: flags[name], AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,output-cache' }
       for (const key of ['NODE_OPTIONS','BUN_OPTIONS','AGENTIC_MERMAID_SCENE_ASSERTIONS']) delete env[key]
-      const worker = fork(process.argv[1], [paths[name], '-', reads, ask], { env })
+      const worker = fork(process.argv[1], [paths[name], '-', reads, name.endsWith('-on') ? 'on' : ask], { env })
       worker.on('exit', (code, signal) => { if (signal || code) throw Error(name + ' exited ' + (signal ?? code)) })
       workers.set(name, worker)
       await once(worker, 'message')
