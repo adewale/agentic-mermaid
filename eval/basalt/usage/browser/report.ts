@@ -179,7 +179,7 @@ export function buildReport(records: readonly RawRecord[], meta: Meta): { summar
     summary.heap = heap
   }
   // Headline: one row per arm, from the sections above.
-  const head: string[] = ['## Headline', '', 'Page-open cells are medians over the common real diagrams ("all small" / "all large" rows below); ok counts page-open diagrams that drew in every round. Edit latency is the "all" row of the live-preview section.', '']
+  const head: string[] = ['## Headline', '', 'Times are medians over the diagrams (or sequences) the arm drew; ratios and AA are over the units the arm, am-head and am-head-twin all drew (the "all small" / "all large" rows and the live-preview "all" row below). ok counts page-open diagrams drawn in every round.', '']
   const profileCols = profiles.flatMap(profile => [`first SVG, small (${profile})`, `first SVG, large (${profile})`])
   head.push(`| Arm | ok | flowchart/small download | ${profileCols.join(' | ')} | edit latency | heap after preview |`, `| --- | --- | --- | ${profileCols.map(() => '---').join(' | ')} | --- | --- |`)
   const short = (c?: Comparison) => (!c || !c.abs.n ? '–' : `${ms(c.abs.point)} ms${c.ratio ? ` ${x(c.ratio)}${c.arm === TWIN ? '' : ` AA ${x(c.aa)}`}` : ''}`)

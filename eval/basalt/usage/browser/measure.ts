@@ -2,6 +2,8 @@
 // context per page-open (empty HTTP and code caches, cache disabled over CDP);
 // one warm page per project per round for live preview.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { createSecureServer, type Http2SecureServer } from 'node:http2'
+import type { AddressInfo } from 'node:net'
 import { extname, join, normalize, sep } from 'node:path'
 import { brotliCompressSync, gzipSync, constants as zlib } from 'node:zlib'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright'
@@ -31,7 +33,7 @@ export class StaticServer {
   private readonly encoded = new Map<string, Encoded>()
   private readonly pages = new Map<string, string>()
   private log: Served[] = []
-  private server?: ReturnType<typeof Bun.serve>
+  private server?: Http2SecureServer
   private next = 0
 
   constructor(private readonly arms: readonly Arm[], private readonly cacheDir: string) {}
@@ -52,35 +54,48 @@ export class StaticServer {
     }
   }
 
-  start(): string {
+  /** HTTP/2 over TLS, as a CDN serves a page's modules: a lazy entry's
+   * requests share one connection instead of HTTP/1.1's six. The key pair is
+   * self-signed for 127.0.0.1 and made once in the work directory. */
+  async start(): Promise<string> {
+    const key = join(this.cacheDir, 'localhost-key.pem'), cert = join(this.cacheDir, 'localhost-cert.pem')
+    if (!existsSync(key) || !existsSync(cert)) {
+      const made = Bun.spawnSync(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stderr: 'pipe' })
+      if (made.exitCode !== 0) throw new Error(`openssl could not make the local TLS key pair: ${made.stderr.toString()}`)
+    }
     const roots = new Map(this.arms.map(arm => [arm.id, arm.root]))
-    this.server = Bun.serve({
-      hostname: '127.0.0.1',
-      port: 0,
-      fetch: request => {
-        const url = new URL(request.url)
-        const page = url.pathname.startsWith('/p/') ? this.pages.get(url.pathname) : undefined
-        if (page !== undefined) return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
-        const match = url.pathname.match(/^\/a\/([^/]+)\/(.+)$/)
-        const root = match && roots.get(match[1]!)
-        const path = root && normalize(join(root, decodeURIComponent(match![2]!)))
-        const file = path && path.startsWith(root + sep) ? this.encoded.get(path) : undefined
-        if (!file) {
-          this.log.push({ path: url.pathname, encoding: 'none', raw: 0, gzip: 0, brotli: 0, served: 0, status: 404 })
-          return new Response('not found', { status: 404 })
-        }
-        const accept = request.headers.get('accept-encoding') ?? ''
-        const [encoding, body] = file.brotli && /\bbr\b/.test(accept) ? ['br', file.brotli] : file.gzip && /\bgzip\b/.test(accept) ? ['gzip', file.gzip] : ['identity', file.raw]
-        this.log.push({ path: url.pathname, encoding, raw: file.raw.byteLength, gzip: (file.gzip ?? file.raw).byteLength, brotli: (file.brotli ?? file.raw).byteLength, served: body.byteLength, status: 200 })
-        const headers: Record<string, string> = { 'content-type': TYPES[extname(path!)] ?? 'application/octet-stream', 'cache-control': 'no-store' }
-        if (encoding !== 'identity') headers['content-encoding'] = encoding
-        return new Response(body, { headers })
-      },
+    const server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert), allowHTTP1: true }, (request, response) => {
+      const url = new URL(request.url ?? '/', 'https://127.0.0.1')
+      const page = url.pathname.startsWith('/p/') ? this.pages.get(url.pathname) : undefined
+      if (page !== undefined) {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+        response.end(page)
+        return
+      }
+      const match = url.pathname.match(/^\/a\/([^/]+)\/(.+)$/)
+      const root = match && roots.get(match[1]!)
+      const path = root && normalize(join(root, decodeURIComponent(match![2]!)))
+      const file = path && path.startsWith(root + sep) ? this.encoded.get(path) : undefined
+      if (!file) {
+        this.log.push({ path: url.pathname, encoding: 'none', raw: 0, gzip: 0, brotli: 0, served: 0, status: 404 })
+        response.writeHead(404)
+        response.end()
+        return
+      }
+      const accept = String(request.headers['accept-encoding'] ?? '')
+      const [encoding, body] = file.brotli && /\bbr\b/.test(accept) ? ['br', file.brotli] : file.gzip && /\bgzip\b/.test(accept) ? ['gzip', file.gzip] : ['identity', file.raw]
+      this.log.push({ path: url.pathname, encoding, raw: file.raw.byteLength, gzip: (file.gzip ?? file.raw).byteLength, brotli: (file.brotli ?? file.raw).byteLength, served: body.byteLength, status: 200 })
+      const headers: Record<string, string> = { 'content-type': TYPES[extname(path!)] ?? 'application/octet-stream', 'cache-control': 'no-store' }
+      if (encoding !== 'identity') headers['content-encoding'] = encoding
+      response.writeHead(200, headers)
+      response.end(body)
     })
-    return `http://127.0.0.1:${this.server.port}`
+    this.server = server
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    return `https://127.0.0.1:${(server.address() as AddressInfo).port}`
   }
 
-  stop(): void { this.server?.stop(true) }
+  stop(): void { this.server?.close() }
 
   page(html: string): string {
     const path = `/p/${++this.next}.html`
@@ -110,14 +125,14 @@ export const NETWORK_PROFILES: Record<string, NetworkProfile | null> = {
 export interface StepResult { start: number; inDom: number; laidOut: number; failure: string | null; error?: string; chars: number }
 
 async function freshPage(browser: Browser, profile: NetworkProfile | null): Promise<{ context: BrowserContext; page: Page; cdp: CDPSession; external: string[] }> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', ignoreHTTPSErrors: true })
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('Network.enable')
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
   if (profile) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: profile.latencyMs, downloadThroughput: (profile.downKbps * 1000) / 8, uploadThroughput: (profile.upKbps * 1000) / 8 })
   const external: string[] = []
-  page.on('requestfailed', request => { if (!request.url().startsWith('http://127.0.0.1')) external.push(request.url()) })
+  page.on('requestfailed', request => { if (new URL(request.url()).hostname !== '127.0.0.1') external.push(request.url()) })
   return { context, page, cdp, external }
 }
 

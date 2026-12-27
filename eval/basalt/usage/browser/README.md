@@ -32,8 +32,10 @@ default options; Mermaid's ZenUML addon is not registered.
   and code caches, cache disabled over CDP), one real diagram embedded in the
   host page. Per family the median-sized ("small") and the largest real
   diagram. Recorded: requests the page made to the project, bytes raw, gzip,
-  brotli and as served (the server sends brotli or gzip at maximum quality as
-  Chromium asks), and time from navigation start to the SVG in the DOM. Run
+  brotli and as served, and time from navigation start to the SVG in the DOM.
+  The local server speaks HTTP/2 over TLS (a self-signed key pair for
+  127.0.0.1, made with `openssl` in the work directory), as a CDN does, and
+  sends brotli or gzip at maximum quality as Chromium asks. Run
   under `local` (no throttling) and, for `--throttled-rounds`, `4g` (Chromium's
   network model: 170 ms round trip, 9 Mbit/s down, 1.5 Mbit/s up), which
   charges a lazy entry's request waterfall as a real network would.
@@ -66,7 +68,7 @@ the timings. External requests are refused offline and counted.
 
 ## Run it on a quiet machine
 
-From a fresh clone (Bun 1.4.0 or later; the script builds both AM revisions
+From a fresh clone (Bun 1.4.0 or later and `openssl`; the script builds both AM revisions
 from `git archive` with their own lockfiles and installs the peers itself, into
 `../am-usage-browser`, outside the source tree):
 

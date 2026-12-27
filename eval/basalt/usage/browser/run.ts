@@ -100,7 +100,7 @@ for (const lock of args('--wait-for')) {
 }
 
 const browser = await chromium.launch({ headless: true, ...(arg('--chromium') ? { executablePath: resolve(arg('--chromium')!) } : {}), args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] })
-const origin = server.start()
+const origin = await server.start()
 const profiles = ['local', ...(throttledRounds ? ['4g'] : [])]
 const meta: Meta = {
   arms: arms.map(arm => ({ id: arm.id, project: arm.project, distribution: arm.distribution, version: arm.version, entrySha256: sha256(join(arm.root, arm.entry)) })),
