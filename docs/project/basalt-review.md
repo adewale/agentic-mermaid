@@ -4245,7 +4245,7 @@ New since e0e69a34a: the Mindmap and Block readers (decisions 91, 92(10)), downl
 - Suggested change: join an icon line by the icon's own rule (to its first `)`, across line breaks), the rule `stripMindmapComment` already uses, and keep the shape frame for every other line. Cross-examination showed that skipping the join for every line starting `::` is wrong: it refuses `::a["x` / `y"]` (a node whose id starts `::` with a two-line label) and `::icon(fa` / `B)` (a two-line icon), both read by Mermaid and by e0e69a34a. A variant is at `/tmp/claude-0/s/930823238241/scratchpad/review/b/parser.iconjoin.ts` (547 Mindmap and parity tests pass).
 - How to confirm: rows in the icon table of `src/__tests__/mindmap-gitgraph-grammar.test.ts` for the source above (with and without the comment), the two-line `::a[...]` node and the two-line icon, checked against Mermaid 12.2.0's node list. The first fails at 41d747992; the last two fail under the skip-all-`::` fix.
 
-Response:
+Response: fixed in 65e077417 (merged on basalt-backend): `statementClose` gives the line join and the comment stripper one rule; an `::icon(` line runs to its first `)` across line breaks, every other line (including an id starting `::`) keeps the shape frame. The grammar table now compares every row's node list with Mermaid 12.2.0's; four rows added (the source with and without `%%`, the two-line `::a[...]` node, the two-line icon). 3 tests fail on 23cdea30c; 0 of 656 real diagrams change; digest unchanged.
 
 ### R43-2. Minor. `parseMindmap`'s accessibility title is a second reader of `%%`, and the new quote handling serves only it
 
@@ -4255,7 +4255,7 @@ Response:
 - Suggested change: give `parseMindmap` the shared reader's accessibility lines without Mindmap comment stripping, and delete the loop's quote handling and `escapes` pre-scan (about 13 lines).
 - How to confirm: rows in `MINDMAP_READ_GENEROUSLY` (`src/__tests__/upstream-rejection-parity.test.ts`) for `accTitle: "a \" %% b` and `accTitle: a %% b`; the existing assertion that `parseMindmap(source).accessibilityTitle` equals the shared reader's title fails at 41d747992 and passes after.
 
-Response:
+Response: fixed in 65e077417: `parseMindmap` reads accessibility lines as the shared reader does (`%%` kept); the loop's quote handling, `escapes` pre-scan and the `shapedLabel` parameter are deleted. The comment collector no longer writes the text after an inline accessibility `%%` as an extra comment line (it did for `accTitle: a %% b` at every revision). Rows for both accTitle sources in `MINDMAP_READ_GENEROUSLY`; all 15 real Mindmap diagrams parse identically.
 
 ### R43-3. Minor. The download-level report names State as the family that fetches ELK early, a hand copy of the lazy entry
 
@@ -4265,4 +4265,4 @@ Response:
 - Suggested change: one exported set of the families whose loader fetches ELK, beside the browser catalog; `src/browser-lazy.ts` reads it in its loader wrapper and the report uses it in place of the literal.
 - How to confirm: moving State's entry in that set to Flowchart (with the build) makes the report give state 5 and fail on `state levels: 5 > 4`.
 
-Response:
+Response: fixed in 7c0903b2a (merged): `ELK_WITH_FAMILY` in `src/browser-lazy/elk-with-family.ts` is read by the lazy entry's `loadFamily` wrapper and by the level report. With the set and build switched to Flowchart, `check:browser-lazy` fails with `state levels: 5 > 4`; with State, levels are unchanged for all 33 families. Entry +22 B gzip.
