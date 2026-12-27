@@ -13,7 +13,7 @@ export async function renderLoadedFamilySvg(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
-  selection: CapturedGraphicalSelection | null = captureGraphicalSelection(),
+  selection: CapturedGraphicalSelection = captureGraphicalSelection(),
   nativeResolver?: FamilyStagedGraphicalResolver,
 ): Promise<string> {
   return (await renderLoadedFamilySvgWithReceipt(source, options, family, selection, nativeResolver)).svg
@@ -30,15 +30,15 @@ export async function renderLoadedFamilySvgWithReceipt(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
-  selection: CapturedGraphicalSelection | null = captureGraphicalSelection(),
+  selection: CapturedGraphicalSelection = captureGraphicalSelection(),
   nativeResolver?: FamilyStagedGraphicalResolver,
 ): Promise<GraphicalSvgArtifact> {
   options = captureRenderOptions(options)
   if (capturedRenderBackend(options) !== 'default') await import('../scene/builtin-backends.ts')
   installLoadedFamilyDescriptor(family)
-  const resolveAsync = selection?.resolveAsync
-  let renderer = selection?.render ?? null, acquired = false
-  const stagedRenderer: StagedGraphicalRenderer | null = resolveAsync ? forwardingStagedRenderer(() => renderer) : renderer
+  const { resolveAsync } = selection
+  let renderer = selection.render, acquired = false
+  const stagedRenderer: StagedGraphicalRenderer | undefined = resolveAsync ? forwardingStagedRenderer(() => renderer) : renderer
   let request: ResolvedRenderRequest | undefined
   const loaded = new Map<string, () => Promise<void>>()
   for (;;) {

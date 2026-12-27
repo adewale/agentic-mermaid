@@ -702,7 +702,7 @@ export interface InternalRenderExecutionPlan {
   readonly executionDecision?: RenderExecutionDecision
   readonly textMeasurement?: TextMeasurementExecution
   /** Internal async selection; undefined keeps the synchronous scope API. */
-  readonly stagedGraphicalRenderer: StagedGraphicalRenderer | null | undefined
+  readonly stagedGraphicalRenderer: StagedGraphicalRenderer | undefined
 }
 
 /** Structured preflight failure for hosts that need more than an error string. */
@@ -1924,7 +1924,7 @@ function resolveExecutionPlan(
   explicitMermaidConfig?: NonNullable<RenderOptions['mermaidConfig']>,
   onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>,
   fontMetrics?: RenderOptions['fontMetrics'],
-  stagedRenderer?: StagedGraphicalRenderer | null,
+  stagedRenderer?: StagedGraphicalRenderer,
   certify?: true,
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
@@ -2168,7 +2168,7 @@ export function resolveRenderRequestForExecution(
   output: RenderOutput = 'svg',
   outputOptions?: unknown,
   resolutionOptions: RenderExecutionResolutionOptions = {},
-  stagedRenderer?: StagedGraphicalRenderer | null,
+  stagedRenderer?: StagedGraphicalRenderer,
 ): ResolvedRenderRequest {
   const admitted = admitRenderOptionsInput(options)
   const admittedOptions = admitted.serializable as RenderOptions

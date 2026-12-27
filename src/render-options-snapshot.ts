@@ -74,13 +74,13 @@ export function snapshotAsyncRenderOptions(options: RenderOptions): Readonly<Ren
 /** Internal synchronous selection only. The default browser graph has no
  * dependency on the staged renderer or its implementation. */
 export type StagedGraphicalRenderer = (request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]) => ResolvedGraphicalExecution | undefined
-export type FamilyStagedGraphicalResolver = (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | null>
+export type FamilyStagedGraphicalResolver = (request: ResolvedRenderRequest) => Promise<StagedGraphicalRenderer | undefined>
 
 // A renderer that forwards to one acquired after the request is resolved (the
 // lazy browser entry's native renderer). The output cache keys a request on the
 // renderer that serves it, so it reads through the forwarding one.
-const forwarded = new WeakMap<StagedGraphicalRenderer, () => StagedGraphicalRenderer | null>()
-export function forwardingStagedRenderer(target: () => StagedGraphicalRenderer | null): StagedGraphicalRenderer {
+const forwarded = new WeakMap<StagedGraphicalRenderer, () => StagedGraphicalRenderer | undefined>()
+export function forwardingStagedRenderer(target: () => StagedGraphicalRenderer | undefined): StagedGraphicalRenderer {
   const forward: StagedGraphicalRenderer = (request, diagnostics) => target()?.(request, diagnostics)
   forwarded.set(forward, target)
   return forward
@@ -88,15 +88,15 @@ export function forwardingStagedRenderer(target: () => StagedGraphicalRenderer |
 /** The renderer that actually serves a request staged on `renderer`. */
 export function servingStagedRenderer(renderer: StagedGraphicalRenderer | undefined): StagedGraphicalRenderer | undefined {
   const target = renderer && forwarded.get(renderer)
-  return target ? target() ?? undefined : renderer
+  return target ? target() : renderer
 }
-type AsyncStagedGraphicalResolver = (request: ResolvedRenderRequest, family: FamilyStagedGraphicalResolver | undefined) => Promise<StagedGraphicalRenderer | null>
-export interface CapturedGraphicalSelection {
-  readonly render: StagedGraphicalRenderer | null
-  readonly resolveAsync: AsyncStagedGraphicalResolver | undefined
-}
+type AsyncStagedGraphicalResolver = (request: ResolvedRenderRequest, family: FamilyStagedGraphicalResolver | undefined) => Promise<StagedGraphicalRenderer | undefined>
+/** The renderer in scope, or how to ask the loaded family for its own. */
+export type CapturedGraphicalSelection =
+  | { readonly render: StagedGraphicalRenderer; readonly resolveAsync: undefined }
+  | { readonly render: undefined; readonly resolveAsync: AsyncStagedGraphicalResolver }
 // A renderer put in force for one synchronous operation.
-let scoped: StagedGraphicalRenderer | null = null
+let scoped: StagedGraphicalRenderer | undefined
 
 // The staged SVG writers, installed by the modules that own them
 // (basalt/flowchart-state.ts and the Agentflow and Swimlane families'
@@ -110,7 +110,7 @@ const graphKitRenderer: StagedGraphicalRenderer = (request, diagnostics) => {
   }
   return undefined
 }
-const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(null)
+const familyResolved: AsyncStagedGraphicalResolver = (request, family) => family ? family(request) : Promise.resolve(undefined)
 
 /** Add a family's staged SVG writer; it declines (undefined) every other family. */
 export function installStagedGraphicalRenderer(renderer: StagedGraphicalRenderer): void {
@@ -132,14 +132,14 @@ export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
  * Outside a scope, an async entry asks the loaded family for its staged
  * writer, if it has one. */
 export function captureGraphicalSelection(): CapturedGraphicalSelection {
-  return scoped ? { render: scoped, resolveAsync: undefined } : { render: null, resolveAsync: familyResolved }
+  return scoped ? { render: scoped, resolveAsync: undefined } : { render: undefined, resolveAsync: familyResolved }
 }
 
 /** Serve `run` with `next` in place of the installed staged writers. One that
  * declines every request leaves each drawing to the Scene. */
 export function withStagedGraphicalRenderer<T>(next: StagedGraphicalRenderer, run: () => T): T { return withScope(next, run) }
 
-function withScope<T>(next: StagedGraphicalRenderer | null, run: () => T): T {
+function withScope<T>(next: StagedGraphicalRenderer | undefined, run: () => T): T {
   const previous = scoped
   scoped = next
   try { return run() } finally { scoped = previous }

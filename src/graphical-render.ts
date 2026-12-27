@@ -275,8 +275,7 @@ function stagedRendererFor(request: ResolvedRenderRequest, consumeLayout?: Graph
   // A staged writer serves PNG too: the raster is drawn from the SVG it
   // writes (Basalt plan decision 19). Layout JSON keeps the positioned path.
   if (!graphicalStagingOutput(request) || consumeLayout) return undefined
-  const captured = resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer
-  return (captured === undefined ? stagedGraphicalRenderer() : captured) ?? undefined
+  return resolvedRenderExecutionPlanOf(request).stagedGraphicalRenderer ?? stagedGraphicalRenderer()
 }
 
 /** Public-renderer adapter: position once, then consume that exact result. */

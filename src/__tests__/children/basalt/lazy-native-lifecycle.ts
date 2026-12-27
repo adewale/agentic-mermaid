@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceiptAsync } from '../../../browser-lazy.ts'
-import { renderLoadedFamilySvgWithReceipt } from '../../../browser-lazy/render-core.ts'
-import descriptor, { resolveNativeGraphicalRenderer } from '../../../browser-lazy/families/flowchart.ts'
 import { captureGraphicalSelection, withStagedGraphicalRenderer } from '../../../render-options-snapshot.ts'
 import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
 import * as native from '../../../browser-lazy/native-graphical.ts'
@@ -33,8 +31,6 @@ try {
   // Reading the receipt's certificate re-renders under the captured selection,
   // which answers once more (plan decision 45).
   assert.deepEqual(result, expected)
-  const explicitOff = await renderLoadedFamilySvgWithReceipt(source, options, descriptor, null, resolveNativeGraphicalRenderer)
-  assert.deepEqual(explicitOff, expected)
   assert.equal(calls, 2)
   assert.equal(inherited, 0)
   assert.equal(load.mock.calls.length, 0)

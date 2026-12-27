@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { serialize } from 'node:v8'
 import { spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceiptAsync } from '../../../browser-lazy.ts'
-import { renderLoadedFamilySvgWithReceipt } from '../../../browser-lazy/render-core.ts'
 import descriptor, * as nativeFlow from '../../../browser-lazy/families/flowchart.ts'
 import { renderStagedGraph } from '../../../basalt/graph/public-staging.ts'
 import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
@@ -74,24 +73,12 @@ if (scenario === 'normal' || scenario === 'deferred') {
     assert.equal(lazySolver.directElkSolver(), solver.directElkSolver(), 'the actual provider load completed')
   }
   console.log(serialize(rows).toString('base64'))
-} else if (scenario === 'off') {
-  // Null is authoritative even inside a scope that serves a writer, and a
-  // selection captured before the await is unaffected by a later scope.
-  const result = await onWriter(() => renderLoadedFamilySvgWithReceipt(source, options, descriptor, null))
-  assert.ok(result.svg.length > 0)
-  assert.equal(writes.mock.calls.length, 0)
-  assert.equal(getter.mock.calls.length, 0)
-  const pending = withSceneDrawing(() => renderMermaidSVGWithReceiptAsync(`${source}\nAsyncBeta --> AsyncOff`, options))
-  const offResult = await onWriter(() => pending)
-  assert.ok(offResult.svg.length > 0)
-  assert.equal(writes.mock.calls.length, 0)
-  console.log(JSON.stringify({ off: true }))
 } else if (scenario === 'policy') {
   let policies = 0
   const request = onWriter(() => contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, {
     expectedFamilyId: descriptor.id, familyDescriptor: descriptor,
     backendPolicy: { selectBackend() { policies++; return undefined } },
-  }, slot.stagedGraphicalRenderer() ?? null))
+  }, slot.stagedGraphicalRenderer()))
   deferElk()
   let originalError: unknown
   try { executeResolvedGraphicalRequest(request) } catch (error) { originalError = error }

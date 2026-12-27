@@ -79,7 +79,15 @@ export async function pipelinesOf(root: string, all: boolean): Promise<Pipelines
         restore.push(() => installed.installBasaltFamily(id, family))
       }
       const writer = snapshot?.stagedGraphicalRenderer?.(), layout = scene?.stagedGraphLayout?.()
-      const positioned = () => layout ? scene.withStagedGraphLayout((...args: unknown[]) => asked(() => layout(...args)), run) : run()
+      const watched = (...args: unknown[]) => asked(() => layout(...args))
+      // An older checkout's installer also takes when the layout serves, which
+      // cannot be read back to restore: use its private scope there.
+      const scope = layout && scene.withStagedGraphLayout as undefined | ((layout: unknown, run: () => unknown) => unknown)
+      if (layout && !scope) {
+        scene.installStagedGraphLayout(watched)
+        restore.push(() => scene.installStagedGraphLayout(layout))
+      }
+      const positioned = () => scope ? scope(watched, run) : run()
       try {
         if (writer) snapshot.withStagedGraphicalRenderer((...args: unknown[]) => asked(() => writer(...args)), positioned)
         else positioned()

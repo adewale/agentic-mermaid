@@ -29,7 +29,7 @@ process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
 
 const { renderMermaidSVGWithReceipt } = await import('../../src/index.ts')
 const { layoutMermaidWithReceipt } = await import('../../src/agent/index.ts')
-const { stagedGraphLayout, withStagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
+const { installStagedGraphLayout, stagedGraphLayout } = await import('../../src/basalt/scene/selection.ts')
 // Certification is opt-in (plan decision 45): the gate reads it, so it asks.
 const { withCertificationAsked } = await import('../../src/shared/certification-ask.ts')
 const { realDiagrams } = await import('../quality/real-diagrams.ts')
@@ -74,13 +74,15 @@ async function runG1a(): Promise<number> {
   /** Flowchart and State geometry is what the Scene adapter served. */
   const basaltOf = (family: string): import('./g1a.ts').Pipeline => ({ name: 'basalt', within: async run => run(), render,
     layout: (source, options) => {
-      const inner = stagedGraphLayout()
+      const inner = stagedGraphLayout()!
       let positioned: unknown
-      const artifact = withStagedGraphLayout((request, layoutSource) => {
-        const value = inner?.(request, layoutSource)
+      installStagedGraphLayout((request, layoutSource) => {
+        const value = inner(request, layoutSource)
         if (value) positioned = value.result.positioned
         return value
-      }, () => layoutMermaidWithReceipt(source, options))
+      })
+      let artifact
+      try { artifact = layoutMermaidWithReceipt(source, options) } finally { installStagedGraphLayout(inner) }
       if (ROUTED.has(family) && positioned === undefined) throw new Error('Basalt served no Flowchart/State layout')
       return { layout: artifact.layout, positioned }
     } })

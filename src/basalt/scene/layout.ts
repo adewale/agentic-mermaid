@@ -58,10 +58,7 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
  * source, with any paint backend or none (layout JSON): their layout reads
  * no paint backend. */
 function basaltServesGraphLayout(request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>): boolean {
-  const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  // A request resolved with the explicit off selection (null) takes the
-  // layout from its family's own hook.
-  if (plan.stagedGraphicalRenderer === null) return false
+  const family = resolvedRenderExecutionPlanOf(request).family
   return source === request.source && isOwnedFamily(family) && (family.id === 'flowchart' || family.id === 'state')
 }
 
