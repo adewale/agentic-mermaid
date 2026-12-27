@@ -10,6 +10,7 @@ import { mergeUncertifiedLayout, type UncertifiedLayoutReceipt } from '../../lay
 import type { ProducedRouteGeometry, RouteGeometryProducer } from './production.ts'
 import type { RouteStorage } from './route/model.ts'
 import { createRouteCandidateRead } from './candidate-read.ts'
+import { customTextMeasurementActive } from '../../text-measurement-profile.ts'
 import type { RouteTitle } from './route/title.ts'
 
 export interface CertifiedRouteRead {
@@ -34,7 +35,7 @@ export interface CertifiedRouteLayoutEvidence {
   readonly layoutOptimization?: LayoutOptimizationEvidence
 }
 type UntitledContinuation<Produced> = (selected: Produced, authority: FinalCandidateAuthority<Produced>, receipt: (value: Produced) => LayoutCertificationReceipt | undefined, compare: (first: Produced, other: Produced) => boolean) => Produced
-type RouteCandidatePlan<Produced> = { readonly candidates: readonly LayoutCertificationCandidate<Produced>[]; readonly complete: UntitledContinuation<Produced> }
+type RouteCandidatePlan<Produced> = { readonly candidates: readonly LayoutCertificationCandidate<Produced>[]; readonly byBound?: Produced; readonly complete: UntitledContinuation<Produced> }
 type SelectedConsumer<T, Produced> = (produced: Produced, checkTitle: (title: RouteTitle | undefined) => CertifiedRouteLayoutEvidence, selectedRead: () => CertifiedRouteSelection) => T
 export type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 
@@ -42,8 +43,8 @@ export type PreparedMember = Readonly<{ kind: 'node' | 'edge'; at: number }>
 export function selectRouteCandidateProduction<T, Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>, consume: SelectedConsumer<T, Produced>): T {
   const { facts, authority } = createRouteCandidateRead(producer)
   const selectUntitled = (): Produced => {
-    const plan = prepareColdRouteCandidates(producer)
-    let handle = certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
+    const plan = prepareColdRouteCandidates(producer, authority)
+    let handle: Produced = plan.byBound ?? certifyLayoutCandidateValues(authority, plan.candidates, undefined, producer.options.layoutSafety !== 'strict')
     withLayoutCost(facts(handle).retained, facts(handle).produced.options.layoutCost)
     handle = plan.complete(handle, authority, value => facts(value).retained.certification, (first, other) => layoutOptimization()?.nonRegressingAlternativeRead<Produced, PreparedMember, number>(first, other, {
       width: value => facts(value).read.width(), height: value => facts(value).read.height(),
@@ -101,21 +102,64 @@ export function withSelectedColdRoute<T, Produced extends ProducedRouteGeometry>
   })
 }
 
-function prepareColdRouteCandidates<Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>): RouteCandidatePlan<Produced> {
+function prepareColdRouteCandidates<Produced extends ProducedRouteGeometry>(producer: RouteGeometryProducer<Produced>, authority: FinalCandidateAuthority<Produced>): RouteCandidatePlan<Produced> {
   const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
-  const preferNext = (handle: Produced): boolean => {
-    const produced = handle, input = produced.state.final
+  const unreadable = (state: RouteStorage): boolean => {
+    const input = state.final
     const result = groupsNarrowerThanTitlesBy(input.groupRoots, producer.graph, producer.style, {
       id: at => input.groups[at]!.id, width: at => input.geometry.boxes.width[input.groups[at]!.box]!, children: at => input.groups[at]!.children,
     })
     return result
   }
-  return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+  const preferNext = (handle: Produced) => unreadable(handle.state)
+  const candidates: LayoutCertificationCandidate<Produced>[] = policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
     detoured: handle => handle.titleBandRepairs > 0,
     ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
-  })), complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<Produced>(producer.graph, producer.options, selected, {
+  }))
+  let byBound: Produced | undefined
+  if (producer.stage && candidates[1]?.qualityAlternative && !producer.options.graphLayout &&
+    !producer.options.layoutCost && candidates.slice(2).every(c => c.qualityAlternative === false) &&
+    fixedGroupWidthTrial() && !customTextMeasurementActive()) {
+    // Preserve the original order of producer attempts. A placement failure
+    // goes through the same error classification as a normal candidate.
+    const first = candidates[0]!, next = candidates[1]
+    let stage: ReturnType<NonNullable<typeof producer.stage>> | undefined
+    try { stage = producer.stage(policy.recipes[0]!.options(), policy.reuse) }
+    catch (error) { first.produce = () => { throw error } }
+    if (stage) {
+      first.produce = stage.finish
+      if (stage.state.features.edges && !stage.state.features.rankDistance && stage.state.ownsLayoutInputs() && unreadable(stage.state)) {
+        // If the first failed, no later quality alternative can displace a
+        // readable, certified second. If it passed, title width dominates
+        // every later criterion. No unmeasured score enters the receipt.
+        const produce = next.produce
+        next.produce = () => {
+          try {
+            const result = produce()
+            next.produce = () => result
+            return result
+          } catch (error) { next.produce = () => { throw error }; throw error }
+        }
+        const { certified } = certifyLayoutCandidateValue(authority, next)
+        if (certified && !certified.score.unreadableTitles) {
+          byBound = retainLayoutSelection(authority, { selected: certified, reason: 'unreadableTitles', attempts: 2,
+            compared: [{ strategy: certified.strategy, score: certified.score }] })
+        }
+      }
+    }
+  }
+  return { candidates, byBound, complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<Produced>(producer.graph, producer.options, selected, {
     receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
     certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
     retain: selection => retainLayoutSelection(authority, selection),
   }) }
+}
+
+/** With direct gaps, rank expansion disabled and no path back into ordinary
+ * fan-out placement, none of the remaining route stages resizes a group. */
+function fixedGroupWidthTrial(): boolean {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+  if (env?.AGENTIC_MERMAID_JOINT_PAIR !== '1' || env.AGENTIC_MERMAID_GAP_PLANNER !== 'skip') return false
+  const switches = env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT?.split(',')
+  return !!switches?.includes('gaps') && !switches.includes('rows') && !switches.includes('guard')
 }

@@ -32,6 +32,8 @@ export interface RouteGeometryProducer<Produced extends ProducedRouteGeometry = 
   readonly options: Readonly<RouteProductionOptions>
   readonly style: RouteStorage['setup']['style']
   produce(options?: RouteProductionOptions, reuse?: LayerReuse): Produced
+  /** Separates the placement's lower bound from its route cost. */
+  stage?(options: RouteProductionOptions, reuse?: LayerReuse): { state: RouteStorage; finish(): Produced }
 }
 /** Shared actual construction. Request association and final publication stay
  * with the canonical request owner, outside this geometry-only lifecycle. */
@@ -58,12 +60,19 @@ export function withUnroutedPlacements<T>(graph: MermaidGraph, options: RoutePro
 function createProductions<Request extends ResolvedRenderRequest | undefined>(graph: MermaidGraph, production: ReturnType<typeof graphCandidateProduction>, style: RouteStorage['setup']['style'], request: Request,
   recordLayoutProducer: () => void) {
   const placements = createPlacements(graph, production, style, request, recordLayoutProducer)
+  const finish = (placed: ReturnType<typeof placements.place>, candidateOptions: RouteProductionOptions) => {
+    const { routes, tracks, style, contraction } = placed
+    const routed = runRouteGraphStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
+    if (contraction) routes.publishJunctionExpansion()
+    return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style }
+  }
   return { ...placements, request,
     produce(candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) {
-      const { routes, tracks, style, contraction } = placements.place(candidateOptions, reuse)
-      const routed = runRouteGraphStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
-      if (contraction) (routes).publishJunctionExpansion()
-      return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style }
+      return finish(placements.place(candidateOptions, reuse), candidateOptions)
+    },
+    stage(candidateOptions: RouteProductionOptions, reuse?: LayerReuse) {
+      const placed = placements.place(candidateOptions, reuse)
+      return { state: placed.routes, finish: () => finish(placed, candidateOptions) }
     },
   }
 }
