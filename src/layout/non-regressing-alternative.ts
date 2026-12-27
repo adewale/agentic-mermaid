@@ -1,5 +1,5 @@
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
-import type { Point, PositionedGraph } from '../types.ts'
+import type { Point } from '../types.ts'
 import type { RubricMetrics } from '../layout-rubric.ts'
 import { layoutOptimizationActive } from './optimization-budget.ts'
 
@@ -9,16 +9,6 @@ const softMetrics = new WeakMap<object, readonly number[]>()
 export function retainComparisonMetrics(graph: object, metrics: RubricMetrics, unreadable: boolean): void {
   if (layoutOptimizationActive()) softMetrics.set(graph, [+unreadable, metrics.edgeCrossings, metrics.labelConflicts, metrics.totalBends,
     metrics.maxBendsPerEdge, -metrics.portEndpointRate, -metrics.portAnchoredEdgeRate, metrics.peerBarycenterDelta, metrics.worstLabelOffset])
-}
-
-/** Optional search may improve a criterion only without spending another one.
- * Compare complete routed geometry, not the solver's intermediate objective. */
-export function nonRegressingAlternative(first: PositionedGraph, other: PositionedGraph): boolean {
-  return nonRegressingAlternativeRead<PositionedGraph, PositionedGraph['nodes'][number] | PositionedGraph['edges'][number], PositionedGraph['edges'][number]>(first, other, {
-    edges: graph => graph.edges, style: (_graph, edge) => edge.style, points: (_graph, edge) => edge.points,
-    members: graph => [...graph.nodes, ...graph.edges], block: (_graph, member) => member.labelBlock,
-    width: graph => graph.width, height: graph => graph.height,
-  })
 }
 
 export interface NonRegressionRead<Value extends object, Member, Edge> {

@@ -220,7 +220,7 @@ export function createRouteAuditLanes(storage: RouteStorage) {
   const lanes = contractLaneRead((storage).lanes, 'audit')
   return { ...lanes, sideUse: lanes.sideUse! }
 }
-/** Exact producer-class/occupancy policy of applyRouteContracts. Options are
+/** Exact producer-class/occupancy policy of applyRouteContractGeometry. Options are
  * the source's label-preservation request, never an audit proof flag. */
 export function createRouteProducerLanes(storage: RouteStorage, options?: { preserveLabels?: boolean }) {
   const lanes = contractLaneRead((storage).lanes, 'producer', Boolean(options?.preserveLabels), (storage))

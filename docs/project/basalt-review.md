@@ -3953,7 +3953,7 @@ Unintegrated rewrite lane: Basalt serves every Flowchart/State consumer, the old
 - Suggested change: port the route tests to Basalt's route storage (or keep a positioned adapter only under `src/__tests__/helpers` as an oracle), then delete the wrappers, `route-neighborhood.ts` (move `packedBounds` to its user), `routeIndex` and its branches, and the two empty files; record a TODO Open transition if any of it is deferred.
 - How to confirm: `git grep -nw "applyRouteContracts(\|routeNeighborhood\|repairLabelsOnSharedTrunks" -- src ':!src/__tests__'` finds nothing; no function newly dead against 6d0a59d10; digest unchanged; the ported tests fail when a Basalt route stage is removed.
 
-Response:
+Response: fixed in `c12e4c1bf` (route neighborhood index and the last positioned-only helpers deleted; route tests on Basalt storage), with the leftovers R36-2 found removed in `a96f0e22d`; integrated in batch 10.
 
 ### R34-2. Minor. Flowchart and State hooks now refuse an edited layout; the CHANGELOG and the test table leave both out
 
@@ -3963,7 +3963,7 @@ Response:
 - Suggested change: CHANGELOG "Class, Flowchart, State, Swimlane or Agentflow"; flowchart and state rows (nodes, edges, groups, title, State notes) in the table.
 - How to confirm: the new rows fail at 6d0a59d10 and pass at c6eeb4926.
 
-Response:
+Response: fixed in `5dac3297c` (CHANGELOG names Flowchart and State; test rows added); integrated in batch 10.
 
 ### R34-3. Minor. `reference.ts` accepts an edited checkout and a path inside the repository
 
@@ -3973,7 +3973,7 @@ Response:
 - Suggested change: refuse or rebuild a clone whose `git status --porcelain --untracked-files=no` is not empty; check the final root against the repository after realpath on both, rejecting `..x`-style names; give `ref=$(bun eval/basalt/reference.ts)` its own line in `ci.yml`; fix the comment.
 - How to confirm: the edited-clone and `<repo>/..x` cases throw; a clean clone still returns its root; a planted fetch failure in the G1b step reports the fetch error.
 
-Response:
+Response: fixed in `ae6e1e49e` (an edited or misplaced reference checkout is refused; built atomically); integrated in batch 10.
 
 ### R34-4. Minor. Strict and sketch-look Flowchart SVG no longer duplicates a made id an author took; changed bytes unrecorded and untested
 
@@ -3983,7 +3983,7 @@ Response:
 - Suggested change: a flowchart row (and a `group-rect:S` case) in the `(part)` table under strict and hand-drawn; a line in the progress record.
 - How to confirm: the row fails at 6d0a59d10 and passes at c6eeb4926.
 
-Response:
+Response: fixed in `23f7552ba` (the changed bytes recorded; strict and sketch SVG tested to name a taken made id once); integrated in batch 10.
 
 ### R34-5. Minor. `orderPlacementConcurrencyRegions` moved with its two-caller generic interface for one caller
 
@@ -3993,7 +3993,7 @@ Response:
 - Suggested change: write it over placement and state with integer sets; drop the interface and adapter; fix the comment.
 - How to confirm: State SVG and layout-JSON digests unchanged; concurrency-region tests pass; `git grep ConcurrencyRegionAccess` finds nothing.
 
-Response:
+Response: fixed in `29791a93f` (State concurrency regions ordered over Basalt placement directly, the generic interface removed); integrated in batch 10.
 
 ## Round 35 — 2026-12-26: ER's cutover (`basalt/kit-cutover` 4d5348658 against basalt-backend 029a6b66c), style admission (2882a2a2f) and the route observer (e29ec151d)
 
@@ -4051,7 +4051,7 @@ Unintegrated lane: R34-1..R34-5 fixes, reference.ts hardening, decision 82's hea
 - Suggested change: delete both maps and functions; charge `'capabilities'`/`'output'` key lengths plus `chargeReceiptValue(decision)` inline. Do not route it back through `receiptFieldTotals({ capabilities })`, which would restore the allocations 30a71de27 removed.
 - How to confirm: `git grep "SHARED_CAPABILITY_TOTALS\|OUTPUT_FIELD_TOTALS"` finds nothing; R31-1's boundary rows, the 822 records and the digest unchanged; JSC `objectTypeCounts` per hit no higher than at 30a71de27.
 
-Response:
+Response: fixed in `76ad00ec0` (capability fields charged inline; both caches deleted); integrated in batch 10.
 
 ### R36-2. Minor. R34-1's deletion leaves functions with no caller and moves `packedBounds` with dead parameters
 
@@ -4060,5 +4060,29 @@ Response:
 - Evidence: caller counts at both revisions (`git grep -w` over src, eval, scripts, bin): 0 at 2d55eafd9 for all five; at fc7433eef one test for `tightenRouteOuterFeedback`, one import for `seatLayoutLabel`.
 - Suggested change: delete the five functions; reduce `packedBounds` to `(n, bounds)` returning `{ order, replace, query(b) }` with the strict overlap test, and drop the stale comment.
 - How to confirm: `git grep -w` finds none of the five; typecheck and lint clean; marker-clearance and route tests pass; digest `941988ad53012461` unchanged.
+
+Response: fixed in `a96f0e22d` (functions with no caller deleted, `packedBounds` parameters trimmed); integrated in batch 10.
+
+## Round 37 — 2026-12-26: the next integration candidate (basalt-backend 8e91793b3 with ER, `basalt/construct` cb3bb807a, `basalt/g7-reference` 35d941bb3; local ee63f2ef8, against round 36's 2d55eafd9)
+
+Concentrated on what no round had seen: ER's commits after round 35 (b0785dd65, 0246f8192, d5df92369, 3bc6da369) and the merge e2fc67d4d, whose resolution dropped batch 9's three re-checks of authored style in ER's router; construct's R36-1/R36-2 fixes (76ad00ec0, a96f0e22d) and cb3bb807a; and how the merges combine. Reviewer A (correctness and safety): no findings. 669 real and hostile diagrams × 19 surfaces equal at both revisions, no cross-render leak; 44 ER cases × 11 surfaces (hostile stroke widths, several classes, `classDef default`, unused and unknown-target styles, frames with self-relationships, escaping) equal including refusal messages, apart from the two frame self-loops the base crashes on; every ER layout route (SVG, PNG, strict, sketch, layout JSON, verify, lazy chunk) passes through `admitErModel`, ASCII checks the same styles, only a test helper calls `erModel` directly; lazy-path SVG equals Node's on 8 frame and arch cases; R31-1's boundary byte-identical to round 36. Reviewer B (design, size and speed): two minor findings, both confirmed in cross-examination and by the integrator's check. Non-test src +1,588/-4,421 over the candidate.
+
+### R37-1. Minor. The ELK adapter's comment says direct placement uses the same number rule; since R35-3 they differ
+
+- Where: `src/elk-layered/kernel/json.ts:33-35` (doc comment on `layoutPrimitiveNumber`); `src/basalt/graph/place/direct.ts:79-85` (`inputNumber`).
+- Claim: the comment says direct placement "states the same primitive rule for itself". Since d5df92369, `inputNumber` reads a present `undefined` as 0, while `layoutPrimitiveNumber` throws on it. The two still agree on a missing member, NaN, ±Infinity and non-numbers. The code is right (the change is recorded as a contract change); the comment is false.
+- Evidence: code read at ee63f2ef8; d5df92369 changed `direct.ts` and its test but not this comment. No output changes (full corpus equal; no caller row has a present-undefined dimension).
+- Suggested change: say that direct placement reads plain numbers and maps missing, undefined and non-finite values to 0, or drop the cross-reference.
+- How to confirm: read the comment against `inputNumber`.
+
+Response:
+
+### R37-2. Minor. `src/er/ink-index.ts` only renames a shared function; ER's cutover left it in place
+
+- Where: `src/er/ink-index.ts:1` (`export { createInkIndex as erInkIndex } from '../shared/ink-index.ts'`), imported by `src/basalt/families/er/route.ts:10`, `labels.ts:5`, `arches.ts:6`.
+- Claim: a forwarding-only rename (decision 9 rules these out) whose only importers are Basalt's ER modules; C4 imports `createInkIndex` directly. It has no bundle-boundary role: the lazy ER redirect matches only demands, frames, arches and detours under `basalt/families/er`, and `scripts/build/runtime-render-contract.ts:429-430` redirects the shared file by resolved path, so a direct import is redirected the same way. Already present at 2d55eafd9; the new `arches.ts` added a third importer.
+- Evidence: `git grep erInkIndex` over src, eval, scripts, tests, the tsup configs and website/src: the three ER files only.
+- Suggested change: delete the file and import `createInkIndex` from `src/shared/ink-index.ts` in the three ER modules.
+- How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
 
 Response:

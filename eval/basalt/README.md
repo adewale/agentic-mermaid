@@ -69,6 +69,10 @@ three values (`pipelines.ts`) and refuse any other:
 | `current` | the pipeline Basalt replaced, in a checkout old enough to have it, such as the reference checkout (`reference.ts`). This checkout has none and refuses the name. |
 | `basalt` | all ten graph-kit families on Basalt: the default, plus, in a checkout older than ER's cutover, the families no entry loads. |
 
+`probe/cold.mjs` times this head's public render (`head`) against the
+reference checkout's `current` (`reference`, decision 87); `cold.mjs heap`
+compares the heap the two keep.
+
 The names do not prove what ran, so each tool observes, untimed, whether
 Basalt laid out or wrote a render before it compares anything, and fails
 with "both arms ran the same pipeline" when an arm is not what it claims.
@@ -81,10 +85,11 @@ bun eval/basalt/g1b.ts capture --out /tmp/g1b/head --families c4
 bun eval/basalt/g1b.ts classify /tmp/g1b/base /tmp/g1b/head
 ```
 
-Per-family G7 is `probe/first-render-panel.ts` with two arms, a build of the
-reference checkout or of the base and a build of the head, each run as twin
-copies. That Basalt's staged SVG writer and the Scene drawing agree is a unit
-test (`src/__tests__/staged-writer-agreement.test.ts`).
+G7 is `probe/cold.mjs paired`, this head against the reference checkout
+(`reference.ts`) in one process (decision 87); `probe/first-render-panel.ts`
+compares a build of each, run as twin copies. That Basalt's staged SVG writer
+and the Scene drawing agree is a unit test
+(`src/__tests__/staged-writer-agreement.test.ts`).
 
 ## Verification gates G1a and G1b (decision 25)
 

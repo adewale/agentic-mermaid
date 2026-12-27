@@ -82,6 +82,8 @@ test.each([
 describe.each([
   ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
   ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['flowchart', 'flowchart LR\naccTitle: Named\nsubgraph S[Group **one**]\nA[Alpha **bold**] -->|sent *it*| B(Beta)\nend\nB --> C{Choice}\nstyle A fill:#0f0\nstyle S fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['state', 'stateDiagram-v2\nstate Outer {\n[*] --> A\nA --> B : go *now*\n}\nnote right of A : A **note**\nstyle A fill:#0f0', ['nodes', 'edges', 'groups', 'notes', 'title']],
   ['class', 'classDiagram\naccTitle: Named\nnamespace Zoo {\nclass Animal["An **animal**"] {\n+name: String\n+eat(food) bool\n}\n}\nAnimal "1" <|-- "0..*" Dog : is a\nnote for Dog "Loud"\nstyle Dog fill:#0f0', ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle']],
 ] as const)('a host draws the %s layout its published hook returned', (id, body, parts) => {
   type Fields = Record<string, unknown>
@@ -103,8 +105,9 @@ describe.each([
       expect(() => draw({ ...view, [part]: Array.isArray(value) ? [...value] : undefined }), part).toThrow(GraphLayoutNotRetainedError)
     }
   })
-  // Test assertions freeze every value of an Agentflow view.
-  if (id !== 'agentflow') test('and none with a drawn value edited in place', () => {
+  // Test assertions freeze every value of an Agentflow, Flowchart or State view.
+  const editable = id === 'swimlane' || id === 'class'
+  if (editable) test('and none with a drawn value edited in place', () => {
     const paths: string[][] = []
     const visit = (value: unknown, path: string[]): void => {
       if (typeof value !== 'object' || value === null) return
@@ -125,7 +128,7 @@ describe.each([
   })
   // Each value reads as it was the first time and edited after that, so no
   // comparison can notice; the drawing must not read the host's objects.
-  if (id !== 'agentflow') test('and never an edit that hides from the comparison', () => {
+  if (editable) test('and never an edit that hides from the comparison', () => {
     const hide = (value: Fields): Fields => {
       for (const [key, child] of Object.entries(value)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) value[key] = hide(child as Fields)
       const read = new Set<PropertyKey>()
@@ -142,13 +145,21 @@ describe.each([
   })
 })
 
-// `node-shape:A` is an authored node here, and also the id made for A's outline.
-test.each(['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'agentflow-beta LR\nnode-shape:A --> A'])('a part whose made id an author took has one name in every drawing and in verify: %s', body => {
+// `node-shape:A` is an authored node or edge here, and also the id made for
+// A's outline; `group-rect:S` is likewise the id made for S's rectangle.
+test.each([
+  ['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'node-shape:A(part)'],
+  ['agentflow-beta LR\nnode-shape:A --> A', 'node-shape:A(part)'],
+  ['flowchart LR\nnode-shape:A --> A', 'node-shape:A(part)'],
+  ['flowchart LR\nA node-shape:A@--> B', 'node-shape:A(part)'],
+  ['flowchart LR\nsubgraph S\ngroup-rect:S --> B\nend', 'group-rect:S(part)'],
+])('a part whose made id an author took has one name in every drawing and in verify: %s', (body, part) => {
   for (const options of [{}, { layoutSafety: 'strict' }, { style: 'hand-drawn' }] as const) {
     const ids = [...renderMermaidSVGWithReceipt(body, options).svg.matchAll(/ data-id="([^"]*)"/g)].map(match => match[1]!)
-    expect(ids).toContain('node-shape:A(part)')
-    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids, JSON.stringify(options)).toContain(part)
+    expect(new Set(ids).size, JSON.stringify(options)).toBe(ids.length)
   }
+  if (!body.includes('node-shape:A --> A')) return
   // A's thick outline covers the arrowhead of the edge that reaches it.
   const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
   expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])

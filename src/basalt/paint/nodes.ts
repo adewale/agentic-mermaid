@@ -90,13 +90,6 @@ export function nodePaintProgram(node: Body & Media): NodePaintProgram | undefin
   return node.icon === undefined && typeof node.image === 'string' && node.image.length > 0 && node.imageFrame !== undefined && mediaBody(node) ? 'image' : undefined
 }
 
-/** The writer's admission of a numeric outline body, media bodies included. */
-export function isNumericNodeBody(node: Body): boolean {
-  return classicBody(node) || numericSemanticBody(node) || (node.semanticShape === 'icon' || node.semanticShape === 'image') && ['rectangle', 'rounded', 'circle'].includes(node.shape) && (node.shape !== 'rectangle' || allBorders(node))
-}
-/** The writer's admission of a classic numeric body. */
-export function isClassicNumericNodeBody(node: Body): boolean { return classicBody(node) }
-
 /** These bodies draw their first or only rectangle as the whole source frame;
  * the others derive their outline, even where Float64 makes them coincide. */
 function usesSourceFrame(node: Pick<NodePaintSource, 'shape' | 'semanticShape'>): boolean {
