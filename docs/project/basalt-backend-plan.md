@@ -2555,6 +2555,44 @@ the shared trunk clear, as the house bundler does (pele-100, v13-674, mermaid-rs
 (3) The construct lane's `basalt/layer-reuse` and `basalt/edge-names` are pushed (the lane
 asks the owner in its own session).
 
+**91. The owner's instruction of 27 December, about 14:00 UTC ("Fix the Mindmap reader as part
+of our strategy of correctness by construction").** Our Mindmap reader refuses the writer's own
+output for a quoted label ending in a backslash: `root((a)\)` is written `root("(a)\")`, which
+Mermaid 12.2.0 reads as a rounded node labelled `(a)\`, but our reader takes `\"` as an escape
+and never closes the quote (review round 42, R42-1). The fix gives the reader and writer one
+definition of a quoted label (Mermaid's: a quote, any characters but a quote, a quote; the writer
+already encodes a literal quote as an entity), so what the writer emits reads back by
+construction rather than by a round-trip check.
+
+**92. The owner's acceptance of 27 December, about 14:00 UTC ("I accept your recommendations"),
+of the integrator's recommendations then open.** (1) The agent-step fix (`basalt/agent-step`:
+`verify` keeps its SVG and layout in the output cache only inside a keeping scope opened by the
+library, MCP and local Code Mode surfaces) is merged once CI machine 2 qualifies it, and decision
+21's consequence is amended at that merge. (2) Caching positioned layouts for Code Mode is not
+studied again. (3) The local MCP render child no longer gives false `RENDER_MEMORY_LIMIT`
+refusals after many calls (also on Main), for example by retiring the child between calls when
+its RSS is high. (4) R38-2, option A: ER's `chargeInkSort` is deleted and comparisons alone are
+charged; 594 generated ER sizes go from refused to drawn, 373 change limit name, none go from
+drawn to refused, real diagrams unchanged. (5) G8 gains a ceiling on sequential download levels
+per family. (6) State pages, and only those, fetch ELK early. (7) Planner-native route proofs stay
+unmerged on their branch and stop. (8) Decision 87 item 7 is amended: the normalized-source store
+is kept (deleting it makes exact repeats 3.29x slower, 9.67x with their own configuration, and
+rule 3 keeps a store that pays), and the palette record is the small version, folding
+`resolvedColorsCache` into the existing palette record (palette lookups are 0.08% of default
+render time, so the full record would only simplify). (9) `am verify` verifies the source text,
+as MCP `verify` does, so the verify surfaces agree. (10) Block's reader and renderer agree on a
+`;` after the `block` header (the renderer draws a block named `;`, the typed parser drops it),
+following Mermaid 12.2.0's reading. (11) `classDef default` styles every node in Flowchart, State
+and Agentflow, as in Mermaid, once confirmed against Mermaid 12.2.0
+(`eval/layout-compare/fixtures/mermaid-6131.mmd` uses it). (12) The Gantt today-marker's three
+numeric properties are admitted by one checker (`validatePaint`) instead of the character
+sanitizer first: `stroke-width:-2`, `opacity:0.5!`, `stroke-dasharray:5 5 !` and
+`stroke-width:3px!important` become refusals, and `opacity:.5` and `stroke-width:+2` draw as in
+Mermaid. (13) Not done: families do not refuse more style values once used than they do today
+(a used `font-weight:heavy` still draws without it), and marker values the safety filter strips
+stay dropped with a warning. The construct lane's pushes still need the owner's yes in that
+lane's own session.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
