@@ -36,11 +36,8 @@ import { certificationAsked, withCertificationAsked } from './shared/certificati
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
-import { cachedGraphicalOutput, graphicalOutputKey, layoutOutputKey, retainGraphicalOutput, retainLayoutOutput, type GraphicalOutput } from './output-cache.ts'
-import type { RenderedLayout } from './agent/types.ts'
+import { cachedGraphicalOutput, graphicalOutputKey, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
-import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
-import { layoutOptimization } from './layout/optimization-context.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
@@ -358,38 +355,28 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
 }
 
 /**
- * Keep what one positioned and drawn request finished as the answers an
- * ordinary SVG request and a layout JSON request with the same inputs would
- * compute: verify lays its request out once and draws it, so an agent's SVG
- * render and layout JSON of the same source that follow are answered without
- * laying it out again. Both keys hold the request's resolved inputs, so a
- * request with other inputs never reads these entries. The drawing is the
- * one the ordinary pipeline writes (the staged writer and the Scene drawing
- * agree, and Scene checks and an asked certificate change no byte). Its
- * certificate is not kept: verify's comes from the cross-checked Scene path
- * and records that path's work, so a later receipt reads its own, as it
- * would after an uncached render. An entry already kept is not replaced.
+ * Keep verify's drawing as the answer an ordinary SVG request with the same
+ * inputs would compute, so an agent's SVG render that follows verify is
+ * answered without laying the source out again. The key holds the request's
+ * resolved inputs, so a request with other inputs never reads the entry. The
+ * drawing is the one the ordinary pipeline writes (the staged writer and the
+ * Scene drawing agree, and Scene checks and an asked certificate change no
+ * byte). Its certificate is not kept: verify's records the work and viewport
+ * of its own positioned path, which for most families differ from an
+ * ordinary render's, so a later receipt reads its own, as it would after an
+ * uncached render. An entry already kept, which may hold a certificate, stays.
  */
-export function retainPositionedOutputs(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: readonly OutputSecurityDiagnostic[], layout: RenderedLayout, uncertifiedLayout: UncertifiedLayoutReceipt | undefined): void {
-  const layoutDecisions = graphLayoutDecisionsOf(request), evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
-  const svgKey = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
-  if (svgKey !== undefined) retainGraphicalOutput(svgKey, {
-    svg: rendered.svg, securityDiagnostics, layoutDecisions,
-    ...(evidence ? { layoutOptimization: evidence } : {}), ...(rendered.uncertifiedLayout ? { uncertifiedLayout: rendered.uncertifiedLayout } : {}),
-  }, true)
-  const layoutKey = layoutOutputKey(request)
-  if (layoutKey !== undefined) retainLayoutOutput(layoutKey, {
-    layout, layoutDecisions, ...(evidence ? { layoutOptimization: evidence } : {}), ...(uncertifiedLayout ? { uncertifiedLayout } : {}),
-  })
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
+  if (!verifyKeeping().svg) return
+  const key = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
+  if (key !== undefined) retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout) }, true)
 }
 
 function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
-  const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
   const output: GraphicalOutput = {
-    svg: rendered.svg, securityDiagnostics, layoutDecisions: graphLayoutDecisionsOf(request),
-    ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
-    ...(rendered.uncertifiedLayout ? { uncertifiedLayout: rendered.uncertifiedLayout } : {}),
+    svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),
+    ...(layoutCertification ? { layoutCertification } : {}),
   }
   retainGraphicalOutput(key, output)
   return output

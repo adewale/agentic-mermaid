@@ -3,8 +3,9 @@
 // These cases hold it to that at the public entries: both drawings
 // (the Scene's and Basalt's staged SVG writers'), in both orders over one
 // source, for the families whose SVG a staged producer writes; an agent's
-// verify, SVG and layout JSON of one source; a caller that writes into its
-// receipt; PNG; and the requests the cache must not answer.
+// verify, SVG and layout JSON of one source through the library, Code Mode
+// and MCP; a caller that writes into its receipt; PNG; and the requests the
+// cache must not answer.
 
 import { expect, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -19,6 +20,9 @@ import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
+import { createTracingMermaid } from '../mcp/facade.ts'
+import { runSourceTool } from '../mcp/source-tools.ts'
+import { HOSTED_CODE_MODE_HOST_POLICY } from '../render-host-policy.ts'
 
 const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), ...(cache ? ['output-cache' as const] : [])]
 const withCache = <T>(cache: boolean, run: () => T): T => withPerformanceExperiments(flags(cache), run)
@@ -71,26 +75,49 @@ for (const order of [['scene', 'staged'], ['staged', 'scene']]) for (const asked
 }
 
 // An agent's step checks the edited source, draws it and reads its layout.
-// Verify lays the source out and draws it, so the SVG and layout JSON that
-// follow are answered from what it finished, as uncached calls answer: output
-// and receipt, certificate included. Staged and positioned families, and
+// Verify lays the source out and draws it, so what follows on the same
+// surface is answered from what it finished, as uncached calls answer:
+// output and receipt, certificate included. Each call shape states how many
+// times the step lays the source out. Staged and positioned families, and
 // Class, whose layout reads the paint backend.
-test("verify, SVG and layout JSON of one source lay it out once and answer as uncached calls do", () => {
-  const step = (source: string) => {
+const local = createTracingMermaid(), hosted = createTracingMermaid(undefined, undefined, undefined, HOSTED_CODE_MODE_HOST_POLICY)
+const json = (value: unknown) => JSON.stringify(value)
+const codeModeStep = (sdk: typeof local) => (source: string) => {
+  const verified = sdk.verifyMermaid(source)
+  return { verify: json({ ok: verified.ok, warnings: verified.warnings, layout: verified.layout }), svg: json(sdk.renderMermaidSVGWithReceipt(source)), layout: json(sdk.layoutMermaidWithReceipt(source)) }
+}
+const agentSteps: { shape: string, layouts: number, step: (source: string) => Record<string, unknown> }[] = [
+  // Receipts read after the step, outside the count.
+  { shape: 'library', layouts: 1, step: source => {
+    const verify = json(verifyMermaid(source)), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+    return { verify, svg: svg.svg, layout: json(layout.layout), receipts: () => json([svg.receipt, layout.receipt]) }
+  } },
+  // Verify's certificate records its own path's work, not a render's, and a
+  // layout's is its Scene's: the entries hold neither, and reading each
+  // certificate lays the source out again, as an uncached read does.
+  { shape: 'library, receipts read', layouts: 3, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // Code Mode's receipt calls ask for a certificate, so they draw and lay
+  // out again: verify keeps only the SVG, which a plain render reads.
+  { shape: 'Code Mode', layouts: 3, step: codeModeStep(local) },
+  // Every hosted render takes the host policy and verify the caller's
+  // options: nothing verify finished is read, so it keeps nothing.
+  { shape: 'hosted Code Mode', layouts: 3, step: codeModeStep(hosted) },
+  { shape: 'MCP verify, render_svg', layouts: 1, step: source => ({ verify: json(runSourceTool('verify', { source })), svg: json(runSourceTool('render_svg', { source })) }) },
+  { shape: 'MCP preview', layouts: 1, step: source => ({ preview: json(runSourceTool('preview', { source })) }) },
+]
+test("an agent's step answers as uncached calls do and lays the source out as often as its call shape needs", () => {
+  const counted = (source: string, step: (source: string) => Record<string, unknown>) => {
     let layouts = 0
-    const answers = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units }, () => ({
-      verify: JSON.stringify(verifyMermaid(source)), svg: renderMermaidSVGWithReceipt(source), layout: layoutMermaidWithReceipt(source),
-    }))
-    // Receipts are read after the step: a late certificate lays out again.
-    return { layouts, verify: answers.verify, svg: answers.svg.svg, svgReceipt: JSON.stringify(answers.svg.receipt), layout: JSON.stringify(answers.layout.layout), layoutReceipt: JSON.stringify(answers.layout.receipt) }
+    const { receipts, ...rest } = withPerformanceObserver(event => { if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units }, () => step(source))
+    return { layouts, ...rest, ...(typeof receipts === 'function' ? { receipts: receipts() } : {}) }
   }
-  for (const id of ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']) for (const name of Object.keys(pipelines)) {
-    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${name}`, label = `${id} on ${name}`
-    const { layouts: _, ...cold } = pipeline(() => withCache(false, () => step(unique)))
-    const { layouts, ...cached } = pipeline(() => withCache(true, () => step(unique)))
-    expect({ label, layouts, ...cached }).toEqual({ label, layouts: 1, ...cold })
+  for (const { shape, layouts: expected, step } of agentSteps) for (const id of ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']) for (const name of Object.keys(pipelines)) {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
+    const { layouts: _, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
+    const { layouts, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
+    expect({ label, layouts, ...cached }).toEqual({ label, layouts: expected, ...cold })
   }
-}, 60_000)
+}, 120_000)
 
 /** Try to write every array and record reachable from a receipt. */
 function scribble(value: unknown, seen = new Set<object>()): void {

@@ -5,17 +5,20 @@
 // drawing or certifying again.
 //
 // A request keeps the outputs it finished. Verify lays a request out once and
-// draws it, so it keeps both the SVG and the layout JSON an ordinary request
-// with the same inputs would produce; an agent's verify, SVG render and layout
-// JSON of one source then lay it out once. Terminal output, the resolved Scene
-// and verify's own result are not cached.
+// draws it, so it keeps the SVG and the layout JSON an ordinary request with
+// the same inputs would produce; an
+// agent's verify, SVG render and layout JSON of one source then lay it out
+// once. A surface whose later calls cannot read one of them has verify keep
+// less (`withVerifyKeeping`). Terminal output, the resolved Scene and verify's
+// own result are not cached.
 
 import type { RenderedLayout } from './agent/types.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
-import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { WeightedLru } from './experimental/weighted-lru.ts'
 import { performanceExperimentEnabled } from './experimental-performance.ts'
 import type { GraphLayoutDecision } from './layout/backend.ts'
+import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
+import { layoutOptimization } from './layout/optimization-context.ts'
 import type { LayoutOptimizationEvidence } from './layout/optimization-budget.ts'
 import type { OutputSecurityDiagnostic } from './output-security.ts'
 import { observeCache } from './performance-observations.ts'
@@ -25,13 +28,9 @@ import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
 import type { PaintLayoutCertification } from './scene/paint-certification.ts'
 
-/** A finished graphical render: its secured SVG and the evidence its receipt
- * reports. The cache keeps its own copy and hands each caller a fresh one, so
- * no caller can change what the next one receives. */
-export interface GraphicalOutput {
-  readonly svg: string
-  readonly securityDiagnostics: readonly OutputSecurityDiagnostic[]
-  readonly layoutCertification?: PaintLayoutCertification
+/** The layout evidence a finished output's receipt reports, as the request
+ * that laid it out recorded it. */
+export interface OutputEvidence {
   /** The drawn layout's uncertified receipt, kept whether or not a
    * certificate was asked for (`ResolvedGraphicalExecution.uncertifiedLayout`). */
   readonly uncertifiedLayout?: UncertifiedLayoutReceipt
@@ -39,15 +38,45 @@ export interface GraphicalOutput {
   readonly layoutOptimization?: LayoutOptimizationEvidence
 }
 
-/** A finished layout JSON answer: the public layout and the evidence its
- * receipt reports. Its certificate is never kept: a receipt reads it late,
- * by laying the request out again, as an uncached layout's receipt does. */
-export interface LayoutOutput {
-  readonly layout: RenderedLayout
-  readonly uncertifiedLayout?: UncertifiedLayoutReceipt
-  readonly layoutDecisions: readonly GraphLayoutDecision[]
-  readonly layoutOptimization?: LayoutOptimizationEvidence
+/** The one place an entry's evidence is put together: a render, verify and
+ * layout JSON keep the same record for the same request. */
+export function outputEvidence(request: ResolvedRenderRequest, uncertifiedLayout: UncertifiedLayoutReceipt | undefined): OutputEvidence {
+  const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
+  return { layoutDecisions: graphLayoutDecisionsOf(request), ...(evidence ? { layoutOptimization: evidence } : {}), ...(uncertifiedLayout ? { uncertifiedLayout } : {}) }
 }
+
+/** A finished graphical render: its secured SVG and the evidence its receipt
+ * reports. The cache keeps its own copy and hands each caller a fresh one, so
+ * no caller can change what the next one receives. */
+export interface GraphicalOutput extends OutputEvidence {
+  readonly svg: string
+  readonly securityDiagnostics: readonly OutputSecurityDiagnostic[]
+  readonly layoutCertification?: PaintLayoutCertification
+}
+
+/** A finished layout JSON answer: the public layout and the evidence its
+ * receipt reports. Its certificate is never kept: a layout's certificate is
+ * its Scene's, which a kept layout does not hold, so a receipt reads it late,
+ * by laying the request out again, as an uncached layout's receipt does. */
+export interface LayoutOutput extends OutputEvidence {
+  readonly layout: RenderedLayout
+}
+
+/** Which of its finished outputs verify keeps for later calls. */
+export interface VerifyKeeping { readonly svg: boolean; readonly layout: boolean }
+
+let keeping: VerifyKeeping = { svg: true, layout: true }
+
+/** Run `run` with verify keeping only the outputs a later call of the same
+ * surface can read: an entry nobody reads would only take a slot. */
+export function withVerifyKeeping<T>(keep: VerifyKeeping, run: () => T): T {
+  const previous = keeping
+  keeping = keep
+  try { return run() } finally { keeping = previous }
+}
+
+/** What verify keeps in the current scope: both outputs unless a surface said otherwise. */
+export function verifyKeeping(): VerifyKeeping { return keeping }
 
 const MAX_ENTRIES = 256
 const MAX_WEIGHT = 32 * 1024 * 1024
@@ -82,16 +111,17 @@ export function graphicalOutputKey(request: ResolvedRenderRequest, pipeline: rea
 }
 
 /** The cache key of a request's layout JSON on the positioned pipeline it is
- * laid out on (the staged layout; layout JSON never takes a staged writer), for a request of any output: the layout reads the
- * request's inputs, which its resolved key holds, and never its output, paint
- * backend object or Scene checks. Undefined when the layout is not cached, as
- * for a graphical request. */
-export function layoutOutputKey(request: ResolvedRenderRequest): string | undefined {
+ * laid out on (its caller's staged layout; layout JSON never takes a staged
+ * writer), for a request of any output: the layout reads the request's
+ * inputs, which its resolved key holds, and never its output, paint backend
+ * object or Scene checks. Undefined when the layout is not cached, as for a
+ * graphical request. */
+export function layoutOutputKey(request: ResolvedRenderRequest, pipeline: readonly (object | undefined)[]): string | undefined {
   const plan = cacheablePlan(request, 'layout-output')
   if (!plan) return undefined
   const resolved = resolvedRequestKey(request)
   if ('bypass' in resolved) return bypass('layout-output', resolved.bypass)
-  return `${[identityOf(stagedGraphLayout()), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`
+  return `${[...pipeline.map(identityOf), identityOf(plan.family), 'layout'].join('|')}|${resolved.key}`
 }
 
 function cacheablePlan(request: ResolvedRenderRequest, owner: OutputOwner): ReturnType<typeof resolvedRenderExecutionPlanOf> | undefined {
