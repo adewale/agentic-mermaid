@@ -4175,3 +4175,36 @@ Response:
 - How to confirm: one construction site for the record; `output-cache.test.ts` and `property-output-cache-soundness.test.ts` pass.
 
 Response:
+
+## Round 41 — 2026-12-27: local merge 5cef814db of `basalt/kit-cutover` 454ebc70b (unintegrated; decision 89 item 5, decision 87 item 3) with basalt-backend 48ce067e1 (cache-design), against 2b38edc13
+
+Both reviewers found the 656 real diagrams unchanged in SVG, warm render, ASCII and `verify` codes, in either order; every source that now draws instead of being refused draws byte-identically to the same source with a valid value; the removed caches change no output; and the Gantt today-marker differs only by the stated new refusals. Three minor findings survived cross-examination and the integrator's check (one proposed as important was downgraded: `verify` contradicts no drawing).
+
+### R41-1. Minor. A C4 tag an element carries escapes its colour check when another style overrides the bad value, and `verify` says it applies to nothing drawn
+
+- Where (5cef814db): `src/c4/projection.ts:36` (`applies = () => body.legend?.visible === true || !legend.includes(item)`), from 267279f50; legend entries carry no tag name (`src/c4/parser.ts:391-397`).
+- Claim: with the legend hidden, every legend entry counts as applying to nothing, even when an element, boundary or relationship carries its tag. The carrier is checked only on its merged style, so an override (`UpdateElementStyle`, `UpdateRelStyle`, a later tag) lets the tag's bad value through while the tag's other values are drawn, and `verify` reports `INEFFECTIVE_CONFIG` "applies to nothing drawn". The Flowchart equivalent (`class A hot` with a bad `classDef hot fill`, then `style A fill:#f00`) is still refused, as is the same C4 source at 2b38edc13. Nothing unsafe is drawn.
+- Evidence: `C4Context\nAddElementTag("x", $bgColor="notacolor", $fontColor="#00ff00")\nPerson(a, "A", $tags="x")\nUpdateElementStyle(a, $bgColor="#ff0000")\n` draws at 5cef814db (SVG holds the tag's `#00ff00`; verify ok with `INEFFECTIVE_CONFIG C4 c4-tag-x.fill`) and is refused at 2b38edc13 (`fill "notacolor" is not a CSS color`); the same with `AddRelTag`/`Rel`/`UpdateRelStyle` and with `$tags="x+y"`. Cross-examined: confirmed; a tag no carrier lists still correctly draws with the warning.
+- Suggested change: record the tag name on each legend entry; an element-tag entry applies when the legend is visible or any element or boundary lists its tag, a relationship-tag entry when the legend is visible or any relationship lists it.
+- How to confirm: the three sources above in the "refused once anything drawn uses it" table of `src/__tests__/authored-style-color-admission.test.ts` fail at 5cef814db and pass after the fix; the untagged-`Person` UNUSED row still draws.
+
+Response:
+
+### R41-2. Minor. `verify`'s "cannot use" warning is a second, hand-written list that disagrees with what each family refuses once the value is used
+
+- Where (5cef814db): `src/shared/authored-style-paint.ts:94-110` (`unusableStyleValues`, from 267279f50) against `checkedAuthoredStyle` (`:62-73`), the family readers (e.g. `src/basalt/families/block/place.ts:63-66`) and Scene validation.
+- Claim: the report checks a fixed list (fill, stroke, color, stroke-width, stroke-dasharray, font-size, font-weight, with its own font-weight rule) instead of the checks that refuse on use. So an unused Flowchart/State/Class/ER/Treemap style with `font-weight:heavy`, `font-size:-5px`, `stroke-dasharray:abc` (Class/ER also `stroke-width:zqx`) is reported as "not a value Agentic Mermaid can use … correct it", although once used it draws silently; and an unused Block/Requirement `font-weight:bolder`, which is refused once used, gets no warning. Cross-examination: every reported case is an unused style whose drawing equals the drawing without the directive, so `verify` contradicts no drawing; the defect is the warning's claim and its gaps (hence minor). The SVG-refuses/ASCII-draws split for a used Block/Requirement `bolder` was already present at 2b38edc13.
+- Evidence: `/tmp/claude-0/s/930823238241/scratchpad/review/b/agree.ts`, `used.ts`; `/tmp/claude-0/s/930823238241/scratchpad/review/a/r41/probe.ts` (both revisions). 0 of the 100 `classDef`/`style`/`linkStyle` lines in the 656 real diagrams produce such values.
+- Suggested change: report exactly what that family would refuse once the value is used, from the same checks (one rule used both ways per family); this changes `verify` warnings only. Making every family refuse the whole list once used (one shared check) would turn drawn values into refusals and rewrite rows of decision 46's "as on main" table, so it is an owner decision, not part of this fix.
+- How to confirm: one table of (family, value) checked unused (draws as without the directive; `INEFFECTIVE_CONFIG` exactly when the family refuses it once used) and used; Flowchart `font-weight:heavy` (no warning) and Block `font-weight:bolder` (warning) fail today.
+
+Response:
+
+### R41-3. Minor. The CHANGELOG says every undrawable today-marker value is now refused; several are still dropped with a warning
+
+- Where (5cef814db): `CHANGELOG.md:368-373`; `src/gantt/today-marker.ts:33` (`SAFE_VALUE_RE`) and `:52` run before `:59` (`validatePaint`).
+- Claim: 454ebc70b refuses its set (`opacity:2`, `stroke-width:abc`, …) in every output for every date, as intended, but the character sanitizer still decides first for other values: `stroke-width:-2`, `opacity:0.5!`, `stroke-dasharray:5 5 !`, `stroke-width:3px!important` are dropped with `INEFFECTIVE_CONFIG`, and `opacity:.5`, `stroke-width:+2` (which Mermaid applies) are dropped too. That split is byte-identical at 2b38edc13, so it is not a regression; the entry's "A `stroke-dasharray`, `opacity` or `stroke-width` the today line cannot be drawn with is now refused" over-claims.
+- Suggested change: narrow the CHANGELOG sentence to the values the change refuses. Letting `validatePaint` alone decide the three numeric properties is a separate behaviour change (four values go from drawn-without-them to refused; `.5` and `+2` start drawing).
+- How to confirm: the entry names what is refused and what is still dropped; `/tmp/claude-0/s/930823238241/scratchpad/review/a/r41/xb2.ts` agrees with it.
+
+Response:
