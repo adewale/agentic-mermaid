@@ -38,7 +38,7 @@ function arrivalAccess(state: RouteStorage, sourceLanes: boolean): ArrivalGeomet
     return { ...lanes.read, nodes, edges, edge: data, points, label,
       // The original private lane context traverses its staged roster. A
       // live-footprint index cannot omit a route whose proposal moved it.
-      lanePeers: undefined, routePeers: undefined, terminals: () => terminals,
+      lanePeers: undefined, routePeers: undefined, reuseBlockers: undefined, terminals: () => terminals,
       ownsInputs: () => roster === undefined ? input.ownsInputs() : ownsLayoutRouteInputs(roster, input.style),
     }
   }

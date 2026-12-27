@@ -1,5 +1,5 @@
 import { liveBoxViews } from './data.ts'
-import type { Point, RouteCertificate, RouteClass } from '../../../types.ts'
+import type { Point, RouteBlocker, RouteCertificate, RouteClass } from '../../../types.ts'
 import type { ShapeRoutingInput } from '../../../shape-outline.ts'
 import { axisFor, CLEARANCE, routeGeometrySideUse, allocateGeometryRoutePorts, type Axis } from '../../../layout/route-geometry.ts'
 import { countGeometryRouteCrossings, directLaneGeometryBlockers, hasDirectLaneGeometryBlocker, diamondSpreadGeometryAssignment, diamondSpreadGeometryTargetPortConstraint, satisfiesGeometryDiamondSpreadTargetPortConstraint, searchLabelGeometrySlot, sharedTrunkGeometryConflict, tryStraightenGeometry, routeThroughNodeGeometry, type LaneProofRead } from '../../../layout/route-lanes.ts'
@@ -22,9 +22,63 @@ type Scratch = { points: readonly Point[]; label: Point | undefined; metadata: Q
 const PAD = Math.max(1, CLEARANCE, ROUTE_CONTACT_RADIUS, MIN_ARRIVAL_SLOT_PITCH) + 1
 
 
+/** One producer owns the classes, text measurements, terminal assignment
+ * and group hierarchy. After a move, requery the original strip (including
+ * all label pills). The exact answer remains valid only if the ordered set
+ * of candidates and their geometry are unchanged. Requerying detects both
+ * vacated space and arrivals that were never in the original set. Slab
+ * paths and anchors are immutable values, replaced whole on an edit.
+ * Scratch probes with independent routes are outside this dependency set. */
+function laneDependencies(input: RouteLaneInputs, read: LaneProofRead<number, Member, number>): NonNullable<typeof read.reuseBlockers> {
+  type Entry = {
+    main: Axis['main']; cross: number; lo: number; hi: number; flags: number
+    epoch: number; frames: number; route: readonly Point[] | undefined
+    peers: readonly Member[]; paths: Array<readonly Point[]>; anchors: Array<Point | undefined>
+    result: boolean | RouteBlocker[]
+  }
+  const table: Entry[][] = []
+  const { geometry } = input
+  return (member, cross, lo, hi, axis, first, carry, scan) => {
+    const probe = typeof member !== 'number'
+    if (probe && (member.points.length || member.metadata.label !== undefined)) return scan()
+    const at = probe ? member.owner : member
+    const entries = table[at] ??= []
+    const flags = Number(first) + 2 * Number(carry) + 4 * Number(probe)
+    // Only the header check consults the subject route. Empty probes
+    // always use the proposed lane ends in that check.
+    const route = read.groups.length && !probe ? read.points(member) : undefined
+    const epoch = geometry.revision, frames = geometry.boxRevision
+    let slot = entries.length
+    let peers: readonly Member[] | undefined
+    for (let j = entries.length - 1; j >= 0; j--) {
+      const prior = entries[j]!
+      if (prior.cross !== cross || prior.lo !== lo || prior.hi !== hi || prior.main !== axis.main || prior.flags !== flags) continue
+      slot = j
+      if (prior.frames !== frames || prior.route !== route) break
+      if (prior.epoch === epoch) return prior.result
+      peers = read.lanePeers!(axis, cross, lo, hi)
+      if (prior.peers.length !== peers.length) break
+      let same = true
+      for (let i = 0; i < peers.length; i++) {
+        const peer = peers[i]!
+        if (prior.peers[i] !== peer || prior.paths[i] !== read.points(peer) || prior.anchors[i] !== read.label(peer)) { same = false; break }
+      }
+      if (!same) break
+      prior.epoch = epoch
+      return prior.result
+    }
+    // Bound memory and per-owner linear search even on a long detour.
+    if (slot >= 32) return scan(peers)
+    peers ??= read.lanePeers!(axis, cross, lo, hi)
+    const result = scan(peers)
+    entries[slot] = { main: axis.main, cross, lo, hi, flags, epoch, frames, route, peers, paths: peers.map(read.points), anchors: peers.map(read.label), result }
+    return result
+  }
+}
+
 /** One fresh numeric lane authority, shared by the base and final-audit
  * recipes. Single-subject probes own scratch only, never a shadow graph. */
-function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess) {
+function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'audit' | 'producer', preserveLabels = false, producer?: RouteProducerAccess, dependencies = false) {
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), axis = axisFor(input.direction)
   const final = mode === 'caption' || mode === 'audit' || mode === 'producer' && preserveLabels
   const owner = (at: Member) => typeof at === 'number' ? at : at.owner
@@ -120,6 +174,7 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
     spreadLane: (at, source, axis) => diamondSpreadGeometryAssignment(read, at, source, axis)?.sourceLane,
     cacheCrossings: () => (mode === 'audit' || mode === 'producer') && !customTextMeasurementActive(),
   }
+  if (dependencies) read.reuseBlockers = laneDependencies(input, read)
   let markerRevision = -1, markerPeers: ReturnType<typeof geometryMarkerPeers<Member>> | undefined
   const markerViews: GeometryMarkerRetention<Member> = { entries: [] }
   // The store replaces an edge's metadata and route arrays whole (setRoute
@@ -222,8 +277,8 @@ export function createRouteAuditLanes(storage: RouteStorage) {
 }
 /** Exact producer-class/occupancy policy of applyRouteContractGeometry. Options are
  * the source's label-preservation request, never an audit proof flag. */
-export function createRouteProducerLanes(storage: RouteStorage, options?: { preserveLabels?: boolean }) {
-  const lanes = contractLaneRead((storage).lanes, 'producer', Boolean(options?.preserveLabels), (storage))
+export function createRouteProducerLanes(storage: RouteStorage, options?: { preserveLabels?: boolean }, dependencies = false) {
+  const lanes = contractLaneRead((storage).lanes, 'producer', Boolean(options?.preserveLabels), (storage), dependencies)
   return { ...lanes, sideUse: lanes.sideUse!, straighten: lanes.straighten! }
 }
 

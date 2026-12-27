@@ -93,6 +93,8 @@ export interface RouteContractGeometry<Node, Edge, Probe = Edge> {
   id(node: Node): string; shape(node: Node): ShapeRoutingInput
   edge(edge: Edge): PortLanePresentation & Pick<PositionedEdge, 'id'>; points(edge: Edge): readonly Point[]; label(edge: Edge): Point | undefined
   sourceOf(edge: Edge): Node | undefined; targetOf(edge: Edge): Node | undefined; someIncoming(edge: Edge, test: (edge: Edge) => boolean): boolean
+  /** Owned inputs only. Changes on every numeric edit and its rollback. */
+  revision?(): number
   captureOriginal(edge: Edge): readonly Point[] | undefined
   isBundled(edge: Edge): boolean; hasConstructed(edge: Edge): boolean; bundleBefore(edge: Edge): BundleRouteGeometry | undefined; retainBundle(edge: Edge, before: BundleRouteGeometry | undefined): void
   unlabelled(edge: Edge): Probe
@@ -726,7 +728,24 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
   const reservedLoops = new Set<Edge>()
   const repairSelfLoopArc = read.createLoops(loopMarkerBlockers, reservedLoops)
 
-  const retry: Array<{ edge: Edge; cert: DraftRouteCertificate }> = []
+  type Retry = { edge: Edge; cert: DraftRouteCertificate; cleanAt?: number }
+  const retry: Retry[] = []
+  // Declined routes read other edges, including empty space that could become
+  // occupied. A failed, write-free attempt is stable while the geometry stays
+  // at the same revision. Its only draft inputs are routeClass (fixed) and
+  // bendCount. Keep every dormant entry in order: an earlier writer can wake
+  // a later entry in this round, a later writer wakes an earlier entry next
+  // round. Scalar equality never authorizes suppressing an alias change.
+  const revision = read.revision
+  const attemptForRetry = (item: Retry) => {
+    const { edge, cert } = item
+    const epoch = revision?.(), bends = cert.bendCount
+    const path = revision && read.points(edge), anchor = revision && read.label(edge)
+    const r = attemptStraighten(edge, cert)
+    if (revision) item.cleanAt = !r.applied && !r.mutated && bends === cert.bendCount
+      && path === read.points(edge) && anchor === read.label(edge) && epoch === revision() ? epoch : undefined
+    return r
+  }
   const produced = new Map<Edge, readonly Point[]>()
   /** Routes certified as they stand, without a proof (`subjects`). */
   const standing = new Set<Edge>()
@@ -819,8 +838,8 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     } else if (routeClass === 'primary-forward' || routeClass === 'feedback') {
       // Writer-equivalent elbows still need structural normalization.
       if (read.points(edge).length > 2) {
-        const r = attemptStraighten(edge, cert)
-        if (!r.applied || r.upgradeable) retry.push({ edge, cert })
+        const item = { edge, cert }, r = attemptForRetry(item)
+        if (!r.applied || r.upgradeable) retry.push(item)
       } else {
         // Already straight, but possibly off-port: ELK's FREE placement can
         // leave a straight lane floating beside the side midpoints. Re-lane
@@ -836,8 +855,8 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
           // Enroll in the fixed-point pool like every other repair: an
           // upgrade blocked now (e.g. a label pill in the vertex lane) may
           // clear once a later repair moves the obstacle.
-          const r = attemptStraighten(edge, cert)
-          if (!r.applied || r.upgradeable) retry.push({ edge, cert })
+          const item = { edge, cert }, r = attemptForRetry(item)
+          if (!r.applied || r.upgradeable) retry.push(item)
         }
       }
     }
@@ -881,8 +900,9 @@ export function applyRouteContractGeometry<Node, Edge, Probe>(read: RouteContrac
     let changed = false, moved = false
     for (const item of retry) {
       if (item.cert.invariant === 'unverified-shape') continue
+      if (item.cleanAt !== undefined && item.cleanAt === revision!()) { still.push(item); continue }
       const points = read.points(item.edge), label = read.label(item.edge)
-      const r = attemptStraighten(item.edge, item.cert)
+      const r = attemptForRetry(item)
       if (r.mutated) changed = true
       moved ||= !sameRoute(points, read.points(item.edge)) || !samePoint(label, read.label(item.edge))
       if (!r.applied || r.upgradeable) still.push(item)

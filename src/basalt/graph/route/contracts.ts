@@ -2,6 +2,7 @@ import { LayoutMetricBudgetError, LayoutPassContractError, type MetricBudget, ty
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { measureRouteContractBudgets, measureRouteContractConditions, type RouteContractMetrics } from './contract-metrics.ts'
 import { applyRouteContractGeometry, containerRouteGeometry, routeContractIncidence, ROUTE_CONTRACT_METRIC_BUDGETS } from '../../../route-contracts.ts'
+import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
 import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
 import { allocateGeometryRoutePorts, invalidEndpointApproaches, isStraightenable } from '../../../layout/route-geometry.ts'
 import { feedbackDetourKind } from '../../../layout/route-feedback.ts'
@@ -31,7 +32,9 @@ export function settleRouteContractTrial<Result>(state: RouteStorage, proposal: 
  * enclosing pipeline's metric allowance is separate, just as in the source;
  * source12/13 private settling also invokes this producer without that gate. */
 export function applyDirectRouteContracts(state: RouteStorage, options?: RouteContractOptions) {
-  const input = (state).lanes, producer = (state), lanes = createRouteProducerLanes(state, options)
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+  const dependencies = env?.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT?.split(',').includes('deps') && state.lanes.ownsInputs() && !customTextMeasurementActive()
+  const input = (state).lanes, producer = (state), lanes = createRouteProducerLanes(state, options, dependencies)
   const nodes = input.nodes.map((_, at) => at), edges = input.edges.map((_, at) => at), count = nodes.length
   const incidence = routeContractIncidence<number, number>({ nodes, edges, id: lanes.read.id, edge: lanes.edge })
   const terminals = assignTerminalRoster<number>(edges, lanes.edge), feedback = createRouteFeedbackProducer(state, lanes, producer)
@@ -48,6 +51,7 @@ export function applyDirectRouteContracts(state: RouteStorage, options?: RouteCo
 
   {
     return applyRouteContractGeometry<number, number, ReturnType<typeof lanes.unlabelled>>({ edges, laneNodes: nodes,
+      revision: dependencies ? () => input.geometry.revision : undefined,
       axis: lanes.axis, classes: input.producerClasses, style: input.style, sideUse: lanes.sideUse, terminals,
       id: lanes.read.id, shape: lanes.shape, edge: lanes.edge, points: lanes.points, label: lanes.label,
       sourceOf: incidence.sourceOf, targetOf: incidence.targetOf, someIncoming: incidence.someIncoming,

@@ -28,6 +28,8 @@ export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node
   readonly fixedLabels?: boolean
   readonly finalLabelClearance?: boolean
   terminals(): TerminalAssignment<Edge>
+  reuseBlockers?(member: Edge, cross: number, lo: number, hi: number, axis: Axis, first: boolean, label: boolean,
+    scan: (peers?: readonly Edge[]) => RouteBlocker[] | boolean): RouteBlocker[] | boolean
   nodeCandidates?(axis: Axis, cross: number): Iterable<Node>
   lanePeers?(axis: Axis, cross: number, lo: number, hi: number): readonly Edge[]
   routePeers?(points: readonly Point[]): readonly Edge[]
@@ -228,6 +230,12 @@ function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node
 function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: true, carriesLabel: boolean): boolean
 function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: boolean, carriesLabel: boolean): RouteBlocker[] | boolean
 function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: boolean, carriesLabel: boolean): RouteBlocker[] | boolean {
+  if (read.reuseBlockers) return read.reuseBlockers(member, c, mainLo, mainHi, axis, firstOnly, carriesLabel,
+    peers => scanLaneGeometryBlockers(read, member, c, mainLo, mainHi, axis, firstOnly, carriesLabel, peers))
+  return scanLaneGeometryBlockers(read, member, c, mainLo, mainHi, axis, firstOnly, carriesLabel)
+}
+
+function scanLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, c: number, mainLo: number, mainHi: number, axis: Axis, firstOnly: boolean, carriesLabel: boolean, selected?: readonly Edge[]): RouteBlocker[] | boolean {
   const edge = read.edge(member)
   const blockers: RouteBlocker[] | undefined = firstOnly ? undefined : []
 
@@ -304,7 +312,7 @@ function collectLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node
   }
 
   const channelMayBlock = read.channelPredicate?.()
-  const peers = read.lanePeers?.(axis, c, mainLo, mainHi) ?? read.edges
+  const peers = selected ?? read.lanePeers?.(axis, c, mainLo, mainHi) ?? read.edges
   for (const otherAt of peers) {
     const other = read.edge(otherAt)
     // Compare by edgeIndex as well as identity: validation proves lanes on a
