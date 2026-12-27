@@ -40,12 +40,15 @@ decisions in §10 bind), current state is in
   `--seed`) with quotes, comments, delimiters, decorations, entities and wide
   characters, and compares the two checkouts and Mermaid 12.2.0 on every source
   (`bun run reference:mermaid` installs the reference; without it the Mermaid
-  columns are left out). Each checkout needs `node_modules`. It prints each class
-  with its count, how many unmutated real diagrams it holds and its shortest
-  examples (`--json` for the whole report), and exits 1 when an invariant class
-  is non-empty. Run it with the changed family before pushing; a family with
-  few real diagrams needs a few thousand mutants (`--count 3000` found R43-1's
-  dropped Mindmap nodes in about 20 seconds).
+  columns are left out). Each checkout needs `node_modules`. A class found on one
+  checkout alone (silent Mermaid rejection, fewer texts than Mermaid's labels,
+  broken round trip) is split into new in the candidate, also on the base, and
+  fixed. It prints each class with its count, how many unmutated real diagrams it
+  holds and its shortest examples (`--json` for the whole report), and exits 1
+  only when a new or base-against-candidate invariant class is non-empty. Run it
+  with the changed family before pushing. A family with few real diagrams needs a
+  few thousand mutants, and the seed matters: at `--count 3000`, seeds 1 and 2
+  found R43-1's dropped Mindmap nodes and seed 3 did not, so try more than one.
 - **Instructions live in the repository (decision 93).** What binds a lane is in
   the plan, this file or the review log; a brief or message names the file and
   commit, and the lane's report quotes the commit it read.

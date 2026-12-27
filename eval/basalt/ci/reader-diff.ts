@@ -18,22 +18,27 @@
 // here because every invariant class below is an invariant break, which counts
 // from any input (CLAUDE.md "Real input decides what we build").
 //
-// Per source: base and candidate render (SVG hash and text count, or the refusal's
-// error code); candidate verify codes; Mermaid's parse verdict and label count; and
-// the candidate's typed round trip (parse, serialize, parse again: same body, and
-// Mermaid reads the written text).
+// Per source, for each checkout: its render (SVG hash and text count, or the
+// refusal's error code), verify codes and typed round trip (parse, serialize, parse
+// again: same facts, and Mermaid reads the written text); and Mermaid's parse
+// verdict and label count.
 //
-// Classes (* = invariant; any non-empty invariant class exits 1):
+// Classes (* = invariant). Two compare the checkouts directly:
 //   * drew-refused-mermaid-accepts   base draws, candidate refuses, Mermaid reads it
 //     drew-refused                    the same where Mermaid rejects it or was not asked
-//   * refused-drew-unwarned           base refuses, candidate draws, Mermaid rejects,
-//                                     verify names no UNSUPPORTED_SYNTAX
-//   * content-loss                    candidate draws fewer text labels than base, or
-//                                     than Mermaid's labels for the source (see textLoss)
-//   * round-trip                      candidate draws but its typed round trip breaks
+//   * fewer-texts-than-base           both draw, the candidate fewer text labels
 //     svg-differs                     both draw, different SVG
-// Each class reports its count, how many unmutated real diagrams it holds, and up to
-// five examples, shortest first.
+// Three are found on each checkout alone, and split by where they occur:
+// `new` (candidate only), `also on base` (both: present before the change) and
+// `fixed` (base only):
+//   * unwarned-mermaid-rejection      draws, Mermaid rejects, verify names no
+//                                     UNSUPPORTED_SYNTAX
+//   * fewer-texts-than-mermaid        draws fewer text labels than Mermaid parses (sideFindings)
+//   * round-trip                      draws, but the typed round trip breaks
+// The run exits 1 when an invariant class comparing the checkouts, or the `new`
+// part of one found alone, is non-empty; `also on base` and `fixed` are reported
+// only. Each class reports its count, how many unmutated real diagrams it holds,
+// and up to five examples, shortest first.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -56,7 +61,7 @@ interface Drawn { svg: string; texts: number }
 interface Refused { error: string; message: string }
 type Render = Drawn | Refused
 interface RoundTrip { ok: boolean; reason?: string; written?: string }
-interface Outcome { render: Render; verify?: string[]; roundTrip?: RoundTrip }
+interface Outcome { render: Render; verify: string[]; roundTrip: RoundTrip }
 
 const drew = (render: Render): render is Drawn => 'svg' in render
 
@@ -70,7 +75,7 @@ const errorCode = (error: unknown): Refused => {
   return { error: String(e?.code ?? e?.name ?? 'Error'), message: String(e?.message ?? error).split('\n')[0]!.slice(0, 160) }
 }
 
-async function worker(root: string, input: string, output: string, candidate: boolean): Promise<void> {
+async function worker(root: string, input: string, output: string): Promise<void> {
   const { renderMermaidSVG } = await import(`${root}/src/index.ts`)
   const api = await import(`${root}/src/agent/index.ts`)
   const sources = JSON.parse(readFileSync(input, 'utf8')) as string[]
@@ -81,7 +86,6 @@ async function worker(root: string, input: string, output: string, candidate: bo
       const svg = renderMermaidSVG(source)
       render = { svg: hash(svg), texts: textCount(svg) }
     } catch (error) { render = errorCode(error) }
-    if (!candidate) return { render }
     let verify: string[]
     try { verify = [...new Set<string>(api.verifyMermaid(source).warnings.map((warning: { code: string }) => warning.code))] } catch (error) { verify = [`THREW ${errorCode(error).error}`] }
     return { render, verify, roundTrip: roundTrip(api, source) }
@@ -264,53 +268,56 @@ interface Row {
   base: Outcome
   candidate: Outcome
   mermaid?: MermaidVerdict
-  /** Mermaid's verdict on the candidate's written text. */
-  mermaidWritten?: MermaidVerdict
+  /** Mermaid's verdict on each checkout's written text. */
+  written: Partial<Record<Side, MermaidVerdict>>
 }
 
-const INVARIANT = ['drew-refused-mermaid-accepts', 'refused-drew-unwarned', 'content-loss', 'round-trip'] as const
-const CLASSES = [...INVARIANT, 'drew-refused', 'svg-differs'] as const
-type ClassName = typeof CLASSES[number]
+type Side = 'base' | 'candidate'
+const PAIR_CLASSES = ['drew-refused-mermaid-accepts', 'fewer-texts-than-base', 'drew-refused', 'svg-differs'] as const
+const SIDE_CLASSES = ['unwarned-mermaid-rejection', 'fewer-texts-than-mermaid', 'round-trip'] as const
+type PairClass = typeof PAIR_CLASSES[number]
+type SideClass = typeof SIDE_CLASSES[number]
+const INVARIANT = new Set<string>(['drew-refused-mermaid-accepts', 'fewer-texts-than-base', ...SIDE_CLASSES])
 
 function option(args: string[], name: string): string | undefined {
   const at = args.indexOf(name)
   return at < 0 ? undefined : args[at + 1]
 }
 
-/** Lost content, cheaply: the candidate draws fewer non-empty <text> elements
- * than the base drew, or than Mermaid parses labels (label-census.ts
- * `referenceLabels`, which covers most families). Neither count is an identity
- * check: a lost label offset by an extra one is missed, and a family whose
- * renderer joins several Mermaid labels into one <text> would always count
- * short. So the Mermaid count applies only to mutants of a real diagram that
- * meets it unmutated, and is skipped where Mermaid rejects the source. */
-function textLoss(row: Row, parentMeets: boolean): string | undefined {
-  if (!drew(row.candidate.render)) return undefined
-  const texts = row.candidate.render.texts
-  if (drew(row.base.render) && texts < row.base.render.texts) return `${texts} texts, base ${row.base.render.texts}`
-  const labels = row.mermaid?.ok ? row.mermaid.labels : undefined
-  if (labels !== undefined && parentMeets && texts < labels) return `${texts} texts, Mermaid ${labels} labels`
-  return undefined
-}
+const codes = (outcome: Outcome) => `verify [${outcome.verify.join(', ')}]`
 
-function classify(row: Row, parentMeets: boolean): Array<[ClassName, string]> {
-  const out: Array<[ClassName, string]> = []
+/** The classes comparing the two checkouts on one source. */
+function pairFindings(row: Row): Array<[PairClass, string]> {
+  const out: Array<[PairClass, string]> = []
   const base = row.base.render, cand = row.candidate.render
   const mermaid = row.mermaid ? (row.mermaid.ok ? 'Mermaid reads it' : `Mermaid rejects it: ${row.mermaid.error}`) : 'Mermaid not asked'
   if (drew(base) && !drew(cand)) out.push([row.mermaid?.ok ? 'drew-refused-mermaid-accepts' : 'drew-refused', `candidate ${cand.error}: ${cand.message}; ${mermaid}`])
-  if (!drew(base) && drew(cand) && row.mermaid && !row.mermaid.ok && !row.candidate.verify!.includes('UNSUPPORTED_SYNTAX')) {
-    out.push(['refused-drew-unwarned', `base ${base.error}; ${mermaid}; verify [${row.candidate.verify!.join(', ')}]`])
-  }
   if (drew(base) && drew(cand) && base.svg !== cand.svg) out.push(['svg-differs', `texts ${base.texts} -> ${cand.texts}`])
-  const loss = textLoss(row, parentMeets)
-  if (loss) out.push(['content-loss', `${loss}; verify [${row.candidate.verify!.join(', ')}]`])
-  if (drew(cand)) {
-    const trip = row.candidate.roundTrip!
-    // Writing must be valid Mermaid; judged only where Mermaid reads the
-    // authored source, since a verbatim writer may keep what Mermaid rejects.
-    const rejected = trip.ok && row.mermaid?.ok && row.mermaidWritten && !row.mermaidWritten.ok
-    if (!trip.ok || rejected) out.push(['round-trip', trip.ok ? `Mermaid rejects the written text: ${row.mermaidWritten!.error}\n--- written ---\n${trip.written}` : `${trip.reason}${trip.written === undefined ? '' : `\n--- written ---\n${trip.written}`}`])
-  }
+  if (drew(base) && drew(cand) && cand.texts < base.texts) out.push(['fewer-texts-than-base', `${cand.texts} texts, base ${base.texts}; ${codes(row.candidate)}`])
+  return out
+}
+
+/** The classes one checkout shows on one source by itself.
+ *
+ * Lost content, cheaply: fewer non-empty <text> elements than Mermaid parses
+ * labels (label-census.ts `referenceLabels`, which covers most families). The
+ * count is not an identity check: a lost label offset by an extra one is
+ * missed, and a family whose renderer joins several Mermaid labels into one
+ * <text> would always count short. So it applies only to mutants of a real
+ * diagram that meets it unmutated on the same checkout, and is skipped where
+ * Mermaid rejects the source. */
+function sideFindings(row: Row, side: Side, parentMeets: boolean): Array<[SideClass, string]> {
+  const out: Array<[SideClass, string]> = []
+  const outcome = row[side], render = outcome.render
+  if (!drew(render)) return out
+  if (row.mermaid && !row.mermaid.ok && !outcome.verify.includes('UNSUPPORTED_SYNTAX')) out.push(['unwarned-mermaid-rejection', `Mermaid rejects it: ${row.mermaid.error}; ${codes(outcome)}`])
+  const labels = row.mermaid?.ok ? row.mermaid.labels : undefined
+  if (labels !== undefined && parentMeets && render.texts < labels) out.push(['fewer-texts-than-mermaid', `${render.texts} texts, Mermaid ${labels} labels; ${codes(outcome)}`])
+  // Writing must be valid Mermaid; judged only where Mermaid reads the
+  // authored source, since a verbatim writer may keep what Mermaid rejects.
+  const trip = outcome.roundTrip, written = row.written[side]
+  if (!trip.ok) out.push(['round-trip', `${trip.reason}${trip.written === undefined ? '' : `\n--- written ---\n${trip.written}`}`])
+  else if (written && !written.ok) out.push(['round-trip', `Mermaid rejects the written text: ${written.error}\n--- written ---\n${trip.written}`])
   return out
 }
 
@@ -324,7 +331,7 @@ function examples<T extends { row: Row }>(found: T[]): T[] {
 async function main(): Promise<number> {
   const args = process.argv.slice(2)
   if (args[0] === '--worker') {
-    await worker(args[1]!, args[2]!, args[3]!, args[4] === 'candidate')
+    await worker(args[1]!, args[2]!, args[3]!)
     return 0
   }
   const base = option(args, '--base'), candidate = option(args, '--candidate')
@@ -361,8 +368,7 @@ async function main(): Promise<number> {
     }
   }
 
-  // Both checkouts at once, in their own processes; the candidate also
-  // verifies and round-trips, so it takes two, each half the sources.
+  // Both checkouts at once, each in two processes taking half the sources.
   const scratch = mkdtempSync(join(tmpdir(), 'reader-diff-'))
   const run = async (root: string, role: string, from: number, to: number): Promise<Outcome[]> => {
     const input = join(scratch, `${role}-${from}.in.json`), output = join(scratch, `${role}-${from}.json`)
@@ -375,37 +381,55 @@ async function main(): Promise<number> {
   // Mermaid reads the sources while the checkouts render them.
   const mermaid = existsSync(join(referenceDir, 'node_modules/mermaid')) ? await mermaidReader(referenceDir) : undefined
   const verdicts = mermaid ? Promise.all(inputs.map(input => mermaid.read(input.family, input.source))) : undefined
-  const [baseOut, first, second] = await Promise.all([run(base, 'base', 0, inputs.length), run(candidate, 'candidate', 0, half), run(candidate, 'candidate', half, inputs.length)])
-  const candidateOut = [...first, ...second]
+  const [base1, base2, candidate1, candidate2] = await Promise.all([run(base, 'base', 0, half), run(base, 'base', half, inputs.length), run(candidate, 'candidate', 0, half), run(candidate, 'candidate', half, inputs.length)])
+  const baseOut = [...base1, ...base2], candidateOut = [...candidate1, ...candidate2]
   rmSync(scratch, { recursive: true, force: true })
-  const rows: Row[] = inputs.map((input, index) => ({ ...input, base: baseOut[index]!, candidate: candidateOut[index]! }))
+  const rows: Row[] = inputs.map((input, index) => ({ ...input, base: baseOut[index]!, candidate: candidateOut[index]!, written: {} }))
   if (mermaid) {
     const read = await verdicts!
-    // The written text matters only where Mermaid reads the source (classify).
+    // The written text matters only where Mermaid reads the source (sideFindings).
     await Promise.all(rows.map(async (row, index) => {
       row.mermaid = read[index]
-      const trip = row.candidate.roundTrip
-      if (row.mermaid?.ok && trip?.ok && trip.written !== undefined) row.mermaidWritten = await mermaid.read(row.family, trip.written)
+      for (const side of ['base', 'candidate'] as const) {
+        const trip = row[side].roundTrip
+        if (row.mermaid?.ok && trip.ok && trip.written !== undefined) row.written[side] = await mermaid.read(row.family, trip.written)
+      }
     }))
     mermaid.close()
   }
 
-  // A real diagram meets the Mermaid label count when its unmutated candidate render does.
-  const meets = new Map<string, boolean>()
-  for (const row of rows) if (row.real) meets.set(row.parent, drew(row.candidate.render) && row.mermaid?.labels !== undefined && row.candidate.render.texts >= row.mermaid.labels)
-  const classes = new Map<ClassName, Array<{ row: Row; detail: string }>>(CLASSES.map(name => [name, []]))
-  for (const row of rows) for (const [name, detail] of classify(row, meets.get(row.parent) ?? false)) classes.get(name)!.push({ row, detail })
+  // A real diagram meets the Mermaid label count on a checkout when its unmutated render there does.
+  const meets = (side: Side) => new Map(rows.filter(row => row.real).map(row => {
+    const render = row[side].render
+    return [row.parent, drew(render) && row.mermaid?.labels !== undefined && render.texts >= row.mermaid.labels] as const
+  }))
+  const meetsOn = { base: meets('base'), candidate: meets('candidate') }
+  type Found = { row: Row; detail: string }
+  const classes = new Map<string, Found[]>()
+  const add = (name: string, found: Found) => classes.set(name, [...classes.get(name) ?? [], found])
+  for (const row of rows) {
+    for (const [name, detail] of pairFindings(row)) add(name, { row, detail })
+    const before = new Map(sideFindings(row, 'base', meetsOn.base.get(row.parent) ?? false))
+    const after = new Map(sideFindings(row, 'candidate', meetsOn.candidate.get(row.parent) ?? false))
+    for (const name of SIDE_CLASSES) {
+      const was = before.get(name), is = after.get(name)
+      if (is !== undefined) add(was === undefined ? `${name} new` : `${name} also on base`, { row, detail: is })
+      else if (was !== undefined) add(`${name} fixed`, { row, detail: was })
+    }
+  }
   const seconds = (performance.now() - started) / 1000
 
+  const names = [...PAIR_CLASSES, ...SIDE_CLASSES.flatMap(name => [`${name} new`, `${name} also on base`, `${name} fixed`])]
   const report = {
     base: resolve(base), candidate: resolve(candidate), family, count, seed,
     sources: rows.length, real: rows.filter(row => row.real).length,
     mermaid: mermaid ? referenceDir : `not found at ${referenceDir}: run \`bun run reference:mermaid\` or set MERMAID_REFERENCE_DIR; Mermaid columns left out`,
     seconds: Math.round(seconds * 10) / 10,
-    classes: CLASSES.map(name => {
-      const found = classes.get(name)!
+    classes: names.map(name => {
+      const found = classes.get(name) ?? []
       return {
-        name, invariant: (INVARIANT as readonly string[]).includes(name), count: found.length,
+        // Only a class comparing the checkouts, or the new part of one, decides the exit.
+        name, invariant: INVARIANT.has(name.replace(/ (new|also on base|fixed)$/, '')), decides: !/ (also on base|fixed)$/.test(name), count: found.length,
         real: found.filter(item => item.row.real).length,
         parents: new Set(found.map(item => item.row.parent)).size,
         families: Object.fromEntries([...new Set(found.map(item => item.row.family))].map(id => [id, found.filter(item => item.row.family === id).length])),
@@ -418,14 +442,14 @@ async function main(): Promise<number> {
     console.log(`reader-diff ${report.base} -> ${report.candidate}: family ${family}, ${report.sources} sources (${report.real} real), seed ${seed}, ${report.seconds}s`)
     console.log(`Mermaid: ${report.mermaid}`)
     for (const found of report.classes) {
-      console.log(`\n${found.invariant ? '*' : ' '} ${found.name}: ${found.count} (${found.real} unmutated real diagrams; sources from ${found.parents} real diagrams) ${JSON.stringify(found.families)}`)
+      console.log(`\n${found.invariant && found.decides ? '*' : ' '} ${found.name}: ${found.count} (${found.real} unmutated real diagrams; sources from ${found.parents} real diagrams) ${JSON.stringify(found.families)}`)
       for (const example of found.examples) {
         console.log(`  - ${example.family} ${example.parent}${example.real ? ' (unmutated)' : ''}: ${example.detail.split('\n').join('\n      ')}`)
         console.log(`      ${JSON.stringify(example.source)}`)
       }
     }
   }
-  return report.classes.some(found => found.invariant && found.count) ? 1 : 0
+  return report.classes.some(found => found.invariant && found.decides && found.count) ? 1 : 0
 }
 
 process.exit(await main())
