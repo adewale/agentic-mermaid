@@ -75,3 +75,17 @@ export function touchesGroupWall(state: RouteStorage): boolean {
   }
   return false
 }
+
+/** Residual contracts can leave the return leg of a labelled reciprocal pair
+ * approaching the far side of a node. Both legs are already occupied, so
+ * give the final approach and obstacle repair stage authority over this case. */
+export function needsReturnRepair(state: RouteStorage, restored: readonly number[]): boolean {
+  for (const i of restored) {
+    const edge = state.edges[i]!
+    const p = edge.presentation
+    if (!p.label || p.source === p.target || p.style === 'invisible') continue
+    if (state.geometry.paths.pointCount[edge.path]! <= 4) continue
+    if (state.edges.some(({ presentation: q }) => q.style !== 'invisible' && q.label && q.source === p.target && q.target === p.source)) return true
+  }
+  return false
+}

@@ -21,7 +21,7 @@ import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
-import { independentPlanEligible, rejectCoupledPlan, componentPlanEligible, touchesGroupWall } from '../plan/admit.ts'
+import { independentPlanEligible, rejectCoupledPlan, componentPlanEligible, touchesGroupWall, needsReturnRepair } from '../plan/admit.ts'
 import { captureComponentInput, restoreRouteComponents } from '../plan/components.ts'
 import { reservePlanInk } from '../plan/ink.ts'
 import { planRouteGaps, releaseGapFrame } from '../plan/planner.ts'
@@ -244,7 +244,7 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
     observeRouteStage('construct:declined', state)
   }
   if (construct.has('close')) { closeDeclinedRoutes(state, subjects, 'marker'); observeRouteStage('construct:close', state) }
-  if (construct.has('postfreeze')) { titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs; observeRouteStage('construct:postfreeze', state) }
+  if (construct.has('postfreeze') || (components && construct.has('returns') && needsReturnRepair(state, components.restored))) { titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs; observeRouteStage('construct:postfreeze', state) }
   const ink = construct.has('ink') && construct.has('captions') ? reservePlanInk(state) : undefined
   if (construct.has('captions')) { if (!ink?.reserved) placeRouteCaptions(state); observeRouteStage('construct:captions', state) }
   if (construct.has('close')) { closeDeclinedRoutes(state, subjects, 'fold'); observeRouteStage('construct:fold', state) }
