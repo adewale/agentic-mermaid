@@ -98,7 +98,7 @@ const debug = () => Boolean((globalThis as { process?: { env?: Record<string, st
 
 /** What the planner and its proofs read of a storage, in planner
  * coordinates: `m` along the flow, `c` across it. */
-function buildFrame(state: RouteStorage) {
+function buildFrame(state: RouteStorage, orderChannels = false) {
   const axis: Axis = axisFor(state.graph.direction), sign = axis.sign
   const M = (p: Point) => sign * p[axis.main], C = (p: Point) => p[axis.cross]
   const toPoint = (m: number, c: number): Point => axis.main === 'y' ? { x: c, y: sign * m } : { x: sign * m, y: c }
@@ -153,7 +153,12 @@ function buildFrame(state: RouteStorage) {
       const inner = state.groups.flatMap(other => { const o = state.box(other.box); return other !== group && o.x >= b.x - TOL && o.y >= b.y - TOL && o.x + o.width <= b.x + b.width + TOL && o.y + o.height <= b.y + b.height + TOL ? [o.y] : [] })
       const first = Math.min(b.y + b.height, ...shapes.flatMap((shape, node) => centreIn(b, node) ? [shape.y] : []), ...inner)
       const strip = !state.lanes.groups[at]?.sideHeader && first > b.y + group.headerHeight + TOL ? { strip: rectOf(b.x, b.y, b.width, first - b.y) } : {}
-      return [{ band: rectOf(b.x, b.y, b.width, group.headerHeight), vertical, text: vertical === 'along' ? [text.cLo, text.cHi] as const : [text.mLo, text.mHi] as const, group: at, ...strip }]
+      // A legal turn may sit exactly on an exclusion endpoint. Reserve
+      // shaft clearance beyond the title block on the physical text axis
+      // so the same interval protects both track assignment and Z proofs.
+      const margin = orderChannels ? LANE_CLEARANCE : 0
+      const bounds = vertical === 'along' ? [text.cLo - margin, text.cHi + margin] as const : [text.mLo - margin, text.mHi + margin] as const
+      return [{ band: rectOf(b.x, b.y, b.width, group.headerHeight), vertical, text: bounds, group: at, ...strip }]
     }),
     bands: bands.map((band, k) => ({ ...band, nodes: bandNodes[k]! })),
     ends: state.edges.map(edge => [nodeIndex.get(edge.presentation.source), nodeIndex.get(edge.presentation.target)] as const),
@@ -183,7 +188,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
   if (collective && state.features.fans && !construct?.has('rawsides')) bundleRoutePaths(state)
   const report: GapPlanReport = { planned: 0, straight: 0, bent: 0, kept: 0, pieces: 0, tracks: 0, status: state.edges.map(() => 'kept') }
   reports.set(state, report)
-  if (construct?.has('gaps')) frames.set(state, { version: state.geometry.boxRevision, lanes: state.lanes, size: state.edges.length, frame: buildFrame(state) })
+  if (construct?.has('gaps')) frames.set(state, { version: state.geometry.boxRevision, lanes: state.lanes, size: state.edges.length, frame: buildFrame(state, orderChannels) })
   const { axis, sign, M, C, toPoint, rectOf, nodeIndex, shapes, rects, bands, pillAt, currentPill, proofInput, normalised } = planFrame(state)
   const style = state.setup.style
   const presentation = (at: number) => state.edges[at]!.presentation
