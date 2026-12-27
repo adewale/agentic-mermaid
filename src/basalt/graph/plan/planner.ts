@@ -36,6 +36,7 @@ import { groupTitleStartX } from '../../../shared/group-title.ts'
 import { captionBesideOffset } from '../../../shared/edge-label-geometry.ts'
 import type { RouteStorage } from '../route/model.ts'
 import { bundleRoutePaths } from '../route/bundles.ts'
+import { crossingDepths, orderedDepth, type FixedLane, detectMarkerConflicts, channelOrder, outwardLane, type ChannelEnd } from './channel-order.ts'
 import { fitTerminalSide } from './sides.ts'
 
 const TOL = 0.5
@@ -89,7 +90,7 @@ interface Plan {
   /** A side entry's route, decided whole. */
   fixed?: [number, number][]
 }
-export interface GapPlanReport { planned: number; straight: number; bent: number; kept: number; pieces: number; tracks: number; status: string[]; unsafeFace?: boolean }
+export interface GapPlanReport { planned: number; straight: number; bent: number; kept: number; pieces: number; tracks: number; status: string[]; unsafeFace?: boolean; conflictEdges?: Set<number> }
 const reports = new WeakMap<object, GapPlanReport>()
 /** The last plan of a storage, for evaluation. */
 export function gapPlanOf(state: RouteStorage): GapPlanReport | undefined { return reports.get(state) }
@@ -175,7 +176,8 @@ export function planFrame(state: RouteStorage) {
 export function releaseGapFrame(state: RouteStorage): void { frames.delete(state) }
 
 export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<string>): GapPlanReport {
-  const collective = construct?.has('sides')
+  const orderChannels = construct?.has('joint') && state.features.fans
+  const collective = construct?.has('sides') || orderChannels
   // A compatible marker pair is only permission to *try* a merge. Reserve
   // shared seats exclusively for an accepted, obstacle-checked trunk.
   if (collective && state.features.fans && !construct?.has('rawsides')) bundleRoutePaths(state)
@@ -339,6 +341,33 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       else if (Math.abs(M(point) - r.mLo) <= 1) claim(node, -1, C(point), at)
     }
   })
+  const nextLane = (plan: Plan, facing: 1 | -1): number => facing === 1 ? plan.lanes[0] ?? facePort(plan.target) : plan.lanes.at(-1) ?? facePort(plan.source)
+
+  // Establish channel order before any straight or side route takes
+  // a slot. A retained edge is ordered by its first departing lane, not
+  // by its coordinate on this face. Both ends constrain a straight.
+  const orders = new Map<string, ReturnType<typeof channelOrder>>()
+  if (orderChannels) {
+    const rosters = new Map<string, { node: number; facing: 1 | -1; ends: ChannelEnd[] }>()
+    for (const plan of plans) for (const facing of [1, -1] as const) {
+      const node = facing === 1 ? plan.source : plan.target, key = `${node}:${facing}`
+      let face = rosters.get(key)
+      if (!face) rosters.set(key, face = { node, facing, ends: [] })
+      const path = state.pathPoints(state.edges[plan.edge]!.path)
+      const p = facing === 1 ? path[0] : path.at(-1)
+      face.ends.push({ edge: plan.edge, lane: nextLane(plan, facing), contact: p ? C(p) : facePort(node) })
+    }
+    for (const [key, { node, facing, ends }] of rosters) {
+      const fixed = claimed.get(key) ?? []
+      if (ends.length + fixed.length < 2) continue
+      for (const { edge, c } of fixed) ends.push({ edge, contact: c, lane: outwardLane(normalised(edge), facing === 1, c) })
+      const marked = ends.some(e => facing === 1 ? presentation(e.edge).hasArrowStart : presentation(e.edge).hasArrowEnd)
+      const span = attachSpan(shapes[node]!, axis, facing, Boolean(marked))
+      if (!span) continue
+      claimed.set(key, fixed)
+      orders.set(key, channelOrder(ends, fixed, span.lo, span.hi))
+    }
+  }
   const exits = new Map<number, number>()
   for (const plan of plans) exits.set(plan.source, (exits.get(plan.source) ?? 0) + 1)
   const heldAgainst = (node: number, facing: 1 | -1, c: number, edge: number) => (claimed.get(`${node}:${facing}`) ?? []).some(other => Math.abs(other.c - c) < MIN_PITCH && (collective || Math.abs(other.c - c) > TOL || !terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
@@ -359,6 +388,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       const lo = search.isPortLane(c) ? search.relaxedLo : search.overlapLo, hi = search.isPortLane(c) ? search.relaxedHi : search.overlapHi
       if (c < lo - 0.01 || c > hi + 0.01) continue
       if (heldAgainst(plan.source, 1, c, plan.edge) || heldAgainst(plan.target, -1, c, plan.edge)) continue
+      if (orderChannels && (orders.get(`${plan.source}:1`)?.allows(plan.edge, c) === false || orders.get(`${plan.target}:-1`)?.allows(plan.edge, c) === false)) continue
       const a = anchorOf(plan.source, c, 1), b = anchorOf(plan.target, c, -1)
       if (a === undefined || b === undefined || b <= a) continue
       const pill = p.label ? reserve(plan.edge, a, b, c, true, true) : undefined
@@ -384,7 +414,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     if (!heldAgainst(plan.target, -1, port, plan.edge)) continue
     const c = facePort(plan.source)
     if (c > T.cLo - CLEAR && c < T.cHi + CLEAR) continue
-    if (heldAgainst(plan.source, 1, c, plan.edge)) continue
+    if (heldAgainst(plan.source, 1, c, plan.edge) || orders.get(`${plan.source}:1`)?.allows(plan.edge, c) === false) continue
     const a = anchorOf(plan.source, c, 1)
     const entry = shapePorts(shapes[plan.target]!)[sideOf(c > T.cHi ? 1 : -1)]
     if (a === undefined) continue
@@ -394,6 +424,19 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     const pill = presentation(plan.edge).label ? reserve(plan.edge, a, em, c, true, false) : undefined
     if (presentation(plan.edge).label && !pill) continue
     if (!clear(route, plan, pill)) continue
+    if (orderChannels) {
+      // A cross-face entry changes the channel order of a merge. Compare
+      // the actual hook with the old route against the other arrivals.
+      const candidate = route.map(([m, cross]) => toPoint(m, cross))
+      const prior = state.pathPoints(state.edges[plan.edge]!.path)
+      let delta = 0
+      for (let i = 0; i < state.edges.length; i++) {
+        if (i === plan.edge || !proofInput.visible[i] || proofInput.ends[i]![1] !== plan.target) continue
+        const peer = state.pathPoints(state.edges[i]!.path)
+        delta += countPointPairCrossings(candidate, peer) - countPointPairCrossings(prior, peer)
+      }
+      if (delta > 0) continue
+    }
     plan.fixed = route; plan.ends = [c, ec]
     claim(plan.source, 1, c, plan.edge)
     obstacles.push({ mLo: a, mHi: em, cLo: c - TOL, cHi: c + TOL, edge: plan.edge })
@@ -404,7 +447,6 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
   // terminal share it; the other sets take slots about the port, ordered by
   // where they go. A set that may share a straight end's lane takes it.
   const faces = new Map<string, { node: number; facing: 1 | -1; ends: Plan[] }>()
-  const nextLane = (plan: Plan, facing: 1 | -1): number => facing === 1 ? plan.lanes[0] ?? facePort(plan.target) : plan.lanes.at(-1) ?? facePort(plan.source)
   for (const plan of plans) for (const facing of [1, -1] as const) {
     if (plan.straight || plan.fixed) continue
     const node = facing === 1 ? plan.source : plan.target, key = `${node}:${facing}`
@@ -420,6 +462,8 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
     const reach = span ? Math.max(0, Math.min(port - span.lo, span.hi - port)) : 0
     if (collective) {
       const occupied = claimed.get(key) ?? []
+      const order = orders.get(key)
+      const pinned = order ? occupied.slice().sort((a, b) => a.c - b.c) : occupied
       const index = face.facing === 1 ? 0 : 1
       // Prefer the solver's contact if still on this face. The target or
       // source lane determines order, independently of that preference.
@@ -427,10 +471,10 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
         const route = state.pathPoints(state.edges[plan.edge]!.path)
         const tip = index === 0 ? route[0] : route.at(-1)
         const target = tip ? C(tip) : port
-        return { plan, approach: nextLane(plan, face.facing), preferred: Math.max(port - reach, Math.min(port + reach, target)) }
+        return { plan, approach: order?.index.get(plan.edge) ?? nextLane(plan, face.facing), preferred: Math.max(port - reach, Math.min(port + reach, target)) }
       }).sort((a, b) => a.approach - b.approach || a.plan.edge - b.plan.edge)
       const seats = free.length === 1 && !occupied.length ? [port] :
-        fitTerminalSide(free.map(e => e.preferred), free.map(e => e.approach), occupied.map(e => e.c), port - reach, port + reach)
+        fitTerminalSide(free.map(e => e.preferred), free.map(e => e.approach), pinned.map(e => e.c), port - reach, port + reach, order && pinned.map(e => order.index.get(e.edge)!))
       for (let i = 0; i < free.length; i++) {
         const plan = free[i]!.plan
         if (!seats) { report.unsafeFace = true; report.status[plan.edge] = 'kept:terminal'; continue }
@@ -547,13 +591,16 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
   // again; a gap that cannot hold its tracks together keeps all of them.
   const failed = new Set<number>()
   for (let round = 0; round < 4; round++) {
+    const fixedLanes: FixedLane[] | undefined = orderChannels ? [] : undefined
     const fixedRuns: { m: number; lo: number; hi: number }[] = []
     const routed = new Set(plans.filter(plan => !failed.has(plan.edge) && pieceLists.has(plan)).map(plan => plan.edge))
     state.edges.forEach((edge, at) => {
       if (routed.has(at)) return
-      const points = state.pathPoints(edge.path)
+      const preset = orderChannels && planOf.get(at)?.fixed
+      const points = preset ? preset.map(([m, c]) => toPoint(m, c)) : state.pathPoints(edge.path)
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1]!, b = points[i]!
+        if (fixedLanes && Math.abs(C(a) - C(b)) <= TOL && Math.abs(M(a) - M(b)) > TOL) fixedLanes.push({ c: C(a), lo: Math.min(M(a), M(b)), hi: Math.max(M(a), M(b)) })
         if (Math.abs(M(a) - M(b)) <= TOL && Math.abs(C(a) - C(b)) > TOL) fixedRuns.push({ m: M(a), lo: Math.min(C(a), C(b)), hi: Math.max(C(a), C(b)) })
       }
     })
@@ -571,7 +618,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       // Preserve a viable shared depth. Only when its intersection is
       // empty, retry unrelated columns with independent vertical ranges.
       const joint = assignTracks(moving)
-      const placed = placeTracks(moving, joint, obstacles, fixedRuns, straights)
+      const placed = placeTracks(moving, joint, obstacles, fixedRuns, straights, fixedLanes)
       const components = placed !== true && construct?.has('gaps') ? independentTracks(moving, PITCH) : undefined
       if (!components || components.length < 2) {
         report.tracks += joint
@@ -582,7 +629,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
         for (const p of members) { p.track = -1; p.at = undefined }
         const count = assignTracks(members)
         report.tracks += count
-        const result = placeTracks(members, count, obstacles, fixedRuns, straights)
+        const result = placeTracks(members, count, obstacles, fixedRuns, straights, fixedLanes)
         if (result === true) continue
         for (const edge of result.length ? result : members.map(piece => piece.edge)) failed.add(edge)
       }
@@ -619,7 +666,7 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       }
     }
     state.edges.forEach((_, at) => seatEnds(at, true))
-    const held = (node: number, facing: 1 | -1, c: number, edge: number) => (seats.get(`${node}:${facing}`) ?? []).some(other => other.edge !== edge && Math.abs(other.c - c) < MIN_PITCH && (collective || Math.abs(other.c - c) > TOL || !terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
+    const held = (node: number, facing: 1 | -1, c: number, edge: number) => orders.get(`${node}:${facing}`)?.allows(edge, c) === false || (seats.get(`${node}:${facing}`) ?? []).some(other => other.edge !== edge && Math.abs(other.c - c) < MIN_PITCH && (collective || Math.abs(other.c - c) > TOL || !terminals.shares(other.edge, edge, facing === 1 ? 'start' : 'end')))
     const crossSize = (node: number) => axis.cross === 'x' ? shapes[node]!.width : shapes[node]!.height
     const portLane = (node: number) => shapes[node]![axis.cross] + crossSize(node) / 2
     const into = (at: number) => state.edges.flatMap((edge, other) => other !== at && edge.presentation.target === presentation(at).target ? [other] : [])
@@ -801,6 +848,16 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
   // When a track or caption falls back to its incoming route, its endpoint
   // can invalidate a whole face reservation. Let the guarded caller revert.
   if (collective && state.features.fans && report.status.some(s => s === 'kept:tracks' || s === 'kept:blocked' || s === 'kept:seat' || s === 'kept:anchor')) report.unsafeFace = true
+  if (orderChannels) {
+    detectMarkerConflicts(state, report)
+    for (let i = 0; i < report.status.length; i++) {
+      const status = report.status[i]
+      if (status === 'kept:terminal' || status === 'kept:tracks' || status === 'kept:blocked' || status === 'kept:anchor') {
+        report.conflictEdges ??= new Set()
+        report.conflictEdges.add(i)
+      }
+    }
+  }
   report.kept = report.status.filter(value => value.startsWith('kept')).length
   return report
 }
@@ -1042,7 +1099,7 @@ function assignTracks(pieces: Piece[]): number {
  * mid-gap; tracks whose pieces meet keep a pitch apart; no run or lane enters
  * a blocked area. Returns the pieces that have no admissible track even
  * alone when the gap cannot be planned. */
-function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacle[], fixed: readonly { m: number; lo: number; hi: number }[], straights: readonly Piece[] = []): true | number[] {
+function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacle[], fixed: readonly { m: number; lo: number; hi: number }[], straights: readonly Piece[] = [], fixedLanes?: readonly FixedLane[]): true | number[] {
   const tracks = Array.from({ length: count }, (_, t) => pieces.filter(piece => piece.track === t)).filter(members => members.length)
   const n = tracks.length
   const meet = (a: Piece, b: Piece) => a.lo < b.hi + PITCH && b.lo < a.hi + PITCH
@@ -1121,7 +1178,11 @@ function placeTracks(pieces: Piece[], count: number, obstacles: readonly Obstacl
     for (let t = 0; t < n && ok; t++) {
       const lower = Math.max(early[t]!, ...preds[t]!.map(u => at[u]! + pitch))
       const value = nearestFree(Math.min(Math.max(prefer[t]!, lower), late[t]!), lower, late[t]!, blocked[t]!, slots[t]!)
-      if (value === undefined) ok = false; else at.push(value)
+      if (value === undefined) ok = false
+      else if (fixedLanes && late[t]! > lower + TOL) {
+        const intervals = crossingDepths(tracks[t]!, fixed, fixedLanes, lower, late[t]!)
+        at.push(intervals.length ? orderedDepth(value, lower, late[t]!, intervals, x => nearestFree(x, lower, late[t]!, blocked[t]!, slots[t]!)) : value)
+      } else at.push(value)
     }
     if (!ok) {
       if (debug()) console.error('tracks fail', pitch, tracks.map((members, t) => ({ limits: limits[t], early: early[t], late: late[t], members: members.map(p => `${p.edge}:${p.from.toFixed(1)}>${p.to.toFixed(1)} prev ${p.prev.toFixed(1)} next ${p.next.toFixed(1)}`), blocked: JSON.stringify(blocked[t]!.filter(([a, b]) => b > limits[t]![0] && a < limits[t]![1])) })))

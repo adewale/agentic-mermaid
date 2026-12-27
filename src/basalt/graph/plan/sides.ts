@@ -30,7 +30,7 @@ function projectRun(preferred: readonly number[], seats: number[], start: number
  * declines the face instead of granting permission to share an arrowhead.
  * The cut between runs follows approach order subject to room on both sides.
  * For these cuts the projection is optimal at the chosen pitch. */
-export function fitTerminalSide(preferred: readonly number[], approaches: readonly number[], held: readonly number[], lo: number, hi: number): number[] | undefined {
+export function fitTerminalSide(preferred: readonly number[], approaches: readonly number[], held: readonly number[], lo: number, hi: number, heldRanks?: readonly number[]): number[] | undefined {
   const n = preferred.length, pitch = MIN_ARRIVAL_SLOT_PITCH
   if (!n) return []
   if (hi - lo < (n - 1) * pitch) return undefined
@@ -43,13 +43,14 @@ export function fitTerminalSide(preferred: readonly number[], approaches: readon
   const runs: Array<{ low: number; high: number; limit: number; capacity: number }> = []
   let low = lo, remaining = 0
   for (let k = 0; k <= barriers.length; k++) {
-    const limit = barriers[k] ?? Infinity, high = Math.min(hi, limit - pitch)
+    const barrier = barriers[k] ?? Infinity, high = Math.min(hi, barrier - pitch)
+    const limit = heldRanks ? heldRanks[k] ?? Infinity : barrier
     if (low <= high) {
       const capacity = 1 + Math.floor((high - low) / pitch)
       runs.push({ low, high, limit, capacity })
       remaining += capacity
     }
-    low = Math.max(low, limit + pitch)
+    low = Math.max(low, barrier + pitch)
   }
   if (remaining < n) return undefined
   let start = 0
