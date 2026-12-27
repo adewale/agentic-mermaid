@@ -29,10 +29,10 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
   on `bb9d52de4`: G7(a) 0.635 [0.624, 0.646], 0 of 217 beyond the band; G7(b)
   1.002 [0.992, 1.013]; G8 passes (Flowchart +66.0 KB, State +70.1 KB gzip over
   `9dd3e47`, median family -5.5 KB), now with download-level ceilings; heap
-  after GC 60.7 MB against 62.0 MB. G5/G6: Trident collection of 21 December
-  (below); Fidelity not scored.
-- **Trident, 21 December** (timing machine, candidate `7f4f9afa2` against Main
-  `78dc57487`): first draws head ÷ Main 0.72 Node SVG, 0.70 Chromium SVG, 0.87
+  after GC 60.7 MB against 62.0 MB. G5/G6: the Trident collection below; Fidelity
+  not scored (needs a view review inside Trident).
+- **Trident, 26-27 December** (timing machine, Trident `dbf2015f0`, candidate
+  `7f4f9afa2` against Main `78dc57487`): first draws head ÷ Main 0.72 Node SVG, 0.70 Chromium SVG, 0.87
   PNG; head ÷ Mermaid 13 2.59 Node SVG; Pele 7.5-10× faster on SVG. Drawing
   Correctness SVG 125/127 (Main 125). Results stay on the timing machine.
 - **Real-usage benchmarks** (`basalt/usage`, `basalt/usage-browser`), run on
