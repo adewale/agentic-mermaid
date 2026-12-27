@@ -2493,6 +2493,22 @@ drawn refuses the render (with `font-size` on space blocks and ER's width fallba
 admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
 investigation).
 
+The cache design's rules 1-6, as adopted in (7) (perf log row 16; recorded here because the
+design report was not tracked):
+1. Across renders, keep only work derived from constants, theme and options, in bounded stores
+   each shown to pay on the 117 solver diagrams with twin builds. Diagram content crosses renders
+   only in the output cache.
+2. Work repeated within a render is request-scoped (`RequestLocalMap`) or held by its owning
+   object; a cache whose hits are all within one render must not outlive it.
+3. A store whose key costs about what it saves is deleted, not tuned. No new store without an
+   off-arm measurement.
+4. Prefer construction to lookup: resolve one palette record per request (colours, variables,
+   resolutions, colour phase, inked tones, markers) and pass it to the writers; keep records in
+   one LRU by palette value with coherent eviction.
+5. Constants are built lazily inside the timer (the default-shell pattern), never at import.
+6. Order independence is checked mechanically: all-off and shuffled-order digests over the looks
+   matrix.
+
 **88. LayerReuse goes; the integrator answers the clear open questions (26 December).** The
 owner approved deleting the cross-candidate `LayerReuse` (ELK layering reused between
 placement candidates): two measurements found it buys nothing (cache design: 0.981 with it
