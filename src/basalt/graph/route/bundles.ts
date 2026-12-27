@@ -3,7 +3,7 @@ import { joinedTerminalGeometry } from '../../../layout/passes/arrival-slots.ts'
 import { geometryCandidateMarkerBlocker, geometryMarkerPeers, type GeometryMarkerRetention } from '../../../layout/route-marker-clearance.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { MIN_ARRIVAL_SLOT_PITCH } from '../../../layout/terminal-assignment.ts'
-import { CLEARANCE } from '../../../layout/route-geometry.ts'
+import { CLEARANCE, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
 import { createRouteAccess } from './access.ts'
 import type { RouteStorage } from './model.ts'
@@ -45,6 +45,9 @@ export function bundleRoutePaths(state: RouteStorage): ReadonlySet<number> {
   // views of every unchanged peer, as the layout pass's retained index does.
   const markerViews: GeometryMarkerRetention<number> = { entries: [] }
   return bundleGeometry({ ...access,
+    // A member aligned with its hub crosses the junction without turning:
+    // the route is written without the hop's two coincident points.
+    setPoints: (at, route) => access.setPoints(at, simplifyPolyline(route)),
     support: at => bundleShapeSupport(shape(at), state.setup.style),
     stageMarkers(candidates) {
       const staged = geometryMarkerPeers(edges, at => ({ ...data(at), points: candidates.get(at) ?? points(at) }), state.setup.style, access.ownsInputs, terminals, markerViews)

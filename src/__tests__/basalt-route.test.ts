@@ -497,16 +497,17 @@ test('official flowchart83 constructs the actual four-route bus and restores tri
     expect(ranges.map(row => row.count)).toEqual([2, 4, 6, 2])
     expect(beforeMetrics).toEqual({ bends: 6, straight: 2 })
     expect([...bundleRoutePaths(state)]).toEqual([0, 1, 2, 3])
-    expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
+    expect(state.preContractMetrics).toEqual({ bends: 0, straight: 2 })
     expect(state.edges.map((_, at) => state.isBundled(at) && state.hasConstructedBundle(at))).toEqual([true, true, true, true])
-    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
+    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 125.65625 }])
     expect(state.pathPoints(state.edges[2]!.path)).toEqual([{ x: 158, y: 76.90625 }, { x: 158, y: 101.28125 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
-    for (const { start, count } of ranges.filter(row => row.count !== 4)) expect(Array.from({ length: count }, (_, at) => state.geometry.points.active[start + at])).toEqual(Array.from({ length: count }, () => 0))
+    // A route whose point count changed moved to a fresh range; its old points are inactive.
+    for (const { start, count } of ranges.filter((row, at) => row.count !== state.pathPoints(state.edges[at]!.path).length)) expect(Array.from({ length: count }, (_, at) => state.geometry.points.active[start + at])).toEqual(Array.from({ length: count }, () => 0))
     expect(state.edges.map(edge => edge.path)).toEqual(ranges.map(row => row.path))
     expect(clipRouteShapes(state)).toEqual({ before: { portRate: 1, endpointApproaches: 0 }, after: { portRate: 1, endpointApproaches: 0 } })
-    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 101.28125 }, { x: 70, y: 125.65625 }])
+    expect(state.pathPoints(state.edges[0]!.path)).toEqual([{ x: 70, y: 77.65625 }, { x: 70, y: 125.65625 }])
     expect(state.edges.map((_, at) => state.hasConstructedBundle(at))).toEqual([true, true, true, true])
-    expect(state.preContractMetrics).toEqual({ bends: 0, straight: 0 })
+    expect(state.preContractMetrics).toEqual({ bends: 0, straight: 2 })
     state.rollback(frame)
     const restored = state.geometry.snapshot()
     expect({ boxes: restored.boxes, points: restored.points, paths: restored.paths }).toEqual({ boxes: before.boxes, points: before.points, paths: before.paths })
@@ -1320,4 +1321,24 @@ test('arrival settlement invokes the real raw contract producer inside the actua
       }
     })
   }
+})
+
+test('a route certified as it stands carries the invariant the producer proves for it, and no later proof moves it', async () => {
+  const routes = await import('../basalt/graph/route/index.ts')
+  const { applyDirectRouteContracts } = await import('../basalt/graph/route/contracts.ts')
+  const official = (id: string) => officialDiagrams().find(diagram => diagram.id === id)!.source
+  const cases: Array<[string, string]> = [
+    ['constructed bundle', official('official/flowchart:flowchart.md#83')],
+    ['container attachment', 'flowchart TB\nsubgraph Frame[Container attachment]\nA[Inside]\nend\nsubgraph Other[Other frame]\nB[Destination]\nend\nFrame --> Other\nA -->|child| B'],
+    ['feedback and self-loop', 'flowchart LR\nA[Whole producer] -->|forward| B{Decision}\nB --> C[Continue]\nC -->|return| A\nB -->|retry| B'],
+  ]
+  for (const [name, source] of cases) routeSource(source, state => {
+    routes.alignRouteLayers(state); routes.equalizeRoutePeers(state); routes.alignRoutePorts(state); routes.centerRoutePeers(state); routes.honorRouteRanks(state); routes.bundleRoutePaths(state); routes.clipRouteShapes(state); routes.emitRouteFanouts(state)
+    const proved = applyDirectRouteContracts(state).map(certificate => certificate.invariant)
+    const settled = state.edges.map(edge => state.pathPoints(edge.path))
+    const standing = applyDirectRouteContracts(state, { subjects: new Set() })
+    const loops = new Set(state.edges.flatMap((edge, at) => edge.presentation.source === edge.presentation.target ? [at] : []))
+    expect(standing.map((certificate, at) => loops.has(at) ? 'loop' : certificate.invariant), name).toEqual(proved.map((invariant, at) => loops.has(at) ? 'loop' : invariant))
+    expect(state.edges.flatMap((edge, at) => loops.has(at) ? [] : [state.pathPoints(edge.path)]), name).toEqual(settled.filter((_, at) => !loops.has(at)))
+  })
 })
