@@ -1,3 +1,9 @@
+import { readFileSync } from 'node:fs'
+import '../index.ts'
+import { withPlacedRoutes } from './helpers/placed-routes.ts'
+import { planRouteGaps } from '../basalt/graph/plan/planner.ts'
+import { CLEARANCE } from '../layout/route-geometry.ts'
+import { groupTitleStartX } from '../shared/group-title.ts'
 import { expect, test } from 'bun:test'
 import { channelOrder, crossingDepths, orderedDepth, outwardLane } from '../basalt/graph/plan/channel-order.ts'
 import { fitTerminalSide } from '../basalt/graph/plan/sides.ts'
@@ -35,4 +41,20 @@ test('a move must account for crossings on the turn and both adjoining legs', ()
   expect(move).toBeLessThan(48)
   expect(orderedDepth(37, 10, 95, depths, p => p)).toBe(37)
   expect(orderedDepth(90, 10, 95, depths, () => undefined)).toBe(90)
+})
+
+test('a vertical turn entering a group leaves clearance beyond its horizontal title', () => {
+  const source = readFileSync(new URL('../../eval/layout-compare/fixtures/pele-100.mmd', import.meta.url), 'utf8')
+  withPlacedRoutes(source, ({ state }) => {
+    planRouteGaps(state, new Set(['gaps', 'joint', 'sides', 'rawsides', 'ink']))
+    const group = state.groups.find(g => g.source.id === 'L4')!
+    const box = state.box(group.box)
+    const start = groupTitleStartX(box.x, state.setup.style)
+    const end = start + group.labelBlock.width
+    const edge = state.edges.find(e => e.presentation.source === 't19' && e.presentation.target === 't20')!
+    const path = state.pathPoints(edge.path)
+    const crossings = path.slice(1).filter((b, i) => path[i]!.y <= box.y && b.y >= box.y + group.headerHeight)
+    expect(crossings.length).toBeGreaterThan(0)
+    for (const p of crossings) expect(Math.max(start - p.x, p.x - end)).toBeGreaterThanOrEqual(CLEARANCE)
+  })
 })
