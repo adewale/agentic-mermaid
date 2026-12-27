@@ -581,6 +581,25 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **Gantt tasks dated by time of day can be edited.** Under
+  `dateFormat HH:mm`, renaming a task such as `Initial milestone :
+  milestone, m1, 17:49, 2m`, or setting its dates, flags or id, was refused
+  with `Gantt task dates must not contain "," ":" "#" or newlines`, and so was
+  adding a task dated `18:30`. Mermaid reads a colon in task data; a date may
+  now hold one. A `,`, `#`, `;`, `%%` or line break, which end or split
+  Mermaid's task data, is still refused. 2 real diagrams in the quality
+  corpus were affected.
+
+- **A source-preserving Class member edit writes text Mermaid reads.** Adding
+  a member such as `+status: String` to a class whose members are written as
+  `Name : member` lines wrote `Name : +status: String`, which Mermaid 12.2.0
+  and 13 reject: Mermaid ends that line's text at a colon or `;`. Such a
+  member is now written in the class block reopened around it
+  (`class Name {` / `  +status: String` / `}`), which Mermaid reads with the
+  class's other members and namespace; a member without a colon or `;` is
+  still written like its sibling lines. 4 real diagrams in the quality corpus
+  were affected.
+
 - **An ER diagram keeps its layout when it is rendered again in the same
   process.** Moving a finished ER drawing could also move a connection point
   that later renders reuse, so a diagram with captioned relationships to a
