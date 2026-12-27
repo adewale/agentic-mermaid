@@ -66,6 +66,11 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   about 46 MB (OLD 48-49, Main 46-47). Peer page open ÷ A, small diagrams, local and 4G:
   Mermaid 13 lazy 0.67 and 0.89, Pele 0.43-0.47 and 0.47-0.75, BM 1.61 and 0.68, ZM 1.74
   and 0.84; edit latency Mermaid 0.26, Pele 0.14. Every AM arm drew 64 of 64.
+  Page open rerun on `ca949cefb` (State's early ELK fetch; twinned, 2,048 opens): Main ÷
+  head local 1.23 [1.20, 1.27], 4G 1.04 [1.03, 1.05]; State 4G small 1.17 [1.15, 1.17]
+  (1,362 against Main 1,595 ms), large 1.16 [1.13, 1.20]; Flowchart 4G small 1.19, large
+  0.98 [0.98, 1.03] (no lead over Main there); same requests and bytes as `e0e69a34a`, so
+  the State gain is the earlier ELK fetch. No family clearly slower than `e0e69a34a`.
 - **In progress.**
   - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
     and layout only inside a keeping scope; `am verify` verifies the source text
@@ -78,8 +83,13 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
     the owner's yes in that lane's session.
   - Timing machine: browser page open on the current backend (State's early ELK).
-  - `basalt/reader-diff`: the generated-input reader/writer differential lanes run
-    before pushing (decision 93(2)).
+  - Owner question: `eval/basalt/ci/reader-diff.ts` (merged; decision 93(2)) finds,
+    on generated mutations only (0 real diagrams), writer output Mermaid rejects
+    (Treeview, 6), a Mindmap markdown label written back as text our reader refuses,
+    an Agentflow round trip that changes the diagram, a Swimlane `classDef` the
+    renderer draws and the typed parse refuses, 86 Mermaid rejections drawn without
+    a warning across 17 families, and Block reading a trailing `%%` as a comment where
+    Mermaid reads two blocks.
   - Owner questions: `classDef default` in State (Mermaid rejects it there) and
     Use Case; whether the today-marker's one checker should refuse `calc(...)`,
     `-5px` and quoted values (against 92(13)); the silent style-line losses below.
