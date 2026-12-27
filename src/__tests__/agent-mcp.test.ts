@@ -1199,6 +1199,10 @@ describe('CLI — sad paths via runCli', () => {
     ['sequence', 'sequenceDiagram\n  A->>B: hi\n  B-->>A: ok\n'],
     ['parse failure under a known header', 'flowchart TD\n  A -->\n'],
     ['unknown header', 'notADiagram\n  A --> B\n'],
+    // Sources whose parse is drawn differently from their text: verify
+    // verifies the text on every surface.
+    ['a parse whose canonical source does not read back', 'mindmap\n  root((a)\\)\n'],
+    ['a style the parse drops', 'requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}\nstyle Z fill:notacolor\n'],
   ])('verify prints the MCP verify payload by default; its counts and bounds are --full\'s layout (%s)', async (_label, source) => {
     const tmp = tmpFile('verify-summary.mmd', source)
     const full = capture(() => runCli(['verify', tmp, '--full']))

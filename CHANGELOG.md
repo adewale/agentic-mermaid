@@ -613,20 +613,22 @@ read **Breaking changes** before upgrading.
   keep the SVG their `render_svg` or preview render reads. Edits, `describe`,
   `mutate` and `build` keep nothing. Outputs are byte-identical.
 
-- MCP `verify`, and the verify inside `preview`, verify the source text under
-  the hosted render policy, as `render_svg` draws it, instead of the parsed
-  diagram. The payload is unchanged on all 656 real diagrams. It differs in
-  two cases. Where the renderer reads the text differently from its parse,
-  verify now reports what `render_svg` draws: its `RENDER_FAILED` reason in
-  place of one quoting lines of the re-serialized source, and its layout
-  counts (`block;` as a header draws a block named `;`, so `layout.nodes` is 5
-  while `summary` still counts the parse's 4 items); `ok` does not change.
-  Where the parse's canonical source does not read back, verifying the parse
-  fails while the text renders, so `ok` changes from false to true:
-  `mindmap\n  root((a)\)` serializes as `root("(a)\")`, which the mindmap
-  reader refuses (`RENDER_FAILED`), while `render_svg` draws `(a)\` and MCP
-  `verify` reports one node. `am verify` still verifies the parse, so on such
-  sources its payload differs from MCP `verify`'s.
+- MCP `verify`, the verify inside `preview`, and `am verify`'s default
+  payload verify the source text, as `render_svg` and `am render` draw it,
+  instead of its parse, so every verify surface verifies the text (`am verify
+  --full` and `--markdown` already did). MCP verify does so under the hosted
+  render policy. The payloads are unchanged on all 656 real diagrams. Where
+  the renderer reads the text differently from its parse, verify now reports
+  what is drawn: its `RENDER_FAILED` reason in place of one quoting lines of
+  the re-serialized source, and its layout counts (`block;` as a header draws
+  a block named `;`, so `layout.nodes` is 5 while `summary` still counts the
+  parse's 4 items). Where the parse's canonical source does not read back, a
+  text that renders no longer fails: `mindmap\n  root((a)\)`, written
+  `root("(a)\")`, which the mindmap reader refuses, verified `ok: false` with
+  `RENDER_FAILED` and now verifies `ok: true` with the one node `render_svg`
+  draws. A finding the parse lost is reported again: a Requirement `style Z
+  fill:notacolor` naming no element warns `INEFFECTIVE_CONFIG` in `am verify`
+  as in MCP `verify`.
 
 ### Fixed
 

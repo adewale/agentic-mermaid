@@ -85,8 +85,7 @@ function sourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: 
  * The compact verification of a parsed diagram: verify's findings with the
  * layout reduced to its bounds and element counts. MCP verify returns it, and
  * `am verify` and `am mutate --json --canonical` print it by default, from this one
- * function so the payload's shape cannot drift (what each verifies is
- * described at verifySummaryPayload).
+ * function so the payload's shape cannot drift.
  */
 export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
   // Echo the detected family + a one-line summary so `ok:true` is never a
@@ -97,27 +96,21 @@ export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
   return { ok: v.ok, family: diagram.kind, summary: mcpVerificationSummary(diagram), warnings: v.warnings, checks: v.checks, layout: { bounds: v.layout.bounds, nodes: v.layout.nodes.length, edges: v.layout.edges.length } }
 }
 
-/** The MCP verify payload for source, verifying the source text under the
- * hosted render policy, as render_svg and preview draw it, so their render of
- * the same source can read the SVG verify kept. The policy changes none of
- * verify's findings, but the text can, in two cases. Where the renderer reads
- * the text differently from its parse, verify reports what render_svg draws
- * (its RENDER_FAILED reason, its layout counts), while `summary` still
- * describes the parse. Where the parse's canonical source does not read back,
- * verifying the parse fails while the text renders, so `ok` differs:
- * `mindmap\n  root((a)\)` serializes as `root("(a)\")`, which the mindmap
- * reader refuses, while render_svg draws `(a)\`. `am verify` verifies the
- * parse, so on such sources its payload differs from this one. */
+/** The MCP verify payload for source, verified under the hosted render
+ * policy, as render_svg and preview draw it, so their render of the same
+ * source can read the SVG verify kept. The policy changes none of verify's
+ * findings. */
 function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, unknown> {
-  return verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } }, true)
+  return verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } })
 }
 
-/** The verify payload for source. `am verify` prints it with its own verify
- * options, verifying the parse; MCP verify sets `fromText`, verifying the
- * source text as a render of the text draws it. The two payloads are equal
- * unless the renderer reads the text differently from its parse, or the
- * parse's canonical source does not read back (see hostedVerifyPayload). */
-export function verifySummaryPayload(source: string, options: VerifyOptions = {}, fromText = false): { ok: boolean } & Record<string, unknown> {
+/** The verify payload for source, which MCP verify and preview and `am
+ * verify` return. It verifies the source text, as a render of the text draws
+ * it, not the text's parse: where the renderer reads the text differently
+ * from the parse, verify reports what is drawn (its RENDER_FAILED reason, its
+ * layout counts), and a parse whose canonical source does not read back does
+ * not fail a text that renders. `summary` describes the parse. */
+export function verifySummaryPayload(source: string, options: VerifyOptions = {}): { ok: boolean } & Record<string, unknown> {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) {
     // Self-describing tool: when the header names a known family, hand back
@@ -130,7 +123,7 @@ export function verifySummaryPayload(source: string, options: VerifyOptions = {}
     return { ok: false as const, errors: parsed.error, warnings: v.warnings, checks: v.checks, ...(hint ?? {}) }
   }
   if (parsed.value.body.kind === 'preserved') {
-    const v = verifyMermaid(fromText ? source : parsed.value, options)
+    const v = verifyMermaid(source, options)
     return {
       ok: false as const,
       error: projectRenderErrorDiagnostic(new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(parsed.value.body))),
@@ -138,7 +131,7 @@ export function verifySummaryPayload(source: string, options: VerifyOptions = {}
       checks: v.checks,
     }
   }
-  return compactVerification(parsed.value, verifyMermaid(fromText ? source : parsed.value, options))
+  return compactVerification(parsed.value, verifyMermaid(source, options))
 }
 
 /** The hosted preview payload: verify's facts without the layout, plus the
