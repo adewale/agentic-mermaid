@@ -1,17 +1,17 @@
 // Reproduce quality and coverage independently of first-render timings.
-// bun eval/basalt/probe/gap-four.ts BASE_TREE PANEL_CLASSES MODE OUTPUT
-// MODE is off, deps, broad, guarded, joint or custom. BASE_TREE is an installed checkout.
+// bun eval/basalt/probe/gap-four.ts BASE_TREE PANEL_CLASSES MODE OUTPUT [EXTRA_CASES [SVG_DIR]]
+// MODE is off, deps, broad, guarded, joint, joint-guarded or custom. BASE_TREE is an installed checkout.
 // custom reads AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT. Optional fifth argument
 // supplies a separate JSON array of {id, source} adversarial cases for strict checks.
 // PANEL_CLASSES is the classes.json emitted by first-render-panel.ts.
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { RenderedLayout } from '../../../src/agent/types.ts'
 import type { RouteStorage } from '../../../src/basalt/graph/route/model.ts'
 
-const [tree, cohort, mode, output, additional] = process.argv.slice(2)
-if (!tree || !cohort || !mode || !output || !['off', 'deps', 'broad', 'guarded', 'joint', 'custom'].includes(mode)) throw Error('Expected BASE_TREE PANEL_CLASSES MODE OUTPUT')
+const [tree, cohort, mode, output, additional, gallery] = process.argv.slice(2)
+if (!tree || !cohort || !mode || !output || !['off', 'deps', 'broad', 'guarded', 'joint', 'joint-guarded', 'custom'].includes(mode)) throw Error('Expected BASE_TREE PANEL_CLASSES MODE OUTPUT')
 const base = resolve(tree), trial = resolve(import.meta.dir, '../../..')
 const classes = JSON.parse(readFileSync(cohort, 'utf8')) as Record<string, { solver: number }>
 if (Object.keys(classes).length !== 217 || Object.values(classes).filter(r => r.solver).length !== 117) throw Error('Wrong cohort')
@@ -21,7 +21,8 @@ process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_GAP_PLANNER = mode === 'off' || mode === 'deps' ? 'off' : 'skip'
 const selection = mode === 'custom' ? process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT
   : mode === 'off' ? '' : mode === 'deps' ? 'deps'
-  : switches + (mode === 'guarded' ? ',guard' : mode === 'joint' ? ',joint,components' : '')
+  : switches + (mode === 'guarded' ? ',guard' : mode === 'joint' ? ',joint,components,cbundle,returns'
+    : mode === 'joint-guarded' ? ',joint,components,guard' : '')
 if (selection === undefined) throw Error('custom mode needs explicit planner switches')
 process.env.AGENTIC_MERMAID_GAP_PLANNER_CONSTRUCT = selection
 
@@ -38,10 +39,19 @@ const engine = async (root: string) => ({
 })
 const old = await engine(base), now = await engine(trial)
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-function run(api: typeof old, source: string, strict = false) {
+if (gallery) mkdirSync(gallery, { recursive: true })
+// Preserve the declared connector decoration independently of coordinates.
+// This is a signal for review. Receipt and layout checks still apply.
+function decorations(svg: string) {
+  return sha(JSON.stringify(Array.from(svg.matchAll(/<[^>]*\sclass="edge"[^>]*>/g), ([tag]) =>
+    tag.match(/data-(?:arrow-start|arrow-end|marker-start|marker-end|style)="[^"]*"/g))))
+}
+function run(api: typeof old, source: string, strict = false, save = false) {
   try {
     const { svg, receipt } = api.render(source, { certify: true, ...(strict ? { layoutSafety: 'strict' } : {}) })
-    return { svg: sha(svg), receipt: sha(JSON.stringify(receipt)), status: receipt.layoutCertification?.status ?? 'n/a' }
+    const digest = sha(svg)
+    if (save && gallery) writeFileSync(resolve(gallery, digest + '.svg'), svg)
+    return { svg: digest, decorations: decorations(svg), receipt: sha(JSON.stringify(receipt)), status: receipt.layoutCertification?.status ?? 'n/a' }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
   }
@@ -77,25 +87,35 @@ const cases = [...real, ...extra]
 if (new Set(cases.map(d => d.id)).size !== cases.length) throw Error('Duplicate case IDs')
 const stress = new Set(extra.map(d => d.id))
 for (const { id, source } of cases) {
-  const before = run(old, source)
+  const record = Boolean(classes[id]) || stress.has(id)
+  const before = run(old, source, false, record)
   const trace: string[][] = []
   const components: ReturnType<typeof componentReportOf>[] = []
   const conflicts: number[][] = []
+  const plannedRestored: number[] = []
+  let returned = 0, finished = 0
   let candidates = 0, rolledBack = 0
   const after = withRouteStageObserver((name: string, state: RouteStorage) => {
     if (name === 'extractEdgesRecursively') candidates++
     if (name === 'gapPlanner:declined') rolledBack++
-    if (name === 'construct:components') components.push(componentReportOf(state))
+    if (name === 'construct:postfreeze') returned++
+    if (name === 'placeStateNotes') finished++
+    if (name === 'construct:components') {
+      const c = componentReportOf(state)
+      components.push(c)
+      const statuses = gapPlanOf(state)?.status ?? []
+      plannedRestored.push(c?.restored.filter(i => /^(straight$|bent|side$|feedback:straight$|group:straight$)/.test(statuses[i] ?? '')).length ?? 0)
+    }
     if (name === 'gapPlanner') {
       const plan = gapPlanOf(state)
       trace.push(plan?.status.slice() ?? [])
       conflicts.push([...(plan?.conflictEdges ?? [])])
     }
-  }, () => run(now, source))
+  }, () => run(now, source, false, record))
   const changed = before.svg !== after.svg
   const detail = changed && before.svg && after.svg ? { a: inspect(old, source), b: inspect(now, source) } : undefined
-  const strict = classes[id] || stress.has(id) ? [run(old, source, true), run(now, source, true)] : undefined
-  rows.push({ id, solver: classes[id]?.solver, candidates, rolledBack, trace, components, conflicts, extra: stress.has(id), before, after, changed, detail, strict })
+  const strict = record ? [run(old, source, true), run(now, source, true)] : undefined
+  rows.push({ id, solver: classes[id]?.solver, candidates, rolledBack, trace, components, conflicts, plannedRestored, returned, finished, extra: stress.has(id), before, after, changed, detail, strict })
 }
 if (rows.filter(r => r.solver).length !== 117) throw Error('Incomplete cohort')
 writeFileSync(output, JSON.stringify({ mode, selection, rows }))
