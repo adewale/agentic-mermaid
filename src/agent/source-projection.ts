@@ -1016,7 +1016,8 @@ function planEdit(lines: readonly AuthoredLine[], c0: readonly string[], c1: rea
       const line = owner[sourceOf.get(at)!]!, written = spliceLine(plan.text.get(line) ?? lines[line]!.text, c0[sourceOf.get(at)!]!, c1[index]!)
       if (written === undefined) continue
       if (!reader.rejected(written.trim())) return written
-      reopen ??= line
+      reopen = line
+      break
     }
     if (reopen !== undefined && end < c1.length && closesBlock(c1[end]!)) {
       const indent = leading(lines[reopen]!.text), step = leading(c1[index]!).slice(leading(c1[open]!).length)
