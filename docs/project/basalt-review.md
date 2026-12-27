@@ -4133,7 +4133,7 @@ Both reviewers found staging eligibility unchanged on every request kind (with a
 - Suggested change: stop at the first sibling whose splice is defined (`reopen = line; break` in place of `reopen ??= line`). Cross-examined on 11 cases: the annotation case becomes local (`…Shape : draw()\nclass Shape {\n  +label: String\n}\n`), the other 10 unchanged, all parsed by Mermaid 12.2.0 with the same members, generics, labels, classes and namespaces; with no closing `}` after a rejected splice the edit is refused as stranded rather than trying unlike siblings.
 - How to confirm: a row in `CASES` of `src/__tests__/agent-source-preserving-edit.test.ts` with the annotation source and reference `[['Shape : draw()\n', 'Shape : draw()\nclass Shape {\n  +label: String\n}\n']]` fails at 3cbc34a17 and passes with the change.
 
-Response:
+Response: fixed in ebbe7c816 as suggested (stop at the first sibling whose splice is defined); the CASES row fails without it. Integrated on basalt-backend.
 
 ### R39-2. Minor. A new suite test checks the unit-test preload, a test of a test helper
 
