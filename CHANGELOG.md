@@ -579,6 +579,24 @@ read **Breaking changes** before upgrading.
   (`useAscii`, padding, `colorMode`, `theme`, widths, `onProjectionDiagnostic`)
   are unchanged.
 
+- An agent's verify, SVG render and layout JSON of the same source lay it out
+  once again (#651). The library's `verifyMermaid` keeps the SVG and layout
+  JSON it drew in the output cache for a following `renderMermaidSVG` or
+  `layoutMermaid` with the same options; Code Mode's verify keeps the SVG, and
+  MCP `verify` and `preview` (without options, or with an empty options object)
+  keep the SVG their `render_svg` or preview render reads. Edits, `describe`,
+  `mutate` and `build` keep nothing. Outputs are byte-identical.
+
+- MCP `verify`, and the verify inside `preview`, verify the source text under
+  the hosted render policy, as `render_svg` draws it, instead of the parsed
+  diagram. The payload is unchanged on all 656 real diagrams. Where the
+  renderer reads the text differently from its parse, verify now reports what
+  `render_svg` draws: its `RENDER_FAILED` reason in place of one quoting lines
+  of the re-serialized source, and its layout counts (`block;` as a header
+  draws a block named `;`, so `layout.nodes` is 5 while `summary` still counts
+  the parse's 4 items); `ok` does not change. `am verify` still verifies the
+  parse, so on such a source its payload differs from MCP `verify`'s.
+
 ### Fixed
 
 - **Gantt tasks dated by time of day can be edited.** Under

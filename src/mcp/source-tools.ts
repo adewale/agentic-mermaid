@@ -85,7 +85,8 @@ function sourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: 
  * The compact verification of a parsed diagram: verify's findings with the
  * layout reduced to its bounds and element counts. MCP verify returns it, and
  * `am verify` and `am mutate --json --canonical` print it by default, from this one
- * function so the surfaces cannot drift.
+ * function so the payload's shape cannot drift (what each verifies is
+ * described at verifySummaryPayload).
  */
 export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
   // Echo the detected family + a one-line summary so `ok:true` is never a
@@ -99,14 +100,19 @@ export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
 /** The MCP verify payload for source, verifying the source text under the
  * hosted render policy, as render_svg and preview draw it, so their render of
  * the same source can read the SVG verify kept. The policy changes none of
- * verify's findings. */
+ * verify's findings, but the text can: where the renderer reads the text
+ * differently from its parse, verify reports what render_svg draws (its
+ * RENDER_FAILED reason, its layout counts), while `summary` still describes
+ * the parse. `am verify` verifies the parse, so on such a source its payload
+ * differs from this one. */
 function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, unknown> {
   return verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } }, true)
 }
 
-/** The verify payload for source; `am verify` prints the same payload,
- * passing its own verify options. `fromText` verifies the source text rather
- * than its parse, as a render of the text draws it. */
+/** The verify payload for source. `am verify` prints it with its own verify
+ * options, verifying the parse; MCP verify sets `fromText`, verifying the
+ * source text as a render of the text draws it. The two payloads are equal
+ * unless the renderer reads the text differently from its parse. */
 export function verifySummaryPayload(source: string, options: VerifyOptions = {}, fromText = false): { ok: boolean } & Record<string, unknown> {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) {
