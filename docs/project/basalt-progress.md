@@ -53,7 +53,7 @@ session). Decisions 1-89 (plan §10) set the rules; the performance programme
 - **Next.** Style follow-ups (decision 87): Gantt today-marker, Block and
   Requirement records, delete the normalized-source store, bound the PNG font
   caches, per-request palette record; invalid style values that apply to
-  nothing drawn (decision 89). Cache-design branch `a6eff1b18` needs a CI pass.
+  nothing drawn (decision 89).
 - **Known, not fixed.** `mermaid-ascii-56` caption geometry in LR/RL strict
   high-contrast (real input, `test.failing`, geometry: owner); ER packing can
   set two cards edge to edge (1 of 1,500 generated, no real diagram); `verify`
@@ -99,6 +99,53 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-27 — A style value nothing drawn uses draws with a warning; style values are admitted once at read (decisions 87 items 3-4, 89 item 5)
+
+- Merge of `basalt/kit-cutover` `d587e3220`.
+  - `267279f50` (89(5)): an unusable style value that nothing drawn uses draws as if absent, and
+    `verify` warns `INEFFECTIVE_CONFIG`; a value something drawn uses is still refused, per
+    directive. `aa57daef6` (R41-1, R41-2): a C4 tag applies when the legend is visible or any
+    carrier of its kind lists it; `verify` warns exactly where each family refuses the value
+    once used, from that family's own check, so it no longer warns for values that draw once
+    used nor misses Block/Requirement `font-weight:bolder`.
+  - `454ebc70b` (87(3)): the Gantt today-marker's style is admitted once at read and kept as a
+    record every output reads; an undrawable value is refused in every output for every date.
+    `d587e3220` (R41-3) says which values are refused and which are still dropped.
+  - `8fa08a77f` (87(4)): Block and Requirement readers admit each directive once and hand layout
+    the merged style records; a bad font-size or font-weight on something drawn is now refused
+    in ASCII too. No real diagram affected.
+  - `2e558aaa1` (87(7)): the PNG font caches are bounded (coverage 4,096 files / 16 MB; prepared
+    entries 256 / 1 MB); heap after 60 folders of 40 large CJK fonts 79.3 MB, was 258.4 MB.
+- Not done, for the owner: deleting the normalized-source store (exact repeats 3.29x slower,
+  9.67x with their own configuration); full versus small palette record (palette lookups are
+  0.08% of default render time).
+- Lane, on the merged head: units 21,231 pass; digest `941988ad53012461`; heap -1.0 KB a render;
+  `check:browser-lazy` and `check:browser-sync` pass (svg 911,949 of 992,793 B gzip, the least
+  room at 8.1%). Item 1 adds about 2.5 KB raw, 0.8 KB gzip per sync entry, real code (shared
+  style check and family readers); first render 0.9985 [0.9961, 1.0009] with twin builds in
+  balanced order. Review round 41 found three minor items, all fixed here. Integrator: repo
+  and core typecheck, digest unchanged, 434 focused tests on the merge.
+
+### 2026-12-27 — Two process-wide caches that paid nothing are gone (decision 87, item 7)
+
+- Merge of `basalt/cache-design` `951175028` (from the cache design, decision
+  83, whose rules decision 87 adopted). The outline profile table kept up to
+  4,096 routing profiles across renders; a later request almost never draws
+  the same node at the same place, and within a render the per-node table
+  already answers 97.6% of lookups; it retained about 1.8 MB after 2,400
+  renders. The number spelling tables kept spellings across renders; numbers
+  are now spelled directly. The runtime render contract's inlined list for
+  `svg-number.ts` drops the two deleted names (the lazy build refused the leaf
+  without it).
+- CI machine 2, against `875a3cd9a`: units 21,209 pass; ci-local 30 of 31 (the
+  usual Firefox/WebKit row); paint certification 4,031 passed, 0 failed;
+  terminal 2,366, 0 failed; G1a passes; digest `941988ad53012461`; 0 rows differ
+  in forms, shapes, strict, hostile input, real CLI and 16 looks; old and new
+  number spelling agree on 800,010 values and attributes; G7(a) 0.616, 0
+  slower than the gate; G7(b) 0.982-1.000; first-render panel 0.993
+  [0.984, 1.003]; heap passes; gzip Flowchart -254 B, State -256 B, shared
+  core -107 B. Integrator: repo typecheck, digest unchanged on the merge.
 
 ### 2026-12-27 — Flowchart and State pages open level with Main on a slow connection
 

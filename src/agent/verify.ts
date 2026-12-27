@@ -16,7 +16,7 @@ import { deferredDependency } from '../layout/certification-error.ts'
 
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
-import { GANTT_TODAY_MARKER_STYLE_PROPS, parseTodayMarkerStyle } from '../gantt/today-marker.ts'
+import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -73,6 +73,7 @@ import { DEFAULT_LABEL_CHAR_CAP, WARNING_SEVERITY } from './types.ts'
 import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
 import { c4DiagnosticMessage } from '../c4/parser.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
+import { withUnusedStyleObserver } from '../shared/authored-style-paint.ts'
 
 function familyConfigShapeWarnings(d: ValidDiagram): LayoutWarning[] {
   const roots: unknown[] = [d.meta.frontmatter, ...d.meta.initDirectives.map(directive => directive.parsed)]
@@ -274,7 +275,7 @@ function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions,
   const refused = configRefusal ? [configRefusal] : []
   try {
     const structured = verifyStructure(parsed.value, opts, positioned, typeof input === 'string' ? input : undefined)
-    const result = withLayoutCost(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
+    const result = withLayoutFindings(withUncertifiedLayout(withRenderParity(withBrandConstraints(structured, opts, positioned), opts, positioned, shared), opts, positioned), opts, positioned)
     return configRefusal ? { ...result, ...finalize(dedupedConcat(refused, result.warnings), result.layout, opts, false), checks: result.checks } : result
   } catch (error) {
     // Family layouts, color admission and a work limit only a render-path
@@ -324,6 +325,8 @@ function ordinaryRenderOutcome(d: ParsedDiagram, opts: VerifyOptions, authored?:
  * failure on its render path. */
 type VerificationArtifact = (() => ProjectedFamilyArtifact | null) & {
   failure(error: unknown, prefix?: string): LayoutWarning
+  /** Values no output can use, in authored styles that apply to nothing drawn. */
+  readonly unusedStyles: readonly LayoutWarning[]
 }
 
 /** A source that does not parse. Only an empty one is EMPTY_DIAGRAM; any other
@@ -365,6 +368,7 @@ function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, aut
   let attempted = false
   let artifact: ProjectedFamilyArtifact | null = null
   let failure: unknown
+  const unusedStyles: LayoutWarning[] = []
   let defaultRender: DefaultRender | undefined
   const failureWarning = (error: unknown, prefix?: string) => renderFailureWarning(error, () => defaultRender ??= ordinaryRenderOutcome(d, opts, authored), prefix)
   return Object.assign(() => {
@@ -384,25 +388,27 @@ function memoizedVerificationArtifact(d: ParsedDiagram, opts: VerifyOptions, aut
       // defect cannot surface as a false render failure. A parsed diagram
       // positions from its render source (renderSourceForParsedDiagram), as
       // renderMermaidSVG(parsed) does.
-      if (shared || authored !== undefined) {
-        const request = resolveRenderRequestForExecution(shared?.source ?? authored!, opts.renderOptions ?? {}, 'svg', undefined, { expectedFamilyId: d.kind })
-        if (shared) emitResolvedConfigDiagnostics(request)
-        assertScenesOf(request)
-        artifact = positionResolvedFamilyArtifact(d, request)
-        if (artifact && shared) shared.artifact = artifact
-      } else {
-        artifact = positionFamilyArtifact(d, {
-          renderOptions: opts.renderOptions,
-          output: 'svg',
-          assertScenes: true,
-        })
-      }
+      withUnusedStyleObserver(finding => unusedStyles.push(finding), () => {
+        if (shared || authored !== undefined) {
+          const request = resolveRenderRequestForExecution(shared?.source ?? authored!, opts.renderOptions ?? {}, 'svg', undefined, { expectedFamilyId: d.kind })
+          if (shared) emitResolvedConfigDiagnostics(request)
+          assertScenesOf(request)
+          artifact = positionResolvedFamilyArtifact(d, request)
+          if (artifact && shared) shared.artifact = artifact
+        } else {
+          artifact = positionFamilyArtifact(d, {
+            renderOptions: opts.renderOptions,
+            output: 'svg',
+            assertScenes: true,
+          })
+        }
+      })
       return artifact
     } catch (error) {
       failure = error
       throw error
     }
-  }, { failure: failureWarning })
+  }, { failure: failureWarning, unusedStyles })
 }
 
 /**
@@ -463,12 +469,13 @@ function withUncertifiedLayout(result: VerifyResult, opts: VerifyOptions, positi
   }
 }
 
-/** A graph laid out under the bounded cost profile: one advisory finding. */
-function withLayoutCost(result: VerifyResult, opts: VerifyOptions, positioned: VerificationArtifact): VerifyResult {
+/** What only the layout could tell: a graph laid out under the bounded cost
+ * profile, and the styles it read that apply to nothing. Advisory. */
+function withLayoutFindings(result: VerifyResult, opts: VerifyOptions, positioned: VerificationArtifact): VerifyResult {
   let artifact: ProjectedFamilyArtifact | null
   try { artifact = positioned() } catch { return result }
   const suppressed = new Set(opts.suppress ?? [])
-  const warnings = artifact ? layoutCostWarnings(artifact.layoutResult.positioned).filter(warning => !suppressed.has(warning.code)) : []
+  const warnings = artifact ? [...layoutCostWarnings(artifact.layoutResult.positioned), ...positioned.unusedStyles].filter(warning => !suppressed.has(warning.code)) : []
   return warnings.length ? { ...result, warnings: dedupedConcat(result.warnings, warnings) } : result
 }
 
@@ -481,9 +488,7 @@ function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
   try {
     const normalized = normalizeMermaidSource(d.canonicalSource)
     const model = applyGanttFrontmatterConfig(parseGanttModel(normalized.lines), normalized.frontmatter)
-    const payload = model.todayMarker?.style
-    if (payload === undefined) return []
-    return [...parseTodayMarkerStyle(payload).ignored].sort().map(prop => ({
+    return [...model.todayMarker?.style?.ignored ?? []].sort().map(prop => ({
       code: 'INEFFECTIVE_CONFIG',
       field: `todayMarker.${prop}`,
       message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired, sanitized properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,

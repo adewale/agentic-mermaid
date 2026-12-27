@@ -80,20 +80,100 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     }
   })
 
-  test('unused declarations cannot hide invalid colors from render or verify', () => {
+  // Owner decision 89: a value that applies to nothing drawn cannot change the
+  // drawing, so it is drawn, exactly as without its directive, and reported.
+  const CHART = 'quadrantChart\nA: [0.3, 0.6]', REQUIREMENT = 'requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}', TREEMAP = 'treemap-beta\n"a"\n  "b": 10'
+  const UNUSED: [base: string, directive: string, field: string][] = [
+    ['flowchart TD\n  A --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['flowchart TD\n  A --> B', 'classDef unused fill:url(#a)', 'classDef unused.fill'],
+    ['flowchart TD\n  A --> B', 'classDef unused stroke-width:2e6px', 'classDef unused.stroke-width'],
+    ['flowchart TD\n  A --> B', 'classDef unused stroke-width:zqx', 'classDef unused.stroke-width'],
+    ['flowchart TD\n  A --> B', 'linkStyle 99 stroke:notacolor', 'linkStyle 99.stroke'],
+    ['flowchart TD\n  A', 'linkStyle default stroke:notacolor', 'linkStyle default.stroke'],
+    ['stateDiagram-v2\n  A --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['stateDiagram-v2\n  A --> B', 'style Z fill:notacolor', 'style Z.fill'],
+    ['swimlane-beta\nsubgraph L\nA --> B\nend', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['agentflow-beta\nA[a] --> B[b]', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['classDiagram\n  class A', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['erDiagram\n  A ||--o{ B : has', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    [REQUIREMENT, 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    [REQUIREMENT, 'classDef unused font-weight:zqx', 'classDef unused.font-weight'],
+    [REQUIREMENT, 'style Z fill:notacolor', 'style Z.fill'],
+    ['block-beta\nA B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['block-beta\nspace', 'classDef default font-size:-5px', 'classDef default.font-size'],
+    [TREEMAP, 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    [CHART, 'classDef unused color: notacolor', 'classDef unused.color'],
+    [CHART, 'classDef unused radius: wide', 'classDef unused.radius'],
+    ['C4Context\nPerson(a, "A")', 'AddElementTag("x", $bgColor="notacolor")', 'C4 c4-tag-x.fill'],
+  ]
+  test('a value that applies to nothing drawn is drawn past and reported by verify', () => {
+    for (const [base, directive, field] of UNUSED) {
+      const source = `${base}\n${directive}`
+      expect(renderMermaidSVG(source), source).toBe(renderMermaidSVG(base))
+      expect(renderMermaidASCII(source), source).toBe(renderMermaidASCII(base))
+      const { ok, warnings } = verifyMermaid(source)
+      expect(ok, source).toBe(true)
+      expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual([{ code: 'INEFFECTIVE_CONFIG', field, message: expect.stringContaining('applies to nothing drawn') }])
+    }
+  })
+
+  // One rule read both ways: verify names an unused value exactly when the
+  // family refuses it once something drawn uses the class.
+  test.each<[string, string, string]>([
+    ['flowchart', 'flowchart TD\nA --> B', 'class A hot'],
+    ['flowchart edge', 'flowchart TD\nA e1@--> B', 'class e1 hot'],
+    ['swimlane', 'swimlane-beta\nsubgraph L\nA --> B\nend', 'class A hot'],
+    ['agentflow', 'agentflow-beta\nA[a] --> B[b]', 'class A hot'],
+    ['state', 'stateDiagram-v2\nA --> B', 'class A hot'],
+    ['class', 'classDiagram\nclass A', 'cssClass "A" hot'],
+    ['er', 'erDiagram\nA ||--o{ B : has', 'class A hot'],
+    ['usecase', 'usecase-beta\nactor A\nactor B\nA --> B', 'class A hot'],
+    ['requirement', REQUIREMENT, 'class r hot'],
+    ['block', 'block-beta\nA B', 'class A hot'],
+    ['treemap', TREEMAP, ''],
+  ])('verify warns of an unused value only where %s refuses it in use', (family, base, use) => {
+    const expected: string[] = [], reported: string[] = []
+    for (const [property, values] of Object.entries({
+      fill: ['notacolor', '#f96'], stroke: ['notacolor', 'none'], color: ['notacolor', 'none'],
+      'stroke-width': ['zqx', '-5px', '2e6px', '3px'], 'stroke-dasharray': ['abc', '4 4'],
+      'font-size': ['-5px', 'big', '20px'], 'font-weight': ['heavy', 'bolder', '0', 'bold'],
+    })) for (const value of values) {
+      const classDef = `classDef hot ${property}:${value}`, unused = `${base}\n${classDef}`
+      let refused = false
+      try { renderMermaidSVG(family === 'treemap' ? `${base}:::hot\n${classDef}` : `${unused}\n${use}`) } catch { refused = true }
+      if (refused) expected.push(classDef)
+      expect(renderMermaidSVG(unused), unused).toBe(renderMermaidSVG(base))
+      if (verifyMermaid(unused).warnings.some(warning => warning.code === 'INEFFECTIVE_CONFIG' && warning.field === `classDef hot.${property}`)) reported.push(classDef)
+    }
+    expect(reported).toEqual(expected)
+    expect(expected.length).toBeGreaterThan(3)
+  })
+
+  test('the same value is refused once anything drawn uses it', () => {
     for (const [source, named] of [
-      ['flowchart TD\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
       ['flowchart TD\n  A --> B\n  style Z fill:notacolor', 'style Z: fill "notacolor"'],
-      ['flowchart TD\n  A --> B\n  linkStyle 99 stroke:notacolor', 'linkStyle 99: stroke "notacolor"'],
-      ['stateDiagram-v2\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['classDiagram\n  class A\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['erDiagram\n  A ||--o{ B : has\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
+      ['flowchart TD\n  subgraph G\n  A\n  end\n  classDef hot fill:notacolor\n  class G hot', 'classDef hot: fill "notacolor"'],
+      ['flowchart TD\n  A e1@--> B\n  classDef hot stroke:notacolor\n  class e1 hot', 'classDef hot: stroke "notacolor"'],
+      ['flowchart TD\n  A --> B\n  linkStyle default stroke:notacolor', 'linkStyle default: stroke "notacolor"'],
+      ['classDiagram\n  class A\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['erDiagram\n  A ||--o{ B : has\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['usecase-beta\nactor A\nactor B\nA --> B\nclassDef hot fill:notacolor\nclass A hot', 'classDef hot: fill "notacolor"'],
+      [`${REQUIREMENT}\nclassDef default fill:notacolor`, 'classDef default: fill "notacolor"'],
+      ['block-beta\nA space\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      [`${TREEMAP}:::hot\nclassDef hot fill:notacolor`, 'classDef hot: fill "notacolor"'],
+      [`${CHART}\nB:::hot: [0.1, 0.2]\nclassDef hot color: notacolor`, 'quadrant classDef hot: color "notacolor"'],
+      ['C4Context\nAddElementTag("x", $bgColor="notacolor")\nPerson(a, "A")\nSHOW_LEGEND()', 'C4 c4-tag-x: fill "notacolor"'],
+      ['C4Context\nAddElementTag("x", $bgColor="notacolor", $fontColor="#00ff00")\nPerson(a, "A", $tags="x")\nUpdateElementStyle(a, $bgColor="#ff0000")', 'C4 c4-tag-x: fill "notacolor"'],
+      ['C4Context\nAddElementTag("x", $bgColor="notacolor")\nAddElementTag("y", $bgColor="#ff0000")\nPerson(a, "A", $tags="x+y")', 'C4 c4-tag-x: fill "notacolor"'],
+      ['C4Context\nAddRelTag("x", $lineColor="notacolor", $textColor="#00ff00")\nPerson(a, "A")\nPerson(b, "B")\nRel(a, b, "r", $tags="x")\nUpdateRelStyle(a, b, $lineColor="#ff0000")', 'C4 c4-tag-x: stroke "notacolor"'],
     ] as const) {
       expect(() => renderMermaidSVG(source), source).toThrow(named)
       expect(() => renderMermaidASCII(source, { useAscii: true }), source).toThrow(named)
-      const result = verifyMermaid(source)
-      expect(result.ok, source).toBe(false)
-      expect(result.warnings.some(warning => warning.code === 'RENDER_FAILED' && warning.reason?.includes(named)), source).toBe(true)
+      const { ok, warnings } = verifyMermaid(source)
+      expect(ok, source).toBe(false)
+      expect(warnings.some(warning => warning.code === 'RENDER_FAILED' && warning.reason?.includes(named)), source).toBe(true)
+      expect(warnings.some(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toBe(false)
     }
   })
 
@@ -134,21 +214,13 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ])
   })
 
-  test('async browser SVG refuses invalid paint in every affected family', async () => {
+  test('async browser SVG refuses invalid paint, and draws past unused paint, in every affected family', async () => {
     for (const { directive, make } of SOURCES) {
       const source = make('notacolor')
       const named = `${directive}: ${directive.startsWith('linkStyle') ? 'stroke' : 'fill'} "notacolor" is not a CSS color`
       await expect(renderMermaidSVGAsync(source), source).rejects.toThrow(named)
     }
-    for (const [source, named] of [
-      ['flowchart TD\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['flowchart TD\n  A --> B\n  linkStyle 99 stroke:notacolor', 'linkStyle 99: stroke "notacolor"'],
-      ['stateDiagram-v2\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['classDiagram\n  class A\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['erDiagram\n  A ||--o{ B : has\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-    ] as const) {
-      await expect(renderMermaidSVGAsync(source), source).rejects.toThrow(named)
-    }
+    for (const [base, directive] of UNUSED) expect(await renderMermaidSVGAsync(`${base}\n${directive}`), directive).toBe(await renderMermaidSVGAsync(base))
   })
 
   test('typed style mutations refuse the same unknown and malformed colors at build time', () => {
@@ -314,15 +386,24 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
       const drawn = VALUES.map(value => {
         const source = make(`fill:#f96,${property}:${value}`), svg = onBothDrawings(source)
         const letter = svg === without ? '=' : svg.startsWith('<svg') ? 'D' : svg[0]!
-        // Verify draws no today line, so it cannot refuse one, here or on main.
-        if (family !== 'gantt todayMarker') {
-          const { ok, warnings } = verifyMermaid(source)
-          expect(ok, source).toBe(letter === '=' || letter === 'D')
-          if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
-        }
+        const { ok, warnings } = verifyMermaid(source)
+        expect(ok, source).toBe(letter === '=' || letter === 'D')
+        if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
         return letter
       }).join('')
       expect(drawn, `${family} ${property}`).toBe(main.replaceAll('T', 'R'))
+    }
+  })
+
+  test.each<[string, (style: string) => string]>([
+    ['block style', style => `block-beta\nA B\nstyle A ${style}`],
+    ['block classDef', style => `block-beta\nA B\nclassDef c ${style}\nclass A c`],
+    ['requirement style', style => `requirementDiagram\nrequirement r {\nid: 1\n}\nstyle r ${style}`],
+    ['requirement classDef', style => `requirementDiagram\nrequirement r {\nid: 1\n}\nclassDef c ${style}\nclass r c`],
+  ])('a text size or weight that cannot be measured is refused where it is read, in every output: %s', (_name, make) => {
+    for (const style of ['font-size:-5px', 'font-weight:zqx', 'font-weight:0']) {
+      const named = new RegExp(`(?:style A|style r|classDef c): ${style.split(':')[0]} `)
+      for (const render of [renderMermaidSVG, renderMermaidASCII]) expect(() => render(make(style)), make(style)).toThrow(named)
     }
   })
 

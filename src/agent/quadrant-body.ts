@@ -128,7 +128,7 @@ function quadrantWriteProblems(body: QuadrantContent): Array<{ syntax: string; m
 export function parseQuadrantBody(lines: string[]): QuadrantBody | null {
   try {
     const parsed = parseQuadrantChart(['quadrantChart', ...lines])
-    if (quadrantWriteProblems(parsed).length > 0) return null
+    if (parsed.unusableClassDef || quadrantWriteProblems(parsed).length > 0) return null
     const body: QuadrantBody = {
       kind: 'quadrant',
       ...(parsed.title === undefined ? {} : { title: parsed.title }),

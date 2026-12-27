@@ -392,8 +392,8 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
   body.legend = {
     visible: body.directives.some(directive => directive.category === 'legend'),
     entries: [
-      ...[...elementTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['element-tag', tag]), label: style.legendText ?? tag, kind: 'element' as const, style: { ...style } })),
-      ...[...relationTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['relationship-tag', tag]), label: style.legendText ?? tag, kind: 'relationship' as const, style: { ...style } })),
+      ...[...elementTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['element-tag', tag]), label: style.legendText ?? tag, kind: 'element' as const, tag, style: { ...style } })),
+      ...[...relationTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['relationship-tag', tag]), label: style.legendText ?? tag, kind: 'relationship' as const, tag, style: { ...style } })),
     ],
   }
   if (parserObservationActive('c4')) observeParserMutation('c4', 'set-legend', body.legend)

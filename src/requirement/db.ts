@@ -40,6 +40,8 @@ export class RequirementDb implements RequirementModel {
   classes = new Map<string, RequirementClass>()
   /** Authored inline declarations, including targets that drawing skips. */
   authoredStyles = new Map<string, string[]>()
+  /** The declaration lists applied to each card, in the order they apply. */
+  applied = new Map<Requirement | RequirementElement, string[][]>()
   title: string | undefined
   accTitle: string | undefined
   accDescr: string | undefined
@@ -57,6 +59,11 @@ export class RequirementDb implements RequirementModel {
       throw new PeleError('Requirement diagram applies too many style declarations.', 'limit', { type: 'requirement' })
     }
     for (const style of styles) target.push(style)
+  }
+  private apply(card: Requirement | RequirementElement, styles: string[]): void {
+    const lists = this.applied.get(card)
+    if (lists) lists.push(styles)
+    else this.applied.set(card, [styles])
   }
   setDirection(dir: string): void {
     this.direction = dir
@@ -135,6 +142,7 @@ export class RequirementDb implements RequirementModel {
       const node = this.node(id)
       // Mermaid stops at the first unknown id, leaving the rest of the list unstyled.
       if (!styles || !node) return
+      this.apply(node, styles)
       ;(node.directStyles ??= []).push(...styles.flatMap(s => s.split(',')))
       for (const s of styles) {
         this.copy(node.cssStyles, s.includes(',') ? s.split(',') : [s])
@@ -150,7 +158,10 @@ export class RequirementDb implements RequirementModel {
         node.classes.push(name)
         if (parserObservationActive('requirement')) observeParserMutation('requirement', 'setClass', { id, className: name })
         const styles = this.classes.get(name)?.styles
-        if (styles) this.copy(node.cssStyles, styles)
+        if (styles) {
+          this.apply(node, styles)
+          this.copy(node.cssStyles, styles)
+        }
       }
     }
   }
@@ -167,11 +178,10 @@ export class RequirementDb implements RequirementModel {
       }
       if (parserObservationActive('requirement')) observeParserMutation('requirement', 'defineClass', styleClass)
       const split = style.flatMap(s => s.split(','))
-      for (const requirement of this.requirements.values()) {
-        if (requirement.classes.includes(id)) this.copy(requirement.cssStyles, split)
-      }
-      for (const element of this.elements.values()) {
-        if (element.classes.includes(id)) this.copy(element.cssStyles, split)
+      for (const cards of [this.requirements, this.elements]) for (const card of cards.values()) {
+        if (!card.classes.includes(id)) continue
+        this.apply(card, style)
+        this.copy(card.cssStyles, split)
       }
     }
   }

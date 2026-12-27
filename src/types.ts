@@ -524,10 +524,12 @@ export interface PositionedGroup {
 
 export type TextTransform = 'uppercase' | 'lowercase' | 'capitalize'
 
-/** A deterministic warning for accepted configuration that cannot affect output. */
+/** A deterministic warning for accepted configuration, or an authored style
+ * that applies to nothing drawn, that cannot affect output. */
 export interface ConfigDiagnostic {
   code: 'INEFFECTIVE_CONFIG'
-  /** Fully-qualified config path, for example `state.titleTopMargin`. */
+  /** Fully-qualified config path, for example `state.titleTopMargin`, or a
+   * style directive and property, for example `classDef hot.fill`. */
   field: string
   message: string
 }

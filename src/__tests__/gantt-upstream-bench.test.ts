@@ -41,7 +41,7 @@ interface BenchCase {
     inclusiveEndDates?: boolean
     excludes?: string[]
     todayMarkerOff?: boolean
-    todayMarkerStyle?: string
+    todayMarkerStyle?: { applied: [string, string][]; ignored: string[] }
     weekStart?: string
     accTitle?: string
     accDescr?: string
@@ -131,7 +131,7 @@ describe('upstream parity cases', () => {
       if (e.inclusiveEndDates !== undefined) expect(model.inclusiveEndDates).toBe(e.inclusiveEndDates)
       if (e.excludes !== undefined) expect(model.excludes.map(tokenRaw)).toEqual(e.excludes)
       if (e.todayMarkerOff !== undefined) expect(model.todayMarker?.off).toBe(e.todayMarkerOff)
-      if (e.todayMarkerStyle !== undefined) expect(model.todayMarker?.style).toBe(e.todayMarkerStyle)
+      if (e.todayMarkerStyle !== undefined) expect(model.todayMarker?.style).toEqual(e.todayMarkerStyle)
       if (e.weekStart !== undefined) expect(model.weekStart as string).toBe(e.weekStart)
       if (e.accTitle !== undefined) expect(model.accTitle).toBe(e.accTitle)
       if (e.accDescr !== undefined) expect(model.accDescr).toBe(e.accDescr)

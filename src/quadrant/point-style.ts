@@ -67,7 +67,11 @@ export type QuadrantClassDefs = Record<string, QuadrantPointStyle>
 
 export type StyleParseResult =
   | { ok: true; style: QuadrantPointStyle | undefined }
-  | { ok: false; error: string }
+  | { ok: false; error: string; unusable?: UnusableStyleValue }
+
+/** A well-formed entry whose value a point cannot be drawn with; a paint
+ * carries its named error. */
+export interface UnusableStyleValue { property: string; value: string; refusal?: QuadrantStyleColorError }
 
 const CLASS_NAME_RE = /^[A-Za-z_][\w-]*$/
 const RADIUS_RE = /^\d+(?:\.\d+)?$/
@@ -98,9 +102,9 @@ function splitTopLevelEntries(value: string): string[] | null {
 /**
  * Parse a comma-separated `key: value` style tail (the text after a point's
  * coordinates, or after a classDef's name). An empty tail is valid and yields
- * no style. Malformed non-paint values return an error message; non-drawable
- * paint throws a nominal color error so render routes can preserve its named
- * diagnostic. The agent body catches either failure and falls back to opaque.
+ * no style. A malformed entry returns an error message; a value a point cannot
+ * be drawn with also names itself, and a paint carries the nominal color error
+ * render routes preserve. The agent body falls back to opaque on either.
  */
 export function parsePointStyleEntries(tail: string, subject = 'quadrant point style'): StyleParseResult {
   const trimmed = tail.trim()
@@ -118,22 +122,22 @@ export function parsePointStyleEntries(tail: string, subject = 'quadrant point s
     const value = m[2]!.trim()
     switch (key) {
       case 'radius': {
-        if (!RADIUS_RE.test(value)) return { ok: false, error: `radius must be a non-negative number, got "${value}"` }
+        if (!RADIUS_RE.test(value)) return { ok: false, error: `radius must be a non-negative number, got "${value}"`, unusable: { property: key, value } }
         style.radius = Number.parseFloat(value)
         break
       }
       case 'color': {
-        if (drawableAuthoredCssPaint(value, true) === undefined) throw new QuadrantStyleColorError(subject, 'color', value)
+        if (drawableAuthoredCssPaint(value, true) === undefined) return unusablePaint(subject, 'color', value)
         style.color = value
         break
       }
       case 'stroke-color': {
-        if (drawableAuthoredCssPaint(value, true) === undefined) throw new QuadrantStyleColorError(subject, 'stroke-color', value)
+        if (drawableAuthoredCssPaint(value, true) === undefined) return unusablePaint(subject, 'stroke-color', value)
         style.strokeColor = value
         break
       }
       case 'stroke-width': {
-        if (!STROKE_WIDTH_RE.test(value)) return { ok: false, error: `stroke-width must be a number with optional px suffix, got "${value}"` }
+        if (!STROKE_WIDTH_RE.test(value)) return { ok: false, error: `stroke-width must be a number with optional px suffix, got "${value}"`, unusable: { property: key, value } }
         style.strokeWidth = value
         break
       }
@@ -151,9 +155,14 @@ export function parsePointStyleEntries(tail: string, subject = 'quadrant point s
   return { ok: true, style: any ? style : undefined }
 }
 
+function unusablePaint(subject: string, property: 'color' | 'stroke-color', value: string): StyleParseResult {
+  const refusal = new QuadrantStyleColorError(subject, property, value)
+  return { ok: false, error: refusal.message, unusable: { property, value, refusal } }
+}
+
 export type ClassDefParseResult =
   | { ok: true; name: string; style: QuadrantPointStyle }
-  | { ok: false; error: string }
+  | { ok: false; error: string; unusable?: UnusableStyleValue & { name: string } }
 
 /**
  * Parse the tail of a `classDef <name> <styles>` line (everything after the
@@ -165,7 +174,7 @@ export function parseClassDefTail(tail: string): ClassDefParseResult {
   if (!m) return { ok: false, error: `expected "classDef <name> <styles>", got "classDef ${tail.trim()}"` }
   const name = m[1]!
   const parsed = parsePointStyleEntries(m[2]!, `quadrant classDef ${name}`)
-  if (!parsed.ok) return { ok: false, error: `classDef ${name}: ${parsed.error}` }
+  if (!parsed.ok) return { ok: false, error: `classDef ${name}: ${parsed.error}`, ...(parsed.unusable ? { unusable: { ...parsed.unusable, name } } : {}) }
   if (!parsed.style) return { ok: false, error: `classDef ${name} has no style entries` }
   return { ok: true, name, style: parsed.style }
 }

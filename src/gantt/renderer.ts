@@ -38,7 +38,6 @@ import { buildShadowDefs, buildStyleBlock, svgOpenTag } from '../theme.ts'
 import type { RenderContext } from '../types.ts'
 import { ganttDependencyRoutes, ganttAxisLabelOffset, ganttTitleFontSize, ganttTitleFontWeight, ganttTitleY, resolveGanttRenderStyle } from './layout.ts'
 import { ganttTaskState } from './task-state.ts'
-import { parseTodayMarkerStyle } from './today-marker.ts'
 import type { GanttDrawingLayout, GanttDependencyLayout } from './types.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
@@ -541,8 +540,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   // sanitized style payload (item 3) overrides the canonical marker paint,
   // property by property. No payload uses the canonical marker styling.
   if (layout.todayX !== undefined) {
-    const todayStyle = layout.todayMarkerStyle !== undefined ? parseTodayMarkerStyle(layout.todayMarkerStyle) : undefined
-    const overrides: Record<string, string> = Object.fromEntries(todayStyle?.applied ?? [])
+    const overrides: Record<string, string> = Object.fromEntries(layout.todayMarkerStyle?.applied ?? [])
     parts.push(
       marks.shape({
         id: 'today-marker',

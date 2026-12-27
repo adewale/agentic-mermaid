@@ -125,7 +125,7 @@ export interface C4Body {
   statements: C4Statement[]
   diagnostics: C4SyntaxDiagnostic[]
   layout: C4LayoutHints
-  legend?: { visible: boolean; entries: { id: string; label: string; kind: 'element' | 'relationship'; style: C4Style }[] }
+  legend?: { visible: boolean; entries: { id: string; label: string; kind: 'element' | 'relationship'; tag: string; style: C4Style }[] }
 }
 export type C4Diagram = C4Body
 

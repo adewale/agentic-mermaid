@@ -6,7 +6,7 @@ import { renderMermaidPNGWithReceipt } from '../agent/png.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
-import { parseRequirementDiagram } from '../requirement/parser.ts'
+import { readRequirementDiagram } from '../requirement/parser.ts'
 import { segmentEntersLabelRectangle } from '../shared/edge-label-geometry.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
@@ -38,10 +38,10 @@ describe('Requirement layout backends', () => {
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('retains measured cards, relationship labels and distinct routes in %s', direction => {
-    const model = parseRequirementDiagram(source(direction)), original = structuredClone(model)
-    const placed = layoutRequirementDiagram(model, elkOptions)
+    const read = readRequirementDiagram(source(direction)), model = read.body, original = structuredClone(model)
+    const placed = layoutRequirementDiagram(read, elkOptions)
     expect(model).toEqual(original)
-    expect(layoutRequirementDiagram(model, elkOptions)).toEqual(placed)
+    expect(layoutRequirementDiagram(read, elkOptions)).toEqual(placed)
     expect(placed.nodes).toHaveLength(3)
     expect(placed.edges.map(edge => [edge.src, edge.dst, edge.type])).toEqual(model.relations.map(edge => [edge.src, edge.dst, edge.type]))
     const rects = placed.edges.map(edge => rectangleFromSize(edge.labelPosition.x - edge.label.width / 2 - 6, edge.labelPosition.y - edge.label.height / 2 - 4, edge.label.width + 12, edge.label.height + 8))
