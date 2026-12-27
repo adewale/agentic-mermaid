@@ -6,13 +6,13 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 27 December 2026, about 15:10 UTC, by the integrator (owner's
-session). Decisions 1-92 (plan §10) set the rules; the performance programme
+Updated 27 December 2026, about 21:00 UTC, by the integrator (owner's
+session). Decisions 1-93 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
 
-- **State at `basalt-backend` (decisions up to 92).**
+- **State at `basalt-backend` (decisions up to 93).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
     Use Case, Agentflow, Swimlane and ER. The other 23 families stay held
     (decisions 74, 86).
@@ -25,6 +25,12 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
     header line as the renderer does; G8 ceilings on sequential download
     levels; State fetches ELK early (4G page open 0.856 of base); the MCP
     render child reruns a call once after an over-budget exit (decision 92).
+  - Later on 27 December: review rounds 43 and 44 fixed (Mindmap icon join, one
+    accessibility reader, one early-ELK set; groups never take `classDef default`,
+    State markers take no authored paint); decision 92(4), (8), (11) and (12):
+    ER ink ordering charges only comparisons, derived colours on the palette record,
+    `classDef default` styles every node in Flowchart, Swimlane, Agentflow and State,
+    one checker for today-marker values.
 - **Gates.** G1: digest `6025a75ffcc61603` over 1,312 renders (since decision 92(11)
   changed `mermaid-6131`: `classDef default` outline and corner radius, no geometry;
   `941988ad53012461` before). Perf check 14:22
@@ -64,11 +70,16 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
   - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
     and layout only inside a keeping scope; `am verify` verifies the source text
     as MCP verify does; R40-1/R40-2 and R42-1/R42-2 fixed. Library step 0.57 of
-    Main. CI machine 2 is qualifying it (no blocker so far); at its merge, amend
-    decision 21's consequence and fill the four review responses.
+    Main. HELD: CI machine 2 found that a verify lets the next SVG and layout JSON
+    past the Scene byte limits (`scene-work-limits.test.ts` fails 2; the backend
+    refuses). The lane is fixing it; CI machine 2 requalifies the fixed head
+    (decision 93(3)). At its merge, amend decision 21's consequence and fill the
+    four review responses.
   - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
     the owner's yes in that lane's session.
-  - Timing machine: the browser real-usage run on the same arms.
+  - Timing machine: browser page open on the current backend (State's early ELK).
+  - `basalt/reader-diff`: the generated-input reader/writer differential lanes run
+    before pushing (decision 93(2)).
   - Owner questions: `classDef default` in State (Mermaid rejects it there) and
     Use Case; whether the today-marker's one checker should refuse `calc(...)`,
     `-5px` and quoted values (against 92(13)); the silent style-line losses below.

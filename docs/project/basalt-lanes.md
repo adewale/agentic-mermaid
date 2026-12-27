@@ -22,11 +22,22 @@ decisions in §10 bind), current state is in
   in the repository. No pull requests, issues or GitHub comments.
 - **Output.** Public SVG stays byte-identical unless the brief says the
   change alters output: `bun eval/basalt/ci/digest.ts <checkout>` prints
-  the corpus digest (`941988ad53012461` over 1,312 renders, `errors 0`,
-  since owner decision 53; `4bb43c9418b7690f` before it).
+  the corpus digest over 1,312 renders with `errors 0`, which must equal
+  `FROZEN` in `eval/basalt/ci/lane-check.sh`, its one recorded value. A change
+  meant to alter output updates `FROZEN` in the same commit and names the real
+  diagrams that changed, with before and after renders (decision 93(7)).
   Basalt's receipts are never more favourable than the current pipeline's,
   and work counts (`checks.operations`) are never compared across
   pipelines (decisions 15 and 28).
+- **Readers and writers (decision 93).** A change to how a family's source is
+  read or written runs `bun eval/basalt/ci/reader-diff.ts --base <origin/basalt-backend
+  checkout> --candidate <lane checkout>` before pushing and reports each invariant
+  class with its count (content lost, round trip broken, Mermaid rejection without
+  a warning, refused where Mermaid accepts). A non-empty class is fixed, or shown
+  present on the base. Such a change is reviewed on the lane head before it merges.
+- **Instructions live in the repository (decision 93).** What binds a lane is in
+  the plan, this file or the review log; a brief or message names the file and
+  commit, and the lane's report quotes the commit it read.
 - **No special cases.** A finding earns code only by occurring in real
   input (`CLAUDE.md`). No fallback, retry, budget or branch for one
   diagram, size or family.
@@ -73,7 +84,8 @@ decisions in §10 bind), current state is in
   reaches most test files (477 to 641 of 712 for the modules tried on 25
   December), so the full suite is the transitive selection. A failure that
   also fails on the base is pre-existing: say so. Any other is the lane's
-  to fix. The three `unified-benchmark-cli` tests need the pinned Mermaid
+  to fix. A head is offered for merge only when the full suite passes on
+  that exact head (decision 93(3)). The three `unified-benchmark-cli` tests need the pinned Mermaid
   oracle, which cloud sandboxes do not install; they fail there on every
   revision.
 - **Open questions.** If the work depends on a question put to the owner,
@@ -86,7 +98,8 @@ decisions in §10 bind), current state is in
 
 ## Review rounds
 
-Two reviewers read the same revisions independently, then each tries to
+A lane change to a reader or writer is reviewed on the lane head before it
+merges (decision 93(1)). Two reviewers read the same revisions independently, then each tries to
 disprove the other's findings. Reviewers are read-only: no commits, pushes
 or edits. "No findings" is a valid result. At most five findings each,
 ranked, with no style nits and no risk without a demonstrated or concretely
