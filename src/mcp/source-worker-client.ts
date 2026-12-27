@@ -20,13 +20,20 @@ interface Job {
   json: string
   deadline: number
   timeoutMs: number
+  /** Whether the call has been run again on a fresh renderer. */
+  rerun?: boolean
   finish(payload: Payload): void
 }
 export interface SourceToolExecutionOptions { signal?: AbortSignal; timeoutMs?: number }
 
 /** One warm renderer and at most 32 waiting calls sharing 16 MiB of serialized
  * payloads. The active call retains its own request budget. Deadlines include queue and
- * startup; a timed-out/cancelled generation remains retired until it closes. */
+ * startup; a timed-out/cancelled generation remains retired until it closes.
+ * The renderer's memory budget covers the whole process, so memory earlier calls
+ * left behind counts against the call that crosses it: a renderer that served
+ * earlier calls and stops over its budget is replaced, and the call runs again
+ * on the fresh one, within its deadline. A call is refused for memory only by a
+ * renderer that served no other call. */
 export class SourceToolExecutor {
   private readonly queue: Job[] = []
   private active: Job | undefined
@@ -91,12 +98,17 @@ export class SourceToolExecutor {
     if (this.active || this.retiring || !this.queue.length) return
     const job = this.queue.shift()!
     this.queuedBytes -= job.bytes
+    this.dispatch(job)
+  }
+
+  private dispatch(job: Job): void {
     if (Date.now() >= job.deadline) { this.timeout(job); this.pump(); return }
     if (!this.renderer) {
       let child: RenderProcess
       try { child = this.createRenderer() }
       catch { job.finish(failure('RENDER_WORKER_FAILED', 'Could not start rendering process')); this.pump(); return }
       this.renderer = child
+      let served = 0
       child.on('message', (message: SourceToolReply) => {
         const job = this.active
         if (this.renderer !== child || this.retiring || !job || message.type !== 'result' || message.id !== job.id) return
@@ -110,6 +122,7 @@ export class SourceToolExecutor {
         } catch { this.active = undefined; this.retire(); job.finish(failure('RENDER_WORKER_FAILED', 'Invalid rendering response')); return }
         if (Date.now() >= job.deadline) { this.timeout(job); return }
         this.active = undefined
+        served++
         child.unref()
         job.finish(payload)
         this.pump()
@@ -127,6 +140,7 @@ export class SourceToolExecutor {
         this.active = undefined
         this.renderer = undefined
         this.retiring = false
+        if (job && code === SOURCE_TOOL_EXIT_MEMORY && served > 0 && !job.rerun) { job.rerun = true; this.dispatch(job); return }
         job?.finish(failure(code === SOURCE_TOOL_EXIT_MEMORY ? 'RENDER_MEMORY_LIMIT' : code === SOURCE_TOOL_EXIT_LIMIT_UNAVAILABLE ? 'RENDER_LIMIT_UNAVAILABLE' : 'RENDER_WORKER_FAILED', code === SOURCE_TOOL_EXIT_MEMORY ? 'Rendering exceeded its memory budget' : code === SOURCE_TOOL_EXIT_LIMIT_UNAVAILABLE ? 'The runtime cannot enforce the rendering resource policy' : 'Rendering process exited without a result'))
         this.pump()
       })

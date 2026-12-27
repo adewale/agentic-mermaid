@@ -639,6 +639,17 @@ read **Breaking changes** before upgrading.
   header line as the renderer does, so every surface has the same blocks. No
   real diagram in the quality corpus was affected.
 
+- The local MCP server no longer refuses a call with `RENDER_MEMORY_LIMIT`
+  because of memory earlier calls left in its warm render subprocess. The
+  512 MiB budget covers the whole subprocess, which keeps memory between
+  calls, so back-to-back calls were refused about once per 1,000-1,300
+  (20 of 22,304 calls in verify-then-`render_svg` runs over the 656 real
+  diagrams), each of which passed on its own. When a subprocess that served
+  earlier calls exits over its budget, the call now runs again, once, in a
+  fresh subprocess within its deadline; it is refused only if that one also
+  exceeds the budget. No such refusal remains in the same run, and per-call
+  latency is unchanged within noise.
+
 - **Gantt tasks dated by time of day can be edited.** Under
   `dateFormat HH:mm`, renaming a task such as `Initial milestone :
   milestone, m1, 17:49, 2m`, or setting its dates, flags or id, was refused
