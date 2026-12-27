@@ -4188,7 +4188,7 @@ Both reviewers found the 656 real diagrams unchanged in SVG, warm render, ASCII 
 - Suggested change: record the tag name on each legend entry; an element-tag entry applies when the legend is visible or any element or boundary lists its tag, a relationship-tag entry when the legend is visible or any relationship lists it.
 - How to confirm: the three sources above in the "refused once anything drawn uses it" table of `src/__tests__/authored-style-color-admission.test.ts` fail at 5cef814db and pass after the fix; the untagged-`Person` UNUSED row still draws.
 
-Response:
+Response: fixed in aa57daef6 (merged e906d3e97): each C4 legend entry records its tag; an element-tag entry applies when the legend is visible or any element or boundary lists it, a relationship-tag entry likewise for relationships. The three sources are rows of the refused-once-used table.
 
 ### R41-2. Minor. `verify`'s "cannot use" warning is a second, hand-written list that disagrees with what each family refuses once the value is used
 
@@ -4198,7 +4198,7 @@ Response:
 - Suggested change: report exactly what that family would refuse once the value is used, from the same checks (one rule used both ways per family); this changes `verify` warnings only. Making every family refuse the whole list once used (one shared check) would turn drawn values into refusals and rewrite rows of decision 46's "as on main" table, so it is an owner decision, not part of this fix.
 - How to confirm: one table of (family, value) checked unused (draws as without the directive; `INEFFECTIVE_CONFIG` exactly when the family refuses it once used) and used; Flowchart `font-weight:heavy` (no warning) and Block `font-weight:bolder` (warning) fail today.
 
-Response:
+Response: fixed in aa57daef6 (merged e906d3e97): each family says which line properties it hands the Scene, and font size and weight are judged by the check that refuses them in use, so `verify` warns exactly where use is refused (11-row table, 17 values each, unused and in use). No family refuses more; drawings unchanged.
 
 ### R41-3. Minor. The CHANGELOG says every undrawable today-marker value is now refused; several are still dropped with a warning
 
@@ -4207,4 +4207,4 @@ Response:
 - Suggested change: narrow the CHANGELOG sentence to the values the change refuses. Letting `validatePaint` alone decide the three numeric properties is a separate behaviour change (four values go from drawn-without-them to refused; `.5` and `+2` start drawing).
 - How to confirm: the entry names what is refused and what is still dropped; `/tmp/claude-0/s/930823238241/scratchpad/review/a/r41/xb2.ts` agrees with it.
 
-Response:
+Response: fixed in d587e3220 (merged e906d3e97): the CHANGELOG names which todayMarker values are refused and which are still dropped. The sanitizer split itself is left for an owner decision.
