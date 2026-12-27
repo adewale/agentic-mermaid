@@ -24,7 +24,8 @@ The bundling recipes, globals and Mermaid configuration (`startOnLoad: false`,
 `securityLevel: 'strict'`) mirror Trident's DaveBench Chromium lane
 (`unified/community-browser.ts` and `unified/public-svg-browser.ts` at the
 revision in `eval/basalt/trident-config.json`). Every project renders with its
-default options; Mermaid's ZenUML addon is not registered.
+default options; no addon is registered (Mermaid 13.0.0 draws ZenUML without
+one).
 
 ## Measures
 
