@@ -150,6 +150,9 @@ const MINDMAP_READ_GENEROUSLY: ReadonlyArray<GenerousRow> = [
   ['an accTitle before the root', 'mindmap\n  accTitle: Ideas\n  root', 'root', 'mindmap_accessibility', 2],
   // A quote Mermaid's reading leaves open on the line is read with escapes there too.
   ['an accTitle with an escaped quote before %%', 'mindmap\n  accTitle: a "b \\" %% c"\n  root', 'b \\&quot; %% c', 'mindmap_accessibility', 2],
+  // An accessibility value keeps %%, as the shared reader reads it.
+  ['an accTitle with an open quote before %%', 'mindmap\n  accTitle: "a \\" %% b\n  root', '\\&quot; %% b', 'mindmap_accessibility', 2],
+  ['an accTitle with %% in it', 'mindmap\n  accTitle: a %% b\n  root', 'a %% b', 'mindmap_accessibility', 2],
   ['an accDescr block before the root', 'mindmap\n  accDescr {\n    About\n  }\n  root', 'root', 'mindmap_accessibility', 2],
 ]
 
@@ -508,9 +511,12 @@ describe('read generously what pinned Mermaid rejects, and warn', () => {
   test.each(MINDMAP_READ_GENEROUSLY)('mindmap: %s is read, drawn and reported', async (_construct, source, text, syntax, line) => {
     expect((await upstream.parse(source)).ok).toBe(false)
     expect(readGenerously(source, text)).toEqual({ typed: 'mindmap', draws: true, reported: [`${syntax}@${line}`] })
-    // The Mindmap reader reads the accessibility title the shared reader does.
+    // The Mindmap reader reads the accessibility title the shared reader
+    // does, and the writer adds no comment the source does not have.
     const parsed = parseRegisteredMermaid(source)
     expect(parseMindmap(source).accessibilityTitle).toBe(parsed.ok ? parsed.value.meta.accessibility.title : 'parse error')
+    const comments = (text: string) => text.split(/\r?\n/).filter(line => /^\s*%%(?! agentic-mermaid )/.test(line))
+    expect(parsed.ok && comments(serializeMermaid(parsed.value))).toEqual(comments(source))
   })
 
   test.each(STATE_READ_GENEROUSLY)('state: %s is read, drawn and reported', async (_construct, source, text, syntax, line) => {

@@ -56,11 +56,8 @@ interface ParsedNode { id: string; label: string; shape: MindmapShape; markdown?
 /** Parse the indentation-sensitive source from the untrimmed normalized body. */
 export function parseMindmap(source: string): MindmapDiagram {
   const sourceLines = source.replace(/^\uFEFF/, '').split(/\r?\n/)
-  // Accessibility directives use the ordinary inline-comment rule. Shaped
-  // node labels have their own lexer state, where %% remains literal text.
-  const accessibilityLines = sourceLines.map(line =>
-    parseAccessibilityDirective([line], 0)?.form === 'inline' ? stripMindmapComment(line, false) : line)
-  const scanned = scanAccessibilityDirectives(accessibilityLines, mindmapStatementEnds(accessibilityLines))
+  // Accessibility is read as the shared reader reads it, %% included.
+  const scanned = scanAccessibilityDirectives(sourceLines, mindmapStatementEnds(sourceLines))
   if (scanned.unclosedIndex !== undefined) {
     throw new MindmapParseError('Unclosed accDescr block', scanned.unclosedIndex + 1)
   }
@@ -166,16 +163,16 @@ function* mindmapStatements(rawLines: readonly string[], from: number): Generato
       if (!closed) throw new MindmapParseError('Unclosed mindmap Markdown String', index + 1)
       raw = parts.join('\n')
     }
-    // Keep each break in a shape's description, not the indentation after
-    // it; a `%%` line in it is a comment, as upstream.
-    if (statementFrame(raw.trimStart()) === 'open') {
+    // Keep each break in a shape's description or an icon, not the
+    // indentation after it; a `%%` line in it is a comment, as upstream.
+    if (statementClose(raw.trimStart()) === 'open') {
       const comment = (line: string): boolean => /^\s*%%/.test(line)
       joined ??= rawLines.map(line => comment(line) ? '' : line).join('\n')
       lineStarts ??= rawLines.reduce<number[]>((starts, line, at) => (starts.push(at === 0 ? 0 : starts[at - 1]! + (comment(rawLines[at - 1]!) ? 0 : rawLines[at - 1]!.length) + 1), starts), [])
       const begin = lineStarts[index]! + raw.length - raw.trimStart().length
-      const frame = statementFrame(joined.slice(begin))
-      if (frame && frame !== 'open') {
-        const end = index + joined.slice(begin, begin + frame.end).split('\n').length - 1
+      const close = statementClose(joined.slice(begin))
+      if (typeof close === 'number') {
+        const end = index + joined.slice(begin, begin + close).split('\n').length - 1
         raw = [rawLines[index]!.trimEnd(), ...rawLines.slice(index + 1, end + 1).filter(line => !comment(line)).map(line => line.trim())].join('\n')
         index = end
       }
@@ -285,37 +282,37 @@ function scanNodeFrame(source: string, escapes = false): NodeFrame | 'open' | nu
   return { id: opening[1]!.trim(), label, shape, end: end + closer.length }
 }
 
-export function stripMindmapComment(line: string, shapedLabel = true): string {
-  if (line.trimStart().startsWith(':::')) return line
-  const inlineDirective = parseAccessibilityDirective([line], 0)?.form === 'inline'
+/** Where the shape or icon that starts `source` closes, `open` when the
+ * source ends first. An icon runs to its first `)`, across line breaks and
+ * quotes included: its lexer state has no quoted label. */
+function statementClose(source: string): number | 'open' | null {
+  if (MINDMAP_ICON.test(source)) {
+    const close = source.indexOf(')')
+    return close < 0 ? 'open' : close + 1
+  }
+  const frame = statementFrame(source)
+  return frame === 'open' || frame === null ? frame : frame.end
+}
+
+const MINDMAP_ICON = /^::icon\(/i
+
+export function stripMindmapComment(line: string): string {
+  // An accessibility statement's value keeps %%, as the shared reader reads it.
+  if (line.trimStart().startsWith(':::') || parseAccessibilityDirective([line], 0)?.form === 'inline') return line
   const trimmed = line.trimStart()
-  const frame = shapedLabel && !trimmed.startsWith('::') ? readNodeFrame(trimmed) : null
   // Shape and icon payloads consume %% as text. Once one closes, the lexer
-  // can start a trailing comment again. An icon runs to its first `)`, quotes
-  // included: its lexer state has no quoted label.
-  const closed = frame ? frame.end : /^::icon\([^)]*\)/i.exec(trimmed)?.[0].length
-  if (closed !== undefined) {
+  // can start a trailing comment again.
+  const closed = trimmed.startsWith('::') && !MINDMAP_ICON.test(trimmed) ? null : statementClose(trimmed)
+  if (typeof closed === 'number') {
     const comment = line.indexOf('%%', line.length - trimmed.length + closed)
     return comment < 0 ? line : line.slice(0, comment)
   }
-  // Mermaid's quoted label, unless that leaves a quote open on the line.
-  let escapes = false
-  for (let at = line.indexOf(MINDMAP_QUOTE); at >= 0; at = line.indexOf(MINDMAP_QUOTE, at)) {
-    at = mindmapQuotedLabelEnd(line, at)
-    if (at < 0) { escapes = true; break }
-  }
   for (let index = 0; index < line.length - 1; index++) {
-    if (line[index] === MINDMAP_QUOTE) {
-      const end = mindmapQuotedLabelEnd(line, index, escapes)
-      if (end < 0) return line
-      index = end - 1
-      continue
-    }
     if (line[index] !== '%' || line[index + 1] !== '%') continue
     const prefix = line.slice(0, index).trim()
     // A bare node's text consumes %% as text; a shape read whole (nested
     // delimiters) closes before it.
-    if (!prefix || inlineDirective) return line.slice(0, index)
+    if (!prefix) return line.slice(0, index)
     const node = parseNode(prefix)
     if (node && node.shape !== 'default') return line.slice(0, index)
   }
