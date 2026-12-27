@@ -25,7 +25,9 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
     header line as the renderer does; G8 ceilings on sequential download
     levels; State fetches ELK early (4G page open 0.856 of base); the MCP
     render child reruns a call once after an over-budget exit (decision 92).
-- **Gates.** G1: digest `941988ad53012461` over 1,312 renders. Perf check 14:22
+- **Gates.** G1: digest `6025a75ffcc61603` over 1,312 renders (since decision 92(11)
+  changed `mermaid-6131`: `classDef default` outline and corner radius, no geometry;
+  `941988ad53012461` before). Perf check 14:22
   on `bb9d52de4`: G7(a) 0.635 [0.624, 0.646], 0 of 217 beyond the band; G7(b)
   1.002 [0.992, 1.013]; G8 passes (Flowchart +66.0 KB, State +70.1 KB gzip over
   `9dd3e47`, median family -5.5 KB), now with download-level ceilings; heap
@@ -53,15 +55,18 @@ session). Decisions 1-92 (plan §10) set the rules; the performance programme
   - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
     and layout only inside a keeping scope; `am verify` verifies the source text
     as MCP verify does; R40-1/R40-2 and R42-1/R42-2 fixed. Library step 0.57 of
-    Main. Awaiting CI machine 2's qualification; at its merge, amend decision
-    21's consequence and fill the four review responses.
-  - ER lane (`basalt/kit-cutover`, decision 92): `classDef default` in
-    Flowchart/State/Agentflow (changes drawings: before/after counts first),
-    the today-marker's one checker, the small palette record, R38-2 option A.
-  - Construct lane: `edge-names` (digest becomes `541bba0fb7ff297b`, edge ids
-    only) and `layer-reuse`; pushes need the owner's yes in that lane's session.
-  - CI machine 2: full check of the current backend.
-- **Known, not fixed** (no real diagram affected unless said). Block header
+    Main. CI machine 2 is qualifying it (no blocker so far); at its merge, amend
+    decision 21's consequence and fill the four review responses.
+  - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
+    the owner's yes in that lane's session.
+  - Timing machine: the browser real-usage run on the same arms.
+  - Owner questions: `classDef default` in State (Mermaid rejects it there) and
+    Use Case; whether the today-marker's one checker should refuse `calc(...)`,
+    `-5px` and quoted values (against 92(13)); the silent style-line losses below.
+- **Known, not fixed** (no real diagram affected unless said). Style lines for
+  undeclared targets are dropped on parse and write-back without a warning by
+  Requirement (`style`, `class`), ER (`class`), Swimlane and Agentflow (`linkStyle`
+  past the last link); 0 of 656 real diagrams lose one. Block header
   line: `block columns 3` refused with `FAMILY_DESCRIPTOR_MISMATCH` though
   Mermaid draws it, `block;` alone a false `EMPTY_DIAGRAM`, a `%%` comment after
   the header garbled by the writer. Requirement `style Z` with `Z` undeclared
