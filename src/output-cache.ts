@@ -222,7 +222,12 @@ function shouldKeepExisting(key: string, incoming: GraphicalOutput | LayoutOutpu
 /** Keep the cache's own copy of a finished render's output and evidence. */
 export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAbsent = false, lazy?: DeferredProof): void {
   const kept = outputs.has(key)
-  if (ifAbsent && kept && shouldKeepExisting(key, output)) return offerProof(key, 'graphical-output', lazy)
+  if (ifAbsent && kept && shouldKeepExisting(key, output)) {
+    // A proof of the verified bytes can upgrade an old answer only if
+    // the answer actually has those bytes.
+    if (lazy && (outputs.get(key) as GraphicalOutput).svg === output.svg) offerProof(key, 'graphical-output', lazy)
+    return
+  }
   const certificateBytes = output.layoutCertification && verifyEvidenceEnabled() ? residency(output.layoutCertification) : 0
   const weight = key.length * 2 + output.svg.length * 2 + 4096 + certificateBytes
   if (weight > MAX_WEIGHT) return observeCache('graphical-output', 'store-skipped', 'weight-limit')
