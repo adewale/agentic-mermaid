@@ -628,13 +628,9 @@ read **Breaking changes** before upgrading.
   render policy. The payloads are unchanged on all 656 real diagrams. Where
   the renderer reads the text differently from its parse, verify now reports
   what is drawn: its `RENDER_FAILED` reason in place of one quoting lines of
-  the re-serialized source, and its layout counts (`block;` as a header draws
-  a block named `;`, so `layout.nodes` is 5 while `summary` still counts the
-  parse's 4 items). Where the parse's canonical source does not read back, a
-  text that renders no longer fails: `mindmap\n  root((a)\)`, written
-  `root("(a)\")`, which the mindmap reader refuses, verified `ok: false` with
-  `RENDER_FAILED` and now verifies `ok: true` with the one node `render_svg`
-  draws. A finding the parse lost is reported again: a Requirement `style Z
+  the re-serialized source, and its layout counts. Where the parse's
+  canonical source does not read back, a text that renders no longer fails
+  verify. A finding the parse loses is reported: a Requirement `style Z
   fill:notacolor` naming no element warns `INEFFECTIVE_CONFIG` in `am verify`
   as in MCP `verify`.
 
