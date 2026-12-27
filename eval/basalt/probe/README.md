@@ -29,65 +29,24 @@ from its third argument.
 | --- | --- |
 | `bun eval/basalt/probe/probe.mjs <am\|am-ascii\|pele\|mermaid13\|bm\|zm> [renders]` | Median and minimum warm render time and output size per fixture, as one JSON line. Fifteen warm-up calls, then `renders` timed calls (default 60), each with a never-seen label. |
 | `bun eval/basalt/probe/stages.mjs [renders]` | Agentic Mermaid's inclusive time per render stage, from `withRenderStageObserver`. |
-| `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture\|real:<id>] [renders] [public\|basalt]` | Nothing; writes a `.cpuprofile` into `<dir>`. Every arm runs with the ELK and position caches off. `basalt` is the staged public API, which is what G7 measures. `real:<id>` profiles one real diagram, for example `real:fixture/pele-100.mmd`. |
-| `bun eval/basalt/probe/cold.mjs check [quick\|corpus]` | One command for a lane or the integrator: the public render and the Basalt cold path in separate processes, then the comparison below. `quick` (default, about 80 s on 4 vCPUs) is the five slowest real diagrams of 22 December plus every tenth real Flow/State diagram; `corpus` is all of them. |
-| `bun eval/basalt/probe/cold.mjs <public\|basalt> <fixtures\|quick\|corpus> > out.json` | Per-input time and output hash for one path, with the ELK and position caches off, plus the process's peak RSS and heap after a full collection. |
-| `bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>` | Inputs compared, failures, identical outputs, geometric-mean time ratio (`timeRatio`), peak RSS and heap after GC for both paths, and the five slowest ratios. |
-| `bun eval/basalt/probe/cold.mjs paired <cold\|warm> [quick\|corpus]` | Time only, both paths in one process, interleaved per input, each path timed twice so every comparison has a self-against-self control in the same run. Prints the geometric-mean Basalt / public ratio (`timeRatio`) with a 95% bootstrap interval, the same for public against itself (`aaRatio`), the A/A band (`aaBand`), the inputs slower than that band (`slowerThanBand`, G7's second clause) and the self-against-self ratios beyond it (`selfFlags`). `cold` is G7(a): new renders with the ELK and position caches off, timed in this thread's CPU time (`measure: 'thread-cpu'`, decision 27) with rounds sized to about 100 ms per arm; the same figures in wall time are under `wall` and are not the gate. `warm` is G7(b): repeated renders with the caches on, in wall time (see the caveat below). Quick takes about 45 s cold and 6 s warm on 4 vCPUs; corpus about 3 minutes cold. |
-| `bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>` | G7(a)'s count over two `paired cold` runs: the inputs slower than their run's band in both runs, and the self-against-self ratios beyond it in both (decision 32). Each input flagged in both runs is timed again with 100 interleaved rounds per arm, against the smaller of the two runs' bands. `slowerConfirmed` and `selfFlagsConfirmed` count those still beyond it (decision 31), and `slowerThanGate` counts the inputs confirmed slower than 1.15. G7 needs no `slowerThanGate` and no confirmed self-flag; the inputs in `slowerConfirmed` are listed in the progress log (decision 34). Run it from the checkout that made the two runs. |
-| `bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]` | Heap kept per render over a long process, the current pipeline against the shipped default, each render with a fresh `idPrefix` and a changed label; exits 1 when Basalt keeps over 5 KB a render more than the current pipeline. `lane-check.sh` runs it. See "Memory over a long process". |
+| `bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture\|real:<id>] [renders]` | Nothing; writes a `.cpuprofile` into `<dir>`. Renders through the public SVG API with the ELK and output caches off. `real:<id>` profiles one real diagram, for example `real:fixture/pele-100.mmd`. |
+| `bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]` | Heap kept per render over a long process, the reference checkout's old pipeline against what ships, each render with a fresh `idPrefix` and a changed label; exits 1 when Basalt keeps over 5 KB a render more than the old pipeline. `lane-check.sh` runs it. See "Memory over a long process". |
 | `bun eval/basalt/probe/scale.mjs [checkout]` | CPU against diagram size, the growth exponent of each pass, and the share of the heaviest 10% of real diagrams, as described in [the diagnostics README](../README.md#growth-with-size-probescalemjs). |
 | `bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]` | Self time by function and by file. |
 
-To tell whether a change makes the Basalt path faster or slower, run
-`cold.mjs paired cold quick` before and after it and compare `timeRatio` and
-its `interval95`. Interleaving cancels most machine drift. In CPU time on a
-loaded 4-vCPU container (23 December 2026, `875038e4b`), the whole corpus read
-A/A 0.998 (0.992–1.004) and 1.000 (0.994–1.005) in two runs, so a change of
-about 1% is visible when the two intervals do not overlap. `aaBand` (1.09 in
-both runs; 1.27–1.31 in wall time) is the per-input noise. By its definition
-(the 95th percentile of |log A/A|) about 2.5% of self-against-self ratios sit
-above it in one run, so `selfFlags` is not zero in one run (8 and 10 of 434):
-a diagram counts as slower only when it is above the band in two runs, which
-no self-against-self ratio was (`paired-both`).
-
-The CPU clock is `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` through `bun:ffi`
-(Linux only). It counts this thread alone: a worker thread busy for 800 ms
-moved it by under 1 ms. It advances every read, at about 350 ns a read.
-`process.threadCpuUsage()` is not used: it reads `getrusage`, which here
-advanced only 28 times in 200,000 reads (steps of about 1.4 ms), coarser than a
-small render. CPU on other threads (concurrent GC, JIT) is outside the gate;
-`otherThreadsShare` reports it, 23–26% of process CPU for both paths alike.
-
-The Basalt arm now calls the synchronous public SVG API under the internal
-staging scope, including its original request resolution, paint/security and
-finished-drawing cache. The first untimed call verifies native selection; an
-ineligible legacy fallback is a reported failure. This supersedes the earlier
-unlike-tier warm comparison. Async/lazy native selection is still unqualified.
-Separate-process `check` now measures this same staged public boundary for
-memory. Historical helper-only figures are not directly comparable.
-
-`cold.mjs check` runs each path in its own process and is the tool for memory.
-Its time ratio drifts between the two processes: treat a change smaller than
-about 10% as noise. On unchanged source
-it read 4.73, 4.60 and 4.22 in one container and 4.07, 3.87 and 3.57 on the
-integrator's quiet machine. Run before and after back to back, and repeat when
-the result is close. Every two hours the
-owner's monitoring session publishes the same quick check at the current
-`basalt-backend` head, a full-corpus run with an A/A noise band, peer ratios and
-memory to the results-only branch `basalt-perf-watch`:
-`git fetch origin basalt-perf-watch && git show FETCH_HEAD:README.md`.
+To tell whether a change makes the renderer faster or slower, run
+`first-render-panel.ts` over builds of the two checkouts.
 
 `cold.mjs heap [renders]` checks what a long-lived process keeps (decision 35).
 It renders `fixture/pele-100.mmd` 600 times, each render with a fresh
 `idPrefix` and one label changed, so a store keyed by prefix, by source or by
-text grows with the renders. The current pipeline (`public`) and the shipped
-default (`basalt`) run at once, in a process each, with every cache at its
+text grows with the renders. The reference checkout's old pipeline (`public`) and
+what ships (`basalt`) run at once, in a process each, with every cache at its
 shipped default (it clears `AGENTIC_MERMAID_ELK_CACHE` and
 `AGENTIC_MERMAID_EXPERIMENTS`). From render 300 it reads the JavaScript heap
 after four full collections every 10 renders (31 points) and fits a line by
 least squares: the KB each render leaves behind. It exits 1 when Basalt's
-slope is over 5 KB a render above the current pipeline's. The slopes are
+slope is over 5 KB a render above the old pipeline's. The slopes are
 compared, not the levels, so a fixed difference between the pipelines passes.
 `heap 600 text-spans` turns the output cache off in both arms, so what still
 grows is kept outside it. A run takes 51 to 57 s on a quiet 4-vCPU machine.

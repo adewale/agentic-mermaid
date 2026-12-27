@@ -25,7 +25,6 @@ import { retainComparisonMetrics, nonRegressingAlternative } from '../layout/non
 import { withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
 import { invalidEndpointApproaches, laneContextFor, directLaneBlockers } from '../route-contracts.ts'
 import type { MermaidGraph, PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
 
 /** Run `render` counting Basalt candidate productions (first route stage
  * observations); `fail` throws in the chosen ones. */

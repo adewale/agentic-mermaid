@@ -1,23 +1,24 @@
-// The pipelines a gate here can render through, and which one actually did.
+// The pipelines a gate here can render a checkout through, and which one
+// actually did.
 //
-//   current   the graph-kit switch at 'current'. A family whose old layout is
-//             deleted has no current pipeline: Basalt serves it here too.
-//   default   what ships: the switch and the installed families as a
-//             package entry leaves them.
+//   default   what ships: the checkout as a package entry leaves it.
+//   current   the pipeline Basalt replaced, in a checkout old enough to have
+//             it (the reference checkout, reference.ts). This checkout has
+//             none, so the name is refused for it.
 //   basalt    all ten graph-kit families on Basalt: the default, plus,
 //             in a checkout older than ER's cutover, the families no entry
 //             loads (src/basalt/graph-kit-pending.ts).
 //
 // A gate that compares two of them asks `servedByBasalt` which pipeline drew
-// each side, because the switch's name does not say: a comparison whose two
-// sides ran one pipeline finds nothing and looks like a pass.
+// each side, because the name does not say: a comparison whose two sides ran
+// one pipeline finds nothing and looks like a pass.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-export const PIPELINES = ['current', 'default', 'basalt'] as const
+export const PIPELINES = ['default', 'current', 'basalt'] as const
 export type PipelineName = typeof PIPELINES[number]
 
-/** The families that have, or had, both pipelines. */
+/** The families Basalt draws. */
 export const GRAPH_KIT = ['flowchart', 'state', 'agentflow', 'usecase', 'swimlane', 'c4', 'block', 'er', 'class', 'architecture']
 
 export class PipelineError extends Error {}
@@ -52,11 +53,15 @@ export async function pipelinesOf(root: string, all: boolean): Promise<Pipelines
     select(name) {
       if (name === 'basalt' && !all) throw new PipelineError('The basalt pipeline was not loaded')
       if (name === 'default' && all && existsSync(at('basalt/graph-kit-pending.ts'))) throw new PipelineError('The families no entry loads are installed: this process is not the shipped default')
-      const wanted = name === 'current' ? 'current' : name === 'basalt' ? 'kit' : shipped
       if (shipped === undefined) {
-        if (name === 'basalt') throw new PipelineError(`${root} has no graph-kit switch`)
+        // Without the graph-kit switch, a checkout is older than the kit or
+        // has nothing else.
+        const kit = existsSync(at('basalt/graph-kit.ts'))
+        if (name === 'basalt' && !kit) throw new PipelineError(`${root} is older than the graph kit`)
+        if (name === 'current' && kit) throw new PipelineError(`${root} has no current pipeline, only Basalt: capture the baseline from an older checkout (reference.ts)`)
         return
       }
+      const wanted = name === 'default' ? shipped : name === 'basalt' ? 'kit' : 'current'
       snapshot.selectBasaltGraphKit(wanted)
       if (snapshot.basaltGraphKitSelection() !== wanted) throw new PipelineError(`The graph-kit switch did not take ${wanted}`)
     },

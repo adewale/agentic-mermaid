@@ -13,8 +13,7 @@ interface BrowserRuntimeGraph {
   core: string
   families: string
   /** Shared module whose dynamic import fetches the Basalt kit of a family
-   * module that names none itself (the graph-kit switch, Basalt plan
-   * decision 14). */
+   * module that names none itself. */
   kitLoader?: string
   /** On-demand provider fetched beside many families' paths. A module it
    * shares with only some of them stays out of the groups they merge: the
@@ -122,11 +121,11 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   const closures = families.map(([path]) => closure([core[0], path]))
   const shared = new Set([...closures[0]!].filter(path => !initial.has(path) && !meta.outputs[path]!.entryPoint && closures.every(group => group.has(path))))
   if (shared.size < 2) return
-  // With the graph-kit switch on, a family also fetches its Basalt kit: the
+  // A family with a staged writer also fetches its Basalt kit: the
   // family module's own dynamic import or, when it names none, the kit
   // loader's. That is a second render path per kit family, so a kit's
   // modules, and the old-path modules a kit imports, group by the paths that
-  // load them rather than by the switch-off families alone.
+  // load them rather than by the families without one alone.
   const outputOfEntry = new Map(entries.flatMap(([path, output]) => output.entryPoint ? [[output.entryPoint, path] as const] : []))
   const dynamicTargets = (input: string) => (meta.inputs[input]?.imports ?? []).filter(edge => edge.kind === 'dynamic-import').map(edge => edge.path)
   const kitTargets = (input: string) => {

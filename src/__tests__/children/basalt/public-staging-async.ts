@@ -4,7 +4,8 @@ import { spyOn } from 'bun:test'
 import { renderMermaidSVGWithReceiptAsync } from '../../../browser-lazy.ts'
 import { renderLoadedFamilySvgWithReceipt } from '../../../browser-lazy/render-core.ts'
 import descriptor, * as nativeFlow from '../../../browser-lazy/families/flowchart.ts'
-import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
+import { renderStagedGraph } from '../../../basalt/graph/public-staging.ts'
+import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
 import * as writer from '../../../basalt/svg/graph-document.ts'
 import * as checker from '../../../basalt/svg/paint-read.ts'
 import * as pipeline from '../../../basalt/graph/route/pipeline.ts'
@@ -15,14 +16,11 @@ import * as lazySolver from '../../../elk-solver.lazy.ts'
 import { DeferredDependencyError } from '../../../layout/certification-error.ts'
 import { executeResolvedGraphicalRequest } from '../../../graphical-render.ts'
 
-// The private scopes are measured against the hook pipeline, which is no
-// longer the default for Flowchart and State (Basalt plan decision 26). There
-// the two families take Basalt's layout and draw it as a Scene (decision 71):
-// only the staged path writes with Basalt's SVG writer.
-slot.selectBasaltGraphKit('current')
+// `source` draws through the Scene; `lazy` takes the family's staged writer,
+// as the lazy entry ships.
+const onWriter = <T>(run: () => T): T => slot.withStagedGraphicalRenderer(renderStagedGraph, run)
 
-const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy', native = lazy || process.argv[3] === 'native'
-const getRenderer = slot.stagedGraphicalRenderer
+const scenario = process.argv[2]!, lazy = process.argv[3] === 'lazy'
 const getter = spyOn(slot, 'stagedGraphicalRenderer'), writes = spyOn(writer, 'writeRouteGraphSvg')
 const checks = spyOn(checker, 'certifyWrittenGraphPaint'), stages = spyOn(pipeline, 'runRouteGraphStages')
 const resolutions = spyOn(contract, 'resolveRenderRequestForExecution'), nativeResolutions = spyOn(nativeFlow, 'resolveNativeGraphicalRenderer')
@@ -43,7 +41,7 @@ function deferElk() {
   probe.mockImplementation(first(lazySolver.directElkSolver, () => probe.mockRestore()))
   return probe
 }
-function captured<T>(run: () => T): T { return lazy ? slot.withBasaltAsyncPublicSvg(run) : native ? withBasaltPublicSvg(run) : run() }
+function captured<T>(run: () => T): T { return lazy ? run() : withSceneDrawing(run) }
 
 if (scenario === 'normal' || scenario === 'deferred') {
   if (scenario === 'deferred') deferElk()
@@ -54,20 +52,19 @@ if (scenario === 'normal' || scenario === 'deferred') {
       let padding = 11.25, optionReads = 0
       const pending = captured(() => renderMermaidSVGWithReceiptAsync(input, { ...options, get padding() { optionReads++; return padding } }))
       padding = 77
-      assert.equal(getRenderer(), undefined, 'the synchronous selection scope ends before dependency awaits')
       const result = await pending
       assert.equal(optionReads, 1, 'options are captured once before loading and retained across retries')
-      assert.equal(getter.mock.calls.length - before.getter, 1, 'capture once before imports; never consult ambient selection afterward')
+      assert.equal(getter.mock.calls.length - before.getter, 0, 'never consult the ambient selection after capturing it before imports')
       assert.equal(resolutions.mock.calls.length - before.resolutions, 1, 'one actual request through all deferred attempts')
       assert.equal(nativeResolutions.mock.calls.length - before.nativeResolutions, lazy && input === source ? 1 : 0, 'resolve one actual native operation across dependency retries')
       const emitted = writes.mock.calls.length - before.writes
-      assert.equal(emitted, native && repeat === 0 ? 1 : 0)
+      assert.equal(emitted, lazy && repeat === 0 ? 1 : 0)
       assert.equal(checks.mock.calls.length - before.checks, 0, 'a render that does not ask computes no certificate')
       assert.ok(result.receipt.layoutCertification)
       assert.equal(checks.mock.calls.length - before.checks, emitted, 'asking certifies the written drawing once; a later ask on a hit reuses it')
-      // Both paths run Basalt's route stages (decision 71); a native cold render
+      // Both paths run Basalt's route stages (decision 71); a lazy cold render
       // runs them after its dependency awaits.
-      if (native && repeat === 0) assert.ok(stages.mock.calls.length > before.stages, 'positive native execution, including after dependency awaits')
+      if (lazy && repeat === 0) assert.ok(stages.mock.calls.length > before.stages, 'positive native execution, including after dependency awaits')
       rows.push(result)
     }
   }
@@ -78,20 +75,20 @@ if (scenario === 'normal' || scenario === 'deferred') {
   }
   console.log(serialize(rows).toString('base64'))
 } else if (scenario === 'off') {
-  // Null is authoritative even while the ambient synchronous scope is ON.
-  const result = await withBasaltPublicSvg(() => renderLoadedFamilySvgWithReceipt(source, options, descriptor, null))
+  // Null is authoritative even inside a scope that serves a writer, and a
+  // selection captured before the await is unaffected by a later scope.
+  const result = await onWriter(() => renderLoadedFamilySvgWithReceipt(source, options, descriptor, null))
   assert.ok(result.svg.length > 0)
   assert.equal(writes.mock.calls.length, 0)
   assert.equal(getter.mock.calls.length, 0)
-  const pending = renderMermaidSVGWithReceiptAsync(`${source}\nAsyncBeta --> AsyncOff`, options)
-  const offResult = await withBasaltPublicSvg(() => pending)
+  const pending = withSceneDrawing(() => renderMermaidSVGWithReceiptAsync(`${source}\nAsyncBeta --> AsyncOff`, options))
+  const offResult = await onWriter(() => pending)
   assert.ok(offResult.svg.length > 0)
   assert.equal(writes.mock.calls.length, 0)
-  assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ off: true }))
 } else if (scenario === 'policy') {
   let policies = 0
-  const request = withBasaltPublicSvg(() => contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, {
+  const request = onWriter(() => contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, {
     expectedFamilyId: descriptor.id, familyDescriptor: descriptor,
     backendPolicy: { selectBackend() { policies++; return undefined } },
   }, slot.stagedGraphicalRenderer() ?? null))
@@ -107,14 +104,13 @@ if (scenario === 'normal' || scenario === 'deferred') {
   assert.equal(writes.mock.calls.length, 1)
   assert.equal(checks.mock.calls.length, 0)
   assert.ok(stages.mock.calls.length > 0)
-  assert.equal(getRenderer(), undefined)
   console.log(JSON.stringify({ policy: true }))
 } else if (scenario === 'inherited') {
   const request = contract.resolveRenderRequestForExecution(source, options, 'svg', undefined, { expectedFamilyId: descriptor.id, familyDescriptor: descriptor })
   let inheritedReads = 0
   Object.defineProperty(Object.prototype, 'stagedGraphicalRenderer', { configurable: true, get() { inheritedReads++; throw new Error('Inherited renderer must not run') } })
   try {
-    const result = withBasaltPublicSvg(() => executeResolvedGraphicalRequest(request))
+    const result = onWriter(() => executeResolvedGraphicalRequest(request))
     assert.ok(result.svg.length > 0)
     assert.equal(inheritedReads, 0)
     assert.equal(writes.mock.calls.length, 1, 'absent captured selection preserves the actual synchronous scope')

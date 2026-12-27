@@ -115,5 +115,5 @@ test('classify: a set whose capture failed is refused, even against itself', () 
 test('capture: a pipeline name that is not one of the three is refused', () => {
   const result = cli('capture', '--out', temp.dir(), '--pipeline', 'flowchart-state')
   expect(result.code).not.toBe(0)
-  expect(result.err).toContain('current, default, basalt')
+  expect(result.err).toContain('default, current, basalt')
 })

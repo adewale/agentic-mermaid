@@ -1,8 +1,7 @@
 // The output cache answers a repeated graphical request with the SVG and
 // receipt a cold render of the same request on the same pipeline returns.
-// These cases hold it to that at the public entries: every pipeline (the
-// current one, Basalt's staged SVG writer and the graph-kit switch), in both
-// orders over one source, for the families whose SVG a staged producer
+// These cases hold it to that at the public entries: both drawings
+// (the Scene's and Basalt's staged SVG writers'), in both orders over one source, for the families whose SVG a staged producer
 // writes; a caller that writes into its receipt; PNG; and the requests the
 // cache must not answer.
 
@@ -10,13 +9,11 @@ import { expect, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { renderMermaidPNGWithReceipt } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
-import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
 import '../basalt/graph-kit.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
+import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
@@ -26,13 +23,8 @@ const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => fla
 const withCache = <T>(cache: boolean, run: () => T): T => withPerformanceExperiments(flags(cache), run)
 
 const pipelines: Record<string, <T>(run: () => T) => T> = {
-  current: run => onOriginalPath(run),
-  staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
-  kit: run => {
-    const selected = basaltGraphKitSelection()
-    selectBasaltGraphKit('kit')
-    try { return run() } finally { selectBasaltGraphKit(selected) }
-  },
+  scene: run => withSceneDrawing(run),
+  staged: run => run(),
 }
 
 /** The SVG, the receipt as plain data, and the output-cache outcomes. A
@@ -58,7 +50,7 @@ const sources = [
   { id: 'wide-glyph state', source: 'stateDiagram-v2\nstate Group {\nstate "wide 界 #35; text" as A\nstate "Tail" as B\nA --> B: first\nA --> B: second\nB --> A: return\n}\n[*] --> Group' },
 ]
 
-for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]) for (const asked of [false, true]) {
+for (const order of [['scene', 'staged'], ['staged', 'scene']]) for (const asked of [false, true]) {
   test(`every pipeline repeats the cold SVG and receipt of its own render (${order.join(', ')}${asked ? ', certificate asked' : ''})`, () => {
     for (const { id, source } of sources) {
       const unique = `${source}\n%% ${order.join(' ')}${asked ? ' asked' : ''}`

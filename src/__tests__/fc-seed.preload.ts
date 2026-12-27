@@ -20,7 +20,7 @@ import fc from 'fast-check'
 // rather than only in verify. It must be set before src/ is imported. Basalt's
 // SVG writers lower no Scene, so they check the Scenes that are lowered.
 process.env.AGENTIC_MERMAID_SCENE_ASSERTIONS = '1'
-// Selects the pipeline AM_TEST_BACKEND names.
+// Installs Basalt for tests that render below the entries.
 await import('./basalt-backend.preload.ts')
 
 export const DEFAULT_FC_SEED = 20260702

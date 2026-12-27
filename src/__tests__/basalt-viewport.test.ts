@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import type { RenderOptions } from '../types.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
-import { onBasalt, onOriginal } from './helpers/basalt-public.ts'
+import { onBasalt, onScene } from './helpers/basalt-public.ts'
 
 const options = { embedFontImport: false }
 
@@ -17,7 +17,7 @@ test.each<Array<[string, RenderOptions]>[number]>([
   [wideViewport + '\nViewportDone --> ExplicitViewportWrap[Authored extra output]', { wrappingWidth: 140, graphLayout: { viewport: { width: 400, height: 300 } } }],
   ['stateDiagram-v2\nViewportIdle --> ViewportActive: Genuine State viewport no-op\nnote right of ViewportIdle : Actual State viewport note', { graphLayout: { viewport: { width: 800, height: 600 } } }],
 ])('a cold viewport search keeps the original selection, rejected work and decisions for %s', (source, selected) => {
-  const render = () => renderMermaidSVGWithReceipt(source, { ...options, ...selected }), actual = onBasalt(render), expected = onOriginal(render)
+  const render = () => renderMermaidSVGWithReceipt(source, { ...options, ...selected }), actual = onBasalt(render), expected = onScene(render)
   expect(actual.svg).toBe(expected.svg)
   expect(actual.receipt.layoutOptimization).toEqual(expected.receipt.layoutOptimization)
   expect(actual.receipt.layoutDecisions).toEqual(expected.receipt.layoutDecisions)
@@ -32,7 +32,7 @@ test.each<Array<[string, RenderOptions]>[number]>([
 test('a new discretionary hyphen rejects only its actual wrapping alternative before spending producer work', () => {
   const source = acceptedViewport.replaceAll('AcceptViewport', 'HyphenGuardViewport').replace('Authentication and authorization', 'Authentication\u00adauthorization')
   const render = () => renderMermaidSVGWithReceipt(source, { ...options, graphLayout: { viewport: { width: 420, height: 600 } } }), actual = onBasalt(render)
-  expect(actual.svg).toBe(onOriginal(render).svg)
+  expect(actual.svg).toBe(onScene(render).svg)
   expect(actual.receipt.layoutOptimization).toEqual({ additionalProducerLimit: 2, additionalProducerCalls: 1, primaryProducerCalls: 1, alternativesAttempted: 1, selected: ['viewport-wrap:239px'] })
 })
 
@@ -49,7 +49,7 @@ test('viewport wrapping preserves an actual host failure and restores the surrou
     expect(calls).toBe(1)
     expect(stagesAtFailure).toBeGreaterThan(0)
     const normal = 'flowchart LR\nViewportAfterFailureA --> ViewportAfterFailureB'
-    expect(onBasalt(() => renderMermaidSVG(normal, options))).toBe(onOriginal(() => renderMermaidSVG(normal, options)))
+    expect(onBasalt(() => renderMermaidSVG(normal, options))).toBe(onScene(() => renderMermaidSVG(normal, options)))
   }
 })
 

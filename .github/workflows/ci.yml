@@ -345,11 +345,10 @@ jobs:
           '
       # Decision 25 diagnostics (plan §6). The quality job gates G1a on
       # Flowchart and State; here G1a covers the other graph-kit families,
-      # and G1b classifies every byte difference between the old pipeline and
-      # this head's Basalt pipeline over the graph kit. Flowchart and State
-      # have no old pipeline since decision 71: their baseline is the
-      # reference checkout's (eval/basalt/reference.ts); the other families'
-      # is the base's current pipeline.
+      # and G1b classifies every byte difference between a baseline and this
+      # head over the graph kit: for Flowchart and State the old pipeline of
+      # the reference checkout (eval/basalt/reference.ts, decision 71), for
+      # the other families the base as it ships.
       - name: G1a on the other graph-kit families (diagnostic)
         id: g1a-kit
         continue-on-error: true
@@ -359,8 +358,8 @@ jobs:
         shell: bash # pipefail: tee must not hide a failure
         run: |
           mkdir -p "$LAYOUT_REVIEW"
-          bun eval/basalt/kit-oracle.ts --g1a --families swimlane,agentflow,usecase,class,er,c4,block,architecture | tee "$LAYOUT_REVIEW/g1a-graph-kit.txt"
-      - name: G1b base current against Basalt over the graph kit (diagnostic)
+          bun eval/basalt/kit-oracle.ts --families swimlane,agentflow,usecase,class,er,c4,block,architecture | tee "$LAYOUT_REVIEW/g1a-graph-kit.txt"
+      - name: G1b base against head over the graph kit (diagnostic)
         id: g1b-kit
         if: env.LAYOUT_BASE_ROOT != ''
         continue-on-error: true
@@ -373,9 +372,9 @@ jobs:
           bun eval/basalt/g1b.ts capture --out "$sets/reference" --root "$(bun eval/basalt/reference.ts)" --pipeline current --families flowchart,state
           bun eval/basalt/g1b.ts capture --out "$sets/basalt-reference" --pipeline basalt --families flowchart,state
           bun eval/basalt/g1b.ts classify "$sets/reference" "$sets/basalt-reference" | tee "$LAYOUT_REVIEW/g1b-flowchart-state.txt"
-          bun eval/basalt/g1b.ts capture --out "$sets/current" --root "$LAYOUT_BASE_ROOT" --pipeline current --families "$kit"
+          bun eval/basalt/g1b.ts capture --out "$sets/base" --root "$LAYOUT_BASE_ROOT" --pipeline default --families "$kit"
           bun eval/basalt/g1b.ts capture --out "$sets/basalt" --pipeline basalt --families "$kit"
-          bun eval/basalt/g1b.ts classify "$sets/current" "$sets/basalt" | tee "$LAYOUT_REVIEW/g1b-graph-kit.txt"
+          bun eval/basalt/g1b.ts classify "$sets/base" "$sets/basalt" | tee "$LAYOUT_REVIEW/g1b-graph-kit.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

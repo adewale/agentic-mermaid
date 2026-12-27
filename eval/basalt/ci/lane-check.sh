@@ -5,8 +5,7 @@
 #   then reported but not required to equal the frozen value.
 # Checks: typecheck (tsconfig.json, tsconfig.repo.json); biome lint of the
 # changed lintable files; SVG corpus digest (must be 941988ad53012461 with 0 errors); the test
-# files under src/__tests__ and eval/ related to the change, in the default (Basalt) and
-# current-pipeline (AM_TEST_BACKEND=current) modes; and, when anything under src outside src/__tests__ changed,
+# files under src/__tests__ and eval/ related to the change; and, when anything under src outside src/__tests__ changed,
 # the heap kept per render (probe/cold.mjs heap, about a minute). "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
 # changed module's basename, test files importing a changed module (direct imports, by grep),
@@ -24,8 +23,6 @@ FROZEN=941988ad53012461
 REQUIRED='src/__tests__/scene-work-limits.test.ts src/__tests__/paint-certification.test.ts'
 wt=$(realpath "$1"); outputChange=0
 case "${2:-}" in '') ;; --output-change) outputChange=1;; *) echo "lane-check: unknown option $2" >&2; exit 2;; esac
-# The run sets each pipeline itself; one inherited from the shell would replace the default one.
-[ -z "${AM_TEST_BACKEND:-}" ] || { echo "lane-check: unset AM_TEST_BACKEND ($AM_TEST_BACKEND)" >&2; exit 2; }
 cd "$wt" || exit 2
 sha=$(git rev-parse --short=9 HEAD); dirty=$(git status --porcelain --untracked-files=no | grep -q . && echo +dirty)
 out=$OUT/lanes/$(basename "$(dirname "$wt")")-$(basename "$wt")-$sha$dirty; rm -rf "$out"; mkdir -p "$out"
@@ -81,21 +78,17 @@ related=$(printf '%s\n' "$related" | grep . | sort -u | while read -r f; do [ -f
 printf '%s\n' "$related" > "$out/tests.txt"
 
 if [ -n "$related" ]; then
-  for mode in default current; do
-    env=(AM_TEST_BACKEND=default); [ $mode = current ] && env=(AM_TEST_BACKEND=current)
-    rc=0; env "${env[@]}" bun test --timeout 120000 --parallel=$PAR $related --reporter=junit --reporter-outfile="$out/tests-$mode.xml" > "$out/tests-$mode.log" 2>&1 || rc=$?
-    counts=$(bun "$CI/junit-failures.ts" "$out/tests-$mode.xml" "$out/tests-$mode.log" "$out/tests-$mode")
-    note "$([ $rc -eq 0 ] && echo PASS || echo FAIL) tests ($mode, $(echo "$related" | wc -l) files): $counts"
-  done
+  rc=0; bun test --timeout 120000 --parallel=$PAR $related --reporter=junit --reporter-outfile="$out/tests.xml" > "$out/tests.log" 2>&1 || rc=$?
+  counts=$(bun "$CI/junit-failures.ts" "$out/tests.xml" "$out/tests.log" "$out/tests")
+  note "$([ $rc -eq 0 ] && echo PASS || echo FAIL) tests ($(echo "$related" | wc -l) files): $counts"
 else note "SKIP tests (no related test files)"; fi
 
 echo "lane-check $sha$dirty  $wt   logs: $out"
 cat "$summary"
-for mode in default current; do
-  [ -s "$out/tests-$mode.failures" ] || continue
-  echo "-- failing tests ($mode); a failure that also fails on $BASE is pre-existing:"
-  cut -f1,2 "$out/tests-$mode.details" | sed 's/^/   /'
-done
+if [ -s "$out/tests.failures" ]; then
+  echo "-- failing tests; a failure that also fails on $BASE is pre-existing:"
+  cut -f1,2 "$out/tests.details" | sed 's/^/   /'
+fi
 grep -q '^FAIL typecheck tsconfig.json' "$summary" && { echo "-- typecheck-core.log (head):"; grep -m20 'error TS' "$out/typecheck-core.log"; }
 grep -q '^FAIL typecheck tsconfig.repo.json' "$summary" && { echo "-- typecheck-repo.log (head):"; grep -m20 -E 'error|Error' "$out/typecheck-repo.log"; }
 grep -q '^FAIL biome' "$summary" && { echo "-- lint.log (head):"; head -30 "$out/lint.log"; }
