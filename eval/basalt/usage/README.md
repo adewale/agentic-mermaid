@@ -3,7 +3,9 @@
 What a person or an agent waits for when they use a Mermaid renderer the way
 it is really used, on the repository's real diagrams (`realDiagrams`: the
 pinned official syntax examples and the user-issue fixtures; see
-`docs/contributing/diagram-quality.md` §1).
+`docs/contributing/diagram-quality.md` §1), compared with Mermaid 13, Pele,
+Beautiful Mermaid (BM) and Zombie Mermaid (ZM), and with Agentic Mermaid's
+main before Basalt (AM Main).
 
 ## Edit sequences (frozen format)
 
@@ -29,5 +31,16 @@ each object has exactly these three keys, in this order:
 Lines are in corpus order. A line is written only for a diagram that received
 at least one edit, so `steps` has two or more entries (about nine: the source
 and eight edits). Every project renders exactly these strings. A sidecar
-`<out>.coverage.json` gives, per family, how many diagrams got sequences and
-why the others did not.
+`<out>.coverage.json` gives, per family, how many diagrams got sequences, the
+edits applied, and why the others did not. `--quick` keeps every eighth
+diagram.
+
+Each edit is one call of `applyOps` in source-preserving mode, the core of the
+MCP `mutate` tool an agent calls: one or two typed ops (add a node and an edge
+to it, rename a label, add an edge, retarget an edge, change the direction,
+delete a node, style a node; each family's own equivalents). An edit counts
+only if it applies, changes the text, and the result parses and renders in
+Agentic Mermaid. The planner prefers the scheduled kind of edit, then any
+other, and stops a sequence when none applies. Targets are chosen by a hash of
+the diagram id and step: the same checkout writes the same bytes.
+
