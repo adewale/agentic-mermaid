@@ -365,6 +365,14 @@ read **Breaking changes** before upgrading.
   directive, and `verify` names it (`INEFFECTIVE_CONFIG`, field
   `classDef hot.fill`). The same value on anything drawn is still refused.
 
+- **A Gantt `todayMarker` style is read once, whatever the date.** A
+  `stroke-dasharray`, `opacity` or `stroke-width` the today line cannot be
+  drawn with is now refused in every output and by `verify` (`RENDER_FAILED`,
+  origin `source`). Before, it failed only an SVG or PNG whose date fell
+  inside the chart, as a bad `stroke` already did for every date.
+  `GanttModel.todayMarker.style` and the layout's `todayMarkerStyle` hold the
+  admitted declarations (`{ applied, ignored }`) instead of the source text.
+
 - **Rendering no longer runs the built-in backends' SVG conformance.** The
   first draw of every process used to check the built-in backend; the test
   suite and the built-package check now do it. `registerBackend` still checks

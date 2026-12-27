@@ -11,14 +11,19 @@
 //      (GANTT_TODAY_MARKER_STYLE_PROPS); anything else is REPORTED, not
 //      silently dropped: verify names it via INEFFECTIVE_CONFIG
 //      (`todayMarker.<prop>`).
-//   2. paint admission — the effective stroke must be a drawable authored
-//      color, and the effective stroke width within the Scene extent, with
-//      the same named refusals as other source style directives.
-//   3. value sanitation — non-color line properties retain their bounded
+//   2. value sanitation — non-color line properties retain their bounded
 //      character policy; rejected values are reported like unwired ones.
+//   3. admission — the effective stroke must be a drawable authored color,
+//      with the same named refusal as other source style directives, and
+//      every other applied value one the Scene can draw.
+//
+// The Gantt parser runs this once, whatever the clock: a marker the supplied
+// date does not reach refuses the same source as one it does. The model,
+// layout, both outputs and verify read the record it returns.
 // ============================================================================
 
 import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
+import { SceneValidationError, validatePaint, type SceneValidationDiagnostic } from '../scene/scene-validation-core.ts'
 
 /** Wired todayMarker payload properties (everything else lints). */
 export const GANTT_TODAY_MARKER_STYLE_PROPS = ['stroke', 'stroke-width', 'opacity', 'stroke-dasharray'] as const
@@ -50,5 +55,8 @@ export function parseTodayMarkerStyle(payload: string): GanttTodayMarkerStyle {
     }
     applied.push([prop, value])
   }
+  const paint = Object.fromEntries(applied), problems: SceneValidationDiagnostic[] = []
+  validatePaint({ strokeWidth: paint['stroke-width'], strokeDasharray: paint['stroke-dasharray'], opacity: paint.opacity }, 'todayMarker', problems)
+  if (problems.length > 0) throw new SceneValidationError(problems)
   return { applied, ignored }
 }

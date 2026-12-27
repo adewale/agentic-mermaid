@@ -16,7 +16,7 @@ import { deferredDependency } from '../layout/certification-error.ts'
 
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
-import { GANTT_TODAY_MARKER_STYLE_PROPS, parseTodayMarkerStyle } from '../gantt/today-marker.ts'
+import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
@@ -470,9 +470,7 @@ function ganttTodayMarkerWarnings(d: ValidDiagram): LayoutWarning[] {
   try {
     const normalized = normalizeMermaidSource(d.canonicalSource)
     const model = applyGanttFrontmatterConfig(parseGanttModel(normalized.lines), normalized.frontmatter)
-    const payload = model.todayMarker?.style
-    if (payload === undefined) return []
-    return [...parseTodayMarkerStyle(payload).ignored].sort().map(prop => ({
+    return [...model.todayMarker?.style?.ignored ?? []].sort().map(prop => ({
       code: 'INEFFECTIVE_CONFIG',
       field: `todayMarker.${prop}`,
       message: `Gantt todayMarker style property "${prop}" is accepted for Mermaid compatibility but is not applied to the today line (wired, sanitized properties: ${GANTT_TODAY_MARKER_STYLE_PROPS.join(', ')}).`,

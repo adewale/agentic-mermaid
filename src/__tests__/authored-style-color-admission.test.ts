@@ -351,12 +351,9 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
       const drawn = VALUES.map(value => {
         const source = make(`fill:#f96,${property}:${value}`), svg = onBothDrawings(source)
         const letter = svg === without ? '=' : svg.startsWith('<svg') ? 'D' : svg[0]!
-        // Verify draws no today line, so it cannot refuse one, here or on main.
-        if (family !== 'gantt todayMarker') {
-          const { ok, warnings } = verifyMermaid(source)
-          expect(ok, source).toBe(letter === '=' || letter === 'D')
-          if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
-        }
+        const { ok, warnings } = verifyMermaid(source)
+        expect(ok, source).toBe(letter === '=' || letter === 'D')
+        if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
         return letter
       }).join('')
       expect(drawn, `${family} ${property}`).toBe(main.replaceAll('T', 'R'))

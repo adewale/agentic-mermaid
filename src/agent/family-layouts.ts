@@ -318,7 +318,7 @@ export function ganttScheduleWarning(d: ValidDiagram): LayoutWarning | null {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     if (message.startsWith('GANTT_EMPTY')) return { code: 'EMPTY_DIAGRAM' }
-    // A refused todayMarker paint (color or stroke width) is the author's.
+    // A refused todayMarker style value is the author's.
     return e instanceof AuthoredStyleColorError || e instanceof SceneValidationError
       ? { code: 'RENDER_FAILED', reason: message, origin: 'source' }
       : { code: 'UNRESOLVABLE_SCHEDULE', reason: message }
