@@ -4279,7 +4279,7 @@ New since 41d747992: the round-43 fixes, and decision 92(4), (8), (11) and (12) 
 - Suggested change: groups get their own style resolver (classes, then `style`, never `default`) used by the three group callers; the `classed('default')` check skips node records whose id is a group.
 - How to confirm: a row in the `classDef default styles every node and nothing else` table of `src/__tests__/renderer-css-classes.test.ts` for `sg[Box] --> A` with `subgraph sg`, expecting no default paint on `group-rect:sg`; it fails at 8b07844d0.
 
-Response:
+Response: fixed in fe6ab1aed (merged on basalt-backend): groups resolve their style with `resolveGroupInlineStyle` (classes, then `style`, never `default`) in `prepare.ts`, `lanes.ts` and the ASCII converter; the `default` check in `style-props.ts` skips node records whose id is a group. The example now paints only A and B (integrator's run). Group rows for Flowchart and Swimlane fail on b8e1d64b2.
 
 ### R44-2. Minor. State start, end and fork/join markers take authored paint in terminal output but not in SVG; a bad value in `classDef default` is refused where nothing drawn uses it
 
@@ -4289,4 +4289,4 @@ Response:
 - Suggested change: one predicate, "this State pseudo-state takes no authored paint", read by the SVG painter and the ASCII converter, with `takesDefaultClass` derived from it (cross-examination: marking each pseudo-state `noDefaultClass` fixes the default case but not the explicit-class one).
 - How to confirm: at the `renderer-css-classes` boundary, compare which `data-id`s take paint in SVG and ASCII (html) for `classDef default` and for `class f hot`; a row where `[*] --> [*]` with `classDef default fill:notacolor` draws and `verify` reports the style unused. The default rows fail at 8b07844d0; the `class f hot` row also fails at 41d747992.
 
-Response:
+Response: fixed in fe6ab1aed: one predicate, `takesAuthoredPaint` (false for state start, end, fork and join), in `src/shared/graph-classes.ts`, read through `resolveNodeInlineStyle` by SVG and ASCII; `takesDefaultClass` derives from it and the unused-style check follows it. `[*] --> [*]` with `classDef default fill:notacolor` draws (integrator's run), and an explicit `class` or `style` on a fork or join no longer colours it in ASCII, as in SVG; a bad value that reaches only a marker draws with `INEFFECTIVE_CONFIG`. Marker rows for default, class and style fail on b8e1d64b2. Full suite 21,264 pass; 0 of 656 real diagrams change.
