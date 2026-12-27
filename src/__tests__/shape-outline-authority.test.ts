@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { FLOWCHART_V11_SHAPES } from '../flowchart-shapes.ts'
 import { renderMermaidSVG } from '../index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid } from '../parser.ts'
-import { applyRouteContracts, auditRouteContracts, shapePorts } from '../route-contracts.ts'
+import { auditRouteContracts, shapePorts } from '../route-contracts.ts'
 import { renderedEndpointContact } from '../rendered-endpoint-diagnostics.ts'
 import { clipEdgeToShape, isOutwardShapeApproach, trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { paintsNodeFill, pointOnRoutingBoundary, pointOnShapeSide, shapeOutline, shapeRoutingProfile } from '../shape-outline.ts'
-import { resolveRenderStyle } from '../styles.ts'
 import type { NodeShape, PositionedNode } from '../types.ts'
+import { runRouteGraphStages } from '../basalt/graph/route/pipeline.ts'
+import { applyDirectRouteContracts } from '../basalt/graph/route/contracts.ts'
+import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 
 const PAINT = { fill: '#fff', stroke: '#000', strokeWidth: '1' }
 const node = (shape: PositionedNode['shape'], semanticShape?: string): PositionedNode => ({
@@ -173,7 +174,7 @@ describe('canonical shape outline authority', () => {
       expect(renderedEndpointContact(ellipse, point, .5)).toEqual({ policy: 'exact', onBoundary: true })
     }
     expect(renderedEndpointContact(ellipse, { x: 110, y: 22 }, .5).onBoundary).toBe(false)
-    const positioned = layoutGraphSync(parseMermaid('flowchart LR\nA(-a wide ellipse label-) --> B[Done]'), { graphLayout: {} })
+    const positioned = graphLayout('flowchart LR\nA(-a wide ellipse label-) --> B[Done]', { graphLayout: {} }).layout.positioned
     const source = positioned.nodes.find(candidate => candidate.id === 'A')!
     expect(positioned.edges[0]!.points[0]).toEqual(shapePorts(source).E)
     const text = source.labelBlock!
@@ -394,7 +395,7 @@ describe('canonical shape outline authority', () => {
   })
 
   test('the settled route pipeline cannot restore a small circle bounding-box port', () => {
-    const graph = layoutGraphSync(parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }'))
+    const graph = graphLayout('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }').layout.positioned
     const target = graph.nodes.find(candidate => candidate.id === 'B')!
     const endpoint = graph.edges[0]!.points.at(-1)!
     expect(endpoint.x).toBeCloseTo(target.x + target.width / 2 - 7, 8)
@@ -402,8 +403,8 @@ describe('canonical shape outline authority', () => {
   })
 
   test('the final route audit independently rejects a small-circle bounding-box endpoint', () => {
-    const source = parseMermaid('flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }')
-    const positioned = structuredClone(layoutGraphSync(source))
+    const text = 'flowchart LR\n  A[Source] --> B@{ shape: sm-circ, label: "" }', source = parseMermaid(text)
+    const positioned = structuredClone(graphLayout(text).layout.positioned)
     const target = positioned.nodes.find(candidate => candidate.id === 'B')!
     // The unlabelled symbol fills its box, so the box corner is off the circle.
     positioned.edges[0]!.points[positioned.edges[0]!.points.length - 1] = { x: target.x, y: target.y }
@@ -415,7 +416,7 @@ describe('canonical shape outline authority', () => {
   })
 
   test('the settled route pipeline uses painted State pseudostate radii', () => {
-    const graph = layoutGraphSync(parseMermaid('stateDiagram-v2\n  direction LR\n  [*] --> Ready\n  Ready --> [*]'))
+    const graph = graphLayout('stateDiagram-v2\n  direction LR\n  [*] --> Ready\n  Ready --> [*]').layout.positioned
     const nodeMap = new Map(graph.nodes.map(candidate => [candidate.id, candidate]))
     for (const edge of graph.edges) {
       const source = nodeMap.get(edge.source)!
@@ -438,41 +439,47 @@ describe('canonical shape outline authority', () => {
     const failures: string[] = []
 
     for (const direction of directions) for (const semanticShape of Object.keys(FLOWCHART_V11_SHAPES)) {
-      const graph = parseMermaid(`flowchart ${direction}\n  A[Source] --> B@{ shape: ${semanticShape}, label: "X" }`)
-      const positioned = structuredClone(layoutGraphSync(graph))
-      const edge = positioned.edges[0]!
-      const source = positioned.nodes.find(candidate => candidate.id === 'A')!
-      const target = positioned.nodes.find(candidate => candidate.id === 'B')!
+      const text = `flowchart ${direction}\n  A[Source] --> B@{ shape: ${semanticShape}, label: "X" }`
       const [sourceSide, targetSide] = sides(direction)
-      const start = shapePorts(source)[sourceSide]
-      const end = shapePorts(target)[targetSide]
       const horizontal = direction === 'LR' || direction === 'RL'
       const main = horizontal ? 'x' : 'y'
       const cross = horizontal ? 'y' : 'x'
       const point = (m: number, c: number) => horizontal ? { x: m, y: c } : { x: c, y: m }
-      const m1 = start[main] + (end[main] - start[main]) * .3
-      const m2 = start[main] + (end[main] - start[main]) * .7
-      const displaced = start[cross] + 5
-      edge.points = [start, point(m1, start[cross]), point(m1, displaced), point(m2, displaced), point(m2, end[cross]), end]
+      // Basalt's routed storage, with its one route displaced into a jog that
+      // its route-contract stage shortens again.
+      withPlacedRoutes(text, ({ state, tracks }) => {
+        runRouteGraphStages(state, tracks)
+        const edge = state.edges[0]!
+        const shape = (owner: number) => state.lanes.nodeShape(state.nodes.findIndex(candidate => candidate.owner === owner))
+        const source = shape(edge.from), target = shape(edge.to)
+        const start = shapePorts(source)[sourceSide]
+        const end = shapePorts(target)[targetSide]
+        const m1 = start[main] + (end[main] - start[main]) * .3
+        const m2 = start[main] + (end[main] - start[main]) * .7
+        const displaced = start[cross] + 5
+        state.setRoute(0, [start, point(m1, start[cross]), point(m1, displaced), point(m2, displaced), point(m2, end[cross]), end])
 
-      applyRouteContracts(positioned, graph, new Set(), resolveRenderStyle({}))
-      for (const [which, endpoint, owner, side] of [
-        ['source', edge.points[0]!, source, sourceSide],
-        ['target', edge.points.at(-1)!, target, targetSide],
-      ] as const) {
-        const profile = shapeRoutingProfile(owner)
-        if (profile.boundary.kind === 'envelope' || profile.boundary.kind === 'none') continue
-        const lane = horizontal ? endpoint.y : endpoint.x
-        const expected = pointOnShapeSide(profile, side, lane)
-        if (!expected || Math.hypot(endpoint.x - expected.x, endpoint.y - expected.y) > .01) {
-          failures.push(`${direction}/${semanticShape}/${which}`)
+        applyDirectRouteContracts(state)
+        const points = state.pathPoints(edge.path)
+        for (const [which, endpoint, owner, side] of [
+          ['source', points[0]!, source, sourceSide],
+          ['target', points.at(-1)!, target, targetSide],
+        ] as const) {
+          const profile = shapeRoutingProfile(owner)
+          if (profile.boundary.kind === 'envelope' || profile.boundary.kind === 'none') continue
+          const lane = horizontal ? endpoint.y : endpoint.x
+          const expected = pointOnShapeSide(profile, side, lane)
+          if (!expected || Math.hypot(endpoint.x - expected.x, endpoint.y - expected.y) > .01) {
+            failures.push(`${direction}/${semanticShape}/${which}`)
+          }
+          const independent = renderedEndpointContact(owner, endpoint, .5)
+          if (independent.policy !== 'none' && !independent.onBoundary) {
+            failures.push(`${direction}/${semanticShape}/${which}/independent`)
+          }
         }
-        const independent = renderedEndpointContact(owner, endpoint, .5)
-        if (independent.policy !== 'none' && !independent.onBoundary) {
-          failures.push(`${direction}/${semanticShape}/${which}/independent`)
-        }
-      }
-      if (auditRouteContracts(positioned, graph).some(finding => finding.code === 'ROUTE_SHAPE_MISANCHOR')) {
+      })
+      // The public layout's own route passes the independent audit too.
+      if (auditRouteContracts(graphLayout(text).layout.positioned, parseMermaid(text)).some(finding => finding.code === 'ROUTE_SHAPE_MISANCHOR')) {
         failures.push(`${direction}/${semanticShape}/audit`)
       }
     }

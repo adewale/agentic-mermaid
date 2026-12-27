@@ -28,8 +28,9 @@
 
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const TOL = 2 // px
 
@@ -67,7 +68,7 @@ function crossCenter(n: { x: number; y: number; width: number; height: number },
 
 function measureFanIn(c: FanInCase) {
   const graph = parseMermaid(c.src)
-  const pos = layoutGraphSync(graph)
+  const pos = graphLayout(c.src).layout.positioned
   const nm = new Map(pos.nodes.map(n => [n.id, n]))
   const hub = nm.get(c.hub)!
   const incoming = pos.edges.filter(e => e.target === c.hub)
@@ -127,8 +128,7 @@ const SINGLE_INPUT_CASES: SingleInputCase[] = [
 describe('labelled source into a SINGLE-input target: still straight at mid-port (unchanged)', () => {
   for (const c of SINGLE_INPUT_CASES) {
     test(`${c.name} — ${c.source} exits mid-port as a straight line`, () => {
-      const graph = parseMermaid(c.src)
-      const pos = layoutGraphSync(graph)
+      const pos = graphLayout(c.src).layout.positioned
       const src = pos.nodes.find(n => n.id === c.source)!
       const out = pos.edges.filter(e => e.source === c.source)
       expect(out.length).toBe(1)

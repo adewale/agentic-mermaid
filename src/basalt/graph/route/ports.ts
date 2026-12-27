@@ -1,5 +1,6 @@
 import { seatCaptionGeometry } from '../../../layout/label-seat.ts'
-import { placementPortPitches, stateNoteRoomFromFrames } from '../../../layout-engine.ts'
+import { placementPortPitches } from '../place/setup.ts'
+import { stateNoteRoomFromFrames } from '../../../layout/state-note-seats.ts'
 import { alignPortLaneGeometry, admitPortLaneGeometry, portLaneRouteChanged, withinPortLaneGeometryBudget } from '../../../layout/passes/port-lanes.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
 import { seatMeetingGeometry } from '../../../layout/passes/arrival-slots.ts'

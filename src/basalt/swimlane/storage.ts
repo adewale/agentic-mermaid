@@ -12,7 +12,6 @@ import { retainGraphTextRead } from '../../layout/graph-measurement.ts'
 import { bundledLabelCandidatesGeometry } from '../../layout/passes/bundled-labels.ts'
 import { segmentTouchesLabelBox } from '../../layout/passes/parallel-lanes.ts'
 import { translateGraphOriginGeometry } from '../../layout/route-geometry.ts'
-import { translateGraphGeometryY } from '../../layout-engine.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { graphGroupHeaderFromBlock, routeEntersOrLeavesGroup } from '../../graph-group-header.ts'
 import { layoutHeaderRouteFindings } from '../../layout/final-geometry-read.ts'
@@ -305,4 +304,21 @@ class SwimlaneGeometry {
  * reaches it on demand in the lazy browser build, a swimlane diagram directly. */
 export function createSwimlaneStorage(lanes: typeof layoutSwimlaneGeometry, graph: MermaidGraph, options: SwimlaneOptions = {}, diagramTitle?: string, source = '') {
   return produceSwimlane(graph, (channelled, gaps) => lanes<Node, Group, Edge, SwimlaneGeometry>(graph, options, diagramTitle, channelled, gaps, style => new SwimlaneGeometry(style, source).access()).result())
+}
+
+/** Original uniform title translation, without a positioned graph facade. */
+function translateGraphGeometryY<Node, Edge, Group, Note>(read: {
+  nodes(): readonly Node[]; groups(): readonly Group[]; edges(): readonly Edge[]; notes(): readonly Note[]
+  children(group: Group): readonly Group[]
+  move(subject: Node | Group | Note, dy: number): void
+  translate(edge: Edge, dx: number, dy: number): void
+}, dy: number): void {
+  const moveGroup = (group: Group): void => {
+    read.move(group, dy)
+    for (const child of read.children(group)) moveGroup(child)
+  }
+  for (const node of read.nodes()) read.move(node, dy)
+  for (const group of read.groups()) moveGroup(group)
+  for (const edge of read.edges()) read.translate(edge, 0, dy)
+  for (const note of read.notes()) read.move(note, dy)
 }

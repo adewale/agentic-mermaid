@@ -33,8 +33,8 @@ Status: living contract for the flowchart-family elevation
 Last updated: 2026-09-28.
 
 Flowchart is the flagship family: the legacy `src/parser.ts` grammar feeds the
-ELK layout engine (`src/layout-engine.ts`), the SceneGraph SVG renderer
-(`src/renderer.ts`), the ASCII grid, and the structured agent body
+Basalt layout (`src/basalt/graph/`), which Basalt's Scene paint draws, the
+ASCII grid, and the structured agent body
 (`src/agent/flowchart-body.ts`). This document records the contracts added by
 the elevation; the parser conformance floor lives in
 [flowchart-parser-conformance.md](./flowchart-parser-conformance.md).

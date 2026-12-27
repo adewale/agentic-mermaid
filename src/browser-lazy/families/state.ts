@@ -1,4 +1,7 @@
-import { loadNativeGraphicalRenderer } from '../native-graphical.ts'
+// Basalt for Flowchart and State, imported statically: the family has no other
+// layout, so every request of it needs Basalt, and a dynamic import would only
+// fetch it one request later.
+import { renderStagedGraph } from '../../basalt/flowchart-state.ts'
 import descriptorData from '../generated/descriptors/state.ts'
 import { createBrowserFamilyDescriptor } from '../family.ts'
 import { STATE_SVG_HOOKS } from '../../svg-family-hooks/state.ts'
@@ -11,5 +14,5 @@ export default createBrowserFamilyDescriptor(descriptorData, STATE_SVG_HOOKS)
 
 /** Internal provider, used only by the captured async staging selection. */
 export function resolveNativeGraphicalRenderer() {
-  return loadNativeGraphicalRenderer()
+  return Promise.resolve(renderStagedGraph)
 }

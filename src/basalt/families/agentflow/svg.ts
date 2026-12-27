@@ -2,17 +2,14 @@ import type { ResolvedRenderRequest } from '../../../render-contract.ts'
 import { resolvedRenderExecutionPlanOf } from '../../../render-contract.ts'
 import type { OutputSecurityDiagnostic } from '../../../output-security.ts'
 import type { ResolvedGraphicalExecution } from '../../../graphical-render.ts'
-import { isOwnedFamily } from '../../../experimental/owned-family.ts'
-import { isOriginalEnrolledDefaultBackend } from '../../../scene/backend.ts'
 import { sceneAssertionsEnabled } from '../../../scene/assertions.ts'
-import { graphicalStagingOutput } from '../../../graphical-staging-policy.ts'
+import { graphicalStagingEligible } from '../../../graphical-staging-policy.ts'
 import { effectiveFamilyLayoutContext } from '../../../layout/family-layout-context.ts'
 import { withGraphLayoutDecisionObserver } from '../../../layout/backend.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../../positioning.ts'
 import { withTextMeasurementExecution } from '../../../text-measurement-profile.ts'
 import { measureRenderStage, withRenderStageContinuation } from '../../../render-stages.ts'
 import { observeCache } from '../../../performance-observations.ts'
-import { AGENTFLOW_SVG_HOOKS } from '../../../svg-family-hooks/agentflow.ts'
 import { withWrittenGraphSvgPaint } from '../../svg/graph-document.ts'
 import { authoredWidthsWritable } from '../../graph/authored-widths.ts'
 import { withPreparedRouteProducer } from '../../graph/prepared-producer.ts'
@@ -20,15 +17,12 @@ import { withCheckedColdRouteGraph } from '../../graph/checked-route.ts'
 import { routeFinalCheck } from '../../graph/final-fields.ts'
 import { agentflowRouteSource } from './layout.ts'
 
-/** The original staging predicate, for the Agentflow family's own hooks.
- * Agentflow has no viewport search of its own, so a viewport request keeps
- * the original path. */
+/** The shared staging predicate. Scene assertions switched on for the whole
+ * process also decline, so those runs cross-check the family's Scene.
+ * Agentflow has no viewport search of its own, so a viewport request takes
+ * the Scene drawing. */
 export function agentflowStagingEligible(request: ResolvedRenderRequest): boolean {
-  const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  if (!graphicalStagingOutput(request) || plan.mode !== 'scene' || sceneAssertionsEnabled(request)
-    || !isOwnedFamily(family) || plan.backend?.inputName !== 'default' || !isOriginalEnrolledDefaultBackend(plan.backend.backend)) return false
-  if (family.id !== 'agentflow' || family.layout !== AGENTFLOW_SVG_HOOKS.layout || family.lowerScene !== AGENTFLOW_SVG_HOOKS.lowerScene) return false
-  return !(request.renderOptions.layoutSafety === 'strict' || request.renderOptions.graphLayout?.viewport)
+  return graphicalStagingEligible(request, 'agentflow') && !sceneAssertionsEnabled(request) && !request.renderOptions.graphLayout?.viewport
 }
 
 export function renderStagedAgentflow(request: ResolvedRenderRequest, diagnostics: OutputSecurityDiagnostic[]): ResolvedGraphicalExecution | undefined {

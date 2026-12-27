@@ -2,7 +2,7 @@
 // `direction TB|TD|BT|LR|RL` statement grammar — one copy, three consumers
 // (class render parser, ER render parser, and any future family that adopts
 // upstream's direction statement). The DIRECTION VALUES map to ELK through
-// layout-engine's directionToElk, so statement parsing and direction→ELK
+// directionToElk (layout/backend.ts), so statement parsing and direction→ELK
 // mapping each live in exactly one place (P1/P6).
 // ============================================================================
 

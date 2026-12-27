@@ -7,8 +7,7 @@ import { frontmatterTitle } from '../../../mermaid-source.ts'
 import { checkAllGraphAuthoredStyles } from '../../../shared/style-props.ts'
 import type { MermaidGraph, PositionedGraph } from '../../../types.ts'
 import { layoutFamilyGraph } from '../../graph/family-graph.ts'
-import { routePositionedGraph } from '../../graph/final-fields.ts'
-import { retainRouteDrawing } from '../../graph/retained-drawing.ts'
+import { retainedRoutePositionedGraph } from '../../graph/retained-drawing.ts'
 import type { RouteProductionOptions } from '../../graph/prepared-producer.ts'
 
 /** The family's source graph and options: the owned parse model or a fresh
@@ -24,6 +23,5 @@ export function agentflowRouteSource(context: FamilyLayoutContext): { graph: Mer
 
 export function layoutAgentflowOnBasalt(context: FamilyLayoutContext): PositionedGraph {
   const { graph, options } = agentflowRouteSource(context)
-  return layoutFamilyGraph(graph, options, frontmatterTitle(context.source.frontmatter),
-    read => retainRouteDrawing({ drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) }, routePositionedGraph(read)))
+  return layoutFamilyGraph(graph, options, frontmatterTitle(context.source.frontmatter), retainedRoutePositionedGraph)
 }

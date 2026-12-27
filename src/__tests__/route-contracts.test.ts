@@ -8,11 +8,14 @@ import { passRollbacks } from './helpers/pass-rollbacks.ts'
 import { bendCount, steepArrivals, setRoutePoints } from '../layout/route-geometry.ts'
 import { hasDirectLaneBlocker } from '../layout/route-lanes.ts'
 import { forwardLinkFlags } from '../layout/forward-links.ts'
-import { createLayoutRouteEdges, routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { routeCandidateMarkerBlocker, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { buildRoutePortHints } from '../basalt/graph/place/setup.ts'
-import { parseMermaid } from '../parser.ts'
-import { applyRouteContracts, auditRouteContracts, hasBundleRouteExemption, classifyRoutes, closeRouteContracts, diamondFacetPorts, directLaneBlockers, findLabelSlot, findRouteHitches, laneContextFor, straightLaneFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairLabelsOnSharedTrunks, repairMarkerTerminals, seatClippedGraphCaptions, separateEdgeLabelPills } from '../route-contracts.ts'
+import { withResolvedRouteGraphRequest } from '../basalt/graph/resolved-produce.ts'
+import { withFamilyPlacement } from '../basalt/graph/place-families.ts'
+import { resolveRenderRequestForExecution } from '../render-contract.ts'
+import { layoutParsed as layoutGraphSync, parseMermaid } from './helpers/parsed-layout.ts'
+import { auditRouteContracts, hasBundleRouteExemption, classifyRoutes, diamondFacetPorts, findLabelSlot, findRouteHitches, laneContextFor, recertifyReroutedEdge, shapePorts, simplifyPolyline, repairMarkerTerminals, separateEdgeLabelPills } from '../route-contracts.ts'
+import { applyRouteContracts, closeRouteContracts, directLaneBlockers, repairLabelsOnSharedTrunks, seatClippedGraphCaptions, straightLaneFor } from './helpers/positioned-route-contracts.ts'
 import { seatCaption } from '../layout/label-seat.ts'
 import { assessLayout, countEdgeCrossings, countOpposingRouteOverlaps, countParallelRouteOverlaps, hardViolations, measureRubricMetrics, onShapeOutline } from '../layout-rubric.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
@@ -36,10 +39,10 @@ import { measureLabelConflicts } from '../layout/label-conflicts.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { connector, shape } from '../scene/marks.ts'
 import { certifyScenePaint } from '../scene/paint-certification.ts'
-import { endpointRepairMoves, repairInwardEndpointApproaches, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
+import { endpointRepairMoves, rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
 import { runsAlongOwnBorder } from '../layout/own-border-runs.ts'
 import { bentArrowheads } from '../../eval/quality/score.ts'
-import { alignPortLanes } from '../layout/passes/port-lanes.ts'
+import { alignPortLanes, createLayoutRouteEdges, repairInwardEndpointApproaches } from './helpers/positioned-route-stages.ts'
 import { trimOccludedShapeEndpoint } from '../shape-clipping.ts'
 import { LABEL_ROOM } from '../shape-label-room.ts'
 import { labelSeatPaintContext, labelShafts, shaftBreaksHeader } from '../layout/graph-paint-support.ts'
@@ -1857,20 +1860,22 @@ describe('directLaneBlockers (unit)', () => {
       getOwnPropertyDescriptor() { throw new Error('Unexpected context descriptor read') },
       getPrototypeOf() { throw new Error('Unexpected context prototype read') },
     })
-    const expected = ['axis', 'nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'routeIndex', 'edges']
+    // The caller passes the axis, so the proof itself reads the context from
+    // its node index on.
+    const expected = ['nodeLaneIndexes', 'nodes', 'nodes', 'groups', 'routeChannelGeometry', 'edges']
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+      expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
       expect(trace.splice(0)).toEqual(expected)
     }
     fail = true
     let thrown: unknown
-    try { directLaneBlockers(probe, 50, 0, 100, current) } catch (error) { thrown = error }
+    try { hasDirectLaneBlocker(probe, 50, 0, 100, current, axis) } catch (error) { thrown = error }
     expect(thrown).toBe(sentinel)
-    expect(trace.splice(0)).toEqual(expected.slice(0, 5))
+    expect(trace.splice(0)).toEqual(expected.slice(0, 4))
     fail = false
-    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
     expect(trace).toEqual(expected)
-    for (const malformed of [null, undefined]) expect(() => Reflect.apply(directLaneBlockers, undefined, [probe, 50, 0, 100, malformed, axis])).toThrow(/nodeLaneIndexes/)
+    for (const malformed of [null, undefined]) expect(() => Reflect.apply(hasDirectLaneBlocker, undefined, [probe, 50, 0, 100, malformed, axis])).toThrow(/nodeLaneIndexes/)
   })
 
   it('keeps nested readonly queries on the same context live', () => {
@@ -1887,7 +1892,7 @@ describe('directLaneBlockers (unit)', () => {
     expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(true)
     expect(nested).toEqual([false])
     backing.nodes = []
-    expect(directLaneBlockers(probe, 50, 0, 100, current)).toEqual([])
+    expect(hasDirectLaneBlocker(probe, 50, 0, 100, current, axis)).toBe(false)
   })
 
   it('reports every distinct blocker in discovery order for certificate evidence', () => {
@@ -2033,10 +2038,14 @@ describe('straightenable shape whitelist', () => {
 
   it('service nodes (architecture-projected graphs) straighten like rectangles', () => {
     // The flowchart parser never emits 'service'; architecture graphs do, and
-    // they route through the same layoutGraphSync. Build the graph directly.
+    // Architecture's placement routes them through the graph engine's
+    // candidates (withFamilyPlacement). Build the graph directly.
     const graph = parseMermaid('flowchart LR\n  A[Gateway] --> B[Auth]\n  B --> A')
     for (const node of graph.nodes.values()) node.shape = 'service'
-    const positioned = layoutGraphSync(graph)
+    const positioned = withFamilyPlacement(graph, {}, placement => {
+      const final = placement.produced.state.final
+      return { nodes: placement.drawing.nodes.map(node => ({ id: node.source.id })), edges: final.edges.map((row): PositionedEdge => ({ ...row.presentation, points: [...final.pathPoints(row.path)] })) }
+    })
     expect(positioned.nodes.map(node => node.id).sort()).toEqual([...graph.nodes.keys()].sort())
     expect(positioned.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(graph.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
     expect(isStraightHorizontal(findEdge(positioned.edges, 'A', 'B'))).toBe(true)
@@ -2355,7 +2364,7 @@ describe('straightened certificate finality (fast-check counterexample, pinned)'
   it('does not expose straightened on a final detour', () => {
     // Exercise the default candidate's late detour. Preference exploration
     // can select a different candidate with a valid straight route instead.
-    const positioned = layoutGraphSync(parseMermaid(`flowchart BT
+    const source = `flowchart BT
   N1 -- No --> N4
   N4 -- yes --> N1
   N4 --> N3
@@ -2364,8 +2373,12 @@ describe('straightened certificate finality (fast-check counterexample, pinned)'
   N4 --> N2
   N2 -- yes --> N0
   N1 -- No --> N2
-  N3 -- on error --> N0`), { compareRoutePreferences: false })
-    const e = positioned.edges.find(e => e.source === 'N0' && e.target === 'N2' && e.label === undefined)!
+  N3 -- on error --> N0`
+    // The default candidate as Basalt's producer completes it.
+    const e = withResolvedRouteGraphRequest(resolveRenderRequestForExecution(source, {}, 'svg'), scope => scope.withProducer(producer => {
+      const { state } = producer.produce({ ...producer.options, compareRoutePreferences: false })
+      return state.final.edges.map(row => ({ ...row.presentation, points: state.final.pathPoints(row.path) }))
+    })).find(e => e.source === 'N0' && e.target === 'N2' && e.label === undefined)!
     expect(e.points.length).toBeGreaterThan(2)
     expect(e.routeCertificate?.invariant).toBe('explained-detour')
     expect(e.routeCertificate?.straightened).toBeUndefined()

@@ -3,8 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import type { ElkNode } from 'elkjs'
 import { parseMermaid } from '../parser.ts'
 import { renderMermaidSVG, renderMermaidASCII, parseSequenceDiagram as parseTypedSequenceDiagram } from '../index.ts'
-import { verifyMermaid } from '../agent/index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { layoutMermaidWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { elkLayoutSync } from '../elk-instance.ts'
 import * as elkAdapter from '../elk-instance.ts'
 import * as terminalGrid from '../ascii/grid.ts'
@@ -15,7 +14,7 @@ import { assertMermaidGraphWork, DIAGRAM_WORK_LIMITS, DiagramWorkLimitError } fr
 import { assertLayoutGraphWork } from '../shared/family-work-limits.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
@@ -99,6 +98,17 @@ describe('graph work admission', () => {
     expect(() => renderMermaidSVG(configured)).toThrow(/, with its configuration, exceeds/)
   })
 
+  // Output options are the last field of the request receipt, so their
+  // containers share its node budget with the receipt's internal fields, and
+  // crossing it names the node limit, not the source.
+  test.each([
+    [99_925, /JSON\/config admission: \$\.outputOptions\.regions\[24\]\[3924\] exceeds the aggregate 100000-node limit/],
+    [100_500, /could not be snapshotted: data exceeds the 100000-node aggregate limit at \$\.outputOptions\.regions/],
+  ])('layout output options of %i empty objects cross the receipt node limit', (count, error) => {
+    const regions = Array.from({ length: Math.ceil(count / 4000) }, (_, chunk) => Array.from({ length: Math.min(4000, count - chunk * 4000) }, () => ({})))
+    expect(() => layoutMermaidWithReceipt('flowchart TD\nA-->B', { regions } as never)).toThrow(error)
+  })
+
   test('metadata YAML expansion shares the source budget and retains its resource error', () => {
     const alphabet = Array.from({ length: 0x1900 }, (_, index) => String.fromCharCode(0xe000 + index)).join('')
     const value = alphabet.repeat(20) + '#x;'.repeat(40_000)
@@ -112,16 +122,6 @@ describe('graph work admission', () => {
       expect(verified.checks?.renderability).toBe('failed')
       expect(verified.warnings).toContainEqual({ code: 'RENDER_FAILED', origin: 'source', reason: expect.stringContaining('DIAGRAM_WORK_LIMIT') })
     }
-  })
-
-  test('programmatic graphs are bounded before graph conversion', () => {
-    const graph = parseMermaid('flowchart TD\nA --> B')
-    graph.edges = Array.from({ length: 5001 }, () => ({ ...graph.edges[0]! }))
-    const elk = spyOn(elkAdapter, 'elkLayoutSync').mockImplementation(() => { throw new Error('ELK started before work admission') })
-    try {
-      expect(() => layoutGraphSync(graph)).toThrow(/DIAGRAM_WORK_LIMIT.*edges/)
-      expect(elk).not.toHaveBeenCalled()
-    } finally { elk.mockRestore() }
   })
 
   test('counts existing containers when later source statements add nodes', () => {
@@ -162,7 +162,7 @@ describe('graph work admission', () => {
       }
       const er = parseErDiagram(['erDiagram', 'A'])
       er.groups = Array.from({ length: 5000 }, (_, i) => ({ id: `G${i}`, label: `G${i}`, entityIds: [] }))
-      expect(() => layoutErDiagram(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
+      expect(() => layoutEr(er)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)
       const architecture = parseArchitectureDiagram(['architecture-beta', 'service S[Service]'])
       architecture.services = Array.from({ length: 5001 }, (_, i) => ({ id: `S${i}`, label: 'Service' }))
       expect(() => architectureToMermaidGraph(architecture)).toThrow(/DIAGRAM_WORK_LIMIT.*nodes/)

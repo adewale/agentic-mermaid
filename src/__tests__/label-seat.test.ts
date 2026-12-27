@@ -4,23 +4,25 @@
 
 import { expect, test } from 'bun:test'
 import { layoutMermaidWithReceipt, measureQuality, verifyMermaid } from '../agent/index.ts'
-import { createLayoutRouteEdges, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { leastCostSeat, routeSeats, seatCaption, seatLabel } from '../layout/label-seat.ts'
 import { rerouteEdgesThroughNodes } from '../layout/passes/obstacle-routing.ts'
-import { seatMeetingArrivals } from '../layout/passes/arrival-slots.ts'
+import { seatMeetingGeometry, type TerminalGeometryAccess } from '../layout/passes/arrival-slots.ts'
 import { shiftNodeSetCross } from '../layout/passes/shared.ts'
 import { assignTerminals } from '../layout/terminal-assignment.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
-import { assignBundledFanoutLabels, bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
-import { measureLabelConflicts } from '../layout/label-conflicts.ts'
+import { assignBundledGeometryLabels, bundledLabelCandidates } from '../layout/passes/bundled-labels.ts'
+import { measureLabelGeometryConflicts } from '../layout/label-conflicts.ts'
+import { positionedCaptionAccess } from '../layout/caption-geometry.ts'
 import { calculatePathMidpoint } from '../layout/geometry.ts'
 import { sharedTrunkConflict } from '../layout/route-lanes.ts'
-import { LAYOUT_PIPELINE, layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveRenderStyle } from '../styles.ts'
-import type { PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
+import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 test('point-only seating invokes callbacks in preference order, including repeated seats, until clear', () => {
   const calls: string[] = [], repeat = { x: 1, y: 0 }, clear = { x: 2, y: 0 }
@@ -32,6 +34,48 @@ test('point-only seating invokes callbacks in preference order, including repeat
 })
 
 const style = resolveRenderStyle({})
+
+type CaptionGraph = Parameters<typeof positionedCaptionAccess>[0]
+/** The shared conflict count Basalt's stages read, over positioned rows. */
+const measureLabelConflicts = (graph: CaptionGraph, paint: typeof style, involved?: ReadonlySet<number>) =>
+  measureLabelGeometryConflicts(positionedCaptionAccess(graph, paint), paint, involved)
+/** A fresh roster the layout owns, as route extraction fills it. */
+function createLayoutRouteEdges(paint: typeof style): PositionedEdge[] {
+  const edges: PositionedEdge[] = []
+  bindLayoutRouteEligibility(edges, paint)
+  return edges
+}
+/** Basalt's routing storage at a stage boundary, copied into positioned rows. */
+function positionedView(state: RouteStorage): { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] } {
+  const nodes = state.nodes.map((node, at): PositionedNode => ({ ...state.lanes.nodeShape(at), id: node.source.id, label: node.source.label, shape: node.source.shape }))
+  const edges = state.edges.map((edge): PositionedEdge => ({ ...edge.data, points: state.pathPoints(edge.path).map(point => ({ x: point.x, y: point.y })),
+    labelPosition: edge.label === undefined ? undefined : { x: state.point(edge.label).x, y: state.point(edge.label).y } }) as PositionedEdge)
+  return { nodes, edges, groups: [] }
+}
+/** Seat the arrivals meeting at one point by the shared rule Basalt's port
+ * and rank stages call, over positioned routes. */
+function seatArrivals(nodes: readonly PositionedNode[], edges: PositionedEdge[]): void {
+  let undo: Array<() => void> | undefined
+  const access: TerminalGeometryAccess<PositionedNode, PositionedEdge> = {
+    nodes, edges, id: value => value.id, shape: value => value, edge: value => value, points: value => value.points, label: value => value,
+    setPoints(value, points) { const saved = value.points; undo?.push(() => { value.points = saved }); value.points = points },
+    setLabel(value, label) { const saved = value.labelPosition; undo?.push(() => { value.labelPosition = saved }); value.labelPosition = label },
+    checkpoint() {
+      const previous = undo, writes: Array<() => void> = []
+      undo = writes
+      return () => { for (const write of writes.toReversed()) write(); undo = previous }
+    },
+  }
+  seatMeetingGeometry(access, edges, assignTerminals(edges))
+}
+/** The shared bundled-caption assignment Basalt's fan-out stage calls, with
+ * the one seat rule over positioned rows. */
+function assignBundledLabels(proposed: Array<{ edge: PositionedEdge; points: Point[] }>, graph: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, direction: Direction): boolean {
+  return assignBundledGeometryLabels(proposed, { nodes: graph.nodes, edge: value => value,
+    setLabel(value, point) { value.labelPosition = point },
+    seat(value, preferred) { seatCaption(value, graph, style, preferred) },
+  }, direction, style)
+}
 const node = (id: string, x: number, y: number): PositionedNode => ({ id, label: id, shape: 'rectangle', x, y, width: 40, height: 40 })
 const edge = (source: string, target: string, points: [number, number][], extra: Partial<PositionedEdge> = {}): PositionedEdge =>
   ({ source, target, style: 'solid', hasArrowStart: false, hasArrowEnd: true, points: points.map(([x, y]) => ({ x, y })), ...extra }) as PositionedEdge
@@ -177,41 +221,21 @@ test('a caption beside a joined cross-hierarchy route is seated on that route', 
 // seats that caption too, off the shared run. (Later passes reseat these:
 // the pass boundary is where the seat is observable.)
 test('the link-rank pass seats the captions of the routes it rebuilds', () => {
-  const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'honorLinkRankDistance')!, run = pass.run
   let observed: { at: number; midpoint: number; offRoute: number; onTrunk: string[] } | undefined
-  pass.run = context => {
-    run(context)
+  withRouteStageObserver((pass, state, ran) => {
+    if (pass !== 'honorLinkRankDistance' || !ran) return
+    const context = positionedView(state)
     const index = context.edges.findIndex(value => value.label === 'warnings')
     const captioned = context.edges[index]!, involved = new Set([index])
-    const at = measureLabelConflicts(context, context.style, involved).labelEdge
+    const at = measureLabelConflicts(context, style, involved).labelEdge
     const seat = captioned.labelPosition!
     captioned.labelPosition = calculatePathMidpoint(captioned.points)
-    const midpoint = measureLabelConflicts(context, context.style, involved).labelEdge
+    const midpoint = measureLabelConflicts(context, style, involved).labelEdge
     captioned.labelPosition = seat
     const offRoute = haloGap(captioned, pathOf(captioned))
-    const onTrunk = context.edges.filter(edge => edge.label && sharedTrunkConflict(edge, context.edges, context.style)).map(edge => `${edge.source}->${edge.target}`)
+    const onTrunk = context.edges.filter(edge => edge.label && sharedTrunkConflict(edge, context.edges, style)).map(edge => `${edge.source}->${edge.target}`)
     observed = { at, midpoint, offRoute, onTrunk }
-  }
-  try {
-    layoutGraphSync(parseMermaid(`flowchart BT
-  N0(["validate input"])
-  N1[/"warnings"/]
-  N2[(ok)]
-  N3(["same word ok"])
-  N4[/"a longer label goes here"/]
-  N0 -->|validate input| N1
-  N0 ===>|warnings| N2
-  N0 ---> N2
-  N1 ----> N2
-  N1 -->|a longer label goes here| N3
-  N2 ===>|x| N3
-  N2 ---> N3
-  N2 ----> N4
-  N3 --> N4
-  N3 ===>|retry| N0
-  N3 --->|validate input| N0
-  N4 ----> N0`))
-  } finally { pass.run = run }
+  }, () => graphLayout(CROWDED))
   expect(observed!.at).toBeLessThan(observed!.midpoint)
   // On its route, or beside it with its halo against the thick line.
   expect(observed!.offRoute).toBeLessThanOrEqual(1.5)
@@ -275,7 +299,7 @@ test.each([['alone', undefined], ['beside a labelled sibling', 'to C']])('a bund
   const ac = edge('A', 'C', [[120, 40], [120, 60], [220, 60], [220, 300]], siblingLabel ? { label: siblingLabel } : {})
   const edges = [ab, ac]
   expect(bundledLabelCandidates(ab, ab.points, nodes, 'TD', style)).toEqual([])
-  assignBundledFanoutLabels(edges.map(value => ({ edge: value, points: value.points })), { nodes, edges, groups: [] }, 'TD', style)
+  assignBundledLabels(edges.map(value => ({ edge: value, points: value.points })), { nodes, edges, groups: [] }, 'TD')
   expect(measureLabelConflicts({ nodes, edges }, style)).toMatchObject({ labelNode: 0, labelLabel: 0 })
   expect(onOwnRun(ab.labelPosition!, ab.points.map(({ x, y }) => [x, y] as const))).toBe(true)
 })
@@ -295,7 +319,7 @@ test.each([
     // A dotted arrival from straight above keeps the port; the captioned one
     // takes the slot toward where it comes from, away from its caption.
     const edges = [edge('B', 'T', [[100, -50], [100, 200]], { style: 'dotted' }), captioned]
-    seatMeetingArrivals([target], edges, edges, assignTerminals(edges))
+    seatArrivals([target], edges)
     return captioned
   }],
   ['a run shifted with its node', () => {
@@ -315,7 +339,6 @@ test.each([
 // caption, on the half that moves, moves with it. (The link-rank pass later
 // reseats this caption: the pass boundary is where the carry is observable.)
 test('port-lane centering keeps every caption on the arrival it slides', () => {
-  const pass = LAYOUT_PIPELINE.find(candidate => candidate.id === 'alignPortLanes')!, run = pass.run
   const offRoute = (subject: PositionedEdge): boolean => {
     const label = subject.labelPosition
     if (!subject.label || !label || subject.source === subject.target) return false
@@ -327,13 +350,14 @@ test('port-lane centering keeps every caption on the arrival it slides', () => {
     return distance > allowance(subject)
   }
   const left: string[] = []
-  pass.run = context => {
-    const before = context.edges.map(offRoute)
-    run(context)
-    context.edges.forEach((subject, index) => { if (!before[index] && offRoute(subject)) left.push(`${subject.source}->${subject.target} ${subject.label}`) })
-  }
-  try {
-    layoutGraphSync(parseMermaid(`flowchart BT
+  let before: boolean[] | undefined, aligned = 0
+  // The stage before port-lane alignment ends where it begins.
+  withRouteStageObserver((pass, state, ran) => {
+    if (pass === 'equalizePeerNodeDimensions') before = positionedView(state).edges.map(offRoute)
+    if (pass !== 'alignPortLanes' || !ran) return
+    aligned++
+    positionedView(state).edges.forEach((subject, index) => { if (!before![index] && offRoute(subject)) left.push(`${subject.source}->${subject.target} ${subject.label}`) })
+  }, () => graphLayout(`flowchart BT
   N3{"Node 3"}
   N0 ----> N1
   N0 -->|"yes"| N1
@@ -344,7 +368,7 @@ test('port-lane centering keeps every caption on the arrival it slides', () => {
   N1 ==>|"yes"| N4
   N5 ==>|"retry later"| N3
   N4 ---->|"retry later"| N1`))
-  } finally { pass.run = run }
+  expect(aligned).toBeGreaterThan(0)
   expect(left).toEqual([])
 })
 
@@ -366,7 +390,7 @@ test('a producer does not seat a caption across a group frame when its run has a
 // its halo against that line, nearer its own route than any other.
 test('settled hub captions each sit on or against their own line', () => {
   const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures/mermaid-8878.mmd'), 'utf8')
-  const positioned = layoutGraphSync(parseMermaid(source))
+  const positioned = graphLayout(source).layout.positioned
   for (const caption of positioned.edges.filter(candidate => candidate.label)) {
     const own = haloGap(caption, pathOf(caption))
     // Half its thick (2px) line and a half-pixel gap.

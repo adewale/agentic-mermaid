@@ -10,7 +10,7 @@ import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
 import '../basalt/graph-kit.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 
 const INVALID = [
@@ -226,8 +226,7 @@ describe('authored style color admission (#303, source/typed slice)', () => {
 
 // Review R8-1: node outlines, edge hit strokes and the viewport all read an
 // authored width, so one past the Scene extent is refused by directive where
-// the style is checked, on the default path and on the current pipeline
-// (AM_TEST_BACKEND=current), instead of crashing (1.7e308px) or drawing (2e6px).
+// the style is checked, instead of crashing (1.7e308px) or drawing (2e6px).
 describe('authored stroke width bound (R8-1)', () => {
   const WIDTH_SOURCES = [
     { directive: 'style A', make: (value: string) => `flowchart LR\n  A --> B\n  style A stroke-width:${value}` },
@@ -258,7 +257,9 @@ describe('authored stroke width bound (R8-1)', () => {
 // `main`. Each row is what main (78dc57487) does with VALUES in turn after
 // `fill:#f96`: R refuses with SCENE_VALIDATION_FAILED, W by the font-weight's
 // name, P in the grammar; `=` draws as if the property were not written, and D
-// draws it. T is the one departure: main's untyped RangeError is typed here.
+// draws it. T departs: main's untyped RangeError is typed here. So does Venn's
+// bare `stroke-width:3px`, which main read as `3 px` and refused; it draws as
+// `stroke-width:"3px"` does (docs/project/divergences.md).
 describe('an authored value that cannot be drawn is refused as on main', () => {
   const VALUES = ['zqx', '-5px', '41em', '50%', '5 5zqx', 'url(#zq)', 'var(--zq)', 'calc(1px + 2px)', '3PX', '3.', '3px !important', '3px', '1.5', 'none', 'bold', '0.5', '4 4']
   const FLOW = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '========DDDDD==DD' }
@@ -266,7 +267,7 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
   const CARD = { 'stroke-width': '==DDD===DDDDD==DD', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD' }
   const BLOCK = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD', 'font-size': '=TDDD===DDDDD==DD', 'font-weight': 'WWWWWWWWWDWWDWDWW' }
   const REQUIREMENT = { 'stroke-width': 'RRRPRRDRRPPDPRRPR', 'stroke-dasharray': 'RRRPRRRRRPPRPDRPD', 'font-size': '=TDPD===DPPDP==PD', 'font-weight': 'WWWPWWWWWPPWPWDPW' }
-  const VENN = { 'stroke-width': 'RRRPRPPPRPPRDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
+  const VENN = { 'stroke-width': 'RRRPRPPPRPPDDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
   const NONE = { 'stroke-width': '=================' }
   const TODAY = { 'stroke-width': 'R=RRRRD=RR=DDRRDR', 'stroke-dasharray': 'R=RRRRR=RR=RDDRDD', opacity: 'R=RRRRD=RR=RRRRDR' }
   const ROWS: [string, Record<string, string>, (paint: string) => string][] = [
@@ -300,21 +301,18 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
       return message.includes('font-weight must be') ? 'W' : code === undefined || code === 'syntax' || code === 'PARSE_FAILED' ? `P ${message}` : `${code}: ${message}`
     }
   }
-  const onEverySelection = (source: string): string => {
-    const selected = basaltGraphKitSelection()
-    try {
-      const [current, ...basalt] = (['current', 'kit'] as const).map(selection => { selectBasaltGraphKit(selection); return answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })) })
-      for (const other of basalt) expect(other, source).toBe(current!)
-      return current!
-    } finally { selectBasaltGraphKit(selected) }
+  const onBothDrawings = (source: string): string => {
+    const render = () => answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })), scene = withSceneDrawing(render)
+    expect(render(), source).toBe(scene)
+    return scene
   }
 
   test.each(ROWS)('%s', (family, properties, make) => {
-    const without = onEverySelection(make('fill:#f96'))
+    const without = onBothDrawings(make('fill:#f96'))
     expect(without).toStartWith('<svg')
     for (const [property, main] of Object.entries(properties)) {
       const drawn = VALUES.map(value => {
-        const source = make(`fill:#f96,${property}:${value}`), svg = onEverySelection(source)
+        const source = make(`fill:#f96,${property}:${value}`), svg = onBothDrawings(source)
         const letter = svg === without ? '=' : svg.startsWith('<svg') ? 'D' : svg[0]!
         // Verify draws no today line, so it cannot refuse one, here or on main.
         if (family !== 'gantt todayMarker') {
@@ -341,15 +339,11 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
     ['swimlane', width => `swimlane-beta\nsubgraph L\nA\nend\nA --> B\nstyle B stroke-width:${width}`],
     ['agentflow', width => `agentflow-beta\nA[a] --> B[b]\nstyle B stroke-width:${width}`],
   ])('a width only the positioned path can draw costs one layout: %s', (_name, make) => {
-    const selected = basaltGraphKitSelection()
     const passes = (width: string) => {
       const counts = { elk: 0, drawing: 0 }
-      withRenderStageObserver(({ stage }) => { if (stage === 'elk' || stage === 'drawing') counts[stage]++ }, () => renderMermaidSVG(`${make(width)}\n%% ${basaltGraphKitSelection()}`))
+      withRenderStageObserver(({ stage }) => { if (stage === 'elk' || stage === 'drawing') counts[stage]++ }, () => renderMermaidSVG(`${make(width)}`))
       return counts
     }
-    try {
-      selectBasaltGraphKit('kit')
-      expect(passes('var(--w)')).toEqual(passes('3px'))
-    } finally { selectBasaltGraphKit(selected) }
+    expect(passes('var(--w)')).toEqual(passes('3px'))
   })
 })

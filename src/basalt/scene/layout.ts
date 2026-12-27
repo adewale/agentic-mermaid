@@ -6,9 +6,11 @@ import type { NormalizedMermaidSource } from '../../mermaid-source.ts'
 import { retainRequestGraphLayoutDecision, withRequestLayoutOptimization } from '../../positioning.ts'
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../../render-contract.ts'
 import { routeFinalCheck, routeFinalResult, swimlaneFinalCheck, swimlaneFinalResult } from '../graph/final-fields.ts'
+import { retainRouteDrawing } from '../graph/retained-drawing.ts'
+import type { RouteDrawingData } from '../svg/route-graph-source.ts'
 import { prepareCertifiedColdRouteGraph } from '../graph/resolved-candidate.ts'
 import { withResolvedRouteGraphLayoutRequest } from '../graph/resolved-produce.ts'
-import { withStagedGraphLayout, type StagedGraphLayout } from './selection.ts'
+import type { StagedGraphLayout } from './selection.ts'
 
 /**
  * Basalt's Scene adapter for Flowchart and State: the selected, certified
@@ -22,6 +24,12 @@ import { withStagedGraphLayout, type StagedGraphLayout } from './selection.ts'
  * the old layout finishes its fresh result (frozen only under Scene
  * assertions); a Swimlane graph stays editable.
  */
+/** The result's view keeps the rows it was written from, for its drawing. */
+function retained(value: Required<FinalSourceValue>, data: RouteDrawingData): Required<FinalSourceValue> {
+  retainRouteDrawing(data, value.result.positioned as PositionedGraph)
+  return value
+}
+
 export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required<FinalSourceValue> {
   const strategy = `${resolvedRenderExecutionPlanOf(request).family.id}:final`, role = request.output === 'ascii' || request.output === 'unicode' || request.output === 'html' ? 'companion' : 'primary'
   const decisions: GraphLayoutDecision[] = []
@@ -32,11 +40,11 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
   }, () => withResolvedRouteGraphLayoutRequest(request, scope => withRequestLayoutOptimization(request, () => {
     if (scope.layoutKind === 'swimlane') {
       swimlane = true
-      return scope.withSwimlane(drawing => swimlaneFinalResult(drawing, swimlaneFinalCheck(drawing, request, strategy)))
+      return scope.withSwimlane(drawing => retained(swimlaneFinalResult(drawing, swimlaneFinalCheck(drawing, request, strategy)), drawing))
     }
     const search = prepareCertifiedColdRouteGraph(selected => {
       const read = selected.read()
-      return routeFinalResult(read, routeFinalCheck(read, request, strategy))
+      return retained(routeFinalResult(read, routeFinalCheck(read, request, strategy)), { drawing: read.state.drawing, groupRoots: read.state.groupRoots, canvas: read.canvas, ...(read.title ? { title: read.title } : {}) })
     })
     return scope.withViewportCandidateSearch(search.place, search.read, search.use)
   })))
@@ -49,17 +57,9 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
  * installers build them from the original hooks) over the request's own
  * source, with any paint backend or none (layout JSON): their layout reads
  * no paint backend. */
-export function basaltServesGraphLayout(request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>): boolean {
-  const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  // A request resolved with the explicit off selection (null) keeps the old
-  // path even inside an enclosing staging scope.
-  if (plan.stagedGraphicalRenderer === null) return false
+function basaltServesGraphLayout(request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>): boolean {
+  const family = resolvedRenderExecutionPlanOf(request).family
   return source === request.source && isOwnedFamily(family) && (family.id === 'flowchart' || family.id === 'state')
 }
 
-const basaltGraphLayout: StagedGraphLayout = (request, source) => basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined
-
-/** Private default-off selection of Basalt layout for positioned consumers. */
-export function withBasaltGraphLayout<T>(run: () => T): T {
-  return withStagedGraphLayout(basaltGraphLayout, run)
-}
+export const basaltGraphLayout: StagedGraphLayout = (request, source) => basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined

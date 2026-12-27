@@ -8,10 +8,6 @@ import { withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import { DIAGRAM_WORK_LIMITS } from '../shared/diagram-limits.ts'
 import { assertLayoutGraphWork, assertLayoutGraphWorkBy } from '../shared/family-work-limits.ts'
 import type { RenderOptions } from '../types.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { elkLayoutSync } from '../elk-instance.ts'
 import { layoutPrimitiveNumber, numberMember } from '../elk-layered/kernel/json.ts'
 import { layoutCostReceipt } from '../layout/layout-cost.ts'
 import { parseMermaid } from '../parser.ts'
@@ -19,7 +15,7 @@ import { graphGroupTitleBlocks, groupTitleWidth } from '../layout/graph-measurem
 import { resolveRenderRequestForExecution, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
-import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onBasalt, onScene } from './helpers/basalt-public.ts'
 
 const fan = (prefix: string, count: number) => Array.from({ length: count }, (_, at) => `${prefix}${at}`).join(' & ')
 
@@ -70,8 +66,8 @@ test('route stage observation names every stage once, restores its scope on a th
   withRouteStageObserver((pass, _state, ran) => {
     calls.push(pass)
     if (pass === 'extractEdgesRecursively') render()
-    // One edge: no fan, no rank distance, no parallel pair, no note.
-    if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'applySymmetricFanoutEmissions',
+    // One edge: no fan (so no bundle), no rank distance, no parallel pair, no note.
+    if (['equalizePeerNodeDimensions', 'centerPeerBarycenters', 'honorLinkRankDistance', 'bundleEdgePaths', 'applySymmetricFanoutEmissions',
       'applySymmetricParallelEdgeLanes', 'applyParallelDuplicateLanes', 'placeStateNotes'].includes(pass)) expect(ran).toBe(false)
   }, () => {
     expect(() => withRouteStageObserver(() => { throw new Error('borrowed observer failure') }, render)).toThrow('borrowed observer failure')
@@ -126,25 +122,12 @@ test('placement failures take the original fallbacks for the original reasons', 
   ]
   for (const [source, reasons] of cases) {
     const actual = observed(onBasalt, source)
-    expect(actual).toEqual(observed(onOriginal, source))
+    expect(actual).toEqual(observed(onScene, source))
     expect(actual.fallbacks.map(event => event.kind === 'fallback' ? [event.owner, event.reason] : [])).toEqual(reasons)
   }
 })
 
-test('direct scalar admission preserves present undefined and the legacy adapter alone retains member/valueOf effects', () => {
-  for (const inherited of [false, true]) {
-    const identities = createIdentityTable('actual scalar protocol'), root = identities.intern({ id: 'root', role: 'chrome' }), owner = identities.intern({ id: 'A', role: 'node' })
-    const input = inherited ? Object.assign(Object.create({ x: 3 }), { id: 'A', width: 40, height: 40 }) : { id: 'A', width: undefined, height: 40 }
-    const { target, topology } = createPlacementTopology(), parent = target.createNode({ id: 'root' }, { kind: 'root' }, true), child = target.createNode(input, { kind: 'node', id: 'A' })
-    target.addChild(parent, child)
-    let source: unknown, direct: unknown
-    try { elkLayoutSync({ id: 'root', children: [input] }) } catch (error) { source = error }
-    try { placeGraph(compilePlacementTopology(topology, parent), { identities, root, edges: [] }) } catch (error) { direct = error }
-    expect(owner).toBe(1)
-    expect(source).toBeInstanceOf(TypeError); expect(direct).toBeInstanceOf(TypeError)
-    if (!(source instanceof TypeError) || !(direct instanceof TypeError)) throw new Error('Expected actual scalar errors')
-    expect(direct.message).toBe(source.message)
-  }
+test('the source graph adapter coerces a member once, with its valueOf effects', () => {
   const trace: string[] = [], primitive = { valueOf() { trace.push('valueOf'); return 7 } }, object = { get x() { trace.push('get'); return primitive } }
   expect(numberMember(object, 'x')).toBe(7)
   expect(trace).toEqual(['get', 'valueOf'])

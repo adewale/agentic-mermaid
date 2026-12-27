@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 import fc from 'fast-check'
-import { directLaneBlockers, laneContextFor } from '../route-contracts.ts'
+import { directLaneGeometryBlockers, type LaneProofRead } from '../layout/route-lanes.ts'
 import { routeChannelMayBlock, type RouteChannelGeometry } from '../shared/route-channel-geometry.ts'
-import { routeNeighborhood } from '../layout/route-neighborhood.ts'
-import { setRoutePoints } from '../layout/route-geometry.ts'
+import { axisFor } from '../layout/route-geometry.ts'
+import { terminalAssignment } from '../layout/terminal-assignment.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import type { Point, PositionedEdge } from '../types.ts'
+import type { Point, PositionedEdge, PositionedGroup, PositionedNode } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 
 const peer = (points: Point[], ordinal = 0): PositionedEdge => ({
@@ -15,20 +15,28 @@ const peer = (points: Point[], ordinal = 0): PositionedEdge => ({
 const probe = peer([], -1)
 const style = resolveRenderStyle()
 
+/** The shared lane proof Basalt's stages read, over positioned rows that it
+ * reads live at each query, with no node and no route index. */
+function laneRead(edges: PositionedEdge[]): LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup> {
+  return { nodes: [], edges, groups: [], style, id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
+    label: edge => edge.labelPosition, group: group => group, children: group => group.children, terminals: () => terminalAssignment(edges) }
+}
+function blockersOf(read: LaneProofRead<PositionedNode, PositionedEdge, PositionedGroup>, cross: 'x' | 'y', coordinate: number, mainLo: number, mainHi: number) {
+  return directLaneGeometryBlockers(read, probe, coordinate, mainLo, mainHi, axisFor(cross === 'x' ? 'TD' : 'LR'))
+}
 function channels(edges: PositionedEdge[], cross: 'x' | 'y', coordinate: number, mainLo: number, mainHi: number) {
-  const { ctx } = laneContextFor([], edges, cross === 'x' ? 'TD' : 'LR', style)
-  return directLaneBlockers(probe, coordinate, mainLo, mainHi, ctx)
+  return blockersOf(laneRead(edges), cross, coordinate, mainLo, mainHi)
 }
 
 describe('revision-owned route channel geometry', () => {
-  it('keeps borrowed placement contexts live across in-place peer route changes', () => {
+  it('keeps a borrowed lane read live across in-place peer route changes', () => {
     const edge = peer([{ x: 0, y: 0 }, { x: 0, y: 100 }])
-    const { ctx } = laneContextFor([], [edge], 'TD', style)
-    expect(directLaneBlockers(probe, 200, 10, 90, ctx)).toEqual([])
+    const read = laneRead([edge])
+    expect(blockersOf(read, 'x', 200, 10, 90)).toEqual([])
     for (const point of edge.points) point.x = 200
-    expect(directLaneBlockers(probe, 200, 10, 90, ctx)).toEqual([{ kind: 'channel', id: 'source0->target0' }])
+    expect(blockersOf(read, 'x', 200, 10, 90)).toEqual([{ kind: 'channel', id: 'source0->target0' }])
     edge.points.splice(0, 2, { x: 400, y: 0 }, { x: 400, y: 100 })
-    expect(directLaneBlockers(probe, 200, 10, 90, ctx)).toEqual([])
+    expect(blockersOf(read, 'x', 200, 10, 90)).toEqual([])
   })
 
   it('keeps detached labels and invisible channels in blocker order through moves and rollback', () => {
@@ -38,17 +46,16 @@ describe('revision-owned route channel geometry', () => {
     caption.label = 'far from its shaft'
     caption.labelPosition = { x: 10, y: 50 }
     channel.style = 'invisible'
-    const { ctx } = laneContextFor([], edges, 'TD', style)
-    ctx.routeIndex = routeNeighborhood(edges)
-    const blockers = () => directLaneBlockers(probe, 10, 20, 80, ctx)
+    const read = laneRead(edges)
+    const blockers = () => blockersOf(read, 'x', 10, 20, 80)
     const label = { kind: 'label', id: 'source1->target1' } as const
     const shaft = { kind: 'channel', id: 'source23->target23' } as const
     expect(blockers()).toEqual([label])
-    setRoutePoints(ctx, channel, line(10))
+    channel.points = line(10)
     expect(blockers()).toEqual([label, shaft])
     caption.labelPosition = { x: 550, y: 50 }
     expect(blockers()).toEqual([shaft])
-    setRoutePoints(ctx, channel, before)
+    channel.points = before
     expect(blockers()).toEqual([])
   })
 

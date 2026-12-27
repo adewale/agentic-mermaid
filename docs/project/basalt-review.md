@@ -3881,7 +3881,7 @@ sound. Both reviewers found R31-1 independently.
 - Suggested change: admit `outputOptions` with a budget seeded from the totals the context already recorded (characters, nodes, values), so the walk enforces every aggregate limit; compute the internal share from the receipt object (the literal less its two source strings), not from key names, and delete the spelled-out sums; narrow the regex to the character message.
 - How to confirm: a row in `diagram-work-limits.test.ts`'s layout-limit table: regions of 99,925 leaves refused with the `$.outputOptions…` node error (fails at d48279711), and 100,500 reported as a node error, not `sourceCharacters`.
 
-Response:
+Response: fixed in 8be88c018 (merged with the decision-71/78 batch, c6eeb4926): output options are admitted inside the whole receipt's budget, seeded from the totals the context recorded; the boundary matches 290d0115a (99,924 nodes accepted, 99,925 refused, round 34).
 
 ### R31-2. Minor. ER's painter keeps the deleted pipeline's fallback caption search, which no input reaches
 
@@ -3891,7 +3891,7 @@ Response:
 - Suggested change: paint reads `finalLabelPosition` as the projection does and treats a missing centre as `ER_LABEL_LAYOUT_MISSING`; delete `separateRelationshipLabels`, `positionedErCaptionScene`, `retainedErRelationshipLabels` and `labelPlacement`; point the two tests at `placeRelationshipLabels` or the layout.
 - How to confirm: `git grep separateRelationshipLabels labelPlacement` finds nothing in src; the ER corpus SVG digest is unchanged.
 
-Response:
+Response: fixed on `basalt/kit-cutover` b15ea780f, merged with ER's cutover (26 December). Projection, paint and layout finishing read the centre through `finalErCaption` and refuse a missing one as `ER_LABEL_LAYOUT_MISSING`; the fallback search and `labelPlacement` are deleted. Outputs identical on 26 real and 250 generated ER diagrams (2,920 rows).
 
 ## Round 32 — 2026-12-26: batch 6 (`basalt/batch-6` cfae917c5 against d48279711) and the ER caption fix (b15ea780f against a179fd2cf)
 
@@ -3915,7 +3915,7 @@ Response: fixed (integrator, after batch 6). `eval/basalt/first-render.ts` is de
 - Suggested change: return `positions` from `finalizeErCaptions` (or write and return them), set `labels` from it, delete `erCaptionCentres`.
 - How to confirm: `git grep erCaptionCentres` finds nothing; ER corpus digests (SVG, layout JSON, verify, ASCII) unchanged over the 26 real and 250 generated diagrams.
 
-Response:
+Response: fixed on `basalt/kit-cutover` 18b45a407, merged with ER's cutover (26 December). The step that settles caption centres returns them; the read-back and re-check are deleted. Outputs unchanged.
 
 ## Round 33 — 2026-12-26: batch 7 (`basalt/batch-7` fa473318b against 439521def) and Venn stroke units (e7f916ec9)
 
@@ -3929,7 +3929,7 @@ Reviewer A (correctness and safety): no findings. 669 real diagrams and hostile 
 - Suggested change: keep one mode. Either always defer (delete the `certified` parameter and `inspectPaint`'s extrema fold), or draw debug with `certified: true` passed directly (not via the process-wide `withCertificationAsked`) and delete the getter and `capturedTextMeasurement`.
 - How to confirm: `git grep capturedTextMeasurement` finds nothing, or `drawDirect` has no `certified` parameter; debug layout JSON and certificates byte-equal over the corpus.
 
-Response:
+Response: fixed in 49cc10182: a direct drawing builds its certificate records only when they are asked for (a `certified` flag; layout debug asks directly, not through the process-wide flag); the deferred getter and `capturedTextMeasurement` are deleted. Always-defer was measured first and made `certify: true` 1.25% slower, so it was not taken; two extrema folds remain, one per mode, held equal by crisp-drawing.test.ts.
 
 ### R33-2. Minor. The default shell's stylesheet and scope template are split across two module singletons, a flag and two equality guards
 
@@ -3939,7 +3939,7 @@ Response:
 - Suggested change: compute the phased default stylesheet and its scope template once with the default shell (in `common-header.ts`, so `theme.ts` need not import the scoper) and carry them on it; pass the template straight through; delete `defaultScoping`, `defaultShellScoping`, `CommonHeader.default` and both guards. The colour-phase shortcut can go only if the body's resolver is also carried on the shell.
 - How to confirm: `git grep -n "defaultShellScoping\|readonly default:"` finds nothing; SVG digests unchanged over the 34 look/option/theme cells; `property-svg-style-scope.test.ts` passes.
 
-Response:
+Response: fixed in 6b2878e26: the phased default stylesheet and its scope template are computed once with the default shell and carried on its header; `defaultScoping`, `defaultShellScoping`, `CommonHeader.default` and both equality guards are deleted. The colour-phase key shortcut stays: 320 direct drawings use it.
 
 ## Round 34 — 2026-12-26: the decision-71/78 batch (`basalt/construct` c6eeb4926 against basalt-backend 6d0a59d10)
 
@@ -3953,7 +3953,7 @@ Unintegrated rewrite lane: Basalt serves every Flowchart/State consumer, the old
 - Suggested change: port the route tests to Basalt's route storage (or keep a positioned adapter only under `src/__tests__/helpers` as an oracle), then delete the wrappers, `route-neighborhood.ts` (move `packedBounds` to its user), `routeIndex` and its branches, and the two empty files; record a TODO Open transition if any of it is deferred.
 - How to confirm: `git grep -nw "applyRouteContracts(\|routeNeighborhood\|repairLabelsOnSharedTrunks" -- src ':!src/__tests__'` finds nothing; no function newly dead against 6d0a59d10; digest unchanged; the ported tests fail when a Basalt route stage is removed.
 
-Response:
+Response: fixed in `c12e4c1bf` (route neighborhood index and the last positioned-only helpers deleted; route tests on Basalt storage), with the leftovers R36-2 found removed in `a96f0e22d`; integrated in batch 10.
 
 ### R34-2. Minor. Flowchart and State hooks now refuse an edited layout; the CHANGELOG and the test table leave both out
 
@@ -3963,7 +3963,7 @@ Response:
 - Suggested change: CHANGELOG "Class, Flowchart, State, Swimlane or Agentflow"; flowchart and state rows (nodes, edges, groups, title, State notes) in the table.
 - How to confirm: the new rows fail at 6d0a59d10 and pass at c6eeb4926.
 
-Response:
+Response: fixed in `5dac3297c` (CHANGELOG names Flowchart and State; test rows added); integrated in batch 10.
 
 ### R34-3. Minor. `reference.ts` accepts an edited checkout and a path inside the repository
 
@@ -3973,7 +3973,7 @@ Response:
 - Suggested change: refuse or rebuild a clone whose `git status --porcelain --untracked-files=no` is not empty; check the final root against the repository after realpath on both, rejecting `..x`-style names; give `ref=$(bun eval/basalt/reference.ts)` its own line in `ci.yml`; fix the comment.
 - How to confirm: the edited-clone and `<repo>/..x` cases throw; a clean clone still returns its root; a planted fetch failure in the G1b step reports the fetch error.
 
-Response:
+Response: fixed in `ae6e1e49e` (an edited or misplaced reference checkout is refused; built atomically); integrated in batch 10.
 
 ### R34-4. Minor. Strict and sketch-look Flowchart SVG no longer duplicates a made id an author took; changed bytes unrecorded and untested
 
@@ -3983,7 +3983,7 @@ Response:
 - Suggested change: a flowchart row (and a `group-rect:S` case) in the `(part)` table under strict and hand-drawn; a line in the progress record.
 - How to confirm: the row fails at 6d0a59d10 and passes at c6eeb4926.
 
-Response:
+Response: fixed in `23f7552ba` (the changed bytes recorded; strict and sketch SVG tested to name a taken made id once); integrated in batch 10.
 
 ### R34-5. Minor. `orderPlacementConcurrencyRegions` moved with its two-caller generic interface for one caller
 
@@ -3993,5 +3993,185 @@ Response:
 - Suggested change: write it over placement and state with integer sets; drop the interface and adapter; fix the comment.
 - How to confirm: State SVG and layout-JSON digests unchanged; concurrency-region tests pass; `git grep ConcurrencyRegionAccess` finds nothing.
 
+Response: fixed in `29791a93f` (State concurrency regions ordered over Basalt placement directly, the generic interface removed); integrated in batch 10.
+
+## Round 35 — 2026-12-26: ER's cutover (`basalt/kit-cutover` 4d5348658 against basalt-backend 029a6b66c), style admission (2882a2a2f) and the route observer (e29ec151d)
+
+Unintegrated lane: ER's Basalt layout becomes the only ER layout (non-test src +1,496/−4,281). Reviewer A (correctness and safety): no findings. The 26 real ER diagrams plus hand-made cases in three looks, cold and warm, and ASCII (128 outputs) match base on both of base's ER engines; 250 generated ER diagrams match and are deterministic; 200 self-related frames draw or are refused, never crash, in either order; editing every returned receipt, layout and verify result changes no later render (61 diagrams); every re-check style admission removes has its admission upstream. Reviewer B (design, size and speed): four minor findings, all confirmed in cross-examination and by the integrator's check. R31-2 and R32-2 are fixed on the branch.
+
+### R35-1. Minor. In the lazy browser build, ER runs a full placement before each on-demand module it needs is found missing
+
+- Where: `src/basalt/families/er/index.ts:38-39` (`placeEr`, then `extractErLayout`); `route.ts:192` (`deriveErFrames` reached after placement); `frames.lazy.ts:14`; `frames.ts` imports `arches.ts`; replay loop in `src/browser-lazy/render-core.ts:43-71`.
+- Claim: the frames, arches and detours stand-ins are reached only after a full placement (including the ELK solve), and each throw replays the render. Whether a diagram has a subgraph or a self-relationship is known at admission. A first render therefore places up to four times where one is needed.
+- Evidence: a Bun plugin reproducing the build's redirects counted `placeEr` runs on first render: plain 2 (1 full), one subgraph 3 (2 full), a self-related card 3, subgraph plus self-relationship 4, subgraph with a self-related frame and nested frames 5 (4 full). A second render of the same source adds none; lazy and eager SVG are equal (e6e4d9285c2e93d0). 6 of the 26 real ER diagrams have subgraphs; `placeEr` is 20.8% of a real ER render. Introduced by 001a281a0.
+- Suggested change: before `placeEr`, demand frames when `diagram.groups.length > 0` and arches when any relationship relates a subject to itself; keep `detours.ts` (not predictable from the source) in the ER chunk or accept its replay.
+- How to confirm: the same harness counts 2 `placeEr` runs (one stopped at ELK) for each source above; the build gate's ER replay checks pass.
+
+Response: fixed on `basalt/kit-cutover` b0785dd65, merged with ER's cutover (26 December). The lazy build requests ER's frame and arch modules before placement; a diagram that needs detours still places three times on a lazy first render, since detours are known only after routing. 3,513 lazy and eager outputs equal; 0 of 660 packed-build diagrams differ.
+
+### R35-2. Minor. ER reads a card's border width from the authored string at eight sites, and writes the frame ink rule three times
+
+- Where: `Number.parseFloat(...['stroke-width'])` then "finite and > 0, else `nodeLineWidth`" at `src/basalt/families/er/route.ts:98`, `:358`, `:679`, `detours.ts:29`, `arches.ts:264`, `frames.ts:287`, `labels.ts:53`, `paint.ts:183`; frame ink (header band and four 0.75 border strips) at `labels.ts:57-62`, `route.ts:362-371`, `arches.ts:270`.
+- Claim: decision 81 asks that a value be read and admitted once; every ER stage and the painter rebuild this number from text. The eight copies agree today. The three ink copies differ slightly (`arches.ts` pushes the header strip out by 0.75); no output difference was shown.
+- Evidence: 7 sites at 029a6b66c, 8 at 4d5348658 (the module split added one). Present at base; the split added a copy.
+- Suggested change: compute `borderWidth: number` once where `extractErLayout` merges `inlineStyle` (`route.ts:174`), with the current rule so bytes stay the same; one ink helper for card and frame; the eight sites read them.
+- How to confirm: `git grep "stroke-width'\]" src/basalt/families/er` finds one site; ER SVG, layout JSON and work counts unchanged over the ER corpus.
+
+Response: fixed on `basalt/kit-cutover` 0246f8192, merged with ER's cutover (26 December). A card's border width is admitted once and the frame ink rule is written once (`ink.ts`). ER style admission: 0 differences over 18,900 sources on 8 surfaces, messages included.
+
+### R35-3. Minor. Direct placement keeps a written copy of the ELK adapter's input-number rule for rows Basalt builds itself
+
+- Where: `src/basalt/graph/place/direct.ts:83-91` (`inputNumber`: `hasOwn` read, a `TypeError` copying elkjs's message, non-finite to 0); `src/elk-layered/kernel/json.ts:36-39`; `src/__tests__/basalt-produce.test.ts:134-154`.
+- Claim: `placeGraph`'s only callers (`er/place.ts:148`, `class/place.ts:251`, `graph/production.ts:115/130`) build plain literal objects from admitted models, so the inherited-member and present-`undefined` branches re-validate Basalt's own data (decision 8). The rule was already applied at 029a6b66c through `layoutPrimitiveNumber`; 7b50348da wrote a second copy to save a request, and a test now guards the copy.
+- Evidence: counters over the 656 real diagrams: 20,378 reads, 14,100 absent keys, 0 inherited, 0 present-`undefined`, 0 non-finite, 0 non-number.
+- Suggested change: read `const v = input[key]; return typeof v === 'number' && Number.isFinite(v) ? v : 0` (keep `fitSizeToLayoutGrid` where `fit` is set); delete the copied `TypeError`, the `hasOwn` branch and the scalar-protocol test. (`input[key] ?? 0` alone would let NaN and ±Infinity reach the kernel.)
+- How to confirm: `git grep isNumber src/basalt` finds nothing; SVG and layout JSON unchanged over the 656 real diagrams; ER and Block still make one request fewer.
+
+Response: fixed on `basalt/kit-cutover` d5df92369, merged with ER's cutover (26 December). Direct placement keeps only the finite check for the rows Basalt builds; an undefined dimension now reads as 0, a contract change for `placeGraph` callers (none outside Basalt). 217 Flowchart/State speed neutral (first 1.002 [0.990, 1.014], repeat 1.002 [0.997, 1.006]).
+
+### R35-4. Minor. ER's ledger charges work the layout no longer does, unlisted, though decision 11 deletes such charges at the cutover
+
+- Where: `src/basalt/families/er/route.ts:194` (frame checks counted when there are no frames), `:223` (`contactWork` charged for the skipped second contact pass, returned by `repairErFrameRoutes` `:85-142` and passed on by `settleErRoutes` `:146-153`), `:461` and `:638` (`glyphWork`, `inkWork` charged again), `frames.ts:46`.
+- Claim: 001a281a0 keeps 1,356 work counts identical by charging what the removed passes would have cost. Decision 11 allows such Phase A compatibility charges but requires them listed under "Open transitions" in `TODO.md` and deleted at the family's cutover, the deletion going to the owner as a reviewed difference. They are not listed, and this branch is ER's cutover. The plumbing (a repair pass returning a number only to be charged) shapes the code.
+- Evidence: `TODO.md` Open transitions has no entry; lump charges exhaust exactly as unit payments (`erCharge` adds then compares with 400,000); real ER diagrams use at most 4,797 operations (1.2% of the limit). Progress already records that ER's comparator-charged counts differ once compiled.
+- Suggested change: list the charges now; delete them and the `contactWork` plumbing as decision 11 requires, bringing the changed work-limit outcomes (no real diagram) to the owner.
+- How to confirm: a `TODO.md` entry; after deletion `git grep -n "contactWork\|inkWork\|glyphWork" src/basalt` finds nothing and ER SVG digests over the real corpus are unchanged.
+
+Response: listed on `basalt/kit-cutover` 3bc6da369 as open transition TRANS-20 in `TODO.md`. Deleting the charges, with the list of changed work-limit outcomes for the owner, is the ER lane's next batch (decision 87).
+
+## Round 36 — 2026-12-26: the decision-71/78 follow-up and the G7 tool (`basalt/construct` 30a71de27 merged with `basalt/g7-reference` 35d941bb3, local 2d55eafd9, against basalt-backend fc7433eef)
+
+Unintegrated lane: R34-1..R34-5 fixes, reference.ts hardening, decision 82's heap fit, R31-1's receipt-budget admission made cheaper per call (e5c069468, 30a71de27), and cold.mjs timing the head against the pinned reference 5ba757a3d (decision 87). Non-test src −631 lines. Reviewer A (correctness and safety): no findings. Digest unchanged; 669 real and hostile inputs × 19 surfaces identical (12,711 values), no cross-render leak; R31-1's boundary exact at 99,900-99,973 regions and 1,995,000-1,999,990-character sources, cold and warm; edited Flowchart/State layouts refused on all 222 single-value edits in production (the tests skip those rows); concurrency-region handles match the string-id version; reference.ts cannot delete the repository's node_modules on relink. Reviewer B (design, size and speed): two minor findings, both confirmed in cross-examination and by the integrator's check.
+
+### R36-1. Minor. Two new caches store receipt totals the admitted decision already carries
+
+- Where: `src/render-contract.ts:1299-1326` (`SHARED_CAPABILITY_TOTALS`, `OUTPUT_FIELD_TOTALS` with a nested `Map` per output, `sharedCapabilityTotals`, `outputFieldTotals`), used at `:2316` and `:2320`.
+- Claim: e5c069468 caches the receipt totals of capability decisions, but every decision reaching these lookups is already an admitted snapshot whose totals `omitUndefinedObjectFields` records in `ADMITTED_FAMILY_DATA`, which `chargeReceiptValue` reads in O(1). The caches repeat a stored answer behind a second identity-keyed side table; the speed came from removing `Object.entries`, closures and reduce sums, not from them. Each decision is cached per `${mode}:${output}`, so the nested map is also unneeded.
+- Evidence: over 1,999 requests (400 real diagrams × five request kinds), 65 misses and 1,935 hits per cache; every decision admitted and immutable; cached totals equal a fresh walk on every hit. With both caches deleted and the fields charged inline through `chargeReceiptValue` into the existing accumulator, R31-1's boundary output matches exactly (99,924 accepted, 99,925 refused at `$.outputOptions.regions[24][3924]`) and allocations per output-cache hit are unchanged. Introduced by e5c069468.
+- Suggested change: delete both maps and functions; charge `'capabilities'`/`'output'` key lengths plus `chargeReceiptValue(decision)` inline. Do not route it back through `receiptFieldTotals({ capabilities })`, which would restore the allocations 30a71de27 removed.
+- How to confirm: `git grep "SHARED_CAPABILITY_TOTALS\|OUTPUT_FIELD_TOTALS"` finds nothing; R31-1's boundary rows, the 822 records and the digest unchanged; JSC `objectTypeCounts` per hit no higher than at 30a71de27.
+
+Response: fixed in `76ad00ec0` (capability fields charged inline; both caches deleted); integrated in batch 10.
+
+### R36-2. Minor. R34-1's deletion leaves functions with no caller and moves `packedBounds` with dead parameters
+
+- Where: `src/basalt/graph/route/feedback.ts:33-49` (`tightenRouteOuterFeedback`, `shortenRouteFeedback`); `src/basalt/paint/nodes.ts:94,98` (`isNumericNodeBody`, `isClassicNumericNodeBody`); `src/layout/label-seat.ts:193` (`seatLayoutLabel`); `src/layout/route-marker-clearance.ts:433-488` (`packedBounds`).
+- Claim: after this change none of the five functions has a caller in src, eval, scripts, bin or tests. `tightenRouteOuterFeedback` (last test moved by 1de267cbe) and `seatLayoutLabel` (last import dropped) are orphaned by this change; `shortenRouteFeedback` and the `isNumeric*` pair were already dead at base. `packedBounds`' one remaining call passes `temporary = true`, no `pad`, and calls `query` with one argument and never `read`, so the `pad` branch of `near`, `query`'s `after`, `read` and `temporary` are dead, and the comment at `:470-471` describes a deleted caller.
+- Evidence: caller counts at both revisions (`git grep -w` over src, eval, scripts, bin): 0 at 2d55eafd9 for all five; at fc7433eef one test for `tightenRouteOuterFeedback`, one import for `seatLayoutLabel`.
+- Suggested change: delete the five functions; reduce `packedBounds` to `(n, bounds)` returning `{ order, replace, query(b) }` with the strict overlap test, and drop the stale comment.
+- How to confirm: `git grep -w` finds none of the five; typecheck and lint clean; marker-clearance and route tests pass; digest `941988ad53012461` unchanged.
+
+Response: fixed in `a96f0e22d` (functions with no caller deleted, `packedBounds` parameters trimmed); integrated in batch 10.
+
+## Round 37 — 2026-12-26: the next integration candidate (basalt-backend 8e91793b3 with ER, `basalt/construct` cb3bb807a, `basalt/g7-reference` 35d941bb3; local ee63f2ef8, against round 36's 2d55eafd9)
+
+Concentrated on what no round had seen: ER's commits after round 35 (b0785dd65, 0246f8192, d5df92369, 3bc6da369) and the merge e2fc67d4d, whose resolution dropped batch 9's three re-checks of authored style in ER's router; construct's R36-1/R36-2 fixes (76ad00ec0, a96f0e22d) and cb3bb807a; and how the merges combine. Reviewer A (correctness and safety): no findings. 669 real and hostile diagrams × 19 surfaces equal at both revisions, no cross-render leak; 44 ER cases × 11 surfaces (hostile stroke widths, several classes, `classDef default`, unused and unknown-target styles, frames with self-relationships, escaping) equal including refusal messages, apart from the two frame self-loops the base crashes on; every ER layout route (SVG, PNG, strict, sketch, layout JSON, verify, lazy chunk) passes through `admitErModel`, ASCII checks the same styles, only a test helper calls `erModel` directly; lazy-path SVG equals Node's on 8 frame and arch cases; R31-1's boundary byte-identical to round 36. Reviewer B (design, size and speed): two minor findings, both confirmed in cross-examination and by the integrator's check. Non-test src +1,588/-4,421 over the candidate.
+
+### R37-1. Minor. The ELK adapter's comment says direct placement uses the same number rule; since R35-3 they differ
+
+- Where: `src/elk-layered/kernel/json.ts:33-35` (doc comment on `layoutPrimitiveNumber`); `src/basalt/graph/place/direct.ts:79-85` (`inputNumber`).
+- Claim: the comment says direct placement "states the same primitive rule for itself". Since d5df92369, `inputNumber` reads a present `undefined` as 0, while `layoutPrimitiveNumber` throws on it. The two still agree on a missing member, NaN, ±Infinity and non-numbers. The code is right (the change is recorded as a contract change); the comment is false.
+- Evidence: code read at ee63f2ef8; d5df92369 changed `direct.ts` and its test but not this comment. No output changes (full corpus equal; no caller row has a present-undefined dimension).
+- Suggested change: say that direct placement reads plain numbers and maps missing, undefined and non-finite values to 0, or drop the cross-reference.
+- How to confirm: read the comment against `inputNumber`.
+
+Response: fixed in `1864a6f1c` (the comment now says direct placement reads a present `undefined` as 0 where the adapter throws); integrated in batch 11.
+
+### R37-2. Minor. `src/er/ink-index.ts` only renames a shared function; ER's cutover left it in place
+
+- Where: `src/er/ink-index.ts:1` (`export { createInkIndex as erInkIndex } from '../shared/ink-index.ts'`), imported by `src/basalt/families/er/route.ts:10`, `labels.ts:5`, `arches.ts:6`.
+- Claim: a forwarding-only rename (decision 9 rules these out) whose only importers are Basalt's ER modules; C4 imports `createInkIndex` directly. It has no bundle-boundary role: the lazy ER redirect matches only demands, frames, arches and detours under `basalt/families/er`, and `scripts/build/runtime-render-contract.ts:429-430` redirects the shared file by resolved path, so a direct import is redirected the same way. Already present at 2d55eafd9; the new `arches.ts` added a third importer.
+- Evidence: `git grep erInkIndex` over src, eval, scripts, tests, the tsup configs and website/src: the three ER files only.
+- Suggested change: delete the file and import `createInkIndex` from `src/shared/ink-index.ts` in the three ER modules.
+- How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
+
+Response: fixed in `1864a6f1c` (`src/er/ink-index.ts` deleted; the three ER modules import `src/shared/ink-index.ts`); integrated in batch 11.
+
+## Round 38 — 2026-12-27: unintegrated `basalt/kit-cutover` ef1896b7d (decision 87's ER batch, the sort-charging fix, R37 fixes, the 'current' selection removed), against its merge base 88e1ab80d
+
+Reviewer A (correctness and safety) reported no findings: 656 real diagrams identical across default, receipt, warm repeat, strict, hand-drawn, layout JSON, verify, ASCII, Unicode, tufte and an idPrefix theme; the lazy async entry equal to sync on 229 real graph diagrams; `chargeComparisons` fuzzed against `Array.prototype.sort` (20,000 arrays, stable, counts fixed across compiled runs); ER's removed charges paid only for work not done; the agreement test certifies each arm with its own writer and holds over 17 option variants. Reviewer B's three findings below survived A's cross-examination and the integrator's check. All three are minor.
+
+### R38-1. Minor. The removed selection's explicit-off `null` and the private `selected` layout slot survive with only test and eval setters
+
+- Where (ef1896b7d): `src/basalt/scene/layout.ts:62-64` (`plan.stagedGraphicalRenderer === null` branch, comment rewritten by 69ad2146f); `src/render-contract.ts:705, 1927, 2171` (`StagedGraphicalRenderer | null | undefined`); `src/browser-lazy/render-core.ts:16, 33, 40-41`; `src/graphical-render.ts:278-279`; `src/basalt/scene/selection.ts:13, 19, 27-49` (`selected`, `withStagedGraphLayout`, `captureStagedGraphLayoutScope`); `src/shared/render-scope.ts:5-11` (comment still says "and graph kit").
+- Claim: `null` was how the lazy path encoded the removed 'current' selection. No production entry can produce it now: `captureGraphicalSelection` returns either a non-null scoped renderer or `familyResolved`, for which `render-core` passes a forwarding function; CLI, MCP, PNG, verify, Scene and ASCII pass nothing. Only two test children (`lazy-native-lifecycle.ts:36`, the `'off'` scenario of `public-staging-async.ts:77-89`) pass `null`. `withStagedGraphLayout` is called only from `eval/basalt/kit-oracle.ts:79` and `eval/basalt/pipelines.ts:82`, yet every render captures and restores the slot.
+- Evidence: callers traced by both reviewers; 136 real Flowchart/State diagrams rendered with `null` and through the Scene drawing: identical SVG and certificate status in 136 of 136.
+- Suggested change: drop `| null` from the plan field, `resolveRenderRequestForExecution` and `render-core`'s `selection`; delete the branch, the `explicitOff` case and the `'off'` scenario; delete `selected`, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` (eval can install and restore through `installStagedGraphLayout`); fix the comment.
+- How to confirm: typecheck passes with `null` removed from those types; `basalt-lazy-native` and `basalt-public-staging-async` pass; digest unchanged.
+
+Response: fixed in `3ba6ce22f` (explicit-off `null`, the `selected` slot, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` deleted; eval installs and restores the shipped layout); integrated in batch 11.
+
+### R38-2. Minor. Two counted stable merge sorts sit side by side in the ink-index module
+
+- Where (ef1896b7d): `src/shared/ink-index.ts:11-25` `chargeInkSort` (top-down, allocates slices per level, charges elements and merge steps) and `:31-51` `chargeComparisons` (bottom-up natural merge, comparisons only; new in 6fc54ed94, used by route-finishing, obstacle-routing, measured-route-safety, Class and ER).
+- Claim: one module holds two implementations of the same job, and the general one lives in a spatial-index file. They charge different ledgers (A measured random n=1,000: 28,488 against 9,182; reversed: 25,995 against 999), so a plain swap would move limit outcomes for ER's ink indexes (`er/route.ts`) and the Scene paint kernel (`src/scene/paint-kernels.ts:58/62`).
+- Evidence: code read; A's `r38/b2.ts` counts; B's scan finds no comparator left charging inside `Array.sort`.
+- Suggested change: keep `chargeComparisons` in a leaf of its own (for example `src/shared/counted-sort.ts`); have `buildInkTree` and the paint kernels call it and charge their per-level linear term explicitly so ledgers stay equal, or accept a measured ledger change with the ER/Class work sweep and the Flowchart paint-kernel corpus.
+- How to confirm: one sort implementation remains; ink-index tests pass; the work-count sweep shows no limit outcome change.
+
 Response:
 
+### R38-3. Minor. TRANS-18 no longer lists the per-family staging predicates, which remain, and the Flowchart/State identity check compares a descriptor with itself
+
+- Where (ef1896b7d): `TODO.md:381-388`; `src/graphical-staging-eligibility.ts:10-13` passes `{ flowchart: family, state: family }` into `src/graphical-staging-policy.ts:22-28`, which tests `family.layout === hooks.layout && family.lowerScene === hooks.lowerScene` with `hooks === family`; `GraphicalStagingHooks.swimlane` is never passed; near-copies of the predicate in `src/basalt/families/swimlane/svg.ts:23-29` and `agentflow/svg.ts:27-32`.
+- Claim: 69ad2146f removed "the per-family staging predicates and their hook-identity checks" from TRANS-18, but the code is still present (the comparison has been empty since fca3a2d3b, before this lane). CLAUDE.md keeps an Open-transitions entry until the old form is gone from code. The Flowchart/State identity test is always true on its one call site (`src/basalt/graph/public-staging.ts:15`, used by the sync installer and the lazy native resolver); the Swimlane and Agentflow copies compare against their own hooks.
+- Evidence: `git diff 88e1ab80d ef1896b7d -- TODO.md` (the removed line); code read by both reviewers.
+- Suggested change: restore the item in TRANS-18, or finish it: one shared eligibility predicate with family-specific extras, no hook-identity comparison, no `GraphicalStagingHooks` parameter.
+- How to confirm: removing the self-comparison changes no test or digest; `basalt-swimlane-family` and `basalt-agentflow-family` pass.
+
+Response: fixed in `9c055a665` (one predicate, `graphicalStagingEligible`; the identity checks and `graphical-staging-eligibility.ts` deleted; CI machine 2: 0 of 144,320 eligibility rows differ with scene assertions off and on); integrated in batch 11.
+
+## Round 39 — 2026-12-27: local merge 3cbc34a17 of `basalt/kit-cutover` 9c055a665 (c318788fc, R38-1, R38-3) with basalt-backend 3ab4f7d22 (the typed-edit fixes, decision 90), against round 38's ef1896b7d
+
+Both reviewers found staging eligibility unchanged on every request kind (with and without process-wide scene assertions), SVG byte-identical through the sync and lazy entries, the explicit-off removal unreachable from production, and the rejected-syntax move pure. Three minor findings survived cross-examination and the integrator's check.
+
+### R39-1. Minor. Source-preserving `add_member` rewrites the whole document for the Mermaid docs' annotation example instead of reopening the class block
+
+- Where (3cbc34a17): `src/agent/source-projection.ts:1015-1020`, the sibling loop in `analogous` (6a0870e05).
+- Claim: when the nearest member-line sibling's splice is rejected by Mermaid's single-line rule, the loop goes on to siblings of another kind; for `<<interface>> Shape` the splice gives `+label: String Shape`, which the rule does not reject, so it is returned, `sameSourceMeaning` refuses it, and the edit falls back to a canonical rewrite that reformats every authored line. The output is Mermaid-readable with the right meaning and reported as `preservation.method: "canonical"`; the base wrote `Shape : +label: String`, which Mermaid rejects. So this is a preservation shortfall against the fix's own intent, not a regression in meaning.
+- Evidence: real diagram `official/class:classDiagram.md#24` (`classDiagram\nclass Shape\n<<interface>> Shape\nShape : noOfVertices\nShape : draw()\n`), op `add_member {class:'Shape', text:'+label: String'}`, source-preserving: whole document rewritten as a block. Over 14 real add_member probes: 3 local, 2 canonical (base 4 local, one of them Mermaid-rejected, 1 canonical).
+- Suggested change: stop at the first sibling whose splice is defined (`reopen = line; break` in place of `reopen ??= line`). Cross-examined on 11 cases: the annotation case becomes local (`…Shape : draw()\nclass Shape {\n  +label: String\n}\n`), the other 10 unchanged, all parsed by Mermaid 12.2.0 with the same members, generics, labels, classes and namespaces; with no closing `}` after a rejected splice the edit is refused as stranded rather than trying unlike siblings.
+- How to confirm: a row in `CASES` of `src/__tests__/agent-source-preserving-edit.test.ts` with the annotation source and reference `[['Shape : draw()\n', 'Shape : draw()\nclass Shape {\n  +label: String\n}\n']]` fails at 3cbc34a17 and passes with the change.
+
+Response: fixed in ebbe7c816 as suggested (stop at the first sibling whose splice is defined); the CASES row fails without it. Integrated on basalt-backend.
+
+### R39-2. Minor. A new suite test checks the unit-test preload, a test of a test helper
+
+- Where (3cbc34a17): `src/__tests__/flowchart-state-default-routes.test.ts:24-29` (c318788fc) spawns a child `bun test svg-number.test.ts` with `AM_TEST_BACKEND=current` and asserts that `src/__tests__/basalt-backend.preload.ts:15` refuses.
+- Claim: CLAUDE.md forbids tests of test helpers; the test protects no product behaviour or public contract (nothing in `.github`, `scripts`, `package.json` or `bunfig.toml` sets `AM_TEST_BACKEND` since a9ff62dcb), and it sits in a file about CLI default routes. The guard itself is worth keeping.
+- Suggested change: delete the test; keep the preload guard.
+- How to confirm: the suite no longer spawns a nested `bun test` for this; `AM_TEST_BACKEND=x bun test src/__tests__/svg-number.test.ts` still exits non-zero with the preload's message.
+
+Response: fixed in `f60e9ac7c` (test deleted; the preload guard stays); integrated in batch 11.
+
+### R39-3. Minor. The older-checkout branch kept in `eval/basalt/pipelines.ts` is not recorded under Open transitions
+
+- Where (3cbc34a17): `eval/basalt/pipelines.ts:82-90` (`scene.withStagedGraphLayout`, used only when the checkout still has it); `TODO.md` TRANS-18 (381-387).
+- Claim: R38-1 deleted `withStagedGraphLayout` from `src` but the harness keeps a path for older checkouts. The path is needed: the pinned reference 5ba757a3d's `installStagedGraphLayout` takes `(layout, active)`, so the new one-argument install would throw there, and CI's G1b reference capture (`.github/workflows/ci.yml:374`, `g1b.ts:261`) reaches it. TRANS-18 names only the older checkout's graph-kit switch, so retiring it could leave this branch behind.
+- Suggested change: add "and its private layout scope (`withStagedGraphLayout`)" to TRANS-18; remove both when the gates stop using that checkout.
+- How to confirm: TRANS-18 names both old forms `pipelines.ts` reads.
+
+Response: fixed in `f60e9ac7c` (TRANS-18 names the private layout scope); integrated in batch 11.
+
+## Round 40 — 2026-12-27: local merge 4a7089dc2 of `basalt/agent-step` 0edee6bf0 (unintegrated) with basalt-backend 2b38edc13 (lazy-depth, R39 fixes), against round 39's 3cbc34a17
+
+The correctness reviewer found no finding: cached and uncached answers (verify, SVG, layout JSON, both receipts, late certificates) were equal over 656 real diagrams in 8 option sets, about 1,900 generated and 104 hand-picked cases, with the cache hit in 655 of 656; stored data is plain and copied both ways; graphical and layout keys cannot collide; strict, debug and certificate-asking requests bypass the layout cache; the lazy-depth change leaves no reference to the deleted modules and keeps retries to the host. Two findings on `basalt/agent-step` survived cross-examination and the integrator's check.
+
+### R40-1. Important. Verify's stored entries are read only by bare library calls; MCP and Code Mode still lay out two or three times per step
+
+- Where (4a7089dc2): `src/agent/verify.ts:421` (`retainPositionedOutputs`); `src/graphical-render.ts:343` (a hit is used only if it holds a certificate or none is asked); `src/agent/family-layouts.ts:169` (no layout key when a certificate is asked); `src/mcp/source-tools.ts:100` (MCP `verify` calls `verifyMermaid(parsed.value, options)` while `render_svg` and `preview` use `svgOptions(args)` with `HOSTED_RENDER_OPTIONS`); `src/mcp/facade.ts:625` (Code Mode runs every `*WithReceipt` call under `withCertificationAsked('report')`).
+- Claim: the change's contract ("an agent's verify, SVG and layout JSON lay the source out once") holds only for library calls with no certificate ask and the same options. On the surfaces agents call, verify's entries are never used, and each successful verify now fills two of the 256 LRU slots nobody reads: an MCP verify + render_svg step takes 3 slots where it took 1, so the cache holds about a third as many reusable answers. Layout counts on those paths are no worse than at 3cbc34a17. Verify's certificate cannot be stored: it differs from a certified plain render on all 656 real diagrams.
+- Evidence (60 real Flowchart/State diagrams, `request-layout` count per step): library 1 (60 SVG and 60 layout hits); library with receipts read 3; Code Mode local 3 (hits redrawn); Code Mode hosted 3 (misses); MCP verify then render_svg 2 (misses); MCP preview 2 (misses).
+- Suggested change: either align the MCP surfaces so the stored entries are read, or do not store from verify until a surface that reads them is measured; state the contract as it is; add the Code Mode and MCP call shapes to `src/__tests__/output-cache.test.ts`. Cross-examination: aligning needs MCP `verify` to verify the source text with the hosted options (655 of 656 hits; verifying the parsed diagram keys on the serialized source and hits 29), which leaves its reported payload unchanged on all 656 real diagrams; a step whose render passes its own options would still miss. Routing `preview` through `renderAndVerifyMermaid` is not neutral: it asks certification with `refuse`, so a failing certificate would throw where `preview` returns an SVG today.
+- How to confirm: per-step `request-layout` counts and cache events for the six call shapes above; after a fix, the MCP rows show 1 layout with hits, or the test records why they cannot.
+
+Response:
+
+### R40-2. Minor. The cache-entry evidence is assembled in three places, and the layout half of verify's store lives outside the layout module
+
+- Where (4a7089dc2): `src/graphical-render.ts:373-384` (`retainPositionedOutputs`, building a graphical and a layout entry), `src/graphical-render.ts:386-396` (`retainRenderedOutput`), `src/agent/family-layouts.ts:178` (`finishedFamilyLayout`'s miss path); `src/output-cache.ts` imports `stagedGraphLayout` for the layout key while the graphical key takes its pipeline from the caller.
+- Claim: `layoutDecisions`, `layoutOptimization` and `uncertifiedLayout` are put together at three sites, two of which build layout entries; a receipt field added at one and missed at another would make a verify-stored entry answer differently from a render-stored one. No difference today (parity runs above all equal); structure only.
+- Suggested change: one helper for the evidence record; one layout store in `family-layouts.ts` used by verify and by the miss path; pass the layout pipeline into `layoutOutputKey` as `graphicalOutputKey` takes its pipeline.
+- How to confirm: one construction site for the record; `output-cache.test.ts` and `property-output-cache-soundness.test.ts` pass.
+
+Response:

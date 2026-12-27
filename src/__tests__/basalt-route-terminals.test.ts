@@ -1,67 +1,81 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { layoutGraphSync, type LayoutPassContext } from '../layout-engine.ts'
-import { withLayoutPassObserver } from '../layout/pass.ts'
+import '../index.ts'
 import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { graphEdgeTerminalClearance } from '../graph-connectors.ts'
 import { terminalRunLength, extendTerminalRuns } from '../layout/terminal-clearance.ts'
-import { repairMarkerTerminals, repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry } from '../route-finishing.ts'
+import { repairMarkerTerminalGeometry, captionKeptOffMovedTurnGeometry } from '../route-finishing.ts'
 import { labelRectangle, labelHaloRectangle } from '../shared/edge-label-geometry.ts'
 import { labelHaloPadding } from '../layout/label-seat.ts'
 import { resolveRenderStyle } from '../styles.ts'
+import type { RouteStorage } from '../basalt/graph/route/model.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import { repairRoutePostFreeze } from '../basalt/graph/route/post-freeze.ts'
 import type { PositionedEdge, Point } from '../types.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
-function sourceTerminalInput(visit: (context: LayoutPassContext) => void) {
+/** mermaid-3430's first candidate as the route contracts leave it. */
+function sourceTerminalInput(visit: (state: RouteStorage) => void) {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/mermaid-3430.mmd', import.meta.url), 'utf8')
   let failure: unknown, visited = false
-  withLayoutPassObserver((pass, borrowed) => {
+  withRouteStageObserver((pass, state) => {
     if (pass !== 'applyRouteContracts' || visited) return
     visited = true
-    try { visit(borrowed as LayoutPassContext) } catch (error) { failure = error }
-  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
+    const frame = state.checkpoint()
+    try { visit(state) } catch (error) { failure = error } finally { state.rollback(frame) }
+  }, () => graphLayout(source, {}, 'state'))
   if (failure) throw failure
   expect(visited).toBe(true)
 }
+const route = (state: RouteStorage, at: number): PositionedEdge => ({ ...state.edges[at]!.presentation, points: [...state.pathPoints(state.edges[at]!.path)] })
+
+/** The shared marker repair over one route, every base authority admitting. */
+function repairOne(edge: PositionedEdge, style: RouteStorage['setup']['style']) {
+  const published: Point[][] = []
+  repairMarkerTerminalGeometry({
+    edges: [edge], edge: edge => edge, points: edge => edge.points,
+    clearance: edge => graphEdgeTerminalClearance(edge, style), extend: (edge, clearance) => extendTerminalRuns(edge.points, clearance),
+    base: () => ({ source: () => 0, target: () => 1, invalidApproaches: () => 0, addsCrossings: () => false, markersClear: () => true, blocked: () => false }),
+    caption: () => undefined, publish(_edge, points) { published.push([...points]) },
+  })
+  return published
+}
 
 test('the actual source15 marker component restores real3430 terminal lead and reissues its genuine feedback ports', () => {
-  sourceTerminalInput(context => {
-    const before = JSON.stringify({ nodes: context.nodes, edges: context.edges, groups: context.groups })
-    const edges = context.edges.map(edge => ({ ...edge, points: edge.points.map(point => ({ ...point })) })), edge = edges[6]!, claim = edge.routeCertificate
+  sourceTerminalInput(state => {
+    const edge = route(state, 6), claim = edge.routeCertificate, style = state.setup.style
     expect([edge.source, edge.target]).toEqual(['O', 'B'])
-    expect(graphEdgeTerminalClearance(edge, context.style).end).toBe(12.375)
+    expect(graphEdgeTerminalClearance(edge, style).end).toBe(12.375)
     expect(terminalRunLength(edge.points, false)).toBe(10)
-    repairMarkerTerminals({ nodes: context.nodes, edges, groups: context.groups }, context.graph, context.style)
-    expect(terminalRunLength(edge.points, false)).toBe(12.375)
-    expect(terminalRunLength(edge.points, true)).toBe(22.375)
-    expect(edge.routeCertificate).not.toBe(claim)
-    expect(edge.routeCertificate?.invariant).toBe('outer-feedback')
-    expect(edge.routeCertificate?.sourcePortAssignment).toBe(claim?.sourcePortAssignment)
-    expect(edge.routeCertificate?.targetPortAssignment).toBe(claim?.targetPortAssignment)
-    expect(JSON.stringify({ nodes: context.nodes, edges: context.edges, groups: context.groups })).toBe(before)
+    repairRoutePostFreeze(state)
+    const repaired = route(state, 6)
+    expect(terminalRunLength(repaired.points, false)).toBe(12.375)
+    expect(terminalRunLength(repaired.points, true)).toBe(22.375)
+    expect(repaired.routeCertificate).not.toBe(claim)
+    expect(repaired.routeCertificate?.invariant).toBe('outer-feedback')
+    expect(repaired.routeCertificate?.sourcePortAssignment).toBe(claim?.sourcePortAssignment)
+    expect(repaired.routeCertificate?.targetPortAssignment).toBe(claim?.targetPortAssignment)
+    expect(repairOne({ ...edge, points: edge.points.map(point => ({ ...point })) }, style)).toHaveLength(1)
     for (const kind of ['invisible', 'no-marker', 'short', 'sufficient'] as const) {
-      const control: PositionedEdge = { ...context.edges[6]!, points: context.edges[6]!.points.map(point => ({ ...point })) }
+      const control: PositionedEdge = { ...edge, points: edge.points.map(point => ({ ...point })) }
       if (kind === 'invisible') control.style = 'invisible'
       if (kind === 'no-marker') { control.hasArrowStart = false; control.hasArrowEnd = false }
       if (kind === 'short') control.points = [control.points[0]!, control.points.at(-1)!]
-      if (kind === 'sufficient') control.points = edge.points
-      const points = control.points, certificate = control.routeCertificate
-      repairMarkerTerminals({ nodes: context.nodes, edges: [control], groups: context.groups }, context.graph, context.style)
-      expect(control.points).toBe(points)
-      expect(control.routeCertificate).toBe(certificate)
+      if (kind === 'sufficient') control.points = repaired.points
+      expect(repairOne(control, style)).toEqual([])
     }
   })
 })
 
 test('required marker authorities retain lazy base admission order and caption refusal still publishes the route', () => {
-  sourceTerminalInput(context => {
-    const edge = context.edges[6]!, original = edge.points
+  sourceTerminalInput(state => {
+    const edge = route(state, 6), original = edge.points, style = state.setup.style
     for (const stop of ['approach', 'crossing', 'marker', 'segment', 'none'] as const) {
       const trace: string[] = [], published: (readonly Point[])[] = []
       repairMarkerTerminalGeometry({
         edges: [edge], edge: edge => edge, points: edge => edge.points,
-        clearance: edge => graphEdgeTerminalClearance(edge, context.style),
+        clearance: edge => graphEdgeTerminalClearance(edge, style),
         extend: (edge, clearance) => extendTerminalRuns(edge.points, clearance),
         base() {
           trace.push('base')

@@ -1,6 +1,6 @@
-// The paint check every authored style passes on its way to layout. Color
-// resolution, which every family loads, applies it; the style grammar in
-// style-props.ts loads only with the families that parse styles.
+// The paint check every authored style passes on its way to layout. Each
+// family's reader applies it once, to every directive, where it reads the
+// styles; nothing downstream checks the admitted records again.
 import { authoredCssPaintDescription, drawableAuthoredCssPaint } from './css-color.ts'
 import { syntaxError } from './syntax-error.ts'
 import { SCENE_VALIDATION_LIMITS, SceneValidationError } from '../scene/scene-validation-core.ts'

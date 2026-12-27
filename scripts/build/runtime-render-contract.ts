@@ -229,7 +229,7 @@ function runtimeLayoutBackendSource(source: string, path: string, lazyLayoutOpti
   const order = runtimeDeclarations(resolve(dirname(path), '../shared/deterministic-order.ts'), ['compareCodePointStrings'])
   const plainData = runtimeDeclarations(resolve(dirname(path), '../shared/plain-data.ts'), ['isPlainRecord', 'deepFreeze'])
   const utf8 = runtimeDeclarations(resolve(dirname(path), '../shared/utf8.ts'), ['boundedUtf8ByteLength'])
-  const ink = runtimeDeclarations(resolve(dirname(path), '../shared/ink-index.ts'), ['InkTree', 'chargeInkSort', 'buildInkTree', 'createInkIndex'])
+  const ink = runtimeDeclarations(resolve(dirname(path), '../shared/ink-index.ts'), ['InkTree', 'chargeInkSort', 'chargeComparisons', 'buildInkTree', 'createInkIndex'])
   const optimization = lazyLayoutOptimization ? withoutRuntimeImport(readFileSync(resolve(dirname(path), 'optimization-context.lazy.ts'), 'utf8'), path, './certification-error.ts', ['DeferredDependencyError']) : ''
   return `${errors}\n${identities}\n${gaps}\n${seeds}\n${order}\n${plainData}\n${utf8}\n${ink}\n${optimization}\n${ts.createPrinter().printFile(ts.factory.updateSourceFile(file, statements))}`
 }
@@ -249,29 +249,6 @@ function runtimeMarkerBoundsSource(source: string, path: string): string {
   const shaft = labels.statements.find(statement => ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1 && ts.isIdentifier(statement.declarationList.declarations[0]!.name) && statement.declarationList.declarations[0]!.name.text === 'VISIBLE_SHAFT')
   if (!shaft || !ts.isVariableStatement(shaft) || !shaft.declarationList.declarations[0]!.initializer || !ts.isNumericLiteral(shaft.declarationList.declarations[0]!.initializer!)) throw new Error('Unsupported canonical visible-shaft constant')
   return `${source}\n${ts.createPrinter().printNode(ts.EmitHint.Unspecified, shaft, labels)}\n${ts.createPrinter().printNode(ts.EmitHint.Unspecified, declarations[0]!, leaf)}`
-}
-
-/** Pipeline prose is for Node-side inspection and generated documentation.
- * Keep the executable pass contracts intact in the browser renderer. */
-function runtimeLayoutSource(source: string, path: string): string {
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  const transformed = ts.transform(file, [context => root => {
-    const visit: ts.Visitor = node => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'LAYOUT_PIPELINE'
-        && node.initializer && ts.isArrayLiteralExpression(node.initializer)) {
-        const passes = node.initializer.elements.map(pass => ts.isObjectLiteralExpression(pass)
-          ? ts.factory.updateObjectLiteralExpression(pass, pass.properties.filter(property =>
-            !(property.name && ts.isIdentifier(property.name) && property.name.text === 'doc')))
-          : pass)
-        return ts.factory.updateVariableDeclaration(node, node.name, node.exclamationToken, node.type,
-          ts.factory.updateArrayLiteralExpression(node.initializer, passes))
-      }
-      return ts.visitEachChild(node, visit, context)
-    }
-    return ts.visitNode(root, visit) as ts.SourceFile
-  }])
-  try { return ts.createPrinter().printFile(transformed.transformed[0]!) }
-  finally { transformed.dispose() }
 }
 
 /** Render-only entries do not publish backend conformance observations. Keep
@@ -489,11 +466,6 @@ export function runtimeRenderContractPlugin({ schemaDocumentation = true, termin
           }))
         }
       }
-      build.onLoad({ filter: /[\\/]src[\\/]layout-engine\.ts$/ }, ({ path }) => ({
-        contents: runtimeLayoutSource(readFileSync(path, 'utf8'), path),
-        loader: 'ts',
-        resolveDir: dirname(path),
-      }))
       build.onLoad({ filter: /[\\/]src[\\/](?:render-contract|scene[\\/](?:style-spec|role-style-contract))\.ts$/ }, ({ path }) => !path.endsWith('render-contract.ts') && schemaDocumentation ? undefined : ({
         contents: runtimeSource(coalesceRuntimePrimitives && path.endsWith('render-contract.ts')
           ? runtimeFamilyDiagnosticsSource(readFileSync(path, 'utf8'), path) : readFileSync(path, 'utf8'), path, schemaDocumentation, terminalAdapter,

@@ -16,7 +16,6 @@
 #   website-fixture                  artifacts: prepare-website-fixture --reuse-lazy
 #   package                          artifacts: verify-publish-package (local npm, not CI's npm 11.18.0)
 #   unit                             unit: bun run test -- --parallel=$PAR (3 shards run as one; same files/preloads/timeout)
-#   unit-basalt                      unit-basalt: bun run test:basalt:graph-kit -- --parallel=$PAR
 #   website-check                    quality: website:check
 #   browser-lazy / browser-sync      quality: check:browser-lazy, check:browser-sync
 #   audit-ugly                       quality: audit:ugly (rendered corpora), as 4 sequential --shard runs:
@@ -76,7 +75,6 @@ step build bun run build
 step website-fixture bun scripts/site/prepare-website-fixture.ts --reuse-lazy
 step package bash -c 'd=$(mktemp -d); trap "rm -rf $d" EXIT; bun run scripts/ci/verify-publish-package.ts --pack-destination "$d"'
 tstep unit bun run test -- --parallel=$PAR
-tstep unit-basalt bun run test:basalt:graph-kit -- --parallel=$PAR
 step website-check bun run website:check
 step browser-lazy bun run check:browser-lazy
 step browser-sync bun run check:browser-sync

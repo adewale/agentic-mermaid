@@ -3,9 +3,8 @@ import { spyOn } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVG, renderMermaidSVGWithReceipt, type RenderOptions } from '../../../index.ts'
 import { renderMermaidPNGWithReceipt } from '../../../agent/png.ts'
 import '../../../basalt/graph-kit.ts'
-import { selectBasaltGraphKit } from '../../../render-options-snapshot.ts'
 import * as positionedScene from '../../../scene/positioned.ts'
-import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
+import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
 import * as documentWriter from '../../../basalt/svg/graph-document.ts'
 import * as paintReader from '../../../basalt/svg/paint-read.ts'
 import { withRouteStageObserver } from '../../../basalt/graph/route/index.ts'
@@ -15,10 +14,7 @@ import { registerImmutableTextMeasurement } from '../../../text-measurement-prof
 import { executeGraphicalRequest } from '../../../graphical-render.ts'
 import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
-// The private scopes are measured against the current pipeline, which is not
-// the default (Basalt plan decision 41).
-selectBasaltGraphKit('current')
-
+// `source` draws through the Scene, `native` with Basalt's staged writer.
 const mode = process.argv[2]!, scenario = process.argv[3] ?? 'normal', native = mode === 'native'
 const writes = spyOn(documentWriter, 'writeRouteGraphSvg'), checks = spyOn(paintReader, 'certifyWrittenGraphPaint')
 const queries: unknown[] = []
@@ -51,7 +47,7 @@ if (scenario === 'conservative') {
   for (let repeat = 0; repeat < 3; repeat++) {
     const before = { writes: writes.mock.calls.length, checks: checks.mock.calls.length }
     let hits = 0
-    const result = withPerformanceObserver(event => { if (outputHit(event)) hits++ }, () => withCertificationAsked('refuse', () => withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false }))))
+    const result = withPerformanceObserver(event => { if (outputHit(event)) hits++ }, () => withCertificationAsked('refuse', () => renderer.renderMermaidSVGWithReceipt(input, { embedFontImport: false })))
     const paint = result.receipt.layoutCertification
     if (!paint || paint.unit !== 'px') throw new Error('Expected actual graphical paint')
     assert.equal(paint.status, 'unverified', 'cache admission cannot promote the actual uncertainty')
@@ -74,7 +70,7 @@ if (scenario === 'conservative') {
   ]
   for (const run of values) {
     let stages = 0
-    const before = writes.mock.calls.length, result = withRouteStageObserver(() => stages++, () => withBasaltPublicSvg(run))
+    const before = writes.mock.calls.length, result = withRouteStageObserver(() => stages++, run)
     assert.ok(result.svg.length > 0)
     assert.ok(stages > 0, 'the Scene adapter lays the request out on the route slab')
     assert.equal(writes.mock.calls.length, before, 'the Basalt SVG writer declines the request')
@@ -82,13 +78,11 @@ if (scenario === 'conservative') {
   // Process-wide Scene assertions check the Scenes that are lowered; the
   // writer lowers none, so they do not turn a plain request away from it.
   const before = writes.mock.calls.length
-  withBasaltPublicSvg(() => renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false }))
+  renderer.renderMermaidSVGWithReceipt(source(3), { embedFontImport: false })
   console.log(JSON.stringify({ bypasses: values.length, plainWritten: writes.mock.calls.length > before }))
 } else if (scenario === 'kit-png') {
-  // Basalt plan decision 19 through the graph-kit switch and the public PNG
-  // API: a default-look PNG rasterises the SVG Basalt writes, the SVG
+  // Basalt plan decision 19 through the public PNG API: a default-look PNG rasterises the SVG Basalt writes, the SVG
   // renderMermaidSVG returns; a sketch look or strict safety lowers a Scene.
-  selectBasaltGraphKit('kit')
   const lowered = spyOn(positionedScene, 'retainedPositionedScene')
   const png = (source: string, options: RenderOptions) => {
     const before = { writes: writes.mock.calls.length, scenes: lowered.mock.calls.length }
@@ -113,17 +107,6 @@ if (scenario === 'conservative') {
   renderMermaidSVGWithReceipt(imported, { embedFontImport: true })
   rows.fontImport = png(imported, { embedFontImport: true }).digest === svgDigest(imported, { embedFontImport: false })
   console.log(JSON.stringify(rows))
-} else if (scenario === 'nested') {
-  const source = 'flowchart LR\nNestedAlpha --> NestedBeta'
-  let nestedStages = 0, legacyStages = 0
-  withBasaltPublicSvg(() => {
-    assert.throws(() => withBasaltPublicSvg(() => { throw new Error('nested scope') }), /nested scope/)
-    withRouteStageObserver(() => nestedStages++, () => renderMermaidSVG(source, { embedFontImport: false }))
-  })
-  assert.ok(nestedStages > 0, 'a throwing nested scope restores the enclosing selection')
-  withRouteStageObserver(() => legacyStages++, () => renderMermaidSVG('flowchart LR\nLegacyAlpha --> LegacyBeta', { embedFontImport: false }))
-  assert.equal(legacyStages, 0, 'the default path is restored after the scope ends')
-  console.log(JSON.stringify({ nestedStages: nestedStages > 0, legacyStages }))
 } else {
   const rows = []
   for (const [source, options] of cases) for (let repeat = 0; repeat < 3; repeat++) {
@@ -136,7 +119,7 @@ if (scenario === 'conservative') {
         nested = renderer.renderMermaidSVGWithReceipt(source, options)
       }
     }, () => withRenderStageObserver(value => stages.push({ stage: value.stage, depth: value.depth, parent: value.parent }), () => withCertificationAsked('refuse', () => renderer.renderMermaidSVGWithReceipt(source, options)))))
-    try { result = native ? withBasaltPublicSvg(run) : run() } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message, fields: Object.fromEntries(Object.entries(error)) } : String(error) } }
+    try { result = native ? run() : withSceneDrawing(run) } catch (error) { result = { error: error instanceof Error ? { name: error.name, message: error.message, fields: Object.fromEntries(Object.entries(error)) } : String(error) } }
     const emitted = writes.mock.calls.length - before
     if (native) {
       assert.equal(emitted, repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered' ? 1 : 0, 'actual first emission happens only on cache miss')
@@ -146,7 +129,7 @@ if (scenario === 'conservative') {
       // tasks is measured without a layout, so no ordinary route stage runs.
       assert.equal(routeStages > 0, (repeat === 0 || scenario === 'cache-off' || scenario === 'unregistered') && !source.includes('layout: swimlane'), 'each cold request genuinely runs native stages')
       assert.equal(checks.mock.calls.length - beforeChecks, emitted, 'one real checker per first emission; none on finished hits')
-    } else assert.equal(routeStages, 0)
+    }
     rows.push({ source, options, repeat, result, nested, events, stages, policies, queries: queries.slice(beforeQueries), routeStages, emitted, checked: checks.mock.calls.length - beforeChecks })
   }
   writes.mockRestore()

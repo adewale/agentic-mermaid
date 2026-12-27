@@ -17,7 +17,8 @@ export interface SvgDocumentHeader {
   readonly css: string
   /** The existing source policy inserts an expanded viewBox after style. */
   readonly viewport?: Readonly<{ expanded: boolean }>
-  /** scopeCss of `css` for a scope, when the caller holds it as a template. */
+  /** scopeCss of `css` for a scope, when the caller holds it as a template.
+   * Such a stylesheet holds no shadow reference to namespace. */
   readonly scoped?: (scope: string) => string
 }
 interface SvgDocumentOptions {
@@ -59,7 +60,7 @@ export function writeSvgDocument(header: SvgDocumentHeader, source: readonly Svg
   let bodyCharacters = 0
   for (const chunk of body) { const value = chunk.value; hash.append(value); if (precompact) bodyCharacters += value.length }
   const scope = SVG_STYLE_SCOPE_PREFIX + hash.finish(), root = `<svg${attrs}${attribute('class', scope)}>`
-  const scopedCss = header.scoped && css === header.css ? header.scoped(scope) : scopeCss(css, scope), stylesheet = `<style>${scopedCss}</style>`
+  const scopedCss = header.scoped ? header.scoped(scope) : scopeCss(css, scope), stylesheet = `<style>${scopedCss}</style>`
   const append = precompact?.(root.length + accessibility.length + 1 + stylesheet.length + bodyCharacters, root, accessibility, stylesheet, attrs.slice(baseAttributesLength))
   append?.(root); append?.(accessibility); append?.('\n'); append?.(stylesheet)
   let svg: string

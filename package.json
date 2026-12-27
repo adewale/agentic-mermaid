@@ -175,8 +175,6 @@
   "scripts": {
     "test": "bun run scripts/ci/run-unit-tests.ts",
     "test:coverage": "bun run test -- --coverage",
-    "test:current": "AM_TEST_BACKEND=current bun run test",
-    "test:basalt:graph-kit": "AM_TEST_BACKEND=basalt bun run test",
     "typecheck": "bun run typecheck:core && bun run typecheck:repo",
     "typecheck:core": "bun scripts/ci/typecheck-core.ts",
     "typecheck:repo": "bun eval/trident/prepare.ts && tsc --noEmit -p tsconfig.repo.json",
@@ -251,7 +249,6 @@
     "rubric:visual": "bun run eval/visual-rubric/run.ts",
     "contact:sheet": "bun run eval/visual-rubric/contact-sheet.ts",
     "gallery:custom-styles": "bun run scripts/docs/custom-style-cookbook.ts",
-    "gallery:linkrank-feedback-packing": "bun run scripts/pr-assets/linkrank-feedback-packing-evidence.ts",
     "gallery:mindmap-gitgraph": "bun run scripts/pr-assets/mindmap-gitgraph-content-gallery.ts",
     "gallery:mermaid-docs": "bun run scripts/pr-assets/mermaid-doc-showcase-gallery.ts",
     "gallery:style-switch": "bun run scripts/pr-assets/style-switch-contact-sheet.ts",

@@ -846,14 +846,12 @@ export function createCommonColorPhaseResolver(colors: DiagramColors, styleConte
 }
 
 /** The colour phase's key: the palette's, then its CSS contexts as JSON. The
- * default shell's contexts are constants, so their JSON, and with the default
- * palette the whole key, are written once with the shell. */
+ * default shell's palette and contexts are constants, so their key is written
+ * once with the shell; a direct drawing of the default stylesheet reads it too. */
 function commonColorPhaseKey(paletteKey: string, styleContexts: readonly string[]): string {
   const shell = defaultShell
-  if (shell && styleContexts.length === 2 && styleContexts[0] === shell.style && styleContexts[1] === shell.css) {
-    return paletteKey === shell.paletteKey ? shell.phaseKey : `${paletteKey}\u0000${shell.contextsJson}`
-  }
-  return `${paletteKey}\u0000${JSON.stringify(styleContexts)}`
+  return shell && paletteKey === shell.paletteKey && styleContexts.length === 2 && styleContexts[0] === shell.style && styleContexts[1] === shell.css
+    ? shell.phaseKey : `${paletteKey}\u0000${JSON.stringify(styleContexts)}`
 }
 
 /** Scene paints resolve by palette value; this factory remains for callers
@@ -1022,9 +1020,8 @@ export interface DefaultCommonShell {
   /** The `<style>` element, as buildStyleBlock writes it, and its rules. */
   readonly stylesheet: string
   readonly css: string
-  /** The default palette's key, the contexts' JSON, and the colour phase's key of both. */
+  /** The default palette's key, and the colour phase's key of it and the contexts. */
   readonly paletteKey: string
-  readonly contextsJson: string
   readonly phaseKey: string
 }
 let defaultShell: DefaultCommonShell | undefined
@@ -1036,7 +1033,7 @@ export function defaultCommonShell(colors: DiagramColors, transparent: boolean |
   if (defaultShell) return defaultShell
   const palette: DiagramColors = { bg: DEFAULTS.bg, fg: DEFAULTS.fg, font: DEFAULT_FONT_FAMILY }
   const style = svgRootStyle(palette, false), stylesheet = buildStyleBlock(DEFAULT_FONT_FAMILY, false, undefined, false)
-  const css = stylesheet.slice('<style>'.length, -'</style>'.length), contextsJson = JSON.stringify([style, css])
+  const css = stylesheet.slice('<style>'.length, -'</style>'.length)
   const paletteKey = PALETTE_FIELDS.map(name => paletteFieldKey(palette[name])).join('')
-  return defaultShell = { style, stylesheet, css, paletteKey, contextsJson, phaseKey: `${paletteKey}\u0000${contextsJson}` }
+  return defaultShell = { style, stylesheet, css, paletteKey, phaseKey: `${paletteKey}\u0000${JSON.stringify([style, css])}` }
 }

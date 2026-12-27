@@ -17,7 +17,6 @@ import { projectSvgCss, transformSvgCssValues, type SvgCssProjection } from '../
 import { formatSvgNumbers } from '../svg-postprocess.ts'
 import { SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
 import { conditionalPaint, type PaintExtrema } from './paint-viewport.ts'
-import { capturedTextMeasurement } from '../text-measurement-profile.ts'
 
 interface FragmentData {
   readonly nodeCount: number
@@ -40,7 +39,9 @@ interface GroupFragment extends FragmentData {
 type Fragment = (FragmentData & { readonly kind: 'leaf'; svg: string; readonly node: LeafNode; readonly conditional: boolean }) | GroupFragment
 export interface DirectDrawing {
   readonly svg: string
-  readonly paint: ScenePaintGeometryInspection
+  /** The certificate records, built as the drawing is written when a
+   * certificate is asked of it. */
+  readonly paint?: ScenePaintGeometryInspection
   /** The canvas joined with the painted envelope of every leaf outside a
    * conditional group, whether or not the work allowance captured or
    * observed it: the viewport the drawing is written with (review R26-4). */
@@ -293,13 +294,15 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
  * this writer that leaves the public output failing the full security walk,
  * the document envelope or an XML parser (renderer-security.test.ts), or any
  * output or refusal that differs from full validation on the real corpus. */
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true): Required<DirectDrawing>
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean): DirectDrawing
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
   family: string,
   style?: StyleSpec,
   owned = false,
-  certified = false,
+  certified = true,
 ): DirectDrawing {
   const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
@@ -440,22 +443,10 @@ export function drawDirect(
   const finalHeader = emission.snapshot({ family: document.family, width: document.width, height: document.height, colors: document.colors, transparent: document.transparent })
   const paintHeader = { ...capturedHeader, family: finalHeader?.family ?? family }
   if (!finalHeader || !emission.same({ ...finalHeader, width: Number(formatSvgNumber(finalHeader.width)), height: Number(formatSvgNumber(finalHeader.height)) }, paintHeader)) emission.uncertain()
-  const inspect = (): ReturnType<typeof inspectPaint> => {
-    const inspected = inspectPaint(paintHeader, parts, emission.observe, drawn)
-    emission.finish(inspected.paint, paintHeader)
-    return inspected
-  }
-  if (certified) {
-    const { paint, extrema } = inspect()
-    return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
-  }
-  // A drawing no certificate was asked of folds only its envelopes; its
-  // records are built if one is read later, in the text measurement the
-  // drawing was written in. Nothing writes the occurrences or the emission
-  // after this point.
-  const measured = capturedTextMeasurement()
-  let paint: ScenePaintGeometryInspection | undefined
-  return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups, get paint() {
-    return paint ??= measured(() => inspect().paint)
-  } }
+  // A drawing no certificate is asked of folds only its envelopes; one asked
+  // builds its records as it draws and folds them.
+  if (!certified) return { svg, header: paintHeader, preparedText, extrema: paintExtrema(paintHeader, parts), written: privateGroups }
+  const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
+  emission.finish(paint, paintHeader)
+  return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
 }

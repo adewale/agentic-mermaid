@@ -12,7 +12,6 @@ import { describe, test, expect } from 'bun:test'
 import { parseRegisteredMermaid as parseMermaid, layoutMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { assessLayout, hardViolations, onShapeOutline } from '../layout-rubric.ts'
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { readFileSync } from 'node:fs'
@@ -22,6 +21,7 @@ import { flowchartLayoutGraph, resolvedSubgraphDirections } from '../flowchart/s
 import { detectGroupArrangement } from '../../eval/ugly-detector/detect.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { samples } from '../../scripts/site/samples-data.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 function layoutOf(source: string) {
   const r = parseMermaid(source)
@@ -75,7 +75,7 @@ describe('subgraph direction override (SVG/ELK layout geometry)', () => {
   })
 
   test.each([false, true])('nested same-root cross-hierarchy edges extract in absolute coordinates (direction override: %p)', withOverride => {
-    const graph = parseGraph(`graph LR
+    const source = `graph LR
 X
 subgraph outer
     A
@@ -87,8 +87,9 @@ subgraph outer
 end
 X --> A
 C --> Y
-Y`)
-    const positioned = layoutGraphSync(graph)
+Y`
+    const graph = parseGraph(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(positioned.edges.map(edge => [edge.source, edge.target]).sort()).toEqual([['B', 'C'], ['A', 'B'], ['X', 'A'], ['C', 'Y']].sort())
     for (const edge of positioned.edges) {
       expect(onShapeOutline(positioned.nodes.find(node => node.id === edge.source)!, edge.points[0]!)).toBe(true)
@@ -105,15 +106,16 @@ Y`)
   })
 
   test('nested subgraph-id edges under direction overrides attach to the container', () => {
-    const graph = parseGraph(`flowchart LR
+    const source = `flowchart LR
   X --> Pipeline
   subgraph Outer
     direction TB
     subgraph Pipeline
       Fetch --> Done
     end
-  end`)
-    const positioned = layoutGraphSync(graph)
+  end`
+    const graph = parseGraph(source)
+    const positioned = graphLayout(source).layout.positioned
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
     const edge = positioned.edges.find(e => e.source === 'X' && e.target === 'Pipeline')!
     expect(edge.points.length).toBeGreaterThanOrEqual(2)

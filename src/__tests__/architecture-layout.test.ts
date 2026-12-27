@@ -7,7 +7,8 @@ import { fcParameters } from './helpers/fc-parameters.ts'
 import { ARCHITECTURE_DEFAULT_NODE_SPACING, ARCHITECTURE_GROUP_ICON_TITLE_OFFSET, DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
 import { layoutArchitectureOnBasalt } from '../basalt/families/architecture/layout.ts'
 import { architectureToMermaidGraph, parseArchitectureDiagram } from '../architecture/parser.ts'
-import { convertToElkFormat } from '../layout-engine.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { preprocessMermaidSource } from '../mermaid-source.ts'
 import { measureMultilineText } from '../text-metrics.ts'
 import { renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
@@ -435,7 +436,7 @@ describe('layoutArchitectureOnBasalt', () => {
       service api[API] in app
       api:R --> L:worker`)
     const graph = architectureToMermaidGraph(diagram)
-    const elk = convertToElkFormat(graph, { preserveSubgraphChildOrder: true })
+    const elk = prepareGraphPlacement(graph, { preserveSubgraphChildOrder: true }, elkPlacementTarget).elkGraph
     const app = elk.children?.find((child) => child.id === 'app')
 
     expect(app?.children?.map((child) => child.id)).toEqual(['worker', 'api'])

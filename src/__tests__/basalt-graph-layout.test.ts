@@ -1,35 +1,20 @@
 import { describe, expect, test } from 'bun:test'
+import '../index.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { parseMermaid } from '../parser.ts'
 import { assessLayout, hardViolations, labelRouteRelation } from '../layout-rubric.ts'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { extractDirectRoutes, alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
+import { alignRouteLayers, equalizeRoutePeers, alignRoutePorts, centerRoutePeers, honorRouteRanks, bundleRoutePaths, clipRouteShapes } from '../basalt/graph/route/index.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { edgeStrokeWidth, labelHaloExtension, CAPTION_BESIDE_GAP } from '../shared/edge-label-geometry.ts'
 import { isImmutablePixelTextPart } from '../shared/prepared-text.ts'
 import type { PositionedGraph, PositionedGroup } from '../types.ts'
+import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
 
+/** The first candidate through Basalt's route stages up to shape clipping. */
 function actual(source: string): RouteStorage {
-  let selected: RouteStorage | undefined
-  withGraphPlacementInputObserver(event => {
-    if (selected) return
-    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
-      for (const group of values) { const at = identities.intern({ id: group.id, role: 'group', parent }); for (const id of group.nodeIds) parents.set(id, at); groups(group.children, at) }
-    }
-    groups(event.graph.subgraphs)
-    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
-    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
-    selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
-    alignRouteLayers(selected); equalizeRoutePeers(selected); alignRoutePorts(selected); centerRoutePeers(selected); honorRouteRanks(selected); bundleRoutePaths(selected); clipRouteShapes(selected)
-  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
-  if (!selected) throw new Error('Source did not execute actual placement/direct prefix')
-  return selected
+  return withPlacedRoutes(source, ({ state }) => {
+    alignRouteLayers(state); equalizeRoutePeers(state); alignRoutePorts(state); centerRoutePeers(state); honorRouteRanks(state); bundleRoutePaths(state); clipRouteShapes(state)
+    return state
+  })
 }
 /** Development-only old evaluator input. The numeric candidate never imports
  * or consumes this compatibility projection. */
@@ -135,7 +120,7 @@ describe('Basalt existing label-route computation prerequisite', () => {
 
 test('actual terminal sharing observer bills reindex, inherited style keys and class visits without publishing a partial pair', async () => {
   const { assignTerminalRoster } = await import('../layout/terminal-assignment.ts'), { indistinctGeometryPairs } = await import('../layout/route-marker-clearance.ts')
-  const source = fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, produced = layoutGraphSync(parseMermaid(source)), selected = produced.edges.filter(e => ['b', 'c'].includes(e.source) && e.target === 'd')
+  const source = fixtures.find(f => f.id === 'official/flowchart:flowchart.md#82')!.source, produced = graphLayout(source).layout.positioned, selected = produced.edges.filter(e => ['b', 'c'].includes(e.source) && e.target === 'd')
   expect(selected).toHaveLength(2)
   // Deliberately changed source metadata tests the existing sharing arithmetic;
   // it is not forged input to the authenticated numeric checker.

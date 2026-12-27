@@ -12,8 +12,8 @@
  */
 
 import { describe, it, expect } from 'bun:test'
-import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
+import { graphLayout } from './helpers/placed-routes.ts'
 
 interface Point {
   x: number
@@ -94,9 +94,9 @@ function getApproachSide(
 describe('Edge Approach Direction', () => {
   describe('TD layout - edges should approach targets vertically from top', () => {
     it('simple two-node vertical: final segment should be vertical', () => {
-      const parsed = parseMermaid(`graph TD
-        A --> B`)
-      const positioned = layoutGraphSync(parsed, {})
+      const source = `graph TD
+        A --> B`
+      const positioned = graphLayout(source).layout.positioned
 
       const edge = positioned.edges.find(
         (e) => e.source === 'A' && e.target === 'B'
@@ -112,10 +112,10 @@ describe('Edge Approach Direction', () => {
 
     it('fan-out pattern: multiple edges to one target should all be vertical', () => {
       // This is the exact pattern from the screenshot
-      const parsed = parseMermaid(`graph TD
+      const source = `graph TD
         Input --> Processor
-        Config --> Processor`)
-      const positioned = layoutGraphSync(parsed, {})
+        Config --> Processor`
+      const positioned = graphLayout(source).layout.positioned
 
       const processorNode = positioned.nodes.find((n) => n.id === 'Processor')
       expect(processorNode).toBeDefined()
@@ -136,12 +136,12 @@ describe('Edge Approach Direction', () => {
 
     it('fan-in and fan-out pattern: all vertical approaches', () => {
       // Full pattern from the screenshot
-      const parsed = parseMermaid(`graph TD
+      const source = `graph TD
         Input --> Processor
         Config --> Processor
         Processor --> Output
-        Processor --> Log`)
-      const positioned = layoutGraphSync(parsed, {})
+        Processor --> Log`
+      const positioned = graphLayout(source).layout.positioned
       expect(positioned.edges).toHaveLength(4)
 
       // Check all edges
@@ -174,9 +174,9 @@ describe('Edge Approach Direction', () => {
 
   describe('LR layout - edges should approach targets horizontally', () => {
     it('simple two-node horizontal: final segment should be horizontal', () => {
-      const parsed = parseMermaid(`graph LR
-        A --> B`)
-      const positioned = layoutGraphSync(parsed, {})
+      const source = `graph LR
+        A --> B`
+      const positioned = graphLayout(source).layout.positioned
 
       const edge = positioned.edges.find(
         (e) => e.source === 'A' && e.target === 'B'
@@ -191,10 +191,10 @@ describe('Edge Approach Direction', () => {
     })
 
     it('fan-out pattern in LR: final segments should be horizontal', () => {
-      const parsed = parseMermaid(`graph LR
+      const source = `graph LR
         Input --> Processor
-        Config --> Processor`)
-      const positioned = layoutGraphSync(parsed, {})
+        Config --> Processor`
+      const positioned = graphLayout(source).layout.positioned
       expect(positioned.edges.filter(edge => edge.target === 'Processor')).toHaveLength(2)
 
       for (const edge of positioned.edges) {
@@ -209,10 +209,10 @@ describe('Edge Approach Direction', () => {
 
   describe('Source exit direction matches side', () => {
     it('TD layout: edges should exit source vertically from bottom', () => {
-      const parsed = parseMermaid(`graph TD
+      const source = `graph TD
         A --> B
-        A --> C`)
-      const positioned = layoutGraphSync(parsed, {})
+        A --> C`
+      const positioned = graphLayout(source).layout.positioned
       expect(positioned.edges.filter(edge => edge.source === 'A')).toHaveLength(2)
 
       for (const edge of positioned.edges) {
@@ -230,10 +230,10 @@ describe('Edge Approach Direction', () => {
     })
 
     it('LR layout: edges should exit source horizontally from right', () => {
-      const parsed = parseMermaid(`graph LR
+      const source = `graph LR
         A --> B
-        A --> C`)
-      const positioned = layoutGraphSync(parsed, {})
+        A --> C`
+      const positioned = graphLayout(source).layout.positioned
       expect(positioned.edges.filter(edge => edge.source === 'A')).toHaveLength(2)
 
       for (const edge of positioned.edges) {
@@ -253,11 +253,11 @@ describe('Edge Approach Direction', () => {
 
   describe('Diamond shapes - approach direction preserved', () => {
     it('edges to diamond should approach with correct direction', () => {
-      const parsed = parseMermaid(`graph TD
+      const source = `graph TD
         A --> B{Decision}
         B -->|Yes| C
-        B -->|No| D`)
-      const positioned = layoutGraphSync(parsed, {})
+        B -->|No| D`
+      const positioned = graphLayout(source).layout.positioned
 
       // Edge A → B should approach B's top vertically
       const edgeAB = positioned.edges.find(
@@ -276,10 +276,10 @@ describe('Edge Approach Direction', () => {
     it('edges should terminate at diamond vertices, not bounding box', () => {
       // In TD layout, edges approaching from above should hit the top vertex,
       // and edges leaving downward should start from the bottom vertex.
-      const parsed = parseMermaid(`graph TD
+      const source = `graph TD
         A[Start] --> B{Decision}
-        B --> C[End]`)
-      const positioned = layoutGraphSync(parsed, {})
+        B --> C[End]`
+      const positioned = graphLayout(source).layout.positioned
 
       const diamond = positioned.nodes.find(n => n.id === 'B')
       expect(diamond).toBeDefined()

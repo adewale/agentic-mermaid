@@ -5,7 +5,7 @@ import { renderMermaidSVG, createMermaidRenderer } from '../index.ts'
 import { resolveMindmapIcon } from '../mindmap/icons.ts'
 import type { RenderOptions } from '../types.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
-import { expectOriginalRender, onOriginal, renderOnBasalt } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onScene, renderOnBasalt } from './helpers/basalt-public.ts'
 
 const real = officialDiagrams().find(row => row.id === 'official/flowchart:flowchart.md#68')?.source
 if (!real) throw new Error('Expected actual unknown-icon corpus program')
@@ -23,7 +23,7 @@ function textRows(svg: string) {
 test('the real unresolved icon preserves its body, prepared fallback, primary label and source occurrence order', () => {
   expect(resolveMindmapIcon('fa:user')).toBeNull()
   const { svg, output } = renderOnBasalt(real, { embedFontImport: false })
-  expect(svg).toBe(onOriginal(() => renderMermaidSVG(real, { embedFontImport: false })))
+  expect(svg).toBe(onScene(() => renderMermaidSVG(real, { embedFontImport: false })))
   const rows = textRows(output.svg), fallback = rows.find(row => row.attributes.class === 'flowchart-icon-fallback')
   expect(fallback?.text).toBe('US')
   expect(fallback?.attributes).toMatchObject({ 'data-icon': 'fa:user', 'font-size': '10', 'font-weight': '400', dy: '0', x: '90.7109375', y: '108.403125', 'textLength': '13.857421875' })

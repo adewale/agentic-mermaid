@@ -17,8 +17,16 @@ export interface EncodedValue { readonly xml: string }
  * inert character display text draws, as the public writer does. What a value
  * may be (a safe paint, a link's scheme) is settled at admission. */
 export function attribute(name: string, value: string | number | boolean | EncodedValue | undefined): string {
+  return spell(name, value, text => escapeAttr(xmlCarriableText(text)))
+}
+export type AttributeSpeller = typeof attribute
+/** `attribute` for a Scene's tags: a string keeps its authored characters. */
+export function sceneAttribute(name: string, value: string | number | boolean | EncodedValue | undefined): string {
+  return spell(name, value, escapeAttr)
+}
+function spell(name: string, value: string | number | boolean | EncodedValue | undefined, escape: (text: string) => string): string {
   if (value === undefined) return ''
-  const text = typeof value === 'string' ? escapeAttr(xmlCarriableText(value))
+  const text = typeof value === 'string' ? escape(value)
     : typeof value === 'number' ? formatSvgNumber(value)
       : typeof value === 'boolean' ? String(value)
         : value.xml.replace(/["<]/g, character => character === '"' ? '&quot;' : '&lt;')

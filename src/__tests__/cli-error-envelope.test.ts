@@ -1,7 +1,9 @@
 // Loop 12 M1: CLI error envelope carries structured ParseError[] in `details`
 // rather than JSON-stringifying it into `message`.
 
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, spyOn } from 'bun:test'
+import * as routeCanvas from '../basalt/graph/route/canvas.ts'
+import { rectangleFromSize } from '../shared/rectangle.ts'
 import { getFamily } from '../agent/families.ts'
 import { replaceFamilyForTest } from '../agent/family-registry.ts'
 import { verifyMermaid } from '../agent/verify.ts'
@@ -246,23 +248,20 @@ describe('render failure diagnostics agree across render surfaces', () => {
 // Issue A7: report layout safety draws geometry that fails certification only
 // on drawable checks instead of refusing it. Every render surface returns the
 // drawing with the same receipt, and every verify surface fails naming the
-// check. The injected final geometry draws node B over node A.
+// check. Every layout candidate draws node B over node A.
 describe('an uncertified drawing renders everywhere and verify names it', () => {
   const source = 'flowchart LR\n  A[Overlap A]\n  B[Overlap B]'
+  // The overlap is planted in every candidate's finished route rows, before
+  // layout certification reads them, so no candidate escapes it.
   const withOverlap = async (run: () => Promise<void>): Promise<void> => {
-    const flowchart = getFamily('flowchart')!
-    const restore = replaceFamilyForTest('flowchart', {
-      ...flowchart,
-      layout: context => {
-        const result = flowchart.layout!(context)
-        const positioned = ('positioned' in result ? result.positioned : result) as import('../types.ts').PositionedGraph
-        // A finished layout is immutable: inject the overlap on a new node.
-        const [a, b, ...rest] = positioned.nodes
-        const overlapped = { ...positioned, nodes: [a!, { ...b!, x: a!.x + 4, y: a!.y + 4 }, ...rest] }
-        return 'positioned' in result ? { ...result, positioned: overlapped } : overlapped
-      },
+    const append = routeCanvas.appendFinalRouteCanvas
+    const seam = spyOn(routeCanvas, 'appendFinalRouteCanvas').mockImplementation(state => {
+      const canvas = append(state), [a, b] = state.nodes, box = state.box(a!.box)
+      // Only this source's nodes: the State diagram below stays certified.
+      if (a!.source.label === 'Overlap A') state.geometry.setBox(b!.box, { owner: b!.owner, role: 'node', ...rectangleFromSize(box.x + 4, box.y + 4, box.width, box.height) })
+      return canvas
     })
-    try { await run() } finally { restore() }
+    try { await run() } finally { seam.mockRestore() }
   }
   // `isolated`: as production runs a heavy diagram, the call's layout work
   // runs in an isolate whose requests and payloads cross as JSON, and the
@@ -284,7 +283,7 @@ describe('an uncertified drawing renders everywhere and verify names it', () => 
 
   test('library, CLI, hosted MCP and Code Mode agree', async () => {
     await withOverlap(async () => {
-      const geometry = { status: 'uncertified' as const, strategy: 'flowchart:final', attempts: 1, violations: [{ kind: 'nodeOverlaps', targets: ['A', 'B'], detail: 'A overlaps B' }] }
+      const geometry = { status: 'uncertified' as const, strategy: 'default', attempts: 3, violations: [{ kind: 'nodeOverlaps', targets: ['A', 'B'], detail: 'A overlaps B' }] }
       const library = verifyMermaid(source)
       expect(library.ok).toBe(false)
       expect(library.warnings).toContainEqual({ code: 'LAYOUT_UNCERTIFIED', violation: 'nodeOverlaps', targets: ['A', 'B'], message: expect.stringContaining('A overlaps B') })

@@ -1,23 +1,12 @@
 import { expect, test } from 'bun:test'
-import { renderMermaidSVG, renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
-import { positionFamilyForDirectRender } from '../positioning.ts'
-import { resolveRenderRequestForExecution, resolvedFamilyRenderContextOf } from '../render-contract.ts'
-import { lowerGraphDrawing } from '../renderer.ts'
-import { drawDirect } from '../scene/direct-drawing.ts'
-import type { DrawingProducer } from '../scene/drawing.ts'
-import { sceneBackendContext } from '../scene/positioned.ts'
-import { certifyDirectPaint } from '../scene/paint-certification.ts'
-import { formatSvgNumber } from '../shared/svg-number.ts'
+import { renderMermaidSVGWithReceipt, createMermaidRenderer } from '../index.ts'
 import { parseSvgTransform } from '../scene/transforms.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
-import { paintPrimitiveReadSource, scenePrimitiveMatrix, scenePrimitiveTurnedOutline, scenePrimitiveUntransformed } from '../scene/inspection.ts'
-import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
-import type { Point, PositionedGraph, RenderContext, RenderOptions } from '../types.ts'
-import type { DiagramColors } from '../theme.ts'
+import { scenePrimitiveMatrix, scenePrimitiveUntransformed } from '../scene/inspection.ts'
+import type { Point, RenderOptions } from '../types.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
-import { onOriginal, paintRecords, renderOnBasalt, withSelectedDefect } from './helpers/basalt-public.ts'
-import { expectBasaltChecksParity, withoutCertificationOperations } from './helpers/certification-operations.ts'
+import { paintRecords, renderOnBasalt, withSelectedDefect } from './helpers/basalt-public.ts'
 
 const body = 'subgraph One[Long actual first lane header]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B\nstyle One stroke:#663399,stroke-width:128px\nstyle Two stroke:#336699,stroke-width:96px'
 
@@ -42,7 +31,7 @@ function writtenConnector(output: ReturnType<typeof renderOnBasalt>['output']) {
 }
 const cases = ['LR', 'RL', 'TD', 'BT'].flatMap(direction => [13.125, 13.141592653589793].map(padding => ({ direction, padding, shadow: false })))
 
-test('a finished drawing\'s paint bindings are complete and its receipt equals the current pipeline\'s under every presentation option', () => {
+test('a finished drawing\'s paint bindings are complete under every presentation option', () => {
   const ascii = 'flowchart LR\nA[Alpha] --> B[Beta]'
   const profile: TextMeasurementProfile = { id: 'test:bound-fitted-profile', version: '1.0.0', measure: input => input.text.length * input.fontSize * 0.8 }
   const fixtures: Array<{ source: string; options?: RenderOptions; profile?: TextMeasurementProfile }> = [
@@ -52,8 +41,8 @@ test('a finished drawing\'s paint bindings are complete and its receipt equals t
     { source: ascii, options: { font: "'Share Tech Mono', monospace" } },
     { source: 'flowchart LR\nA["`plain `code` text`"] --> B[Beta]' },
     { source: 'flowchart LR\nA["<b>Bold</b> normal"] --> B[Beta]' },
-    // Unfitted text outside the measured ink domain is the original's own
-    // unverified issue, not an unfinished binding.
+    // Unfitted text outside the measured ink domain is an unverified issue
+    // the certificate reports, not an unfinished binding.
     { source: 'flowchart LR\nA[界] --> B[Beta]' },
     // Fitted text in another face, or in italics, is measured as the Scene
     // certificate measures it; its limitations name what the allowance omits.
@@ -67,7 +56,7 @@ test('a finished drawing\'s paint bindings are complete and its receipt equals t
     { source: ascii, options: { font: 'monospace, Caveat' } },
     { source: 'flowchart LR\nA["<i>Italic</i> normal"] --> B[Beta]' },
     // Neither option leaves a binding open: a font import paints nothing, and a
-    // shadow is the original's own unverified output, not Basalt's extra gap.
+    // shadow is an unverified output the certificate reports, not a gap.
     { source: ascii, options: { embedFontImport: true } },
     { source: ascii, options: { shadow: true } },
     { source: ascii, options: { shadow: true, embedFontImport: true } },
@@ -75,18 +64,8 @@ test('a finished drawing\'s paint bindings are complete and its receipt equals t
   for (const fixture of fixtures) {
     const options = { embedFontImport: false, ...fixture.options }
     const render = fixture.profile ? createMermaidRenderer({ textMeasurement: fixture.profile }).renderMermaidSVGWithReceipt : renderMermaidSVGWithReceipt
-    const { svg, receipt, output, paint } = renderOnBasalt(fixture.source, options, render)
-    const expected = onOriginal(() => render(fixture.source, options))
-    const expectedPaint = expected.receipt.layoutCertification
-    if (!expectedPaint || expectedPaint.scope !== 'builtin-scene') throw new Error('Expected original graphical paint certification')
-    expect(svg).toBe(expected.svg)
-    expect(withoutCertificationOperations(receipt)).toEqual(withoutCertificationOperations(expected.receipt))
+    const { output, paint } = renderOnBasalt(fixture.source, options, render)
     expect(output.paint!.gaps).toEqual([])
-    expect(paint.status).toBe(expectedPaint.status)
-    expect(paint.issues).toEqual(expectedPaint.issues)
-    expect(paint.limitations).toEqual(expectedPaint.limitations)
-    expect(paint.viewport).toEqual(expectedPaint.viewport)
-    expect(paint.coverage).toEqual(expectedPaint.coverage)
     if (fixture.source.includes('界')) expect(paint.issues).toEqual([expect.objectContaining({ code: 'OUTPUT_SCOPE', id: 'node-label:A', message: expect.stringContaining("U+754C '界'") })])
   }
 })
@@ -163,8 +142,8 @@ test('icon paint uses the ancestor transform actually emitted in the document', 
 
 cases.push({ direction: 'LR', padding: 13.125, shadow: true })
 for (const { direction, padding, shadow } of cases) {
-  test(`actual ${direction} lane paint retains original evidence and work at padding ${padding}, shadow ${shadow}`, () => {
-    const viewBox = expectOriginalEvidence(`---\nconfig:\n  layout: swimlane\n---\nflowchart ${direction}\n${body}`, { padding, embedFontImport: false, ...(shadow ? { shadow: true } : {}) })
+  test(`actual ${direction} lane paint binds every mark and its written transforms at padding ${padding}, shadow ${shadow}`, () => {
+    const viewBox = expectBoundEvidence(`---\nconfig:\n  layout: swimlane\n---\nflowchart ${direction}\n${body}`, { padding, embedFontImport: false, ...(shadow ? { shadow: true } : {}) })
     if (direction === 'TD' && padding !== 13.125) expect(viewBox).toBe('-243 -243 1868.06371639 638')
   })
 }
@@ -174,47 +153,24 @@ test.each([
   ['semantic paths, one-child compounds and curves', 'flowchart LR\nA@{ shape: docs, label: "Sheets" } --> B@{ shape: braces, label: "Both" } --> C[|borders:l|Left] x--x D@{ shape: delay, label: "Delay" }\nD e1@--> A\ne1@{ curve: basis }\nstyle C stroke-width:32px,fill:none'],
   ['icons, an unresolved icon and an image', 'flowchart LR\nA@{ icon: "book", label: "Known" } --> B@{ icon: "fa:user", label: "Fallback" } --> C@{ img: "https://example.test/a.png", label: "Image" }'],
   ['state terminals, regions and notes', '---\ntitle: Title\n---\nstateDiagram-v2\n[*] --> Active\nstate Active {\n[*] --> Off\n--\n[*] --> Idle\n}\nnote right of Active : attached'],
-])('%s keep the original evidence: every mark\'s key, owner, ancestors, bounds and verdict', (_name, source) => { expectOriginalEvidence(source, { embedFontImport: false }) })
+])('%s bind every mark, written transform and viewport', (_name, source) => { expectBoundEvidence(source, { embedFontImport: false }) })
 
-/** The original renderer, over the same layout, is the oracle for every mark
- * the checker is given and for its verdict. Returns the written viewBox. */
-function expectOriginalEvidence(source: string, options: RenderOptions): string {
-  const expectedSvg = onOriginal(() => renderMermaidSVG(source, options))
-  const request = resolveRenderRequestForExecution(source, options, 'svg'), layout = positionFamilyForDirectRender(request)
-  const context: RenderContext<PositionedGraph> = { positioned: layout.positioned as PositionedGraph, colors: request.appearance.colors as DiagramColors, resolved: resolvedFamilyRenderContextOf(request) }
-  const original = drawDirect(lowerGraphDrawing as DrawingProducer, context, 'flowchart', sceneBackendContext(request).style, true)
-  const { svg, output, paint: actual } = renderOnBasalt(source, options)
-  expect(svg).toBe(expectedSvg)
+/** Every mark the checker is given is bound to the written document: no paint
+ * gap, each turned text's matrix is the rotation written for it, in order,
+ * and the certificate's viewport is the written viewBox. Returns that viewBox. */
+function expectBoundEvidence(source: string, options: RenderOptions): string {
+  const { output, paint: actual } = renderOnBasalt(source, options)
   expect(output.paint!.gaps).toEqual([])
-  expect(output.paint!.inspection.coverage).toEqual(original.paint.coverage)
-  expect(output.paint!.inspection.primitives.length).toBe(original.paint.primitives.length)
   const turns = [...output.svg.matchAll(/ transform="(rotate[^"]*)"/g)].map(match => parseSvgTransform(match[1]!)!)
   let turned = 0
-  for (const [at, primitive] of output.paint!.inspection.primitives.entries()) {
-    const prior = original.paint.primitives[at]!
-    const { bounds, ...metadata } = primitive, { bounds: sourceBounds, ...sourceMetadata } = prior
-    expect(metadata).toEqual(sourceMetadata)
-    if (primitive.kind !== 'text') expect(bounds).toEqual(sourceBounds)
-    expect(scenePrimitiveMatrix(primitive)).toEqual(primitive.kind === 'text' && !scenePrimitiveUntransformed(primitive) ? turns[turned++]! : scenePrimitiveMatrix(prior))
-    expect(scenePrimitiveUntransformed(primitive)).toBe(scenePrimitiveUntransformed(prior))
-    // Written cursor/advance operands now determine the text band. The
-    // written rotation remains separate from that local emitted footprint.
-    if (primitive.kind !== 'text') expect(scenePrimitiveTurnedOutline(primitive)).toEqual(scenePrimitiveTurnedOutline(prior))
-    const actual = paintPrimitiveReadSource(primitive), expected = paintPrimitiveReadSource(prior)
-    if (actual?.kind === 'shape' && expected?.kind === 'shape') expect(actual.geometry.outline()).toEqual(expected.geometry.outline())
+  for (const primitive of output.paint!.inspection.primitives) {
+    if (primitive.kind === 'text' && !scenePrimitiveUntransformed(primitive)) expect(scenePrimitiveMatrix(primitive)).toEqual(turns[turned++]!)
   }
   expect(turned).toBe(turns.length)
-  const projection = positionedToRenderedLayout(context.positioned, 'flowchart')
-  const expected = certifyDirectPaint(original.header, original.paint, projection, { outputSupported: !request.appearance.colors.shadow })
-  expectBasaltChecksParity(actual.checks, expected.checks)
-  expect(actual.coverage).toEqual(expected.coverage)
   const root = scanSvgStartTags(output.svg).find(tag => tag.name === 'svg')!
   const viewBox = root.attributes.find(attribute => attribute.name === 'viewBox')!.value
   const scalars = viewBox.split(' ').map(Number)
   expect(scalars).toHaveLength(4)
   expect(actual.viewport).toEqual({ x: scalars[0]!, y: scalars[1]!, width: scalars[2]!, height: scalars[3]! })
-  expect(viewBox).toBe([expected.viewport.x, expected.viewport.y, expected.viewport.width, expected.viewport.height].map(formatSvgNumber).join(' '))
-  expect(actual.issues.filter(issue => issue.id !== 'written-graph') as typeof expected.issues).toEqual(expected.issues)
-  expect(actual.status).toBe(expected.status)
   return viewBox
 }

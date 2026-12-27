@@ -2,14 +2,10 @@ import { diagnoseFlowchartConfig } from '../flowchart/config-diagnostics.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { resolveFlowchartRenderOptions } from '../flowchart-config.ts'
-import { prepareFlowchartLayoutGraph, flowchartGraphLayoutOptions } from '../flowchart/layout-input.ts'
 import { flowchartStatementEnds } from '../flowchart-lexer.ts'
-import { layoutFlowchartViewport } from '../layout/flowchart-viewport.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { lowerGraphScene } from '../renderer.ts'
-import { frontmatterTitle } from '../mermaid-source.ts'
-import { flowchartUsesSwimlaneLayout } from '../swimlane/config.ts'
-import { layoutFlowchartLanes } from '../swimlane/flowchart-lanes.ts'
+import { sceneLowering } from '../scene/drawing.ts'
+import type { PositionedGraph } from '../types.ts'
+import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 
 /** The flowchart SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
@@ -24,16 +20,9 @@ export const FLOWCHART_SVG_HOOKS = {
   normalizeRequest: ctx => ({
     renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),
-  layout: ctx => {
-    const graph = prepareFlowchartLayoutGraph(ctx)
-    const diagramTitle = frontmatterTitle(ctx.source.frontmatter)
-    // `layout: swimlane` draws the flowchart's top-level subgraphs as lanes,
-    // as Mermaid does; the source stays a flowchart.
-    if (flowchartUsesSwimlaneLayout(ctx.source.config)) return layoutResult(layoutFlowchartLanes(graph, { ...ctx.renderOptions, ...(ctx.styleFace ? { styleFace: ctx.styleFace } : {}) }, diagramTitle))
-    return layoutResult(ctx.renderOptions.graphLayout?.viewport
-      ? layoutFlowchartViewport(graph, ctx.renderOptions, ctx.styleFace, diagramTitle)
-      : layoutGraphSync(graph, flowchartGraphLayoutOptions(ctx, graph)))
-  },
+  // Basalt lays the flowchart out, `layout: swimlane` lanes and viewport
+  // searches included, and draws it from the rows it was written from.
+  layout: ctx => layoutResult(basaltLayout('flowchart', ctx)),
   projectPositioned: positionedView(projectGraphPositioned),
-  lowerScene: scene(lowerGraphScene),
+  lowerScene: scene(sceneLowering<PositionedGraph>(basaltDrawing('flowchart'))),
 } satisfies BrowserSvgFamilyHooks

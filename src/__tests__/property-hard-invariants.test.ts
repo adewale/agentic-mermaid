@@ -32,7 +32,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseMermaid } from '../parser.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { assessLayout, hardViolations } from '../layout-rubric.ts'
 import { METAMORPHIC_FAMILIES } from './helpers/metamorphic-families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts' // also installs the render families positionResolvedFamily resolves
@@ -43,6 +42,7 @@ import { LayoutCertificationError } from '../layout/certification.ts'
 import type { PaintLayoutCertification } from '../scene/paint-certification.ts'
 import type { PositionedGraph, PositionedGroup } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const SEED = 0x0decaf
 
@@ -57,7 +57,7 @@ function offences(id: string, source: string): string[] {
     // A flowchart the core parser rejects is an offence, never a silent pass.
     return [`${id}: unparseable — ${error instanceof Error ? error.message : String(error)}`]
   }
-  const { result: positioned, rollbacks } = passRollbacks(() => layoutGraphSync(graph))
+  const { result: positioned, rollbacks } = passRollbacks(() => graphLayout(source).layout.positioned)
   expect(rollbacks, `${id}: passes that kept their earlier routes`).toEqual([])
   expect(positioned.nodes.map(node => node.id).sort(), `${id}: authored nodes`).toEqual([...graph.nodes.keys()].sort())
   expect(positioned.edges.map(edge => JSON.stringify([edge.source, edge.target])).sort(), `${id}: authored edges`).toEqual(graph.edges.map(edge => JSON.stringify([edge.source, edge.target])).sort())

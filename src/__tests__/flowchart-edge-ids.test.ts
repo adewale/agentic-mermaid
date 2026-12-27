@@ -20,10 +20,9 @@ import { describe, it, expect } from 'bun:test'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
 import { renderMermaidSVG } from '../index.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { lowerGraphScene } from '../renderer.ts'
 import { asFlowchart, mutate, parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
+import { graphScene } from './helpers/placed-routes.ts'
 
 const SOURCE = 'flowchart LR\n  A e1@--> B\n'
 
@@ -259,13 +258,7 @@ describe('flowchart edge classes — authored edge paint', () => {
 
   it('keeps the authored class in typed Scene connector identity', () => {
     const source = 'flowchart LR\n  A e1@--> B\n  classDef hot stroke:#ff0000\n  class e1 hot'
-    const positioned = layoutGraphSync(parseGraph(source))
-    const scene = lowerGraphScene({
-      positioned,
-      colors: { bg: '#fff', fg: '#111' },
-      resolved: { renderOptions: {} },
-    })
-    const edge = scene.parts.find(part => part.kind === 'connector' && part.identity?.id === 'e1')
+    const edge = graphScene(source).parts.find(part => part.kind === 'connector' && part.identity?.id === 'e1')
     expect(edge?.kind).toBe('connector')
     if (edge?.kind !== 'connector') return
     expect(edge.identity?.classNames).toEqual(['hot'])

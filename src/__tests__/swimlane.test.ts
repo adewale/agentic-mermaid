@@ -7,11 +7,15 @@ import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { SceneNode } from '../scene/ir.ts'
 import { transformedBounds } from '../scene/bounds.ts'
-import type { PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
+import type { MermaidGraph, PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { parseSwimlane } from '../swimlane/parser.ts'
-import { layoutSwimlane, swimlanePartitions } from '../swimlane/layout.ts'
+import { swimlanePartitions } from '../swimlane/model.ts'
+import { layoutSwimlaneGeometry } from '../basalt/swimlane/lanes.ts'
+import type { SwimlaneOptions } from '../basalt/swimlane/access.ts'
+import { createSwimlaneStorage } from '../basalt/swimlane/storage.ts'
+import { swimlanePositionedGraph } from '../basalt/graph/final-fields.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 import { graphGroupHeader } from '../graph-group-header.ts'
 import { labelBoxAt } from '../layout/passes/bundled-labels.ts'
@@ -20,6 +24,12 @@ import { resolveRenderStyle } from '../styles.ts'
 import { countEdgeCrossings } from '../layout-rubric.ts'
 import { extractOfficialCorpus } from '../../eval/shared/official-fences.ts'
 import { rectangleFromEdges } from '../shared/rectangle.ts'
+
+/** A Swimlane graph as Basalt's Swimlane producer lays it out, read as a
+ * positioned graph. */
+function layoutSwimlane(graph: MermaidGraph, options: SwimlaneOptions = {}, title?: string): PositionedGraph {
+  return swimlanePositionedGraph(createSwimlaneStorage(layoutSwimlaneGeometry, graph, options, title))
+}
 
 const source = `swimlane-beta LR
 subgraph Customer[Customer 👩‍💻]

@@ -4,7 +4,8 @@ import type { MermaidGraph } from '../../../types.ts'
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import { createRouteStorage, type RouteStorage, type RoutingSetup, type RouteJunctionInput } from './model.ts'
-import { orderRouteConcurrencyRegions, prepareRouteNodes } from './prepare.ts'
+import { orderRouteConcurrencyRegions } from './concurrency-regions.ts'
+import { prepareRouteNodes } from './prepare.ts'
 import { extractSourceRoutes, keepRouteGroupEndsOffCorners } from './extract.ts'
 
 /** First executable stage only. Later stages are deliberately not delegated to

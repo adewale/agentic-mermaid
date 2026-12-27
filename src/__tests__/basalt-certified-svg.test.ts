@@ -8,7 +8,7 @@ import type { RenderOptions } from '../types.ts'
 import type { LayoutOptimizationEvidence } from '../layout/optimization-budget.ts'
 import type { TextMeasurementProfile } from '../text-measurement-profile.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
-import { expectOriginalRender, onBasalt, onOriginal, withCandidateDefect, withSelectedDefect } from './helpers/basalt-public.ts'
+import { expectOriginalRender, onBasalt, onScene, withCandidateDefect, withSelectedDefect } from './helpers/basalt-public.ts'
 
 function titles(svg: string): number {
   let count = 0
@@ -87,14 +87,14 @@ test('custom and nested title measurement stays inside the original request and 
     } }
     const render = () => { nested = 0; return createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVG(source, options) }
     const actual = onBasalt(render)
-    expect(actual).toBe(onOriginal(render))
+    expect(actual).toBe(onScene(render))
     // Checked here: the layout would take a failure while measuring for a failed candidate.
     expect(statuses).toEqual(['passed', 'passed'])
     expect(titles(actual)).toBe(1)
   }
   const failed: TextMeasurementProfile = { id: 'selected-title-failure', version: '1.0.0', measure: input => { if (input.text.includes('Host measured title')) throw new Error('actual host title failure'); return input.text.length * 8 } }
   expect(() => onBasalt(() => createMermaidRenderer({ textMeasurement: failed }).renderMermaidSVG(source, options))).toThrow('actual host title failure')
-  expect(onBasalt(() => renderMermaidSVG(source, options))).toBe(onOriginal(() => renderMermaidSVG(source, options)))
+  expect(onBasalt(() => renderMermaidSVG(source, options))).toBe(onScene(() => renderMermaidSVG(source, options)))
 })
 
 test('two nested balanced child requests cannot spend the parent request allowance', () => {
@@ -114,7 +114,7 @@ test('two nested balanced child requests cannot spend the parent request allowan
     return { svg: result.svg, optimization: result.receipt.layoutOptimization, children }
   }
   const actual = onBasalt(run)
-  expect(actual).toEqual(onOriginal(run))
+  expect(actual).toEqual(onScene(run))
   expect(actual.optimization?.additionalProducerCalls).toBe(1)
   expect(actual.optimization?.primaryProducerCalls).toBe(1)
   expect(actual.optimization?.selected).toEqual(['prefer-model-order'])

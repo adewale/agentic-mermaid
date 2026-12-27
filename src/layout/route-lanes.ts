@@ -13,36 +13,12 @@ import { shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
 import { measurePairContact, ROUTE_CONTACT_RADIUS } from '../shared/edge-crossings.ts'
 import { countOpposingRouteOverlaps } from '../shared/edge-overlaps.ts'
-import { laneMarkerBlocker, ownsLayoutRouteInputs } from './route-marker-clearance.ts'
+import { laneMarkerBlocker } from './route-marker-clearance.ts'
 import { terminalAssignment } from './terminal-assignment.ts'
 import { CAPTION_BESIDE_GAP, LABEL_PILL_PADDING, edgeStrokeWidth, labelEndpointClearance, labelHaloExtension, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
 import { pillMeetsGeometryGroupFrame } from './label-conflicts.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
-import {
-  EPS,
-  CLEARANCE,
-  LABEL_CLEARANCE,
-  PORT_TOLERANCE,
-  PAIR_SEPARATION,
-  shapePorts,
-  diamondFacetPorts,
-  portAt,
-  isStraightenable,
-  hasFacetAttachments,
-  type LabelMetricsStyle,
-  type Axis,
-  axisFor,
-  axisPoint,
-  simplifyPolyline,
-  isMonotoneStaircase,
-  type CrossSpan,
-  attachSpan,
-  anchorMain,
-  type LaneContext,
-  setRoutePoints,
-  indexRouteNodes,
-  facingSide,
-} from './route-geometry.ts'
+import { EPS, CLEARANCE, LABEL_CLEARANCE, PORT_TOLERANCE, PAIR_SEPARATION, shapePorts, diamondFacetPorts, portAt, isStraightenable, hasFacetAttachments, type LabelMetricsStyle, type Axis, axisFor, axisPoint, simplifyPolyline, isMonotoneStaircase, type CrossSpan, attachSpan, anchorMain, type LaneContext, setRoutePoints, facingSide } from './route-geometry.ts'
 
 export interface LaneProofRead<Node, Edge, Group> extends Pick<PortLaneRead<Node, Edge, Group>,
   'nodes' | 'edges' | 'groups' | 'id' | 'shape' | 'edge' | 'points' | 'label' | 'group' | 'children'> {
@@ -82,8 +58,6 @@ function positionedLaneProofRead(ctx: LaneContext): LaneProofRead<PositionedNode
       const indexed = index && cell !== null, from = indexed ? index.offsets[cell] ?? 0 : 0, to = indexed ? index.offsets[cell + 1] ?? 0 : ctx.nodes.length
       for (let at = from; at < to; at++) yield ctx.nodes[indexed ? index.ordinals[at]! : at]!
     },
-    lanePeers: (axis, cross, lo, hi) => ctx.routeIndex?.nearLane(axis.cross, cross, lo, hi) ?? ctx.edges,
-    routePeers: points => ctx.routeIndex?.nearRoute(points) ?? ctx.edges,
     channelPredicate() { const channels = ctx.routeChannelGeometry; return channels ? (edge, axis, cross, lo, hi) => routeChannelMayBlock(channels, edge, axis.cross, cross, lo, hi, CLEARANCE, EPS) : undefined },
     spreadLane: (edge, source, axis) => diamondSpreadLane(edge, source, ctx, axis),
     cacheCrossings: () => Boolean(ctx.nodeLaneIndexes && !customTextMeasurementActive()),
@@ -232,21 +206,6 @@ export function satisfiesGeometryDiamondSpreadTargetPortConstraint(points: () =>
 
 export function edgeId(e: { source: string; target: string }): string {
   return `${e.source}->${e.target}`
-}
-
-/**
- * Prove a straight lane at cross-coordinate `c`, spanning [mainLo, mainHi] on
- * the flow axis, clear for `edge`. Returns the blockers ([] = proof succeeded).
- */
-export function directLaneBlockers(
-  edge: PositionedEdge,
-  c: number,
-  mainLo: number,
-  mainHi: number,
-  ctx: LaneContext,
-  axis: Axis = ctx.axis,
-): RouteBlocker[] {
-  return directLaneGeometryBlockers(positionedBlockerRead(ctx), edge, c, mainLo, mainHi, axis)
 }
 
 export function directLaneGeometryBlockers<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, c: number, mainLo: number, mainHi: number, axis: Axis): RouteBlocker[] {
@@ -420,14 +379,6 @@ export function findLabelSlot(edge: PositionedEdge, start: Point, end: Point, ct
 
 type Obstacle = { x: number; y: number; w: number; h: number; x1: number; y1: number; gap: number }
 
-/** Z candidates for one edge see the same nodes, captions and shafts until
- * the first write ends the search. Each leg still clips that ordered list to
- * its own band. A caller or host measurement may change obstacles mid-search. */
-export function zLabelSlots(edge: PositionedEdge, ctx: LaneContext) {
-  const fixed = ownsLayoutRouteInputs(ctx.edges, ctx.style) ? { obstacles: undefined } : undefined
-  return (start: Point, end: Point) => searchLabelSlot(edge, start, end, ctx, fixed)
-}
-
 function searchLabelSlot(edge: PositionedEdge, start: Point, end: Point, ctx: LaneContext, fixed?: { obstacles: Obstacle[] | undefined }): Point | null {
   return searchLabelGeometrySlot(positionedLaneProofRead(ctx), edge, start, end, fixed)
 }
@@ -598,15 +549,6 @@ export function countGeometryRouteCrossings<Node, Edge, Group>(read: LaneProofRe
   return count
 }
 
-/**
- * Whether a route passes through some non-incident node: the signature of a
- * stale path after a later pass moved a node into an already-routed corridor
- * (issue #25 rule 9). It triggers a proof-gated repair.
- */
-export function routeThroughNode(edge: PositionedEdge, ctx: LaneContext): boolean {
-  return routeThroughNodeGeometry(positionedLaneProofRead(ctx), edge)
-}
-
 export function routeThroughNodeGeometry<Node, Edge>(read: Pick<LaneProofRead<Node, Edge, never>, 'nodes' | 'id' | 'shape' | 'edge' | 'points'>, edge: Edge): boolean {
   for (const node of read.nodes) {
     if (read.id(node) === read.edge(edge).source || read.id(node) === read.edge(edge).target) continue
@@ -653,7 +595,7 @@ export interface StraightenAttempt {
  *  attachment spans' overlap, the diamond-relaxed overlap that port lanes may
  *  use, the ordered candidate lanes, and the port-lane predicate. Shared by the
  *  mutating straightener (tryStraighten) and the read-only predictor
- *  (straightLaneFor) so both rank lanes identically. `null` when no lane can
+ *  (straightGeometryLaneFor) so both rank lanes identically. `null` when no lane can
  *  attach (a span is missing or the relaxed overlap is empty). */
 export interface LaneSearch {
   overlapLo: number
@@ -665,10 +607,6 @@ export interface LaneSearch {
   emptyRelaxed: boolean
   /** This search ends before accepting a mutation; peer routes stay fixed. */
   priorCrossings?: number
-}
-
-export function laneSearch(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis, restrictToLane?: number): LaneSearch | null {
-  return laneSearchGeometry(positionedLaneProofRead(ctx), edge, source, target, axis, restrictToLane)
 }
 
 export function laneSearchGeometry<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, at: Edge, source: Node, target: Node, axis: Axis, restrictToLane?: number): LaneSearch | null {
@@ -777,15 +715,6 @@ export function laneSearchGeometry<Node, Edge, Group>(read: LaneProofRead<Node, 
   }
 
   return { overlapLo, overlapHi, relaxedLo, relaxedHi, candidates, isPortLane, emptyRelaxed: false }
-}
-
-/** Test ONE candidate lane `c` for a straight `source`->`target` route. Returns
- *  the proven straight endpoints when the lane is in span, monotone, obstacle-
- *  clear, crossing-free, and label-hostable; otherwise the blocker(s) that
- *  rejected it. Pure — never mutates the edge — so both the mutating
- *  straightener and the read-only predictor share one lane proof. */
-export function proveLane(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, c: number, ctx: LaneContext, axis: Axis, search: LaneSearch): { start: Point; end: Point; slot: Point | null } | { blockers: RouteBlocker[] } {
-  return proveLaneGeometry(positionedLaneProofRead(ctx), edge, source, target, c, axis, search)
 }
 
 export function proveLaneGeometry<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, member: Edge, source: Node, target: Node, c: number, axis: Axis, search: LaneSearch): { start: Point; end: Point; slot: Point | null } | { blockers: RouteBlocker[] } {
@@ -900,20 +829,6 @@ export function tryStraightenGeometry<Node, Edge, Group>(access: StraightenGeome
     return { applied: true, blockers: [], usedCandidateIndex: candidateIndex }
   }
   return { applied: false, blockers: dedupeBlockers(blockers) }
-}
-
-/**
- * Read-only predictor: the cross-lane `tryStraighten` would settle this edge
- * onto for the current node positions, or `null` when no straight lane proves
- * clear (the edge stays a staircase). Runs the SAME ranked candidate search and
- * per-lane proof as `tryStraighten` but mutates nothing — so a placement pass
- * can move the source onto the lane the straightener will use, BEFORE the
- * freeze, and have the exit land on the moved source's mid-port instead of the
- * straightener pulling it off. Restricted to primary-forward edges (the class
- * the placement passes repair); feedback/diamond-spread ranking is unchanged.
- */
-export function straightLaneFor(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext, axis: Axis = ctx.axis): number | null {
-  return straightGeometryLaneFor(positionedLaneProofRead(ctx), edge, source, target, axis)
 }
 
 export function straightGeometryLaneFor<Node, Edge, Group>(read: LaneProofRead<Node, Edge, Group>, edge: Edge, source: Node, target: Node, axis: Axis): number | null {

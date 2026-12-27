@@ -9,8 +9,7 @@
  */
 import { describe, it, expect } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
-import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 // ============================================================================
 // Test helpers
@@ -73,9 +72,7 @@ describe('layoutGraph – two disconnected subgraphs', () => {
         E[AI Response] --> F[Widget]
         F --> G[User acts]
       end`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     // Find the two top-level groups
     const today = result.groups.find(g => g.label === 'Today')
@@ -97,9 +94,7 @@ describe('layoutGraph – two disconnected subgraphs', () => {
       subgraph Tomorrow [Tomorrow]
         D --> E --> F
       end`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     const today = result.groups.find(g => g.label === 'Today')
     const tomorrow = result.groups.find(g => g.label === 'Tomorrow')
@@ -118,9 +113,7 @@ describe('layoutGraph – two disconnected subgraphs', () => {
       subgraph S2 [Second]
         C --> D
       end`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     const s1 = result.groups.find(g => g.label === 'First')!
     const s2 = result.groups.find(g => g.label === 'Second')!
@@ -138,9 +131,7 @@ describe('layoutGraph – two disconnected subgraphs', () => {
       subgraph S2 [Second]
         C --> D
       end`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     const s1 = result.groups.find(g => g.label === 'First')!
     const s2 = result.groups.find(g => g.label === 'Second')!
@@ -166,9 +157,7 @@ describe('layoutGraph – multiple disconnected components', () => {
       subgraph C [Gamma]
         C1 --> C2
       end`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     const alpha = result.groups.find(g => g.label === 'Alpha')!
     const beta = result.groups.find(g => g.label === 'Beta')!
@@ -188,9 +177,7 @@ describe('layoutGraph – multiple disconnected components', () => {
       C[Node C]
       D[Node D]
       E[Node E]`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     // All nodes should exist
     expect(result.nodes.length).toBe(5)
@@ -225,9 +212,7 @@ describe('layoutGraph – mixed connected and disconnected', () => {
         I1 --> I2
       end
       FE2 --> BE1`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     const frontend = result.groups.find(g => g.label === 'Frontend')!
     const backend = result.groups.find(g => g.label === 'Backend')!
@@ -243,9 +228,7 @@ describe('layoutGraph – mixed connected and disconnected', () => {
     const source = `graph LR
       A --> B --> C
       D[Isolated]`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     expect(result.nodes.map(n => n.id).sort()).toEqual(['A', 'B', 'C', 'D'])
 
@@ -271,9 +254,7 @@ describe('layoutGraph – quality preservation', () => {
       subgraph S [Section]
         A --> B --> C
       end`
-
-    const standaloneParsed = parseMermaid(standalone)
-    const standaloneResult = layoutGraphSync(standaloneParsed)
+    const standaloneResult = graphLayout(standalone).layout.positioned
 
     // Render the same subgraph as part of a disconnected graph
     const combined = `graph LR
@@ -283,9 +264,7 @@ describe('layoutGraph – quality preservation', () => {
       subgraph Other [Other]
         X --> Y
       end`
-
-    const combinedParsed = parseMermaid(combined)
-    const combinedResult = layoutGraphSync(combinedParsed)
+    const combinedResult = graphLayout(combined).layout.positioned
 
     // The "Section" group should have the same dimensions
     const standaloneGroup = standaloneResult.groups.find(g => g.label === 'Section')!
@@ -306,9 +285,7 @@ describe('layoutGraph – disconnected edge cases', () => {
       subgraph Empty
       end
       A --> B`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     expect(result.groups.length).toBe(1)
     expect(result.nodes.length).toBe(2)
@@ -320,9 +297,7 @@ describe('layoutGraph – disconnected edge cases', () => {
         A --> B --> C
       end
       D --> E`
-
-    const parsed = parseMermaid(source)
-    const result = layoutGraphSync(parsed)
+    const result = graphLayout(source).layout.positioned
 
     const group = result.groups.find(g => g.label === 'Component1')!
     const nodeD = result.nodes.find(n => n.id === 'D')!

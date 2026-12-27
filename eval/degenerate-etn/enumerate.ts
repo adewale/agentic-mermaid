@@ -11,7 +11,7 @@
  */
 import { performance } from 'node:perf_hooks'
 import { assessLayout, hardViolations } from '../../src/layout-rubric.ts'
-import { layoutGraphSync } from '../../src/layout-engine.ts'
+import { publicGraphLayout } from '../shared/public-graph-layout.ts'
 import { parseMermaid } from '../../src/parser.ts'
 import { auditRouteContracts, findRouteHitches, hasBundleRouteExemption } from '../../src/route-contracts.ts'
 import type { Point, PositionedEdge } from '../../src/types.ts'
@@ -107,7 +107,7 @@ outer: for (const generator of DEGENERATE_ROUTE_GENERATORS) {
     try {
       const graph = parseMermaid(source)
       const layoutStarted = performance.now()
-      const positioned = layoutGraphSync(graph)
+      const positioned = publicGraphLayout(source)
       metrics.timingsMs.layout += performance.now() - layoutStarted
       metrics.layouts++
       metrics.nodes += positioned.nodes.length

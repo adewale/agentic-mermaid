@@ -1,5 +1,5 @@
-// G4 (plan §6, decision 25): each pipeline gives identical bytes and receipts
-// with itself. For a sample of real graph-kit diagrams (flowchart, state,
+// G4 (plan §6, decision 25): each pipeline (as shipped, and with every
+// SVG drawn through the Scene) gives identical bytes and receipts with itself. For a sample of real graph-kit diagrams (flowchart, state,
 // swimlane, class, er, c4, block, architecture, agentflow, usecase), every SVG
 // and receipt a pipeline returns, in a fresh process with every cache on,
 // equals its cold first render: warm, after a layout, `verify`, PNG or the
@@ -53,7 +53,7 @@ const RUNS: Run[] = [
 const AT_ONCE = 6
 type Row = { source: number; step: string; output: Output; hash: string; error: boolean }
 
-test.each(['current', 'default', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
+test.each(['default', 'scene'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
   const start = ({ order, inputs }: Run) => run(process.execPath, [child, pipeline, order, temp.file('inputs.json', JSON.stringify(inputs))], options)
   const results: Awaited<ReturnType<typeof run>>[] = []
   for (let at = 0; at < RUNS.length; at += AT_ONCE) results.push(...await Promise.all(RUNS.slice(at, at + AT_ONCE).map(start)))

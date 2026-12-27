@@ -24,13 +24,12 @@ import { layoutFamilyToRendered } from '../agent/family-layouts.ts'
 import { describeMermaidFacts, layoutMermaid, parseRegisteredMermaid as parseMermaid, renderMermaidASCII, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { auditRenderedRoutes } from './helpers/rendered-route-audit.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 import { stateBodyToGraph } from '../agent/state-body.ts'
 import type { DiagramKind, ParsedDiagram, RenderedLayout } from '../agent/types.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { parseMermaid as parseRendererGraph } from '../parser.ts'
 import { auditRouteContracts } from '../route-contracts.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
-import type { MermaidGraph } from '../types.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { METAMORPHIC_FAMILIES, type FamilyMetamorphic } from './helpers/metamorphic-families.ts'
 import { expectWellFormedXml, svgXmlReady } from './helpers/svg-xml.ts'
@@ -54,16 +53,12 @@ function builderArb(fam: FamilyMetamorphic, tags: fc.Arbitrary<string> = tagArb)
   })
 }
 
-// The graph families flow through the ELK route-contract pipeline, so a
-// MermaidGraph is available and the FULL auditRouteContracts applies: flowchart
-// directly, state via its graph conversion (stateBodyToGraph). Every OTHER
-// family is route-audited at the rendered level (auditRenderedRoutes) instead —
-// so the label-on-shared-trunk class can no longer hide in any family.
-function graphFor(d: ParsedDiagram): MermaidGraph | null {
-  if (d.body.kind === 'flowchart') return d.body.graph
-  if (d.body.kind === 'state') return stateBodyToGraph(d.body)
-  return null
-}
+// The graph families are laid out by Basalt, whose positioned graph carries
+// route certificates, so the FULL auditRouteContracts applies to flowchart and
+// state. Every OTHER family is route-audited at the rendered level
+// (auditRenderedRoutes) instead — so the label-on-shared-trunk class can no
+// longer hide in any family.
+const isGraphFamily = (d: ParsedDiagram): boolean => d.body.kind === 'flowchart' || d.body.kind === 'state'
 
 function assertFiniteGeometry(layout: RenderedLayout): void {
   expect(Number.isFinite(layout.bounds.w) && Number.isFinite(layout.bounds.h)).toBe(true)
@@ -422,8 +417,7 @@ function structuredBodyInventory(d: ParsedDiagram): SemanticInventory {
 function rendererInventory(d: ParsedDiagram, canonical: string): SemanticInventory {
   let layout: RenderedLayout
   if (d.kind === 'flowchart' || d.kind === 'state') {
-    const graph = parseRendererGraph(canonical)
-    layout = positionedToRenderedLayout(layoutGraphSync(graph), d.kind, {})
+    layout = positionedToRenderedLayout(graphLayout(canonical, {}, d.kind).layout.positioned, d.kind, {})
   } else {
     layout = layoutFamilyToRendered({ ...d, canonicalSource: canonical })!
   }
@@ -500,8 +494,7 @@ describe('universal fuzz: every renderable family (strong output oracles)', () =
           // label-on-shared-trunk invariant)
           expect(auditRenderedRoutes(layout)).toEqual([])
           // full ELK route-contract audit for the graph families
-          const graph = graphFor(p.value)
-          if (graph) expect(auditRouteContracts(layoutGraphSync(graph), graph)).toEqual([])
+          if (isGraphFamily(p.value)) expect(auditRouteContracts(graphLayout(src).layout.positioned, parseRendererGraph(src))).toEqual([])
         }),
         fcParameters({ numRuns: 40, seed: SEED, ...(fam.family === 'er' ? { examples: [[erReciprocalChain]] } : {}) }),
       )

@@ -1,11 +1,10 @@
 // Shared geometry kernel for the layout pipeline
 // (docs/design/system/route-contracts.md §8).
 //
-// Leaf module: depends only on core types, so the relocated post-ELK passes in
-// ./passes/* can import these helpers WITHOUT importing layout-engine.ts — which
-// is what keeps the dependency one-directional (layout-engine -> passes -> geometry)
-// and free of import cycles.
-import type { Direction, MermaidSubgraph, Point, PositionedGroup, PositionedNode } from '../types.ts'
+// Leaf module: depends only on core types, so the shared post-placement rules in
+// ./passes/* and Basalt's route stages can import these helpers without an
+// import cycle (route stages -> passes -> geometry).
+import type { Direction, MermaidSubgraph, Point, PositionedNode } from '../types.ts'
 export { DEFAULTS } from './defaults.ts'
 
 /** Directed topology for one pass or metric evaluation. Reuse the adjacency
@@ -39,15 +38,6 @@ export function graphReachability(edges: readonly { source: string; target: stri
     }
     return false
   }
-}
-
-export function flattenGroupBounds(groups: PositionedGroup[]): Array<{ x: number; y: number; right: number; bottom: number }> {
-  const bounds: Array<{ x: number; y: number; right: number; bottom: number }> = []
-  for (const g of groups) {
-    bounds.push({ x: g.x, y: g.y, right: g.x + g.width, bottom: g.y + g.height })
-    bounds.push(...flattenGroupBounds(g.children))
-  }
-  return bounds
 }
 
 export function polylineLength(points: readonly Point[]): number {
@@ -192,8 +182,9 @@ export type LayoutDebugEnv = {
   // justified-bend exemption). The balancing label is never rendered — readback
   // keys off the Mermaid edge's own label, which stays undefined. Set this to
   // restore the pre-co-rank base geometry (so before/after stays bisectable);
-  // matches the other APL_NO_* pass switches. See the layout-engine
-  // label-injection sites and centerPeerBarycenters.
+  // matches the other APL_NO_* pass switches. See
+  // corankFanInBalancingLabels (basalt/graph/place/setup.ts) and the peer
+  // centring stage.
   APL_NO_CORANK_FANIN?: string
 }
 

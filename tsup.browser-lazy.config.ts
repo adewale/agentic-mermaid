@@ -35,11 +35,11 @@ export default defineConfig({
     name: 'lazy-browser-dependencies',
     setup(build) {
       // The lazy SVG API exposes rendering and receipts, not the Node option
-      // and pass/shape inspectors. Omit their literal documentation prose while
+      // and shape inspectors. Omit their literal documentation prose while
       // retaining validation, shape aliases/geometry and executable contracts.
       // The SVG graph excludes agent verification, which uses shape prose in
       // substitution warnings; Node/IIFE keep that public documentation.
-      build.onLoad({ filter: /\/(?:layout-engine|render-contract|flowchart-shapes)\.ts$/ }, async args => ({
+      build.onLoad({ filter: /\/(?:render-contract|flowchart-shapes)\.ts$/ }, async args => ({
         contents: (await readFile(args.path, 'utf8')).replace(/\b(doc|description): '(?:\\.|[^'\\])*'/g, "$1: ''"),
         loader: 'ts',
       }))
@@ -65,6 +65,11 @@ export default defineConfig({
       // A flowchart reaches the Swimlane layout only with `layout: swimlane`.
       build.onResolve({ filter: /\/flowchart-lanes\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
+      // An ER diagram reaches these only with a subgraph, a card or subgraph
+      // joined to itself, or a solved route that cannot stay. The demands
+      // module asks for the first two before placement.
+      build.onResolve({ filter: /\/(?:demands|frames|arches|detours)\.ts$/ }, args =>
+        args.kind === 'dynamic-import' || !args.resolveDir.endsWith('/basalt/families/er') ? undefined : { path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) })
       build.onResolve({ filter: /\/builtin-font-metrics\.ts$/ }, args =>
         ({ path: resolve(args.resolveDir, args.path.replace(/\.ts$/, '.lazy.ts')) }))
     },

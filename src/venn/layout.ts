@@ -6,9 +6,12 @@ import type { RenderOptions } from '../types.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { rectangleFromSize, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle, FLOWCHART_STYLE_DEFAULTS } from '../styles.ts'
+import { checkedAuthoredStyle } from '../shared/style-props.ts'
 
 export function layoutVennDiagram(body: VennBody, options: RenderOptions = {}, face?: InternalStyleFace, title?: string): PositionedVenn {
   validateVenn(body)
+  // Every style is admitted here, used or not, before anything is placed or drawn.
+  for (const { targets, styles } of body.styles) checkedAuthoredStyle(styles, `style ${targets.join(',')}`)
   const style = resolveRenderStyle(options, FLOWCHART_STYLE_DEFAULTS, face)
   const measure = (text: string, maxWidth = 220) => preparePixelText(text, { fontSize: style.nodeLabelFontSize, fontWeight: style.nodeLabelFontWeight, letterSpacing: style.nodeLetterSpacing, transform: style.nodeTextTransform, fontFamily: options.font, maxWidth, display: 'literal' })
   const band = diagramTitleBand(body.title ?? title, style),

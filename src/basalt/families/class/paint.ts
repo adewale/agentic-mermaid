@@ -21,7 +21,7 @@ import { graphClassNames } from '../../../shared/graph-classes.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { arrowheadDirection } from '../../../shared/relation-direction.ts'
 import { escapeClassRelationshipKeyPart } from '../../../shared/relationship-key.ts'
-import { checkedAuthoredStyle, mergeStyleProps } from '../../../shared/style-props.ts'
+import { mergeStyleProps } from '../../../shared/style-props.ts'
 import { buildAccessibilityAttrs } from '../../../shared/svg-a11y.ts'
 import { sanitizeDisplayLines } from '../../../shared/text-controls.ts'
 import { diagramTitleFields, type ResolvedRenderStyle, STROKE_WIDTHS } from '../../../styles.ts'
@@ -48,12 +48,12 @@ export function cardPaint(model: ClassModel, cls: ClassNode): Record<string, str
   let named = cls.className ? defs.get(cls.className) : undefined
   if (cls.className && !named && /\s/.test(cls.className)) {
     for (const name of graphClassNames(cls.className)) {
-      const next = checkedAuthoredStyle(defs.get(name), `classDef ${name}`)
+      const next = defs.get(name)
       if (next) named = named ? mergeStyleProps(named, next) : next
     }
   }
   if (!defaults && !named && !cls.inlineStyle) return undefined
-  return { ...checkedAuthoredStyle(defaults, 'classDef default'), ...checkedAuthoredStyle(named, `classDef ${cls.className}`), ...checkedAuthoredStyle(cls.inlineStyle, `style ${cls.id}`) }
+  return { ...defaults, ...named, ...cls.inlineStyle }
 }
 
 /** Highlight runs stand in for a line the writer emits as plain characters. */

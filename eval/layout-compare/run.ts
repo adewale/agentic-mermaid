@@ -30,7 +30,7 @@ import { isPlainRecord } from '../../src/shared/plain-data.ts'
 import { limitJsonConfigDiagnostics, validateJsonConfigAdmission } from '../../src/shared/json-config-admission.ts'
 import { validateJsonSchema } from '../../src/shared/schema-validation.ts'
 import { compareCodePointStrings } from '../../src/shared/deterministic-order.ts'
-import { namespaceSvgIds } from '../../src/renderer.ts'
+import { namespaceSvgIds } from '../../src/svg-postprocess.ts'
 import { attemptApi, failureCode, type ApiFailure } from './outcomes.ts'
 import { generatedFlowchartSamples, graphStressSamples, type GeneratedFlowchartRange, type GeneratedFlowchartKind } from './generated.ts'
 

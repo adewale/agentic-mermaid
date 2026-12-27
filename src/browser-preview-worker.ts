@@ -21,6 +21,7 @@ const BASALT_FAMILY_LOADERS: { readonly [family: string]: (() => Promise<unknown
   block: () => import('./basalt/families/block/install.ts'),
   c4: () => import('./basalt/families/c4/install.ts'),
   class: () => import('./basalt/families/class/install.ts'),
+  er: () => import('./basalt/families/er/install.ts'),
   swimlane: () => import('./basalt/families/swimlane/install.ts'),
   usecase: () => import('./basalt/families/usecase/install.ts'),
 }

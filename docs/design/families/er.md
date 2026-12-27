@@ -3,8 +3,9 @@
 ## Overview
 
 The ER family follows the standard parse → layout → render pipeline:
-`src/er/parser.ts` → `src/er/layout.ts` (ELK layered) →
-`src/er/renderer.ts` (SceneGraph lowering + DefaultBackend). The agent
+`src/er/parser.ts` → Basalt's ER stages (`src/basalt/families/er`: ELK
+layered placement on the slab, routing, caption seats) → Basalt's ER paint
+(direct marks, or SceneGraph lowering + a backend). The agent
 surface owns a separate structured body (`src/agent/er-body.ts`) under the
 structured-or-opaque contract.
 
@@ -44,7 +45,7 @@ the stable `CUSTOMER` endpoint.
 
 `direction TB|BT|LR|RL` (shared grammar in
 `src/shared/direction-statement.ts`) is parsed into `ErDiagram.direction`
-and mapped through `directionToElk` from `src/layout-engine.ts` — the same
+and mapped through `directionToElk` from `src/layout/backend.ts` — the same
 mapping the flowchart engine uses, not a copy.
 
 **Deliberate divergence**: the fork's default ER flow stays **LR** (upstream
@@ -59,7 +60,7 @@ unchanged).
 The typed `er` frontmatter section (`ErRuntimeConfig` in
 `src/mermaid-source.ts`), applied by the family's SVG hooks
 (`src/svg-family-hooks/er.ts`) through `applyErFrontmatterDirection` and
-`resolveErRenderOptions` in `src/er/layout.ts`. Render, layout and verify
+`resolveErRenderOptions` in `src/er/config.ts`. Render, layout and verify
 share those hooks:
 
 - **Wired**: `layoutDirection` (precedence: in-body `direction` statement >

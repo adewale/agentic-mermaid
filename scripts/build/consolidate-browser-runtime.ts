@@ -12,10 +12,6 @@ interface BrowserRuntimeGraph {
   entry: string
   core: string
   families: string
-  /** Shared module whose dynamic import fetches the Basalt kit of a family
-   * module that names none itself (the graph-kit switch, Basalt plan
-   * decision 14). */
-  kitLoader?: string
   /** On-demand provider fetched beside many families' paths. A module it
    * shares with only some of them stays out of the groups they merge: the
    * provider would fetch the whole group for every family that uses it. */
@@ -31,18 +27,26 @@ interface BrowserRuntimeGraph {
 // switch-off download grows by more than about 8 KB gzip.
 const publicSvgGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-lazy.ts', core: 'src/browser-lazy/render-core.ts', families: 'src/browser-lazy/families/',
-  kitLoader: 'src/browser-lazy/native-graphical.ts', provider: 'src/elk-layered/kernel/layout.ts', requestBytes: 2000,
+  provider: 'src/elk-layered/kernel/layout.ts', requestBytes: 2000,
 }
 const editorWorkerGraph: BrowserRuntimeGraph = {
   entry: 'src/browser-preview-worker.ts', core: 'src/agent/verify.ts', families: 'src/browser-lazy/generated/verified/',
 }
 
+// At 4, no family of the lazy build makes more requests than before ER moved to
+// Basalt and none grows by more than the request it saves. Without a limit,
+// Block downloads 3 KB gzip of placement code that only other families use.
+const MAX_PATH_DEBT = 4
+
 /** Merge groups of emitted modules while a request saved on a render path is
  * worth more than the bytes the merge adds to the paths that load only one
- * side, counting the chunks that side then imports. Each round takes the
+ * side, counting the chunks that side then imports. A total can hide one path
+ * that pays for the others, so no path may pay more than MAX_PATH_DEBT requests'
+ * worth, in one merge or on balance over all of them. Each round takes the
  * largest strict gain over a fixed group order, so the result is a function
  * of the emitted modules alone. */
 function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, paths: readonly Set<string>[], imports: (path: string) => string[], bytes: (path: string) => number, requestBytes: number): void {
+  const balance = paths.map(() => 0), limit = -MAX_PATH_DEBT * requestBytes
   for (;;) {
     const members = new Map<number, string[]>()
     for (const [path, group] of groupOf) members.set(group, [...(members.get(group) ?? []), path])
@@ -58,16 +62,13 @@ function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, 
     const candidates = [...mergeable].sort((a, b) => a - b)
     const loaders = new Map(candidates.map(group => [group, loaded.flatMap((set, index) => set.has(group) ? [index] : [])]))
     const reached = new Map(candidates.map(group => [group, reach([group])]))
-    // Bytes and requests a path that loads only `from` pays to load `to`.
-    const charge = (from: readonly number[], to: number, other: ReadonlySet<number>) => {
-      let added = 0, requests = 0
-      for (const index of from) {
-        if (other.has(index)) continue
-        for (const group of reached.get(to)!) if (!loaded[index]!.has(group)) { added += size.get(group)!; if (group !== to) requests++ }
-      }
-      return { added, requests }
+    // What a path that loads only one side pays to load `to`.
+    const cost = (index: number, to: number) => {
+      let paid = 0
+      for (const group of reached.get(to)!) if (!loaded[index]!.has(group)) paid += size.get(group)! + (group === to ? 0 : requestBytes)
+      return paid
     }
-    let best: { a: number; b: number; gain: number } | undefined
+    let best: { a: number; b: number; gain: number; changes: Map<number, number> } | undefined
     for (const [x, a] of candidates.entries()) {
       const onA = loaders.get(a)!, setA = new Set(onA)
       for (const b of candidates.slice(x + 1)) {
@@ -76,12 +77,17 @@ function mergeForRequests(groupOf: Map<string, number>, mergeable: Set<number>, 
         if (!both) continue
         const floor = size.get(b)! * (onA.length - both) + size.get(a)! * (onB.length - both)
         if (requestBytes * both - floor <= (best?.gain ?? 0)) continue
-        const first = charge(onA, b, setB), second = charge(onB, a, setA)
-        const gain = requestBytes * (both - first.requests - second.requests) - first.added - second.added
-        if (gain > (best?.gain ?? 0)) best = { a, b, gain }
+        const changes = new Map([
+          ...onA.map(index => [index, setB.has(index) ? requestBytes : -cost(index, b)] as const),
+          ...onB.filter(index => !setA.has(index)).map(index => [index, -cost(index, a)] as const),
+        ])
+        if ([...changes].some(([index, change]) => change < limit || change < 0 && balance[index]! + change < limit)) continue
+        const gain = [...changes.values()].reduce((total, change) => total + change, 0)
+        if (gain > (best?.gain ?? 0)) best = { a, b, gain, changes }
       }
     }
     if (!best) return
+    for (const [index, change] of best.changes) balance[index]! += change
     for (const [path, group] of groupOf) if (group === best.b) groupOf.set(path, best.a)
     mergeable.delete(best.b)
   }
@@ -112,18 +118,13 @@ export async function consolidateBrowserRuntime(result: Pick<BuildResult, 'outpu
   const closures = families.map(([path]) => closure([core[0], path]))
   const shared = new Set([...closures[0]!].filter(path => !initial.has(path) && !meta.outputs[path]!.entryPoint && closures.every(group => group.has(path))))
   if (shared.size < 2) return
-  // With the graph-kit switch on, a family also fetches its Basalt kit: the
-  // family module's own dynamic import or, when it names none, the kit
-  // loader's. That is a second render path per kit family, so a kit's
-  // modules, and the old-path modules a kit imports, group by the paths that
-  // load them rather than by the switch-off families alone.
+  // A family with a staged writer may also fetch its Basalt kit: the family
+  // module's own dynamic import. That is a second render path per kit family,
+  // so a kit's modules, and the old-path modules a kit imports, group by the
+  // paths that load them rather than by the families without one alone.
   const outputOfEntry = new Map(entries.flatMap(([path, output]) => output.entryPoint ? [[output.entryPoint, path] as const] : []))
   const dynamicTargets = (input: string) => (meta.inputs[input]?.imports ?? []).filter(edge => edge.kind === 'dynamic-import').map(edge => edge.path)
-  const kitTargets = (input: string) => {
-    const own = dynamicTargets(input)
-    const viaLoader = !own.length && graph.kitLoader && meta.inputs[input]?.imports.some(edge => edge.kind !== 'dynamic-import' && edge.path === graph.kitLoader)
-    return (viaLoader ? dynamicTargets(graph.kitLoader!) : own).map(target => outputOfEntry.get(target)!)
-  }
+  const kitTargets = (input: string) => dynamicTargets(input).map(target => outputOfEntry.get(target)!)
   const kits = families.map(([path, output]) => [path, kitTargets(output.entryPoint!)] as const).filter(([, kit]) => kit.length)
   const kitEntries = new Set(kits.flatMap(([, kit]) => kit))
   const paths = [...closures, ...kits.map(([path, kit]) => closure([core[0], path, ...kit]))]

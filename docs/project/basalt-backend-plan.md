@@ -556,7 +556,7 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. Each pipeline gives identical bytes and receipts with itself: repeated renders, cold and warm caches; different call orders, including layout, `verify` and PNG before SVG; and after a caller writes to returned values (decision 25). |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). Decisions 34 and 43 amend (a): no diagram may be confirmed slower than 1.15 after re-timing, and for the eight families of decision 41 the 95% interval must include or lie below 1.00 (level is enough); Flowchart and State keep the interval wholly below 1.00. |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). For Flowchart and State, whose old path decision 71 deleted, the current pipeline is the pinned reference `5ba757a3d` (decision 78) loaded from its own checkout into the same process, so the ratio is head ÷ reference (decision 87). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). Decisions 34 and 43 amend (a): no diagram may be confirmed slower than 1.15 after re-timing, and for the eight families of decision 41 the 95% interval must include or lie below 1.00 (level is enough); Flowchart and State keep the interval wholly below 1.00. |
 | G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
@@ -1436,14 +1436,13 @@ held families it is per-render overhead outside layout.
 26. How the work runs to the cutover (owner decision, 23 December 2026).
     - **Local CI.** One sub-agent acts as CI. GitHub CI is not used for this
       work. It runs the local equivalent of CI's required jobs, the full unit
-      suite and the `unit-basalt` mode included, on every integration
+      suite included (once: decision 89 removed the second mode), on every integration
       candidate, and reports new and fixed failures against the last
       `basalt-backend` baseline. A candidate is pushed only when it adds no
       failure.
     - **Lanes prove their work.** Before reporting, a lane merges the current
       `basalt-backend` and runs the lane check script. The script runs
-      typecheck, lint, the corpus digest, and every related test file in
-      both modes.
+      typecheck, lint, the corpus digest, and every related test file.
     - **Critical path first.** The cutover order is:
       1. G7(a), including the fixed per-render cost on small diagrams;
       2. measuring the combined head;
@@ -2465,6 +2464,80 @@ owner (decision 75).
 check the short path skipped was one a write after selection could defeat, and the version that
 kept the edge and node checks still drew a node outside its group under strict layout safety,
 for about 1%. The final family check stays complete.
+
+**86. Where the programme spends its effort (26 December).** The owner set six directions:
+(1) concentrate on the 117 expensive diagrams (those that run the solver); further gains on
+trivial diagrams have diminishing aggregate returns; (2) attack the eight dual-candidate
+diagrams: shared intermediate representations, reusable computation and safe early
+termination; (3) make routing eliminate downstream work, judged by total CPU including
+certification, fallback and repair; route rewrite counts are secondary; (4) keep the 23
+deferred families on hold and solve the shared architectural problem first (decision 74);
+(5) integration hygiene: remove the withdrawn batch-8 shortcut, correct the misleading routing
+stage observer, refresh the stale progress document; (6) keep publishing negative results in
+the engineering log.
+
+**87. Answers to the open questions with clear answers (26 December).** The owner said yes to:
+(1) G7 compares Flowchart and State with the pinned reference `5ba757a3d` (decision 78's
+reference), timed in one process with an in-run A/A control, keeping its interval and its count
+of diagrams beyond the A/A band; (2) Venn `stroke-width:1e7` on a text node is refused, as its
+quoted form always was (batch 9); (3) Gantt's `todayMarker` values are admitted at read
+whatever the date; (4) Block and Requirement merge admitted style records instead of re-joining
+and re-reading text, removing their layout re-check; (5) once ER is merged, the `basalt` unit
+mode is removed from CI, local checks and the code (it now runs what the default run does);
+(6) once ER is merged, ER's Phase A compatibility work charges are deleted as decision 11
+requires, the changed work-limit outcomes coming to the owner as a reviewed difference;
+(7) from the cache design (decision 83, perf log row 16): adopt its rules 1-6, delete the
+normalized-source store, bound the PNG font caches, and resolve one palette record per request
+after the style lane lands. Still open: whether an invalid style value that applies to nothing
+drawn refuses the render (with `font-size` on space blocks and ER's width fallback), output-cache
+admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
+investigation).
+
+**88. LayerReuse goes; the integrator answers the clear open questions (26 December).** The
+owner approved deleting the cross-candidate `LayerReuse` (ELK layering reused between
+placement candidates): two measurements found it buys nothing (cache design: 0.981 with it
+off on the 117 solver diagrams; dual-candidate study: no safe reuse), and output is the same
+without it. The owner asked the integrator to choose the open questions that have an obvious
+answer, and the integrator chose: (1) G7(b) is read as its text says, no slower than the
+reference beyond the A/A band; at about 1.01 with as many diagrams beyond the band as the
+self-against-self control, it passes, and neither the validator handoff is reworked nor
+R31-1's hand-written sums restored for the remaining 1%; (2) the output-cache cost split
+(admission on second sight) and the config-warning store are measured before any change;
+(3) the dual-candidate early stop stays unmerged on its branch; (4) the next route-proofs
+round plans the 46 declined routes natively and explains mermaid-5060 before
+skip-with-construction is brought for adoption (adoption changes geometry and goes to the
+owner, decision 75); (5) `verify`'s layout-uncertified targets and certificate issues name
+an edge by the id the SVG, layout JSON and ASCII use, as one small batch, since our surfaces
+disagreeing is an invariant bug; (6) the two-hourly perf check adds the repeat-render
+comparison against the reference (`cold.mjs paired warm corpus`). Left with the owner: how
+an invalid style value that applies to nothing drawn is treated.
+
+**89. The owner's yeses of 26 December, about 23:55 UTC ("Yes to all, fix pele-3 first").**
+(1) ER's compatibility work charges are deleted with the limit outcomes the ER lane listed:
+no real diagram changes; over 7,224 generated ER sizes, 62 refused at the route work limit now
+draw and 8 still-refused ones change from the label limit to the route limit (decision 87,
+item 6). (2) Planner-native route proofs: the next round fixes pele-3 (its under-title runs and
+crossings, its certification downgrade and its second render) before adoption of
+skip-with-construction comes back to the owner (decision 75). (3) The construct lane's two
+decision-88 branches (`basalt/layer-reuse`, `basalt/edge-names`) are pushed. (4) The internal
+'current' graph-kit selection and its unit mode are removed; one focused test keeps the
+agreement of Basalt's staged SVG writer and the Scene drawing over the real diagrams, since
+both stay live. (5) An authored style value Agentic Mermaid cannot use is refused in every
+output when it applies to something drawn, and drawn with a `verify` warning when it applies
+to nothing drawn (an unused `classDef`, a style for a missing node, `font-size` on a space
+block); ER's width fallback refuses as before. (6) Edges without an author's id are named one
+way across SVG, certificates, layout JSON, ASCII and `verify`.
+
+**90. The owner's yeses of 27 December, about 02:00 UTC ("Yes to all 3").** (1) Two
+typed-editing defects the real-usage benchmark found on real diagrams are fixed, each with a
+regression test at its owning boundary: an added Class member such as `+status: String` is
+written as `Name : +status: String`, which Mermaid 12.2.0 and 13 reject (the block form
+parses), and Gantt diagrams with `dateFormat HH:mm` (`gantt.md#4`, `#5`) refuse every typed
+edit. (2) Planner-native route proofs get one more round before adoption returns to the owner:
+merge batch 10 and re-qualify, then make the plan merge a fan's ends only where it can prove
+the shared trunk clear, as the house bundler does (pele-100, v13-674, mermaid-rs-renderer-29).
+(3) The construct lane's `basalt/layer-reuse` and `basalt/edge-names` are pushed (the lane
+asks the owner in its own session).
 
 ## 11. Sources
 

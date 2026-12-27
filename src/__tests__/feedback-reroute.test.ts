@@ -9,20 +9,51 @@
 // `edgeThroughNode` without it (bracketOverBand can find no clear band-edge lane).
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { assessLayout, countEdgeCrossings, hardViolations } from '../layout-rubric.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { applyRouteContracts, closeRouteContracts, findRouteHitches } from '../route-contracts.ts'
+import { findRouteHitches } from '../route-contracts.ts'
 import { graphEdgeMarkerPaintRegions } from '../graph-connectors.ts'
-import { createLayoutRouteEdges, laneMarkerBlocker, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
+import { bindLayoutRouteEligibility, laneMarkerBlocker, routeCandidateMarkerBlocker, routeCandidateMarkersClear, withRouteMarkerCache } from '../layout/route-marker-clearance.ts'
 import { laneContextFor, tryStraighten } from '../layout/route-lanes.ts'
-import { routeNeighborhood } from '../layout/route-neighborhood.ts'
 import { setRoutePoints } from '../layout/route-geometry.ts'
-import type { Point, PositionedEdge, PositionedNode } from '../types.ts'
+import type { MermaidGraph, Point, PositionedEdge, PositionedNode, RenderOptions } from '../types.ts'
 import { routeMarkerPaintRegions } from '../layout/route-marker-clearance.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import { convertToElkFormat } from '../layout-engine.ts'
+import { resolveStyleStackWithFace, type StyleInput } from '../scene/style-registry.ts'
+import { createPlacementTopology } from '../basalt/graph/place/topology.ts'
+import { prepareGraphPlacement, type LayoutEngineOptions } from '../basalt/graph/place/setup.ts'
+import { runRouteGraphStages } from '../basalt/graph/route/pipeline.ts'
+import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
+import { graphLayout, withPlacedRoutes } from './helpers/placed-routes.ts'
+
+/** Basalt's placement input for a graph: the solver's root options, each
+ * node's asked size, and the whole authored input tree to compare. */
+function placementInput(graph: MermaidGraph, options: LayoutEngineOptions = {}) {
+  const { target, topology } = createPlacementTopology()
+  const { elkGraph } = prepareGraphPlacement(graph, options, target)
+  return {
+    layoutOptions: target.node(elkGraph).layoutOptions!,
+    node: (id: string) => topology.nodes.find(row => row.owner.kind === 'node' && row.input.id === id)!.input,
+    tree: { nodes: topology.nodes.map(row => row.input), edges: topology.edges.map(row => row.input) },
+  }
+}
+/** Public options carrying a style's role overrides, and the internal
+ * options with the face they resolve to, for Basalt's placement input and
+ * the resolved paint. */
+function faced(roles: Record<string, Record<string, number>>, rest: RenderOptions = {}) {
+  const face = resolveStyleStackWithFace({ roles } as StyleInput).face
+  return { options: { ...rest, style: { roles }, graphLayout: {} } as RenderOptions, internal: { ...rest, styleFace: face, graphLayout: {} } as LayoutEngineOptions }
+}
+/** A source's family, read past its leading comments. */
+const familyOf = (source: string) => /^(\s*%%.*\n)*\s*stateDiagram/.test(source) ? 'state' as const : 'flowchart' as const
+/** A fresh roster the layout owns, as route extraction fills it. */
+function createLayoutRouteEdges(style: Parameters<typeof bindLayoutRouteEligibility>[1]): PositionedEdge[] {
+  const edges: PositionedEdge[] = []
+  bindLayoutRouteEligibility(edges, style)
+  return edges
+}
 
 const cases: [string, string][] = [
   // Shrunk fuzz repro: N1<->N8 reciprocal (feedback N8->N1) with the unrelated
@@ -36,7 +67,7 @@ describe('feedback reroute: a feedback that returns past its target clears a nod
   for (const [name, src] of cases) {
     test(`${name}: no edgeThroughNode`, () => {
       const g = parseMermaid(src)
-      const p = layoutGraphSync(g)
+      const p = graphLayout(src).layout.positioned
       expect(p.nodes.map(node => node.id).sort()).toEqual([...g.nodes.keys()].sort())
       expect(p.edges.map(edge => [edge.source, edge.target, edge.label]).sort()).toEqual(g.edges.map(edge => [edge.source, edge.target, edge.label]).sort())
       const etn = hardViolations(assessLayout(g, p)).filter(v => v.metric === 'edgeThroughNode')
@@ -51,16 +82,16 @@ const marked = (source: string, target: string, points: Point[], start = false, 
 describe('measured ELK rectangle fan-in marker capacity', () => {
   for (const direction of ['LR', 'RL', 'TB', 'BT', 'TD'] as const) for (const thick of [false, true]) {
     test(`${direction}/${thick ? 'thick' : 'global'}: wide heads clear on actual returned faces`, () => {
-      const graph = parseMermaid(`flowchart ${direction}\nA ${thick ? '==>' : '-->'} T\nB ${thick ? '==>' : '-->'} T`)
-      const options = { styleFace: { edge: { lineWidth: thick ? 2 : 4 }, node: { cornerRadius: 0 } }, graphLayout: {} }
-      const before = structuredClone(graph), positioned = layoutGraphSync(graph, options), style = resolveRenderStyle(options)
+      const text = `flowchart ${direction}\nA ${thick ? '==>' : '-->'} T\nB ${thick ? '==>' : '-->'} T`, graph = parseMermaid(text)
+      const { options, internal } = faced({ edge: { lineWidth: thick ? 2 : 4 }, node: { cornerRadius: 0 } })
+      const before = structuredClone(graph), positioned = graphLayout(text, options).layout.positioned, style = resolveRenderStyle(internal)
       const regions = positioned.edges.map(edge => routeMarkerPaintRegions(edge, style)![0]!)
       const a = regions[0]!.bounds!, b = regions[1]!.bounds!
       const identicalRepaint = regions[0]!.resource === regions[1]!.resource && regions[0]!.repaint === regions[1]!.repaint
         && regions[0]!.anchor.x === regions[1]!.anchor.x && regions[0]!.anchor.y === regions[1]!.anchor.y
       expect(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y || identicalRepaint).toBe(true)
       expect(style.lineWidth * (thick ? 2 : 1)).toBe(4)
-      const input = convertToElkFormat(graph, options), target = input.children!.find(node => node.id === 'T')!
+      const target = placementInput(graph, internal).node('T')
       const actual = positioned.nodes.find(node => node.id === 'T')!
       // The layout grid rounds each size up to a 1/64 px multiple, never below what was asked.
       for (const [placed, asked] of [[actual.width, target.width!], [actual.height, target.height!]] as const) {
@@ -77,14 +108,14 @@ describe('measured ELK rectangle fan-in marker capacity', () => {
   }
   test('fixed user-space inline heads keep the original dimensions unlike globally scaled heads', () => {
     const source = 'flowchart LR\nA --> T\nB --> T'
-    const plain = convertToElkFormat(parseMermaid(source), { styleFace: { edge: { lineWidth: 1 }, node: { cornerRadius: 0 } } }).children!.find(node => node.id === 'T')!
-    const fixed = convertToElkFormat(parseMermaid(`${source}\nlinkStyle default stroke-width:4px`), { styleFace: { edge: { lineWidth: 4 }, node: { cornerRadius: 0 } } }).children!.find(node => node.id === 'T')!
-    const scaled = convertToElkFormat(parseMermaid(source), { styleFace: { edge: { lineWidth: 4 }, node: { cornerRadius: 0 } } }).children!.find(node => node.id === 'T')!
+    const plain = placementInput(parseMermaid(source), { styleFace: { edge: { lineWidth: 1 }, node: { cornerRadius: 0 } } }).node('T')
+    const fixed = placementInput(parseMermaid(`${source}\nlinkStyle default stroke-width:4px`), { styleFace: { edge: { lineWidth: 4 }, node: { cornerRadius: 0 } } }).node('T')
+    const scaled = placementInput(parseMermaid(source), { styleFace: { edge: { lineWidth: 4 }, node: { cornerRadius: 0 } } }).node('T')
     expect([fixed.width, fixed.height]).toEqual([plain.width, plain.height])
     expect(scaled.height!).toBeGreaterThan(fixed.height!)
   })
   test('cross-hierarchy fan-in retains complete wide head seats through route contracts', () => {
-    const graph = parseMermaid(`flowchart LR
+    const text = `flowchart LR
 subgraph Core[Routing core]
 Intake[Intake] --> Validate{Valid?}
 Validate -- yes --> Render[Render SVG]
@@ -93,9 +124,9 @@ Repair --> Validate
 end
 Render --> Export[Export PNG]
 Render --> Audit[Contrast audit]
-Audit --> Export`)
-    const options = { font: 'DejaVu Sans', padding: 28, styleFace: { node: { lineWidth: 4 }, edge: { lineWidth: 4 }, group: { lineWidth: 4 } }, graphLayout: {} }
-    const positioned = layoutGraphSync(graph, options), style = resolveRenderStyle(options)
+Audit --> Export`, graph = parseMermaid(text)
+    const { options, internal } = faced({ node: { lineWidth: 4 }, edge: { lineWidth: 4 }, group: { lineWidth: 4 } }, { font: 'DejaVu Sans', padding: 28 })
+    const positioned = graphLayout(text, options).layout.positioned, style = resolveRenderStyle(internal)
     const heads = positioned.edges.filter(edge => edge.target === 'Export').map(edge => routeMarkerPaintRegions(edge, style)![0]!)
     const a = heads[0]!.bounds!, b = heads[1]!.bounds!
     const same = heads[0]!.resource === heads[1]!.resource && heads[0]!.repaint === heads[1]!.repaint
@@ -108,10 +139,10 @@ Audit --> Export`)
   })
   test('already clear ordinary five-way faces and explicit measured sizes retain their dimensions', () => {
     const graph = parseMermaid('flowchart LR\nA --> T\nB --> T\nC --> T\nD --> T\nE --> T')
-    const normal = convertToElkFormat(graph).children!.find(node => node.id === 'T')!
+    const normal = placementInput(graph).node('T')
     expect(normal.height).toBeCloseTo(36.9, 10)
     const nodeSizes = new Map([['T', { width: 80, height: 36.9 }]])
-    const measured = convertToElkFormat(graph, { styleFace: { edge: { lineWidth: 4 } }, nodeSizes }).children!.find(node => node.id === 'T')!
+    const measured = placementInput(graph, { styleFace: { edge: { lineWidth: 4 } }, nodeSizes }).node('T')
     expect([measured.width, measured.height]).toEqual([80, 36.9])
     expect(nodeSizes.get('T')).toEqual({ width: 80, height: 36.9 })
   })
@@ -119,71 +150,40 @@ Audit --> Export`)
     const graph = parseMermaid('flowchart LR\nA --> T\nB --> T')
     for (const lineWidth of [1.5, 4]) {
       const styleFace = { edge: { lineWidth, bendRadius: 0 }, node: { cornerRadius: 10, paddingY: 12 } }
-      const original = convertToElkFormat(graph, { styleFace })
-      const rounded = convertToElkFormat(graph, { styleFace: { ...styleFace, edge: { lineWidth, bendRadius: 16 } } })
+      const original = placementInput(graph, { styleFace })
+      const rounded = placementInput(graph, { styleFace: { ...styleFace, edge: { lineWidth, bendRadius: 16 } } })
       // Only the terminal hook grows, by exactly the corner it must also hold
       // before the marker (#566); node capacity is the same normal resource.
       // With no cycle there is no outer feedback channel to widen as well.
       const hooks = ['elk.layered.spacing.edgeNodeBetweenLayers'] as const
-      for (const key of hooks) expect(Number(rounded.layoutOptions![key]) - Number(original.layoutOptions![key])).toBe(16)
+      for (const key of hooks) expect(Number(rounded.layoutOptions[key]) - Number(original.layoutOptions[key])).toBe(16)
       const cyclic = parseMermaid('flowchart LR\nA --> T\nB --> T\nT --> A')
-      const channel = (bendRadius: number) => Number(convertToElkFormat(cyclic, { styleFace: { ...styleFace, edge: { lineWidth, bendRadius } } }).layoutOptions!['elk.spacing.edgeNode'])
+      const channel = (bendRadius: number) => Number(placementInput(cyclic, { styleFace: { ...styleFace, edge: { lineWidth, bendRadius } } }).layoutOptions['elk.spacing.edgeNode'])
       expect(channel(16) - channel(0)).toBe(16)
-      const withoutHooks = (elk: typeof original) => ({ ...elk, layoutOptions: Object.fromEntries(Object.entries(elk.layoutOptions!).filter(([key]) => !(hooks as readonly string[]).includes(key))) })
+      const withoutHooks = (input: typeof original) => structuredClone(input.tree).nodes.map(node => node.layoutOptions
+        ? { ...node, layoutOptions: Object.fromEntries(Object.entries(node.layoutOptions).filter(([key]) => !(hooks as readonly string[]).includes(key))) } : node)
       expect(withoutHooks(rounded)).toEqual(withoutHooks(original))
       const curved = structuredClone(graph)
       curved.edges.forEach(edge => { edge.curve = 'basis' })
-      expect(convertToElkFormat(curved, { styleFace })).toEqual(original)
+      expect(placementInput(curved, { styleFace }).tree).toEqual(original.tree)
       expect(graph.edges.every(edge => edge.curve === undefined)).toBe(true)
-      expect(rounded.children!.find(node => node.id === 'T')!.height).toBeCloseTo(lineWidth === 1.5 ? 40.9 : 72, 10)
+      expect(rounded.node('T').height).toBeCloseTo(lineWidth === 1.5 ? 40.9 : 72, 10)
     }
   })
 })
 
 for (const direction of ['RL', 'LR', 'BT', 'TB'] as const) {
   test(`optional ${direction} target centering retains separately allocated fan-in marker seats`, () => {
-    const graph = parseMermaid(`flowchart ${direction}\nn5[[S]]\nn1[T]\nn7[U]\nn5 --> n1\nn5 --> n1\nn7 --> n1`)
-    const nodes: PositionedNode[] = [
-      { id: 'n1', label: 'T', x: 328.002, y: 119.55, width: 95.302, height: 36.9, shape: 'rectangle' },
-      { id: 'n5', label: 'S', x: 1332.088, y: 164.75, width: 99.748, height: 36.9, shape: 'subroutine' },
-      { id: 'n7', label: 'U', x: 1578.33, y: 191.05, width: 99.748, height: 36.9, shape: 'rectangle' },
-    ]
-    const edges = [
-      marked('n5', 'n1', [{ x: 1332.088, y: 170.9 }, { x: 1314.088, y: 170.9 }, { x: 1314.088, y: 133.7 }, { x: 423.304, y: 133.7 }]),
-      marked('n5', 'n1', [{ x: 1332.088, y: 178.9 }, { x: 441.304, y: 178.9 }, { x: 441.304, y: 142.3 }, { x: 423.304, y: 142.3 }]),
-      marked('n7', 'n1', [{ x: 1578.33, y: 197.2 }, { x: 1566.33, y: 197.2 }, { x: 1566.33, y: 125.7 }, { x: 423.304, y: 125.7 }]),
-    ]
-    edges.forEach((edge, index) => { edge.edgeIndex = index })
-    const reflect = direction === 'LR' || direction === 'TB', transpose = direction === 'BT' || direction === 'TB'
-    const project = (point: Point): Point => {
-      const x = reflect ? 2000 - point.x : point.x
-      return transpose ? { x: point.y, y: x } : { x, y: point.y }
+    const text = `flowchart ${direction}\nn5[[S]]\nn1[T]\nn7[U]\nn5 --> n1\nn5 --> n1\nn7 --> n1`, graph = parseMermaid(text)
+    const positioned = graphLayout(text).layout.positioned, style = resolveRenderStyle({})
+    const ink = positioned.edges.map(edge => graphEdgeMarkerPaintRegions(edge, style)[0]!.bounds!)
+    for (let i = 0; i < ink.length; i++) for (let j = i + 1; j < ink.length; j++) {
+      const a = ink[i]!, b = ink[j]!
+      expect(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y).toBe(true)
     }
-    for (const node of nodes) {
-      const origin = project({ x: reflect ? node.x + node.width : node.x, y: node.y })
-      node.x = origin.x; node.y = origin.y
-      if (transpose) [node.width, node.height] = [node.height, node.width]
-    }
-    for (const edge of edges) edge.points = edge.points.map(project)
-    const boxes = () => edges.map(edge => graphEdgeMarkerPaintRegions(edge, markerStyle)[0]!.bounds!)
-    const clear = () => {
-      const ink = boxes()
-      for (let i = 0; i < ink.length; i++) for (let j = i + 1; j < ink.length; j++) {
-        const a = ink[i]!, b = ink[j]!
-        expect(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y).toBe(true)
-      }
-    }
-    clear()
-    const beforeNodes = structuredClone(nodes), identities = edges.map(edge => [edge.source, edge.target])
-    const positioned = { width: 2000, height: 2000, nodes, edges, groups: [] }
-    applyRouteContracts(positioned, graph, new Set(), markerStyle, { preserveSelfLoops: true, preserveLabels: true, preserveStraightRoutes: true })
-    clear()
-    closeRouteContracts(positioned, graph, markerStyle)
-    clear()
-    expect(nodes).toEqual(beforeNodes)
-    expect(edges.map(edge => [edge.source, edge.target])).toEqual(identities)
+    expect(positioned.edges.map(edge => [edge.source, edge.target])).toEqual(graph.edges.map(edge => [edge.source, edge.target]))
     expect(hardViolations(assessLayout(graph, positioned))).toEqual([])
-    expect(findRouteHitches(positioned, graph, markerStyle)).toEqual([])
+    expect(findRouteHitches(positioned, graph, style)).toEqual([])
   })
 }
 
@@ -240,22 +240,26 @@ test('exact convergent glyph repaint retains all other peer checks and never adm
 })
 
 test('final tiny-tail collapse cannot rotate a marker into a live peer or certify its retained tangent', () => {
-  const graph = parseMermaid('flowchart LR\nA --> B\nP --> B')
-  const nodes: PositionedNode[] = [
-    { id: 'A', label: '', x: 0, y: 39, width: 20, height: 3, shape: 'rectangle' },
-    { id: 'B', label: '', x: 60, y: 20, width: 30, height: 40, shape: 'rectangle' },
-    { id: 'P', label: '', x: 0, y: 42.8, width: 20, height: 3, shape: 'rectangle' },
-  ]
-  const edge = marked('A', 'B', [{ x: 20, y: 40 }, { x: 60, y: 40 }, { x: 60, y: 40.5 }])
-  edge.edgeIndex = 0
-  edge.routeCertificate = { edgeIndex: 0, routeClass: 'primary-forward', invariant: 'explained-detour', bendCount: 1, directLaneClear: false }
-  const peer = marked('P', 'B', [{ x: 20, y: 44.3 }, { x: 60, y: 44.3 }])
-  peer.edgeIndex = 1
-  const edges = [edge, peer], before = structuredClone(edge.points)
-  closeRouteContracts({ nodes, edges, groups: [] }, graph, markerStyle)
-  expect(edge.points).toEqual(before)
-  expect(edge.routeCertificate.directLaneClear).toBe(false)
-  expect(hardViolations(assessLayout(graph, { width: 500, height: 500, nodes, edges, groups: [] })).some(finding => finding.metric === 'endpointApproaches')).toBe(true)
+  const source = 'flowchart LR\nA --> B\nP --> B', graph = parseMermaid(source)
+  const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {
+    A: { x: 0, y: 39, width: 20, height: 3 }, B: { x: 60, y: 20, width: 30, height: 40 }, P: { x: 0, y: 42.8, width: 20, height: 3 },
+  }
+  const routes = [[{ x: 20, y: 40 }, { x: 60, y: 40 }, { x: 60, y: 40.5 }], [{ x: 20, y: 44.3 }, { x: 60, y: 44.3 }]]
+  // Basalt's routed storage, set to the tiny tail and its live peer, then
+  // closed again by its final closer.
+  withPlacedRoutes(source, ({ state, tracks }) => {
+    runRouteGraphStages(state, tracks)
+    state.nodes.forEach((node, at) => state.setNodeBox(at, boxes[node.source.id]!))
+    routes.forEach((points, at) => state.setRoute(at, points))
+    state.setRouteCertificate(0, { edgeIndex: 0, routeClass: 'primary-forward', invariant: 'explained-detour', bendCount: 1, directLaneClear: false })
+    state.clearRouteCertificate(1)
+    finishRouteContracts(state)
+    const edges = state.edges.map((edge, at): PositionedEdge => ({ ...marked(['A', 'P'][at]!, 'B', [...state.pathPoints(edge.path)]), edgeIndex: at }))
+    expect(edges[0]!.points).toEqual(routes[0]!)
+    expect(state.edges[0]!.presentation.routeCertificate?.directLaneClear).toBe(false)
+    const nodes = Object.entries(boxes).map(([id, box]): PositionedNode => ({ id, label: '', shape: 'rectangle', ...box }))
+    expect(hardViolations(assessLayout(graph, { width: 500, height: 500, nodes, edges, groups: [] })).some(finding => finding.metric === 'endpointApproaches')).toBe(true)
+  })
 })
 
 test('a marker-blocked straight candidate reports the actual peer attachment instead of an unexplained empty blocker list', () => {
@@ -289,7 +293,6 @@ test('marker indexing retains live peer geometry, unknown blockers and diagnosti
     const peers = createLayoutRouteEdges(style)
     peers.push(edge, ...far, peer)
     const { ctx } = laneContextFor([], peers, 'LR', style)
-    ctx.routeIndex = routeNeighborhood(peers, new Set())
     const before = peer.points
     expect(laneMarkerBlocker(ctx, edge, route)).toBeUndefined()
     setRoutePoints(ctx, peer, [{ x: 200, y: 24 }, { x: 100, y: 24 }])
@@ -368,7 +371,8 @@ test.each([
   ['mermaid-rs-renderer-162-through-target.mmd', ['Sleeping->Unlocked'], 0],
   ['frankenmermaid-16.mmd', ['Releasing->Idle', 'Recording->Idle'], 1],
 ] as const)('issue fixture %s returns feedback along the nearer free side', (name, feedback, crossings) => {
-  const positioned = layoutGraphSync(parseMermaid(readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')))
+  const source = readFileSync(join(import.meta.dir, '../../eval/layout-compare/fixtures', name), 'utf8')
+  const positioned = graphLayout(source, {}, familyOf(source)).layout.positioned
   const nodes = new Map(positioned.nodes.map(node => [node.id, node]))
   for (const key of feedback) {
     const edge = positioned.edges.find(candidate => `${candidate.source}->${candidate.target}` === key)!

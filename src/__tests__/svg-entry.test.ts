@@ -5,11 +5,9 @@ import { renderMermaidSVG, renderMermaidSVGWithReceipt as complete } from '../in
 import { renderMermaidSVGWithReceipt as focused } from '../svg.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { withRenderStageObserver, type RenderStageSample } from '../render-stages.ts'
-import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
-import { elkLayoutSync } from '../elk-instance.ts'
-import { parseMermaid } from '../parser.ts'
 import { canonicalTextDigest } from '../render-contract.ts'
 import { FAMILY_CONFORMANCE_PROFILES } from './helpers/family-conformance-profiles.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 describe('focused SVG entry', () => {
   test('plain SVG does not hash unused output evidence, and consumed receipts hash it once', () => {
@@ -103,22 +101,19 @@ describe('focused SVG entry', () => {
     expect(exitCode, stderr).toBe(0)
   })
 
-  test('places unconnected leaves identically to ELK without invoking its solver', () => {
+  test('places unconnected leaves at the padding without invoking ELK', () => {
     for (const direction of ['TD', 'BT', 'LR', 'RL'] as const) {
       for (const label of ['A[One]', 'A{Two lines<br>of text}', 'A((Round))']) {
-        const graph = parseMermaid(`flowchart ${direction}\n ${label}`)
         const options = { padding: 29, font: 'Inter' }
-        const reference = elkLayoutSync(convertToElkFormat(graph, options))
         const stages: RenderStageSample[] = []
-        const positioned = withRenderStageObserver(sample => stages.push(sample), () => layoutGraphSync(graph, options))
-        // ELK mirrors BT and RL by subtracting from the graph's extent, so a
-        // measured size with a long binary tail (the diamond's 125.541796875 at
-        // Inter advances) comes back at 29 - 1.4e-14; the leaf sits at the
-        // padding exactly. Identity is read to 1e-9px.
-        expect(positioned.nodes[0]!.x).toBeCloseTo(reference.children![0]!.x!, 9)
-        expect(positioned.nodes[0]!.y).toBeCloseTo(reference.children![0]!.y!, 9)
-        expect(positioned.width).toBeCloseTo(reference.width!, 9)
-        expect(positioned.height).toBeCloseTo(reference.height!, 9)
+        const positioned = withRenderStageObserver(sample => stages.push(sample), () => graphLayout(`flowchart ${direction}\n ${label}`, options).layout.positioned)
+        // A lone leaf sits at the padding in every direction and the canvas is
+        // the leaf plus the padding on each side. Identity is read to 1e-9px.
+        const leaf = positioned.nodes[0]!
+        expect(leaf.x).toBeCloseTo(options.padding, 9)
+        expect(leaf.y).toBeCloseTo(options.padding, 9)
+        expect(positioned.width).toBeCloseTo(leaf.width + 2 * options.padding, 9)
+        expect(positioned.height).toBeCloseTo(leaf.height + 2 * options.padding, 9)
         expect(positioned.edges).toEqual([])
         expect(stages.some(sample => sample.stage === 'elk')).toBe(false)
       }

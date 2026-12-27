@@ -3,12 +3,10 @@ import { expect, spyOn, test } from 'bun:test'
 import { renderMermaidSVG } from '../index.ts'
 import { observeGraphicalExecution, withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { withPerformanceExperiments } from '../experimental-performance.ts'
-import { certifyLayoutCandidates } from '../layout/certification.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
-import { parseMermaid } from '../parser.ts'
-import { resolveRenderStyle } from '../styles.ts'
-import * as elk from '../elk-instance.ts'
+import * as routeStages from '../basalt/graph/route/pipeline.ts'
+import * as placement from '../basalt/graph/place/direct.ts'
 import { useTestChildren } from './helpers/test-child.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const runChild = useTestChildren(20_000)
 const program = (name: string): string => join(import.meta.dir, 'children', 'performance-observations', name)
@@ -87,38 +85,45 @@ test('public rendering signals support and actual output-cache bypass; observer 
   expect(enclosing).toEqual([{ version: 1, kind: 'scope', owner: 'graphical' }])
 })
 
-test('a rejected layout producer reports its fallback, while later readability exploration stays distinct', () => {
-  const graph = parseMermaid('flowchart LR\n TelemetryFirst --> TelemetrySecond')
-  // Certification writes its receipt on a candidate; a finished graph is immutable.
-  const clean = structuredClone(layoutGraphSync(graph))
-  const events: PerformanceObservation[] = []
-  const selected = withPerformanceObserver(event => events.push(event), () => certifyLayoutCandidates(graph, resolveRenderStyle({}), [
-    { strategy: 'first', produce: () => { throw Error('private producer detail') } },
-    { strategy: 'second', produce: () => clean, preferNext: () => true },
-    { strategy: 'readable', produce: () => clean },
-  ]))
-  expect(selected.certification?.strategy).toBe('readable')
-  expect(events.filter(event => event.kind === 'fallback')).toEqual([
-    { version: 1, kind: 'fallback', owner: 'layout-candidate', reason: 'candidate-rejected', attempt: 2 },
-  ])
-  expect(JSON.stringify(events)).not.toContain('private producer detail')
-})
-
-test.each(['exception', 'non-finite-geometry'] as const)('ELK reports a real degradation after %s', reason => {
-  const original = elk.elkLayoutSync
-  let attempts = 0
-  const spy = spyOn(elk, 'elkLayoutSync').mockImplementation(graph => {
-    if (++attempts === 1) {
-      if (reason === 'exception') throw Error('private ELK exception')
-      return { ...graph, width: NaN }
-    }
-    return original(graph)
+test('a rejected layout producer reports its fallback without its private detail', () => {
+  // Basalt's first candidate fails while routing; the second is certified.
+  const original = routeStages.runRouteGraphStages
+  let produced = 0
+  const spy = spyOn(routeStages, 'runRouteGraphStages').mockImplementation((state, tracks) => {
+    if (++produced === 1) throw Error('private producer detail')
+    return original(state, tracks)
   })
   const events: PerformanceObservation[] = []
   try {
+    const { positioned } = withPerformanceObserver(event => events.push(event), () => withPerformanceExperiments([], () =>
+      graphLayout('flowchart LR\n TelemetryFirst --> TelemetrySecond').layout))
+    expect(produced).toBe(2)
+    expect(positioned.certification).toMatchObject({ status: 'passed', attempts: 2 })
+    expect(events.filter(event => event.kind === 'fallback')).toEqual([
+      { version: 1, kind: 'fallback', owner: 'layout-candidate', reason: 'candidate-rejected', attempt: 2 },
+    ])
+    expect(JSON.stringify(events)).not.toContain('private producer detail')
+  } finally { spy.mockRestore() }
+})
+
+test.each(['exception', 'non-finite-geometry'] as const)('ELK reports a real degradation after %s', reason => {
+  const original = placement.placeGraph
+  let attempts = 0
+  const spy = spyOn(placement, 'placeGraph').mockImplementation((...args) => {
+    if (++attempts === 1) {
+      if (reason === 'exception') throw Error('private ELK exception')
+      throw new placement.NonFiniteDirectPlacementError()
+    }
+    return original(...args)
+  })
+  const events: PerformanceObservation[] = []
+  try {
+    // Three edges over three nodes: a one-node-per-rank chain is placed
+    // without the kernel (placeLinearRanks), and this case needs the kernel.
+    const id = reason === 'exception' ? 'ElkretryThrown' : 'ElkretryNonFinite'
     const result = withPerformanceObserver(event => events.push(event), () => withPerformanceExperiments([], () =>
-      layoutGraphSync(parseMermaid('flowchart LR\n ElkretryTelemetryA --> ElkretryTelemetryB'))))
-    expect(result.nodes).toHaveLength(2)
+      graphLayout(`flowchart LR\n ${id}A --> ${id}B\n ${id}B --> ${id}C\n ${id}A --> ${id}C`).layout.positioned))
+    expect(result.nodes).toHaveLength(3)
     expect(attempts).toBeGreaterThanOrEqual(2)
     expect(events).toContainEqual({ version: 1, kind: 'fallback', owner: 'elk-degradation', reason, attempt: 2 })
     expect(JSON.stringify(events)).not.toContain('private ELK exception')

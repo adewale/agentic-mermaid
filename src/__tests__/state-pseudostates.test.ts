@@ -13,13 +13,13 @@
 
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid as parseLegacy } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { verifyMermaid } from '../agent/verify.ts'
 import { asState } from '../agent/types.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const FORK_SRC = `stateDiagram-v2
   state fork1 <<fork>>
@@ -75,7 +75,7 @@ describe('fork / join / choice — parse + render', () => {
   })
 
   test('fork bar is a bar (wide and thin in TB) and spans its outgoing lanes', () => {
-    const p = layoutGraphSync(parseLegacy(FORK_SRC))
+    const p = graphLayout(FORK_SRC).layout.positioned
     const bar = p.nodes.find(n => n.id === 'fork1')!
     expect(bar.width).toBeGreaterThan(bar.height * 3)
     for (const e of p.edges.filter(e => e.source === 'fork1')) {
@@ -195,7 +195,7 @@ describe('concurrency regions (--) — split, contain, and separate', () => {
   })
 
   test('regions lay out disjointly inside the composite', () => {
-    const p = layoutGraphSync(parseLegacy(CONC_SRC))
+    const p = graphLayout(CONC_SRC).layout.positioned
     const active = p.groups.find(g => g.id === 'Active')!
     expect(active.children.length).toBe(2)
     const [a, b] = active.children
@@ -213,19 +213,20 @@ describe('concurrency regions (--) — split, contain, and separate', () => {
 
   // Regions read in authored order across the flow (left to right beside each
   // other, top to bottom stacked), as the terminal draws them, under either
-  // hierarchy handling a certified candidate may use. ELK alone ordered the
-  // unconnected regions by random barycentres: official State #16 drew
-  // ScrollLock, NumLock, CapsLock.
+  // hierarchy handling: a composite that states its own direction is laid out
+  // separately from its parent. ELK alone ordered the unconnected regions by
+  // random barycentres: official State #16 drew ScrollLock, NumLock, CapsLock.
   const official16 = officialDiagrams().find(d => d.id === 'official/state:stateDiagram.md#16')!.source
   const official16LR = official16.replace('stateDiagram-v2', 'stateDiagram-v2\n    direction LR')
+  const ownDirection = (source: string, direction: string) => source.replace('state Active {', `state Active {\n        direction ${direction}`)
   test.each([
-    ['official State #16', official16, 'x', false],
-    ['official State #16, separate hierarchy', official16, 'x', true],
-    ['official State #16 drawn LR', official16LR, 'y', false],
-    ['official State #16 drawn LR, separate hierarchy', official16LR, 'y', true],
-  ] as const)('%s: regions keep their authored order', (_name, source, across, separateHierarchy) => {
+    ['official State #16', official16, 'x'],
+    ['official State #16, composite direction stated', ownDirection(official16, 'TB'), 'x'],
+    ['official State #16 drawn LR', official16LR, 'y'],
+    ['official State #16 drawn LR, composite direction stated', ownDirection(official16LR, 'LR'), 'y'],
+  ] as const)('%s: regions keep their authored order', (_name, source, across) => {
     const graph = parseLegacy(source)
-    const active = layoutGraphSync(graph, { separateHierarchy }).groups.find(g => g.id === 'Active')!
+    const active = graphLayout(source).layout.positioned.groups.find(g => g.id === 'Active')!
     const memberOf = new Map(graph.subgraphs.find(sg => sg.id === 'Active')!.children.map(region => [region.id, region.nodeIds.find(id => id.endsWith('Off'))]))
     const size = across === 'x' ? 'width' : 'height'
     const placed = [...active.children].sort((a, b) => a[across] - b[across])
@@ -244,7 +245,7 @@ describe('concurrency regions (--) — split, contain, and separate', () => {
   })
 
   test('the separator line sits strictly between the two region boxes', () => {
-    const p = layoutGraphSync(parseLegacy(CONC_SRC))
+    const p = graphLayout(CONC_SRC).layout.positioned
     const [a, b] = p.groups.find(g => g.id === 'Active')!.children
     const svg = renderMermaidSVG(CONC_SRC)
     const m = svg.match(/<line class="region-separator" x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)"/)

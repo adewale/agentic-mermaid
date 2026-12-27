@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { DefaultBackend, getFamily, validateSceneDoc } from '../agent/index.ts'
-import { layoutErDiagram } from '../er/layout.ts'
+import { layoutEr } from './helpers/er-layout.ts'
 import { parseErDiagram } from '../er/parser.ts'
 import type { MarkPaint, SceneDoc, SceneNode, ShapeMark, TextMark } from '../scene/ir.ts'
 import { scanSvgStartTags } from '../svg-structure.ts'
 
 function fixture(): SceneDoc {
-  const positioned = layoutErDiagram(parseErDiagram([
+  const positioned = layoutEr(parseErDiagram([
     'erDiagram', 'A {', 'int id PK', 'string name "authored comment"', '}', 'A ||--o{ B : owns',
   ]))
   return getFamily('er')!.lowerScene!({ positioned,

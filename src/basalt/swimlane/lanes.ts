@@ -1,6 +1,6 @@
 import type { SwimlaneAccess, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions } from './access.ts'
 import { SWIMLANE_ROUTING_FAILURE as ROUTING_FAILURE, type SwimlaneGapPlan } from './controller.ts'
-import { estimateNodeSize } from '../../layout-engine.ts'
+import { estimateNodeSize } from '../../layout/graph-measurement.ts'
 import { resolveNodeInlineStyle } from '../../color-resolver.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import { graphTextBlock } from '../../graph-text.ts'
@@ -21,9 +21,8 @@ import { gridPortSides, swimlaneGrid, type LaneCell } from '../../swimlane/grid.
 
 // The lane controller, Basalt-owned: lanes and steps from the shared grid
 // (swimlane/grid.ts), each lane's contents measured by the access's own
-// placement, then band placement and every final route. Basalt runs it on its
-// geometry slab (storage.ts); the Swimlane family's original path runs it on
-// positioned records (swimlane/positioned-access.ts) until its cutover.
+// placement, then band placement and every final route, on Basalt's geometry
+// slab (storage.ts).
 
 type GapPlan = SwimlaneGapPlan
 

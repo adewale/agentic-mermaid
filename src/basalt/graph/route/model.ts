@@ -10,8 +10,8 @@ import { createRouteCounters, type RouteCounters } from './counters.ts'
 import { retainConstructedGeometryRoutes, hasConstructedGeometryRoute, constructedGeometryBeforeRewrite, retainConstructedGeometryAfterRewrite, checkpointConstructedGeometry, reindexConstructedGeometryRoute, type BundleRouteGeometry } from '../../../layout/bundle-routes.ts'
 import { bindLayoutRouteEligibility, ownsLayoutRouteInputs } from '../../../layout/route-marker-clearance.ts'
 import { routePointBends, routePointStraight } from '../../../layout/route-values.ts'
-import type { GraphPlacementInputObservation } from '../../../layout-engine.ts'
 import type { MermaidGraph, MermaidNode, MermaidSubgraph, PositionedEdge, PositionedGroup, StateNoteSpec, Point } from '../../../types.ts'
+import type { GraphPlacementRouting } from '../place/candidates.ts'
 import type { resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { type PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { resolveLabelContent, type LabelContent } from '../../../shared/display-text.ts'
@@ -25,7 +25,7 @@ import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
 
-export type RoutingSetup = GraphPlacementInputObservation['routing']
+export type RoutingSetup = GraphPlacementRouting
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
 export interface RouteGroup { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidSubgraph>; readonly labelBlock: PixelTextBlock; readonly headerHeight: number; readonly children: readonly number[]; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle> }
 export interface RouteEdge {

@@ -1,87 +1,85 @@
 /**
- * Tests for the SVG renderer.
+ * Tests for Flowchart/State SVG painting through the public API.
  *
- * Uses hand-crafted PositionedGraph data to test SVG output without
- * depending on the layout engine.
+ * Every case starts from Mermaid source, so the asserted markup is what an
+ * author can actually reach. Assertions encode the drawing contract (shape
+ * geometry relative to its own box, marker wiring, escaping, theme roles)
+ * rather than layout coordinates.
  */
 import { describe, it, expect } from 'bun:test'
-import { renderSvg as renderSvgWithContext } from '../renderer.ts'
-import type { DiagramColors } from '../theme.ts'
-import type { PositionedGraph, PositionedNode, PositionedEdge, PositionedGroup, RenderOptions } from '../types.ts'
+import { renderMermaidSVG } from '../index.ts'
+import type { RenderOptions } from '../types.ts'
 
-function renderSvg(
-  positioned: PositionedGraph,
-  colors: DiagramColors,
-  font = 'Inter',
-  transparent = false,
-  options: RenderOptions = {},
-): string {
-  return renderSvgWithContext({
-    positioned,
-    colors: { ...colors, font },
-    resolved: { renderOptions: { ...options, transparent } },
+function render(source: string, options: RenderOptions = {}): string {
+  return renderMermaidSVG(source, { embedFontImport: false, ...options })
+}
+
+const darkColors = { bg: '#18181B', fg: '#FAFAFA' } as const
+
+/** Parse the attributes of one start tag. */
+function attrs(tag: string): Record<string, string> {
+  return Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(match => [match[1]!, match[2]!]))
+}
+
+/** All start tags of one element name. */
+function tags(svg: string, name: string): string[] {
+  return [...svg.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g'))].map(match => match[0])
+}
+
+/** The markup of the node group with this authored id. */
+function nodeGroup(svg: string, id: string): string {
+  const match = svg.match(new RegExp(`<g class="node[^"]*" data-id="${id}"[\\s\\S]*?</g>`))
+  expect(match).not.toBeNull()
+  return match![0]
+}
+
+/** Attributes of the element that carries the node's identity shape. */
+function nodeShape(svg: string, id: string): { name: string; a: Record<string, string> } {
+  const match = svg.match(new RegExp(`<(\\w+)\\b[^>]*data-id="node-shape:${id}"[^>]*>`))
+  expect(match).not.toBeNull()
+  return { name: match![1]!, a: attrs(match![0]) }
+}
+
+function num(value: string | undefined): number {
+  expect(value).toBeDefined()
+  return Number(value)
+}
+
+function points(value: string | undefined): { x: number; y: number }[] {
+  return (value ?? '').trim().split(/\s+/).map(pair => {
+    const [x, y] = pair.split(',').map(Number)
+    return { x: x!, y: y! }
   })
 }
 
-/** Minimal positioned graph for testing */
-function makeGraph(overrides: Partial<PositionedGraph> = {}): PositionedGraph {
-  return {
-    width: 400,
-    height: 300,
-    nodes: [],
-    edges: [],
-    groups: [],
-    ...overrides,
-  }
+/** A theme role colour as declared in the SVG's style block. */
+function themeRole(svg: string, role: string): string {
+  const match = svg.match(new RegExp(`--_${role}:\\s*([^;]+);`))
+  expect(match).not.toBeNull()
+  return match![1]!.trim()
 }
 
-/** Helper to build a positioned node */
-function makeNode(overrides: Partial<PositionedNode> = {}): PositionedNode {
-  return {
-    id: 'A',
-    label: 'Test',
-    shape: 'rectangle',
-    x: 100,
-    y: 100,
-    width: 80,
-    height: 40,
-    ...overrides,
-  }
+function edgeTags(svg: string): string[] {
+  return [...svg.matchAll(/<(?:polyline|path)\b[^>]*class="edge[^"]*"[^>]*>/g)].map(match => match[0])
 }
-
-/** Helper to build a positioned edge with arrow defaults */
-function makeEdge(overrides: Partial<PositionedEdge> = {}): PositionedEdge {
-  return {
-    source: 'A',
-    target: 'B',
-    style: 'solid',
-    hasArrowStart: false,
-    hasArrowEnd: true,
-    points: [{ x: 100, y: 120 }, { x: 100, y: 200 }],
-    ...overrides,
-  }
-}
-
-/** Default light colors — CSS custom properties handle actual styling */
-const lightColors: DiagramColors = { bg: '#FFFFFF', fg: '#27272A' }
-const darkColors: DiagramColors = { bg: '#18181B', fg: '#FAFAFA' }
 
 // ============================================================================
 // SVG structure
 // ============================================================================
 
 describe('renderSvg – SVG structure', () => {
-  it('produces a valid SVG root element', () => {
-    const svg = renderSvg(makeGraph(), lightColors)
-    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"')
-    expect(svg).toContain('viewBox="0 0 400 300"')
-    expect(svg).toContain('width="400"')
-    expect(svg).toContain('height="300"')
-    expect(svg).toContain('</svg>')
+  it('produces an SVG root whose viewBox matches its width and height', () => {
+    const svg = render('flowchart TD\nA --> B')
+    expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg"')
+    expect(svg.trimEnd()).toEndWith('</svg>')
+    const root = attrs(tags(svg, 'svg')[0]!)
+    expect(root.viewBox).toBe(`0 0 ${root.width} ${root.height}`)
+    expect(num(root.width)).toBeGreaterThan(0)
+    expect(num(root.height)).toBeGreaterThan(0)
   })
 
-  it('includes <defs> with arrow markers', () => {
-    const svg = renderSvg(makeGraph(), lightColors)
+  it('includes <defs> with end and start arrow markers', () => {
+    const svg = render('flowchart TD\nA --> B')
     expect(svg).toContain('<defs>')
     expect(svg).toContain('<marker id="arrowhead"')
     expect(svg).toContain('<marker id="arrowhead-start"')
@@ -89,80 +87,81 @@ describe('renderSvg – SVG structure', () => {
   })
 
   it('does not embed a Google Fonts import by default', () => {
-    const svg = renderSvg(makeGraph(), lightColors, 'Inter')
+    const svg = renderMermaidSVG('flowchart TD\nA --> B')
     expect(svg).not.toContain('fonts.googleapis.com')
     expect(svg).toContain('--font:Inter')
   })
 
   it('uses custom font name when specified', () => {
-    const svg = renderSvg(makeGraph(), lightColors, 'Roboto Mono')
+    const svg = render('flowchart TD\nA --> B', { font: 'Roboto Mono' })
     expect(svg).toContain('--font:Roboto Mono')
     expect(svg).toContain("'Roboto Mono'")
   })
 
-  it('sets CSS color variables in inline style', () => {
-    const light = renderSvg(makeGraph(), lightColors)
+  it('sets the theme colours as CSS variables on the root', () => {
+    const light = render('flowchart TD\nA', { bg: '#FFFFFF', fg: '#27272A' })
     expect(light).toContain('--bg:#FFFFFF')
     expect(light).toContain('--fg:#27272A')
 
-    const dark = renderSvg(makeGraph(), darkColors)
+    const dark = render('flowchart TD\nA', darkColors)
     expect(dark).toContain('--bg:#18181B')
     expect(dark).toContain('--fg:#FAFAFA')
   })
 })
 
 // ============================================================================
-// Original node shapes
+// Node shapes
 // ============================================================================
 
 describe('renderSvg – node shapes', () => {
   it('renders rectangle with rx=0', () => {
-    const graph = makeGraph({ nodes: [makeNode({ shape: 'rectangle' })] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('rx="0" ry="0"')
+    const shape = nodeShape(render('flowchart TD\nA[x]'), 'A')
+    expect(shape.name).toBe('rect')
+    expect(shape.a.rx).toBe('0')
+    expect(shape.a.ry).toBe('0')
   })
 
   it('renders rounded rectangle with rx=6', () => {
-    const graph = makeGraph({ nodes: [makeNode({ shape: 'rounded' })] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('rx="6" ry="6"')
+    const shape = nodeShape(render('flowchart TD\nA(x)'), 'A')
+    expect(shape.name).toBe('rect')
+    expect(shape.a.rx).toBe('6')
+    expect(shape.a.ry).toBe('6')
   })
 
   it('renders stadium with rx=height/2', () => {
-    const node = makeNode({ shape: 'stadium', height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('rx="20" ry="20"')
+    const shape = nodeShape(render('flowchart TD\nA([x])'), 'A')
+    expect(shape.name).toBe('rect')
+    expect(num(shape.a.rx)).toBe(num(shape.a.height) / 2)
+    expect(num(shape.a.ry)).toBe(num(shape.a.height) / 2)
   })
 
-  it('renders circle with <circle> element', () => {
-    const node = makeNode({ shape: 'circle', width: 60, height: 60 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<circle')
-    expect(svg).toContain('r="30"')
+  it('renders circle as a <circle> centred on its label', () => {
+    const svg = render('flowchart TD\nA((Circle))')
+    const shape = nodeShape(svg, 'A')
+    expect(shape.name).toBe('circle')
+    const text = attrs(tags(nodeGroup(svg, 'A'), 'text')[0]!)
+    expect(shape.a.cx).toBe(text.x!)
+    expect(shape.a.cy).toBe(text.y!)
+    expect(num(shape.a.r) * 2).toBeGreaterThan(num(text.textLength))
   })
 
-  it('renders diamond with <polygon>', () => {
-    const node = makeNode({ shape: 'diamond', width: 80, height: 80 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<polygon')
-    expect(svg).toContain('points="140,100 180,140 140,180 100,140"')
-  })
-
-  it('strips invalid CSS identifier characters from node class names', () => {
-    // Parse and typed ops refuse such names (renderer-css-classes.test.ts); a
-    // positioned graph built directly still cannot inject into the attribute.
-    const graph = makeGraph({ nodes: [makeNode({ classNames: ['my.class', 'a/b', 'x"y', '.'] })] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('class="node myclass ab xy"')
+  it('renders diamond as a <polygon> through the midpoints of its box sides', () => {
+    const shape = nodeShape(render('flowchart TD\nA{x}'), 'A')
+    expect(shape.name).toBe('polygon')
+    const [top, right, bottom, left] = points(shape.a.points)
+    const midX = (left!.x + right!.x) / 2
+    const midY = (top!.y + bottom!.y) / 2
+    expect(top!.x).toBe(midX)
+    expect(bottom!.x).toBe(midX)
+    expect(left!.y).toBe(midY)
+    expect(right!.y).toBe(midY)
+    expect(right!.x - left!.x).toBeGreaterThan(0)
+    expect(bottom!.y - top!.y).toBeGreaterThan(0)
   })
 
   it('renders node labels as <text> elements', () => {
-    const graph = makeGraph({ nodes: [makeNode({ label: 'My Node' })] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('>My Node</text>')
+    const svg = render('flowchart TD\nA[My Node]')
+    expect(nodeGroup(svg, 'A')).toContain('>My Node</text>')
   })
 })
 
@@ -171,39 +170,47 @@ describe('renderSvg – node shapes', () => {
 // ============================================================================
 
 describe('renderSvg – new shapes (Batch 1)', () => {
-  it('renders subroutine with outer rect and inset vertical lines', () => {
-    const node = makeNode({ shape: 'subroutine', width: 100, height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // Outer rect
-    expect(svg).toContain('<rect x="100" y="100" width="100" height="40"')
-    // Left inset line at x=108 (100+8)
-    expect(svg).toContain('x1="108"')
-    // Right inset line at x=192 (100+100-8)
-    expect(svg).toContain('x1="192"')
-    expect(svg).toContain('<line')
+  it('renders subroutine with outer rect and full-height vertical lines inset by 8', () => {
+    const svg = render('flowchart TD\nA[[Subroutine]]')
+    const shape = nodeShape(svg, 'A')
+    expect(shape.name).toBe('rect')
+    const x = num(shape.a.x)
+    const y = num(shape.a.y)
+    const width = num(shape.a.width)
+    const height = num(shape.a.height)
+    const lines = tags(nodeGroup(svg, 'A'), 'line').map(attrs)
+    expect(lines.map(line => num(line.x1))).toEqual([x + 8, x + width - 8])
+    for (const line of lines) {
+      expect(line.x2).toBe(line.x1!)
+      expect(num(line.y1)).toBe(y)
+      expect(num(line.y2)).toBe(y + height)
+    }
   })
 
-  it('renders double circle with two <circle> elements', () => {
-    const node = makeNode({ shape: 'doublecircle', width: 80, height: 80 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    const circleMatches = svg.match(/<circle/g) ?? []
-    expect(circleMatches.length).toBe(2)
-    // Outer radius: min(80,80)/2 = 40, inner = 35
-    expect(svg).toContain('r="40"')
-    expect(svg).toContain('r="35"')
+  it('renders double circle as two concentric circles 5 apart', () => {
+    const circles = tags(nodeGroup(render('flowchart TD\nA(((Double)))'), 'A'), 'circle').map(attrs)
+    expect(circles).toHaveLength(2)
+    const [outer, inner] = circles
+    expect(inner!.cx).toBe(outer!.cx!)
+    expect(inner!.cy).toBe(outer!.cy!)
+    expect(num(outer!.r) - num(inner!.r)).toBe(5)
   })
 
-  it('renders hexagon with 6-point <polygon>', () => {
-    const node = makeNode({ shape: 'hexagon', width: 100, height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // Select the node's own polygon: the first `points=` in the document is the
-    // arrowhead marker in <defs>, whose "0 0, 8 2.5, 0 5" also splits into 6 tokens.
-    const nodePolygon = svg.match(/<polygon points="([^"]+)"[^>]*data-id="node-shape:A"/)
-    // Flat sides inset by h/4 = 10; the pointed vertices sit at mid-height (y = 100 + 40/2).
-    expect(nodePolygon?.[1]).toBe('110,100 190,100 200,120 190,140 110,140 100,120')
+  it('renders hexagon with flat sides inset by height/4 and points at mid-height', () => {
+    const shape = nodeShape(render('flowchart TD\nA{{Hexagon}}'), 'A')
+    expect(shape.name).toBe('polygon')
+    const pts = points(shape.a.points)
+    expect(pts).toHaveLength(6)
+    const [tl, tr, right, br, bl, left] = pts
+    const height = bl!.y - tl!.y
+    expect(tr!.y).toBe(tl!.y)
+    expect(br!.y).toBe(bl!.y)
+    expect(right!.y).toBe(tl!.y + height / 2)
+    expect(left!.y).toBe(tl!.y + height / 2)
+    expect(tl!.x - left!.x).toBeCloseTo(height / 4, 9)
+    expect(right!.x - tr!.x).toBeCloseTo(height / 4, 9)
+    expect(bl!.x).toBe(tl!.x)
+    expect(br!.x).toBe(tr!.x)
   })
 })
 
@@ -212,42 +219,48 @@ describe('renderSvg – new shapes (Batch 1)', () => {
 // ============================================================================
 
 describe('renderSvg – new shapes (Batch 2)', () => {
-  it('renders cylinder with ellipses and body rect', () => {
-    const node = makeNode({ shape: 'cylinder', width: 80, height: 50 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // Should contain ellipses for top and bottom caps
-    const ellipseMatches = svg.match(/<ellipse/g) ?? []
-    expect(ellipseMatches.length).toBe(2)
-    // Body rect
-    expect(svg).toContain('<rect')
+  it('renders cylinder with matching top/bottom ellipse caps around a body rect', () => {
+    const group = nodeGroup(render('flowchart TD\nA[(Database)]'), 'A')
+    const ellipses = tags(group, 'ellipse').map(attrs)
+    expect(ellipses).toHaveLength(2)
+    const body = attrs(tags(group, 'rect')[0]!)
+    const capYs = ellipses.map(ellipse => num(ellipse.cy)).sort((a, b) => a - b)
+    expect(capYs).toEqual([num(body.y), num(body.y) + num(body.height)])
+    for (const ellipse of ellipses) {
+      expect(num(ellipse.cx)).toBe(num(body.x) + num(body.width) / 2)
+      expect(num(ellipse.rx)).toBe(num(body.width) / 2)
+    }
   })
 
-  it('renders asymmetric / flag with 5-point <polygon>', () => {
-    const node = makeNode({ shape: 'asymmetric', width: 100, height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    const polygon = [...svg.matchAll(/<polygon\b[^>]*>/g)].find(match => match[0].includes('data-id="node-shape:A"'))?.[0]
-    expect(polygon).toBeDefined()
-    expect(polygon!.match(/\bpoints="([^"]+)"/)?.[1]).toBe('112,100 200,100 200,140 112,140 100,120')
+  it('renders asymmetric / flag as a 5-point <polygon> notched at mid-height on the left', () => {
+    const shape = nodeShape(render('flowchart TD\nA>Flag]'), 'A')
+    expect(shape.name).toBe('polygon')
+    const pts = points(shape.a.points)
+    expect(pts).toHaveLength(5)
+    const [tl, tr, br, bl, notch] = pts
+    expect(tr!.y).toBe(tl!.y)
+    expect(br!.x).toBe(tr!.x)
+    expect(bl!.x).toBe(tl!.x)
+    expect(bl!.y).toBe(br!.y)
+    expect(notch!.y).toBe((tl!.y + bl!.y) / 2)
+    expect(notch!.x).toBeLessThan(tl!.x)
   })
 
-  it('renders trapezoid with 4-point <polygon>', () => {
-    const node = makeNode({ shape: 'trapezoid', width: 100, height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    const polygon = [...svg.matchAll(/<polygon\b[^>]*>/g)].find(match => match[0].includes('data-id="node-shape:A"'))?.[0]
-    expect(polygon).toBeDefined()
-    expect(polygon!.match(/\bpoints="([^"]+)"/)?.[1]).toBe('115,100 185,100 200,140 100,140')
-  })
-
-  it('renders trapezoid-alt with 4-point <polygon>', () => {
-    const node = makeNode({ shape: 'trapezoid-alt', width: 100, height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    const polygon = [...svg.matchAll(/<polygon\b[^>]*>/g)].find(match => match[0].includes('data-id="node-shape:A"'))?.[0]
-    expect(polygon).toBeDefined()
-    expect(polygon!.match(/\bpoints="([^"]+)"/)?.[1]).toBe('100,100 200,100 185,140 115,140')
+  it.each([
+    ['trapezoid', 'flowchart TD\nA[/Trapezoid\\]', 'top'],
+    ['trapezoid-alt', 'flowchart TD\nA[\\Trapezoid/]', 'bottom'],
+  ] as const)('renders %s as a 4-point <polygon> with its %s edge inset by 15%%', (shapeName, source, narrow) => {
+    const svg = render(source)
+    expect(nodeGroup(svg, 'A')).toContain(`data-shape="${shapeName}"`)
+    const shape = nodeShape(svg, 'A')
+    expect(shape.name).toBe('polygon')
+    const [tl, tr, br, bl] = points(shape.a.points)
+    expect(tr!.y).toBe(tl!.y)
+    expect(br!.y).toBe(bl!.y)
+    const [wide, inset] = narrow === 'top' ? [[bl!, br!], [tl!, tr!]] : [[tl!, tr!], [bl!, br!]]
+    const width = wide[1]!.x - wide[0]!.x
+    expect(inset[0]!.x - wide[0]!.x).toBeCloseTo(width * 0.15, 9)
+    expect(wide[1]!.x - inset[1]!.x).toBeCloseTo(width * 0.15, 9)
   })
 })
 
@@ -256,24 +269,28 @@ describe('renderSvg – new shapes (Batch 2)', () => {
 // ============================================================================
 
 describe('renderSvg – state pseudostates', () => {
-  it('renders state-start as a filled circle', () => {
-    const node = makeNode({ shape: 'state-start', label: '', width: 28, height: 28 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<circle')
-    expect(svg).toContain('fill="var(--_text)"')
-    expect(svg).toContain('stroke="none"')
+  const svg = render('stateDiagram-v2\n[*] --> A\nA --> [*]', darkColors)
+
+  it('renders state-start as a circle filled with the text colour and no stroke', () => {
+    const group = nodeGroup(svg, '_start')
+    expect(group).toContain('data-shape="state-start"')
+    const circles = tags(group, 'circle').map(attrs)
+    expect(circles).toHaveLength(1)
+    expect(circles[0]!.fill).toBe(darkColors.fg)
+    expect(circles[0]!.stroke).toBe('none')
   })
 
-  it('renders state-end as bullseye (two circles)', () => {
-    const node = makeNode({ shape: 'state-end', label: '', width: 28, height: 28 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    const circleMatches = svg.match(/<circle/g) ?? []
-    expect(circleMatches.length).toBe(2)
-    // Outer is stroked, inner is filled
-    expect(svg).toContain('fill="none"')
-    expect(svg).toContain('fill="var(--_text)"')
+  it('renders state-end as a bullseye: stroked outer ring, filled inner circle', () => {
+    const group = nodeGroup(svg, '_end')
+    expect(group).toContain('data-shape="state-end"')
+    const [outer, inner] = tags(group, 'circle').map(attrs)
+    expect(inner).toBeDefined()
+    expect(inner!.cx).toBe(outer!.cx!)
+    expect(inner!.cy).toBe(outer!.cy!)
+    expect(num(inner!.r)).toBeLessThan(num(outer!.r))
+    expect(outer!.fill).toBe('none')
+    expect(outer!.stroke).toBe(darkColors.fg)
+    expect(inner!.fill).toBe(darkColors.fg)
   })
 })
 
@@ -282,141 +299,121 @@ describe('renderSvg – state pseudostates', () => {
 // ============================================================================
 
 describe('renderSvg – edges', () => {
-  it('renders a solid edge as <polyline> with end arrow', () => {
-    const edge = makeEdge({ style: 'solid', hasArrowEnd: true })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<polyline')
-    expect(svg).toContain('points="100,120 100,200"')
-    expect(svg).toContain('marker-end="url(#arrowhead)"')
+  const svg = render('flowchart LR\nA --> B\nB -.-> C\nC ==> D\nD --- E\nE <--> F\nF --o G\nG --x H')
+  const edge = (from: string) => {
+    const tag = edgeTags(svg).find(line => line.includes(`data-from="${from}"`))
+    expect(tag).toBeDefined()
+    return attrs(tag!)
+  }
+
+  it('renders a solid edge as <polyline> with an end arrow and no dasharray', () => {
+    const solid = edgeTags(svg).find(line => line.includes('data-from="A"'))!
+    expect(solid).toStartWith('<polyline')
+    expect(points(attrs(solid).points).length).toBeGreaterThanOrEqual(2)
+    expect(attrs(solid)['marker-end']).toBe('url(#arrowhead)')
+    expect(solid).not.toContain('dasharray')
   })
 
   it('renders dotted edges with stroke-dasharray', () => {
-    const edge = makeEdge({ style: 'dotted' })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('stroke-dasharray="4 4"')
+    expect(edge('B')['data-style']).toBe('dotted')
+    expect(edge('B')['stroke-dasharray']).toBe('4 4')
   })
 
   it('renders thick edges with doubled stroke width', () => {
-    const edge = makeEdge({ style: 'thick' })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    // Base connector stroke is 1px, thick is doubled to 2px.
-    expect(svg).toContain('stroke-width="2"')
+    expect(edge('C')['data-style']).toBe('thick')
+    expect(num(edge('C')['stroke-width'])).toBe(2 * num(edge('A')['stroke-width']))
   })
 
-  it('does not add dasharray to solid edges', () => {
-    const edge = makeEdge({ style: 'solid' })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).not.toContain('dasharray')
-  })
-
-  it('skips edges with fewer than 2 points', () => {
-    const edge = makeEdge({ points: [{ x: 0, y: 0 }] })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).not.toContain('<polyline')
-  })
-
-  it('renders no-arrow edge without marker-end', () => {
-    const edge = makeEdge({ hasArrowEnd: false, hasArrowStart: false })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<polyline')
-    expect(svg).not.toContain('marker-end')
-    expect(svg).not.toContain('marker-start')
+  it('renders no-arrow edge without markers', () => {
+    expect(edge('D')['data-arrow-end']).toBe('false')
+    expect(edge('D')['marker-end']).toBeUndefined()
+    expect(edge('D')['marker-start']).toBeUndefined()
   })
 
   it('renders bidirectional edge with both markers', () => {
-    const edge = makeEdge({ hasArrowStart: true, hasArrowEnd: true })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('marker-end="url(#arrowhead)"')
-    expect(svg).toContain('marker-start="url(#arrowhead-start)"')
+    expect(edge('E')['marker-end']).toBe('url(#arrowhead)')
+    expect(edge('E')['marker-start']).toBe('url(#arrowhead-start)')
   })
 
-  it('renders circle and cross endpoint marker families only when needed', () => {
-    const graph = makeGraph({
-      edges: [
-        makeEdge({ hasArrowStart: true, hasArrowEnd: true, startMarker: 'circle', endMarker: 'cross' }),
-      ],
-    })
-    const svg = renderSvg(graph, lightColors)
+  it('renders circle and cross endpoint markers with their marker families', () => {
     expect(svg).toContain('<marker id="circlehead"')
     expect(svg).toContain('<marker id="crosshead"')
-    expect(svg).toContain('marker-start="url(#circlehead-start)"')
-    expect(svg).toContain('marker-end="url(#crosshead)"')
-    expect(svg).toContain('data-marker-start="circle"')
-    expect(svg).toContain('data-marker-end="cross"')
+    expect(edge('F')['marker-end']).toBe('url(#circlehead)')
+    expect(edge('F')['data-marker-end']).toBe('circle')
+    expect(edge('G')['marker-end']).toBe('url(#crosshead)')
+    expect(edge('G')['data-marker-end']).toBe('cross')
+
+    const mixed = attrs(edgeTags(render('flowchart LR\nA o--x B'))[0]!)
+    expect(mixed['marker-start']).toBe('url(#circlehead-start)')
+    expect(mixed['marker-end']).toBe('url(#crosshead)')
+    expect(mixed['data-marker-start']).toBe('circle')
+    expect(mixed['data-marker-end']).toBe('cross')
   })
 
-  it('uses custom-stroke circle/cross marker defs when linkStyle changes edge color', () => {
-    const graph = makeGraph({
-      edges: [makeEdge({ hasArrowEnd: true, endMarker: 'circle', inlineStyle: { stroke: '#ff0000' } })],
-    })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<marker id="circlehead-23ff0000"')
-    expect(svg).toContain('marker-end="url(#circlehead-23ff0000)"')
-    expect(svg).toContain('stroke="#ff0000"')
+  it('uses custom-stroke circle marker defs painted in the linkStyle colour', () => {
+    const styled = render('flowchart LR\nA --o B\nlinkStyle 0 stroke:#ff0000')
+    const line = attrs(edgeTags(styled)[0]!)
+    expect(line.stroke).toBe('#ff0000')
+    expect(line['marker-end']).toBe('url(#circlehead-23ff0000)')
+    const marker = styled.match(/<marker id="circlehead-23ff0000"[\s\S]*?<\/marker>/)?.[0]
+    expect(marker).toBeDefined()
+    expect(attrs(tags(marker!, 'circle')[0]!).stroke).toBe('#ff0000')
   })
 
   it('does not emit circle/cross marker defs for ordinary arrows', () => {
-    const svg = renderSvg(makeGraph({ edges: [makeEdge()] }), lightColors)
-    expect(svg).not.toContain('<marker id="circlehead"')
-    expect(svg).not.toContain('<marker id="crosshead"')
+    const plain = render('flowchart LR\nA --> B\nB <--> C\nC --- D')
+    expect(plain).not.toContain('<marker id="circlehead')
+    expect(plain).not.toContain('<marker id="crosshead')
   })
 
   it.each([0, 6])('keeps heterogeneous edge identities, labels and markers isolated at bend radius %s', bendRadius => {
-    const rows: { edge: Partial<PositionedEdge>; identity: string; start?: string; end?: string; label?: string }[] = [
-      { edge: { hasArrowEnd: false }, identity: 'edge:A-&gt;B#0' },
-      { edge: { id: 'named', hasArrowEnd: false }, identity: 'named' },
-      { edge: { label: '雪 & first', hasArrowEnd: false }, identity: 'edge:A-&gt;B#2', label: '雪 &amp; first' },
-      { edge: { hasArrowStart: true, hasArrowEnd: false }, identity: 'edge:A-&gt;B#3', start: 'arrowhead-start' },
-      { edge: {}, identity: 'edge:A-&gt;B#4', end: 'arrowhead' },
-      { edge: { id: 'both', label: 'both', hasArrowStart: true }, identity: 'both', start: 'arrowhead-start', end: 'arrowhead', label: 'both' },
-      { edge: { id: 'decorated', label: 'private', hasArrowStart: true, classNames: ['hot!'], curve: 'basis', animate: true, animation: 'fast' }, identity: 'decorated', start: 'arrowhead-start', end: 'arrowhead', label: 'private' },
-      { edge: { id: 'other', label: 'Ω < second', hasArrowStart: true, startMarker: 'circle', endMarker: 'cross', style: 'dotted', inlineStyle: { stroke: '#ff0000', 'stroke-width': '3px' } }, identity: 'other', start: 'circlehead-start-23ff0000-fixed', end: 'crosshead-23ff0000-fixed', label: 'Ω &lt; second' },
-      { edge: { hasArrowEnd: false, animate: false, classNames: ['!'] }, identity: 'edge:A-&gt;B#8' },
+    const rows: { source: string; identity: string; start?: string; end?: string; label?: string; startShape?: string; endShape?: string }[] = [
+      { source: 'A --- B', identity: 'edge:A-&gt;B#0' },
+      { source: 'A named@--- B', identity: 'named' },
+      { source: 'A ---|雪 & first| B', identity: 'edge:A-&gt;B#2', label: '雪 &amp; first' },
+      { source: 'A --> B', identity: 'edge:A-&gt;B#3', end: 'arrowhead' },
+      { source: 'A both@<-->|both| B', identity: 'both', start: 'arrowhead-start', end: 'arrowhead', label: 'both' },
+      { source: 'A decorated@<-->|private| B', identity: 'decorated', start: 'arrowhead-start-23f00', end: 'arrowhead-23f00', label: 'private' },
+      { source: 'A other@o-.-x|Ω < second| B', identity: 'other', start: 'circlehead-start-23ff0000-fixed', end: 'crosshead-23ff0000-fixed', label: 'Ω &lt; second', startShape: 'circle', endShape: 'cross' },
+      { source: 'A --- B', identity: 'edge:A-&gt;B#7' },
     ]
-    const svg = renderSvgWithContext({
-      positioned: makeGraph({ height: 1200, edges: rows.map(({ edge }, index) => makeEdge({
-        ...edge,
-        points: [{ x: 20, y: 40 + index * 100 }, { x: 180, y: 40 + index * 100 }, { x: 180, y: 80 + index * 100 }],
-        labelPosition: { x: 100, y: 20 + index * 100 },
-      })) }),
-      colors: lightColors,
-      resolved: { renderOptions: {}, styleFace: { edge: { bendRadius } } },
-    })
-    const lines = [...svg.matchAll(/<(?:polyline|path)\b[^>]*class="edge(?: hot)?"[^>]*>/g)].map(match => match[0])
+    const source = [
+      'flowchart LR',
+      ...rows.map(row => row.source),
+      'decorated@{ curve: basis, animate: true, animation: fast }',
+      'classDef hot stroke:#f00',
+      'class decorated hot',
+      'linkStyle 6 stroke:#ff0000,stroke-width:3px',
+    ].join('\n')
+    const svg = render(source, { style: { roles: { edge: { bendRadius } } } })
+    const lines = edgeTags(svg)
     expect(lines).toHaveLength(rows.length)
     for (const [index, row] of rows.entries()) {
       const line = lines[index]!
       expect(line).toContain(`data-id="${row.identity}"`)
       expect(line).toContain('data-from="A" data-to="B"')
       expect(line).toContain(`data-arrow-start="${!!row.start}" data-arrow-end="${!!row.end}"`)
-      for (const [position, marker] of [['start', row.start], ['end', row.end]] as const) {
+      for (const [position, marker, shape] of [['start', row.start, row.startShape], ['end', row.end, row.endShape]] as const) {
         if (marker) {
           expect(line).toContain(`marker-${position}="url(#${marker})"`)
-          const shape = position === 'start' ? row.edge.startMarker ?? 'arrow' : row.edge.endMarker ?? 'arrow'
-          expect(line).toContain(`data-marker-${position}="${shape}"`)
+          expect(line).toContain(`data-marker-${position}="${shape ?? 'arrow'}"`)
         } else expect(line).not.toContain(`marker-${position}=`)
       }
       if (row.label) expect(line).toContain(`data-label="${row.label}"`)
       else expect(line).not.toContain('data-label=')
-      expect(line).toStartWith(`<${bendRadius || index === 6 ? 'path' : 'polyline'} `)
-      if (index !== 6) {
+      expect(line).toStartWith(`<${bendRadius || index === 5 ? 'path' : 'polyline'} `)
+      if (index !== 5) {
         expect(line).not.toContain('data-curve=')
         expect(line).not.toContain('data-animate=')
         expect(line).not.toContain(' hot')
       }
     }
-    expect(lines[6]).toContain('data-curve="basis" data-animate="true" data-animation="fast"')
-    expect(lines[7]).toContain('data-style="dotted"')
-    expect(lines[7]).toContain('stroke="#ff0000" stroke-width="3px" stroke-dasharray="4 4"')
-    expect(lines[8]).toContain('data-style="solid"')
-    expect(lines[8]).not.toContain('stroke-dasharray=')
+    expect(lines[5]).toStartWith('<path class="edge hot"')
+    expect(lines[5]).toContain('data-curve="basis" data-animate="true" data-animation="fast"')
+    expect(lines[6]).toContain('data-style="dotted"')
+    expect(lines[6]).toContain('stroke="#ff0000" stroke-width="3px" stroke-dasharray="4 4"')
+    expect(lines[7]).toContain('data-style="solid"')
+    expect(lines[7]).not.toContain('stroke-dasharray=')
     expect(svg).toMatch(/>雪 &amp; first<\/(?:text|tspan)>/)
     expect(svg).toMatch(/>Ω &lt; second<\/(?:text|tspan)>/)
   })
@@ -427,47 +424,21 @@ describe('renderSvg – edges', () => {
 // ============================================================================
 
 describe('renderSvg – edge labels', () => {
-  it('uses a finite label midpoint for a zero-length route with repeated points', () => {
-    const edge = makeEdge({ label: 'Stay', points: [{ x: 100, y: 120 }, { x: 100, y: 120 }] })
-    const svg = renderSvg(makeGraph({ edges: [edge] }), lightColors)
-    expect(svg).toContain('x="100" y="120"')
-    expect(svg).toContain('>Stay</text>')
-    expect(svg).not.toMatch(/NaN|Infinity/)
-  })
-
-  it('renders edge label with background pill', () => {
-    const edge = makeEdge({ label: 'Yes' })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('>Yes</text>')
-    expect(svg).toContain('rx="2" ry="2"')
-    expect(svg).toContain('class="edge-label-halo"')
-    expect(svg.indexOf('class="edge-label-halo"')).toBeLessThan(svg.indexOf('>Yes</text>'))
+  it('renders edge label over a halo and background pill', () => {
+    const svg = render('flowchart LR\nA -->|Yes| B')
+    const label = svg.match(/<g class="edge-label"[^>]*data-label="Yes"[\s\S]*?<\/g>/)?.[0]
+    expect(label).toBeDefined()
+    const [halo, pill] = tags(label!, 'rect').map(attrs)
+    expect(halo!.class).toBe('edge-label-halo')
+    expect(pill!.rx).toBe('2')
+    expect(pill!.ry).toBe('2')
+    expect(label!.indexOf('class="edge-label-halo"')).toBeLessThan(label!.indexOf('>Yes</text>'))
   })
 
   it('does not render label elements for edges without labels', () => {
-    const edge = makeEdge({ label: undefined })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    const textMatches = svg.match(/<text[^>]*>.*?<\/text>/g) ?? []
-    expect(textMatches).toHaveLength(0)
-  })
-
-  it('uses labelPosition when provided instead of edge midpoint', () => {
-    // Edge midpoint would be at (100, 160) given these points.
-    // labelPosition overrides to (50, 80) — verify the SVG uses that coordinate.
-    const edge = makeEdge({
-      label: 'Go',
-      points: [{ x: 100, y: 120 }, { x: 100, y: 200 }],
-      labelPosition: { x: 50, y: 80 },
-    })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-
-    // The label text should be centered at the labelPosition (x=50, y=80)
-    expect(svg).toContain('x="50" y="80"')
-    // The midpoint y=160 should NOT appear in any label-related element
-    expect(svg).not.toContain('y="160"')
+    const svg = render('flowchart LR\nA --> B')
+    expect(svg).not.toContain('class="edge-label"')
+    expect(edgeTags(svg)[0]).not.toContain('data-label=')
   })
 })
 
@@ -476,31 +447,44 @@ describe('renderSvg – edge labels', () => {
 // ============================================================================
 
 describe('renderSvg – groups', () => {
-  it('renders group with outer rectangle and header band', () => {
-    const group: PositionedGroup = {
-      id: 'sg1', label: 'Backend',
-      x: 20, y: 20, width: 200, height: 150, children: [],
-    }
-    const graph = makeGraph({ groups: [group] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('<rect x="20" y="20" width="200" height="150"')
-    expect(svg).toContain('<path d="M20,20 H220 V48 H20 Z" fill="var(--_group-hdr)"')
-    expect(svg).toContain('>Backend</text>')
+  it('renders group with outer rectangle and a full-width header band at its top', () => {
+    const svg = render('flowchart TD\nsubgraph sg1 [Backend]\nA\nend')
+    const group = svg.match(/<g class="subgraph" data-id="sg1"[\s\S]*?<\/g>/)?.[0]
+    expect(group).toBeDefined()
+    const rect = attrs(svg.match(/<rect\b[^>]*data-id="group-rect:sg1"[^>]*>/)![0])
+    const x = num(rect.x)
+    const y = num(rect.y)
+    const header = attrs(tags(group!, 'path')[0]!)
+    const band = header.d!.match(/^M([\d.]+),([\d.]+) H([\d.]+) V([\d.]+) H([\d.]+) Z$/)
+    expect(band).not.toBeNull()
+    expect(Number(band![1])).toBe(x)
+    expect(Number(band![2])).toBe(y)
+    expect(Number(band![3])).toBe(x + num(rect.width))
+    expect(Number(band![4])).toBeGreaterThan(y)
+    expect(Number(band![4])).toBeLessThan(y + num(rect.height))
+    expect(Number(band![5])).toBe(x)
+    expect(header.fill).toBe(themeRole(svg, 'group-hdr'))
+    expect(group).toContain('>Backend</text>')
   })
 
-  it('renders nested groups recursively', () => {
-    const inner: PositionedGroup = {
-      id: 'inner', label: 'Inner',
-      x: 40, y: 60, width: 120, height: 80, children: [],
-    }
-    const outer: PositionedGroup = {
-      id: 'outer', label: 'Outer',
-      x: 20, y: 20, width: 200, height: 150, children: [inner],
-    }
-    const graph = makeGraph({ groups: [outer] })
-    const svg = renderSvg(graph, lightColors)
+  it('renders nested groups recursively inside their parent', () => {
+    const svg = render('flowchart TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nA\nend\nend')
     expect(svg).toContain('>Outer</text>')
     expect(svg).toContain('>Inner</text>')
+    expect(svg).toMatch(/<g class="subgraph" data-id="inner"[^>]*data-parent-id="outer"/)
+    const outer = attrs(svg.match(/<rect\b[^>]*data-id="group-rect:outer"[^>]*>/)![0])
+    const inner = attrs(svg.match(/<rect\b[^>]*data-id="group-rect:inner"[^>]*>/)![0])
+    expect(num(inner.x)).toBeGreaterThan(num(outer.x))
+    expect(num(inner.y)).toBeGreaterThan(num(outer.y))
+    expect(num(inner.x) + num(inner.width)).toBeLessThan(num(outer.x) + num(outer.width))
+    expect(num(inner.y) + num(inner.height)).toBeLessThan(num(outer.y) + num(outer.height))
+  })
+
+  it('renders an empty subgraph with its rectangle and label', () => {
+    const svg = render('flowchart TD\nsubgraph zero [Empty]\nend')
+    expect(svg).toContain('class="subgraph" data-id="zero"')
+    expect(svg).toContain('data-id="group-rect:zero"')
+    expect(svg).toContain('>Empty</text>')
   })
 })
 
@@ -509,46 +493,40 @@ describe('renderSvg – groups', () => {
 // ============================================================================
 
 describe('renderSvg – inline styles', () => {
-  it('applies inline fill override', () => {
-    const node = makeNode({ inlineStyle: { fill: '#ff0000' } })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('fill="#ff0000"')
+  const text = (svg: string, id: string) => attrs(tags(nodeGroup(svg, id), 'text')[0]!)
+
+  it('applies inline fill, stroke and text colour overrides', () => {
+    const svg = render('flowchart TD\nA\nB\nC\nstyle A fill:#ff0000\nstyle B stroke:#00ff00\nstyle C color:#0000ff')
+    expect(nodeShape(svg, 'A').a.fill).toBe('#ff0000')
+    expect(nodeShape(svg, 'B').a.stroke).toBe('#00ff00')
+    expect(text(svg, 'C').fill).toBe('#0000ff')
   })
 
-  it('applies inline stroke override', () => {
-    const node = makeNode({ inlineStyle: { stroke: '#00ff00' } })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('stroke="#00ff00"')
-  })
-
-  it('applies inline text color override', () => {
-    const node = makeNode({ inlineStyle: { color: '#0000ff' } })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('fill="#0000ff"')
+  it('applies classDef styles like inline styles', () => {
+    const svg = render('flowchart TD\nA\nclassDef warm fill:#ffcc00,stroke:#aa5500,color:#331100\nclass A warm')
+    expect(nodeShape(svg, 'A').a.fill).toBe('#ffcc00')
+    expect(nodeShape(svg, 'A').a.stroke).toBe('#aa5500')
+    expect(text(svg, 'A').fill).toBe('#331100')
   })
 
   it('auto-selects readable text for concrete custom fills without explicit color', () => {
-    const lightFill = renderSvg(makeGraph({ nodes: [makeNode({ inlineStyle: { fill: '#FFFACD' } })] }), darkColors)
-    expect(lightFill).toContain('fill="#000000"')
+    const lightFill = render('flowchart TD\nA\nstyle A fill:#FFFACD', darkColors)
+    expect(text(lightFill, 'A').fill).toBe('#000000')
 
-    const darkFill = renderSvg(makeGraph({ nodes: [makeNode({ inlineStyle: { fill: 'rgb(20, 20, 30)' } })] }), lightColors)
-    expect(darkFill).toContain('fill="#FFFFFF"')
+    const darkFill = render('flowchart TD\nA\nstyle A fill:rgb(20, 20, 30)')
+    expect(text(darkFill, 'A').fill).toBe('#FFFFFF')
   })
 
   it('does not auto-contrast unresolved CSS variable fills', () => {
-    const node = makeNode({ inlineStyle: { fill: 'var(--custom-fill)' } })
-    const svg = renderSvg(makeGraph({ nodes: [node] }), darkColors)
-    expect(svg).toContain('fill="var(--_text)"')
+    const svg = render('flowchart TD\nA\nstyle A fill:var(--custom-fill)', darkColors)
+    expect(nodeShape(svg, 'A').a.fill).toBe('var(--custom-fill)')
+    expect(text(svg, 'A').fill).toBe(darkColors.fg)
   })
 
-  it('falls back to theme when no inline style', () => {
-    const node = makeNode()
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('fill="var(--_node-fill)"')
+  it('falls back to the theme node roles when no inline style', () => {
+    const svg = render('flowchart TD\nA')
+    expect(nodeShape(svg, 'A').a.fill).toBe(themeRole(svg, 'node-fill'))
+    expect(text(svg, 'A').fill).toBe(themeRole(svg, 'text'))
   })
 })
 
@@ -558,30 +536,23 @@ describe('renderSvg – inline styles', () => {
 
 describe('renderSvg – XML escaping', () => {
   it('escapes special characters in node labels', () => {
-    const node = makeNode({ label: '<script> & "quotes" \'apos\'' })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('&lt;script&gt;')
-    expect(svg).toContain('&amp;')
-    expect(svg).toContain('&quot;quotes&quot;')
-    expect(svg).toContain('&#39;apos&#39;')
+    const svg = render('flowchart TD\nA["<script> & #quot;quotes#quot; \'apos\'"]')
+    const escaped = '&lt;script&gt; &amp; &quot;quotes&quot; &#39;apos&#39;'
+    expect(nodeGroup(svg, 'A')).toContain(`>${escaped}</text>`)
+    expect(nodeGroup(svg, 'A')).toContain(`data-label="${escaped}"`)
+    expect(svg).not.toContain('<script>')
   })
 
   it('escapes special characters in edge labels', () => {
-    const edge = makeEdge({ label: 'A & B > C' })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('A &amp; B &gt; C')
+    const svg = render('flowchart LR\nA -->|A & B > C| B')
+    expect(svg).toContain('>A &amp; B &gt; C</text>')
+    expect(svg).toContain('data-label="A &amp; B &gt; C"')
   })
 
   it('escapes special characters in group labels', () => {
-    const group: PositionedGroup = {
-      id: 'g1', label: 'A < B',
-      x: 0, y: 0, width: 100, height: 100, children: [],
-    }
-    const graph = makeGraph({ groups: [group] })
-    const svg = renderSvg(graph, lightColors)
-    expect(svg).toContain('A &lt; B')
+    const svg = render('flowchart TD\nsubgraph g1 [A < B & C]\nA\nend')
+    expect(svg).toContain('>A &lt; B &amp; C</text>')
+    expect(svg).toContain('data-label="A &lt; B &amp; C"')
   })
 })
 
@@ -590,34 +561,16 @@ describe('renderSvg – XML escaping', () => {
 // ============================================================================
 
 describe('renderSvg – inline style XSS prevention', () => {
-  it('rejects attribute injection in inline style fill', () => {
-    const node = makeNode({ inlineStyle: { fill: 'red" onmouseover="alert(1)' } })
-    const graph = makeGraph({ nodes: [node] })
-    expect(() => renderSvg(graph, lightColors)).toThrow(/safe non-fetching CSS paint/)
-  })
-
-  it('rejects element injection in inline style fill', () => {
-    const node = makeNode({ inlineStyle: { fill: 'red"/><svg onload="alert(1)"><rect fill="x' } })
-    const graph = makeGraph({ nodes: [node] })
-    expect(() => renderSvg(graph, lightColors)).toThrow(/safe non-fetching CSS paint/)
-  })
-
-  it('rejects injection in inline style stroke', () => {
-    const node = makeNode({ inlineStyle: { stroke: 'blue" onclick="alert(1)' } })
-    const graph = makeGraph({ nodes: [node] })
-    expect(() => renderSvg(graph, lightColors)).toThrow(/safe non-fetching CSS paint/)
-  })
-
-  it('rejects injection in inline style stroke-width', () => {
-    const node = makeNode({ inlineStyle: { 'stroke-width': '2" onmouseover="alert(1)' } })
-    const graph = makeGraph({ nodes: [node] })
-    expect(() => renderSvg(graph, lightColors)).toThrow(/finite number or safe numeric custom-property reference/)
-  })
-
-  it('rejects injection in inline style color', () => {
-    const node = makeNode({ inlineStyle: { color: 'green" onfocus="alert(1)' } })
-    const graph = makeGraph({ nodes: [node] })
-    expect(() => renderSvg(graph, lightColors)).toThrow(/safe non-fetching CSS paint/)
+  it.each([
+    ['attribute injection in style fill', 'style A fill:red" onmouseover="alert(1)', /is not a CSS color/],
+    ['element injection in style fill', 'style A fill:red"/><svg onload="alert(1)"><rect fill="x', /is not a CSS color/],
+    ['injection in style stroke', 'style A stroke:blue" onclick="alert(1)', /is not a CSS color/],
+    ['injection in style color', 'style A color:green" onfocus="alert(1)', /is not a CSS color/],
+    ['injection in classDef fill', 'classDef x fill:red" onmouseover="alert(1)\nclass A x', /is not a CSS color/],
+    ['injection in linkStyle stroke', 'linkStyle 0 stroke:red" onclick="alert(1)', /is not a CSS color/],
+    ['injection in style stroke-width', 'style A stroke-width:2" onmouseover="alert(1)', /finite number or safe numeric custom-property reference/],
+  ])('rejects %s', (_name, line, error) => {
+    expect(() => render(`flowchart TD\nA --> B\n${line}`)).toThrow(error)
   })
 })
 
@@ -625,31 +578,24 @@ describe('renderSvg – inline style XSS prevention', () => {
 // Theme application
 // ============================================================================
 
-describe('renderSvg – CSS variable theming', () => {
-  it('uses CSS variables for styling (light colors)', () => {
-    const node = makeNode()
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // SVG uses CSS custom property references, not hardcoded colors
-    expect(svg).toContain('var(--_node-fill)')
-    expect(svg).toContain('var(--_node-stroke)')
-    expect(svg).toContain('var(--_text)')
+describe('renderSvg – theme colours', () => {
+  it('paints nodes from the theme roles derived from bg/fg', () => {
+    const light = render('flowchart TD\nA --> B')
+    const dark = render('flowchart TD\nA --> B', darkColors)
+    for (const svg of [light, dark]) {
+      expect(nodeShape(svg, 'A').a.fill).toBe(themeRole(svg, 'node-fill'))
+      expect(attrs(tags(nodeGroup(svg, 'A'), 'text')[0]!).fill).toBe(themeRole(svg, 'text'))
+    }
+    expect(themeRole(dark, 'text')).toBe(darkColors.fg)
+    expect(themeRole(dark, 'node-fill')).not.toBe(themeRole(light, 'node-fill'))
+    expect(dark).toContain('--bg:#18181B')
   })
 
-  it('uses same CSS variables with dark colors', () => {
-    const node = makeNode()
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, darkColors)
-    // Same CSS variable structure — colors differ via --bg/--fg on the SVG tag
-    expect(svg).toContain('var(--_node-fill)')
-    expect(svg).toContain('var(--_node-stroke)')
-    expect(svg).toContain('var(--_text)')
-    expect(svg).toContain('--bg:#18181B')
-  })
-
-  it('arrow marker uses CSS variable for fill', () => {
-    const svg = renderSvg(makeGraph(), lightColors)
-    expect(svg).toContain('fill="var(--_arrow)"')
+  it('arrow marker is filled with the theme arrow colour', () => {
+    const svg = render('flowchart TD\nA --> B')
+    const marker = svg.match(/<marker id="arrowhead"[\s\S]*?<\/marker>/)?.[0]
+    expect(marker).toBeDefined()
+    expect(attrs(tags(marker!, 'polygon')[0]!).fill).toBe(themeRole(svg, 'arrow'))
   })
 })
 
@@ -658,97 +604,21 @@ describe('renderSvg – CSS variable theming', () => {
 // ============================================================================
 
 describe('renderSvg – sad paths / degenerate inputs', () => {
-  it('empty node/edge arrays produce valid SVG (no crash)', () => {
-    const graph = makeGraph({ nodes: [], edges: [], groups: [] })
-    const svg = renderSvg(graph, lightColors)
-    // Must still be a well-formed SVG document
-    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"')
+  it('an empty flowchart produces valid SVG (no crash)', () => {
+    const svg = render('flowchart TD')
+    expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg"')
     expect(svg).toContain('</svg>')
-    // No node, edge, or group elements should be present
-    expect(svg).not.toContain('<polyline')
-    expect(svg).not.toContain('class="node"')
-    expect(svg).not.toContain('class="subgraph"')
-  })
-
-  it('edges referencing nonexistent nodes render with orphan IDs', () => {
-    const edge = makeEdge({
-      source: 'MISSING_SRC',
-      target: 'MISSING_TGT',
-      points: [{ x: 10, y: 20 }, { x: 30, y: 40 }],
-    })
-    const graph = makeGraph({ nodes: [], edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    // Edge should still render as a polyline — renderer doesn't validate references
-    expect(svg).toContain('<polyline')
-    expect(svg).toContain('data-from="MISSING_SRC"')
-    expect(svg).toContain('data-to="MISSING_TGT"')
-    // No node elements since we gave none
-    expect(svg).not.toContain('class="node"')
-  })
-
-  it('zero-dimension nodes (width: 0, height: 0) produce valid SVG', () => {
-    const node = makeNode({ width: 0, height: 0 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // Must still produce a complete SVG document
-    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"')
-    expect(svg).toContain('</svg>')
-    // Node wrapper should exist with the degenerate dimensions
-    expect(svg).toContain('class="node"')
-    expect(svg).toContain('width="0"')
-    expect(svg).toContain('height="0"')
+    expect(svg).not.toMatch(/class="(?:node|edge|subgraph)\b/)
+    expect(svg).not.toMatch(/NaN|Infinity/)
   })
 
   it('nodes with very long labels (1000+ chars) render without truncation', () => {
     const longLabel = 'A'.repeat(1200)
-    const node = makeNode({ label: longLabel })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // The full label must appear in the SVG (no truncation)
-    expect(svg).toContain(longLabel)
-    // Node wrapper must have the label in data-label attribute
-    expect(svg).toContain(`data-label="${longLabel}"`)
-    // The SVG must still be well-formed
-    expect(svg).toContain('</svg>')
-  })
-
-  it('edges with empty points array (0 points) are skipped', () => {
-    const edge = makeEdge({ points: [] })
-    const graph = makeGraph({ edges: [edge] })
-    const svg = renderSvg(graph, lightColors)
-    // renderEdge returns '' for < 2 points, so no polyline
-    expect(svg).not.toContain('<polyline')
-    // Edge label should also not render since edge has no label by default
-    expect(svg).not.toContain('class="edge-label"')
-    // SVG document must still be valid
-    expect(svg).toContain('</svg>')
-  })
-
-  it('groups with zero dimensions produce valid SVG', () => {
-    const group: PositionedGroup = {
-      id: 'zero', label: 'Empty',
-      x: 50, y: 50, width: 0, height: 0, children: [],
-    }
-    const graph = makeGraph({ groups: [group] })
-    const svg = renderSvg(graph, lightColors)
-    // Group should still render
-    expect(svg).toContain('class="subgraph"')
-    expect(svg).toContain('data-id="zero"')
-    expect(svg).toContain('>Empty</text>')
-    // Degenerate rect dimensions should appear
-    expect(svg).toContain('width="0" height="0"')
-  })
-
-  it('nodes with negative coordinates render at those positions', () => {
-    const node = makeNode({ x: -100, y: -50, width: 80, height: 40 })
-    const graph = makeGraph({ nodes: [node] })
-    const svg = renderSvg(graph, lightColors)
-    // The negative coordinates must appear in the SVG element attributes
-    expect(svg).toContain('x="-100"')
-    expect(svg).toContain('y="-50"')
-    // Node wrapper must still exist
-    expect(svg).toContain('class="node"')
-    // The SVG must still close properly
+    const svg = render(`flowchart TD\nN[${longLabel}]`)
+    const group = nodeGroup(svg, 'N')
+    expect(group).toContain(`data-label="${longLabel}"`)
+    const textContent = (group.match(/<text\b[\s\S]*?<\/text>/)?.[0] ?? '').replace(/<[^>]+>/g, '')
+    expect(textContent).toBe(longLabel)
     expect(svg).toContain('</svg>')
   })
 })

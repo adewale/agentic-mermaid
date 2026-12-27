@@ -1,15 +1,12 @@
-import type { Direction, Point, PositionedEdge, PositionedGroup, PositionedNode } from '../../types.ts'
+import type { Direction, Point, PositionedEdge } from '../../types.ts'
 import { DEFAULTS } from '../geometry.ts'
-import { moveKeepsFrameContainment, flattenPositionedGroups } from './shared.ts'
+import { moveKeepsFrameContainment } from './shared.ts'
 import type { ShapeRoutingInput } from '../../shape-outline.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../shared/edge-crossings.ts'
 import { clipEdgeToShape, isOutwardShapeApproach } from '../../shape-clipping.ts'
 import { HITCH_JOG, trimBoundaryEndpointRuns } from '../../route-contracts.ts'
 import { captionRidesRun } from '../route-values.ts'
 import { routePairContact } from '../route-lanes.ts'
-import { ownsLayoutRouteInputs } from '../route-marker-clearance.ts'
-import { routeNeighborhood } from '../route-neighborhood.ts'
-import type { LabelMetricsStyle } from '../route-geometry.ts'
 
 function outwardEndpoint(points: readonly Point[], node: ShapeRoutingInput | undefined, start: boolean): boolean | undefined {
   if (!node) return undefined
@@ -147,52 +144,6 @@ function shiftedEndpointPoints(edge: Pick<PositionedEdge, 'labelPosition' | 'lab
     carried.add(adjacent).add(beyond)
   }
   return projected
-}
-
-/**
- * ELK's orthogonal edge routing staggers nodes within the same layer to create
- * space for edge bends. This post-processing step groups nodes into layers and
- * snaps them to the same flow-axis coordinate (Y for TD/TB, X for LR/RL).
- *
- * Grouping uses proximity along the flow axis: within a layer, ELK's stagger
- * is always less than layerSpacing (bounded by edge routing channels), while
- * adjacent layers are separated by at least layerSpacing + nodeHeight.
- * A threshold of 0.75 * layerSpacing cleanly separates these cases.
- *
- * Directly connected nodes (sharing an edge) are never merged into the same
- * layer group as an additional safety check.
- *
- * Edge endpoints connected to shifted nodes are adjusted proportionally.
- * Intermediate bend points are left unchanged — edge bundling or clipping
- * will recalculate them afterwards — except an elbow whose terminal shaft
- * would otherwise shrink below the route clearance, which moves with it.
- *
- * Group frames are not refitted here, so a layer whose snap would carry a
- * member outside a frame that holds it keeps ELK's stagger.
- */
-export function alignLayerNodes(
-  nodes: PositionedNode[],
-  edges: PositionedEdge[],
-  direction: Direction,
-  groups: PositionedGroup[] = [],
-  style?: LabelMetricsStyle,
-): void {
-  if (nodes.length === 0) return
-  let routes: ReturnType<typeof routeNeighborhood> | undefined
-  const indexed = edges.length >= 16 && style && ownsLayoutRouteInputs(edges, style)
-  alignLayerGeometry({
-    nodes, edges, id: node => node.id, box: node => node,
-    shape: (node, box) => box ? { ...node, ...box } : node,
-    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    setAxis: (node, axis, value) => { node[axis] = value }, setPoints: (edge, points: Point[]) => { edge.points = points },
-    frames: () => flattenPositionedGroups(groups),
-    ...(indexed ? { queries: {
-      activate: () => { routes ??= routeNeighborhood(edges) },
-      nearBox: (x: number, y: number, right: number, bottom: number) => routes!.nearBox(x, y, right, bottom),
-      nearRoute: (before: Point[], after: Point[]) => routes!.nearRoute(before, after),
-      incident: (id: string) => routes!.incident(id),
-    } } : {}),
-  }, direction)
 }
 
 export type AlignmentBox = Pick<ShapeRoutingInput, 'x' | 'y' | 'width' | 'height'>

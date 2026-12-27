@@ -2,7 +2,7 @@
  * as the er layout hook parses it, its resolved style and the request's
  * identity table. Every later stage reads this model. */
 import type { FamilyLayoutContext } from '../../../agent/family-registry.ts'
-import { applyErFrontmatterDirection } from '../../../er/layout.ts'
+import { applyErFrontmatterDirection } from '../../../er/config.ts'
 import { parseErDiagram } from '../../../er/parser.ts'
 import type { ErDiagram } from '../../../er/types.ts'
 import { withFrontmatterTitle } from '../../../mermaid-source.ts'
@@ -16,8 +16,7 @@ import type { RenderOptions } from '../../../types.ts'
 import { createIdentityTable } from '../../core/ids.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 
-/** Entity table metrics. The family's one set; the positioned path's copy in
- * src/er/layout.ts goes when the er family cuts over. */
+/** Entity table metrics: the family's one set. */
 export const ER_METRICS = {
   padding: 40,
   boxPadX: 14,

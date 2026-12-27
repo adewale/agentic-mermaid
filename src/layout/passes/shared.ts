@@ -47,25 +47,9 @@ export function packFlowLayerGeometry<Node>(nodes: readonly Node[], box: (node: 
   }
 }
 
-export function nodeInsideGroups(node: FlowBox, groups: PositionedGroup[]): boolean {
-  return nodeInsideFrames(node, groupFrames(groups))
-}
-
-function* groupFrames(groups: PositionedGroup[]): Generator<FlowBox> {
-  for (const group of groups) { yield group; yield* groupFrames(group.children) }
-}
-
 export function nodeInsideFrames(node: FlowBox, frames: Iterable<FlowBox>): boolean {
   for (const group of frames) if (node.x >= group.x - 0.5 && node.y >= group.y - 0.5 && node.x + node.width <= group.x + group.width + 0.5 && node.y + node.height <= group.y + group.height + 0.5) return true
   return false
-}
-
-export function flattenPositionedGroups(groups: PositionedGroup[], out: PositionedGroup[] = []): PositionedGroup[] {
-  for (const group of groups) {
-    out.push(group)
-    flattenPositionedGroups(group.children, out)
-  }
-  return out
 }
 
 export function rectInsideGroup(rect: { x: number; y: number; width: number; height: number }, group: Pick<PositionedGroup, 'x' | 'y' | 'width' | 'height'>): boolean {

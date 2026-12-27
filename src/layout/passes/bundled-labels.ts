@@ -4,7 +4,6 @@ import { ARROW_HEAD, FLOWCHART_DOTTED_DASH } from '../../styles.ts'
 import { graphEdgeTextBlock } from '../../graph-text.ts'
 import type { LabelMetricsStyle } from '../../route-contracts.ts'
 import { calculatePathMidpoint, layoutFlow, polylineLength, boxesWithinGap } from '../geometry.ts'
-import { seatCaption, type SeatGraph } from '../label-seat.ts'
 
 export type BundledLabelInput = Pick<PositionedEdge, 'label' | 'labelBlock' | 'labelContent' | 'style' | 'hasArrowStart' | 'hasArrowEnd'>
 type LabelObstacle = Pick<PositionedNode, 'x' | 'y' | 'width' | 'height'>
@@ -257,50 +256,6 @@ function assignmentCost(mainSpread: number, totalStraightRunPenalty: number, tot
     totalSegmentMidpointDistance * 4 +
     totalRank * 0.25 +
     totalRouteMidpointDistance * 0.1
-}
-
-/** Arc-length position (0..1) of the closest point on `points` to `pt`. The
- *  centring-quality measure: 0.5 is the route's arc-length midpoint. Mirrors the
- *  rubric's projFrac (layout-rubric.ts) so the producer and the oracle agree. */
-function labelArcFraction(pt: Point, points: Point[]): number {
-  let total = 0
-  const seglen: number[] = []
-  for (let i = 1; i < points.length; i++) {
-    const d = Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y)
-    seglen.push(d); total += d
-  }
-  let best = Infinity, bestArc = 0, acc = 0
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!, dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
-    let t = l2 ? ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / l2 : 0
-    t = Math.max(0, Math.min(1, t))
-    const px = a.x + t * dx, py = a.y + t * dy, d = Math.hypot(pt.x - px, pt.y - py)
-    if (d < best) { best = d; bestArc = acc + t * seglen[i - 1]! }
-    acc += seglen[i - 1]!
-  }
-  return total ? bestArc / total : 0.5
-}
-
-/**
- * Seat the captions of a rebuilt fan-out or fan-in on their proposed routes.
- * `seats` is the graph the captions are seated in: its nodes and groups, and
- * its edges with each proposed edge carrying its proposed route. Where the
- * bundled slots give no seat (none clears the nodes and markers, or no set of
- * them parts the sibling pills), each caption is seated by the one seat rule
- * (label-seat.ts) instead, nearest the slot the bundled ranking preferred.
- */
-export function assignBundledFanoutLabels(
-  proposed: Array<{ edge: PositionedEdge; points: Point[] }>,
-  seats: SeatGraph & { nodes: PositionedNode[] },
-  direction: Direction,
-  style: LabelMetricsStyle,
-  admit?: (edge: PositionedEdge, point: Point) => boolean,
-): boolean {
-  return assignBundledGeometryLabels(proposed, {
-    nodes: seats.nodes, edge: edge => edge,
-    setLabel(edge, point) { edge.labelPosition = point },
-    seat(edge, preferred) { seatCaption(edge, seats, style, preferred) },
-  }, direction, style, admit)
 }
 
 /** Shared candidate ranking and sibling assignment, with actual geometry

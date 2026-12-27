@@ -10,7 +10,8 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { runCli } from '../cli/index.ts'
 import { measureQuality } from '../agent/quality.ts'
 import { countOpposingRouteOverlaps } from '../layout-rubric.ts'
-import { convertToElkFormat, layoutGraphSync } from '../layout-engine.ts'
+import { prepareGraphPlacement } from '../basalt/graph/place/setup.ts'
+import { elkPlacementTarget } from '../basalt/graph/place/target.ts'
 import { parseMermaid as parseFlowchart } from '../parser.ts'
 import { renderMermaidSVGWithReceipt, GraphLayoutUnsupportedError } from '../index.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
@@ -19,6 +20,7 @@ import { resolveRenderRequest, validateSerializableRenderOptions } from '../rend
 import { captureCli } from './helpers/cli-capture.ts'
 import { flowchartMultigraph, flowchartSubgraphs } from '../../eval/shared/graph-fixtures.ts'
 import { generatedFlowchartSamples } from '../../eval/layout-compare/generated.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const SOURCE = 'flowchart TD\n A[Start] --> B[Finish]'
 const ELK = { graphLayout: {} }
@@ -53,7 +55,7 @@ describe('checked graph layout selection', () => {
     if (mode === 'scope-cycle') source = source.replace('A0 --> B4', 'B4 --> A0').replace('B4 --> C2', 'A0 --> C2')
     const graph = parseFlowchart(source), before = structuredClone(graph)
     const options = mode === 'preserve-order' ? { preserveSubgraphChildOrder: true } : mode === 'hints' ? { layoutHints: { adjacent: [['B3', 'B2']] } } : {}
-    const result = convertToElkFormat(graph, options)
+    const result = prepareGraphPlacement(graph, options, elkPlacementTarget).elkGraph
     expect(result.children!.find(node => node.id === 'GroupB')!.children!.map(node => node.id)).toEqual(mode === 'hints' ? ['B0', 'B1', 'B3', 'B2', 'B4'] : ['B0', 'B1', 'B2', 'B3', 'B4'])
     expect(graph).toEqual(before)
   })
@@ -283,7 +285,7 @@ describe('checked graph layout selection', () => {
     const result = withRenderStageObserver(sample => stages.push(sample.stage), () => withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, ELK)))
 
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
-    expect(layoutGraphSync(parseFlowchart(source), ELK).certification).toMatchObject({ status: 'passed', hardViolations: 0 })
+    expect(graphLayout(source, ELK).layout.positioned.certification).toMatchObject({ status: 'passed', hardViolations: 0 })
     for (const label of ['Start', 'Choose', 'Database', 'End', 'Audit', 'yes', 'no']) expect(result.svg).toContain(label)
     JSON.stringify(result.receipt)
   })
@@ -378,7 +380,7 @@ describe('checked graph layout selection', () => {
     expect(quality.labelConflicts?.total).toBe(0)
     expect(quality.routeOverlaps?.opposing).toBe(0)
     expect(result.receipt.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
-    expect(layoutGraphSync(parseFlowchart(source), ELK).certification).toMatchObject({ status: 'passed', hardViolations: 0 })
+    expect(graphLayout(source, ELK).layout.positioned.certification).toMatchObject({ status: 'passed', hardViolations: 0 })
     JSON.stringify(svg.receipt)
     JSON.stringify(result.receipt)
   })

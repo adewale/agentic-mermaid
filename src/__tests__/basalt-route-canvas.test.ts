@@ -1,41 +1,13 @@
 import { expect, test } from 'bun:test'
-import { createIdentityTable } from '../basalt/core/ids.ts'
-import { createPlacementTopology, compilePlacementTopology } from '../basalt/graph/place/topology.ts'
-import { placeGraph } from '../basalt/graph/place/direct.ts'
-import { extractDirectRoutes } from '../basalt/graph/route/index.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { placeRouteStateNotes } from '../basalt/graph/route/notes.ts'
 import { appendFinalRouteCanvas } from '../basalt/graph/route/canvas.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
-import { parseMermaid } from '../parser.ts'
-import { normalizeMermaidSource } from '../mermaid-source.ts'
-import { layoutGraphSync, withGraphPlacementInputObserver } from '../layout-engine.ts'
 import { rectangleFromEdges, rectangleFromSize } from '../shared/rectangle.ts'
 import { labelRectangle } from '../shared/edge-label-geometry.ts'
-import type { MermaidGraph } from '../types.ts'
+import { placedRoutes } from './helpers/placed-routes.ts'
 
-function routeSource(source: string, alter?: (graph: MermaidGraph) => void): RouteStorage {
-  let selected: RouteStorage | undefined
-  withGraphPlacementInputObserver(event => {
-    if (selected) return
-    alter?.(event.graph)
-    const identities = createIdentityTable(source), root = identities.intern({ id: 'root', role: 'chrome' }), parents = new Map<string, number>()
-    const groups = (values: typeof event.graph.subgraphs, parent?: number): void => {
-      for (const group of values) {
-        const at = identities.intern({ id: group.id, role: 'group', parent })
-        for (const id of group.nodeIds) parents.set(id, at)
-        groups(group.children, at)
-      }
-    }
-    groups(event.graph.subgraphs)
-    for (const id of event.graph.nodes.keys()) identities.intern({ id, role: 'node', parent: parents.get(id) })
-    const edges = event.graph.edges.map((edge, index) => identities.intern({ id: edge.id ?? `source-edge:${index}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
-    const { target, topology } = createPlacementTopology(), input = event.produce(target), dense = compilePlacementTopology(topology, input.elkGraph)
-    selected = extractDirectRoutes(placeGraph(dense, { identities, root, edges }, event.reuse, event.singleNodePadding), dense, event.graph, event.routing).state
-  }, () => layoutGraphSync(parseMermaid(normalizeMermaidSource(source).familyText)))
-  if (!selected) throw new Error('Source did not execute real direct placement')
-  return selected
-}
-
+const routeSource = (source: string): RouteStorage => placedRoutes(source).state
 
 const simple = 'flowchart LR\nA --> B'
 function finalBox(state: RouteStorage) { return state.box(appendFinalRouteCanvas(state)) }

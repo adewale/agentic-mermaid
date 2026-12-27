@@ -29,8 +29,9 @@
 // off-route label fails the gate.)
 import { describe, test, expect } from 'bun:test'
 import { parseMermaid } from '../parser.ts'
-import { layoutGraphSync } from '../layout-engine.ts'
+import '../index.ts' // installs the built-in families and their Basalt layouts
 import { assessLayout, hardViolations, HARD_METRICS, labelMidpointOffset } from '../layout-rubric.ts'
+import { graphLayout } from './helpers/placed-routes.ts'
 
 const DIRS = ['LR', 'RL', 'TD', 'BT']
 const W = ['warnings', 'ok', 'same word ok', 'a longer label goes here', 'x', 'errors', 'q', 'done']
@@ -172,7 +173,7 @@ describe('corner-case fuzz gate: structurally HARD-clean + deterministic across 
       for (let i = 0; i < n; i++) {
         const src = gen(i)
         let g, p
-        try { g = parseMermaid(src); p = layoutGraphSync(g) } catch (e) { structural.push(`#${i} CRASH ${(e as Error).message}\n${src}`); continue }
+        try { g = parseMermaid(src); p = graphLayout(src).layout.positioned } catch (e) { structural.push(`#${i} CRASH ${(e as Error).message}\n${src}`); continue }
         expect(p.nodes.map(node => node.id).sort()).toEqual([...g.nodes.keys()].sort())
         expect(p.edges.map(edge => JSON.stringify([edge.source, edge.target])).sort()).toEqual(g.edges.map(edge => JSON.stringify([edge.source, edge.target])).sort())
         const r = assessLayout(g, p)
@@ -203,8 +204,8 @@ describe('corner-case fuzz gate: structurally HARD-clean + deterministic across 
     for (const { name, gen } of GENERATORS) {
       for (const index of [1, 8]) {
         const src = gen(index)
-        const a = layoutGraphSync(parseMermaid(src))
-        const b = layoutGraphSync(parseMermaid(src))
+        const a = graphLayout(src).layout.positioned
+        const b = graphLayout(src).layout.positioned
         expect(b, `${name} case ${index}`).toEqual(a)
       }
     }

@@ -167,15 +167,6 @@ export function graphWithNodeFontText(graph: MermaidGraph, style: ResolvedRender
   return nodes ? { ...graph, nodes } : graph
 }
 
-/** Prepared text survives all subsequent geometry-only passes. */
-export function retainGraphText(positioned: Pick<PositionedGraph, 'nodes' | 'edges' | 'groups'>, style: ResolvedRenderStyle): void {
-  retainGraphTextRead({ nodes: () => positioned.nodes, edges: () => positioned.edges, groups: () => positioned.groups,
-    node: node => node, edge: edge => edge, group: group => group, children: group => group.children,
-    nodeBlock(node, block) { node.labelBlock = block }, iconBlock(node, block) { node.iconFallbackBlock = block },
-    edgeBlock(edge, block) { edge.labelBlock = block }, groupBlock(group, block) { group.labelBlock = block }, groupHeader(group, height) { group.headerHeight = height },
-  }, style)
-}
-
 export interface GraphTextRetentionRead<Node, Edge, Group> {
   nodes(): readonly Node[]
   edges(): readonly Edge[]

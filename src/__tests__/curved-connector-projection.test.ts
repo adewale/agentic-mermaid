@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 
+import '../index.ts'
 import '../basalt/families/architecture/install.ts'
 import { ARCHITECTURE_SVG_HOOKS } from '../svg-family-hooks/architecture.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
@@ -8,24 +9,26 @@ import { routedClassScene } from './helpers/routed-class-scene.ts'
 import { lowerBlockScene } from '../block/renderer.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
 import { parseBlockDiagram } from '../block/parser.ts'
-import { lowerErScene } from '../er/renderer.ts'
+import { ER_SVG_HOOKS } from '../svg-family-hooks/er.ts'
+import type { PositionedErDiagram } from '../er/types.ts'
 import { lowerJourneyScene } from '../journey/renderer.ts'
 import { layoutJourneyDiagram, resolveJourneyRequestAppearance } from '../journey/layout.ts'
 import { parseJourneyDiagram } from '../journey/parser.ts'
 import { preprocessMermaidLines } from '../mermaid-source.ts'
-import { lowerGraphScene } from '../renderer.ts'
 import * as marks from '../scene/marks.ts'
 import { connectorMarkerPaintRegions, nodeWorldBounds } from '../scene/bounds.ts'
 import * as serialization from '../scene/serialization.ts'
 import { graphEdgeMarkerPaintRegions, type GraphRouteInput } from '../graph-connectors.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
+import { resolvedFamilyRenderContextOf } from '../render-contract.ts'
 import { resolveRenderStyle } from '../styles.ts'
-import type { PositionedEdge } from '../types.ts'
+import type { RenderOptions } from '../types.ts'
 import { visitProjectedConnectorPoints, visitCubicBezierPoints } from '../scene/connector-geometry.ts'
 import { projectConnectorPath } from '../scene/connector-path-projection.ts'
 import { hitTestConnector } from '../scene/hit-test.ts'
 import type { ConnectorMark, SceneDoc, ScenePoint } from '../scene/ir.ts'
 import { sceneNodeSerialization } from '../scene/serialization.ts'
+import { graphLayout, graphScene } from './helpers/placed-routes.ts'
 
 const COLORS = { bg: '#ffffff', fg: '#111827' } as const
 const RIGHT_ANGLE_POINTS = [
@@ -52,30 +55,33 @@ function onlyConnector(doc: SceneDoc): ConnectorMark {
   return found[0]!
 }
 
+/** A flowchart source's first edge as Basalt lays it out and as its Scene
+ * draws it, under the same resolved style. */
+function flowchartEdge(source: string, options: RenderOptions = {}) {
+  const { request, layout } = graphLayout(source, options), edge = layout.positioned.edges[0]!
+  const context = resolvedFamilyRenderContextOf(request), style = resolveRenderStyle(context.renderOptions, undefined, context.styleFace)
+  const id = edge.id ?? `edge:${edge.source}->${edge.target}#0`
+  const mark = connectors(graphScene(source, options)).find(connector => connector.identity?.id === id)
+  if (!mark) throw new Error(`Expected the connector ${id}`)
+  return { edge, style, mark }
+}
+
+// Each first edge leaves A sideways to B, so its route bends; a second edge
+// from A to C gives it room to.
 test.each([
-  { name: 'straight arrows', radius: 0, marker: 'arrow', thick: false, fixed: false, curve: false },
-  { name: 'rounded circles', radius: 20, marker: 'circle', thick: true, fixed: false, curve: false },
-  { name: 'fixed rounded crosses', radius: 20, marker: 'cross', thick: false, fixed: true, curve: false },
-  { name: 'fixed cubic arrows', radius: 0, marker: 'arrow', thick: false, fixed: true, curve: true },
-  { name: 'cubic circles', radius: 0, marker: 'circle', thick: true, fixed: false, curve: true },
+  { name: 'straight arrows', radius: 0, source: 'flowchart TD\nA <--> B\nA --> C' },
+  { name: 'rounded circles', radius: 20, source: 'flowchart TD\nA o==o B\nA --> C' },
+  { name: 'fixed rounded crosses', radius: 20, source: 'flowchart TD\nA x--x B\nA --> C\nlinkStyle 0 stroke:rgb(20, 40, 60),stroke-width:4px' },
+  { name: 'fixed cubic arrows', radius: 0, source: 'flowchart TD\nA e1@<--> B\nA --> C\ne1@{ curve: natural }\nlinkStyle 0 stroke:rgb(20, 40, 60),stroke-width:4px' },
+  { name: 'cubic circles', radius: 0, source: 'flowchart TD\nA e1@o==o B\nA --> C\ne1@{ curve: natural }' },
 ] as const)('layout marker queries match lowered $name without admitting discarded Scene nodes', row => {
-  const edge: PositionedEdge = {
-    source: 'A', target: 'B', style: row.thick ? 'thick' : 'solid',
-    hasArrowStart: true, hasArrowEnd: true, startMarker: row.marker, endMarker: row.marker,
-    points: RIGHT_ANGLE_POINTS.map(point => ({ ...point })),
-    ...(row.fixed ? { inlineStyle: { stroke: 'rgb(20, 40, 60)', 'stroke-width': '4px' } } : {}),
-    ...(row.curve ? { curve: 'natural' as const } : {}),
-  }
-  const styleFace = { edge: { lineWidth: 3, bendRadius: row.radius } }
-  const mark = onlyConnector(lowerGraphScene({
-    positioned: { width: 120, height: 120, nodes: [], groups: [], edges: [edge] },
-    colors: COLORS, resolved: { renderOptions: {}, styleFace },
-  }))
+  const { edge, style, mark } = flowchartEdge(row.source, { style: { roles: { edge: { lineWidth: 3, bendRadius: row.radius } } } })
+  expect(edge.points.length).toBeGreaterThan(2)
   const expected = connectorMarkerPaintRegions(mark)
   expect(expected).toHaveLength(2)
   const admission = spyOn(serialization, 'admitWritableSceneNode')
   try {
-    const actual = graphEdgeMarkerPaintRegions(edge, resolveRenderStyle({}, undefined, styleFace))
+    const actual = graphEdgeMarkerPaintRegions(edge, style)
     expect(actual).toEqual(expected)
     expect(admission).not.toHaveBeenCalled()
   } finally { admission.mockRestore() }
@@ -179,6 +185,53 @@ function unit(from: ScenePoint, to: ScenePoint): ScenePoint {
   return { x: (to.x - from.x) / length, y: (to.y - from.y) / length }
 }
 
+function pathNumbers(d: string): number[] {
+  return d.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)!.map(Number)
+}
+
+/** The direction the emitted path leaves `from` toward the first of `toward`
+ * that is not at `from`; reversed for an end, which is approached. */
+function firstDirection(from: ScenePoint, toward: readonly ScenePoint[], end = false): ScenePoint {
+  const to = toward.find(point => point.x !== from.x || point.y !== from.y)!
+  return end ? unit(to, from) : unit(from, to)
+}
+
+/** An orthogonal route of any length drawn with rounded corners: M, then an
+ * L and a Q per interior corner, then a final L, each leg cardinal, each Q
+ * controlled by its route corner and hit on the visible arc. */
+function assertRoundedRoute(connector: ConnectorMark, route: readonly ScenePoint[]): void {
+  expect(route.length).toBeGreaterThan(2)
+  expect(connector.route.geometry.kind).toBe('path')
+  if (connector.route.geometry.kind !== 'path') return
+  const emitted = /\bd="([^"]*)"/.exec(sceneNodeSerialization(connector))![1]!
+  expect(emitted).toBe(connector.route.geometry.d)
+  expect(emitted.match(/[A-Za-z]/g)).toEqual(['M', ...route.slice(1, -1).flatMap(() => ['L', 'Q']), 'L'])
+  const values = pathNumbers(emitted), points: ScenePoint[] = []
+  for (let at = 0; at < values.length; at += 2) points.push({ x: values[at]!, y: values[at + 1]! })
+  expect(points).toHaveLength(2 + 3 * (route.length - 2))
+  expect(points[0]!.x).toBeCloseTo(route[0]!.x, 9)
+  expect(points[0]!.y).toBeCloseTo(route[0]!.y, 9)
+  expect(points.at(-1)!.x).toBeCloseTo(route.at(-1)!.x, 9)
+  expect(points.at(-1)!.y).toBeCloseTo(route.at(-1)!.y, 9)
+  for (let at = 1; at < points.length; at++) expect(points[at]!.x === points[at - 1]!.x || points[at]!.y === points[at - 1]!.y).toBe(true)
+  for (const [corner, waypoint] of route.slice(1, -1).entries()) {
+    const start = points[1 + 3 * corner]!, control = points[2 + 3 * corner]!, end = points[3 + 3 * corner]!
+    expect(control.x).toBeCloseTo(waypoint.x, 9)
+    expect(control.y).toBeCloseTo(waypoint.y, 9)
+    const arc = { x: (start.x + 2 * control.x + end.x) / 4, y: (start.y + 2 * control.y + end.y) / 4 }
+    expect(pointToRouteDistance(arc, route)).toBeGreaterThan(connector.hit.strokeWidth / 2)
+    expect(hitTestConnector(connector, arc)).toBe(true)
+    expect(connector.route.geometry.points.some(point => Math.hypot(point.x - arc.x, point.y - arc.y) < 1e-6)).toBe(true)
+  }
+  const startTangent = unit(route[0]!, route[1]!), endTangent = unit(route.at(-2)!, route.at(-1)!)
+  expect(connector.route.contours).toEqual([{ start: points[0]!, end: points.at(-1)!, closed: false, startTangent, endTangent }])
+  expect(connector.route.startTangent).toEqual(startTangent)
+  expect(connector.route.endTangent).toEqual(endTangent)
+  expect(connector.route.geometry.points.length).toBeGreaterThan(route.length)
+  expect(connector.hit.geometry).toBe(connector.route.geometry)
+  expect(connector.terminalProjection.geometry).toBe(connector.route.geometry)
+}
+
 function assertCubicProjection(connector: ConnectorMark, oldRoute: readonly ScenePoint[]): void {
   expect(connector.route.geometry.kind).toBe('path')
   if (connector.route.geometry.kind !== 'path') return
@@ -252,45 +305,42 @@ describe('curved connector lowering projections', () => {
     assertCubicProjection(connector, oldRoute)
   })
 
-  test('flowchart authored curves expose flattened ink and exact cubic tangents', () => {
-    const connector = onlyConnector(lowerGraphScene({
-      positioned: {
-        width: 120,
-        height: 120,
-        nodes: [],
-        groups: [],
-        edges: [{
-          source: 'A', target: 'B', style: 'solid',
-          hasArrowStart: false, hasArrowEnd: false,
-          curve: 'natural',
-          points: [{ x: 0, y: 0 }, { x: 100, y: 100 }],
-        }],
-      },
-      colors: COLORS,
-      resolved: { renderOptions: {} },
-    }))
-    assertCubicProjection(connector, [{ x: 0, y: 0 }, { x: 100, y: 100 }])
-    expect(connector.route.geometry.kind === 'path' ? connector.route.geometry.d : '').toBe(
-      'M 0 0 C 50 0, 50 100, 100 100',
-    )
+  // Basalt routes an authored curve orthogonally, so its cubics run along the
+  // route's legs; the contract is the emitted cubic chain and its tangents.
+  test('flowchart authored curves expose the emitted cubic chain and its tangents', () => {
+    const { edge, mark: connector } = flowchartEdge('flowchart TD\nA e1@--- B & C\ne1@{ curve: natural }')
+    const route = edge.points
+    expect(route.length).toBeGreaterThan(2)
+    expect(connector.route.geometry.kind).toBe('path')
+    if (connector.route.geometry.kind !== 'path') return
+    const d = connector.route.geometry.d
+    expect(d.match(/[A-Za-z]/g)).toEqual(['M', ...route.slice(1).map(() => 'C')])
+    const values = pathNumbers(d)
+    expect(values).toHaveLength(2 + 6 * (route.length - 1))
+    const cubics = route.slice(1).map((_, at): Cubic => {
+      const start = at === 0 ? { x: values[0]!, y: values[1]! } : { x: values[2 + 6 * at - 2]!, y: values[2 + 6 * at - 1]! }, next = values.slice(2 + 6 * at, 8 + 6 * at)
+      return { start, control1: { x: next[0]!, y: next[1]! }, control2: { x: next[2]!, y: next[3]! }, end: { x: next[4]!, y: next[5]! } }
+    })
+    const first = cubics[0]!, last = cubics.at(-1)!
+    expect(first.start.x).toBeCloseTo(route[0]!.x, 9)
+    expect(first.start.y).toBeCloseTo(route[0]!.y, 9)
+    expect(last.end.x).toBeCloseTo(route.at(-1)!.x, 9)
+    expect(last.end.y).toBeCloseTo(route.at(-1)!.y, 9)
+    const startTangent = firstDirection(first.start, [first.control1, first.control2, first.end])
+    const endTangent = firstDirection(last.end, [last.control2, last.control1, last.start], true)
+    expect(connector.route.startTangent).toEqual(startTangent)
+    expect(connector.route.endTangent).toEqual(endTangent)
+    expect(connector.route.contours).toEqual([{ start: first.start, end: last.end, closed: false, startTangent, endTangent }])
+    for (const cubic of cubics) expect(hitTestConnector(connector, cubicPoint(cubic, 0.5))).toBe(true)
+    expect(connector.route.geometry.points.length).toBeGreaterThanOrEqual(route.length)
+    expect(connector.hit.geometry).toBe(connector.route.geometry)
+    expect(connector.terminalProjection.geometry).toBe(connector.route.geometry)
+    expect(sceneNodeSerialization(connector)).toContain(`d="${d}"`)
   })
 
-  test.each([0, 32.123456789])('flowchart rounded edges expose flattened quadratic corners at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerGraphScene({
-      positioned: {
-        width: 120,
-        height: 120,
-        nodes: [],
-        groups: [],
-        edges: [{
-          source: 'A', target: 'B', style: 'solid',
-          hasArrowStart: false, hasArrowEnd: false,
-          points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
-        }],
-      },
-      colors: COLORS,
-      resolved: { renderOptions: {}, styleFace: { edge: { bendRadius: 20 } } },
-    })), offset)
+  test.each(['flowchart TD\nA --- B & C', 'flowchart LR\nA --- B & C'])('flowchart rounded edges expose flattened quadratic corners: %s', source => {
+    const { edge, mark } = flowchartEdge(source, { style: { roles: { edge: { bendRadius: 20 } } } })
+    assertRoundedRoute(mark, edge.points)
   })
 
   test.each([0, 32.123456789])('architecture rounded edges share the same quadratic projection at offset %s', offset => {
@@ -345,7 +395,7 @@ describe('curved connector lowering projections', () => {
   })
 
   test.each([0, 32.123456789])('ER rounded relationships share the same quadratic projection at offset %s', offset => {
-    assertRoundedProjection(onlyConnector(lowerErScene({
+    assertRoundedProjection(onlyConnector(ER_SVG_HOOKS.lowerScene({
       positioned: {
         width: 120,
         height: 120,
@@ -360,7 +410,7 @@ describe('curved connector lowering projections', () => {
           identifying: true,
           points: RIGHT_ANGLE_POINTS.map(point => ({ x: point.x + offset, y: point.y + offset })),
         }],
-      },
+      } as PositionedErDiagram,
       colors: COLORS,
       resolved: { renderOptions: {}, styleFace: { edge: { bendRadius: 20 } } },
     })), offset)
