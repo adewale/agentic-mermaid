@@ -86,7 +86,11 @@ if (flag('--oneshot')) {
   const t0 = performance.now()
   for (const input of lines) { const r = await run(adapter, { id: input.id, source: input.source }); rows.push([r.id, r.ok ? 1 : 0, r.wallMs, r.cpuMs, r.sha256 ?? '']) }
   const usage = process.resourceUsage()
-  send({ type: 'batch', runtime, importMs, renderLoopMs: performance.now() - t0, cpuMs: (usage.userCPUTime + usage.systemCPUTime) / 1000, maxRssKb: usage.maxRSS, rows })
+  // getrusage's maxRSS keeps the parent's high-water mark across exec on
+  // Linux, so read this process's own peak (VmHWM) where /proc has it.
+  let peakKb = usage.maxRSS
+  try { peakKb = Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync('/proc/self/status', 'utf8'))?.[1] ?? peakKb) } catch {}
+  send({ type: 'batch', runtime, importMs, renderLoopMs: performance.now() - t0, cpuMs: (usage.userCPUTime + usage.systemCPUTime) / 1000, maxRssKb: peakKb, rows })
 } else {
   send({ type: 'ready', runtime, importMs })
   for await (const line of readline.createInterface({ input: process.stdin })) {

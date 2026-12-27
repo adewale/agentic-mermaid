@@ -488,8 +488,11 @@ if (SCENARIOS.includes('mcp')) {
   // Gate: an untimed session per server; a step is admitted when render returns an admitted SVG.
   const mcpGate = new Map<string, Set<number>>()
   await Promise.all(arms.map(async arm => {
-    const client = await new McpClient(arm).start(), ok = new Set<number>()
-    for (const [i, step] of steps.entries()) { try { const r = await client.tool('render', step.source); if (r.ok && !svgRejection(r.svg, step.source)) ok.add(i) } catch {} }
+    let client = await new McpClient(arm).start()
+    const ok = new Set<number>()
+    for (const [i, step] of steps.entries()) {
+      try { const r = await client.tool('render', step.source); if (r.ok && !svgRejection(r.svg, step.source)) ok.add(i) } catch { client.close(); client = await new McpClient(arm).start() }
+    }
     client.close()
     mcpGate.set(arm.key, ok)
   }))
@@ -577,7 +580,7 @@ if (SCENARIOS.includes('docs-build')) {
     const r = runs.get(arm.key)!
     if (!r.length) return [arm.label, arm.runtime, '0', '—', '—', '—', '—', '—', '—', '—', '—', '—']
     const ok = corpus.filter((_, i) => r.every(x => admitted(arm, i, x.rows[i]!))).length
-    return [arm.label, arm.runtime, String(r.length), `${ok}/${corpus.length}`, fmt(median(series(arm, x => x.wallMs)) / 1000), fmt(median(series(arm, x => x.cpuMs)) / 1000), fmt(median(series(arm, x => x.maxRssKb)) / 1024), fmtInterval(procRatio(series(twinA, x => x.wallMs), series(arm, x => x.wallMs), SEED + 72)), fmtInterval(aaWall), fmt(median(series(arm, commonSum)) / 1000), fmtInterval(procRatio(series(twinA, commonSum), series(arm, commonSum), SEED + 73)), fmtInterval(aaCommon)]
+    return [arm.label, arm.runtime, String(r.length), `${ok}/${corpus.length}`, fmt(median(series(arm, x => x.wallMs)) / 1000), fmt(median(series(arm, x => x.cpuMs)) / 1000), fmt(median(series(arm, x => x.maxRssKb)) / 1024), (arm === twinA ? 'reference' : fmtInterval(procRatio(series(twinA, x => x.wallMs), series(arm, x => x.wallMs), SEED + 72))), fmtInterval(aaWall), fmt(median(series(arm, commonSum)) / 1000), (arm === twinA ? 'reference' : fmtInterval(procRatio(series(twinA, commonSum), series(arm, commonSum), SEED + 73))), fmtInterval(aaCommon)]
   }))
   line()
   line('**Per family, equal-work** (summed in-process render ms per process, median over processes; diagrams every arm renders)')
