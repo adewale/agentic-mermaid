@@ -30,3 +30,33 @@ export function freeSlots(blocked: readonly (readonly [number, number])[]): (x: 
   }
 }
 function everywhere(): boolean { return true }
+
+/** Independent jogs must not acquire the same track depth merely because
+ * their cross-axis spans are disjoint. Split only at a full pitch of air.
+ * Runs on an accepted bus stay together. The assignment below uses existing
+ * order inside each island, and still sees every fixed obstacle. */
+export function independentTracks<T extends { lo: number; hi: number; bus?: number }>(pieces: T[], pitch: number): T[][] {
+  if (pieces.length < 2) return [pieces]
+  const ordered = pieces.slice().sort((a, b) => a.lo - b.lo)
+  const reach = new Map<number, number>()
+  for (const p of ordered) if (p.bus !== undefined) reach.set(p.bus, Math.max(reach.get(p.bus) ?? -Infinity, p.hi))
+  const cuts: number[] = []
+  let end = Infinity
+  for (const [i, p] of ordered.entries()) {
+    if (p.lo > end + pitch) cuts.push(p.lo)
+    const hi = p.bus === undefined ? p.hi : reach.get(p.bus)!
+    end = i ? Math.max(end, hi) : hi
+  }
+  if (!cuts.length) return [pieces]
+  const parts: T[][] = Array.from({ length: cuts.length + 1 }, () => [])
+  for (const p of pieces) {
+    let lo = 0, hi = cuts.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (cuts[mid]! <= p.lo) lo = mid + 1
+      else hi = mid
+    }
+    parts[lo]!.push(p)
+  }
+  return parts
+}

@@ -21,6 +21,7 @@ import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
+import { independentPlanEligible, rejectCoupledPlan } from '../plan/admit.ts'
 import { reservePlanInk } from '../plan/ink.ts'
 import { planRouteGaps, releaseGapFrame } from '../plan/planner.ts'
 import { closeDeclinedRoutes } from '../plan/close.ts'
@@ -109,7 +110,21 @@ function keptStage(state: RouteStorage, run: () => unknown): boolean {
  * or an alternate layout algorithm. Final canvas/selection/title stay later. */
 export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks) {
   const planner = gapPlannerMode()
-  if (planner !== 'off' && planner !== 'floor' && state.features.edges) return runPlannedRouteGraphStages(state, planner, tracks)
+  if (planner !== 'off' && planner !== 'floor' && state.features.edges) {
+    const construction = gapPlannerConstruction()
+    const guard = planner === 'skip' && construction.has('guard')
+    if (!guard || independentPlanEligible(state)) {
+      const frame = guard ? state.checkpoint() : undefined
+      const chosen = runPlannedRouteGraphStages(state, planner, construction, tracks)
+      if (chosen) {
+        if (frame) state.commit(frame)
+        return chosen
+      }
+      // No authority from a declined plan survives into the normal stages.
+      state.rollback(frame!)
+      observeRouteStage('gapPlanner:declined', state, false)
+    }
+  }
   runRoutePlacementStages(state)
   const { edges } = state.features
   // A rolled-back lane stage reports itself as having run (the later stages
@@ -167,10 +182,9 @@ const decidedByPlan = (status: string | undefined): boolean => status !== undefi
  * and caption seat and writes the routes once (with stage 8's clip as part of
  * that write); parallel and duplicate lanes stay constructive. The stages the
  * plan replaces (7, 9, 12-17) follow as detectors. */
-function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlannerMode, 'off' | 'floor'>, tracks?: ParallelTracks) {
+function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlannerMode, 'off' | 'floor'>, construct: ReadonlySet<string>, tracks?: ParallelTracks) {
   const { fans, rankDistance } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
-  const construct = gapPlannerConstruction()
   // In the single-plan experiment the rank gaps own endpoint alignment.
   // Freeze the solver's rows and establish any authored minimum rank distance
   // before allocating sides. There is no provisional port or fan geometry.
@@ -196,6 +210,10 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
     observeRouteStage('applySymmetricFanoutEmissions', state, fans)
   }
   const plan = planRouteGaps(state, construct)
+  if (mode === 'skip' && construct.has('guard') && rejectCoupledPlan(plan)) {
+    releaseGapFrame(state)
+    return undefined
+  }
   stage(() => clipRouteShapes(state))
   observeRouteStage('gapPlanner', state)
   const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })

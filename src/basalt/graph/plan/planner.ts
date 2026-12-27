@@ -14,7 +14,7 @@
 // `c` across it. Edges it cannot plan (self-loops, group ends, feedback,
 // same-rank, repeated pairs, shapes without a straight side) keep the route
 // they have.
-import { freeSlots } from './slots.ts'
+import { freeSlots, independentTracks } from './slots.ts'
 import type { Point, PortSide } from '../../../types.ts'
 import { CLEARANCE as LANE_CLEARANCE, EPS, HOOK_STUB_MIN, PAIR_SEPARATION, PORT_TOLERANCE, anchorMain, shapePorts, attachSpan, axisFor, hasFacetAttachments, isStraightenable, portAt, terminalHookLength, type Axis } from '../../../layout/route-geometry.ts'
 import { assignTerminalRoster } from '../../../layout/terminal-assignment.ts'
@@ -568,11 +568,14 @@ export function planRouteGaps(state: RouteStorage, construct?: ReadonlySet<strin
       const straights = straightsByGap.get(g) ?? []
       for (const piece of straights) piece.bus = undefined
       markBuses([...moving, ...straights])
-      const count = assignTracks(moving)
-      report.tracks += count
-      const result = placeTracks(moving, count, obstacles, fixedRuns, straights)
-      if (result === true) continue
-      for (const edge of result.length ? result : moving.map(piece => piece.edge)) failed.add(edge)
+      const components = construct?.has('gaps') ? independentTracks(moving, PITCH) : [moving]
+      for (const members of components) {
+        const count = assignTracks(members)
+        report.tracks += count
+        const result = placeTracks(members, count, obstacles, fixedRuns, straights)
+        if (result === true) continue
+        for (const edge of result.length ? result : members.map(piece => piece.edge)) failed.add(edge)
+      }
     }
     if (failed.size === before) break
   }
