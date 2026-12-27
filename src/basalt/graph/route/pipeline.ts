@@ -21,7 +21,8 @@ import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
-import { planRouteGaps, gapPlanOf } from '../plan/planner.ts'
+import { reservePlanInk } from '../plan/ink.ts'
+import { planRouteGaps, releaseGapFrame } from '../plan/planner.ts'
 import { closeDeclinedRoutes } from '../plan/close.ts'
 
 /** Run a stage that has a metric budget. One that worsens its own metric throws
@@ -169,20 +170,32 @@ const decidedByPlan = (status: string | undefined): boolean => status !== undefi
 function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlannerMode, 'off' | 'floor'>, tracks?: ParallelTracks) {
   const { fans, rankDistance } = state.features
   const stage = (run: () => unknown): void => { keepingRoutes(state, run, undefined) }
-  stage(() => alignRouteLayers(state))
-  observeRouteStage('alignLayerNodes', state)
-  if (fans) equalizeRoutePeers(state)
-  observeRouteStage('equalizePeerNodeDimensions', state, fans)
-  stage(() => alignRoutePorts(state))
-  observeRouteStage('alignPortLanes', state)
-  if (fans) centerRoutePeers(state)
-  observeRouteStage('centerPeerBarycenters', state, fans)
+  const construct = gapPlannerConstruction()
+  // In the single-plan experiment the rank gaps own endpoint alignment.
+  // Freeze the solver's rows and establish any authored minimum rank distance
+  // before allocating sides. There is no provisional port or fan geometry.
+  const direct = construct.has('gaps')
+  if (!direct || construct.has('rows')) {
+    stage(() => alignRouteLayers(state))
+    observeRouteStage('alignLayerNodes', state)
+    if (fans) equalizeRoutePeers(state)
+    observeRouteStage('equalizePeerNodeDimensions', state, fans)
+  }
+  if (!direct || construct.has('ports')) {
+    stage(() => alignRoutePorts(state))
+    observeRouteStage('alignPortLanes', state)
+  }
+  if (!direct || construct.has('rows')) {
+    if (fans) centerRoutePeers(state)
+    observeRouteStage('centerPeerBarycenters', state, fans)
+  }
   if (rankDistance) honorRouteRanks(state)
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
-  // Fan-out emission moves nodes: it is placement, so it runs before the plan.
-  if (fans) stage(() => emitRouteFanouts(state))
-  observeRouteStage('applySymmetricFanoutEmissions', state, fans)
-  planRouteGaps(state)
+  if (!direct || construct.has('rows')) {
+    if (fans) stage(() => emitRouteFanouts(state))
+    observeRouteStage('applySymmetricFanoutEmissions', state, fans)
+  }
+  const plan = planRouteGaps(state, construct)
   stage(() => clipRouteShapes(state))
   observeRouteStage('gapPlanner', state)
   const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })
@@ -190,21 +203,23 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   const duplicate = keepingRoutes<ReturnType<typeof routeDuplicateLanes>>(state, () => routeDuplicateLanes(state, parallel), { ran: true })
   observeRouteStage('applyParallelDuplicateLanes', state, duplicate.ran)
   let titleBandRepairs = 0
-  const construct = gapPlannerConstruction()
+  const subjects = new Set<number>()
+  for (let at = 0; at < state.edges.length; at++) if (!decidedByPlan(plan.status[at])) subjects.add(at)
   if (construct.has('contracts')) { stage(() => runRouteContractStage(state, parallel)); observeRouteStage('construct:contracts', state) }
   if (construct.has('declined')) {
-    const status = gapPlanOf(state)?.status ?? []
-    const subjects = new Set(state.edges.flatMap((_, at) => decidedByPlan(status[at]) ? [] : [at]))
+    // Keep final claim production and the ordinary metric budget on both
+    // planned and residual routes. Only residual routes can be re-routed.
     stage(() => runRouteContractStage(state, parallel, { subjects }))
     observeRouteStage('construct:declined', state)
   }
-  const declined = (): ReadonlySet<number> => { const status = gapPlanOf(state)?.status ?? []; return new Set(state.edges.flatMap((_, at) => decidedByPlan(status[at]) ? [] : [at])) }
-  if (construct.has('close')) { closeDeclinedRoutes(state, declined(), 'marker'); observeRouteStage('construct:close', state) }
+  if (construct.has('close')) { closeDeclinedRoutes(state, subjects, 'marker'); observeRouteStage('construct:close', state) }
   if (construct.has('postfreeze')) { titleBandRepairs = repairRoutePostFreeze(state).titleBandRepairs; observeRouteStage('construct:postfreeze', state) }
-  if (construct.has('captions')) { placeRouteCaptions(state); observeRouteStage('construct:captions', state) }
-  if (construct.has('close')) { closeDeclinedRoutes(state, declined(), 'fold'); observeRouteStage('construct:fold', state) }
-  if (construct.has('clipped')) { seatClippedRouteCaptions(state); observeRouteStage('construct:clipped', state) }
+  const ink = construct.has('ink') && construct.has('captions') ? reservePlanInk(state) : undefined
+  if (construct.has('captions')) { if (!ink?.reserved) placeRouteCaptions(state); observeRouteStage('construct:captions', state) }
+  if (construct.has('close')) { closeDeclinedRoutes(state, subjects, 'fold'); observeRouteStage('construct:fold', state) }
+  if (construct.has('clipped')) { if (!ink?.stillClear()) seatClippedRouteCaptions(state); observeRouteStage('construct:clipped', state) }
   if (construct.has('finish')) { stage(() => runRouteFinishingStage(state)); observeRouteStage('construct:finish', state) }
+  if (direct) releaseGapFrame(state)
   if (mode !== 'skip') titleBandRepairs = runRouteDetectors(state, parallel, mode, construct.has('declined')) || titleBandRepairs
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)
