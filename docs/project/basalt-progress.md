@@ -83,8 +83,13 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
     the owner's yes in that lane's session.
   - Timing machine: browser page open on the current backend (State's early ELK).
-  - `basalt/reader-diff`: the generated-input reader/writer differential lanes run
-    before pushing (decision 93(2)).
+  - Owner question: `eval/basalt/ci/reader-diff.ts` (merged; decision 93(2)) finds,
+    on generated mutations only (0 real diagrams), writer output Mermaid rejects
+    (Treeview, 6), a Mindmap markdown label written back as text our reader refuses,
+    an Agentflow round trip that changes the diagram, a Swimlane `classDef` the
+    renderer draws and the typed parse refuses, 86 Mermaid rejections drawn without
+    a warning across 17 families, and Block reading a trailing `%%` as a comment where
+    Mermaid reads two blocks.
   - Owner questions: `classDef default` in State (Mermaid rejects it there) and
     Use Case; whether the today-marker's one checker should refuse `calc(...)`,
     `-5px` and quoted values (against 92(13)); the silent style-line losses below.
