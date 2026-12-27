@@ -106,7 +106,8 @@ family is installed, present under `fontDirs`, or available to a browser.
 ## Per-node graph labels
 
 Flowchart, State, Agentflow, Swimlane and Usecase labels can select a local family through
-an authored `style` or an explicitly assigned `classDef`:
+an authored `style`, an assigned `classDef` or, except in Usecase,
+`classDef default`:
 
 ```mermaid
 graph LR

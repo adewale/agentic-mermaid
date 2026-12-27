@@ -96,6 +96,7 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ['agentflow-beta\nA[a] --> B[b]', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     ['classDiagram\n  class A', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     ['erDiagram\n  A ||--o{ B : has', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef default fill:notacolor', 'classDef default.fill'],
     ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     [REQUIREMENT, 'classDef unused fill:notacolor', 'classDef unused.fill'],
     [REQUIREMENT, 'classDef unused font-weight:zqx', 'classDef unused.font-weight'],
@@ -161,6 +162,9 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     for (const [source, named] of [
       ['flowchart TD\n  A --> B\n  style Z fill:notacolor', 'style Z: fill "notacolor"'],
       ['flowchart TD\n  subgraph G\n  A\n  end\n  classDef hot fill:notacolor\n  class G hot', 'classDef hot: fill "notacolor"'],
+      ['flowchart TD\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['stateDiagram-v2\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['agentflow-beta\nA[a] --> B[b]\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],
       ['flowchart TD\n  A e1@--> B\n  classDef hot stroke:notacolor\n  class e1 hot', 'classDef hot: stroke "notacolor"'],
       ['flowchart TD\n  A --> B\n  linkStyle default stroke:notacolor', 'linkStyle default: stroke "notacolor"'],
       ['classDiagram\n  class A\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],

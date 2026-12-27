@@ -129,6 +129,32 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
     expect(renderMermaidSVG(source + '\nclass plain default')).toMatch(/<rect [^>]*fill="#ff00ff"[^>]*data-id="group-rect:plain"/)
   })
 
+  // Mermaid 12.2.0 puts `classDef default` under a node's own classes and
+  // `style`, wherever the line stands, and on no group. Its State grammar
+  // rejects the line; ours reads it the same way.
+  test.each<[string, string, Record<string, string>]>([
+    ['flowchart', 'flowchart TD\nsubgraph G\nA --> B:::hot\nend\nG --> C\nclassDef hot stroke:#00ff00\nstyle C fill:#0000ff', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #00ff00', 'node-shape:C': '#0000ff #112233', 'group-rect:G': '' }],
+    ['swimlane', 'swimlane-beta\nsubgraph L\nA --> B\nend\nclass B hot\nclassDef hot stroke:#00ff00', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #00ff00', 'group-rect:L': '' }],
+    ['state', 'stateDiagram-v2\nA --> B\nstate C {\nX --> Y\n}\nB --> C\nclass B hot\nclassDef hot stroke:#00ff00', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #00ff00', 'node-shape:X': '#ff00ff #112233', 'group-rect:C': '' }],
+    ['agentflow', 'agentflow-beta\nflow G["g"]\nA[a] --> B[b]\nend\nB --> C[c]\nG@{ view: collapsed }', { 'node-shape:C': '#ff00ff #112233', 'node-shape:G': '' }],
+  ])('%s classDef default styles every node and nothing else', (_family, body, expected) => {
+    const [header, ...rest] = body.split('\n'), line = 'classDef default fill:#ff00ff,stroke:#112233'
+    for (const source of [[header, line, ...rest].join('\n'), `${body}\n${line}`]) {
+      const svg = renderMermaidSVG(source)
+      for (const [id, paint] of Object.entries(expected)) {
+        const mark = svg.split('\n').find(entry => entry.includes(`data-id="${id}"`))
+        expect(mark, id).toBeDefined()
+        if (paint) for (const [property, color] of [['fill', paint.split(' ')[0]], ['stroke', paint.split(' ')[1]]]) expect(mark, id).toContain(`${property}="${color}"`)
+        else expect(mark, id).not.toMatch(/#ff00ff|#112233/)
+      }
+    }
+  })
+
+  test('Use Case, which shares the graph projection, still draws no classDef default', () => {
+    const source = 'usecase-beta\nactor A\nactor B\nA --> B'
+    expect(renderMermaidSVG(`${source}\nclassDef default fill:#ff00ff`)).toBe(renderMermaidSVG(source))
+  })
+
   test('a wide authored group border fits its certified viewport and a dark header keeps readable ink', () => {
     const paint = 'flowchart TD\nsubgraph g [Panel]\nA\nend\nstyle g fill:#111111,stroke:#111111,stroke-width:96px'
     const group = graphLayout(paint).layout.positioned.groups[0]!

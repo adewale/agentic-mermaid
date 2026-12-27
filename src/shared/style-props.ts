@@ -1,6 +1,7 @@
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { checkedAuthoredStyle, reportUnusedStyle, unsafeStylePaint, usableFontSize, type DrawnLineProperty, type StylePaint } from './authored-style-paint.ts'
-import { graphClassNames } from './graph-classes.ts'
+import type { MermaidNode } from '../types.ts'
+import { graphClassNames, takesDefaultClass } from './graph-classes.ts'
 
 export { AuthoredStyleColorError, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
 
@@ -94,7 +95,7 @@ export function parseStyleDeclarations(source: string, options: { caseInsensitiv
  * classDef, a style for an undeclared state, an out-of-range linkStyle)
  * reports it to verify. */
 export function checkAllGraphAuthoredStyles(graph: {
-  nodes: ReadonlyMap<string, unknown>
+  nodes: ReadonlyMap<string, Pick<MermaidNode, 'floatingNoteId' | 'noDefaultClass'>>
   edges: readonly { id?: string }[]
   subgraphs: readonly StyledGroup[]
   classAssignments: ReadonlyMap<string, string>
@@ -104,6 +105,7 @@ export function checkAllGraphAuthoredStyles(graph: {
 }): void {
   const box = (id: string): boolean => graph.nodes.has(id) || hasGroup(graph.subgraphs, id)
   const classed = (name: string): boolean => [...graph.classAssignments].some(([id, names]) => graphClassNames(names).includes(name) && (box(id) || graph.edges.some(edge => edge.id === id)))
+    || name === 'default' && [...graph.nodes.values()].some(takesDefaultClass)
   for (const [name, style] of graph.classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => classed(name), GRAPH_LINES)
   for (const [id, style] of graph.nodeStyles) checkedAuthoredStyle(style, `style ${id}`, () => box(id), GRAPH_LINES)
   for (const [target, style] of graph.linkStyles) checkedAuthoredStyle(style, `linkStyle ${target}`, () => target === 'default' ? graph.edges.length > 0 : target < graph.edges.length, GRAPH_LINES)
