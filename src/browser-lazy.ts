@@ -5,6 +5,7 @@ import type { RenderOptions } from './types.ts'
 import { detectBrowserBuiltinFamilyFromFirstLine, type BrowserBuiltinFamilyId } from './browser-lazy/generated/catalog.ts'
 import { mermaidFirstLine } from './mermaid-source-wrapper.ts'
 import { captureGraphicalSelection, type FamilyStagedGraphicalResolver } from './render-options-snapshot.ts'
+import { ELK_WITH_FAMILY } from './browser-lazy/elk-with-family.ts'
 
 type FamilyModule = { default: FamilyDescriptor; resolveNativeGraphicalRenderer?: FamilyStagedGraphicalResolver }
 type FamilyLoader = () => Promise<FamilyModule>
@@ -27,15 +28,7 @@ const FAMILY_LOADERS: Readonly<Record<BrowserBuiltinFamilyId, FamilyLoader>> = O
   ishikawa: () => import('./browser-lazy/families/ishikawa.ts'),
   block: () => import('./browser-lazy/families/block.ts'),
   flowchart: () => import('./browser-lazy/families/flowchart.ts'),
-  // Nearly every State render asks for ELK once placement first needs it,
-  // after the family module and render core have arrived: one more round trip.
-  // State pages fetch it beside the family module instead (decision 92(6));
-  // the render still asks, and finds it fetched. A failed early fetch is
-  // ignored here; the render's own ask reports it.
-  state: () => {
-    import('./elk-layered/kernel/layout.ts').catch(() => undefined)
-    return import('./browser-lazy/families/state.ts')
-  },
+  state: () => import('./browser-lazy/families/state.ts'),
   sequence: () => import('./browser-lazy/families/sequence.ts'),
   timeline: () => import('./browser-lazy/families/timeline.ts'),
   class: () => import('./browser-lazy/families/class.ts'),
@@ -52,6 +45,14 @@ const FAMILY_LOADERS: Readonly<Record<BrowserBuiltinFamilyId, FamilyLoader>> = O
   sankey: () => import('./browser-lazy/families/sankey.ts'),
   c4: () => import('./browser-lazy/families/c4.ts'),
 } satisfies Record<BrowserBuiltinFamilyId, FamilyLoader>)
+
+/** A family's module, with ELK beside it where its render will ask for ELK
+ * (`ELK_WITH_FAMILY`). A failed early fetch is ignored here; the render's own
+ * ask reports it. */
+function loadFamily(familyId: BrowserBuiltinFamilyId): Promise<FamilyModule> {
+  if (ELK_WITH_FAMILY.has(familyId)) import('./elk-layered/kernel/layout.ts').catch(() => undefined)
+  return FAMILY_LOADERS[familyId]()
+}
 
 export class BrowserFamilyDetectionError extends Error {
   readonly code = 'UNSUPPORTED_FAMILY'
@@ -84,7 +85,7 @@ export async function renderMermaidSVGWithReceiptAsync(source: string, options: 
   const stagedSelection = captureGraphicalSelection()
   options = snapshotAsyncRenderOptions(options)
   try {
-    const [family, { renderLoadedFamilySvgWithReceipt }] = await Promise.all([FAMILY_LOADERS[familyId](), import('./browser-lazy/render-core.ts')])
+    const [family, { renderLoadedFamilySvgWithReceipt }] = await Promise.all([loadFamily(familyId), import('./browser-lazy/render-core.ts')])
     return renderLoadedFamilySvgWithReceipt(source, options, family.default, stagedSelection, family.resolveNativeGraphicalRenderer)
   } finally { releaseAsyncRenderOptions(options) }
 }
