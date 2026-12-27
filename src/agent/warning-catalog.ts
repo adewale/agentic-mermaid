@@ -285,13 +285,13 @@ export const WARNING_CATALOG: Readonly<Record<WarningCode, WarningDescription>> 
   },
   INEFFECTIVE_CONFIG: {
     summary:
-      "A Mermaid config field has no effect on this family's geometry or paint: it is accepted for config-shape compatibility but not wired (e.g. Journey's sequence-era fields `boxMargin`, `rightAngles`, …), unknown to the family's config section, or given an invalid value. Payload names the `field`. Accepting-and-ignoring silently misleads migrating users; this lint says so.",
-    guideNote: "a Mermaid config field has no effect on this family's output — it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value (the warning names the field)",
-    what: 'a Mermaid config field has no effect on this family’s geometry or paint: it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value.',
-    triggers: 'Copying configuration between diagram families, using a documented upstream option that this deterministic renderer has not wired, supplying an unknown field under a known family section, or giving a field a value of the wrong type or range. The warning names the exact field.',
+      "A Mermaid config field has no effect on this family's geometry or paint: it is accepted for config-shape compatibility but not wired (e.g. Journey's sequence-era fields `boxMargin`, `rightAngles`, …), unknown to the family's config section, or given an invalid value. Also an authored style value that cannot be used, in a style that applies to nothing drawn (an unused `classDef`, a `linkStyle` past the last link); the same value on something drawn is `RENDER_FAILED`. Payload names the `field`. Accepting-and-ignoring silently misleads migrating users; this lint says so.",
+    guideNote: "a Mermaid config field has no effect on this family's output — it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value, or an unused style holds a value that cannot be drawn (the warning names the field)",
+    what: 'a Mermaid config field has no effect on this family’s geometry or paint: it was accepted for compatibility but is not wired, is unknown to the family, or has an invalid value. Also reported for an authored style value that cannot be used, when the style applies to nothing drawn.',
+    triggers: 'Copying configuration between diagram families, using a documented upstream option that this deterministic renderer has not wired, supplying an unknown field under a known family section, or giving a field a value of the wrong type or range. In the source, a value such as <code>fill:notacolor</code> in a <code>classDef</code> nothing uses. The warning names the exact field.',
     fix: 'Remove the inert field, correct an invalid value, move the setting under the family that supports it, or use a wired render option. Do not rely on the accepted value until verify stops reporting it.',
     example: '---\nconfig:\n  flowchart:\n    madeUpKey: 1\n---\nflowchart LR\n  A --> B',
-    origins: ['config'],
+    origins: ['source', 'config'],
   },
   LOW_CONTRAST: {
     summary:

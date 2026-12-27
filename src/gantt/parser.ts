@@ -325,6 +325,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
   if (parserObservationActive('gantt')) observeParserMutation('gantt', 'initialize', model)
   const seenIds = new Set<string>()
   let currentSection = 0
+  let todayPayload: string | undefined
 
   for (const statement of readGanttStatements(lines.slice(1))) {
     const lineNo = statement.startLine + 1
@@ -362,7 +363,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
           if (parserObservationActive('gantt')) observeParserMutation('gantt', 'appendIncludes', tokens, { line: lineNo, unit: 'normalized' })
           break
         }
-        case 'todayMarker': model.todayMarker = value.toLowerCase() === 'off' ? { off: true } : { off: false, style: value }; break
+        case 'todayMarker': model.todayMarker = { off: value.toLowerCase() === 'off' }; todayPayload = model.todayMarker.off ? undefined : value; break
         case 'weekday': model.weekStart = value.toLowerCase() as GanttWeekday; break
         case 'weekend': model.weekendStart = value.toLowerCase() as 'friday' | 'saturday'; break
       }
@@ -401,8 +402,11 @@ export function parseGanttModel(lines: string[]): GanttModel {
     }
   }
 
-  // Admit authored marker paint before output or clock selection can skip it.
-  if (model.todayMarker?.style !== undefined) parseTodayMarkerStyle(model.todayMarker.style)
+  // Only the last directive styles the marker, so only its values are admitted.
+  if (todayPayload !== undefined) {
+    model.todayMarker!.style = parseTodayMarkerStyle(todayPayload)
+    if (parserObservationActive('gantt')) observeParserMutation('gantt', 'set:todayMarkerStyle', model.todayMarker!.style)
+  }
   return model
 }
 

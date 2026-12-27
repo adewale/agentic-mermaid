@@ -101,8 +101,9 @@ export function readThemeValue(vars: MermaidThemeVariables | undefined, ...keys:
 /**
  * Resolve inline node styles from Mermaid classDef/class/style directives.
  * Class styles are applied first; explicit style directives override them.
- * Every directive was admitted where its family read the graph
- * (checkAllGraphAuthoredStyles), so the resolver reads them as they are.
+ * Every directive that applies to something in the graph was admitted where
+ * its family read it (checkAllGraphAuthoredStyles), so the resolver reads
+ * them as they are.
  */
 export function resolveNodeInlineStyle(
   nodeId: string,
