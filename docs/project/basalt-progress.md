@@ -97,6 +97,28 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-27 — Typed edits: Class members Mermaid can read; Gantt dates with a colon (decision 90)
+
+- Merge of `basalt/edit-fixes` `aeed27214`, found by the real-usage benchmark's
+  edit generator. A source-preserving `add_member` copied a neighbouring
+  `Name : member` line, writing `BankAccount : +status: String`, which Mermaid
+  12.2.0 and 13 reject; it now writes the class block when Mermaid's single-line
+  rule (no `:` or `;` in the text) rejects the line. The rejected-syntax rules
+  moved to `src/agent/upstream-rejected-syntax.ts`, shared with `verify`. Gantt
+  task dates may contain `:` (Mermaid reads task data as `:[^#\n;]+`); `,`,
+  `#`, `;`, `%%` and line breaks are still refused.
+- Integration machine, against `c06d12aa9`: typecheck, lint; units 21,215 pass;
+  ci-local 31 of 32 (the usual Firefox/WebKit rows); packed build; digest
+  unchanged; 80 agent, MCP and edit test files 2,691 pass; verify output
+  identical over the 656 real diagrams in three spellings each and over 5,132
+  edited sources; SVG, receipts, layout and verify identical in 16 looks.
+  Edit generator outputs rejected by Mermaid 12.2.0, among originals Mermaid
+  accepts: 14 to 0 (the remaining 8 are in a Swimlane fixture whose own header
+  Mermaid rejects). Generated Class adds rejected 564 to 0 of 714; Gantt dates
+  in three formats 0 rejected. Gzip index +1,036 B, within budget (the editor
+  now imports the whole rule table). Integrator: repo typecheck, digest
+  `941988ad53012461`. Not run: Firefox, WebKit, test:mermaid-modern, Node 24.
+
 ### 2026-12-27 — Batch 10: review rounds 34 and 36, heap fit, receipts on demand, G7 against the reference
 
 - Merges of `basalt/construct` `cb3bb807a` and `basalt/g7-reference`
