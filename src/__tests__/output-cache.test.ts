@@ -13,8 +13,9 @@ import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verify
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
-import { verifyEvidenceEnabled } from '../output-cache.ts'
+import { verifyEvidenceEnabled, verifyEvidenceLazy } from '../output-cache.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
+import { sceneAssertionsEnabled } from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
@@ -214,6 +215,84 @@ test('verification upgrades earlier uncertified answers without sharing caller-o
       expect(json(read(true))).toEqual(expected)
     })
     if (verifyEvidenceEnabled()) expect(layouts).toBe(1)
+  })
+})
+
+const lazyTest = test.skipIf(!verifyEvidenceLazy())
+
+function trackProofWork(run: (work: { layouts: number; checks: number; rerenders: number }) => void) {
+  const work = { layouts: 0, checks: 0, rerenders: 0 }
+  withPerformanceObserver(event => {
+    if (event.kind !== 'work') return
+    if (event.owner === 'request-layout') work.layouts += event.units
+    if (event.owner === 'paint-certification') work.checks += event.units
+    if (event.owner === 'certificate-rerender') work.rerenders += event.units
+  }, () => run(work))
+}
+
+// A staged SVG has its own paint. Under the test preload the ordinary layout
+// uses the already checked Scene. In production it has its own direct paint.
+lazyTest('verified outputs check each drawing only on demand, once, in either receipt order', () => {
+  const checks = { svg: 1, layout: sceneAssertionsEnabled() ? 0 : 1 }
+  for (const certify of [false, true]) for (const first of ['svg', 'layout'] as const) {
+    const source = `flowchart LR\n Alpha[wide 界] --> |caption| Omega\n%% ${first} first, certify ${certify}`
+    const outputs = (ask: boolean) => ({
+      svg: renderMermaidSVGWithReceipt(source, { certify: ask }),
+      layout: layoutMermaidWithReceipt(source, { certify: ask }),
+    })
+    const cold = withCache(false, () => outputs(true))
+    expect(cold.svg.receipt.layoutCertification?.status).toBe('unverified')
+    expect(cold.layout.receipt.layoutCertification?.status).toBe('unverified')
+    expect(json(cold.svg.receipt.layoutCertification)).not.toBe(json(cold.layout.receipt.layoutCertification))
+    withCache(true, () => trackProofWork(work => {
+      const verified = verifyMermaid(source)
+      expect(verified.ok).toBe(true)
+      scribble(verified.layout)
+      scribble(verified.layoutCertification)
+      expect(work).toEqual({ layouts: 1, checks: 1, rerenders: 0 })
+      const actual = outputs(certify)
+      scribble(actual.layout.layout)
+      for (const { receipt } of Object.values(actual)) scribble(receiptWithoutCertification(receipt))
+      let paid = certify ? 1 + checks.svg + checks.layout : 1
+      expect(work).toEqual({ layouts: 1, checks: paid, rerenders: 0 })
+      for (const name of [first, first === 'svg' ? 'layout' : 'svg'] as const) {
+        const receipt = actual[name].receipt
+        const proof = receipt.layoutCertification
+        expect(json(proof)).toBe(json(cold[name].receipt.layoutCertification))
+        expect(receipt.layoutCertification).toBe(proof)
+        if (!certify) paid += checks[name]
+        expect(work).toEqual({ layouts: 1, checks: paid, rerenders: 0 })
+        scribble(proof)
+      }
+      expect(json(outputs(!certify))).toBe(json(cold))
+      expect(work).toEqual({ layouts: 1, checks: paid, rerenders: 0 })
+    }))
+  }
+})
+
+lazyTest('late receipts fall back to their own requests after newer verifications replace the drawing', () => {
+  const source = 'flowchart LR\n Old[wide 界 text] --> Tail'
+  const receipts = (text: string, certify = false) => [
+    renderMermaidSVGWithReceipt(text, { certify }).receipt,
+    layoutMermaidWithReceipt(text, { certify }).receipt,
+  ]
+  const expected = withCache(false, () => json(receipts(source, true)))
+  withCache(true, () => {
+    expect(verifyMermaid(source).ok).toBe(true)
+    const held = receipts(source)
+    let latest = ''
+    for (let i = 0; i < 10; i++) {
+      latest = `flowchart LR\n New${i} --> End${i}`
+      expect(verifyMermaid(latest).ok).toBe(true)
+    }
+    trackProofWork(work => {
+      expect(json(held)).toBe(expected)
+      expect(json(held)).toBe(expected)
+      expect(work).toEqual({ layouts: 2, checks: 2, rerenders: 2 })
+      // A stale read cannot displace the current drawing.
+      for (const receipt of receipts(latest)) expect(receipt.layoutCertification?.status).toBe('passed')
+      expect(work.layouts).toBe(2)
+    })
   })
 })
 
