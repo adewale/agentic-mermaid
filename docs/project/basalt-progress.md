@@ -100,6 +100,43 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-27 — Flowchart and State pages open level with Main on a slow connection
+
+- Found by the browser real-usage benchmark (`basalt/usage-browser`
+  `5a6c2ec87`, timing machine, Chromium 4G profile: 170 ms round trip,
+  9/1.5 Mbit/s): Flowchart and State pages opened 120-370 ms slower than Main
+  `78dc57487` while every other family, and every page on a local connection,
+  opened faster. Cause (integration machine, CDP request timings and
+  initiators): the lazy family modules fetched Basalt through a dynamic
+  `import()` only after the family module and render core had loaded, and its
+  15 static chunks only after that, two sequential round trips Main does not
+  make (7 levels after the HTML against Main's 5). Bytes did not explain it:
+  59 KB more is about 54 ms on that link.
+- Merge of `basalt/lazy-depth` `60913dcd3`: `browser-lazy/families/flowchart.ts`
+  and `state.ts` import `renderStagedGraph` statically;
+  `browser-lazy/native-graphical.ts` and `basalt/flowchart-state-layout.lazy.ts`
+  deleted with their readers in the build scripts and render core. The
+  lazy-native lifecycle test now fails the first load of Basalt's module and
+  checks the render rejects, nothing is admitted or written, and the next
+  request loads it again (red on the old code and on a loader that keeps a
+  failed result).
+- Integration machine, against `36d9ca217`: time to first SVG on 4G, median
+  of 7: State 1,950 to 1,576 ms (Main 1,551) and 2,041 to 1,699 (Main 1,697);
+  Flowchart 1,678 to 1,299 (Main 1,530) and 2,215 to 1,845 (Main 1,850). No
+  family of the 33 gets deeper against the base or Main. Units 21,209 pass;
+  ci-local 30 of 31 (the usual Firefox/WebKit row); packed build lazy = sync
+  over 656 diagrams in 4 option sets; a failed chunk download in Chromium
+  recovers on the next render, as before; `check:browser-lazy` passes with
+  unchanged budgets. Requests: Flowchart, State, Agentflow and Swimlane 5
+  fewer; brotli -2.5 KB for each of those four; Event Modeling, Sequence,
+  Packet, ZenUML, Class and Requirement +1.0 to +1.6 KB brotli from chunk
+  regrouping (about 1 ms at 9 Mbit/s). The synchronous entries shrink: index
+  -2.8 KB, svg -3.1 KB, ascii -1.2 KB gzip. Integrator: repo typecheck,
+  digest `941988ad53012461`.
+- `check:browser-lazy` budgets bytes and requests, not sequential depth, so
+  it passed this regression (32 requests against a ceiling of 43); whether to
+  add a depth ceiling is with the owner.
+
 ### 2026-12-27 — Batch 11: ER work budgets, the internal switch removed, one staging predicate (decision 89); add_member reopens at the first rejected line (R39-1)
 
 - Merge of `basalt/kit-cutover` `f60e9ac7c`. ER charges only work its layout
