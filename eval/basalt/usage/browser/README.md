@@ -77,15 +77,16 @@ git clone https://github.com/adewale/agentic-mermaid.git && cd agentic-mermaid
 git checkout basalt/usage-browser
 bun install --frozen-lockfile
 bunx playwright install chromium            # or pass --chromium <path>
-bun eval/basalt/usage/sequences.ts --out ../am-usage-browser/sequences.jsonl
-bun eval/basalt/usage/browser/run.ts --quick --edits ../am-usage-browser/sequences.jsonl   # smoke, minutes
-bun eval/basalt/usage/browser/run.ts --edits ../am-usage-browser/sequences.jsonl           # full
+bun eval/basalt/usage/browser/run.ts --quick   # smoke: minutes, not a result
+bun eval/basalt/usage/browser/run.ts           # full
 ```
 
-`eval/basalt/usage/sequences.ts` is the sibling edit-sequence generator; any
-file in the frozen format works. Without `--edits` only page-open is measured.
-The full run is five page-open rounds (three of them also under `4g`, three also with the live preview) over 64 page-open
-diagrams and ten arms; expect a few hours. Results go to
+Without `--edits` the runner writes the edit sequences with
+`eval/basalt/usage/sequences.ts` (its `--quick` set in quick mode) into the
+work directory; `--edits <file.jsonl>` takes any file in the frozen format.
+The full run is five page-open rounds (three of them also under `4g`, three
+also with the live preview) over 64 page-open diagrams, about 640 edit
+sequences and ten arms; expect three to four hours. Results go to
 `../am-usage-browser/results/<UTC stamp>/`: `raw.jsonl` (every sample),
 `meta.json` (revisions, versions, entry hashes, Chromium, machine, load
 average at start and end), `summary.json` and `report.md`. Rebuild the report
