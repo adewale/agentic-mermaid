@@ -21,7 +21,8 @@ import { finishRouteContracts } from './finish.ts'
 import { translateRouteOrigin } from './origin.ts'
 import { placeRouteStateNotes } from './notes.ts'
 import { type RouteStorage } from './model.ts'
-import { independentPlanEligible, rejectCoupledPlan } from '../plan/admit.ts'
+import { independentPlanEligible, rejectCoupledPlan, componentPlanEligible, touchesGroupWall } from '../plan/admit.ts'
+import { captureComponentInput, restoreRouteComponents } from '../plan/components.ts'
 import { reservePlanInk } from '../plan/ink.ts'
 import { planRouteGaps, releaseGapFrame } from '../plan/planner.ts'
 import { closeDeclinedRoutes } from '../plan/close.ts'
@@ -113,7 +114,8 @@ export function runRouteGraphStages(state: RouteStorage, tracks?: ParallelTracks
   if (planner !== 'off' && planner !== 'floor' && state.features.edges) {
     const construction = gapPlannerConstruction()
     const guard = planner === 'skip' && construction.has('guard')
-    if (!guard || independentPlanEligible(state)) {
+    const component = construction.has('components') && construction.has('rawsides')
+    if (!guard || (component ? componentPlanEligible(state) : independentPlanEligible(state))) {
       const frame = guard ? state.checkpoint() : undefined
       const chosen = runPlannedRouteGraphStages(state, planner, construction, tracks)
       if (chosen) {
@@ -209,11 +211,21 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
     if (fans) stage(() => emitRouteFanouts(state))
     observeRouteStage('applySymmetricFanoutEmissions', state, fans)
   }
+  // Component recovery reads the original (unbundled) immutable paths.
+  const entry = mode === 'skip' && construct.has('components') && construct.has('rawsides') ? captureComponentInput(state) : undefined
   const plan = planRouteGaps(state, construct)
-  if (mode === 'skip' && construct.has('guard') && rejectCoupledPlan(plan)) {
+  const components = entry && restoreRouteComponents(state, entry, plan)
+  if (components) observeRouteStage('construct:components', state)
+  const guarded = mode === 'skip' && construct.has('guard')
+  if (guarded && (components
+    ? components.restored.length === state.edges.length ||
+      (plan.unsafeFace && !state.groups.length) ||
+      (plan.unsafeFace && !components.restored.length)
+    : rejectCoupledPlan(plan))) {
     releaseGapFrame(state)
     return undefined
   }
+  if (components?.restored.length && (guarded || construct.has('cbundle'))) bundleRoutePaths(state)
   stage(() => clipRouteShapes(state))
   observeRouteStage('gapPlanner', state)
   const parallel = keepingRoutes<ReturnType<typeof routeParallelLanes>>(state, () => routeParallelLanes(state, tracks), { ran: true, tracksSeated: false })
@@ -223,6 +235,7 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   let titleBandRepairs = 0
   const subjects = new Set<number>()
   for (let at = 0; at < state.edges.length; at++) if (!decidedByPlan(plan.status[at])) subjects.add(at)
+  if (components) for (const i of components.restored) subjects.add(i)
   if (construct.has('contracts')) { stage(() => runRouteContractStage(state, parallel)); observeRouteStage('construct:contracts', state) }
   if (construct.has('declined')) {
     // Keep final claim production and the ordinary metric budget on both
@@ -238,6 +251,7 @@ function runPlannedRouteGraphStages(state: RouteStorage, mode: Exclude<GapPlanne
   if (construct.has('clipped')) { if (!ink?.stillClear()) seatClippedRouteCaptions(state); observeRouteStage('construct:clipped', state) }
   if (construct.has('finish')) { stage(() => runRouteFinishingStage(state)); observeRouteStage('construct:finish', state) }
   if (direct) releaseGapFrame(state)
+  if (guarded && components && touchesGroupWall(state)) return undefined
   if (mode !== 'skip') titleBandRepairs = runRouteDetectors(state, parallel, mode, construct.has('declined')) || titleBandRepairs
   translateRouteOrigin(state, state.setup.layoutPadding, state.setup.style)
   observeRouteStage('translateGeometryToNonNegativeOrigin', state)

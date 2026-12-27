@@ -35,3 +35,43 @@ export function rejectCoupledPlan(plan: GapPlanReport): boolean {
   return Boolean(plan.unsafeFace) || plan.status.some(status => status.startsWith('feedback:') ||
     status === 'kept:backward' || status === 'kept:terminal' || status === 'kept:repeated')
 }
+
+/** Guard ownership in the component prototype. A reciprocal caption pair
+ * needs a decision across both faces, as do ungrouped competing captions.
+ * Fixed frames give multi-rank paths separate channels in grouped layouts.
+ * A self-loop or an explicit curve has no two-face gap ordering. */
+export function componentPlanEligible(state: RouteStorage): boolean {
+  if (!state.ownsLayoutInputs() || customTextMeasurementActive()) return false
+  const captions = new Map<string, Set<string>>()
+  for (const { presentation: e } of state.edges) {
+    if (e.curve || e.source === e.target) return false
+    if (!e.label) continue
+    if (captions.get(e.source)?.has(e.target)) return false
+    const sources = captions.get(e.target)
+    if (sources && !state.groups.length) return false
+    if (sources) sources.add(e.source)
+    else captions.set(e.target, new Set([e.source]))
+  }
+  return true
+}
+
+/** A parallel run within the border clearance must not be accepted just
+ * because it avoids the group's title. Perpendicular entries remain legal. */
+export function touchesGroupWall(state: RouteStorage): boolean {
+  if (!state.groups.length) return false
+  const frames = state.groups.map(g => state.box(g.box))
+  for (const e of state.edges) {
+    if (e.presentation.style === 'invisible') continue
+    const route = state.pathPoints(e.path)
+    for (let i = 1; i < route.length; i++) {
+      const p = route[i - 1]!, q = route[i]!
+      for (const f of frames) {
+        if (Math.abs(p.x - q.x) < 0.01 && (Math.abs(f.x - p.x) < 4 || Math.abs(f.right - p.x) < 4) &&
+          Math.min(f.bottom, Math.max(p.y, q.y)) - Math.max(f.y, Math.min(p.y, q.y)) > 6) return true
+        if (Math.abs(p.y - q.y) < 0.01 && (Math.abs(f.y - p.y) < 4 || Math.abs(f.bottom - p.y) < 4) &&
+          Math.min(f.right, Math.max(p.x, q.x)) - Math.max(f.x, Math.min(p.x, q.x)) > 6) return true
+      }
+    }
+  }
+  return false
+}
