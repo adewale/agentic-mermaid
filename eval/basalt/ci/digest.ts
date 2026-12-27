@@ -2,9 +2,8 @@
 // then warm) through the public SVG API of the checkout given.
 // Usage: bun eval/basalt/ci/digest.ts <checkout> [current|default|basalt]   (default `default`, what ships; pipelines.ts)
 // A change meant to keep output unchanged must print the digest its base prints
-// (6025a75ffcc61603 over 1,312 renders since `classDef default` styles every node,
-// plan decision 92(11), which changed mermaid-6131; 941988ad53012461 before that,
-// from decision 11; 4bb43c9418b7690f before that, from decision 39), with errors 0.
+// (the value recorded once as FROZEN in eval/basalt/ci/lane-check.sh, decision
+// 93(7); a change meant to alter output updates it there), with errors 0.
 import { resolve } from 'node:path'
 import { pipelineNamed, pipelinesOf } from '../pipelines.ts'
 

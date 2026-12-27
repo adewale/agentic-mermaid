@@ -2593,6 +2593,34 @@ Mermaid. (13) Not done: families do not refuse more style values once used than 
 stay dropped with a warning. The construct lane's pushes still need the owner's yes in that
 lane's own session.
 
+**93. How the lanes, review and measurement work together (owner, 27 December, about
+21:00 UTC: "Do all 7 suggestions").** The integrator listed seven changes after review
+rounds 41-43 each found defects in work merged hours earlier, a lane's checks missed a
+Mindmap content loss that a generated-input differential found, a finished fix waited on
+one CI machine's serial queue, and two of the integrator's own recommendations rested on
+unchecked premises. Adopted:
+1. A lane change to how a family's source is read or written is reviewed on the lane head
+   before it merges; the scheduled round then covers what merged since.
+2. Such a lane runs `eval/basalt/ci/reader-diff.ts` (base `origin/basalt-backend`,
+   candidate its head; generated mutations of real diagrams, checked against Mermaid
+   12.2.0) before pushing and reports each invariant class with its count.
+3. A candidate merges once its correctness checks pass on the exact head offered: the
+   full unit suite and the answer-equality sets. Call-order and other timing runs follow
+   the merge as confirmation, and a timing that fails reverts it. (On 27 December the
+   agent-step candidate failed its unit suite, so it is held regardless.)
+4. The timing machine publishes its results to a results-only branch, as the perf check
+   does; a remote session's new branch still needs the owner's yes typed in that session.
+5. Before putting a recommendation to the owner, the integrator checks any Mermaid premise
+   against the pinned 12.2.0 reference and the recommendation against the open decisions,
+   and updates "Resume here" in the progress log at every merge.
+6. Rules and choices that bind a lane live in the repository (this plan, the lane rules,
+   the review log); a message names the file and commit, and the lane's report quotes the
+   commit it read.
+7. The hourly watch reads each lane's state (active, waiting for CI, done, held), so a
+   finished or waiting lane is not reported stale or dead; the expected corpus digest lives
+   once, as `FROZEN` in `eval/basalt/ci/lane-check.sh`, and a change meant to alter output
+   updates it in the same commit, naming the real diagrams that changed.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
