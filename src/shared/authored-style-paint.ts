@@ -11,6 +11,9 @@ const PAINT_PROPERTIES = ['fill', 'stroke', 'color'] as const
 
 export interface StylePaint { property: string; value: string }
 
+/** Line properties the Scene refuses when a family draws with a bad value. */
+export type DrawnLineProperty = 'stroke-width' | 'stroke-dasharray'
+
 /** The first paint in an authored style that is not a CSS color the scene can
  *  draw (a malformed hex such as `#12345`, `url(…)`, or injected markup). */
 export function unsafeStylePaint(style: Readonly<Record<string, string>>): StylePaint | undefined {
@@ -58,13 +61,17 @@ export function unsafeStylePaintError(subject: string, paint: StylePaint, direct
  *  property and the value; scene validation, which still backs the color
  *  check, can only name a scene path. A directive that applies to nothing
  *  drawn (`applies` is false) refuses nothing: the drawing is the same
- *  without it, so its bad values are reported to verify. */
-export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> | undefined>(style: T, directive: string, applies: () => boolean = () => true): T {
+ *  without it, so verify is told of each value the family would refuse once
+ *  the style is used, `drawn` naming the line properties it hands the Scene. */
+export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> | undefined>(style: T, directive: string, applies: () => boolean = () => true, drawn: readonly DrawnLineProperty[] = []): T {
   if (!style) return style
   const paint = unsafeStylePaint(style), width = style['stroke-width']
   // Only a report or a refusal needs to know what the directive applies to.
   if ((unusedStyles || paint || width !== undefined && strokeWidthPastExtent(width)) && !applies()) {
-    if (unusedStyles) for (const { property, value } of unusableStyleValues(style)) reportUnusedStyle(directive, property, value)
+    if (unusedStyles) for (const [property, value] of Object.entries(style)) {
+      if (unsafeStylePaint({ [property]: value }) || property === 'stroke-width' && strokeWidthPastExtent(value)
+        || drawn.includes(property as DrawnLineProperty) && !drawableLineValue(property as DrawnLineProperty, value)) reportUnusedStyle(directive, property, value)
+    }
     return style
   }
   if (paint) throw unsafeStylePaintError(directive, paint, directive)
@@ -90,20 +97,11 @@ export function reportUnusedStyle(directive: string, property: string, value: st
   })
 }
 
-/** Every value of a style the Scene, or a text reader, would refuse. */
-function unusableStyleValues(style: Readonly<Record<string, string>>): StylePaint[] {
-  const problems: StylePaint[] = []
-  for (const property of ['fill', 'stroke', 'color', 'stroke-width', 'stroke-dasharray', 'font-size', 'font-weight']) {
-    const value = style[property]
-    if (value === undefined) continue
-    const diagnostics: SceneValidationDiagnostic[] = []
-    if (property === 'stroke-width') validatePaint({ strokeWidth: value }, '', diagnostics)
-    if (property === 'stroke-dasharray') validatePaint({ strokeDasharray: value }, '', diagnostics)
-    if (diagnostics.length || unsafeStylePaint({ [property]: value }) || property === 'stroke-width' && strokeWidthPastExtent(value)
-      || property === 'font-size' && !usableFontSize(value)
-      || property === 'font-weight' && !/^(?:normal|bold|bolder|lighter)$/i.test(value) && !(Number(value) >= 1 && Number(value) <= 1000)) problems.push({ property, value })
-  }
-  return problems
+/** Whether the Scene draws a line with this authored value. */
+function drawableLineValue(property: DrawnLineProperty, value: string): boolean {
+  const problems: SceneValidationDiagnostic[] = []
+  validatePaint(property === 'stroke-width' ? { strokeWidth: value } : { strokeDasharray: value }, property, problems)
+  return problems.length === 0
 }
 
 /** Whether text can be measured at an authored size, read as `parseFloat`

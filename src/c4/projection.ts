@@ -29,11 +29,11 @@ export function c4Direction(body: C4Body): C4Direction {
 }
 /** Internal routing adapter only. C4Body remains the authored model. */
 export function projectC4Graph(body: C4Body, config: C4Config = resolveC4Config()): MermaidGraph {
-  // A tag no visible legend lists reaches the drawing only through the
-  // elements and relationships that carry it.
-  const legend = body.legend?.entries ?? []
-  for (const item of [...body.elements, ...body.boundaries, ...body.relationships, ...legend]) {
-    const style = item.style, applies = () => body.legend?.visible === true || !(legend as unknown[]).includes(item)
+  for (const item of [...body.elements, ...body.boundaries, ...body.relationships, ...(body.legend?.entries ?? [])]) {
+    // A tag reaches the drawing through a visible legend, or through an
+    // element, boundary or relationship that carries it.
+    const style = item.style, applies = () => !('tag' in item) || body.legend?.visible === true
+      || (item.kind === 'relationship' ? body.relationships : [...body.elements, ...body.boundaries]).some(carrier => carrier.tags.includes(item.tag))
     checkedAuthoredStyle({ ...(style.bgColor === undefined ? {} : { fill: style.bgColor }), ...(style.borderColor === undefined && style.lineColor === undefined ? {} : { stroke: style.borderColor ?? style.lineColor! }), ...(style.fontColor === undefined && style.textColor === undefined ? {} : { color: style.fontColor ?? style.textColor! }) }, `C4 ${item.id}`, applies)
   }
   const identities = planC4Identity(body)

@@ -58,6 +58,6 @@ export function parseTreemapDiagram(input: string | readonly string[]): TreemapB
       remaining = suffix.slice(rowIndent)
     }
   }
-  for (const { name, style } of definitions) checkedAuthoredStyle(style, `classDef ${name}`, () => body.nodes.some(node => node.className === name))
+  for (const { name, style } of definitions) checkedAuthoredStyle(style, `classDef ${name}`, () => body.nodes.some(node => node.className === name), ['stroke-width'])
   return body
 }
