@@ -361,15 +361,18 @@ read **Breaking changes** before upgrading.
   no longer fails the render when it applies to nothing drawn: an unused
   `classDef`, a `linkStyle` past the last link, a style for an undeclared
   State state or Requirement card, a class only Block spaces take, or a C4 tag
-  no element or visible legend uses. The diagram draws exactly as without the
-  directive, and `verify` names it (`INEFFECTIVE_CONFIG`, field
+  no element, relationship or visible legend uses. The diagram draws exactly
+  as without the directive, and `verify` names it (`INEFFECTIVE_CONFIG`, field
   `classDef hot.fill`). The same value on anything drawn is still refused.
 
 - **A Gantt `todayMarker` style is read once, whatever the date.** A
-  `stroke-dasharray`, `opacity` or `stroke-width` the today line cannot be
-  drawn with is now refused in every output and by `verify` (`RENDER_FAILED`,
-  origin `source`). Before, it failed only an SVG or PNG whose date fell
-  inside the chart, as a bad `stroke` already did for every date.
+  `stroke-dasharray`, `opacity` or `stroke-width` made of plain characters
+  that is not a value the today line can be drawn with (`opacity:1.5`,
+  `stroke-width:50%`) is now refused in every output and by `verify`
+  (`RENDER_FAILED`, origin `source`), as a bad `stroke` already was. Before,
+  it failed only an SVG or PNG whose date fell inside the chart.
+  A value starting with `-`, `+` or `.`, or holding a character such as `!`,
+  is still dropped with a warning, as before.
   `GanttModel.todayMarker.style` and the layout's `todayMarkerStyle` hold the
   admitted declarations (`{ applied, ignored }`) instead of the source text.
 
