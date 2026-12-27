@@ -51,7 +51,7 @@ import { withRequestLocalCaches } from './shared/request-local.ts'
 import { xmlCarriableText } from './shared/text-controls.ts'
 import { escapeDisplayText } from './multiline-utils.ts'
 import type { ScenePartCapture } from './scene/part-capture.ts'
-import { servingStagedRenderer, stagedGraphicalRenderer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
+import { servingStagedRenderer, stagedGraphicalRenderer, verifiedSvgProducer, type StagedGraphicalRenderer } from './render-options-snapshot.ts'
 import { graphicalStagingOutput } from './graphical-staging-policy.ts'
 
 export interface ResolvedGraphicalExecution {
@@ -361,15 +361,24 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * resolved inputs, so a request with other inputs never reads the entry. The
  * drawing is the one the ordinary pipeline writes (the staged writer and the
  * Scene drawing agree, and Scene checks and an asked certificate change no
- * byte). Its certificate is not kept: verify's records the work and viewport
- * of its own positioned path, which for most families differ from an
- * ordinary render's, so a later receipt reads its own, as it would after an
- * uncached render. An entry already kept, which may hold a certificate, stays.
+ * byte). Only evidence of the ordinary producer is kept. Verify's own
+ * positioned certificate may differ in both work and viewport.
  */
-export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[], layout: FamilyLayoutResult, ordinary?: PaintLayoutCertification): void {
   if (!verifyKeeping().svg) return
-  const key = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
-  if (key !== undefined) retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout) }, true)
+  const staged = servingStagedRenderer(stagedRendererFor(request))
+  const key = graphicalOutputKey(request, [staged, stagedGraphLayout()], sceneAssertionsEnabled())
+  if (key === undefined) return
+  let layoutCertification = ordinary
+  if (ordinary && staged) {
+    const produce = verifiedSvgProducer(staged)
+    if (!produce) return
+    layoutCertification = produce(request, layout, rendered.svg, ordinary)
+  }
+  retainGraphicalOutput(key, {
+    svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),
+    ...(layoutCertification ? { layoutCertification } : {}),
+  }, true)
 }
 
 function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {

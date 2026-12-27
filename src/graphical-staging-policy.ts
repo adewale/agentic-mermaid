@@ -15,7 +15,16 @@ export function graphicalStagingOutput(request: ResolvedRenderRequest): boolean 
  * Scene, so it declines a request that needs its Scene checked (verify,
  * strict). A replaced or extension family is not an owned one. */
 export function graphicalStagingEligible(request: ResolvedRenderRequest, ...families: readonly string[]): boolean {
+  return !sceneChecksRequested(request) && stagingBackendFor(request, families)
+}
+
+/** The same selection for a request with these inputs that verify did not mark. */
+export function ordinaryGraphicalStagingEligible(request: ResolvedRenderRequest, ...families: readonly string[]): boolean {
+  return request.renderOptions.layoutSafety !== 'strict' && stagingBackendFor(request, families)
+}
+
+function stagingBackendFor(request: ResolvedRenderRequest, families: readonly string[]): boolean {
   const { family, mode, backend } = resolvedRenderExecutionPlanOf(request)
   return families.includes(family.id) && isOwnedFamily(family) && graphicalStagingOutput(request) && mode === 'scene'
-    && !sceneChecksRequested(request) && backend?.inputName === 'default' && isOriginalEnrolledDefaultBackend(backend.backend)
+    && backend?.inputName === 'default' && isOriginalEnrolledDefaultBackend(backend.backend)
 }

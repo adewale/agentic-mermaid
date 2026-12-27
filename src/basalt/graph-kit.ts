@@ -14,3 +14,7 @@ import './families/class/install.ts'
 import './families/er/install.ts'
 import './families/swimlane/install.ts'
 import './families/usecase/install.ts'
+import { installVerifiedSvgProducer } from '../render-options-snapshot.ts'
+import { verifiedSvgCertification } from './graph/verified-svg.ts'
+
+installVerifiedSvgProducer(verifiedSvgCertification)

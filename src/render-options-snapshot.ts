@@ -124,6 +124,15 @@ export function captureStagingScope(): <T>(run: () => T) => T {
   return run => withScope(captured, run)
 }
 
+// Only the complete synchronous graph kit supplies this producer. A lazy
+// preview of another family need not load the graph writer or its parsers.
+type VerifiedSvgProducer = typeof import('./basalt/graph/verified-svg.ts').verifiedSvgCertification
+let verifiedSvg: VerifiedSvgProducer | undefined
+export function installVerifiedSvgProducer(producer: VerifiedSvgProducer): void { verifiedSvg = producer }
+export function verifiedSvgProducer(renderer: StagedGraphicalRenderer): VerifiedSvgProducer | undefined {
+  return renderer === graphKitRenderer ? verifiedSvg : undefined
+}
+
 export function stagedGraphicalRenderer(): StagedGraphicalRenderer | undefined {
   return scoped ?? (stagedRenderers.length ? graphKitRenderer : undefined)
 }

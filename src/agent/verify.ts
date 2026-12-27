@@ -20,7 +20,7 @@ import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
+import { verifyEvidenceEnabled, verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
 import { validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
@@ -444,9 +444,12 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
 function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
   const keeping = verifyKeeping()
   if (!keeping.svg && !keeping.layout) return
-  try { validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult) } catch { return }
-  retainVerifiedSvg(artifact.request, rendered, diagnostics)
-  retainVerifiedLayout(artifact)
+  const certify = verifyEvidenceEnabled() && keeping.layout && keeping.svg
+  try {
+    const ordinary = validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult, certify)
+    retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.layoutResult, ordinary)
+    retainVerifiedLayout(artifact, ordinary)
+  } catch { return }
 }
 
 /**
