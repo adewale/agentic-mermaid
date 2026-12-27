@@ -10,6 +10,10 @@ import { type BasaltFamily, type BasaltFamilyId, basaltFamily, installBasaltFami
 import { installStagedGraphLayout, type StagedGraphLayout, stagedGraphLayout } from '../basalt/scene/selection.ts'
 import type { PositionedDiagram } from '../types.ts'
 
+// The run has one mode. A name for a removed one, taken silently, would report
+// the default run as that mode's pass.
+if (process.env.AM_TEST_BACKEND !== undefined) throw new Error(`AM_TEST_BACKEND is set (${JSON.stringify(process.env.AM_TEST_BACKEND)}), but the unit suite has only one mode now: unset it`)
+
 class BasaltStandInError extends Error {
   override name = 'BasaltStandInError'
   constructor(slot: string) { super(`basalt/graph-kit.ts is loaded but installed nothing for ${slot}`) }
