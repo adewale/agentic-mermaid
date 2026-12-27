@@ -61,11 +61,14 @@ export interface LayoutOutput extends OutputEvidence {
   readonly layoutCertification?: PaintLayoutCertification
 }
 
-// Read once before the first request. The experimental path only populates
-// existing output entries. It never retains the live positioned drawing.
-const verifyEvidence = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AGENTIC_MERMAID_VERIFY_EVIDENCE === '1'
+// Eager and lazy are separate opt-in prototypes. Both require the normal
+// output cache and its eligibility decisions.
+const verifyEvidence = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AGENTIC_MERMAID_VERIFY_EVIDENCE
 export function verifyEvidenceEnabled(): boolean {
-  return verifyEvidence && performanceExperimentEnabled('output-cache')
+  return (verifyEvidence === '1' || verifyEvidence === 'lazy') && performanceExperimentEnabled('output-cache')
+}
+export function verifyEvidenceLazy(): boolean {
+  return verifyEvidence === 'lazy' && performanceExperimentEnabled('output-cache')
 }
 
 /** Which of its finished outputs verify keeps for later calls. */
@@ -96,6 +99,56 @@ const MAX_ENTRIES = 256
 const MAX_WEIGHT = 32 * 1024 * 1024
 // Graphical and layout keys are disjoint: a layout key names its output.
 const outputs = new WeightedLru<string, GraphicalOutput | LayoutOutput>(MAX_ENTRIES, MAX_WEIGHT)
+
+type DeferredProof = () => PaintLayoutCertification | undefined
+type Pending = {
+  owner: OutputOwner
+  produce: DeferredProof
+}
+
+// Keep evidence for just the current verify → read step. Only the private
+// LRU entries own geometry. Eviction, replacement and the next verification
+// release the association, even if a caller keeps its receipts indefinitely.
+let pending: WeakMap<GraphicalOutput | LayoutOutput, Pending> | undefined
+export function forgetVerifiedGeometry(): void { pending = undefined }
+
+function offerProof(key: string, owner: OutputOwner, produce?: DeferredProof): void {
+  if (!produce) return
+  const entry = outputs.get(key)
+  if (!entry || entry.layoutCertification) return
+  pending ??= new WeakMap()
+  pending.set(entry, { owner, produce })
+}
+
+/** A late reader captures only a key, never an entry or a producer. */
+export function lazyEvidenceFor(key: string): DeferredProof | undefined {
+  if (!pending || !verifyEvidenceLazy()) return undefined
+  return () => resolveProof(key)
+}
+
+function resolveProof(key: string): PaintLayoutCertification | undefined {
+  const stored = outputs.get(key)
+  if (!stored) return undefined
+  if (stored.layoutCertification) return evidenceCopy(stored.layoutCertification) as PaintLayoutCertification
+  const slot = pending?.get(stored)
+  if (!slot) return undefined
+  pending?.delete(stored)
+  let proof: PaintLayoutCertification | undefined
+  try { proof = slot.produce() } catch { return undefined }
+  if (!proof) return undefined
+  // The output is already private. Upgrade it without copying the layout
+  // again and charge the evidence against the normal weight limit.
+  if (outputs.get(key) === stored) {
+    const upgraded = { ...stored, layoutCertification: evidenceCopy(proof) as PaintLayoutCertification }
+    const bytes = 'svg' in upgraded ? upgraded.svg.length * 2 + residency(proof) : residency(upgraded)
+    const weight = key.length * 2 + 4096 + bytes
+    if (weight <= MAX_WEIGHT) {
+      outputs.set(key, upgraded, weight)
+      observeCache(slot.owner, 'store', 'replace')
+    } else observeCache(slot.owner, 'store-skipped', 'weight-limit')
+  }
+  return evidenceCopy(proof) as PaintLayoutCertification
+}
 
 // Small numbers for the objects a key must tell apart by identity: the
 // pipeline's staged producers, the family descriptor and the paint backend.
@@ -167,13 +220,14 @@ function shouldKeepExisting(key: string, incoming: GraphicalOutput | LayoutOutpu
 }
 
 /** Keep the cache's own copy of a finished render's output and evidence. */
-export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAbsent = false): void {
+export function retainGraphicalOutput(key: string, output: GraphicalOutput, ifAbsent = false, lazy?: DeferredProof): void {
   const kept = outputs.has(key)
-  if (ifAbsent && kept && shouldKeepExisting(key, output)) return
+  if (ifAbsent && kept && shouldKeepExisting(key, output)) return offerProof(key, 'graphical-output', lazy)
   const certificateBytes = output.layoutCertification && verifyEvidenceEnabled() ? residency(output.layoutCertification) : 0
   const weight = key.length * 2 + output.svg.length * 2 + 4096 + certificateBytes
   if (weight > MAX_WEIGHT) return observeCache('graphical-output', 'store-skipped', 'weight-limit')
   outputs.set(key, evidenceCopy(output) as GraphicalOutput, weight)
+  offerProof(key, 'graphical-output', lazy)
   observeCache('graphical-output', 'store', kept ? 'replace' : undefined)
 }
 
@@ -185,12 +239,16 @@ export function cachedLayoutOutput(key: string): LayoutOutput | undefined {
 }
 
 /** Charge the private copy including any certificate against the same limit. */
-export function retainLayoutOutput(key: string, output: LayoutOutput): void {
+export function retainLayoutOutput(key: string, output: LayoutOutput, lazy?: DeferredProof): void {
   const kept = outputs.has(key)
-  if (kept && shouldKeepExisting(key, output)) return
-  const copy = evidenceCopy(output) as LayoutOutput, weight = key.length * 2 + 4096 + residency(copy)
+  if (kept && shouldKeepExisting(key, output)) return offerProof(key, 'layout-output', lazy)
+  // Under lazy verification the caller receives the detached copy and
+  // the cache takes ownership of the original private projection.
+  const copy = lazy ? { ...output, layout: { ...output.layout } } : evidenceCopy(output) as LayoutOutput
+  const weight = key.length * 2 + 4096 + residency(copy)
   if (weight > MAX_WEIGHT) return observeCache('layout-output', 'store-skipped', 'weight-limit')
   outputs.set(key, copy, weight)
+  offerProof(key, 'layout-output', lazy)
   observeCache('layout-output', 'store', kept ? 'replace' : undefined)
 }
 
@@ -199,7 +257,7 @@ export function retainLayoutOutput(key: string, output: LayoutOutput): void {
  * array frozen exactly where the original was, so a cached answer is as
  * mutable as an uncached one and shares nothing with the cache or another
  * caller. */
-function evidenceCopy(value: unknown): unknown {
+export function evidenceCopy(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
   const copy = Array.isArray(value) ? value.map(evidenceCopy) : Object.fromEntries(Object.keys(value).map(key => [key, evidenceCopy((value as Record<string, unknown>)[key])]))
   return Object.isFrozen(value) ? Object.freeze(copy) : copy

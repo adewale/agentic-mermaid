@@ -1,7 +1,7 @@
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
-import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
+import { PaintLayoutCertificationError, renderedPaintCertification, retainRenderedPaintCertification } from '../scene/paint-certification.ts'
 import { uncertifiedLayoutWarnings } from './uncertified-layout.ts'
 import { layoutCostWarnings } from './layout-cost-warning.ts'
 import { deferredDependency } from '../layout/certification-error.ts'
@@ -20,9 +20,9 @@ import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { verifyEvidenceEnabled, verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
+import { evidenceCopy, forgetVerifiedGeometry, verifyEvidenceEnabled, verifyEvidenceLazy, verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
-import { validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
+import { lazyOrdinaryCertification, validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -204,6 +204,7 @@ function renderAndVerify(source: string, options: RenderOptions): GraphicalSvgAr
 }
 
 function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOptions, shared?: SharedVerificationRender): VerifyResult {
+  if (verifyEvidenceLazy()) forgetVerifiedGeometry()
   logToolInvocation('verify')
   let parsed: ReturnType<typeof parseRegisteredMermaid>
   try {
@@ -221,12 +222,21 @@ function verifyMermaidInternal(input: ParsedDiagram | string, opts: VerifyOption
   const warnings = dedupedConcat(result.warnings, sourceEvidence.filter(warning => !suppressed.has(warning.code)))
   const suppressedErrors = (opts.suppress ?? []).some(code => WARNING_SEVERITY[code] === 'error')
   const renderFailed = warnings.some(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
-  return { ...result, warnings, checks: {
+  const answer: VerifyResult = { ...result, warnings, checks: {
     renderability: renderFailed ? 'failed' : result.ok && !suppressedErrors ? 'passed' : 'not-checked',
     sourceLoss: sourceEvidence.length > 0 || result.checks?.sourceLoss === 'detected' ? 'detected' : 'not-detected',
     taskCorrectness: 'not-checked',
   } }
+  if (!privateLayouts.has(answer.layout)) return answer
+  // Projection boxes, geometry diagnostics and warnings can alias the
+  // positioned artifact. Never expose these to writes before a proof runs.
+  const copy = evidenceCopy(answer) as VerifyResult
+  const paint = renderedPaintCertification(answer.layout)
+  if (paint) retainRenderedPaintCertification(copy.layout, evidenceCopy(paint) as typeof paint)
+  return copy
 }
+
+const privateLayouts = new WeakSet<RenderedLayout>()
 
 function verifyParsedMermaid(input: ParsedDiagram | string, opts: VerifyOptions, parsed: ReturnType<typeof parseRegisteredMermaid>, shared?: SharedVerificationRender): VerifyResult {
   if (!parsed.ok) {
@@ -446,9 +456,12 @@ function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: Resolv
   if (!keeping.svg && !keeping.layout) return
   const certify = verifyEvidenceEnabled() && keeping.layout && keeping.svg
   try {
-    const ordinary = validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult, certify)
-    retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.layoutResult, ordinary)
-    retainVerifiedLayout(artifact, ordinary)
+    const defer = certify && verifyEvidenceLazy()
+    const ordinary = validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult, certify && !defer)
+    const lazy = defer ? lazyOrdinaryCertification(artifact.request, artifact.layoutResult) : undefined
+    if (lazy) privateLayouts.add(artifact.rendered)
+    retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.layoutResult, ordinary, lazy)
+    retainVerifiedLayout(artifact, ordinary, lazy)
   } catch { return }
 }
 
