@@ -537,7 +537,7 @@ export function lowerGanttDrawing<T>(marks: DrawingFactory<T>, ctx: RenderContex
   }
 
   // Today marker — only with a supplied clock. The todayMarker directive's
-  // sanitized style payload (item 3) overrides the canonical marker paint,
+  // admitted style payload (item 3) overrides the canonical marker paint,
   // property by property. No payload uses the canonical marker styling.
   if (layout.todayX !== undefined) {
     const overrides: Record<string, string> = Object.fromEntries(layout.todayMarkerStyle?.applied ?? [])

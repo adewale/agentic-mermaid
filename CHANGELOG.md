@@ -373,13 +373,12 @@ read **Breaking changes** before upgrading.
   `classDef hot.fill`). The same value on anything drawn is still refused.
 
 - **A Gantt `todayMarker` style is read once, whatever the date.** A
-  `stroke-dasharray`, `opacity` or `stroke-width` made of plain characters
-  that is not a value the today line can be drawn with (`opacity:1.5`,
-  `stroke-width:50%`) is now refused in every output and by `verify`
-  (`RENDER_FAILED`, origin `source`), as a bad `stroke` already was. Before,
-  it failed only an SVG or PNG whose date fell inside the chart.
-  A value starting with `-`, `+` or `.`, or holding a character such as `!`,
-  is still dropped with a warning, as before.
+  `stroke-dasharray`, `opacity` or `stroke-width` the today line cannot be
+  drawn with (`opacity:1.5`, `stroke-width:-2`, `stroke-width:3px!important`)
+  is now refused in every output and by `verify` (`RENDER_FAILED`, origin
+  `source`), as a bad `stroke` already was. Before, some failed only an SVG or
+  PNG whose date fell inside the chart, and others were dropped with a warning.
+  A number starting with `+` or `.` (`opacity:.5`), dropped before, is drawn.
   `GanttModel.todayMarker.style` and the layout's `todayMarkerStyle` hold the
   admitted declarations (`{ applied, ignored }`) instead of the source text.
 

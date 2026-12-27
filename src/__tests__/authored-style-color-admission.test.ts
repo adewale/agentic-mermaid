@@ -342,7 +342,8 @@ describe('authored stroke width bound (R8-1)', () => {
 // name, P in the grammar; `=` draws as if the property were not written, and D
 // draws it. T departs: main's untyped RangeError is typed here. So does Venn's
 // bare `stroke-width:3px`, which main read as `3 px` and refused; it draws as
-// `stroke-width:"3px"` does (docs/project/divergences.md).
+// `stroke-width:"3px"` does (docs/project/divergences.md), and the Gantt today
+// marker, where main dropped `-5px`, `calc(…)` and `!important` (decision 92).
 describe('an authored value that cannot be drawn is refused as on main', () => {
   const VALUES = ['zqx', '-5px', '41em', '50%', '5 5zqx', 'url(#zq)', 'var(--zq)', 'calc(1px + 2px)', '3PX', '3.', '3px !important', '3px', '1.5', 'none', 'bold', '0.5', '4 4']
   const FLOW = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '========DDDDD==DD' }
@@ -352,7 +353,7 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
   const REQUIREMENT = { 'stroke-width': 'RRRPRRDRRPPDPRRPR', 'stroke-dasharray': 'RRRPRRRRRPPRPDRPD', 'font-size': '=TDPD===DPPDP==PD', 'font-weight': 'WWWPWWWWWPPWPWDPW' }
   const VENN = { 'stroke-width': 'RRRPRPPPRPPDDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
   const NONE = { 'stroke-width': '=================' }
-  const TODAY = { 'stroke-width': 'R=RRRRD=RR=DDRRDR', 'stroke-dasharray': 'R=RRRRR=RR=RDDRDD', opacity: 'R=RRRRD=RR=RRRRDR' }
+  const TODAY = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD', opacity: 'RRRRRRDRRRRRRRRDR' }
   const ROWS: [string, Record<string, string>, (paint: string) => string][] = [
     ['flowchart style', FLOW, paint => `flowchart TD\nA[Box] --> B\nstyle A ${paint}`],
     ['flowchart classDef', FLOW, paint => `flowchart TD\nA[Box]:::c --> B\nclassDef c ${paint}`],
