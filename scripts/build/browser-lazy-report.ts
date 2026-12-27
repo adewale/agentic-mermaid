@@ -135,10 +135,6 @@ const familyOutputs = Object.fromEntries(
   ]),
 ) as Record<BrowserBuiltinFamilyId, string>
 
-if (!MEASURE_ONLY && dynamicImports.length !== BROWSER_BUILTIN_FAMILY_IDS.length + 1) {
-  throw new Error(`Async entry has ${dynamicImports.length} dynamic imports; expected one core plus ${BROWSER_BUILTIN_FAMILY_IDS.length} families`)
-}
-
 const forbiddenInputs = Object.keys(metafile.inputs).filter(path => /(?:^|\/)(?:ascii\/|png(?:-|\/|\.ts)|browser-png\.ts|scene\/backend-conformance|agent\/families-builtin\.ts|agent\/family-layouts\.ts|agent\/verify\.ts|agent\/mutate\.ts|agent\/[^/]+-body\.ts)/.test(path) || path.includes('@resvg/'))
 if (forbiddenInputs.length > 0) {
   throw new Error(`SVG-only browser graph contains forbidden capabilities:\n${forbiddenInputs.join('\n')}`)
@@ -148,6 +144,16 @@ const elkOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]
 const elkOutput = requireOne(elkOutputs, 'ELK implementation chunk')
 const elkLoaders = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => input.endsWith('/elk-solver.lazy.ts') || (MEASURE_ONLY && input.endsWith('/elk-constructor.lazy.ts'))))
 if (!MEASURE_ONLY && elkLoaders.length !== 1) throw new Error('ELK must have one on-demand solver provider')
+// State's loader fetches ELK beside the family module (decision 92(6)): a
+// State render asks for ELK once placement needs it, a round trip after the
+// family has arrived. The metafile does not say which loader holds one of the
+// entry's dynamic imports, so the families whose loader fetches ELK are named
+// here, and only while the entry holds that import.
+const entryFetchesElk = dynamicImports.includes(elkOutput)
+const ELK_WITH_FAMILY: ReadonlySet<BrowserBuiltinFamilyId> = new Set(entryFetchesElk ? ['state'] : [])
+if (!MEASURE_ONLY && dynamicImports.length !== BROWSER_BUILTIN_FAMILY_IDS.length + 1 + Number(entryFetchesElk)) {
+  throw new Error(`Async entry has ${dynamicImports.length} dynamic imports; expected one core plus ${BROWSER_BUILTIN_FAMILY_IDS.length} families${entryFetchesElk ? ' plus ELK' : ''}`)
+}
 const initialFiles = staticClosure([entry])
 const staticFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, staticClosure([entry, renderCore, familyOutputs[id]])])) as Record<BrowserBuiltinFamilyId, string[]>
 // Files every measured family downloads beyond the initial entry: growth here
@@ -274,7 +280,8 @@ function renderPath(id: BrowserBuiltinFamilyId): RenderPath {
   // core together once the entry has arrived. The family module's staged edge
   // and every other dynamic import on the path run during the render, once
   // those have arrived. The render asks for ELK when placement first needs
-  // it, after everything else on the path has arrived (elk-solver.lazy.ts).
+  // it, after everything else on the path has arrived (elk-solver.lazy.ts),
+  // unless the family's loader fetched it beside the family module.
   const started = [entry, familyOutputs[id], renderCore]
   const loads: DownloadLoad[] = [
     { files: [entry] },
@@ -283,7 +290,7 @@ function renderPath(id: BrowserBuiltinFamilyId): RenderPath {
     ...render.loads.map(load => ({ files: [load.file], after: [...started, load.importer] })),
   ]
   const staticImports = (file: string) => metafile.outputs[file]!.imports.filter(imported => imported.kind !== 'dynamic-import').map(imported => imported.path)
-  const elkLoad = (after: readonly string[]): DownloadLoad[] => (elk ? [{ files: [elkOutput], after }] : [])
+  const elkLoad = (after: readonly string[]): DownloadLoad[] => (elk ? [{ files: [elkOutput], after: ELK_WITH_FAMILY.has(id) ? [entry] : after }] : [])
   const levels = downloadLevels(staticImports, [...loads, ...elkLoad(render.files)]).levels
   const yamlLevels = downloadLevels(staticImports, [...loads, { files: yamlProviderOutputs, after: render.files }, ...elkLoad([...render.files, ...yamlProviderOutputs])]).levels
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk, levels, yamlLevels }
@@ -292,6 +299,9 @@ const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, rende
 const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].files])) as Record<BrowserBuiltinFamilyId, string[]>
 const budgetedFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].budgeted])) as Record<BrowserBuiltinFamilyId, string[]>
 const elkFamilies = MEASURED_FAMILY_IDS.filter(id => defaultPaths[id].elk)
+// A loader that fetches ELK for a render that never asks for it would put
+// ELK in a download its ceilings do not count.
+for (const id of ELK_WITH_FAMILY) if (!defaultPaths[id].elk) throw new Error(`${id}'s loader fetches ELK, which its render never asks for`)
 if (!MEASURE_ONLY) {
   if (yamlRuntimeOutputs.length !== 1) throw new Error('YAML must have one demand-loaded provider')
   if ([...yamlRuntimeOutputs, ...yamlOutputs].some(path => initialFiles.includes(path) || BROWSER_BUILTIN_FAMILY_IDS.some(id => familyFiles[id].includes(path)))) {
@@ -453,7 +463,7 @@ const report = {
   compression: 'sum of each fetched file; gzip level 9; Brotli quality 11',
   familyClosure: 'static imports plus the dynamic chunks the default render path takes, with ELK where that path reaches its solver; static excludes every dynamic import; YAML and HTML entity downloads remain explicit',
   budgetedFamilyClosure: 'familyClosure plus complete YAML transfer for frontmatter/directives',
-  levels: 'sequential download levels from the page to the render being ready: level 1 is the entry; a static import arrives one level after the first file naming it, a dynamic import one level after the files it waits for, ELK one level after the rest of the path. families: no frontmatter or other input-conditional demand; budgetedFamilies: YAML demanded before ELK',
+  levels: 'sequential download levels from the page to the render being ready: level 1 is the entry; a static import arrives one level after the first file naming it, a dynamic import one level after the files it waits for, ELK one level after the rest of the path, or beside the family module where its loader fetches it. families: no frontmatter or other input-conditional demand; budgetedFamilies: YAML demanded before ELK',
   yamlChunks: yamlProviderOutputs,
   yamlTransfer: transferSize(yamlFiles),
   familyCost: 'ELK-selected families include the sole graph solver; static excludes on-demand dependencies; YAML and HTML5 tables remain additional',

@@ -16,7 +16,7 @@
       "brotli": 749000
     },
     "state": {
-      "levels": 5,
+      "levels": 4,
       "requests": 41,
       "raw": 3038000,
       "gzip": 939000,

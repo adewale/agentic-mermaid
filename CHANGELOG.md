@@ -356,6 +356,14 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **State pages open a round trip sooner in the lazy browser entry.**
+  `renderMermaidSVGAsync` fetches the ELK layout chunk for a State diagram
+  together with the State family code instead of after it, so a State page
+  makes 4 requests in a row after the HTML instead of 5. On Chromium's 4G
+  profile (170 ms round trip) the first State diagram is in the page about
+  14% sooner. No other family downloads anything new (the shared entry grows
+  by 25 bytes compressed), and the drawing is unchanged.
+
 - **A style value that cannot be drawn is refused only where it is used.** An
   authored colour, stroke width or text style that Agentic Mermaid cannot use
   no longer fails the render when it applies to nothing drawn: an unused
