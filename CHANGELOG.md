@@ -356,6 +356,14 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **State pages open a round trip sooner in the lazy browser entry.**
+  `renderMermaidSVGAsync` fetches the ELK layout chunk for a State diagram
+  together with the State family code instead of after it, so a State page
+  makes 4 requests in a row after the HTML instead of 5. On Chromium's 4G
+  profile (170 ms round trip) the first State diagram is in the page about
+  14% sooner. No other family downloads anything new (the shared entry grows
+  by 25 bytes compressed), and the drawing is unchanged.
+
 - **A style value that cannot be drawn is refused only where it is used.** An
   authored colour, stroke width or text style that Agentic Mermaid cannot use
   no longer fails the render when it applies to nothing drawn: an unused
@@ -631,6 +639,41 @@ read **Breaking changes** before upgrading.
   as in MCP `verify`.
 
 ### Fixed
+
+- **Mindmap reads a backslash in a quoted label as text, as Mermaid does.**
+  A quoted label ending in a backslash, such as `root("(a)\")` in any shape,
+  in a Markdown String or before a `%%` comment, was refused as invalid node
+  syntax, and that is how the writer quotes a label such as `(a)\`, so the
+  writer's own output did not read back. The reader and the writer now share
+  one definition of a quoted label, Mermaid's: a quote, any characters but a
+  quote, a quote. A quote in a label is still written as an entity. Only
+  where that reading leaves no valid statement, as in `root["a\" b"]` (which
+  Mermaid rejects), is `\"` read as a quote in the label, and `verify`
+  reports `UNSUPPORTED_SYNTAX` as before. An icon's text runs
+  to its first `)`, so `::icon(fa ") %% note` now reads as Mermaid reads it,
+  and `verify` no longer reports `UNSUPPORTED_SYNTAX` for a backtick in a
+  quoted label (`` root["a`b (c)"] ``), which Mermaid accepts. No real diagram in
+  the quality corpus was affected.
+
+- **Block's typed body keeps a `;` after the header.** Mermaid 12.2.0 reads
+  `block;` or `block-beta;` as the header and a block named `;` (and
+  `block;a b` as blocks `;a` and `b`). The renderer drew that block, but the
+  typed body, summary and serializer dropped the header line's statements:
+  `block;\n  columns 3\n  a b c d` had five blocks drawn and four typed, and
+  `block;a b` was left as preserved source. The typed reader now reads the
+  header line as the renderer does, so every surface has the same blocks. No
+  real diagram in the quality corpus was affected.
+
+- The local MCP server no longer refuses a call with `RENDER_MEMORY_LIMIT`
+  because of memory earlier calls left in its warm render subprocess. The
+  512 MiB budget covers the whole subprocess, which keeps memory between
+  calls, so back-to-back calls were refused about once per 1,000-1,300
+  (20 of 22,304 calls in verify-then-`render_svg` runs over the 656 real
+  diagrams), each of which passed on its own. When a subprocess that served
+  earlier calls exits over its budget, the call now runs again, once, in a
+  fresh subprocess within its deadline; it is refused only if that one also
+  exceeds the budget. No such refusal remains in the same run, and per-call
+  latency is unchanged within noise.
 
 - **Gantt tasks dated by time of day can be edited.** Under
   `dateFormat HH:mm`, renaming a task such as `Initial milestone :

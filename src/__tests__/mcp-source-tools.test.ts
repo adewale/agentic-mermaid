@@ -525,6 +525,26 @@ describe('render process message and generation boundaries', () => {
     renderer.reply(renderer.sent[0]!.id, { ok: true })
     expect(await recovered).toEqual({ ok: true })
   })
+
+  // The memory budget covers the whole renderer process, so what earlier calls
+  // left behind counts against the call that crosses it (back-to-back real calls
+  // were refused 1-3 times per ~2,000, and each passed on its own).
+  test.each([['answers', { ok: true, rerun: true }], ['is also over budget', { ok: false, error: { code: 'RENDER_MEMORY_LIMIT' } }]] as const)('a call that a reused renderer is over budget on runs again on a fresh one, which it %s', async (fresh, expected) => {
+    const renderers: ControlledRenderer[] = []
+    const executor = new SourceToolExecutor(() => { const renderer = new ControlledRenderer(); renderers.push(renderer); return renderer })
+    const earlier = executor.run('verify', { source: 'earlier' })
+    renderers[0]!.reply(renderers[0]!.sent[0]!.id, { ok: true })
+    expect(await earlier).toEqual({ ok: true })
+    const call = executor.run('verify', { source: 'call' })
+    const sent = renderers[0]!.sent[1]!
+    renderers[0]!.emit('exit', 72, null)
+    expect(renderers).toHaveLength(2)
+    expect(renderers[1]!.sent).toEqual([sent])
+    if (expected.ok) renderers[1]!.reply(sent.id, expected)
+    else renderers[1]!.emit('exit', 72, null)
+    expect(await call).toMatchObject(expected)
+    expect(renderers).toHaveLength(2)
+  })
 })
 
 // Certification is opt-in (plan decision 45): a render tool computes none

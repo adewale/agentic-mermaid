@@ -14,11 +14,14 @@ import { parseMutableStyleProps, serializeStyleProps } from '../shared/style-pro
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { writeBlockText } from '../block/text-codec.ts'
 
+/** The typed body of the Block source `lines`, from its header line on. The
+ * header line is read as the renderer reads it: Mermaid takes what follows
+ * the keyword there (`block;`) as statements. */
 export function parseBlockBody(lines: string[], accessibility: Accessibility = {}): BlockBody | null {
   const scanned = scanAccessibilityDirectives(lines)
   accessibility = readAuthoredGrammarAccessibility({ ...scanned.accessibility, ...accessibility })
   try {
-    const body = parseBlockDiagram(['block', ...scanned.familyLines])
+    const body = parseBlockDiagram(scanned.familyLines)
     // Validate structural syntax before comment retention invokes the writer.
     renderBlock(body)
     body.accessibilityTitle = accessibility.title

@@ -100,6 +100,42 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 ## Integration record
 
+### 2026-12-27 — Mindmap and Block readers agree with their writers; download depth is gated; State opens sooner; no false MCP memory refusals (decisions 91, 92(3), 92(5), 92(6), 92(10))
+
+- Merge of `basalt/readers` `d0d7ff0db`.
+  - Decision 91: Mermaid 12.2.0 reads a quoted Mindmap label as a quote, any characters but a
+    quote, a quote; a backslash is text. Our reader took `\"` as an escape, so `root("(a)\")`,
+    the writer's own spelling of the label `(a)\`, was refused. The frame scanner, comment
+    stripper and writer now share one definition of a quoted label, so the writer's output reads
+    back by construction. Where that reading leaves no valid statement (`root["a\" b"]`, which
+    Mermaid rejects), `\"` is read as a quote and `verify` reports `UNSUPPORTED_SYNTAX`, as
+    before. Also fixed in the class: an icon's text runs to its first `)`, and no false
+    `UNSUPPORTED_SYNTAX` for a backtick in a quoted label.
+  - Decision 92(10): the typed Block reader reads the header line through the renderer's
+    reader, so `block;` gives a block named `;` on every surface, as in Mermaid.
+  - 0 of 656 real diagrams change (SVG and typed parse; ASCII, serializer and verify for the 46
+    Mindmap and Block ones). Found, not fixed (pre-existing, to the owner): `block;` alone gets a
+    false `EMPTY_DIAGRAM`; the Block writer garbles a `%%` comment after the header;
+    `block columns 3` on the header line is refused with `FAMILY_DESCRIPTOR_MISMATCH`.
+- Merge of `basalt/browser-load` `49aac34f4`.
+  - Decision 92(5): `check:browser-lazy` counts each family's sequential download levels from
+    the build's metafile (`scripts/build/download-levels.ts`) and ceilings them at today's
+    values (5 for the nine ELK families, 4 for the rest; YAML frontmatter adds at most 1). The
+    count agrees with Chromium's CDP timings on all 64 real page-open diagrams. Making State's
+    Basalt import dynamic again fails it (`state levels: 7 > 5`).
+  - Decision 92(6): State's lazy loader starts ELK beside the family module; State drops from 5
+    levels to 4 (ceiling 4). 4G page open, real State diagrams, 21 shuffled rounds: early ÷ base
+    0.856 [0.847, 0.864], twin 0.863, A/A 0.996, Main ÷ base 1.000; about 275 ms sooner.
+    `index.js` +25 B gzip; no other family's download changes.
+- Merge of `basalt/mcp-child` `b69c2c20b` (decision 92(3)): a reused MCP render child that exits
+  over its 512 MiB budget reruns the call once on a fresh child within its deadline; a fresh
+  child over budget is still refused. Back-to-back verify then `render_svg` over the real
+  diagrams: 20 false refusals in 22,304 calls before, 0 after; latency within noise (0.965,
+  A/A 0.946-0.977).
+- Integrator, on the combined merge: repo and core typecheck, digest `941988ad53012461`, focused
+  tests (readers 610, levels/lazy/MCP 102) pass, `check:browser-lazy` passes (7,882 B initial
+  gzip). CI machine 2's full check of the combined head is queued.
+
 ### 2026-12-27 — A style value nothing drawn uses draws with a warning; style values are admitted once at read (decisions 87 items 3-4, 89 item 5)
 
 - Merge of `basalt/kit-cutover` `d587e3220`.
