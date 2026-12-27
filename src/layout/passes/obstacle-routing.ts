@@ -15,6 +15,7 @@ import { TITLE_ARRIVAL_GAP } from '../graph-measurement.ts'
 import { compactnessFindings, type CompactnessGroup } from '../compactness.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { measureRouteContacts } from '../../shared/edge-crossings.ts'
+import { chargeComparisons } from '../../shared/ink-index.ts'
 
 const DEFAULT_STYLE: LabelMetricsStyle = resolveRenderStyle({})
 
@@ -259,7 +260,7 @@ export function rerouteObstacleGeometry<Node, Edge, Group>(read: ObstacleRouteRe
       chargeWork?.(2) // two actual boundary candidates
       lanes.push(node[cross] - THROUGH_LANE_GAP, node[cross] + (cross === 'x' ? node.width : node.height) + THROUGH_LANE_GAP)
     }
-    lanes.sort((p, q) => { chargeWork?.(1); return Math.abs(p - a[cross]) - Math.abs(q - a[cross]) })
+    chargeComparisons(lanes, (p, q) => Math.abs(p - a[cross]) - Math.abs(q - a[cross]), () => chargeWork?.(1))
     const toward = end[axis] + Math.sign(a[axis] - end[axis]) * Math.min(THROUGH_LANE_GAP, Math.abs(a[axis] - end[axis]) / 2)
     for (const lane of lanes) {
       chargeWork?.(2 * pts.length + 12) // slice/spread references, three Point records and terminal checks

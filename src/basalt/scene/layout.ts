@@ -10,7 +10,7 @@ import { retainRouteDrawing } from '../graph/retained-drawing.ts'
 import type { RouteDrawingData } from '../svg/route-graph-source.ts'
 import { prepareCertifiedColdRouteGraph } from '../graph/resolved-candidate.ts'
 import { withResolvedRouteGraphLayoutRequest } from '../graph/resolved-produce.ts'
-import { withStagedGraphLayout, type StagedGraphLayout } from './selection.ts'
+import type { StagedGraphLayout } from './selection.ts'
 
 /**
  * Basalt's Scene adapter for Flowchart and State: the selected, certified
@@ -57,17 +57,9 @@ export function basaltGraphFinalSource(request: ResolvedRenderRequest): Required
  * installers build them from the original hooks) over the request's own
  * source, with any paint backend or none (layout JSON): their layout reads
  * no paint backend. */
-export function basaltServesGraphLayout(request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>): boolean {
-  const plan = resolvedRenderExecutionPlanOf(request), family = plan.family
-  // A request resolved with the explicit off selection (null) keeps the old
-  // path even inside an enclosing staging scope.
-  if (plan.stagedGraphicalRenderer === null) return false
+function basaltServesGraphLayout(request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>): boolean {
+  const family = resolvedRenderExecutionPlanOf(request).family
   return source === request.source && isOwnedFamily(family) && (family.id === 'flowchart' || family.id === 'state')
 }
 
-const basaltGraphLayout: StagedGraphLayout = (request, source) => basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined
-
-/** Private default-off selection of Basalt layout for positioned consumers. */
-export function withBasaltGraphLayout<T>(run: () => T): T {
-  return withStagedGraphLayout(basaltGraphLayout, run)
-}
+export const basaltGraphLayout: StagedGraphLayout = (request, source) => basaltServesGraphLayout(request, source) ? basaltGraphFinalSource(request) : undefined

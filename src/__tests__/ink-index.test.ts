@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { createInkIndex } from '../shared/ink-index.ts'
+import { chargeComparisons, createInkIndex } from '../shared/ink-index.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 test('ink queries preserve strict intersections through mixed axes, ties and reversed input', () => {
@@ -22,4 +22,23 @@ test('ink queries preserve strict intersections through mixed axes, ties and rev
     }
     expect(input).toEqual(original)
   }
+})
+
+test('counted comparisons sort stably and cost the same on every run', () => {
+  // Once the engine compiles `Array.sort` it can compare a different number of
+  // times (four pairs in this order: 5, then 6), so a budget charged from its
+  // comparator could refuse a diagram on one render and draw it on another.
+  const compare = (a: [number, number], b: [number, number]) => a[0] - b[0]
+  const counts = new Set<number>()
+  for (let run = 0; run < 5000; run++) {
+    const rows: Array<[number, number]> = [[0, 0], [17, 1], [11, 2], [5, 3]]
+    let count = 0
+    chargeComparisons(rows, compare, () => { count++ })
+    counts.add(count)
+  }
+  expect(counts.size).toBe(1)
+
+  const ties = Array.from({ length: 40 }, (_, id): [number, number] => [id * 17 % 7, id]), sorted = [...ties]
+  chargeComparisons(sorted, compare, () => {})
+  expect(sorted).toEqual([0, 1, 2, 3, 4, 5, 6].flatMap(key => ties.filter(row => row[0] === key)))
 })

@@ -5,27 +5,24 @@
 //
 //   bun self-identity.ts <pipeline> <order> <inputs.json>     [{ source, options }]
 //
-// Pipelines: the graph-kit switch at `current` (onOriginalPath) or as shipped
-// (`default`), and `staged` (withBasaltPublicSvg with the switch at
-// `current`). Orders: `svg` (cold, then
-// warm), `layout`, `verify` and `png` (that call first, then SVG twice),
-// `other` (the other pipeline's SVG first), and `writes` (the caller writes
-// into every returned receipt and layout before the next call).
+// Pipelines: as shipped (`default`), or every SVG drawn through the Scene
+// (`scene`). Orders: `svg` (cold, then warm), `layout`, `verify` and `png`
+// (that call first, then SVG twice), `other` (the other pipeline's SVG first),
+// and `writes` (the caller writes into every returned receipt and layout
+// before the next call).
 import '../../basalt-backend.preload.ts'
 import { layoutMermaidWithReceipt, renderMermaidPNG, renderMermaidSVGWithReceipt, verifyMermaid } from '../../../agent/index.ts'
-import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
 import { readFileSync } from 'node:fs'
 import type { RenderOptions } from '../../../types.ts'
-import { onOriginalPath } from '../../helpers/original-path.ts'
+import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../../../shared/certification-ask.ts'
 
 const [pipeline, order, file] = process.argv.slice(2) as [string, string, string]
 const PIPELINES: Record<string, <T>(run: () => T) => T> = {
-  current: run => onOriginalPath(run),
   default: run => run(),
-  staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
+  scene: run => withSceneDrawing(run),
 }
-const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'current' ? 'default' : 'current']!
+const on = PIPELINES[pipeline]!, other = PIPELINES[pipeline === 'scene' ? 'default' : 'scene']!
 
 // Each output is serialized whole, certificate included, so it is rendered
 // asking for it (plan decision 45) rather than drawn again when read.

@@ -27,7 +27,7 @@ const OPTIONS: Record<string, RenderOptions> = {
 
 let settle: { resolve: (answer: DrawnLimitsAnswer) => void; reject: (error: Error) => void } | undefined
 const child = Bun.spawn([process.execPath, `${import.meta.dir}/helpers/drawn-limits-child.ts`], {
-  // The Scene cross-checks would replace the current pipeline's direct drawing.
+  // The Scene cross-checks would replace the direct drawing.
   env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdout: 'inherit', stderr: 'inherit',
   ipc({ answer, error }: { answer: DrawnLimitsAnswer; error?: string }) { if (error) settle!.reject(new Error(error)); else settle!.resolve(answer) },
   onExit(_child, code) { settle?.reject(new Error(`The renderer's process ended with ${code}`)) },
@@ -79,9 +79,9 @@ describe('the work-limit bounds are never below what the validator charges', () 
     ['a node', `flowchart LR\nA["${long}"] --> B`],
     ['a nested node', `flowchart LR\nsubgraph P[Outer]\nsubgraph S[In 界]\nA["${long}"]\nend\nend`],
     ['a State', `stateDiagram-v2\nstate "${long}" as A\nA --> B`],
-  ])('both pipelines charge the same bytes for a group: %s', async (_name, source) => {
+  ])('both drawings charge the same bytes for a group: %s', async (_name, source) => {
     // The comment keeps a render under one limit from answering for another.
-    const at = async (value: number) => await ask({ ask: 'pipelines', limit: 'maxSerializationBytesPerNode', value, source: `${source}\n%% ${value}` }) as readonly string[]
+    const at = async (value: number) => await ask({ ask: 'drawings', limit: 'maxSerializationBytesPerNode', value, source: `${source}\n%% ${value}` }) as readonly string[]
     let refused = 0, accepted = 200_000
     while (accepted - refused > 1) {
       const value = (refused + accepted) >> 1

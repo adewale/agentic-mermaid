@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib'
@@ -180,14 +180,12 @@ const INPUT_DEMANDS: readonly RegExp[] = [
   /^src\/elk-layered\/kernel\/layout\.ts$/,
   /node_modules\/elkjs\//,
 ]
-// The graph-kit switch (Basalt plan decision 14) adds one more edge: for a
-// family it selects, the loaded family's resolveNativeGraphicalRenderer
-// fetches its Basalt entry. That edge is the family module's own dynamic
-// import, or, for a family module that names none (Flowchart, State), the
-// shared graph entry's in native-graphical.ts. For any other family neither
-// is taken. 'kit', the default, selects every graph-kit family and 'current'
-// none; a measured older checkout may default to 'flowchart-state', which
-// selects Flowchart and State.
+// Basalt's staged writers add one more edge: the loaded family's
+// resolveNativeGraphicalRenderer fetches its Basalt entry. That edge is the
+// family module's own dynamic import, or, for a family module that names none
+// (Flowchart, State), the shared graph entry's in native-graphical.ts. A
+// measured older checkout may have a switch for that edge: 'kit' takes it for
+// every graph-kit family, 'flowchart-state' for those two, 'current' for none.
 const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
 const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
 const outputOfInput = new Map<string, string>()
@@ -209,8 +207,8 @@ function outputFor(input: string): string {
 /** What a render from these source modules imports, and the files it fetches.
  * Follows source imports, not chunks: a chunk also holds modules that other
  * families need, and their dynamic imports are not this render's. A dynamic
- * import counts unless it is an input-conditional demand or the graph-kit
- * switch's edge; each fetched module brings its chunk's static closure. */
+ * import counts unless it is an input-conditional demand or the staged
+ * writer's edge; each fetched module brings its chunk's static closure. */
 function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; files: string[] } {
   const modules = new Set<string>(), fetched = new Set(roots.map(outputFor))
   const visit = (input: string) => {
@@ -236,6 +234,19 @@ function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; 
 const isElkSeam = (input: string) => /^src\/elk-solver(?:\.lazy)?\.ts$/.test(input) || (MEASURE_ONLY && /^src\/elk-constructor(?:\.lazy)?\.ts$/.test(input))
 if (![...outputOfInput.keys()].some(isElkSeam)) throw new Error('ELK implementation has no emitted solver seam')
 type SwitchSetting = 'current' | 'flowchart-state' | 'kit'
+/** Which families' staged edge the measured checkout takes by default. One
+ * without the switch either has only Basalt or is older than the kit. */
+async function shippedSetting(): Promise<SwitchSetting> {
+  if (!MEASURE_ONLY) return 'kit'
+  try {
+    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }
+    if (snapshot.basaltGraphKitSelection) return snapshot.basaltGraphKitSelection()
+    // A checkout before the Flowchart and State cutover had an on/off switch.
+    if (snapshot.basaltGraphKitSelected) return snapshot.basaltGraphKitSelected() ? 'kit' : 'current'
+    return existsSync(join(ROOT, 'src/basalt/graph-kit.ts')) ? 'kit' : 'current'
+  } catch { return 'current' }
+}
+const shipped = await shippedSetting()
 const switchTakes = (id: BrowserBuiltinFamilyId, setting: SwitchSetting) => setting === 'kit' || (setting === 'flowchart-state' && (id === 'flowchart' || id === 'state'))
 interface RenderPath {
   /** Static closure plus the dynamic chunks the render path takes; ELK when it imports the solver seam. */
@@ -244,29 +255,14 @@ interface RenderPath {
   budgeted: string[]
   elk: boolean
 }
-function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderPath {
-  const roots = [metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...(switchTakes(id, setting) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : [])]
+function renderPath(id: BrowserBuiltinFamilyId): RenderPath {
+  const roots = [metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...(switchTakes(id, shipped) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : [])]
   const render = renderGraph(roots)
   const elk = [...render.modules].some(isElkSeam)
   const files = elk ? staticClosure([...render.files, elkOutput]) : render.files
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
 }
-// The ceilings judge the path a default render takes: the switch setting of
-// the measured checkout. The other setting is reported beside it.
-async function graphKitSwitchSetting(): Promise<SwitchSetting> {
-  try {
-    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }
-    // A checkout before the Flowchart and State cutover had an on/off switch.
-    return snapshot.basaltGraphKitSelection?.() ?? (snapshot.basaltGraphKitSelected?.() ? 'kit' : 'current')
-  } catch (error) {
-    if (!MEASURE_ONLY) throw error
-    return 'current'
-  }
-}
-const defaultSwitch = await graphKitSwitchSetting()
-const otherSwitch: SwitchSetting = defaultSwitch === 'kit' ? 'current' : 'kit'
-const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, defaultSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
-const otherPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, otherSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
+const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id)])) as Record<BrowserBuiltinFamilyId, RenderPath>
 const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].files])) as Record<BrowserBuiltinFamilyId, string[]>
 const budgetedFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].budgeted])) as Record<BrowserBuiltinFamilyId, string[]>
 const elkFamilies = MEASURED_FAMILY_IDS.filter(id => defaultPaths[id].elk)
@@ -431,7 +427,6 @@ const report = {
   compression: 'sum of each fetched file; gzip level 9; Brotli quality 11',
   familyClosure: 'static imports plus the dynamic chunks the default render path takes, with ELK where that path reaches its solver; static excludes every dynamic import; YAML and HTML entity downloads remain explicit',
   budgetedFamilyClosure: 'familyClosure plus complete YAML transfer for frontmatter/directives',
-  graphKitSwitch: defaultSwitch,
   yamlChunks: yamlProviderOutputs,
   yamlTransfer: transferSize(yamlFiles),
   familyCost: 'ELK-selected families include the sole graph solver; static excludes on-demand dependencies; YAML and HTML5 tables remain additional',
@@ -449,14 +444,6 @@ const report = {
       },
     ]),
   ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
-  // Informational: the budgeted closure with the graph-kit switch set to
-  // `otherSwitch`, for the cutovers still to come.
-  switchedFamilies: {
-    graphKitSwitch: otherSwitch,
-    families: Object.fromEntries(
-      MEASURED_FAMILY_IDS.map(id => [id, { requests: otherPaths[id].budgeted.length, elk: otherPaths[id].elk, ...transferSize(otherPaths[id].budgeted) }]),
-    ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
-  },
   families: Object.fromEntries(
     MEASURED_FAMILY_IDS.map(id => [
       id,

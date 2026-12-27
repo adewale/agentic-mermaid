@@ -55,9 +55,8 @@ const AT_LIMIT: Record<keyof typeof SCENE_VALIDATION_LIMITS, Sources & { divided
 const ROOT = `${import.meta.dir}/../..`
 
 /** What each surface answers to a limit's two sources, in a process of its
- * own: the unit run's Scene cross-checks would replace the current pipeline's
- * direct drawing, and a changed limit must not reach other tests. */
-async function answers({ under, over }: Sources, svgOnly: boolean, divide?: string): Promise<Record<'current' | 'basalt' | 'under', Record<string, string>>> {
+ * own: the unit run's Scene cross-checks would replace the direct drawing, and a changed limit must not reach other tests. */
+async function answers({ under, over }: Sources, svgOnly: boolean, divide?: string): Promise<Record<'scene' | 'basalt' | 'under', Record<string, string>>> {
   const child = Bun.spawn([process.execPath, '-e', `
     const { divide, divisor, svgOnly, under, over } = JSON.parse(await Bun.stdin.text())
     if (divide) {
@@ -68,7 +67,7 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
     const { renderMermaidSVG, renderResolvedScene } = await import('./src/index.ts')
     const { layoutMermaid, parseRegisteredMermaid, renderMermaidPNG, verifyMermaid } = await import('./src/agent/index.ts')
     const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')
-    const { selectBasaltGraphKit } = await import('./src/render-options-snapshot.ts')
+    const { withSceneDrawing } = await import('./src/__tests__/helpers/scene-drawing.ts')
     const surfaces = svgOnly ? { svg: source => renderMermaidSVG(source) } : {
       svg: source => renderMermaidSVG(source),
       layout: source => { const parsed = parseRegisteredMermaid(source); if (!parsed.ok) throw new Error(parsed.error[0].message); layoutMermaid(parsed.value) },
@@ -89,19 +88,16 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
       }
     }
     const every = source => Object.fromEntries(Object.keys(surfaces).map(surface => [surface, answer(surface, source)]))
-    selectBasaltGraphKit('current')
-    const current = every(over)
-    selectBasaltGraphKit('kit')
-    const basalt = every(over)
+    const scene = withSceneDrawing(() => every(over)), basalt = every(over)
     delete surfaces.png
-    console.log(JSON.stringify({ current, basalt, under: every(under) }))
+    console.log(JSON.stringify({ scene, basalt, under: every(under) }))
   `], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdin: Buffer.from(JSON.stringify({ divide, divisor: DIVISOR, svgOnly, under, over })), stdout: 'pipe', stderr: 'pipe' })
   const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
   if (await child.exited !== 0) throw new Error(stderr)
   return JSON.parse(stdout)
 }
 
-describe('every surface gives the expected answer on both pipelines at each Scene work limit', () => {
+describe('every surface gives the expected answer with both drawings at each Scene work limit', () => {
   test.each(Object.keys(SCENE_VALIDATION_LIMITS) as (keyof typeof SCENE_VALIDATION_LIMITS)[])('%s', async limit => {
     const sources = AT_LIMIT[limit]
     if (!sources) throw new Error(`${limit} needs a source on either side of it, or the reason none reaches it`)
@@ -113,11 +109,11 @@ describe('every surface gives the expected answer on both pipelines at each Scen
 
     if (divided) {
       const svg = await answers(sources, true)
-      expect(svg.basalt).toEqual(svg.current)
+      expect(svg.basalt).toEqual(svg.scene)
       expect([named(svg.under), named(svg.basalt)]).toEqual([{ svg: 'accepted' }, { svg: refusal }])
     }
     const all = await answers(divided ?? sources, false, divided && limit)
-    expect(all.basalt).toEqual(all.current)
+    expect(all.basalt).toEqual(all.scene)
     expect(named(all.basalt)).toEqual({ ...every(refusal, otherwise?.over), png: refusal })
     expect(named(all.under)).toEqual(every('accepted', otherwise?.under))
   }, 120_000)

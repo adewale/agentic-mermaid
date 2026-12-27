@@ -3,10 +3,10 @@
  * lazy browser build loads them on demand (arches.lazy.ts). */
 import { erCardinalityEnvelope, erCardinalityInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
 import { ErRouteGeometryError } from '../../../er/errors.ts'
-import { erInkIndex } from '../../../er/ink-index.ts'
 import type { PositionedErRelationship } from '../../../er/types.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
+import { createInkIndex } from '../../../shared/ink-index.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
@@ -271,7 +271,7 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
   }
   const frameInk = new Map(groups.map((group, at) => [group.id, strips(groupBox(layout, at), group.headerHeight)]))
   const fixedSolid: Rectangle[] = [...cards.values(), ...[...frameInk.values()].flat(), ...fixed.flatMap(entry => entry.solid)]
-  const solidQuery = erInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = erInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)
+  const solidQuery = createInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = createInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)
   const settledSolid: Rectangle[] = [], settledShafts: Rectangle[] = [], stale = new Set<Rectangle>()
   for (const [id, members] of loops) {
     const card = byId.get(id), box = card === undefined ? groupBox(layout, groupById.get(id)!) : entityBox(layout, card), { preferred, faces } = erArchFaces(id, box, members, relationships, routes, work)

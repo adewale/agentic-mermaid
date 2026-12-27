@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { renderMermaidSVG } from '../index.ts'
-import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
 import { withRouteStageObserver } from '../basalt/graph/route/index.ts'
 import type { RouteStorage } from '../basalt/graph/route/model.ts'
 import { withPerformanceExperiments, PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled } from '../experimental-performance.ts'
@@ -18,7 +17,7 @@ import { freshRouteCounts } from './helpers/route-counts.ts'
 // recount of the current geometry by the rubric's own measures.
 
 const renderBasalt = (source: string) => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)),
-  () => withBasaltPublicSvg(() => renderMermaidSVG(source, { embedFontImport: false })))
+  () => renderMermaidSVG(source, { embedFontImport: false }))
 
 function keptCounts(state: RouteStorage, involved?: ReadonlySet<number>) {
   const counters = state.counters
@@ -73,7 +72,7 @@ test('the kept route counts follow writes and nested rollbacks on generated grap
   fc.assert(fc.property(graph, fc.array(operation, { maxLength: 30 }), (shape, operations) => {
     const source = [`flowchart ${shape.direction}`, ...shape.edges.map(edge => `N${edge.source % shape.nodes} ${edge.link} N${edge.target % shape.nodes}`)].join('\n')
     // A failure inside the render could be taken for a layout failure and
-    // fall back to the current pipeline, so it is carried out of the render.
+    // fall back to the Scene drawing, so it is carried out of the render.
     let ran = false, failure: unknown
     withRouteStageObserver((pass, state) => {
       if (pass !== 'extractEdgesRecursively' || ran) return

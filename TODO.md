@@ -378,42 +378,17 @@ gone from code and current docs. Dated documents may keep old words.
   contract (`basalt/swimlane/access.ts`) has one implementation. Specialize
   the controller to Basalt's slab and drop the contract.
 
-- [ ] **TRANS-20 — ER charges work its layout no longer does** (`todo`). The
-  work ledger still counts checks that Basalt's ER layout skips, so that every
-  diagram refused at the 400,000 limit stays refused at the same point: the
-  frame checks of a diagram without frames and the reused contact pass
-  (`contactWork`, `extractErLayout`), the reused glyph and shaft ink
-  (`glyphWork`, `inkWork`, `finishErGeometry`), all in
-  `src/basalt/families/er/route.ts`, and the self-relationship scan in
-  `src/basalt/families/er/frames.ts`. Decision 11 deletes such charges at the
-  family's cutover. Deleting them changes which diagrams reach the limit, so
-  the owner reviews that difference first; then delete them with the numbers
-  `repairErFrameRoutes` and `settleErRoutes` return only to be charged.
+- [ ] **TRANS-18 — The reference checkout for the pipeline Basalt replaced**
+  (`todo`). Basalt is the only layout and drawing of the ten graph-kit
+  families here. G1a, G1b and the heap gate still compare Flowchart and State
+  with the pipeline it replaced, which only a reference checkout at 5ba757a3d
+  has (`eval/basalt/reference.ts`), and `eval/basalt/pipelines.ts` and
+  `scripts/build/browser-lazy-report.ts` still read an older checkout's
+  graph-kit switch and its private layout scope (`withStagedGraphLayout`,
+  `pipelines.ts` only). Remove all of it when the gates stop using that
+  checkout.
 
-- [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
-  (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
-  cutover: every entry that draws or positions a diagram installs Basalt for
-  all ten graph-kit families (`src/basalt/graph-kit.ts`, or a family's
-  `install.ts` in the lazy entry). None of the ten has another layout.
-  `'current'` selects the drawing through the Scene in place of the staged
-  writers, for comparisons (`AM_TEST_BACKEND=current`).
-  `AM_TEST_BACKEND=basalt` and the gates' `basalt` pipeline select what ships
-  since ER, the last family, cut over: the unit-basalt job repeats the default
-  run and can go.
-  The earlier private scopes remain:
-  `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
-  the per-family staging predicates and their hook-identity checks. When
-  the current graph-kit path is deleted (W4.6),
-  delete the scopes and the switch with them, and point the tests that open a
-  scope at the default path.
-
-  Flowchart and State have no current pipeline since decision 71: the old
-  layout (`layout-engine.ts`, the pass manifest and the passes only it ran)
-  and the old graph painter are deleted, and `'current'` lays them out with
-  Basalt too (decisions 71 and 78). Their G1a, G1b and heap-gate baseline is
-  rendered by a reference checkout at 5ba757a3d (`eval/basalt/reference.ts`),
-  and G7 times that checkout's build as the second copy. Two tests mark Basalt
+  Two tests mark Basalt
   defects the public render had already drawn at 5ba757a3d as `failing`:
   `property-edge-distinctness` (mermaid-ascii-56 LR and RL, strict
   high-contrast: a caption 24.1px off its lane) and `flowchart-v11-shapes`

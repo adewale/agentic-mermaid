@@ -44,7 +44,6 @@ export function deriveErFrames(layout: ErLayout, solveRoutes: ReadonlyMap<number
   // Frames and sibling packing hold each card's self-relationship arches.
   let loopReach: ReadonlyMap<string, ErReach> = new Map()
   if (diagram.relationships.some(rel => erSelfLoop(layout, rel))) loopReach = erSelfLoopReach(layout, solveRoutes, original, blocks, work)
-  else erCharge(work, diagram.relationships.length)
   deriveErGroups(layout, interior.padding, framePadding, loopReach)
   const packed = separateErCompounds(layout, blocks, interior.padding, interior.exits, 20, work, framePadding, loopReach)
   return {
