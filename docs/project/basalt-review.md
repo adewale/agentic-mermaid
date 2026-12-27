@@ -4208,3 +4208,27 @@ Response: fixed in aa57daef6 (merged e906d3e97): each family says which line pro
 - How to confirm: the entry names what is refused and what is still dropped; `/tmp/claude-0/s/930823238241/scratchpad/review/a/r41/xb2.ts` agrees with it.
 
 Response: fixed in d587e3220 (merged e906d3e97): the CHANGELOG names which todayMarker values are refused and which are still dropped. The sanitizer split itself is left for an owner decision.
+
+## Round 42 — 2026-12-27: `basalt/agent-step` 76dc45064 (unintegrated; merged with basalt-backend e0e69a34a), against 5cef814db
+
+Both reviewers found the keeping scope sound: MCP call sequences (verify then render_svg, preview, render_svg after preview) over the 656 real diagrams and 20 hostile sources give byte-identical payloads cold and warm; the library sequence gives 0 differences over 656 diagrams for nine option sets; verify's findings and certificates never come from the cache; heap stays bounded (verify keeps 1-4 MB more). Two minor findings survived cross-examination and the integrator's check.
+
+### R42-1. Minor. MCP `verify` can now flip `ok` from false to true, but the CHANGELOG and doc comments say `ok` never changes
+
+- Where (76dc45064): `CHANGELOG.md:616-624` ("where the renderer reads the text differently from its parse … `ok` does not change"); `src/mcp/source-tools.ts` doc comments on `hostedVerifyPayload` and `verifySummaryPayload` (`:115`, "equal unless the renderer reads the text differently from its parse").
+- Claim: MCP `verify` now verifies the source text and `am verify` the parse, i.e. its canonical serialization. They also differ when that serialization does not read back, and then `ok` changes. `mindmap\n  root((a)\\)\n`: the serializer writes `root("(a)\")`; `am verify` gives `ok:false` with `RENDER_FAILED` ("Invalid mindmap node syntax on line 2"); MCP `verify` gives `ok:true` with one node at 76dc45064 and `ok:false` at 5cef814db; `render_svg` draws `(a)\` at both. The new MCP answer agrees with the drawing; the defect is the stated contract.
+- Evidence: `/tmp/claude-0/s/930823238241/scratchpad/review/a/r42/amv.ts` (1 of 5,248 mutated real diagrams; 0 of 656 real), `a/r42/mm.ts`, `b/r42/ser.ts`. Cross-examined: confirmed; Mermaid 12.2.0 accepts the serialized `root("(a)\")` (a rounded node labelled `(a)\`), so the pre-existing defect is our mindmap reader refusing our own serializer's output, not the serializer. That reader defect was present at 5cef814db and is outside this change.
+- Suggested change: the CHANGELOG entry and both comments name the second case (a canonical serialization that does not read back: MCP `ok` can be true where `am verify` reports `RENDER_FAILED`), with this source as the example.
+- How to confirm: the entry and comments name it; optionally a recorded row in `src/__tests__/mcp-source-tools.test.ts` (a statement of the difference, not a bug-discriminating test).
+
+Response:
+
+### R42-2. Minor. A cached layout answer gives each C4 and XYChart label its own container record where a cold answer shares one
+
+- Where (76dc45064): `src/output-cache.ts:588-592` (`evidenceCopy`, used by `retainLayoutOutput` and `cachedLayoutOutput`); the sharing is made at `src/positioned-views/c4.ts:77` (one `labelContainerBounds(legend)` for the heading and every legend entry) and `src/positioned-views/xychart.ts:14-22` (one for every axis and tick label).
+- Claim: a cold `layoutMermaidWithReceipt` returns labels whose `container` is one mutable object; the cache copies a tree, so every hit gives each label its own record. The first and second calls for one source therefore differ in aliasing (JSON equal), against `evidenceCopy`'s comment that a copy "has the same shape as what a cold render hands its caller". Nothing in the result is frozen: on `official/c4:c4.md#0` a write through one label moves the other 8 in the cold result and none in the cached one. No write crosses calls. 11 C4 and 8 XYChart real diagrams. The sharing inside one result was present at 5cef814db; the cold/warm divergence is introduced by the layout cache.
+- Evidence: `/tmp/claude-0/s/930823238241/scratchpad/review/b/r42/plain.ts`, `share.ts`, `alias.ts`; cross-examined with `a/r42/xalias.ts` (confirmed, both revisions).
+- Suggested change: build `labelContainerBounds(...)` once per label in `c4.ts` and `xychart.ts`, as the cynefin, wardley, requirement and treeview projections do; do not make the cache copy preserve aliasing.
+- How to confirm: `share.ts` reports 0 shared containers over the 656 real diagrams; a row in `src/__tests__/output-cache.test.ts` (C4 with a legend, an XYChart) asserting no two labels of a cold layout share a `container` object fails at 76dc45064 and passes after.
+
+Response:
