@@ -3953,7 +3953,7 @@ Unintegrated rewrite lane: Basalt serves every Flowchart/State consumer, the old
 - Suggested change: port the route tests to Basalt's route storage (or keep a positioned adapter only under `src/__tests__/helpers` as an oracle), then delete the wrappers, `route-neighborhood.ts` (move `packedBounds` to its user), `routeIndex` and its branches, and the two empty files; record a TODO Open transition if any of it is deferred.
 - How to confirm: `git grep -nw "applyRouteContracts(\|routeNeighborhood\|repairLabelsOnSharedTrunks" -- src ':!src/__tests__'` finds nothing; no function newly dead against 6d0a59d10; digest unchanged; the ported tests fail when a Basalt route stage is removed.
 
-Response:
+Response: fixed in `c12e4c1bf` (route neighborhood index and the last positioned-only helpers deleted; route tests on Basalt storage), with the leftovers R36-2 found removed in `a96f0e22d`; integrated in batch 10.
 
 ### R34-2. Minor. Flowchart and State hooks now refuse an edited layout; the CHANGELOG and the test table leave both out
 
@@ -3963,7 +3963,7 @@ Response:
 - Suggested change: CHANGELOG "Class, Flowchart, State, Swimlane or Agentflow"; flowchart and state rows (nodes, edges, groups, title, State notes) in the table.
 - How to confirm: the new rows fail at 6d0a59d10 and pass at c6eeb4926.
 
-Response:
+Response: fixed in `5dac3297c` (CHANGELOG names Flowchart and State; test rows added); integrated in batch 10.
 
 ### R34-3. Minor. `reference.ts` accepts an edited checkout and a path inside the repository
 
@@ -3973,7 +3973,7 @@ Response:
 - Suggested change: refuse or rebuild a clone whose `git status --porcelain --untracked-files=no` is not empty; check the final root against the repository after realpath on both, rejecting `..x`-style names; give `ref=$(bun eval/basalt/reference.ts)` its own line in `ci.yml`; fix the comment.
 - How to confirm: the edited-clone and `<repo>/..x` cases throw; a clean clone still returns its root; a planted fetch failure in the G1b step reports the fetch error.
 
-Response:
+Response: fixed in `ae6e1e49e` (an edited or misplaced reference checkout is refused; built atomically); integrated in batch 10.
 
 ### R34-4. Minor. Strict and sketch-look Flowchart SVG no longer duplicates a made id an author took; changed bytes unrecorded and untested
 
@@ -3983,7 +3983,7 @@ Response:
 - Suggested change: a flowchart row (and a `group-rect:S` case) in the `(part)` table under strict and hand-drawn; a line in the progress record.
 - How to confirm: the row fails at 6d0a59d10 and passes at c6eeb4926.
 
-Response:
+Response: fixed in `23f7552ba` (the changed bytes recorded; strict and sketch SVG tested to name a taken made id once); integrated in batch 10.
 
 ### R34-5. Minor. `orderPlacementConcurrencyRegions` moved with its two-caller generic interface for one caller
 
@@ -3993,7 +3993,7 @@ Response:
 - Suggested change: write it over placement and state with integer sets; drop the interface and adapter; fix the comment.
 - How to confirm: State SVG and layout-JSON digests unchanged; concurrency-region tests pass; `git grep ConcurrencyRegionAccess` finds nothing.
 
-Response:
+Response: fixed in `29791a93f` (State concurrency regions ordered over Basalt placement directly, the generic interface removed); integrated in batch 10.
 
 ## Round 35 — 2026-12-26: ER's cutover (`basalt/kit-cutover` 4d5348658 against basalt-backend 029a6b66c), style admission (2882a2a2f) and the route observer (e29ec151d)
 
@@ -4051,7 +4051,7 @@ Unintegrated lane: R34-1..R34-5 fixes, reference.ts hardening, decision 82's hea
 - Suggested change: delete both maps and functions; charge `'capabilities'`/`'output'` key lengths plus `chargeReceiptValue(decision)` inline. Do not route it back through `receiptFieldTotals({ capabilities })`, which would restore the allocations 30a71de27 removed.
 - How to confirm: `git grep "SHARED_CAPABILITY_TOTALS\|OUTPUT_FIELD_TOTALS"` finds nothing; R31-1's boundary rows, the 822 records and the digest unchanged; JSC `objectTypeCounts` per hit no higher than at 30a71de27.
 
-Response:
+Response: fixed in `76ad00ec0` (capability fields charged inline; both caches deleted); integrated in batch 10.
 
 ### R36-2. Minor. R34-1's deletion leaves functions with no caller and moves `packedBounds` with dead parameters
 
@@ -4061,7 +4061,7 @@ Response:
 - Suggested change: delete the five functions; reduce `packedBounds` to `(n, bounds)` returning `{ order, replace, query(b) }` with the strict overlap test, and drop the stale comment.
 - How to confirm: `git grep -w` finds none of the five; typecheck and lint clean; marker-clearance and route tests pass; digest `941988ad53012461` unchanged.
 
-Response:
+Response: fixed in `a96f0e22d` (functions with no caller deleted, `packedBounds` parameters trimmed); integrated in batch 10.
 
 ## Round 37 — 2026-12-26: the next integration candidate (basalt-backend 8e91793b3 with ER, `basalt/construct` cb3bb807a, `basalt/g7-reference` 35d941bb3; local ee63f2ef8, against round 36's 2d55eafd9)
 
@@ -4084,5 +4084,39 @@ Response:
 - Evidence: `git grep erInkIndex` over src, eval, scripts, tests, the tsup configs and website/src: the three ER files only.
 - Suggested change: delete the file and import `createInkIndex` from `src/shared/ink-index.ts` in the three ER modules.
 - How to confirm: `git grep erInkIndex` finds nothing; typecheck passes; ER SVG digest and work counts over the 26 real ER diagrams unchanged.
+
+Response:
+
+## Round 38 — 2026-12-27: unintegrated `basalt/kit-cutover` ef1896b7d (decision 87's ER batch, the sort-charging fix, R37 fixes, the 'current' selection removed), against its merge base 88e1ab80d
+
+Reviewer A (correctness and safety) reported no findings: 656 real diagrams identical across default, receipt, warm repeat, strict, hand-drawn, layout JSON, verify, ASCII, Unicode, tufte and an idPrefix theme; the lazy async entry equal to sync on 229 real graph diagrams; `chargeComparisons` fuzzed against `Array.prototype.sort` (20,000 arrays, stable, counts fixed across compiled runs); ER's removed charges paid only for work not done; the agreement test certifies each arm with its own writer and holds over 17 option variants. Reviewer B's three findings below survived A's cross-examination and the integrator's check. All three are minor.
+
+### R38-1. Minor. The removed selection's explicit-off `null` and the private `selected` layout slot survive with only test and eval setters
+
+- Where (ef1896b7d): `src/basalt/scene/layout.ts:62-64` (`plan.stagedGraphicalRenderer === null` branch, comment rewritten by 69ad2146f); `src/render-contract.ts:705, 1927, 2171` (`StagedGraphicalRenderer | null | undefined`); `src/browser-lazy/render-core.ts:16, 33, 40-41`; `src/graphical-render.ts:278-279`; `src/basalt/scene/selection.ts:13, 19, 27-49` (`selected`, `withStagedGraphLayout`, `captureStagedGraphLayoutScope`); `src/shared/render-scope.ts:5-11` (comment still says "and graph kit").
+- Claim: `null` was how the lazy path encoded the removed 'current' selection. No production entry can produce it now: `captureGraphicalSelection` returns either a non-null scoped renderer or `familyResolved`, for which `render-core` passes a forwarding function; CLI, MCP, PNG, verify, Scene and ASCII pass nothing. Only two test children (`lazy-native-lifecycle.ts:36`, the `'off'` scenario of `public-staging-async.ts:77-89`) pass `null`. `withStagedGraphLayout` is called only from `eval/basalt/kit-oracle.ts:79` and `eval/basalt/pipelines.ts:82`, yet every render captures and restores the slot.
+- Evidence: callers traced by both reviewers; 136 real Flowchart/State diagrams rendered with `null` and through the Scene drawing: identical SVG and certificate status in 136 of 136.
+- Suggested change: drop `| null` from the plan field, `resolveRenderRequestForExecution` and `render-core`'s `selection`; delete the branch, the `explicitOff` case and the `'off'` scenario; delete `selected`, `withStagedGraphLayout` and `captureStagedGraphLayoutScope` (eval can install and restore through `installStagedGraphLayout`); fix the comment.
+- How to confirm: typecheck passes with `null` removed from those types; `basalt-lazy-native` and `basalt-public-staging-async` pass; digest unchanged.
+
+Response:
+
+### R38-2. Minor. Two counted stable merge sorts sit side by side in the ink-index module
+
+- Where (ef1896b7d): `src/shared/ink-index.ts:11-25` `chargeInkSort` (top-down, allocates slices per level, charges elements and merge steps) and `:31-51` `chargeComparisons` (bottom-up natural merge, comparisons only; new in 6fc54ed94, used by route-finishing, obstacle-routing, measured-route-safety, Class and ER).
+- Claim: one module holds two implementations of the same job, and the general one lives in a spatial-index file. They charge different ledgers (A measured random n=1,000: 28,488 against 9,182; reversed: 25,995 against 999), so a plain swap would move limit outcomes for ER's ink indexes (`er/route.ts`) and the Scene paint kernel (`src/scene/paint-kernels.ts:58/62`).
+- Evidence: code read; A's `r38/b2.ts` counts; B's scan finds no comparator left charging inside `Array.sort`.
+- Suggested change: keep `chargeComparisons` in a leaf of its own (for example `src/shared/counted-sort.ts`); have `buildInkTree` and the paint kernels call it and charge their per-level linear term explicitly so ledgers stay equal, or accept a measured ledger change with the ER/Class work sweep and the Flowchart paint-kernel corpus.
+- How to confirm: one sort implementation remains; ink-index tests pass; the work-count sweep shows no limit outcome change.
+
+Response:
+
+### R38-3. Minor. TRANS-18 no longer lists the per-family staging predicates, which remain, and the Flowchart/State identity check compares a descriptor with itself
+
+- Where (ef1896b7d): `TODO.md:381-388`; `src/graphical-staging-eligibility.ts:10-13` passes `{ flowchart: family, state: family }` into `src/graphical-staging-policy.ts:22-28`, which tests `family.layout === hooks.layout && family.lowerScene === hooks.lowerScene` with `hooks === family`; `GraphicalStagingHooks.swimlane` is never passed; near-copies of the predicate in `src/basalt/families/swimlane/svg.ts:23-29` and `agentflow/svg.ts:27-32`.
+- Claim: 69ad2146f removed "the per-family staging predicates and their hook-identity checks" from TRANS-18, but the code is still present (the comparison has been empty since fca3a2d3b, before this lane). CLAUDE.md keeps an Open-transitions entry until the old form is gone from code. The Flowchart/State identity test is always true on its one call site (`src/basalt/graph/public-staging.ts:15`, used by the sync installer and the lazy native resolver); the Swimlane and Agentflow copies compare against their own hooks.
+- Evidence: `git diff 88e1ab80d ef1896b7d -- TODO.md` (the removed line); code read by both reviewers.
+- Suggested change: restore the item in TRANS-18, or finish it: one shared eligibility predicate with family-specific extras, no hook-identity comparison, no `GraphicalStagingHooks` parameter.
+- How to confirm: removing the self-comparison changes no test or digest; `basalt-swimlane-family` and `basalt-agentflow-family` pass.
 
 Response:

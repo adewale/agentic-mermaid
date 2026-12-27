@@ -27,7 +27,7 @@ import { containerRouteGeometry } from '../../../route-contracts.ts'
 import { countPointPairCrossings } from '../../../shared/edge-crossing-pair.ts'
 import { isStraightenable as straightenable, orthogonalizeResidualDiagonals, simplifyPolyline } from '../../../layout/route-geometry.ts'
 import { trimOccludedShapeEndpoint } from '../../../shape-clipping.ts'
-import { tightenRouteOuterFeedback } from '../route/feedback.ts'
+import { createRouteFeedbackProducer } from '../route/feedback.ts'
 import { createPlanProofs, type PlanProofInput } from './proofs.ts'
 import { hookedElbow } from '../../../layout/passes/shared.ts'
 import { groupTitleStartX } from '../../../shared/group-title.ts'
@@ -810,7 +810,7 @@ function planFeedback(state: RouteStorage, report: GapPlanReport, sign: 1 | -1):
     const edge = lanes.edge(at), source = lanes.node(edge.source), target = lanes.node(edge.target)
     if (source === undefined || target === undefined) continue
     if (lanes.straighten(at, source, target, reversed).applied) { report.status[at] = 'feedback:straight'; continue }
-    if (feedbackDetourKind({ points: lanes.points(at) }, 'feedback', lanes.shape(source), lanes.shape(target), axis) === 'outer-feedback') tightenRouteOuterFeedback(state, at)
+    if (feedbackDetourKind({ points: lanes.points(at) }, 'feedback', lanes.shape(source), lanes.shape(target), axis) === 'outer-feedback') createRouteFeedbackProducer(state, createRouteProducerLanes(state)).tighten(at)
     report.status[at] = 'feedback:channel'
   }
 }

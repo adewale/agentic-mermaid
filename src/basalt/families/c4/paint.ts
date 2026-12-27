@@ -26,8 +26,7 @@ import { c4BoundaryTitleAnchor } from './title.ts'
 
 /** The C4 paint program on Basalt, for any drawing factory (the direct
  * writer or the Scene). It carries the part of the shared graph lowering C4
- * uses (document header, marker resources, title, routed connectors), so it
- * does not import src/renderer.ts. Draw order:
+ * uses (document header, marker resources, title, routed connectors). Draw order:
  * header, marker definitions, title, boundary frames, relationships, their
  * captions, cards, legend. C4 cards and frames are typed Scene shapes. */
 export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<PositionedC4Diagram>): DrawingDocument<T> {

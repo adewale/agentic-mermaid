@@ -4,57 +4,15 @@ import { graphEdgeTextBlock } from './graph-text.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
 import { labelPaintInputsStable, labelSeatPaintContext, measureLabelGeometryPaint, labelShafts, orthogonalShaftInk } from './layout/graph-paint-support.ts'
 import { positionedCaptionAccess, type CaptionSeatAccess } from './layout/caption-geometry.ts'
-import { measureLabelGeometryConflicts, measureLabelConflicts } from './layout/label-conflicts.ts'
+import { measureLabelGeometryConflicts } from './layout/label-conflicts.ts'
 import type { PortLanePresentation } from './layout/passes/port-access.ts'
-import { besideGeometrySeatMasks, captionGeometryMasksLine, labelHaloPadding, labelGeometryPaintClearance, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabel, seatLayoutLabelGeometry, seatOnRoute } from './layout/label-seat.ts'
-import {
-  CLEARANCE,
-  EPS,
-  RECT_LIKE,
-  allocateRoutePorts,
-  axisFor,
-  axisPoint,
-  bendCount,
-  buildRouteLaneContext,
-  crossDeviation,
-  facingSide,
-  hasFacetAttachments,
-  indexRouteNodes,
-  invalidEndpointApproaches,
-  isMonotoneStaircase,
-  isStraightenable,
-  portAt,
-  routesCrossOrOverlap,
-  setRoutePoints,
-  simpleOrthogonal,
-  simplifyPolyline,
-  terminalHookLength,
-  withinLayoutPreferenceBudget,
-  type Axis,
-  type LaneContext,
-  type LabelMetricsStyle
-} from './layout/route-geometry.ts'
-import {
-  countRouteCrossings,
-  diamondSpreadTargetPortConstraint,
-  edgeId,
-  findLabelSlot,
-  hasDirectLaneBlocker,
-  laneContextFor,
-  portSharpness,
-  routeAddsCrossings,
-  routeEntersNodeBox,
-  routeThroughShape,
-  satisfiesDiamondSpreadTargetPortConstraint,
-  sharedTrunkConflict,
-  sharedTrunkGeometryConflict,
-  tryStraighten
-} from './layout/route-lanes.ts'
-import { ownsLayoutRouteInputs, routeCandidateMarkersClear, routeMarkerPaintRegions } from './layout/route-marker-clearance.ts'
+import { besideGeometrySeatMasks, captionGeometryMasksLine, labelHaloPadding, labelGeometryPaintClearance, labelPaintClearance, routeDistance, routeSeats, seatLayoutLabelGeometry, seatOnRoute } from './layout/label-seat.ts'
+import { CLEARANCE, EPS, RECT_LIKE, allocateRoutePorts, axisFor, axisPoint, bendCount, buildRouteLaneContext, crossDeviation, facingSide, hasFacetAttachments, indexRouteNodes, invalidEndpointApproaches, isMonotoneStaircase, isStraightenable, portAt, routesCrossOrOverlap, simpleOrthogonal, simplifyPolyline, terminalHookLength, withinLayoutPreferenceBudget, type Axis, type LabelMetricsStyle } from './layout/route-geometry.ts'
+import { diamondSpreadTargetPortConstraint, edgeId, findLabelSlot, hasDirectLaneBlocker, laneContextFor, portSharpness, routeAddsCrossings, routeEntersNodeBox, routeThroughShape, satisfiesDiamondSpreadTargetPortConstraint, sharedTrunkConflict, sharedTrunkGeometryConflict, tryStraighten } from './layout/route-lanes.ts'
+import { routeCandidateMarkersClear, routeMarkerPaintRegions } from './layout/route-marker-clearance.ts'
 import { routeMeetsSelfLoop } from './layout/route-self-loops.ts'
 import { extendTerminalRuns, terminalRunLength } from './layout/terminal-clearance.ts'
 import { renderedEndpointContact } from './rendered-endpoint-diagnostics.ts'
-import { clearanceBoxes, routeClearanceFindings } from './route-clearance.ts'
 import type { ShapeRoutingInput } from './shape-outline.ts'
 import { endFront, pointOnRoutingBoundary, shapeRoutingProfile, type EndFront } from './shape-outline.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
@@ -66,7 +24,7 @@ import { resolveRenderStyle } from './styles.ts'
 import { customTextMeasurementActive } from './text-measurement-profile.ts'
 import type { MermaidGraph, Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteCertificate, RouteClass } from './types.ts'
 export { PORT_EXACT,allocateRoutePorts,classifyRoutes,diamondFacetPorts,invalidEndpointApproaches,shapePorts,simplifyPolyline,trimBoundaryEndpointRuns,type LabelMetricsStyle,type RoutePortAllocation } from './layout/route-geometry.ts'
-export { directLaneBlockers,findLabelSlot,laneContextFor,straightLaneFor } from './layout/route-lanes.ts'
+export { findLabelSlot,laneContextFor } from './layout/route-lanes.ts'
 export { labelRectangle } from './shared/edge-label-geometry.ts'
 
 /** Bundle exemptions belong to the constructed route, including separated
@@ -143,19 +101,10 @@ export interface RouteHitch {
  * edge or label repair — the tripwire issue #25 acceptance criterion 3 asks for.
  */
 export function findRouteHitches(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle = resolveRenderStyle({})): RouteHitch[] {
-  return scanRouteHitches(positioned, graph, style, false)
+  return scanGeometryRouteHitches(sourceRouteHitchScan(positioned, graph, style), false)
 }
 
-/** Run the final hitch proof over settled geometry. In closing mode, mutate
- * only edges for which that exact proof succeeds. Every successful mutation
- * removes one bent edge and never bends a straight edge, so repeated scans
- * terminate after at most `edges.length` rounds without relying on geometry
- * equality or an empirical retry count. */
-function scanRouteHitches(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, close: boolean): RouteHitch[] {
-  return scanGeometryRouteHitches(sourceRouteHitchScan(positioned, graph, style, close), close)
-}
-
-function sourceRouteHitchScan(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, close: boolean): RouteHitchScanRead<PositionedNode, PositionedEdge> {
+function sourceRouteHitchScan(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): RouteHitchScanRead<PositionedNode, PositionedEdge> {
   // Reuse the producer's priority and occupancy rules with the final certified
   // classes. In particular, bundle-owned routes must not become audit-only
   // diamond-side competitors.
@@ -182,9 +131,9 @@ function sourceRouteHitchScan(positioned: { nodes: PositionedNode[]; edges: Posi
       return !!constraint && satisfiesDiamondSpreadTargetPortConstraint(edge, source, target, constraint)
     },
     probe(edge, source, target, points, edgeAxis, vertexLane) {
-      // Validation probes a copy; closing uses the actual edge. Later
-      // probes retain the original live peer roster and its current paint.
-      const probe = close ? edge : { ...edge, points: points.map(point => ({ ...point })) }
+      // The audit probes a copy. Later probes retain the original live peer
+      // roster and its current paint.
+      const probe = { ...edge, points: points.map(point => ({ ...point })) }
       return tryStraighten(probe, source, target, ctx, edgeAxis, vertexLane, edge).applied
     },
   }
@@ -360,29 +309,6 @@ function* labelSegmentSamples(segments: ReturnType<typeof orderedLabelSegments>,
   }
 }
 
-/**
- * Post-freeze label repair for ROUTE_LABEL_ON_SHARED_TRUNK. A labeled edge whose
- * pill sits on a trunk shared with another edge is illegible — the reader cannot
- * tell which edge the label names. An earlier pass can place such a label on a
- * congested segment (e.g. a labeled edge running alongside its fan-out siblings),
- * and applyRouteContracts only re-slots labels on edges it re-routes, so these
- * survive to the output. Here we re-run the clearance-aware findLabelSlot over
- * the edge's own axis-aligned segments (longest first — most room) and move ONLY
- * the label to the first position clear of every node and foreign segment.
- *
- * Prefer a geometry-preserving label seat. A fully shared run can instead
- * require a private channel; that bounded proposal retains both endpoint
- * normals and proves the route and its pill together before committing.
- */
-export function repairLabelsOnSharedTrunks(
-  positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] },
-  graph: MermaidGraph,
-  style: LabelMetricsStyle,
-): void {
-  repairSharedTrunkCaptions(positionedCaptionAccess(positioned, style), style,
-    (edge, paint, owner = edge) => repairSharedLabelChannel(edge, positioned, graph, style, paint, owner))
-}
-
 /** Same shared-trunk trial order over live caption handles. Channel construction
  * is a required dependency; a direct caller must abort rather than skip it. */
 export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeatAccess<Node, Edge, Group>, style: LabelMetricsStyle,
@@ -406,8 +332,8 @@ export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeat
     // slot. Keep the shaft inside its pill while trying either side, then
     // every dense seat of the run; the route itself remains frozen. The one
     // seat rule ranks them, a seat on its own run first: beside it, the
-    // caption could name the trunk it is leaving. (seatClippedGraphCaptions
-    // moves a seat whose halo then cuts its own shaft once routes are final.)
+    // caption could name the trunk it is leaving. (Once routes are final, the
+    // clipped-caption settlement moves a seat whose halo then cuts its own shaft.)
     const shift = Math.min(pw, ph) / 2 - 1
     const candidates = function* (): Generator<Point> {
       for (const offset of [0, shift, -shift]) yield* labelSegmentSamples(segs, pw, ph, offset, false, true)
@@ -432,33 +358,6 @@ export function repairSharedTrunkCaptions<Node, Edge, Group>(access: CaptionSeat
 
 const PRIVATE_CHANNEL_LANES = 128
 const LABEL_ROUTE_WORK = 1_000_000
-
-/** A fully shared label-bearing run has no label-only solution. Keep both
- * owned endpoint normals and propose a private orthogonal channel; admit the
- * complete route and pill together before publishing either. */
-function repairSharedLabelChannel(edge: PositionedEdge, positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle, paint: ReturnType<typeof labelPaintClearance>, owner = edge, masking?: { protectedHalos: readonly Rectangle[]; budget: { lanes: number }; prepare: (edge: PositionedEdge, points: Point[]) => boolean }): boolean {
-  return repairCaptionChannelGeometry<PositionedNode, PositionedEdge, PositionedGroup>({
-    get nodes() { return positioned.nodes }, get edges() { return positioned.edges }, get groups() { return positioned.groups },
-    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    withinBudget: () => withinLayoutPreferenceBudget(graph), ownsInputs: () => ownsLayoutRouteInputs(positioned.edges, style),
-    rectangle: edge => labelRectangle(edge, style), markers: edge => routeMarkerPaintRegions(edge, style), ink: edge => orthogonalShaftInk(edge, style),
-    copy: (edge, changes: { points?: Point[]; label?: string | undefined }) => ({ ...edge, ...changes }), markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
-    invalid: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
-    base() {
-      const ctx = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups).ctx
-      ctx.fixedLabels = true; ctx.finalLabelClearance = true
-      const nodes = indexRouteNodes(positioned.nodes)
-      return { node: id => nodes.get(id), blocked: (edge, cross, lo, hi, axis) => hasDirectLaneBlocker(edge, cross, lo, hi, ctx, axis),
-        crossings: (edge, points) => countRouteCrossings(points, edge, ctx), slot: (edge, start, end) => findLabelSlot(edge, start, end, ctx) }
-    },
-    publish(edge, points, label, source, target) {
-      const saved = edge.routeCertificate
-      edge.points = points
-      if (edge.label) edge.labelPosition = label
-      recertifyReroutedEdge(edge, saved, source, target)
-    },
-  }, edge, style, paint, owner, masking)
-}
 
 export interface CaptionChannelRead<Node, Edge, Group> {
   readonly nodes: readonly Node[]
@@ -711,41 +610,13 @@ export function separateEdgeLabelPills(
   style: LabelMetricsStyle = resolveRenderStyle({}),
   options?: LabelOptions,
 ): void {
-  settleEdgeLabelPills(positioned, style, undefined, options)
-}
-
-/** Only the settled graph pipeline can give a foreign shaft a private channel.
- * The label-only entry point also serves C4 and retains its fixed routes. */
-export function settleGraphEdgeLabels(positioned: LabelDrawing, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills(positioned, style, graph)
-}
-
-/** After the final route closure, a graph caption whose halo cuts its own
- * line beside the text, or that sits beside its run knocking out another
- * line, takes the rule's clear seat on its run or beside it. It runs once
- * the closer has folded what it can: a caption moved earlier
- * could block a fold the old seat left room for (cyclic-labelled-9-chains'
- * n1 --> n8 keeps its three-leg route to the allocated NE contact). */
-export function seatClippedGraphCaptions(positioned: LabelDrawing, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  settleEdgeLabelPills(positioned, style, graph, { clippedOnly: true })
-}
-
-// Only graph settlement can open a channel.
-function settleEdgeLabelPills(positioned: LabelDrawing, style: LabelMetricsStyle, graph?: MermaidGraph, options?: LabelOptions & { clippedOnly?: boolean }): void {
-  let hitches: number | undefined
-  settleCaptionGeometryBody({ access: positionedCaptionAccess(positioned, style), style, graph, options, route: edge => edge,
+  // Without a graph the settlement opens no channel and runs no graph seat
+  // rule, so neither the channel repair nor the hitch check is reached.
+  settleCaptionGeometryBody({ access: positionedCaptionAccess(positioned, style), style, options, route: edge => edge,
     shafts: pay => labelShafts(positioned.edges, style, pay, 'route-finishing'),
     paint: (pay, shafts, graphSeats) => labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, shafts, graphSeats ? 'graph-rescue' : undefined),
-    channel: (edge, clearance, owner, masking) => repairSharedLabelChannel(edge, positioned, graph!, style, clearance, owner, masking),
+    channel: () => false,
     markerContact: () => labelPaintClearance(positioned, style).overlapsMarker,
-    keepsHitches(edge, point) {
-      hitches ??= findRouteHitches(positioned, graph!, style).length
-      const incumbent = edge.labelPosition
-      edge.labelPosition = point
-      const after = findRouteHitches(positioned, graph!, style).length
-      edge.labelPosition = incumbent
-      return after <= hitches
-    },
   }, pay => labelPaintInputsStable(positioned.nodes, positioned.edges, positioned.groups, style, pay))
 }
 
@@ -857,7 +728,7 @@ function settleCaptionGeometryBody<Node, Edge, Group>(input: CaptionSettlement<N
     // names (merman#183's "No" sat 3px beside its back edge), so the settled
     // graph first tries offsets that keep the run inside the pill, 1px short
     // of its edge. Those seats leave room for the closer's folds; once routes
-    // are final, seatClippedGraphCaptions moves a caption whose halo then
+    // are final, the clipped-caption settlement moves a caption whose halo then
     // cuts its own line beside the text onto its run or beside it, its halo
     // against the line (captionBesideOffset), knocking out no other line.
     // The label-only entry (C4) keeps its own ladder.
@@ -1344,13 +1215,6 @@ export function captionKeptOffMovedTurnGeometry<Edge>(read: MovedTurnCaptionRead
   return undefined
 }
 
-/** Each group frame the route crosses, with its crossing count. A shortcut
- * may enter and leave the same containers, but not trade one frame for
- * another or add a pass through a sibling. */
-function frameCrossingSignature(points: readonly Point[], groups: readonly PositionedGroup[]): string {
-  return frameGeometryCrossingSignature(points, { groups, group: group => group, children: group => group.children })
-}
-
 export function frameGeometryCrossingSignature<Group>(points: readonly Point[], read: { readonly groups: readonly Group[]; group(group: Group): Pick<PositionedGroup, 'id' | 'x' | 'y' | 'width' | 'height'>; children(group: Group): readonly Group[] }): string {
   const counts: string[] = []
   const visit = (at: Group): void => {
@@ -1376,44 +1240,6 @@ export function frameGeometryCrossingSignature<Group>(points: readonly Point[], 
 
 /** A perpendicular jog this short between two parallel runs reads as a hitch. */
 export const HITCH_JOG = 2 * CLEARANCE
-
-/** Remove a single orthogonal excursion after captions have settled. The
- * inner run can move to the nearest endpoint lane without moving either
- * contact or rotating its ray. A route is read along its own final run, so
- * one drawn across the graph's flow (a same-rank link, or a link inside a
- * subgraph laid out in another direction) is shortened like any other. No
- * distance threshold makes a bend optional:
- * the replacement and its translated caption must clear the actual paint.
- * Inside a grouped graph the replacement also keeps every frame crossing and
- * adds no run along a frame or card border. */
-function shortenRouteExcursions(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): void {
-  let ctx: LaneContext
-  let boxes: ReturnType<typeof clearanceBoxes> | undefined
-  shortenRouteExcursionGeometry<PositionedNode, PositionedEdge, PositionedGroup>({
-    get edges() { return positioned.edges }, get groups() { return positioned.groups },
-    edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition, saved: edge => edge.routeCertificate,
-    shape: node => node, nodeMap: () => indexRouteNodes(positioned.nodes),
-    ownsInputs: () => ownsLayoutRouteInputs(positioned.edges, style), withinBudget: () => withinLayoutPreferenceBudget(graph),
-    copy: (edge, changes) => ({ ...edge, ...changes }), ink: edge => orthogonalShaftInk(edge, style), rectangle: edge => labelRectangle(edge, style),
-    invalid: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
-    constructed: hasConstructedBundleRoute, frameSignature: points => frameCrossingSignature(points, positioned.groups),
-    clearance(edge, points) { boxes ??= clearanceBoxes(positioned); return routeClearanceFindings([points === undefined ? edge : { ...edge, points }], boxes).length },
-    markersClear: (edge, points) => routeCandidateMarkersClear(edge, points, positioned.edges, style),
-    base() {
-      ctx = laneContextFor(positioned.nodes, positioned.edges, graph.direction, style, positioned.groups).ctx
-      ctx.fixedLabels = true; ctx.finalLabelClearance = true
-      return { addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
-        blocked: (edge, before, point, axis) => hasDirectLaneBlocker(edge, before[axis.cross], Math.min(before[axis.main], point[axis.main]), Math.max(before[axis.main], point[axis.main]), ctx, axis, false) }
-    },
-    paint(pay, envelope) {
-      const shafts = labelShafts(positioned.edges, style, pay, 'route-finishing')
-      return labelSeatPaintContext(positioned.nodes, positioned.edges, positioned.groups, style, pay, (owner, points = owner.points) => shafts(envelope(owner), points))
-    },
-    setPoints: (edge, points) => setRoutePoints(ctx, edge, points), setLabel(edge, point) { edge.labelPosition = point },
-    setClaim(edge, saved) { edge.routeCertificate = saved }, recertify: recertifyReroutedEdge,
-    hitches: () => scanRouteHitches(positioned, graph, style, false),
-  }, style)
-}
 
 export interface RouteExcursionRead<Node, Edge, Group> {
   readonly edges: readonly Edge[]
@@ -1619,18 +1445,6 @@ export function shortenRouteExcursionGeometry<Node, Edge, Group>(read: RouteExcu
   for (const edge of read.edges) {
     for (let outcome = close(edge); outcome !== 'rejected'; outcome = close(edge)) if (outcome === 'stop') return
   }
-}
-
-/** Close the route contract over settled label geometry. Each scan changes
- * only routes accepted by the final hitch proof, so the closer and auditor
- * cannot disagree about lane occupancy. A successful change removes one bent
- * edge and never introduces a bend; at most `edges.length` scans are needed.
- * Then shorten excursions the scan leaves. */
-export function closeRouteContracts(positioned: { nodes: PositionedNode[]; edges: PositionedEdge[]; groups: PositionedGroup[] }, graph: MermaidGraph, style: LabelMetricsStyle): RouteCertificate[] {
-  return closeGeometryRouteContracts({ get edges() { return positioned.edges }, saved: edge => edge.routeCertificate,
-    scan: () => scanRouteHitches(positioned, graph, style, true),
-    shorten: () => shortenRouteExcursions(positioned, graph, style),
-  })
 }
 
 /** Whole existing round/shortening/claim-return controller. Enclosing stage17

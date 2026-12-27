@@ -723,7 +723,7 @@ export function measureRubricMetrics(
 /** Certified self-loops that nest with a sibling loop of the same card: one
  * route's bounds enclose the other's. Such a loop counts at most the two bends
  * its arc needs to come back; its further turns carry it past the captions of
- * the loops inside it (planLoopNest), so like a bundle's spokes they are the
+ * the loops inside it (planSelfLoopNest), so like a bundle's spokes they are the
  * nest's shape, not a placement's cost. A lone loop counts every bend. */
 function nestedSelfLoops(edges: readonly PositionedEdge[]): Set<PositionedEdge> {
   return nestedGeometrySelfLoops(edges, edge => edge, edge => edge.points, edge => edge.routeCertificate?.invariant)
