@@ -53,7 +53,7 @@ session). Decisions 1-89 (plan §10) set the rules; the performance programme
 - **Next.** Style follow-ups (decision 87): Gantt today-marker, Block and
   Requirement records, delete the normalized-source store, bound the PNG font
   caches, per-request palette record; invalid style values that apply to
-  nothing drawn (decision 89). Cache-design branch `a6eff1b18` needs a CI pass.
+  nothing drawn (decision 89).
 - **Known, not fixed.** `mermaid-ascii-56` caption geometry in LR/RL strict
   high-contrast (real input, `test.failing`, geometry: owner); ER packing can
   set two cards edge to edge (1 of 1,500 generated, no real diagram); `verify`
@@ -99,6 +99,26 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
 
 
 ## Integration record
+
+### 2026-12-27 — Two process-wide caches that paid nothing are gone (decision 87, item 7)
+
+- Merge of `basalt/cache-design` `951175028` (from the cache design, decision
+  83, whose rules decision 87 adopted). The outline profile table kept up to
+  4,096 routing profiles across renders; a later request almost never draws
+  the same node at the same place, and within a render the per-node table
+  already answers 97.6% of lookups; it retained about 1.8 MB after 2,400
+  renders. The number spelling tables kept spellings across renders; numbers
+  are now spelled directly. The runtime render contract's inlined list for
+  `svg-number.ts` drops the two deleted names (the lazy build refused the leaf
+  without it).
+- CI machine 2, against `875a3cd9a`: units 21,209 pass; ci-local 30 of 31 (the
+  usual Firefox/WebKit row); paint certification 4,031 passed, 0 failed;
+  terminal 2,366, 0 failed; G1a passes; digest `941988ad53012461`; 0 rows differ
+  in forms, shapes, strict, hostile input, real CLI and 16 looks; old and new
+  number spelling agree on 800,010 values and attributes; G7(a) 0.616, 0
+  slower than the gate; G7(b) 0.982-1.000; first-render panel 0.993
+  [0.984, 1.003]; heap passes; gzip Flowchart -254 B, State -256 B, shared
+  core -107 B. Integrator: repo typecheck, digest unchanged on the merge.
 
 ### 2026-12-27 — Flowchart and State pages open level with Main on a slow connection
 
