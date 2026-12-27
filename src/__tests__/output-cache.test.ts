@@ -185,6 +185,19 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
   }
 })
 
+test('a layout has the shape of a cold one: no two labels share a container object', () => {
+  // A C4 legend's heading and entries share its frame, and every XYChart
+  // label the canvas; a served layout is copied as a tree, so a cold one
+  // sharing one record would differ from it in which writes reach which label.
+  for (const source of ['C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")', 'xychart-beta\ntitle "Sales"\nx-axis [jan, feb]\ny-axis "Revenue"\nbar [1, 2]']) {
+    const containers = (cache: boolean) => withCache(cache, () => (layoutMermaidWithReceipt(source).layout.labels ?? []).flatMap(label => label.container ? [label.container] : []))
+    for (const [answer, found] of [['cold', containers(false)], ['miss', containers(true)], ['hit', containers(true)]] as const) {
+      expect(found.length, `${source} ${answer}`).toBeGreaterThan(2)
+      expect(new Set(found).size, `${source} ${answer}`).toBe(found.length)
+    }
+  }
+})
+
 test('a repeated PNG repeats the cold bytes and receipt', () => {
   const source = 'flowchart LR\n  PngCacheA --> PngCacheB'
   const png = (cache: boolean) => withCache(cache, () => {

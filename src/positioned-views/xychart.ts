@@ -11,7 +11,6 @@ import { f, fSpan, elementCertificates, retainedLabelBounds, labelContainerBound
 export function projectXyChartPositioned({ positioned, options }: FamilyPositionedProjectionContext<PositionedXYChart>): FamilyPositionedView {
   const nodes: RenderedLayoutNode[] = []
   const labels: RenderedLayoutLabel[] = []
-  const container = labelContainerBounds(canvasOf(positioned))
   const text = (id: string, value: string, block: PixelTextBlock | undefined, x: number, y: number, anchor: 'start' | 'middle' | 'end' = 'middle', rotate = 0): void => {
     if (!value) return
     let bounds = retainedLabelBounds(block, x, y, anchor)
@@ -19,7 +18,7 @@ export function projectXyChartPositioned({ positioned, options }: FamilyPosition
       const rotated = rotateBoxBounds(rectangleFromEdges(bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h), { x, y }, rotate)
       bounds = labelContainerBounds({ x: rotated.x, y: rotated.y, width: rotated.right - rotated.x, height: rotated.bottom - rotated.y })
     }
-    labels.push({ id, text: value, ...(bounds ? { bounds } : {}), container })
+    labels.push({ id, text: value, ...(bounds ? { bounds } : {}), container: labelContainerBounds(canvasOf(positioned)) })
   }
   // Bars are the primary boxes.
   const barPointIndices = new Map<number, number>()
