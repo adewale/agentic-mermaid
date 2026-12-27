@@ -372,8 +372,9 @@ export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: Reso
   let layoutCertification = ordinary
   if (ordinary && staged) {
     const produce = verifiedSvgProducer(staged)
-    if (!produce) return
-    layoutCertification = produce(request, layout, rendered.svg, ordinary)
+    // An unknown scoped writer can still use the existing SVG answer.
+    // It must supply its own paint proof on a later certificate request.
+    layoutCertification = produce?.(request, layout, rendered.svg, ordinary)
   }
   retainGraphicalOutput(key, {
     svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),

@@ -136,7 +136,11 @@ test("an agent's step answers as uncached calls do, lays the source out as often
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
     const { layouts: _, entries: __, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
     const { layouts, entries, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
-    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: expectedLayouts, entries: expectedEntries, ...cold })
+    // The Scene test double is an opaque scoped renderer. It must obtain
+    // its SVG certificate itself. Only the built-in graph kit can attest
+    // which SVG producer served the request.
+    const opaqueProof = name === 'scene' && verifyEvidenceEnabled() && (shape === 'library, receipts read' || shape === 'library, certificates requested')
+    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: opaqueProof ? 2 : expectedLayouts, entries: expectedEntries, ...cold })
   }
 }, 180_000)
 
