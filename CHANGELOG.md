@@ -356,6 +356,12 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **Some larger ER diagrams draw instead of reaching a work limit.** Putting
+  shapes in order now counts only its comparisons towards the limits, as
+  everywhere else, so a hub with 39 relationships, refused before with
+  `ER_ROUTE_WORK_LIMIT`, draws. A diagram that is still too large can name a
+  different limit. No drawing changes.
+
 - **`classDef default` styles every node in Flowchart, Swimlane, Agentflow and
   State.** It was ignored there unless a node was given the class `default`.
   As in Mermaid, a node's own classes and `style` override it, and subgraphs,
