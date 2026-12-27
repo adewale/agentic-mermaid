@@ -1,7 +1,7 @@
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { checkedAuthoredStyle, reportUnusedStyle, unsafeStylePaint, usableFontSize, type DrawnLineProperty, type StylePaint } from './authored-style-paint.ts'
 import type { MermaidNode } from '../types.ts'
-import { graphClassNames, takesDefaultClass } from './graph-classes.ts'
+import { graphClassNames, takesAuthoredPaint, takesDefaultClass } from './graph-classes.ts'
 
 export { AuthoredStyleColorError, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
 
@@ -95,7 +95,7 @@ export function parseStyleDeclarations(source: string, options: { caseInsensitiv
  * classDef, a style for an undeclared state, an out-of-range linkStyle)
  * reports it to verify. */
 export function checkAllGraphAuthoredStyles(graph: {
-  nodes: ReadonlyMap<string, Pick<MermaidNode, 'floatingNoteId' | 'noDefaultClass'>>
+  nodes: ReadonlyMap<string, Pick<MermaidNode, 'shape' | 'floatingNoteId' | 'noDefaultClass'>>
   edges: readonly { id?: string }[]
   subgraphs: readonly StyledGroup[]
   classAssignments: ReadonlyMap<string, string>
@@ -103,9 +103,13 @@ export function checkAllGraphAuthoredStyles(graph: {
   nodeStyles: ReadonlyMap<string, Readonly<Record<string, string>>>
   linkStyles: ReadonlyMap<number | 'default', Readonly<Record<string, string>>>
 }): void {
-  const box = (id: string): boolean => graph.nodes.has(id) || hasGroup(graph.subgraphs, id)
+  // A group replaces a node of the same id, so only the group's rules apply.
+  const box = (id: string): boolean => {
+    const node = graph.nodes.get(id)
+    return node !== undefined && takesAuthoredPaint(node) || hasGroup(graph.subgraphs, id)
+  }
   const classed = (name: string): boolean => [...graph.classAssignments].some(([id, names]) => graphClassNames(names).includes(name) && (box(id) || graph.edges.some(edge => edge.id === id)))
-    || name === 'default' && [...graph.nodes.values()].some(takesDefaultClass)
+    || name === 'default' && [...graph.nodes].some(([id, node]) => takesDefaultClass(node) && !hasGroup(graph.subgraphs, id))
   for (const [name, style] of graph.classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => classed(name), GRAPH_LINES)
   for (const [id, style] of graph.nodeStyles) checkedAuthoredStyle(style, `style ${id}`, () => box(id), GRAPH_LINES)
   for (const [target, style] of graph.linkStyles) checkedAuthoredStyle(style, `linkStyle ${target}`, () => target === 'default' ? graph.edges.length > 0 : target < graph.edges.length, GRAPH_LINES)

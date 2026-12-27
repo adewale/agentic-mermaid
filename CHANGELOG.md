@@ -373,9 +373,14 @@ read **Breaking changes** before upgrading.
 - **`classDef default` styles every node in Flowchart, Swimlane, Agentflow and
   State.** It was ignored there unless a node was given the class `default`.
   As in Mermaid, a node's own classes and `style` override it, and subgraphs,
-  composite states and notes do not take it. A value in it that cannot be drawn
-  is now refused. Mermaid's State grammar rejects the line, so `verify` still
+  composite states and notes do not take it, nor does a subgraph whose id is
+  also written as a node. A value in it that cannot be drawn is now refused. Mermaid's State grammar rejects the line, so `verify` still
   warns of it there (`state_class_definition_name`).
+
+- **State start, end, fork and join markers keep their own paint in terminal
+  output too.** A class or `style` coloured them there and never in SVG. A value
+  that cannot be drawn, styling only such markers, is now reported by `verify`
+  as unused instead of refused.
 
 - **A style value that cannot be drawn is refused only where it is used.** An
   authored colour, stroke width or text style that Agentic Mermaid cannot use
