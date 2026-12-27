@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib'
 import { decodeXML } from 'entities'
 import { BROWSER_BUILTIN_FAMILY_IDS, type BrowserBuiltinFamilyId } from '../../src/browser-lazy/generated/catalog.ts'
+import { downloadLevels, type DownloadLoad } from './download-levels.ts'
 
 /** XML descendants partition shaping runs; they do not insert visible spaces.
  * Strip markup before decoding so authored tag-like characters remain text. */
@@ -33,10 +34,16 @@ interface TransferSize {
 interface TransferBudget extends TransferSize {
   requests: number
 }
+interface FamilyBudget extends TransferBudget {
+  /** Sequential download levels from the entry to the render being ready. */
+  levels: number
+}
 interface Budgets {
   schemaVersion: 1
+  /** The most levels YAML (frontmatter or a directive) adds to a family's. */
+  yamlLevels: number
   initial: TransferBudget
-  families: Record<BrowserBuiltinFamilyId, TransferBudget>
+  families: Record<BrowserBuiltinFamilyId, FamilyBudget>
 }
 
 // --root measures another checkout's build (the PR payload delta measures the
@@ -50,6 +57,9 @@ const META_PATH = join(ROOT, 'dist/metafile-esm.json')
 // The eight built-in families added in PR601 use measured full family closures
 // plus 5% rounded to the next 1,000 bytes and two requests of headroom. The
 // existing limits are reviewed independently when runtime contracts change.
+// Each family's `levels` ceiling is its count of sequential download levels
+// when the ceiling was set (decision 92(5)): a render that waits one more
+// round trip fails here even when its bytes and requests fit (download-levels.ts).
 const BUDGET_PATH = join(import.meta.dir, 'browser-lazy-budgets.json')
 const metafile = JSON.parse(readFileSync(META_PATH, 'utf8')) as Metafile
 const budgets = JSON.parse(readFileSync(BUDGET_PATH, 'utf8')) as Budgets
@@ -201,9 +211,10 @@ function outputFor(input: string): string {
  * Follows source imports, not chunks: a chunk also holds modules that other
  * families need, and their dynamic imports are not this render's. A dynamic
  * import counts unless it is an input-conditional demand or the staged
- * writer's edge; each fetched module brings its chunk's static closure. */
-function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; files: string[] } {
-  const modules = new Set<string>(), fetched = new Set(roots.map(outputFor))
+ * writer's edge; each fetched module brings its chunk's static closure.
+ * `loads` are the dynamic imports it follows, for the download levels. */
+function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; files: string[]; loads: { importer: string; file: string }[] } {
+  const modules = new Set<string>(), fetched = new Set(roots.map(outputFor)), loads: { importer: string; file: string }[] = []
   const visit = (input: string) => {
     if (modules.has(input)) return
     modules.add(input)
@@ -211,12 +222,13 @@ function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; 
       if (imported.kind === 'dynamic-import') {
         if (switchModules.has(input) || INPUT_DEMANDS.some(pattern => pattern.test(imported.path))) continue
         fetched.add(outputFor(imported.path))
+        loads.push({ importer: outputFor(input), file: outputFor(imported.path) })
       }
       visit(imported.path)
     }
   }
   for (const root of roots) visit(root)
-  return { modules, files: staticClosure([...fetched]) }
+  return { modules, files: staticClosure([...fetched]), loads }
 }
 
 // A family can still demand ELK after its initial download. Preserve that
@@ -247,13 +259,34 @@ interface RenderPath {
   /** `files` plus the complete YAML transfer: what the ceilings judge. */
   budgeted: string[]
   elk: boolean
+  /** Sequential download levels of `files` (download-levels.ts). */
+  levels: number
+  /** The same for a source with frontmatter or a directive, which demands
+   * YAML once the family and render core have arrived, before ELK. */
+  yamlLevels: number
 }
 function renderPath(id: BrowserBuiltinFamilyId): RenderPath {
-  const roots = [metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...(switchTakes(id, shipped) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : [])]
-  const render = renderGraph(roots)
+  const staged = switchTakes(id, shipped) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : []
+  const render = renderGraph([metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...staged])
   const elk = [...render.modules].some(isElkSeam)
   const files = elk ? staticClosure([...render.files, elkOutput]) : render.files
-  return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
+  // The page imports the entry; a render imports the family and the render
+  // core together once the entry has arrived. The family module's staged edge
+  // and every other dynamic import on the path run during the render, once
+  // those have arrived. The render asks for ELK when placement first needs
+  // it, after everything else on the path has arrived (elk-solver.lazy.ts).
+  const started = [entry, familyOutputs[id], renderCore]
+  const loads: DownloadLoad[] = [
+    { files: [entry] },
+    { files: [familyOutputs[id], renderCore], after: [entry] },
+    ...staged.map(target => ({ files: [outputFor(target)], after: started })),
+    ...render.loads.map(load => ({ files: [load.file], after: [...started, load.importer] })),
+  ]
+  const staticImports = (file: string) => metafile.outputs[file]!.imports.filter(imported => imported.kind !== 'dynamic-import').map(imported => imported.path)
+  const elkLoad = (after: readonly string[]): DownloadLoad[] => (elk ? [{ files: [elkOutput], after }] : [])
+  const levels = downloadLevels(staticImports, [...loads, ...elkLoad(render.files)]).levels
+  const yamlLevels = downloadLevels(staticImports, [...loads, { files: yamlProviderOutputs, after: render.files }, ...elkLoad([...render.files, ...yamlProviderOutputs])]).levels
+  return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk, levels, yamlLevels }
 }
 const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id)])) as Record<BrowserBuiltinFamilyId, RenderPath>
 const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].files])) as Record<BrowserBuiltinFamilyId, string[]>
@@ -420,6 +453,7 @@ const report = {
   compression: 'sum of each fetched file; gzip level 9; Brotli quality 11',
   familyClosure: 'static imports plus the dynamic chunks the default render path takes, with ELK where that path reaches its solver; static excludes every dynamic import; YAML and HTML entity downloads remain explicit',
   budgetedFamilyClosure: 'familyClosure plus complete YAML transfer for frontmatter/directives',
+  levels: 'sequential download levels from the page to the render being ready: level 1 is the entry; a static import arrives one level after the first file naming it, a dynamic import one level after the files it waits for, ELK one level after the rest of the path. families: no frontmatter or other input-conditional demand; budgetedFamilies: YAML demanded before ELK',
   yamlChunks: yamlProviderOutputs,
   yamlTransfer: transferSize(yamlFiles),
   familyCost: 'ELK-selected families include the sole graph solver; static excludes on-demand dependencies; YAML and HTML5 tables remain additional',
@@ -432,22 +466,24 @@ const report = {
       id,
       {
         requests: budgetedFamilyFiles[id].length,
+        levels: defaultPaths[id].yamlLevels,
         elk: defaultPaths[id].elk,
         ...transferSize(budgetedFamilyFiles[id]),
       },
     ]),
-  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
+  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; levels: number; elk: boolean }>,
   families: Object.fromEntries(
     MEASURED_FAMILY_IDS.map(id => [
       id,
       {
         requests: familyFiles[id].length,
+        levels: defaultPaths[id].levels,
         elk: defaultPaths[id].elk,
         ...transferSize(familyFiles[id]),
         static: { requests: staticFamilyFiles[id].length, ...transferSize(staticFamilyFiles[id]) },
       },
     ]),
-  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean; static: TransferSize & { requests: number } }>,
+  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; levels: number; elk: boolean; static: TransferSize & { requests: number } }>,
 }
 
 const problems: string[] = []
@@ -463,9 +499,15 @@ function checkBudget(label: string, actual: TransferSize & { requests: number },
 }
 if (!MEASURE_ONLY) {
   checkBudget('initial', report.initial, budgets.initial)
-  for (const id of BROWSER_BUILTIN_FAMILY_IDS) checkBudget(id, report.budgetedFamilies[id], budgets.families[id])
+  for (const id of BROWSER_BUILTIN_FAMILY_IDS) {
+    checkBudget(id, report.budgetedFamilies[id], budgets.families[id])
+    // Each level is a round trip on a slow connection, whatever the bytes.
+    const { levels } = report.families[id], yamlLevels = report.budgetedFamilies[id].levels - levels
+    if (levels > budgets.families[id].levels) problems.push(`${id} levels: ${levels} > ${budgets.families[id].levels}`)
+    if (yamlLevels > budgets.yamlLevels) problems.push(`${id} levels YAML adds: ${yamlLevels} > ${budgets.yamlLevels}`)
+  }
 }
-if (problems.length > 0) throw new Error(`Async browser size budgets exceeded:\n${problems.join('\n')}`)
+if (problems.length > 0) throw new Error(`Async browser budgets exceeded:\n${problems.join('\n')}`)
 
 if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
 else {

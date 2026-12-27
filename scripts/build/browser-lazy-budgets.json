@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "yamlLevels": 1,
   "initial": {
     "requests": 7,
     "raw": 26000,
@@ -8,198 +9,231 @@
   },
   "families": {
     "flowchart": {
+      "levels": 5,
       "requests": 43,
       "raw": 3039000,
       "gzip": 940000,
       "brotli": 749000
     },
     "state": {
+      "levels": 5,
       "requests": 41,
       "raw": 3038000,
       "gzip": 939000,
       "brotli": 748000
     },
     "sequence": {
+      "levels": 4,
       "requests": 34,
       "raw": 916000,
       "gzip": 297000,
       "brotli": 254000
     },
     "timeline": {
+      "levels": 4,
       "requests": 32,
       "raw": 838000,
       "gzip": 268000,
       "brotli": 228000
     },
     "class": {
+      "levels": 5,
       "requests": 39,
       "raw": 2776000,
       "gzip": 849000,
       "brotli": 669000
     },
     "er": {
+      "levels": 5,
       "requests": 40,
       "raw": 2877000,
       "gzip": 884000,
       "brotli": 700000
     },
     "journey": {
+      "levels": 4,
       "requests": 33,
       "raw": 866000,
       "gzip": 279000,
       "brotli": 238000
     },
     "architecture": {
+      "levels": 5,
       "requests": 39,
       "raw": 3010000,
       "gzip": 928000,
       "brotli": 737000
     },
     "xychart": {
+      "levels": 4,
       "requests": 33,
       "raw": 896000,
       "gzip": 290000,
       "brotli": 246000
     },
     "pie": {
+      "levels": 4,
       "requests": 35,
       "raw": 854000,
       "gzip": 279000,
       "brotli": 237000
     },
     "quadrant": {
+      "levels": 4,
       "requests": 34,
       "raw": 849000,
       "gzip": 275000,
       "brotli": 234000
     },
     "gantt": {
+      "levels": 4,
       "requests": 32,
       "raw": 874000,
       "gzip": 298000,
       "brotli": 254000
     },
     "mindmap": {
+      "levels": 4,
       "requests": 32,
       "raw": 860000,
       "gzip": 281000,
       "brotli": 240000
     },
     "gitgraph": {
+      "levels": 4,
       "requests": 33,
       "raw": 908000,
       "gzip": 297000,
       "brotli": 255000
     },
     "radar": {
+      "levels": 4,
       "requests": 35,
       "raw": 863000,
       "gzip": 281000,
       "brotli": 238000
     },
     "sankey": {
+      "levels": 4,
       "requests": 33,
       "raw": 855000,
       "gzip": 278000,
       "brotli": 237000
     },
     "c4": {
+      "levels": 4,
       "requests": 36,
       "raw": 1190000,
       "gzip": 386000,
       "brotli": 332000
     },
     "packet": {
+      "levels": 4,
       "requests": 32,
       "raw": 818000,
       "gzip": 266000,
       "brotli": 225000
     },
     "kanban": {
+      "levels": 4,
       "requests": 34,
       "raw": 833000,
       "gzip": 270000,
       "brotli": 230000
     },
     "requirement": {
+      "levels": 5,
       "requests": 33,
       "raw": 2627000,
       "gzip": 800000,
       "brotli": 627000
     },
     "treemap": {
+      "levels": 4,
       "requests": 33,
       "raw": 843000,
       "gzip": 275000,
       "brotli": 234000
     },
     "ishikawa": {
+      "levels": 4,
       "requests": 31,
       "raw": 820000,
       "gzip": 264000,
       "brotli": 226000
     },
     "block": {
+      "levels": 4,
       "requests": 34,
       "raw": 1092000,
       "gzip": 354000,
       "brotli": 304000
     },
     "eventmodeling": {
+      "levels": 4,
       "requests": 30,
       "raw": 884000,
       "gzip": 284000,
       "brotli": 240000
     },
     "zenuml": {
+      "levels": 4,
       "requests": 34,
       "raw": 934000,
       "gzip": 300000,
       "brotli": 260000
     },
     "railroad": {
+      "levels": 4,
       "requests": 31,
       "raw": 842000,
       "gzip": 272000,
       "brotli": 232000
     },
     "cynefin": {
+      "levels": 4,
       "requests": 31,
       "raw": 827000,
       "gzip": 268000,
       "brotli": 227000
     },
     "agentflow": {
+      "levels": 5,
       "requests": 42,
       "raw": 3051000,
       "gzip": 945000,
       "brotli": 754000
     },
     "usecase": {
+      "levels": 5,
       "requests": 37,
       "raw": 2994000,
       "gzip": 924000,
       "brotli": 735000
     },
     "wardley": {
+      "levels": 4,
       "requests": 31,
       "raw": 869000,
       "gzip": 284000,
       "brotli": 242000
     },
     "venn": {
+      "levels": 4,
       "requests": 31,
       "raw": 836000,
       "gzip": 270000,
       "brotli": 231000
     },
     "swimlane": {
+      "levels": 5,
       "requests": 44,
       "raw": 3090000,
       "gzip": 959000,
       "brotli": 766000
     },
     "treeview": {
+      "levels": 4,
       "requests": 31,
       "raw": 834000,
       "gzip": 272000,
