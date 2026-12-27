@@ -137,7 +137,17 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   A/A 0.946-0.977).
 - Integrator, on the combined merge: repo and core typecheck, digest `941988ad53012461`, focused
   tests (readers 610, levels/lazy/MCP 102) pass, `check:browser-lazy` passes (7,882 B initial
-  gzip). CI machine 2's full check of the combined head is queued.
+  gzip).
+- CI machine 2, full check of `2063c456f` against `da5fd1cd1`: pass, no blocker. Units 21,239;
+  ci-local 30 of 31 (the Firefox/WebKit rows, not installed); digest unchanged; 0 differences
+  over 656 real diagrams in forms and looks (11,152 rows), option shapes (36,056),
+  strict/security (16,506), hostile input (18,000), real CLI (2,624) and the first-render panel;
+  G7(a) 0.616 and 0.613 against `5ba757a3d`, 0 slower than the band; G7(b) 1.001 and 1.004;
+  first-render panel 0.996 [0.982, 1.008]; heap level. Back-to-back MCP verify then
+  `render_svg`, 22,304 calls: 27 `RENDER_MEMORY_LIMIT` refusals at `da5fd1cd1`, 0 here (Main 7 in
+  6,560); the other 22,277 answers identical; mean 14.48 against 14.22 ms. 24 concurrent calls,
+  an abort and an over-budget source behave as before. Entry 7,882 B gzip (+27); State 28
+  requests (+1, about +0.87 KB). Not run: Firefox/WebKit, the Inter subset check (Docker).
 
 ### 2026-12-27 — A style value nothing drawn uses draws with a warning; style values are admitted once at read (decisions 87 items 3-4, 89 item 5)
 
