@@ -102,9 +102,11 @@ export function buildReport(records: readonly RawRecord[], meta: Meta): { summar
 
   const ttfd: Record<string, unknown> = {}
   for (const profile of profiles) {
+    // A throttled profile runs in the first rounds only.
+    const ran = [...new Set(opens.filter(record => record.profile === profile).map(record => record.round))].sort((a, b) => a - b)
     const table = new Map() as Grid
-    for (const record of opens) if (record.profile === profile) put(table, record.arm, record.key, record.round, rounds, record.failure ?? record.ttfdMs ?? 'missing')
-    lines.push('', `## Page open: navigation to first SVG in the DOM (${profile})`, '', 'Median over rounds; ratio vs AM head with 95% bootstrap interval over rounds (per diagram) or diagrams and rounds (all).', '')
+    for (const record of opens) if (record.profile === profile) put(table, record.arm, record.key, ran.indexOf(record.round), ran.length, record.failure ?? record.ttfdMs ?? 'missing')
+    lines.push('', `## Page open: navigation to first SVG in the DOM (${profile}, ${ran.length} rounds)`, '', 'Median over rounds; ratio vs AM head with 95% bootstrap interval over rounds (per diagram) or diagrams and rounds (all).', '')
     lines.push(`| Diagram | ${arms.join(' | ')} |`, `| --- | ${arms.map(() => '---').join(' | ')} |`)
     const perKey: Record<string, Comparison[]> = {}
     for (const key of keys) {

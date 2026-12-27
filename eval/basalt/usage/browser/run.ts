@@ -18,7 +18,7 @@ const USAGE = `Usage: bun eval/basalt/usage/browser/run.ts [--quick] [options]
   --out <dir>             results directory (default <work>/results/<UTC stamp>)
   --head <rev>            AM head revision (default origin/basalt-backend)
   --main <rev>            AM Main revision (default 78dc57487)
-  --edits <file.jsonl>    edit sequences {"id","family","steps":[...]} (required for live preview)
+  --edits <file.jsonl>    edit sequences {"id","family","steps":[...]} (default: run eval/basalt/usage/sequences.ts when present)
   --arms <a,b,...>        subset of arms (${BASE} and ${TWIN} are always kept)
   --families <a,b,...>    subset of families
   --rounds <n>            interleaved rounds (default 5; quick 2)
@@ -72,12 +72,21 @@ if (argv.includes('--prepare-only')) process.exit(0)
 // Inputs.
 const { diagrams, undetected } = await corpus(repoRoot)
 const cases = openCases(diagrams, families)
-const editsPath = arg('--edits')
+// Without --edits, the sibling generator writes the sequences when this
+// checkout has it.
+const generator = join(repoRoot, 'eval/basalt/usage/sequences.ts')
+let editsPath = arg('--edits')
+if (!editsPath && existsSync(generator)) {
+  editsPath = join(work, quick ? 'sequences-quick.jsonl' : 'sequences.jsonl')
+  console.error(`[inputs] generating edit sequences: ${editsPath}`)
+  const generated = Bun.spawnSync(['bun', generator, '--out', editsPath, ...(quick ? ['--quick'] : [])], { cwd: repoRoot, stdout: 'inherit', stderr: 'inherit' })
+  if (generated.exitCode !== 0) throw new Error('Edit-sequence generator failed')
+}
 let sequences: EditSequence[] = []
 if (editsPath) {
   const perFamily = new Map<string, number>()
   sequences = readEdits(resolve(editsPath)).filter(sequence => (!families || families.has(sequence.family)) && (perFamily.set(sequence.family, (perFamily.get(sequence.family) ?? 0) + 1).get(sequence.family)! <= maxSequences))
-} else console.error('[inputs] no --edits: live preview and heap are not measured')
+} else console.error('[inputs] no edit sequences: live preview and heap are not measured')
 
 const out = resolve(arg('--out') ?? join(work, 'results', new Date().toISOString().replace(/[:.]/g, '-')))
 mkdirSync(out, { recursive: true })
