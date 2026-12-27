@@ -1,5 +1,5 @@
 import type { MermaidSubgraph } from '../../../types.ts'
-import { resolveClassInlineStyle, resolveNodeInlineStyle } from '../../../color-resolver.ts'
+import { resolveClassInlineStyle, resolveGroupInlineStyle, resolveNodeInlineStyle } from '../../../color-resolver.ts'
 import { graphGroupTitleBlocks, groupHeaderHeight } from '../../../layout/graph-measurement.ts'
 import { graphTextBlock } from '../../../graph-text.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
@@ -21,7 +21,7 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
       const source = groups.get(declared.id)
       if (!source) throw new Error('Placed group has no declared source')
       const children: number[] = [], labelBlock = titles.get(source.id) ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'group')
-      const inlineStyle = source.stateComposite ? resolveClassInlineStyle(source.id, graph) : resolveNodeInlineStyle(source.id, graph)
+      const inlineStyle = source.stateComposite ? resolveClassInlineStyle(source.id, graph) : resolveGroupInlineStyle(source.id, graph)
       const at = state.addGroup({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock, headerHeight: groupHeaderHeight(source, setup.style, labelBlock), children, ...(inlineStyle ? { inlineStyle } : {}) }, parentGroup)
       for (const child of placed.children ?? []) { const group = visit(child, at); if (group !== undefined) children.push(group) }
       children

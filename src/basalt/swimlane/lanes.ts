@@ -1,7 +1,7 @@
 import type { SwimlaneAccess, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions } from './access.ts'
 import { SWIMLANE_ROUTING_FAILURE as ROUTING_FAILURE, type SwimlaneGapPlan } from './controller.ts'
 import { estimateNodeSize } from '../../layout/graph-measurement.ts'
-import { resolveNodeInlineStyle } from '../../color-resolver.ts'
+import { resolveGroupInlineStyle } from '../../color-resolver.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import { graphTextBlock } from '../../graph-text.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -349,7 +349,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
       write('id', item.lane.id); write('label', item.lane.label); write('labelContent', item.lane.source?.labelContent)
       write('x', x); write('y', y); write('width', horizontal ? laneLength : band.thickness + leadIn); write('height', horizontal ? band.thickness + leadIn : laneLength)
       if (headerSide) { write('headerHeight', 0); write('sideHeader', { side: headerSide, width: header }) } else write('headerHeight', header)
-      write('labelBlock', titles[lane]!); write('inlineStyle', resolveNodeInlineStyle(item.lane.id, graph))
+      write('labelBlock', titles[lane]!); write('inlineStyle', resolveGroupInlineStyle(item.lane.id, graph))
       write('nodeIds', item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes]); write('children', children)
       write('poolLane', lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {})
     }))

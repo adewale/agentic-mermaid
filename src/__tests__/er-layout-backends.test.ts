@@ -66,9 +66,21 @@ describe('ER layout backends', () => {
     expect(rendered.svg.match(/>owns<\/text>/g)).toHaveLength(size - 1)
   })
 
-  test.each(['BT', 'RL'])('still refuses an unproved 256-entity ELK chain in %s at the original limit', direction => {
-    const source = `erDiagram\ndirection ${direction}\n` + Array.from({ length: 255 }, (_, i) => `N${i} ||--o{ N${i + 1} : owns`).join('\n')
-    expect(() => renderMermaidSVGWithReceipt(source, { graphLayout: {} })).toThrow('ER_ROUTE_WORK_LIMIT')
+  // Ordering ink charges its comparisons, not its moves: at 256 entities and at
+  // 39 links on one hub, the moves used to spend the route work limit.
+  const chain = (direction: string, size: number) => `erDiagram\ndirection ${direction}\n` + Array.from({ length: size - 1 }, (_, i) => `N${i} ||--o{ N${i + 1} : owns`).join('\n')
+  test.each([
+    ['a 256-entity chain in BT', chain('BT', 256), 256],
+    ['a 256-entity chain in RL', chain('RL', 256), 256],
+    ['a hub of 39 links', 'erDiagram\ndirection TB\n' + Array.from({ length: 39 }, (_, i) => `H ||--o{ N${i} : has`).join('\n'), 40],
+  ])('draws %s within the route work limit', (_name, source, entities) => {
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, { graphLayout: {} }))
+    expect(scanSvgStartTags(svg).filter(tag => tag.attributes.some(attr => attr.name === 'class' && attr.value === 'entity'))).toHaveLength(entities)
+    expect(receipt.layoutCertification?.status).toBe('passed')
+  })
+
+  test.each(['BT', 'RL'])('refuses a 340-entity chain in %s at the route work limit', direction => {
+    expect(() => renderMermaidSVGWithReceipt(chain(direction, 340), { graphLayout: {} })).toThrow('ER_ROUTE_WORK_LIMIT')
   })
 
   test.each(['TB', 'BT', 'LR', 'RL'])('reserves cardinality leads without crossing a neighbouring tree route in %s', direction => {

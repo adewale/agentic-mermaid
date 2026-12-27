@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib'
 import { decodeXML } from 'entities'
 import { BROWSER_BUILTIN_FAMILY_IDS, type BrowserBuiltinFamilyId } from '../../src/browser-lazy/generated/catalog.ts'
+import { ELK_WITH_FAMILY } from '../../src/browser-lazy/elk-with-family.ts'
 import { downloadLevels, type DownloadLoad } from './download-levels.ts'
 
 /** XML descendants partition shaping runs; they do not insert visible spaces.
@@ -144,13 +145,12 @@ const elkOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]
 const elkOutput = requireOne(elkOutputs, 'ELK implementation chunk')
 const elkLoaders = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => input.endsWith('/elk-solver.lazy.ts') || (MEASURE_ONLY && input.endsWith('/elk-constructor.lazy.ts'))))
 if (!MEASURE_ONLY && elkLoaders.length !== 1) throw new Error('ELK must have one on-demand solver provider')
-// State's loader fetches ELK beside the family module (decision 92(6)): a
-// State render asks for ELK once placement needs it, a round trip after the
-// family has arrived. The metafile does not say which loader holds one of the
-// entry's dynamic imports, so the families whose loader fetches ELK are named
-// here, and only while the entry holds that import.
+// The entry's loader fetches ELK beside the module of each family in
+// ELK_WITH_FAMILY (decision 92(6)); the metafile does not say which loader
+// holds one of the entry's dynamic imports, so the entry's own set says. A
+// measured older build counts it only while its entry holds that import.
 const entryFetchesElk = dynamicImports.includes(elkOutput)
-const ELK_WITH_FAMILY: ReadonlySet<BrowserBuiltinFamilyId> = new Set(entryFetchesElk ? ['state'] : [])
+const elkWithFamily: ReadonlySet<BrowserBuiltinFamilyId> = entryFetchesElk ? ELK_WITH_FAMILY : new Set()
 if (!MEASURE_ONLY && dynamicImports.length !== BROWSER_BUILTIN_FAMILY_IDS.length + 1 + Number(entryFetchesElk)) {
   throw new Error(`Async entry has ${dynamicImports.length} dynamic imports; expected one core plus ${BROWSER_BUILTIN_FAMILY_IDS.length} families${entryFetchesElk ? ' plus ELK' : ''}`)
 }
@@ -290,7 +290,7 @@ function renderPath(id: BrowserBuiltinFamilyId): RenderPath {
     ...render.loads.map(load => ({ files: [load.file], after: [...started, load.importer] })),
   ]
   const staticImports = (file: string) => metafile.outputs[file]!.imports.filter(imported => imported.kind !== 'dynamic-import').map(imported => imported.path)
-  const elkLoad = (after: readonly string[]): DownloadLoad[] => (elk ? [{ files: [elkOutput], after: ELK_WITH_FAMILY.has(id) ? [entry] : after }] : [])
+  const elkLoad = (after: readonly string[]): DownloadLoad[] => (elk ? [{ files: [elkOutput], after: elkWithFamily.has(id) ? [entry] : after }] : [])
   const levels = downloadLevels(staticImports, [...loads, ...elkLoad(render.files)]).levels
   const yamlLevels = downloadLevels(staticImports, [...loads, { files: yamlProviderOutputs, after: render.files }, ...elkLoad([...render.files, ...yamlProviderOutputs])]).levels
   return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk, levels, yamlLevels }
@@ -301,7 +301,7 @@ const budgetedFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id
 const elkFamilies = MEASURED_FAMILY_IDS.filter(id => defaultPaths[id].elk)
 // A loader that fetches ELK for a render that never asks for it would put
 // ELK in a download its ceilings do not count.
-for (const id of ELK_WITH_FAMILY) if (!defaultPaths[id].elk) throw new Error(`${id}'s loader fetches ELK, which its render never asks for`)
+for (const id of elkWithFamily) if (!defaultPaths[id].elk) throw new Error(`${id}'s loader fetches ELK, which its render never asks for`)
 if (!MEASURE_ONLY) {
   if (yamlRuntimeOutputs.length !== 1) throw new Error('YAML must have one demand-loaded provider')
   if ([...yamlRuntimeOutputs, ...yamlOutputs].some(path => initialFiles.includes(path) || BROWSER_BUILTIN_FAMILY_IDS.some(id => familyFiles[id].includes(path)))) {

@@ -78,6 +78,7 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal?: LabelPunctuati
     nodes.set(note.id, { id: note.id, label: note.label, shape: 'state-note', labelContent: content(note.label, note.labelType) })
     edges.push({ id: allocate(`${note.id}:link`, ['note-link', note.id]), source: note.target, target: note.id, style: 'dotted', hasArrowStart: false, hasArrowEnd: false })
   }
+  for (const node of nodes.values()) node.noDefaultClass = true
   const styled = [...body.nodes, ...body.jsonNodes, ...body.boundaries, ...body.relationships]
   return { direction: body.direction, nodes, edges, subgraphs, classDefs: new Map(body.classDefs.map(cls => [cls.id, checkedAuthoredStyle(styleProps(cls.styles), `classDef ${cls.id}`, () => styled.some(item => item.classes.includes(cls.id)))])), classAssignments: assignments, nodeStyles: styles, linkStyles }
 }

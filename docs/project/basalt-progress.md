@@ -6,58 +6,84 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 27 December 2026, about 05:30 UTC, by the integrator (owner's
-session). Decisions 1-89 (plan §10) set the rules; the performance programme
+Updated 27 December 2026, about 15:10 UTC, by the integrator (owner's
+session). Decisions 1-92 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
+`basalt-backend` has not been merged into the main branch, and no PR is open.
 
-- **State at `basalt-backend` (decisions up to 90).**
+- **State at `basalt-backend` (decisions up to 92).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
     Use Case, Agentflow, Swimlane and ER. The other 23 families stay held
     (decisions 74, 86).
-  - Merged on 26-27 December: the direct-render port and Swimlane placement
-    (decision 73); batches 6-9; the old painter and old Flowchart/State layout
-    deleted (decisions 71, 78); ER's cutover (decision 77); batch 10 (review
-    rounds 34 and 36 fixed, decision 82's heap fit, receipts built only where a
-    bound could be crossed, G7 timed against the pinned reference); the typed-edit
-    fixes (decision 90); batch 11 (ER work budgets, the internal switch and
-    its unit mode removed, one staging predicate, review rounds 37-39 fixed
-    except R38-2).
-- **Gates.** G1: digest `941988ad53012461` over 1,312 renders; G1a/G1b pass.
-  G7(a) head ÷ reference `5ba757a3d` 0.608 [0.598, 0.619], 0 of 217 beyond
-  the band; G7(b) 1.000-1.027, passing as decision 88 reads it (both on
-  batch 10's code, integration machine). G8 passes (22:26 perf check:
-  Flowchart +68.7 KB, State +72.7 KB gzip over `9dd3e47`, median family
-  -6.7 KB). Memory flat against base. G5/G6: see the Trident collection
-  below; Fidelity not scored (needs a view review inside Trident).
+  - Merged on 27 December, after batch 11: lazy Flowchart/State import Basalt
+    statically (4G page open level with Main); two cross-render caches deleted
+    (decision 87(7)); style values admitted once at read, and an unusable value
+    nothing drawn uses draws with an `INEFFECTIVE_CONFIG` warning (decisions
+    87(3-4), 89(5)); bounded PNG font caches; Mindmap reader and writer share
+    one quoted-label definition (decision 91); Block's typed reader reads the
+    header line as the renderer does; G8 ceilings on sequential download
+    levels; State fetches ELK early (4G page open 0.856 of base); the MCP
+    render child reruns a call once after an over-budget exit (decision 92).
+- **Gates.** G1: digest `6025a75ffcc61603` over 1,312 renders (since decision 92(11)
+  changed `mermaid-6131`: `classDef default` outline and corner radius, no geometry;
+  `941988ad53012461` before). Perf check 14:22
+  on `bb9d52de4`: G7(a) 0.635 [0.624, 0.646], 0 of 217 beyond the band; G7(b)
+  1.002 [0.992, 1.013]; G8 passes (Flowchart +66.0 KB, State +70.1 KB gzip over
+  `9dd3e47`, median family -5.5 KB), now with download-level ceilings; heap
+  after GC 60.7 MB against 62.0 MB. G5/G6: the Trident collection below; Fidelity
+  not scored (needs a view review inside Trident).
 - **Trident, 26-27 December** (timing machine, Trident `dbf2015f0`, candidate
-  `7f4f9afa2` against Main `78dc57487`, Mermaid 12.3.0 and 13.0.0, Pele
-  1.13.0, BM 1.1.3, ZM 5.18.0; warm in-process API time on documentation
-  examples). First draws, family geomeans: head ÷ Main 0.72 in Node SVG and
-  0.70 in Chromium SVG (33 of 33 families faster), 0.87 PNG; head ÷ Mermaid
-  13 2.59 Node SVG, 2.52 Chromium SVG, 1.02 PNG, 1.74 terminal; Pele 7.5-10×
-  faster on SVG. Drawing Correctness SVG 125/127 (Main 125, Pele 125, M12 123,
-  ZM 120, BM 92), terminal 126/127. Completions of 1,342: head and Main 1,334,
-  M13 1,338, Pele 1,306, ZM 1,120, BM 513. Results stay on the timing machine.
-- **In progress.** Real-usage benchmarks (owner, 26 December): Node harness
-  (`basalt/usage`: agent edit loop, MCP, docs build, one-shot and CLIs) and
-  browser harness (`basalt/usage-browser`: page open, live preview, heap),
-  both against Main, Mermaid 13, Pele, BM and ZM, to run on the timing machine;
-  one-shot cost added to the two-hourly perf check. ER lane batch
-  (`basalt/kit-cutover` `1864a6f1c`: compatibility charges deleted with the
-  accepted limit outcomes, decision 89; `basalt` unit mode removed; sort
-  charging the same compiled and interpreted; R37-1/R37-2) on CI machine 2;
-  the lane then removes the 'current' selection (decision 89). Construct lane:
-  `layer-reuse` and `edge-names` (decisions 88, 89). Route proofs: pele-3
-  before adoption returns to the owner (decision 89).
-- **Next.** Style follow-ups (decision 87): Gantt today-marker, Block and
-  Requirement records, delete the normalized-source store, bound the PNG font
-  caches, per-request palette record; invalid style values that apply to
-  nothing drawn (decision 89).
-- **Known, not fixed.** `mermaid-ascii-56` caption geometry in LR/RL strict
-  high-contrast (real input, `test.failing`, geometry: owner); ER packing can
-  set two cards edge to edge (1 of 1,500 generated, no real diagram); `verify`
-  edge naming (fix on `basalt/edge-names`).
+  `7f4f9afa2` against Main `78dc57487`): first draws head ÷ Main 0.72 Node SVG, 0.70 Chromium SVG, 0.87
+  PNG; head ÷ Mermaid 13 2.59 Node SVG; Pele 7.5-10× faster on SVG. Drawing
+  Correctness SVG 125/127 (Main 125). Results stay on the timing machine.
+- **Real-usage benchmarks, Node** (timing machine, 27 December; A = backend `e0e69a34a`,
+  B = `basalt/agent-step` `76dc45064`, Main `78dc57487`, OLD `88e1ab80d`; 644 edit
+  sequences, 5,776 steps; Main ÷ arm, above 1 means the arm is faster): SVG edit loop A
+  1.43 [1.41, 1.45], B 1.43; agent step without receipts A 0.98, B 1.52 [1.50, 1.54] (no
+  family slower than Main); agent step reading both receipts A 0.72, B 0.91 [0.90, 0.93]
+  (B loses most on Architecture 0.67, State 0.76, C4 and Agentflow 0.77, Flowchart 0.80);
+  MCP verify then `render_svg` A 1.13, B 1.38; preview A 1.13, B 1.45; Code Mode local
+  plain A 0.94, B 1.09, with receipts 0.90 both; Code Mode hosted 0.99-1.02 both; docs
+  build 1.24 (A 6.04 s, Main 7.49 s); one-shot library 1.18, CLI 1.24. Against OLD every
+  lane is 0.99-1.01 except one-shot library 0.94 [0.90, 0.97] (A about 20 ms slower; not
+  reproduced under Bun from source: import and first render equal in twin arms, 25 runs).
+  Peers on the SVG edit loop, peer time ÷ A: Mermaid 13 0.27, Pele 0.09, BM 0.52, ZM 0.41.
+  All AM arms draw 5,679 of 5,679 sources; the harness still leaves 18 MCP steps untimed.
+  Browser results below.
+- **Real-usage benchmarks, browser** (same arms; Chromium 159, 64 diagrams, 644 preview
+  sequences; Main ÷ arm): page open local A 1.23 [1.20, 1.27] (medians 128-134 ms against
+  Main 159-174), 4G 1.03 [1.02, 1.04]; agent-step B equal to A. The 4G State and Flowchart
+  losses OLD had are gone (OLD ÷ A 1.19-1.28 on those pages); State on 4G is level with
+  Main at A (0.98-1.01), which predates State's early ELK fetch; Swimlane 4G 1.18. Live
+  preview median 3.71 ms (Main 4.89), Main ÷ A 1.32 [1.23, 1.50]. Heap after preview
+  about 46 MB (OLD 48-49, Main 46-47). Peer page open ÷ A, small diagrams, local and 4G:
+  Mermaid 13 lazy 0.67 and 0.89, Pele 0.43-0.47 and 0.47-0.75, BM 1.61 and 0.68, ZM 1.74
+  and 0.84; edit latency Mermaid 0.26, Pele 0.14. Every AM arm drew 64 of 64.
+- **In progress.**
+  - `basalt/agent-step` `9d6c2b7c9` (decision 92(1), (9)): verify keeps its SVG
+    and layout only inside a keeping scope; `am verify` verifies the source text
+    as MCP verify does; R40-1/R40-2 and R42-1/R42-2 fixed. Library step 0.57 of
+    Main. CI machine 2 is qualifying it (no blocker so far); at its merge, amend
+    decision 21's consequence and fill the four review responses.
+  - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
+    the owner's yes in that lane's session.
+  - Timing machine: the browser real-usage run on the same arms.
+  - Owner questions: `classDef default` in State (Mermaid rejects it there) and
+    Use Case; whether the today-marker's one checker should refuse `calc(...)`,
+    `-5px` and quoted values (against 92(13)); the silent style-line losses below.
+- **Known, not fixed** (no real diagram affected unless said). Style lines for
+  undeclared targets are dropped on parse and write-back without a warning by
+  Requirement (`style`, `class`), ER (`class`), Swimlane and Agentflow (`linkStyle`
+  past the last link); 0 of 656 real diagrams lose one. Block header
+  line: `block columns 3` refused with `FAMILY_DESCRIPTOR_MISMATCH` though
+  Mermaid draws it, `block;` alone a false `EMPTY_DIAGRAM`, a `%%` comment after
+  the header garbled by the writer. Requirement `style Z` with `Z` undeclared
+  is dropped on parse and write-back. `mermaid-ascii-56` caption geometry in
+  LR/RL strict high-contrast (real input, `test.failing`, geometry: owner). ER
+  packing can set two cards edge to edge (1 of 1,500 generated). Code Mode with
+  receipts about 5% slower than Main. Open transitions TRANS-13, TRANS-17
+  (TODO.md).
 - **Where things are.**
   - Review findings: `docs/project/basalt-review.md`.
   - Engineering log, including negative results: `docs/project/basalt-perf-programme.md`.
@@ -134,7 +160,17 @@ that reviewed collector in a separate cache; product diagnostics retain `f080278
   A/A 0.946-0.977).
 - Integrator, on the combined merge: repo and core typecheck, digest `941988ad53012461`, focused
   tests (readers 610, levels/lazy/MCP 102) pass, `check:browser-lazy` passes (7,882 B initial
-  gzip). CI machine 2's full check of the combined head is queued.
+  gzip).
+- CI machine 2, full check of `2063c456f` against `da5fd1cd1`: pass, no blocker. Units 21,239;
+  ci-local 30 of 31 (the Firefox/WebKit rows, not installed); digest unchanged; 0 differences
+  over 656 real diagrams in forms and looks (11,152 rows), option shapes (36,056),
+  strict/security (16,506), hostile input (18,000), real CLI (2,624) and the first-render panel;
+  G7(a) 0.616 and 0.613 against `5ba757a3d`, 0 slower than the band; G7(b) 1.001 and 1.004;
+  first-render panel 0.996 [0.982, 1.008]; heap level. Back-to-back MCP verify then
+  `render_svg`, 22,304 calls: 27 `RENDER_MEMORY_LIMIT` refusals at `da5fd1cd1`, 0 here (Main 7 in
+  6,560); the other 22,277 answers identical; mean 14.48 against 14.22 ms. 24 concurrent calls,
+  an abort and an over-budget source behave as before. Entry 7,882 B gzip (+27); State 28
+  requests (+1, about +0.87 KB). Not run: Firefox/WebKit, the Inter subset check (Docker).
 
 ### 2026-12-27 — A style value nothing drawn uses draws with a warning; style values are admitted once at read (decisions 87 items 3-4, 89 item 5)
 

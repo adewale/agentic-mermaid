@@ -1,7 +1,7 @@
 // Geometry kernels of the paint checker: interiors, stroke reach, marker ink
 // and the separation tests. The shared checker (paint-certification.ts) and
 // Basalt's own graph checker both call them; neither owns their geometry.
-import { buildInkTree, createInkIndex, chargeInkSort, type InkTree } from '../shared/ink-index.ts'
+import { buildInkTree, chargeComparisons, createInkIndex, type InkTree } from '../shared/ink-index.ts'
 import { connectorMarkerPaintRegions, paintedStrokeExtent, unionSceneBounds, transformedBounds, visitTypedPathSegments, type ConnectorMarkerPaintRegion, type TypedPathSegment } from './bounds.ts'
 import { type Point2D } from '../shared/transformed-bounds.ts'
 import { rectangleFromEdges, rectanglesOverlap, type Rectangle } from '../shared/rectangle.ts'
@@ -59,7 +59,7 @@ export function orderedPaintQuery<T extends { bounds: Rectangle; index: number }
   return bounds => {
     try {
       const found = query(bounds)
-      chargeInkSort(found, (a, b) => a.index - b.index, charge)
+      chargeComparisons(found, (a, b) => a.index - b.index, charge)
       return found
     } catch (error) { if (error !== PAINT_QUERY_WORK_LIMIT) throw error; return [] }
   }

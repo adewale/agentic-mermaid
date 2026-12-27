@@ -8,7 +8,11 @@ output uses the existing circular corner markers and preserves the node's
 ellipse identity and complete label.
 
 Flowchart `classDef` declarations apply through explicit `class` assignments.
-A `style` directive overrides the assigned classes property by property.
+`classDef default` styles every node, wherever the line stands: a node's own
+classes override it, and a `style` directive overrides both, property by
+property. A subgraph takes it only when it is given the class `default`.
+Swimlane, Agentflow and State read it the same way, except that a collapsed
+Agentflow flow and a State note do not take it.
 Subgraphs paint their own body and header with `fill`, `stroke`, `stroke-width`
 and `stroke-dasharray`. A translucent fill covers the header and body once.
 Header ink uses the composed surface where the backdrop is known, and an

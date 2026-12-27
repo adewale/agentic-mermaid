@@ -46,6 +46,8 @@ import { PaintLayoutCertificationError, retainRenderedPaintCertification, type P
 import { applyGanttFrontmatterConfig, parseGanttModel } from '../gantt/parser.ts'
 import { resolveGanttSchedule } from '../gantt/schedule.ts'
 import { AuthoredStyleColorError } from '../shared/style-props.ts'
+import { withUnusedStyleObserver } from '../shared/authored-style-paint.ts'
+import type { ConfigDiagnostic } from '../types.ts'
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
@@ -86,6 +88,10 @@ export interface ProjectedFamilyArtifact {
   positioned: PositionedDiagram
   /** Family-neutral descriptor projection, stamped with the built-in id. */
   rendered: RenderedLayout
+  /** Values the layout read and cannot use, in authored styles that apply to
+   *  nothing drawn. Only the layout's own read counts: writing a parsed diagram
+   *  back to source also reads it, to place comments. */
+  unusedStyles: readonly ConfigDiagnostic[]
 }
 
 /** Projection controls plus the shared render options consumed by SVG/PNG. */
@@ -122,9 +128,10 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
   }
   if (!descriptor.layout || !descriptor.projectPositioned) return null
   if (request.renderOptions.layoutSafety === 'strict' && (!descriptor.lowerScene || d.kind.startsWith('family:'))) throw new FamilyLayoutError(d.kind, 'projectPositioned', new RenderConfigError('Strict layout safety requires built-in Scene evidence'))
+  const unusedStyles: ConfigDiagnostic[] = []
   let result: FamilyLayoutResult
   try {
-    result = positionResolvedFamily(d.kind, request, request.source, options)
+    result = withUnusedStyleObserver(finding => unusedStyles.push(finding), () => positionResolvedFamily(d.kind, request, request.source, options))
   } catch (error) {
     throw new FamilyLayoutError(d.kind, 'layout', error)
   }
@@ -155,7 +162,7 @@ export function positionResolvedFamilyArtifact(d: Pick<ParsedDiagram, 'kind'>, r
       retainRenderedPaintCertification(rendered, lateLayoutCertificate(d.kind, request, options))
     }
   }
-  return { request, layoutResult: result, positioned: result.positioned, rendered }
+  return { request, layoutResult: result, positioned: result.positioned, rendered, unusedStyles }
 }
 
 /** Layout JSON's answer for one resolved request: the answer the output
