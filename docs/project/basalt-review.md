@@ -4303,7 +4303,7 @@ New: agent-step's fix for the byte-limit blocker (f3a8bc2fe: before keeping, `ve
 - Suggested change: exit 2 without the reference unless `--no-mermaid` is given; count a new refusal of an unmutated real diagram that base draws as an invariant break either way; add a crash class (render throws a non-refusal, `verify` throws or reports `INTERNAL_ERROR`/`RENDER_FAILED` where the render draws), split new / also on base; compare the class's reason as well as its name.
 - How to confirm: the fake-candidate run exits non-zero without the reference; a scratch candidate whose `verifyMermaid` throws for one family exits 1 with the crash class non-empty.
 
-Response:
+Response: fixed on basalt/reader-diff. Without the reference the run exits 2 unless `--no-mermaid` is given; `real-drew-refused` (an unmutated real diagram base draws, candidate refuses) is invariant with or without Mermaid; a `crash` class (render throws an engine error by the checkout's own `renderErrorOrigin`, verify or the round trip throws, verify reports `INTERNAL_ERROR`, or `RENDER_FAILED` while the render draws) is split new / also on base / fixed; the split compares class and reason. The pie fake candidate exits 2 without the reference and 1 with `--no-mermaid` (`real-drew-refused` 2) or the reference; a fake whose `verifyMermaid` throws for Sankey exits 1 (`crash new` 28, 8 unmutated real diagrams); base = candidate = b473af37a, all families, count 200, exits 0 with the reference (`crash also on base` 8: an Agentflow render TypeError on 7 mutants, a Swimlane RENDER_FAILED while drawing on 1).
 
 ### R45-2. Minor. Under `layoutSafety: 'strict'` or `certify: true`, `verify` keeps an SVG and a layout entry no request can use
 
