@@ -636,7 +636,11 @@ read **Breaking changes** before upgrading.
   `layoutMermaid` with the same options; Code Mode's verify keeps the SVG, and
   MCP `verify` and `preview` (without options, or with an empty options object)
   keep the SVG their `render_svg` or preview render reads. Edits, `describe`,
-  `mutate` and `build` keep nothing. Outputs are byte-identical.
+  `mutate` and `build` keep nothing. Verify keeps them only after drawing them
+  as the ordinary render would, so a source the render refuses at a host limit
+  (such as the Scene text and serialization byte budgets, which verify's own
+  drawing is not charged) is still refused after verify. Outputs are
+  byte-identical.
 
 - MCP `verify`, the verify inside `preview`, and `am verify`'s default
   payload verify the source text, as `render_svg` and `am render` draw it,

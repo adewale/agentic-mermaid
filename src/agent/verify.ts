@@ -20,8 +20,9 @@ import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { withDefaultVerifyKeeping } from '../output-cache.ts'
+import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
+import { validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -427,15 +428,25 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
     const diagnostics = shared?.diagnostics ?? []
     const rendered = renderPositionedMermaidSVG(artifact.request, artifact.layoutResult, diagnostics)
     if (shared) shared.rendered = rendered
-    // The SVG and layout JSON of this request are finished: keep them for an
-    // ordinary render and layout of the same inputs, which follow verify in
-    // an agent's step.
-    retainVerifiedSvg(artifact.request, rendered, diagnostics)
-    retainVerifiedLayout(artifact)
+    keepVerifiedOutputs(artifact, rendered, diagnostics)
     return { ...result, ...(rendered.layoutCertification ? { layoutCertification: rendered.layoutCertification } : {}) }
   } catch (e) {
     return { ...result, ok: false, ...(e instanceof PaintLayoutCertificationError ? { layoutCertification: e.certification } : {}), warnings: [...result.warnings, positioned.failure(e)] }
   }
+}
+
+/** The SVG and layout JSON of this request are finished: keep them, as far
+ * as the surface's keeping scope asks, for an ordinary render and layout of
+ * the same inputs, which follow verify in an agent's step. Only when an
+ * ordinary request would draw them too: verify's cross-checked Scene is not
+ * charged every budget the ordinary drawing is, so that drawing is made, and
+ * a refusal keeps nothing. */
+function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
+  const keeping = verifyKeeping()
+  if (!keeping.svg && !keeping.layout) return
+  try { validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult) } catch { return }
+  retainVerifiedSvg(artifact.request, rendered, diagnostics)
+  retainVerifiedLayout(artifact)
 }
 
 /**
