@@ -157,10 +157,25 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
  * byte budgets of the direct drawing (Scene text and aggregate serialization
  * bytes) are not charged to a Scene; where the ordinary request lowers a
  * Scene too, verify's own drawing was its drawing, cross-checked. Throws what
- * the ordinary drawing refuses with. */
-export function validateOrdinaryPositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void {
+ * the ordinary drawing refuses with. When asked, certify that same drawing
+ * for the layout receipt before discarding it. A sketch's actual paint is
+ * specific to SVG, so its Scene proof cannot stand in for a layout proof. */
+export function validateOrdinaryPositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult, certify = false): PaintLayoutCertification | undefined {
   const chosen = positionedDirectProducer(request, layout, true)
-  if (!('bypass' in chosen)) drawPositionedDirect(request, layout, chosen, false)
+  if ('bypass' in chosen) {
+    if (!certify || request.appearance.inferredBackend !== 'default') return undefined
+    const plan = resolvedRenderExecutionPlanOf(request)
+    return plan.backend && isBuiltinDefaultBackend(plan.backend.backend) ? retained.get(layout)?.get(request)?.certification : undefined
+  }
+  const drawing = drawPositionedDirect(request, layout, chosen, certify)
+  return certify ? directCertification(request, layout, drawing) : undefined
+}
+
+/** A direct drawing's own evidence, including the viewport it actually emits. */
+function directCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult, evidence: DirectDrawing): PaintLayoutCertification {
+  const paint = evidence.paint!
+  const { repaired, viewport } = directViewport(evidence)
+  return withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {
@@ -170,9 +185,7 @@ export function positionedPaintCertification(request: ResolvedRenderRequest, lay
     const entry = direct.get(layout)!.get(request)!
     observeCache('paint-certification', entry.certification ? 'hit' : 'miss', undefined, 'direct')
     if (entry.certification) return entry.certification
-    const evidence = entry.drawing, paint = evidence.paint!
-    const { repaired, viewport } = directViewport(evidence)
-    return entry.certification = withGeometryCertification(withUnmeasuredText(certifyDirectPaint(evidence.header, paint, retainedFamilyProjection(layout), { outputSupported: !request.appearance.colors.shadow, emittedViewport: { expanded: repaired, viewport } }), paint), layout)
+    return entry.certification = directCertification(request, layout, entry.drawing)
   }
   const scene = retainedPositionedScene(request, layout)
   const entry = retained.get(layout)!.get(request)!
