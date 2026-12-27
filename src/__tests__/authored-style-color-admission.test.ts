@@ -114,7 +114,14 @@ describe('authored style color admission (#303, source/typed slice)', () => {
       expect(renderMermaidASCII(source), source).toBe(renderMermaidASCII(base))
       const { ok, warnings } = verifyMermaid(source)
       expect(ok, source).toBe(true)
-      expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual([{ code: 'INEFFECTIVE_CONFIG', field, message: expect.stringContaining('applies to nothing drawn') }])
+      const reported = [{ code: 'INEFFECTIVE_CONFIG' as const, field, message: expect.stringContaining('applies to nothing drawn') }]
+      expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual(reported)
+      // A parse with a comment is written back to source, which reads it again.
+      // Requirement's typed body keeps no style of an undeclared card.
+      if (base === REQUIREMENT && directive.startsWith('style ')) continue
+      const parsed = parseRegisteredMermaid(`${source}\n%% note\n`)
+      if (!parsed.ok) throw new Error(source)
+      expect(verifyMermaid(parsed.value).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual(reported)
     }
   })
 
