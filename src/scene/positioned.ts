@@ -10,7 +10,7 @@ import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { admitFamilyScene } from './admission.ts'
-import { ordinarySceneAssertionsEnabled, sceneAssertionsEnabled } from './assertions.ts'
+import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
 import { certifyDirectPaint, MAX_ISSUES, type PaintLayoutCertification } from './paint-certification.ts'
@@ -74,13 +74,16 @@ function lowerPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayo
 /** The direct producer a request draws a positioned artifact with, or why it
  * takes the Scene adapter instead. Strong evidence (strict layout safety, the
  * assertions switch) and alternate backends deliberately retain the
- * extension-facing Scene adapter. Verify's own request draws what the same
- * request unmarked draws, so its drawing is charged every budget that one is
- * and is kept for it; where that request draws directly, verify's drawing is
- * cross-checked as it is drawn (plan decision 95). */
+ * extension-facing Scene adapter. Verify's own request draws here what the
+ * same request unmarked draws here, so where that request draws directly,
+ * verify's drawing is charged every budget it is and is kept for it, and is
+ * cross-checked as it is drawn (plan decision 95). Under strict or the switch
+ * both lower a Scene, which those byte budgets do not charge while Basalt's
+ * Flowchart and State writer, serving the ordinary SVG under the switch,
+ * does; so verify keeps nothing there (review R61-2). */
 function positionedDirectProducer(request: ResolvedRenderRequest, layout: FamilyLayoutResult) {
   const plan = resolvedRenderExecutionPlanOf(request)
-  let bypass = ordinarySceneAssertionsEnabled(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
+  let bypass = drawsCheckedScene(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
       : !(plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default') ? 'unsupported-mode' : undefined
   if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'

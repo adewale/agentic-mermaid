@@ -4984,7 +4984,7 @@ Both reviewers found sound: over the 656 real diagrams, 344 corpus sources, fami
 - Suggested change: `self-identity.ts` records `error: true` when verify reports RENDER_FAILED or INTERNAL_ERROR, so `pipeline-self-identity.test.ts` (which asserts no row has an error) enforces "verify agrees with render" on the production path; make sure its inputs include a Flowchart shape drawn as several elements (`procs`, `docs`, `cyl`).
 - How to confirm: with the guard reverted, the amended test fails (6 of its 20 sample diagrams and `fixture/mermaid-examples-state-order.mmd` fail verify); it passes on the candidate.
 
-Response:
+Response: fixed. `children/basalt/self-identity.ts` records a `verify` row, an error when verify reports `RENDER_FAILED` or `INTERNAL_ERROR` (its code and reason in the step), so `pipeline-self-identity.test.ts`, which runs with the switch off and asserts no row has an error, holds verify to the SVG on the production path; its inputs add a Flowchart with `procs`, `docs` and `cyl` shapes. With only the `!state.direct` term removed, both pipelines fail (the official State, C4 and AgentFlow samples, the new Flowchart input and `fixture/mermaid-examples-state-order.mmd` in every option cell report `INTERNAL_ERROR`); with it, both pass.
 
 ### R61-2. Minor. With `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, verify passes and keeps a Flowchart SVG that the ordinary SVG refuses at a byte budget
 
@@ -4994,7 +4994,7 @@ Response:
 - Suggested change: `keepVerifiedOutputs` keeps nothing when `ordinarySceneAssertionsEnabled(request)`, and the switch's documentation says verify's verdict can differ from Basalt's writer at byte budgets under it; correct the comments. (Making Flowchart and State step aside under the switch would also close the verdict, but would move unit tests further from how the package draws, R16-2.)
 - How to confirm: a child-process case with the switch at `'1'` on the divided-budget source: `verifyMermaid(over)` then `renderMermaidSVG(over)` refuses with "scene text bytes", like the uncached SVG.
 
-Response:
+Response: fixed as suggested. `keepVerifiedOutputs` keeps nothing when the request draws a checked Scene (`drawsCheckedScene`: strict or the switch); `scene/assertions.ts` documents at the switch that under it verify's verdict can differ from Basalt's writer at the two byte budgets, and its comment and `positionedDirectProducer`'s no longer say the ordinary request lowers a Scene under the switch. Flowchart and State do not step aside. New `scene-work-limits` cases run the divided `maxTextBytes` and `maxAggregateSerializationBytes` sources in a child with the switch at `'1'`: on both drawings, `verify` then SVG and `verify` then layout JSON answer as the uncached SVG and layout do (Basalt's SVG refuses); without the change both fail (`verify, svg` accepted). The in-process tests of what verify keeps (`output-cache.test.ts`'s agent-step and key-term tests) now stub the switch off, so they test keeping as the package runs rather than pass with nothing kept.
 
 ### R61-3. Minor (design). verify's mark now has one job, but the staging rule, three predicates and two comments still say verify needs a lowered Scene
 
@@ -5003,4 +5003,4 @@ Response:
 - Suggested change: staging tests `layoutSafety === 'strict'` directly (plus the switch, per R61-2's resolution); delete `sceneChecksRequested`; rename `ordinarySceneAssertionsEnabled` for what it decides; correct the comments; the helper stubs one predicate.
 - How to confirm: typecheck; outputs unchanged on the same probes; the helper needs one `spyOn`.
 
-Response:
+Response: fixed. Staging tests `layoutSafety === 'strict'` directly (R61-2 keeps the switch out of it); `sceneChecksRequested` is deleted; `ordinarySceneAssertionsEnabled` is `drawsCheckedScene`; the switch is read through one exported `sceneAssertionsSwitch`, which `sceneAssertionsEnabled` and `drawsCheckedScene` call, so the Basalt helper stubs that one predicate; the staging and `retainVerifiedSvg` comments are corrected (only `checks.operations` differs). Typecheck clean; corpus digest `a9c006d1974af67d`; verify payloads on the 656 real diagrams equal 09c5102a9's.

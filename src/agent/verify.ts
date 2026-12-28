@@ -21,7 +21,7 @@ import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilySce
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
 import { verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
-import { assertScenesOf } from '../scene/assertions.ts'
+import { assertScenesOf, drawsCheckedScene } from '../scene/assertions.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -437,17 +437,19 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
 
 /** The SVG and layout JSON of this request are finished: keep them, as far
  * as the surface's keeping scope asks, for an ordinary render and layout of
- * the same inputs, which follow verify in an agent's step. Not under strict
- * layout safety, which is in the key: every strict request asks for its
- * certificate, which the entries do not hold, so it draws and lays out again
- * and never reads them. (`certify: true` is a control option outside the
- * key: a following request without it reads the entries.) Verify's drawing
+ * the same inputs, which follow verify in an agent's step. Verify's drawing
  * is the one an ordinary request makes, charged every budget it is (plan
  * decision 95), so a source that request refuses fails verify before this
- * and nothing is kept. */
+ * and nothing is kept. Not where the request draws a checked Scene: under
+ * strict layout safety, which is in the key, every strict request asks for
+ * its certificate, which the entries do not hold, so it draws and lays out
+ * again and never reads them; under the assertions switch, verify's Scene is
+ * not charged the byte budgets Basalt's writer charges an ordinary SVG
+ * (review R61-2). (`certify: true` is a control option outside the key: a
+ * following request without it reads the entries.) */
 function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
   const keeping = verifyKeeping()
-  if ((!keeping.svg && !keeping.layout) || artifact.request.renderOptions.layoutSafety === 'strict') return
+  if ((!keeping.svg && !keeping.layout) || drawsCheckedScene(artifact.request)) return
   retainVerifiedSvg(artifact.request, rendered, diagnostics)
   retainVerifiedLayout(artifact)
 }
