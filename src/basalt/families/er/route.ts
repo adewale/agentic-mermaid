@@ -482,7 +482,9 @@ export function finishErGeometry(layout: ErLayout, work: ErGeometryWork): void {
     const roleStyle = erRelationshipStyle(terminal.rel, styleFace)
     const half = (roleStyle?.lineWidth ?? style.lineWidth) / 2
     const glyphDepth = terminalDepth(thisGlyph.pieces, p, horizontal, sign)
-    const protectedLength = glyphDepth + (roleStyle?.bendRadius ?? style.edgeBendRadius) + half + style.lineWidth + .25
+    // As far as the placement keeps other lines off a card (markerClearance in
+    // place.ts): asking for more, one line past the card would block its face.
+    const protectedLength = glyphDepth + (roleStyle?.bendRadius ?? style.edgeBendRadius)
     const length = Math.min(Math.abs(horizontal ? q.x - p.x : q.y - p.y), protectedLength)
     const endLead = horizontal ? { x: p.x + sign * length, y: p.y } : { x: p.x, y: p.y + sign * length }
     const leadBox = rectangleFromEdges(Math.min(p.x, endLead.x) - (horizontal ? 0 : half), Math.min(p.y, endLead.y) - (horizontal ? half : 0),

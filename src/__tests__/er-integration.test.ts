@@ -410,6 +410,20 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
     expect(seats).toEqual(Object.fromEntries(labels.map(label => [label, true])))
   })
 
+  // One line running past a card leaves the card's own ports a seat.
+  it('draws a relationship whose card another line runs past', () => {
+    const svg = renderMermaidSVG(`erDiagram
+      direction BT
+      D }o--o{ E : "of"
+      F }o--o| E : "has many"
+      E |o--|| F : "is"
+      E ||--o| C : ""
+      H |o--o| F : "x"
+      F }|--|| G : "to"
+      D ||--o{ E : "has many"`)
+    expect(svg.match(/class="er-relationship"/g)).toHaveLength(7)
+  })
+
   it('label background pill also sits on the polyline', () => {
     const svg = renderMermaidSVG(`erDiagram
       A ||--o{ B : test`)
