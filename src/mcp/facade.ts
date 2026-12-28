@@ -14,6 +14,7 @@ import type { DiagramKind } from '../agent/types.ts'
 import { ParsedDiagramFamilyMismatchError, RenderCapabilityError } from '../render-contract.ts'
 import { projectKnownRenderErrorDiagnostic, projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { withVerifyKeeping } from '../output-cache.ts'
 import type { CodeModeHostPolicy } from '../render-host-policy.ts'
 
 export type ExecutionTraceCall =
@@ -514,7 +515,13 @@ export function createTracingMermaid(trace?: ExecutionTraceCall[], makeSandboxEr
       value = harden((input: any, opts?: any) => {
         assertOpen()
         requireTrustedDiagram(input, 'verifyMermaid')
-        const r = hostCall(() => target.verifyMermaid(rawOf(input), jsonClone(opts)))
+        // Code Mode's receipt calls ask for a certificate, which neither of
+        // verify's kept outputs holds: an SVG call draws again, into the same
+        // entry, and a layout call is not answered from the cache, so verify
+        // keeps no layout JSON. Its SVG answers a plain renderMermaidSVG.
+        // Under a host policy every render takes the policy's options and
+        // verify the caller's, so nothing reads its SVG either.
+        const r = hostCall(() => withVerifyKeeping({ svg: !hostPolicy, layout: false }, () => target.verifyMermaid(rawOf(input), jsonClone(opts))))
         const diagram = idOf(input)
         push({ verb: 'verify', diagram, ok: r.ok, inspected: false, fingerprint: fingerprint(input) })
         return harden(

@@ -74,12 +74,11 @@ export function projectC4Positioned({ positioned, options }: FamilyPositionedPro
     const legend = positioned.legend
     if (legend.entries.length !== entries.length || legend.entries.some((entry, index) => entry.id !== entries[index]!.id)) throw new Error('C4 positioned legend entries do not match the authored legend')
     retainedText('legend heading', 'Legend', legend.heading, textContext.legendHeading)
-    const container = labelContainerBounds(legend)
-    labels.push({ id: 'legend:heading', text: legend.heading.text, bounds: retainedLabelBounds(legend.heading, legend.x + 12, legend.y + 8 + legend.heading.height / 2, 'start'), container })
+    labels.push({ id: 'legend:heading', text: legend.heading.text, bounds: retainedLabelBounds(legend.heading, legend.x + 12, legend.y + 8 + legend.heading.height / 2, 'start'), container: labelContainerBounds(legend) })
     let y = legend.y + 20 + legend.heading.height
     for (const [index, entry] of legend.entries.entries()) {
       retainedText(entry.id, entries[index]!.label, entry.block, textContext.edge)
-      labels.push({ id: `legend:entry:${entry.id}`, text: entry.block.text, bounds: retainedLabelBounds(entry.block, legend.x + 38, y + entry.block.height / 2, 'start'), container })
+      labels.push({ id: `legend:entry:${entry.id}`, text: entry.block.text, bounds: retainedLabelBounds(entry.block, legend.x + 38, y + entry.block.height / 2, 'start'), container: labelContainerBounds(legend) })
       y += entry.block.height + 10
     }
   }

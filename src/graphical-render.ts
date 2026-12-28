@@ -36,9 +36,8 @@ import { certificationAsked, withCertificationAsked } from './shared/certificati
 import { withLazyReceiptCertification } from './shared/receipt-certification.ts'
 import { frozenUncertifiedLayout, type UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
 import { captureRenderScope } from './shared/render-scope.ts'
-import { cachedGraphicalOutput, graphicalOutputKey, retainGraphicalOutput, type GraphicalOutput } from './output-cache.ts'
-import { graphLayoutDecisionsOf } from './layout/decision-evidence.ts'
-import { layoutOptimization } from './layout/optimization-context.ts'
+import { cachedGraphicalOutput, graphicalOutputKey, outputEvidence, retainGraphicalOutput, verifyKeeping, type GraphicalOutput } from './output-cache.ts'
+import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { PaintLayoutCertificationError, paintFailureIsDrawable, type PaintLayoutCertification, type PaintViewport } from './scene/paint-certification.ts'
 import { assertFinalSvgByteBudget } from './scene/scene-validation-core.ts'
@@ -355,13 +354,29 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
   return consumeLayout ? undefined : graphicalOutputKey(request, [servingStagedRenderer(staged), stagedGraphLayout()])
 }
 
+/**
+ * Keep verify's drawing as the answer an ordinary SVG request with the same
+ * inputs would compute, so an agent's SVG render that follows verify is
+ * answered without laying the source out again. The key holds the request's
+ * resolved inputs, so a request with other inputs never reads the entry. The
+ * drawing is the one the ordinary pipeline writes (the staged writer and the
+ * Scene drawing agree, and Scene checks and an asked certificate change no
+ * byte). Its certificate is not kept: verify's records the work and viewport
+ * of its own positioned path, which for most families differ from an
+ * ordinary render's, so a later receipt reads its own, as it would after an
+ * uncached render. An entry already kept, which may hold a certificate, stays.
+ */
+export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
+  if (!verifyKeeping().svg) return
+  const key = graphicalOutputKey(request, [servingStagedRenderer(stagedRendererFor(request)), stagedGraphLayout()], sceneAssertionsEnabled())
+  if (key !== undefined) retainGraphicalOutput(key, { svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout) }, true)
+}
+
 function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): GraphicalOutput {
   const layoutCertification = Object.hasOwn(rendered, 'layoutCertification') ? rendered.layoutCertification : undefined
-  const evidence = layoutOptimization()?.layoutOptimizationEvidenceOf(request)
   const output: GraphicalOutput = {
-    svg: rendered.svg, securityDiagnostics, layoutDecisions: graphLayoutDecisionsOf(request),
-    ...(layoutCertification ? { layoutCertification } : {}), ...(evidence ? { layoutOptimization: evidence } : {}),
-    ...(rendered.uncertifiedLayout ? { uncertifiedLayout: rendered.uncertifiedLayout } : {}),
+    svg: rendered.svg, securityDiagnostics, ...outputEvidence(request, rendered.uncertifiedLayout),
+    ...(layoutCertification ? { layoutCertification } : {}),
   }
   retainGraphicalOutput(key, output)
   return output
