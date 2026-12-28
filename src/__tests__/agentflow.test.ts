@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { decodeHTML } from 'entities'
+import fc from 'fast-check'
 import { mutateAgentflow, parseAgentflowBody } from '../agent/agentflow-body.ts'
 import { applyOps } from '../agent/apply.ts'
 import { mutateChecked, parseRegisteredMermaid, renderMermaidASCII, serializeMermaid, verifyMermaid } from '../agent/core.ts'
@@ -10,12 +11,14 @@ import type { AgentflowBody } from '../agentflow/types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
+import { coalesceAgentflowLines, type FlowchartLineGroup } from '../flowchart-lexer.ts'
 import { MermaidSyntaxError, parseAgentflowModel, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
 import { parseMermaid } from '../parser.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { PositionedGraph } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
 const source = `agentflow-beta TB
@@ -312,11 +315,15 @@ test.each([
 // writer keeps each trailing comment, on its own line after its statement,
 // where an edit leaves it.
 test.each([
-  ['agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d', ['see [notes']],
-  ['agentflow-beta\n  a["x"] --> b %% see (notes\n  %% keep\n  c --> d', ['see (notes', 'keep']],
-  ['agentflow-beta\n  a --> b %% note one\n  c --> d', ['note one']],
-  ['agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d', ['note one']],
-] as Array<[string, string[]]>)('a trailing comment is kept by the writer: %s', (source, comments) => {
+  ['agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d', ['see [notes'], 'z[x] --> b'],
+  ['agentflow-beta\n  a["x"] --> b %% see (notes\n  %% keep\n  c --> d', ['see (notes', 'keep'], 'z[x] --> b'],
+  ['agentflow-beta\n  a --> b %% note one\n  c --> d', ['note one'], 'z --> b'],
+  ['agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d', ['note one'], 'z --> b'],
+  // After a closer the statement is read as a line of its own: an unclosed
+  // leading label quote is text there too, and a comment alone is one.
+  ['agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d', ['c'], 'z["#quot;x"] --> b'],
+  ['agentflow-beta\n  accDescr { m } %% c\n  a --> b\n  c --> d', ['c'], undefined],
+] as Array<[string, string[], string | undefined]>)('a trailing comment is kept by the writer: %s', (source, comments, renamedEdge) => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(source)
   expect(parsed.value.meta.accessibility.title).toBe(source.includes('accTitle') ? 'T' : undefined)
@@ -326,10 +333,39 @@ test.each([
   if (!reread.ok || reread.value.body.kind !== 'agentflow') throw new Error(written)
   expect(reread.value.body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b'], ['c', 'd']])
   expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'COMMENT_DROPPED')).toEqual([])
+  // A comment on a statement's line stays after it through an edit.
+  if (renamedEdge === undefined) return
   const renamed = mutateChecked(parsed.value, { kind: 'rename_node', from: 'a', to: 'z' })
   if (!renamed.ok) throw new Error(renamed.error.message)
-  const edge = source.includes('a["x"]') ? 'z[x] --> b' : 'z --> b'
-  expect(serializeMermaid(renamed.value)).toContain(`${edge}\n%% ${comments[0]}\n`)
+  expect(serializeMermaid(renamed.value)).toContain(`${renamedEdge}\n%% ${comments[0]}\n`)
+})
+
+// Source normalization hands the parser a statement after an `accDescr {…}`
+// closer as a line of its own, so AgentFlow's statement reading reads it so:
+// the same groups and the same cut comments as the text on its own line.
+test('a statement after an accDescr closer reads as on a line of its own', () => {
+  const token = fc.constantFrom('a', 'b', ' ', '-->', '--', '-.', '|', '"', '[', ']', '(', ')', '{', '}', '@{', '%%', '%%{', ';', ':', '&quot;', 'end', 'flow ')
+  // The groups after the header, with line indexes counted from the
+  // statement's line.
+  const statements = (groups: FlowchartLineGroup[], at: number) => groups.filter(group => !group.directive && group.line > 0).map(group => ({
+    text: group.text.trim(),
+    lines: [group.line, ...(group.joined ?? []).map(joined => joined.line)].map(line => line - at),
+    comments: (group.comments ?? []).map(comment => [comment.line - at, comment.text]),
+  }))
+  fc.assert(fc.property(
+    fc.array(token, { minLength: 1, maxLength: 10 }).map(tokens => tokens.join('').trim()),
+    fc.constantFrom('  c --> d', '  c"] --> d', '  d'),
+    fc.boolean(),
+    (statement, next, block) => {
+      // A comment line is a group either way (the table above keeps one after
+      // a closer), and a line that begins with a link joins the line before it.
+      if (!statement || statement.startsWith('%%')) return
+      const own = coalesceAgentflowLines(['agentflow-beta', `  ${statement}`, next])
+      if (own[0]!.joined) return
+      const closer = block ? ['  accDescr {', '  m', `  } ${statement}`] : [`  accDescr { m } ${statement}`]
+      expect(statements(coalesceAgentflowLines(['agentflow-beta', ...closer, next]), closer.length)).toEqual(statements(own, 1))
+    },
+  ), fcParameters({ numRuns: 2000, examples: [['a["x] --> b %% c', '  c --> d', false], ['a["x] %% c', '  c --> d', true]] }))
 })
 
 // verify counts the links before a `linkStyle` in the statements AgentFlow

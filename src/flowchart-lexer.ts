@@ -788,6 +788,9 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
     if (directive === undefined) unclosedDescription = true
     return directive
   }
+  // The line holding a statement after an `accDescr {…}` closer, read as a
+  // line of its own (no directive), with the block blanked out.
+  let suffixLine: number | undefined
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index]!
     const trimmed = raw.trim()
@@ -804,32 +807,34 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
       // one in is no part of the label.
       && !(open[0] === 'edge-text' && textArrowStrays(`${continuationPrefix(scanned, scan).prefix}${trimmed}`))
     if (!inRegion && (!trimmed || trimmed.startsWith('%%'))) {
+      // Source normalization records a comment line, but not a comment after
+      // an `accDescr {…}` closer, which is cut from the block's line.
+      if (index === suffixLine && /^%%(?!\{)/.test(trimmed)) cut.set(index, trimmed.slice(2).trim())
       out.push({ text: raw, line: index })
       continue
     }
-    const found = inRegion ? undefined : directiveAt(index)
+    const found = inRegion || index === suffixLine ? undefined : directiveAt(index)
     const directive = found?.endIndex
     if (directive !== undefined) {
-      // A statement after an `accDescr {…}` closer is read as any other, so
-      // a comment after it is cut and recorded the same way. The block
-      // holds no `}`, so the first one on its last line is its closer.
-      if (trailingComments && found!.suffixLine !== undefined) {
-        const last = lines[directive]!, closer = last.indexOf('}') + 1
-        const suffix = last.slice(closer), suffixScan = scanLine(suffix)
-        let comment = suffix.indexOf('%%')
-        while (comment >= 0 && !startsComment(suffix, comment, suffixScan)) comment = suffix.indexOf('%%', comment + 2)
-        if (comment >= 0) {
-          cut.set(directive, suffix.slice(comment + 2).trim())
-          ;(lines as string[])[directive] = `${last.slice(0, closer)}${suffix.slice(0, comment)}`.trimEnd()
-        }
-      }
+      // Source normalization hands the parser a statement after an
+      // `accDescr {…}` closer as a line of its own, so the block's group ends
+      // at its closer and the statement is read as any other line, from the
+      // closer's column. The block holds no `}`, so the first one on its last
+      // line is its closer.
+      const closer = trailingComments && found!.suffixLine !== undefined ? lines[directive]!.indexOf('}') + 1 : undefined
+      const last = lines[directive]!
+      if (closer !== undefined) (lines as string[])[directive] = last.slice(0, closer)
       group = { text: lines[index]!, line: index, directive: true }
       out.push(group)
       for (let at = index + 1; at <= directive; at++) {
         ;(group.joined ??= []).push({ at: group.text.length + 1, line: at, col: 0 })
         group.text += `\n${lines[at]!}`
       }
-      index = directive
+      if (closer !== undefined) {
+        ;(lines as string[])[directive] = `${' '.repeat(closer)}${last.slice(closer)}`
+        suffixLine = directive
+      }
+      index = closer === undefined ? directive : directive - 1
       scanned = ''
       scan = scanLine(scanned)
       keyword = true
@@ -891,9 +896,13 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
     scanned = text
     scan = lineScan
   }
-  for (const group of cut.size ? out : []) for (const line of [group.line, ...(group.joined ?? []).map(joined => joined.line)]) {
+  // A statement after an `accDescr {…}` closer shares the block's last line;
+  // its comment is its own group's, the last to hold the line.
+  for (const group of cut.size ? out.toReversed() : []) for (const line of [group.line, ...(group.joined ?? []).map(joined => joined.line)]) {
     const text = cut.get(line)
-    if (text !== undefined) (group.comments ??= []).push({ line, text })
+    if (text === undefined) continue
+    ;(group.comments ??= []).push({ line, text })
+    cut.delete(line)
   }
   return out
 }
