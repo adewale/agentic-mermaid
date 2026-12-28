@@ -5408,3 +5408,47 @@ Response: fixed with the describe fold-in, by one rule: text a read-back surface
 - How to confirm: the source in `VERIFY_EXAMPLES.er` in `src/__tests__/property-validator-surface-fuzz.test.ts`. Fails at 5cc77688d.
 
 Response: fixed, the other way round from the suggestion. ER's relation labels, entity names and aliases already draw a decoded control character as `?` and verify clean, through the display rule all families share (`sanitizeDisplayLines`); only the attribute comment gave the Scene its raw text. It now goes through the same rule, so render, verify and strict layout agree and no source that drew is refused. `#1;` is still refused in every ER text. The source is in `VERIFY_EXAMPLES.er`; the same source with the raw character is clean too.
+
+## Round 67 (pre-merge, decision 93(1)) — 2026-12-28: basalt/request-scope 77124f35a (R66-1) and basalt/family-rejections 74093c622 (R65-1..4) merged onto basalt-backend c34545e63 (candidate 3b8333c3a, integrator's local merge); scope `git diff c34545e63 77124f35a` and `git diff b5dadb17b ae6a4cbe5`
+
+Both reviewers found sound: `execute` is synchronous (no async, `microtaskMode: 'afterEvaluate'`, no `await` in a registered module), so capture and restore cannot interleave with another request and restoring the captured values is exact for every scope in the main bundle; each registration restores the variable its module's `finally` restores (route-scratch zeroes exactly the columns interrupted frames wrote; request-local clears its maps only at depth 0); no duplicate registrations in the built chunks; the `;(` lines survive minification; library and browser users pay one closure per module; unregistered module state found (usecase parser, compaction `nextEdgeId`, pooled router scratch) is reset on entry; the output cache, `WeightedLru` and lazy family completion write whole entries only; SVG and ASCII byte-identical to the base. On R65: 71 AgentFlow probes against the pinned 12.2.0 gave no false warning beyond R67-2 (`---`, `--o`, `---->`, `-.-`, `==>`, `~~~`, `&`, `;`, `:::`, `@{…}`, link ids, subgraphs, style/classDef/linkStyle/click, accTitle, comments holding `--`, shapes inside link text, `direction` lines, multi-line link text); comments after accessibility closers in 19 families × 9 variants are not lost, duplicated or reordered, with correct line numbers; SVG byte-identical to the base except Kanban, which now renders; b5dadb17b's duplicated trailing-space comment in ER and Gantt is fixed; the R65-1 comment-group filter is exact; R65-3's copy-on-first-write is correct. Four findings proposed, all survived cross-examination; four logged.
+
+### R67-1. Minor. In the installed Node package two kernel scopes register inside the call, after the capture, so a timed-out first `execute` leaves them open
+
+- Where (3b8333c3a): `src/shared/request-local.ts:39-41` (the comment: a scope module "never" loads within a synchronous call); `src/layout/optimization-budget.ts:13-14` (`active`) and `src/elk-layered/kernel/options.ts:50-51` (`parsedTexts`), bundled into `dist/layout-optimization.cjs` and `dist/elk-solver.cjs` (`tsup.config.ts:59-62`) and loaded by a synchronous `require` on first use (`src/optional-kernels.node.js:7-9`, `src/layout/optimization-context.node.ts:6`, `src/elk-solver.node.cjs:8`; trigger `src/positioning.ts:190`).
+- Claim: in the shipped Node build (what `agentic-mermaid-mcp` runs), each kernel bundle keeps its own copy of those scopes and loads inside the first request that needs it; if that request is an `execute` that times out inside a layout, neither scope is restored: the kernel's budget stays active outside any request and `parsedTexts` stays set, so later ELK layouts reuse and never drop the interrupted layout's tables (against `options.ts:44-47`). The R66-1 class is closed in source, not in the package. No output difference found. Also, the R66-1 Response lists `scoped` in `src/render-options-snapshot.ts` as registered; it has no registration line (restored only in `finally`, lines 99 and 143-145).
+- Evidence: Reviewer A built the head with tsup and ran `review/a/probes/kernel-late.mjs` (node, `ulimit -v 3000000`, MCP `handleRequest`): 18 scopes before and after a plain render; an `execute` of a balanced-quality render of a 900-edge tree at `timeoutMs: 1500` times out, then 20 scopes and `layoutOptimizationActive()` is `true`; the source build gives `false`. Reviewer B: the same call without the timeout goes 18 → 19 and leaves `active` false; 5 sources × 3 option sets showed no SVG, receipt, layout or verify difference.
+- Suggested change: no scope can stay open whenever it loads: restore also returns any scope registered during the call to its value when it loaded (each registration records its initial restore), or `executeInSandbox` loads the synchronous kernels before the capture; correct the comment, register `scoped`, and fix the Response's inventory.
+- How to confirm: against the built package, a first `execute` that times out in a quality layout leaves `layoutOptimizationActive() === false` and `parsedTexts` clear. Fails at 3b8333c3a.
+
+Response:
+
+### R67-2. Minor. The AgentFlow link-text reading ignores strings: false `agentflow_link` on a quoted edge label holding `--`, and any quoted edge label turns the rule off for the rest of the diagram
+
+- Where (3b8333c3a): `src/agent/agentflow-unsupported.ts:122-133` (`edgeTextRejection`), `:249` (the `/"|%%/` check).
+- Claim: in Mermaid's `edgeText` state `<*>["]` opens a string read as `STR`, so `--` inside quotes is text; `edgeTextRejection` reads through it and reports a link Mermaid accepts. And since the quote check runs after a successful end, the common `a -- "label" --> b` form returns no verdict for the whole diagram, so later rejections b5dadb17b reported are silent. Introduced by ae6a4cbe5 (R65-2); real input 0.
+- Evidence: both reviewers against the pinned reference: accepted by Mermaid, warned by us: `a -- "x -- y" --> c`, `a -- "pre--post" --> c`, `a -- "x -- y" --x c`, a markdown string, `--->`, `e1@--`, a multi-line string; rejected at line 3 by Mermaid, warned at b5dadb17b, silent now: `a -- "x" --> c\n  d[x(y)] --> e`.
+- Suggested change: read a `"` as Mermaid's string token: skip to its closing quote (no verdict if unclosed), and give up only on a string that is not the whole edge text. Reviewer B's scratch patch (about six lines with R67-3) removes all eight false warnings and adds none over 71 probes.
+- How to confirm: rows `a -- "x -- y" --> c` → `[]` and `a -- "x" --> c\n  d[x(y)] --> e` → `agentflow_label@3` in the AgentFlow rejection table. Fail at ae6a4cbe5.
+
+Response:
+
+### R67-3. Minor. The link-text reading is quadratic on whitespace
+
+- Where (3b8333c3a): `src/agent/agentflow-unsupported.ts:123-128` (the sticky `/\s*-{2,}[x>]/y` tried at every cursor rescans each whitespace run); `scan.links.slice(index + 1)` per `---` link.
+- Claim: round 65 recorded the rule as linear (hostile 45-100k-character inputs at most 77 ms); after a `---`, a run of spaces or blank lines now costs quadratic time in verify (render untouched). Introduced by ae6a4cbe5; real input 0.
+- Evidence: both reviewers, `agentflow-beta\n  a --- b` + N spaces + `c --> d`: 20k / 40k / 80k spaces take 105-130 / 437-494 / 1,809-1,961 ms at the candidate against 3-46 ms at the bases; N blank lines 2,073 ms at 80k; a single-line chain `n0 --- m0 --> n1 …` takes 19 / 41 / 137 ms at 38k / 78k / 158k characters from the `slice`.
+- Suggested change: try a link only where `source[cursor] === '-'` with `/-{2,}[x>]/y` (Mermaid's leading `\s*` only decides which token takes the whitespace), drop the pre-skip loop, and find the later link by index. Reviewer B: 14-17 ms at 80k with identical verdicts.
+- How to confirm: the 80k-space source runs the rule in under 50 ms with the verdict table unchanged.
+
+Response:
+
+### R67-4. Minor. R65-4 trims trailing whitespace off a statement after an `accDescr {…}` closer, so Kanban and Venn spans run past the statement
+
+- Where (3b8333c3a): `src/shared/accessibility-directives.ts:82,89` (`content.slice(closing + 1).trim()`, then `indent + suffix`; b5dadb17b kept the end); consumers that right-align the suffix to the physical line: `src/kanban/parser.ts:122`, `src/venn/parser.ts:78`.
+- Claim: when the closer line ends in whitespace, the column moves right by its length: spans, labels and Kanban's error and comment columns point past the statement. Writer and verify output unchanged. Introduced by ae6a4cbe5; real input 0.
+- Evidence: both reviewers: `venn-beta\n  accDescr { m } set A   \n  set B` maps A to 2.21-2.26 on a 24-character line (2.18-2.23 without the spaces and at the base); Reviewer B: `kanban\n  accDescr { m } todo[Todo]   \n    t1[Task]` moves `todo` from 2.18 to 2.21 and its label from 2.23-2.27 to 2.26-2.30; only Kanban and Venn of 24 families change.
+- Suggested change: a statement suffix keeps its position by construction: the directive returns the suffix's own column (from the closer's `}`) and Kanban and Venn use it instead of right-aligning; at least keep `indent + after.trimStart()` untrimmed at the end.
+- How to confirm: span rows for both sources: start column 18, Venn end 23. Fail at ae6a4cbe5.
+
+Response:
