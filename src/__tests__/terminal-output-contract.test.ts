@@ -677,3 +677,26 @@ test('a render is bounded by the cells it places, retries and fallback grids inc
   Bun.gc(true)
   expect(renderMermaidASCIIWithReceipt(await fixture('mermaid-6337'), { boxBorderPadding: 12 }).text.length).toBeGreaterThan(1_000_000)
 })
+
+// Memory is what the cell bound exists for, and only a bounded address space
+// shows whether the bound comes first: with room to spare, a render that
+// would run out under a host's limit is refused at the bound anyway. These
+// flowcharts of nested subgraphs hold the most of a render alive per placed
+// cell of any shape measured.
+test.skipIf(process.platform !== 'linux')('under a 3 GB address space, nested-subgraph flowcharts are refused at the cell bound before memory runs out', async () => {
+  const nested = ['flowchart TD', ...[0, 1, 2, 3].flatMap(group => [
+    `  subgraph G${group}[Group ${group}]`, `    subgraph H${group}[Inner ${group}]`,
+    ...[0, 1, 2, 3].map(item => `      A${group}_${item}[Item ${group}.${item}] --> A${group}_${(item + 1) % 4}`),
+    '    end', `    B${group}[Outer ${group}] <--> A${group}_0`, '  end',
+  ]), ...[0, 1, 2].flatMap(group => [`  G${group} --> G${group + 1}`, `  A${group}_2 -.-> B${group + 1}`])].join('\n')
+  const real = await Bun.file(new URL('../../eval/layout-compare/fixtures/mermaid-8767.mmd', import.meta.url)).text()
+  const script = `
+    const { renderMermaidASCIIWithReceipt } = await import(${JSON.stringify(new URL('../ascii/index.ts', import.meta.url).pathname)})
+    for (const [source, boxBorderPadding] of ${JSON.stringify([[real, 160], [nested, 128]])}) {
+      try { renderMermaidASCIIWithReceipt(source, { boxBorderPadding }); console.log('drew') } catch (error) { console.log(error.resource ?? String(error)) }
+    }`
+  const { BUN_OPTIONS: _, ...env } = process.env
+  const child = Bun.spawn(['sh', '-c', 'ulimit -v 3000000 && exec "$0" "$@"', process.execPath, '-e', script], { env, stdout: 'pipe', stderr: 'pipe' })
+  const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
+  expect({ code, outcomes: stdout.trim().split('\n') }).toEqual({ code: 0, outcomes: ['cells', 'cells'] })
+}, 120_000)

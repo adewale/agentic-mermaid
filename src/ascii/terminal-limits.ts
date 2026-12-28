@@ -66,13 +66,15 @@ export function assertTerminalCanvas(width: number, height: number): void {
  * box and label documents, copies and layers. Each placed cell is an
  * allocation the render holds until the engine collects it, which under a
  * bounded address space it may not do before the next large allocation, so
- * the sum, not the largest canvas, is what memory follows. Under a 3 GB
- * address space drawing failed from 3.8 million placed cells (the stress
- * fixture's retries at padding 150) and drew at this bound in every shape
- * tried, at most 800 MB; the release benchmark's 300-node tree places 1.9
- * million, and real diagrams, at padding up to 12, a width bound or ASCII,
- * far fewer. */
-export const TERMINAL_MAX_CELL_WRITES = 3_000_000
+ * the sum, not the largest canvas, is what memory follows. A cell costs more
+ * where more of the render is alive beside it: under a 3 GB address space a
+ * flowchart of nested subgraphs ran out from 2.6 million placed cells (a real
+ * diagram at padding 144 to 160, a nested one at 128), a chain-heavy one
+ * from 3.8 million. Every shape tried drew or was refused at this bound,
+ * holding at most 950 MB. The release benchmark's 300-node tree places 1.87
+ * million; real diagrams, at padding up to 12, a width bound or ASCII, far
+ * fewer. */
+export const TERMINAL_MAX_CELL_WRITES = 2_000_000
 
 let cellWrites: { count: number } | undefined
 
