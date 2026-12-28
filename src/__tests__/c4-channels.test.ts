@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { routeOrthogonalPorts } from '../layout/orthogonal-router.ts'
+import { rectangleFromEdges } from '../shared/rectangle.ts'
 import { layoutMermaidWithReceipt } from '../agent/core.ts'
 import { nativeEnabled } from '../basalt/native-options.ts'
 
@@ -30,4 +32,19 @@ test('C4 channel allocation gives each occurrence its own straight port and capt
     expect(rect.y - 8).toBeGreaterThan(bottom)
     bottom = rect.y + rect.h + 8
   }
+})
+
+test('pricing terminal channels preserves the selected ports and equal-cost paths', () => {
+  const directions = ['N', 'E', 'S', 'W'] as const
+  let routed = 0
+  for (const exit of directions) for (const entry of directions) for (const y of [-60, 0, 60]) {
+    const starts = [{ point: { x: 0, y: 0 }, direction: exit, stub: 10 }]
+    const ends = [{ point: { x: 140, y }, direction: entry, stub: 10, cost: 250 },
+      { point: { x: 150, y: -y }, direction: exit, stub: 10, cost: 500 }]
+    const request = { starts, ends, obstacles: [rectangleFromEdges(60, -20, 80, 20)], clearance: 0, charge: () => undefined }
+    const prior = routeOrthogonalPorts(request)
+    if (prior) routed++
+    expect(routeOrthogonalPorts({ ...request, terminalChannels: true })).toEqual(prior)
+  }
+  expect(routed).toBeGreaterThan(36)
 })

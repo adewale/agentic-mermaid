@@ -114,6 +114,9 @@ export interface RouterPort {
  * `ends`. Every other field means what it means for `routeOrthogonal`; the
  * single-port endpoint fields and headings do not apply. */
 export interface OrthogonalPortsRequest extends Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub' | 'startHeading' | 'endHeading'> {
+  /** Bound the remaining turns to each available arrival channel as well
+   * as the distance. This can reduce the number of charged grid steps. */
+  readonly terminalChannels?: boolean
   readonly starts: readonly RouterPort[]
   readonly ends: readonly RouterPort[]
 }
@@ -367,7 +370,7 @@ export function routeOrthogonalPorts(request: OrthogonalPortsRequest): PortRoute
     if (!(cost >= 0) || !Number.isFinite(cost)) throw new RangeError(`routeOrthogonalPorts: a port cost must be a finite non-negative number, not ${cost}`)
     return { point: item.point, direction: item.direction, stub: item.stub ?? 0, cost }
   }
-  return searchPorts(request, request.starts.map(port), request.ends.map(port), true)
+  return searchPorts(request, request.starts.map(port), request.ends.map(port), true, request.terminalChannels)
 }
 
 /** Length from (x, y) to (nextX, nextY) plus the turns reaching it
@@ -380,7 +383,7 @@ function toward(x: number, y: number, stepX: number, stepY: number, nextX: numbe
   return Math.abs(dx) + Math.abs(dy) + turns * bendCost
 }
 
-function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub'>, startPorts: readonly Port[], endPorts: readonly Port[], multiple: boolean): PortRoute | undefined {
+function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'exit' | 'entry' | 'stub'>, startPorts: readonly Port[], endPorts: readonly Port[], multiple: boolean, terminalChannels = false): PortRoute | undefined {
   const { clearance } = request
   const bendCost = request.bendCost ?? 1e4
   const minRun = request.minRun ?? 0
@@ -551,10 +554,31 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   for (let k = via.length - 1; k >= 0; k--) rest[k] = k === via.length - 1 ? Math.min(...arrivals.map(end => apart(via[k]!, end))) : apart(via[k]!, via[k + 1]!) + rest[k + 1]!
   const guided = request.guided || via.length > 0
   const viaX = via.map(point => point.x), viaY = via.map(point => point.y), arrivalX = arrivals.map(point => point.x), arrivalY = arrivals.map(point => point.y)
+  // A multiport route needs the final heading as well as the grid point.
+  // Ignoring walls and crossings, parallel headings use an even number of
+  // turns. A run against both headings or an about-face on the same line
+  // needs four. Perpendicular headings can turn just once iff both endpoint
+  // rays point forward to their intersection. Include the arrival port fee.
+  // These are the minimum turns on an empty grid, hence a consistent bound.
+  const priceChannels = terminalChannels && multiple && !via.length && minRun === 0 && !guided
+    && sources.every(s => s.stub > EPS) && targets.every(t => t.stub > EPS)
   const lowerBound = (i: number, j: number, d: number, k: number) => {
     const x = xs[i]!, y = ys[j]!, stepX = DI[d]!, stepY = DJ[d]!
     if (k < via.length) return toward(x, y, stepX, stepY, viaX[k]!, viaY[k]!, bendCost) + rest[k]!
     let least = Infinity
+    if (priceChannels) {
+      for (let at = 0; at < targets.length; at++) {
+        const dest = targets[at]!, a = dest.d
+        const dx = dest.i - i, dy = dest.j - j
+        const forward = dx * stepX + dy * stepY >= 0, aligned = (d & 1 ? dx : dy) === 0
+        const turns = d === a ? forward ? aligned ? 0 : 2 : 4
+          : (d ^ 2) === a ? aligned ? 4 : 2
+          : forward && dx * DI[a]! + dy * DJ[a]! >= 0 ? 1 : 3
+        const h = Math.abs(x - xs[dest.i]!) + Math.abs(y - ys[dest.j]!) + turns * bendCost + dest.cost
+        if (h < least) least = h
+      }
+      return least
+    }
     for (let at = 0; at < arrivalX.length; at++) least = Math.min(least, toward(x, y, stepX, stepY, arrivalX[at]!, arrivalY[at]!, bendCost))
     return least
   }

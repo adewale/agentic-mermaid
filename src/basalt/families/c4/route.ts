@@ -1,3 +1,4 @@
+import { nativeEnabled, observeNative } from '../../native-options.ts'
 import type { C4Channels } from './channels.ts'
 import { graphEdgeTerminalClearance } from '../../../graph-connectors.ts'
 import { C4RouteWorkLimitError, C4_ROUTE_WORK } from '../../../c4/errors.ts'
@@ -159,6 +160,8 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     }
     return
   }
+  const terminalChannels = nativeEnabled('mixed')
+  if (terminalChannels) observeNative('mixed', 'used')
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))
@@ -440,8 +443,11 @@ export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { n
     const outlines = { boxes: [source, target].map(item => rectangleFromEdges(item.x, item.y, item.x + item.width, item.y + item.height)), clearance: OUTLINE_CLEARANCE }
     const tiers = drawn.length ? [{ avoid: keepOff([...frames, ...drawn]), frames: outlines }, { avoid: keepOff([...frames, ...drawn]) }, { avoid: keepOff(frames) }] : [{ avoid: keepOff(frames), frames: outlines }, { avoid: keepOff(frames) }]
     const reserving = (obstacles: Rectangle[]) => seats.length ? [[...obstacles, ...seats], obstacles] : [obstacles]
+    // Price arrival channels in the initial pass only. Face swaps are
+    // work-bounded refinements. Changing the cost charged per trial can
+    // admit a swap trading fewer crossings for an extra bend.
     search: for (const bounded of walls.length ? [true, false] : [false]) for (const tier of tiers) for (const obstacles of bounded ? [...reserving(padded), [...kept, ...walls]] : [...reserving(padded.slice(0, physical.length)), physical]) {
-      found = routeOrthogonalPorts({ ...request, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })
+      found = routeOrthogonalPorts({ ...request, terminalChannels: terminalChannels && !trial, starts: starts.map(face => face.port), ends: ends.map(face => face.port), obstacles, ...tier })
       if (found) break search
     }
     const from = starts[found?.start ?? 0]!, to = ends[found?.end ?? 0]!
