@@ -47,7 +47,9 @@ anywhere in that band, an unmarked end anywhere on the face but its last 4px.
 A markdown string ("`…`") label, on a
 node, boundary, relationship or note, formats its `**bold**`, `*italic*` and
 `~~strike~~` in SVG and terminal output; the body keeps the text as authored
-and the writer emits it back unchanged. System boundaries retain owned members.
+and the writer emits it back unchanged. `classDef default` styles every actor,
+use case, JSON record, note, boundary and link, under its own classes and
+`style`, as in Mermaid. System boundaries retain owned members.
 Include/extend dependencies keep their stereotype and dashed shaft; graph
 projection preserves typed endpoints. Graph placement uses ELK, including for
 unconstrained forests; the Native forest producer was removed on 2026-11-17.

@@ -40,6 +40,9 @@ export interface ErGroup {
   labelContent?: LabelContent
   parentId?: string
   direction?: Direction
+  /** Applied CSS class names in source order, separated by spaces. */
+  className?: string
+  inlineStyle?: Record<string, string>
   entityIds: string[]
 }
 
@@ -118,6 +121,9 @@ export interface PositionedErGroup {
   width: number
   height: number
   headerHeight: number
+  inlineStyle?: Record<string, string>
+  /** Width of the frame's border: the authored stroke-width, or its own. */
+  borderWidth: number
 }
 
 export interface PositionedErEntity {

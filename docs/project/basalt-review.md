@@ -4381,7 +4381,13 @@ Decision 94(2) (Use Case takes `classDef default`) and 94(4) (the silent style-l
 - Suggested change: in ER `class` and `style`, look up groups before entities; record the class or style on the group and project it to the group's inline style, as Flowchart subgraphs do; never mint an entity for a group id.
 - How to confirm: rows at the ER reader/verify boundary: with `subgraph G ... end` plus `class G hot` or `style G fill:#ff0000`, the SVG has exactly one `data-id="G"`, the group carries the paint, and `verify` reports nothing for the line; both rows fail at 31777f648.
 
-Response:
+Response: fixed. A `class`, `style` or classed relationship end naming a
+subgraph styles its frame: fill, border and title colour, and the border's
+width in routing and captions. No `style` line creates an entity for a
+subgraph's id. The typed body, writer and terminal report follow, and a class
+inside its own subgraph is reported, since Mermaid applies one only after
+`end`. Left as they are: a declaration (`G`, `G:::hot`, `G { … }`), or a
+relationship written above the subgraph, still draws an entity with that id.
 
 ### R47-2. Minor. The Swimlane and Agentflow `linkStyle` check is a partial copy of Flowchart's rule: it misses opaque Swimlane bodies and a `linkStyle` written before its link
 
@@ -4391,7 +4397,10 @@ Response:
 - Suggested change: one source-order rule: export `linkStyleIndexWarnings`, call it for Swimlane (opaque and typed) on `swimlaneFlowchartSource`, give it a link-counting reader parameter for Agentflow (its source is not Flowchart text), and delete `linkStylePastEndWarnings`; warnings carry a line as Flowchart's do.
 - How to confirm: rows in the new table of `src/__tests__/authored-style-color-admission.test.ts` for the opaque Swimlane source and the two "before its link" sources, expecting `UNSUPPORTED_SYNTAX`; all three fail at 31777f648.
 
-Response:
+Response: fixed. One source-order rule, `linkStyleIndexWarnings`, serves
+Flowchart, Swimlane (typed and opaque) and Agentflow, whose links it
+counts through a reader argument. `linkStylePastEndWarnings` is gone, and the
+new warnings name their line.
 
 ## Round 48 (pre-merge, decision 93(1)) — 2026-12-28: basalt/invariant-breaks 46a6ca2af, against basalt-backend 5ee88b8dc
 
@@ -4513,7 +4522,12 @@ Response:
 - Suggested change: decide "this id is a subgraph" once, as relationship ends already are; a declaration naming a subgraph creates no entity, its `:::` goes to the group once closed. What happens to attributes on such a declaration (`G { string a }`, which Mermaid drops) is with the owner; until answered, report them, do not draw a second card.
 - How to confirm: rows in the `ER %s naming a subgraph paints its frame` table for `G:::hot` after `end` and `G { string a }`: exactly one `data-id="G"` and the frame painted; both fail at 3bfbbd788.
 
-Response:
+Response: fixed. The creation fold takes the ids of every subgraph the source
+opens, so a declaration, relationship end or `style` line naming one, above or
+below its block, creates no entity. Its `:::` goes to the subgraph once closed.
+`verify` reports attributes, an alias, or nesting by name (`G` inside another
+subgraph) as INEFFECTIVE_CONFIG, and the typed body keeps that source whole. A
+typed edit cannot give an entity a subgraph's id.
 
 ### R50-4. Minor. ER `style` applies to a subgraph wherever it is written, `class` only after `end`; Mermaid applies neither before `end`
 
@@ -4523,7 +4537,8 @@ Response:
 - Suggested change: one rule for both lines: either report both before `end` (as `class` is), or apply both anywhere with a warning and a `divergences.md` row; fix the test comment.
 - How to confirm: `style G` and `class G` inside `subgraph G` give the same verify code and the same frame paint.
 
-Response:
+Response: fixed. Both lines style a subgraph only after its `end`, and `verify`
+reports either one written earlier. The test comment now says so.
 
 ### R50-5. Minor. ER frame and card border width are derived twice and disagree on `stroke-width:0`
 
@@ -4533,7 +4548,8 @@ Response:
 - Suggested change: one helper for card and frame (`>= 0`, as Mermaid draws 0), computed once per element; check G1 on the real corpus (cards change only for authored `stroke-width:0`).
 - How to confirm: the source above gives both elements width 0.
 
-Response:
+Response: fixed. `erBorderWidth` serves cards and frames and takes an authored 0;
+the model holds each frame's paint, computed once. No real diagram changes.
 
 ## Round 51 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2b7b2add4 (R49-1, R49-2, R49-4 fixes), against basalt-backend 77702c72f
 

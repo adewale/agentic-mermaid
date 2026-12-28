@@ -19,19 +19,22 @@ export function erExistingTargets(statement: string): string[] {
   }
 }
 
-/** The `style` and `class` statements of an ER source written before an
- * entity they name is first mentioned (declared, or named by a relation). */
+/** The `style` and `class` statements of an ER source written before what
+ * they name exists: an entity at its first mention (declared, or named by a
+ * relation), a subgraph at its `end`. */
 export function erPrematureStatements(source: string): PrematureStatement[] {
   const lines = source.split(/\r?\n/)
   const header = lines.findIndex(line => /^erDiagram\b/i.test(line.trim()))
   if (header < 0) return []
-  let statements: ReturnType<typeof readErStatements>['statements']
-  try { statements = readErStatements(lines.slice(header + 1)).statements } catch { return [] }
-  const mentioned = new Set<string>()
+  let read: ReturnType<typeof readErStatements>
+  try { read = readErStatements(lines.slice(header + 1)) } catch { return [] }
+  const subgraphs = new Set(read.placement.groups.map(group => group.id)), mentioned = new Set<string>()
+  const mention = (id: string): void => { if (!subgraphs.has(id)) mentioned.add(id) }
   const premature: PrematureStatement[] = []
-  for (const { syntax, line, raw } of statements) {
-    if (syntax.kind === 'entity' || syntax.kind === 'block-open') mentioned.add(syntax.reference.id)
-    else if (syntax.kind === 'relation') for (const end of [syntax.relation.entity1, syntax.relation.entity2]) mentioned.add(end.id)
+  for (const { syntax, line, raw, groupId } of read.statements) {
+    if (syntax.kind === 'end') mentioned.add(groupId!)
+    else if (syntax.kind === 'entity' || syntax.kind === 'block-open') mention(syntax.reference.id)
+    else if (syntax.kind === 'relation') for (const end of [syntax.relation.entity1, syntax.relation.entity2]) mention(end.id)
     else if (syntax.kind === 'style' || syntax.kind === 'class') {
       const names = syntax.ids.filter(id => !mentioned.has(id))
       if (names.length) premature.push({ line: header + line + 2, statement: raw.trim(), names })

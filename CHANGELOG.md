@@ -370,6 +370,29 @@ read **Breaking changes** before upgrading.
   `ER_ROUTE_WORK_LIMIT`, draws. A diagram that is still too large can name a
   different limit. No drawing changes.
 
+- **ER `class` and `style` colour a subgraph.** A `class` naming a subgraph drew
+  nothing, and a `style` naming one drew a second box with the subgraph's name.
+  Both now style the subgraph's frame when written after its `end`, as in
+  Mermaid, and a rewrite keeps them; `verify` reports one written earlier.
+  `ErGroup` carries them in the new optional `className` and `style`.
+
+- **An ER subgraph's name draws one element.** Declaring an entity with a
+  subgraph's name, or relating to the subgraph above its block, drew a second
+  box. The name now always means the subgraph. `verify` reports attributes, an
+  alias or a parent given to it that way, which are not drawn, and such a source
+  is kept as written instead of being open to typed edits.
+
+- **`verify` reports style lines that reach nothing and that a rewrite drops.**
+  These were lost without a word: a Requirement `style`, `class` or `:::`, or an
+  ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a
+  Swimlane or Agentflow `linkStyle` past the links above it, which Mermaid rejects
+  (`UNSUPPORTED_SYNTAX`). Drawings and written source do not change.
+
+- **`classDef default` styles Use Case diagrams.** It was ignored there. As in
+  Mermaid, it styles every actor, use case, JSON record, note, boundary and
+  link, under the element's own classes and `style`. A value in it that cannot
+  be drawn is now refused.
+
 - **`classDef default` styles every node in Flowchart, Swimlane, Agentflow and
   State.** It was ignored there unless a node was given the class `default`.
   As in Mermaid, a node's own classes and `style` override it, and subgraphs,

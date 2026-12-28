@@ -97,6 +97,18 @@ export function reportUnusedStyle(directive: string, property: string, value: st
   })
 }
 
+/** Tell verify of the part of a `style` or `class` line that styles nothing
+ *  because `name` names nothing the family has read by then. As in Mermaid it
+ *  has no effect, and the typed body has no place for it. */
+export function reportUnappliedStyle(directive: string, name: string, what: string): void {
+  reportNoEffect(directive, `${directive.slice(0, 256)} has no effect: ${name.slice(0, 256)} names no ${what} above that line. Rewriting the diagram leaves it out. Correct the name, or move the line below what it names.`)
+}
+
+/** Tell verify of authored text that nothing drawn takes. */
+export function reportNoEffect(field: string, message: string): void {
+  unusedStyles?.({ code: 'INEFFECTIVE_CONFIG', field: field.slice(0, 256), message })
+}
+
 /** Whether the Scene draws a line with this authored value. */
 function drawableLineValue(property: DrawnLineProperty, value: string): boolean {
   const problems: SceneValidationDiagnostic[] = []

@@ -137,7 +137,7 @@ export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutW
   for (const line of openSubgraphs) {
     warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_unclosed_subgraph', message: 'A subgraph with no `end` holds everything after it, to the end of the diagram. Pinned Mermaid rejects this; close it with `end`.' })
   }
-  return [...warnings, ...entitySemicolonWarnings(source), ...linkStyleIndexWarnings(source, statements), ...flowchartPrematureStatements(source).map(premature => statementBeforeEntityWarning(premature))]
+  return [...warnings, ...entitySemicolonWarnings(source), ...flowchartLinkStyleWarnings(source, 'flowchart_link_style_index', statements), ...flowchartPrematureStatements(source).map(premature => statementBeforeEntityWarning(premature))]
 }
 
 function statementBeforeEntityWarning({ line, statement, names }: PrematureStatement): LayoutWarning {
@@ -250,18 +250,18 @@ const NUMBERED_LINK_STYLE_RE = /^linkStyle\s+([\d,\s]+)\s+(.+)$/
 
 /** Each `linkStyle` index past the links defined above its line, as the
  * parser counts them (upstream's `updateLink` rejects it): one that names a
- * link defined later styles it, and one that names no link styles nothing. */
-function linkStyleIndexWarnings(source: string, statements: FlowchartStatement[]): LayoutWarning[] {
+ * link defined later styles it, and one that names no link styles nothing.
+ * `countLinks` reads the links of a family's first statements. */
+export function linkStyleIndexWarnings(statements: readonly FlowchartStatement[], countLinks: (statements: string[]) => number, syntax: string): LayoutWarning[] {
   const styled = statements.flatMap(({ text, line }, at) => {
     const match = text.match(NUMBERED_LINK_STYLE_RE)
     const indices = match ? match[1]!.split(',').map(index => Number.parseInt(index.trim(), 10)).filter(Number.isInteger) : []
     return indices.length > 0 ? [{ at, line, indices }] : []
   })
   if (styled.length === 0) return []
-  const header = source.split(/\r?\n/, 1)[0]!
   const edgesBefore = (at: number): number | undefined => {
     try {
-      return parseMermaid([header, ...statements.slice(0, at).map(statement => statement.text)].join('\n')).edges.length
+      return countLinks(statements.slice(0, at).map(statement => statement.text))
     } catch {
       return undefined // A source ours cannot read fails the render; verify reports that.
     }
@@ -278,12 +278,18 @@ function linkStyleIndexWarnings(source: string, statements: FlowchartStatement[]
     const before = edgesBefore(at) ?? beforeFirst
     for (const index of late.filter(index => index >= before)) {
       const message = index >= total
-        ? `linkStyle ${index} names no link (the flowchart has ${total}), so it styles nothing. Pinned Mermaid rejects this; ${total === 0 ? 'remove it' : `use an index from 0 to ${total - 1}, counting links in source order`}.`
+        ? `linkStyle ${index} names no link (the diagram has ${total}), so it styles nothing. Pinned Mermaid rejects this; ${total === 0 ? 'remove it' : `use an index from 0 to ${total - 1}, counting links in source order`}.`
         : `linkStyle ${index} comes before the link it styles, and styles it. Pinned Mermaid rejects this; put the linkStyle after that link.`
-      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_style_index', message })
+      warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax, message })
     }
   }
   return warnings
+}
+
+/** The rule above for Flowchart text, a Swimlane's included. */
+export function flowchartLinkStyleWarnings(source: string, syntax: string, statements = flowchartStatements(source)): LayoutWarning[] {
+  const header = source.split(/\r?\n/, 1)[0]!
+  return linkStyleIndexWarnings(statements, before => parseMermaid([header, ...before].join('\n')).edges.length, syntax)
 }
 
 // ---- `@{ ... }` metadata classification ------------------------------------
