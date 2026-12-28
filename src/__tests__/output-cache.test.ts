@@ -372,7 +372,7 @@ test('interleaved receipts keep the most recently read drawing and resolve press
       const before = rerenders
       b('layout'); b('svg')
       bRerenders = rerenders - before
-      const d = verify(3) // Pressure now affects only A's unfinished layout.
+      const d = verify(3) // If C entered the pool, pressure now affects only A's unfinished layout.
       checksAtVerify.push(checks)
       d('svg'); c('layout'); a('layout'); c('svg'); d('layout')
     })
@@ -393,17 +393,19 @@ test('interleaved receipts keep the most recently read drawing and resolve press
     expect(budget.every(e => e.bytes >= 0 && e.peakBytes <= limit && e.limitBytes === limit)).toBe(true)
     expect(budget.at(-1)?.bytes).toBe(0)
     const count = (name: string) => budget.filter(e => e.outcome === name).length
-    return { ...work, evictions: count('evict'), oversize: count('oversize'), certified: count('certify'),
+    return { ...work, evictions: count('evict'), oversize: count('oversize'), certified: count('certify'), skips: count('skip'),
       charges: budget.filter(e => e.outcome === 'store').map(e => e.groupBytes) }
   }
   const { charges, ...roomy } = run(8 * 1024 * 1024)
   expect(charges).toHaveLength(4)
-  expect(roomy).toEqual({ checksAtVerify: [2, 4, 7], layouts: 4, checks: 12, rerenders: 0, bRerenders: 0, evictions: 0, oversize: 0, certified: 0 })
+  expect(roomy).toEqual({ checksAtVerify: [2, 4, 7], layouts: 4, checks: 12, rerenders: 0, bRerenders: 0, evictions: 0, oversize: 0, certified: 0, skips: 0 })
   // Fit any two of these similar diagrams without pinning a byte estimator.
   const two = 2 * Math.max(...charges)
   expect(two).toBeLessThan(3 * Math.min(...charges))
   expect(run(two)).toMatchObject({ checksAtVerify: [2, 4, 7], layouts: 7, checks: 12, rerenders: 3, bRerenders: 2, evictions: 2, oversize: 0, certified: 0 })
   expect(run(two, 'certify')).toMatchObject({ checksAtVerify: [2, 6, 8], layouts: 4, checks: 12, rerenders: 0, evictions: 2, oversize: 0, certified: 3 })
+  // C skips admission. B's reads free a slot for D, leaving only C's two proofs to replay.
+  expect(run(two, 'skip')).toMatchObject({ checksAtVerify: [2, 4, 7], layouts: 6, checks: 12, rerenders: 2, bRerenders: 0, evictions: 0, oversize: 0, certified: 0, skips: 1 })
   expect(run(1)).toMatchObject({ layouts: 12, checks: 12, rerenders: 8, evictions: 0, oversize: 4, certified: 0 })
   expect(run(0, 'certify')).toMatchObject({ checksAtVerify: [6, 9, 12], layouts: 4, checks: 12, rerenders: 0, evictions: 0, oversize: 4, certified: 8 })
 }, 60_000)

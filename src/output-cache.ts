@@ -68,7 +68,7 @@ const verifyEvidence = environment?.AGENTIC_MERMAID_VERIFY_EVIDENCE
 const configuredBytes = environment?.AGENTIC_MERMAID_PENDING_BYTES
 const limitBytes = verifyEvidence === 'lazy' && configuredBytes !== undefined && /^\d+$/.test(configuredBytes) && Number.isSafeInteger(Number(configuredBytes))
   ? Number(configuredBytes) : undefined
-const certifyOnPressure = environment?.AGENTIC_MERMAID_PENDING_PRESSURE === 'certify'
+const pressure = environment?.AGENTIC_MERMAID_PENDING_PRESSURE
 export function proofBudgetEnabled(): boolean {
   return limitBytes !== undefined && verifyEvidenceLazy()
 }
@@ -182,6 +182,7 @@ function admitGroup(group: ProofGroup): void {
     if (!group.slots.size) return
     if (!group.bytes || group.bytes > limitBytes) return dropGroup(group, 'oversize')
     if (bytes <= limitBytes - group.bytes) break
+    if (pressure === 'skip') return observeProof('skip', group.bytes)
     dropGroup(groups.values().next().value!, 'evict')
   }
   pending ??= new WeakMap()
@@ -200,7 +201,7 @@ function dropGroup(group: ProofGroup, reason: 'evict' | 'oversize'): void {
   if (groups.delete(group)) bytes -= group.bytes
   for (const [entry, slot] of group.slots) if (pending?.get(entry) === slot) pending.delete(entry)
   observeProof(reason, group.bytes)
-  if (certifyOnPressure) for (const [entry, slot] of group.slots) {
+  if (pressure === 'certify') for (const [entry, slot] of group.slots) {
     const result = materialize(entry, slot, true)
     observeProof(result ? 'certify' : 'failed', group.bytes)
   }

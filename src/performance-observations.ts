@@ -3,7 +3,7 @@
  * an untimed replay; ordinary renders allocate no observation records. */
 export type PerformanceCacheOwner = 'graphical-output' | 'layout-output'
   | 'positioned-scene' | 'direct-drawing' | 'paint-certification' | 'backend-registry' | 'capability-decision'
-type ProofOutcome = 'store' | 'hit' | 'miss' | 'evict' | 'oversize' | 'release' | 'discard' | 'certify' | 'failed'
+type ProofOutcome = 'store' | 'hit' | 'miss' | 'evict' | 'oversize' | 'release' | 'discard' | 'certify' | 'failed' | 'skip'
 export type PerformanceObservation =
   | { readonly version: 1; readonly kind: 'proof-budget'; readonly owner: 'pending'; readonly outcome: ProofOutcome
     readonly bytes: number; readonly groups: number; readonly peakBytes: number; readonly peakGroups: number
