@@ -57,7 +57,7 @@ export const TERMINAL_MAX_CANVAS_CELLS = 1_000_000
 
 /** Refuse a terminal canvas of `width` x `height` cells, measured before its
  * cells are drawn: drawing it first would exhaust memory before any other
- * check runs. */
-export function assertTerminalCanvas(width: number, height: number): void {
-  if (!((width + 1) * height <= TERMINAL_MAX_CANVAS_CELLS)) throw new TerminalWorkLimitError('canvas', TERMINAL_MAX_CANVAS_CELLS)
+ * check runs. `limit` is what the render's canvases have left of the bound. */
+export function assertTerminalCanvas(width: number, height: number, limit = TERMINAL_MAX_CANVAS_CELLS): void {
+  if (!((width + 1) * height <= limit)) throw new TerminalWorkLimitError('canvas', limit)
 }

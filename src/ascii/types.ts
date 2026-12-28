@@ -285,6 +285,9 @@ export interface AsciiGraph {
   reserveRouteUnits?: (edges: ReadonlySet<AsciiEdge>) => boolean
   /** Flat placement was replaced by an atomic compound-tree embedding. */
   compoundRepacked?: true
+  /** Cells this graph's canvas may hold: what the render's earlier canvases
+   * left of TERMINAL_MAX_CANVAS_CELLS (all of it when unset). */
+  canvasCells?: number
   /** Room to place for annotations once the nodes are placed (placeSeats). */
   seats?: AsciiSeat[]
 }

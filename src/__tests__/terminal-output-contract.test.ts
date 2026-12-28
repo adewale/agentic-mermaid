@@ -656,3 +656,18 @@ test('an admitted padding whose graph canvas would exhaust memory is refused bef
   expect(() => renderMermaidASCIIWithReceipt(fan, { boxBorderPadding: 100 })).toThrow(TerminalWorkLimitError)
   expect(renderMermaidASCIIWithReceipt('flowchart LR\n  A[Alpha]', { boxBorderPadding: 256 }).text.split('\n').length).toBe(515)
 })
+
+test('a flowchart whose first grid cannot route every link draws its fallback within the same canvas bound', async () => {
+  // Both grids are alive while the declaration-order fallback draws: each fit
+  // the bound alone at padding 110 (about 550k and 960k cells), and together
+  // they exhausted memory. The fallback gets what the first grid left; where
+  // it does not fit, the first drawing stands with its collisions reported.
+  const source = await Bun.file(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url)).text()
+  const collisions = (boxBorderPadding: number) => {
+    Bun.gc(true)
+    const { receipt } = renderMermaidASCIIWithReceipt(source, { boxBorderPadding })
+    return (receipt.diagnostics ?? []).filter(diagnostic => diagnostic.code === 'TERMINAL_GEOMETRY_COLLISION').length
+  }
+  expect(collisions(80)).toBe(0)
+  expect(collisions(110)).toBeGreaterThan(0)
+})

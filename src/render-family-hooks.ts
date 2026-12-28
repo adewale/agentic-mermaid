@@ -51,7 +51,8 @@ import { drawGraph } from './ascii/draw.ts'
 import { renderErTerminal } from './ascii/er-diagram.ts'
 import { renderGanttTerminal } from './ascii/gantt.ts'
 import { renderGitGraphTerminal } from './ascii/gitgraph.ts'
-import { createMapping } from './ascii/grid.ts'
+import { createMapping, gridCanvasCells } from './ascii/grid.ts'
+import { TERMINAL_MAX_CANVAS_CELLS, TerminalWorkLimitError } from './ascii/terminal-limits.ts'
 import { renderJourneyTerminal } from './ascii/journey.ts'
 import { renderMindmapTerminal } from './ascii/mindmap.ts'
 import { renderPieTerminal } from './ascii/pie.ts'
@@ -123,12 +124,19 @@ function renderFlowchartTerminal(ctx: AsciiContext, model = terminalInputModel(c
   // route (cyclic-labelled-9-chains lays out as one chain whose many skip
   // links outnumber the lanes beside it), the declaration-order roots of
   // the mermaid-ascii port are tried, and kept if they route every link.
+  // Both canvases are alive at once, so they share the one canvas bound:
+  // the fallback gets what the first left, and where its canvas would not
+  // fit in that, the first drawing stands.
   const unrouted = (candidate: typeof graph) => candidate.canvas.diagnostics.some(diagnostic => diagnostic.code === 'TERMINAL_GEOMETRY_COLLISION')
   if (unrouted(graph)) {
     const fallback = convertToAsciiGraph(layoutGraph, config)
-    createMapping(fallback, { rootsInDeclarationOrder: true })
-    drawGraph(fallback)
-    if (!unrouted(fallback)) graph = fallback
+    try {
+      createMapping(fallback, { rootsInDeclarationOrder: true, canvasCells: TERMINAL_MAX_CANVAS_CELLS - gridCanvasCells(graph) })
+      drawGraph(fallback)
+      if (!unrouted(fallback)) graph = fallback
+    } catch (error) {
+      if (!(error instanceof TerminalWorkLimitError && error.resource === 'canvas')) throw error
+    }
   }
 
   if (parsed.direction === 'BT') {

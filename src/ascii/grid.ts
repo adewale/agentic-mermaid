@@ -473,16 +473,27 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
   }
 }
 
-/** Measure cards and complete nested frames from the same grid projection. */
-/** Refuse the grid's canvas, from its column widths and row heights, before
- * any box is drawn into it. */
-function assertGridCanvas(graph: AsciiGraph): void {
+/** The grid's canvas, from its column widths and row heights. */
+function gridCanvas(graph: AsciiGraph): { width: number; height: number } {
   let width = 0, height = 0
   for (const columnWidth of graph.columnWidth.values()) width += columnWidth
   for (const rowHeight of graph.rowHeight.values()) height += rowHeight
-  assertTerminalCanvas(width, height)
+  return { width, height }
 }
 
+/** Cells the grid's canvas holds, line breaks included. */
+export function gridCanvasCells(graph: AsciiGraph): number {
+  const { width, height } = gridCanvas(graph)
+  return (width + 1) * height
+}
+
+/** Refuse the grid's canvas before any box is drawn into it. */
+function assertGridCanvas(graph: AsciiGraph): void {
+  const { width, height } = gridCanvas(graph)
+  assertTerminalCanvas(width, height, graph.canvasCells)
+}
+
+/** Measure cards and complete nested frames from the same grid projection. */
 function projectNodeEnvelopes(graph: AsciiGraph): Map<AsciiNode, Rectangle> {
   const projected = new Map<AsciiNode, Rectangle>()
   for (const node of graph.nodes) {
@@ -996,8 +1007,9 @@ function placeNodesOnGrid(graph: AsciiGraph, levelSizes?: ReadonlyMap<number, nu
  * 7. Generate node box drawings
  * 8. Calculate subgraph bounding boxes
  */
-export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOrder?: boolean } = {}): void {
+export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOrder?: boolean; canvasCells?: number } = {}): void {
   const dir = graph.config.graphDirection
+  if (options.canvasCells !== undefined) graph.canvasCells = options.canvasCells
   // Fan-in alignment can start a level beyond everything placed so far, and
   // the level's later nodes stack after it; repeated per layer, that drift
   // made layered DAGs grow quadratically. When the ordinary placement widens

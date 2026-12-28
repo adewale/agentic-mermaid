@@ -89,7 +89,10 @@ different card faces, which one bus cannot join.
 A flowchart-style graph's and a Packet diagram's canvas is measured before any
 box is drawn (`canvas`): one of more than 1,000,000 cells, which drawing would
 need about a gigabyte for, is refused at once. The largest real diagram's
-canvas is about a quarter of that.
+canvas is about a quarter of that. A flowchart whose grid cannot route every
+link tries a second grid while the first is still held; the two share the
+bound, and when the second does not fit in what the first left, the first
+drawing stands with its collisions reported.
 A render that would exceed one throws
 `TerminalWorkLimitError` with code `TERMINAL_WORK_LIMIT`, naming the exhausted
 `resource`, instead of drawing a partial diagram; CLI and MCP report it as

@@ -4970,7 +4970,31 @@ Response:
 - Suggested change: release the first canvas before drawing the fallback, keeping only its verdict; or charge every canvas one render draws against the one bound (pass the remaining budget to the fallback, and keep the first drawing if the fallback does not fit).
 - How to confirm: in `terminal-output-contract.test.ts` under the memory limit, the fixture at `boxBorderPadding` 110 to 117 returns text or throws TerminalWorkLimitError, never RangeError or an abort.
 
-Response:
+Response: fixed (present at the base). Both grids of one render share the
+canvas bound. The declaration-order fallback is mapped with
+`canvasCells` = `TERMINAL_MAX_CANVAS_CELLS` minus the first grid's cells. When
+its canvas would not fit in that, it is refused before drawing
+(`TerminalWorkLimitError` `canvas`, caught there) and the first drawing stands,
+with its TERMINAL_GEOMETRY_COLLISION diagnostics, as when neither grid routes.
+Releasing the first canvas was tried and is not enough. Under
+`ulimit -v 3000000` the engine does not collect the released canvas before a
+large allocation fails: 114 still gave RangeError, and eight renders in one
+process fail unless `Bun.gc` runs between them. A shared budget bounds what is
+allocated whatever the collector does. Under the limit, the fixture at
+`boxBorderPadding` 100 through 120 now draws at every value (peak 560 MB to
+1.07 GB). The fallback still draws through padding 90; at 92 and above the
+first grid stands. At af560c294, 100 drew the fallback, 110 to 116 ran out of
+memory, and 117 and above were refused.
+Remaining gap, not fixed here: a single grid's route-closure retries in
+`drawGraph` also leave earlier candidate canvases as garbage. The fallback
+drawn alone at padding 116 (about 990k cells) crashed the engine under the
+limit, so a lone graph within a few percent of the bound can still exhaust
+memory. No real diagram comes near it (largest 271,767 cells at default
+options). Red → green: the new `terminal-output-contract` test (padding 80:
+the fallback routes every link; padding 110: the first grid stands, with
+collisions reported) aborts at af560c294 under the limit (exit 134); 41 pass
+on the head, three runs. The misplaced doc comment in `src/ascii/grid.ts` is
+moved back to `projectNodeEnvelopes`.
 
 ### R58-3. Important. Small ER diagrams with a reciprocal pair and short labels fail at default settings
 
