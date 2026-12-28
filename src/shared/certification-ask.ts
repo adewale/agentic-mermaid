@@ -28,13 +28,7 @@ export function currentCertificationAsk(): CertificationAsk | undefined { return
 /** Whether this render computes its certificate: strict always does, and so
  * does a request made with `certify: true`, which asks as `report` does. */
 export function certificationAsked(request: ResolvedRenderRequest): boolean {
-  return asked !== undefined || requestAsksCertification(request)
-}
-
-/** Whether the request itself asks for its certificate, whoever calls it:
- * strict layout safety or `certify: true`. */
-export function requestAsksCertification(request: ResolvedRenderRequest): boolean {
-  return request.renderOptions.layoutSafety === 'strict' || resolvedRenderExecutionPlanOf(request).certify === true
+  return asked !== undefined || request.renderOptions.layoutSafety === 'strict' || resolvedRenderExecutionPlanOf(request).certify === true
 }
 
 /** Whether a computed certificate may refuse the drawing (report safety, the

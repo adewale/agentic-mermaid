@@ -1,5 +1,5 @@
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
-import { requestAsksCertification, withCertificationAsked } from '../shared/certification-ask.ts'
+import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
 import { PaintLayoutCertificationError, renderedPaintCertification } from '../scene/paint-certification.ts'
 import { uncertifiedLayoutWarnings } from './uncertified-layout.ts'
@@ -437,15 +437,17 @@ function withRenderParity(result: VerifyResult, opts: VerifyOptions, positioned:
 
 /** The SVG and layout JSON of this request are finished: keep them, as far
  * as the surface's keeping scope asks, for an ordinary render and layout of
- * the same inputs, which follow verify in an agent's step. Not when that
- * request asks for its certificate (strict layout safety, `certify: true`):
- * the entries hold none, so it would draw and lay out again and never read
- * them. Only when an ordinary request would draw them too: verify's
+ * the same inputs, which follow verify in an agent's step. Not under strict
+ * layout safety, which is in the key: every strict request asks for its
+ * certificate, which the entries do not hold, so it draws and lays out again
+ * and never reads them. (`certify: true` is a control option outside the
+ * key: a following request without it reads the entries.) Only when an
+ * ordinary request would draw them too: verify's
  * cross-checked Scene is not charged every budget the ordinary drawing is, so
  * that drawing is made, and a refusal keeps nothing. */
 function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: ResolvedGraphicalExecution, diagnostics: OutputSecurityDiagnostic[]): void {
   const keeping = verifyKeeping()
-  if ((!keeping.svg && !keeping.layout) || requestAsksCertification(artifact.request)) return
+  if ((!keeping.svg && !keeping.layout) || artifact.request.renderOptions.layoutSafety === 'strict') return
   try { validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult) } catch { return }
   retainVerifiedSvg(artifact.request, rendered, diagnostics)
   retainVerifiedLayout(artifact)
