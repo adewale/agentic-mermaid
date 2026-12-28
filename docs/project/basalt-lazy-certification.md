@@ -20,6 +20,17 @@ The table shows process CPU seconds over the same 5,776 steps in every cell. The
 | Layout only | 184.10 → 138.88 | 41.91 → 32.06 | 24.12 → 19.95 | 121.37 → 93.20 |
 | Both | 239.98 → 150.20 | 54.40 → 34.39 | 30.47 → 20.94 | 160.31 → 98.09 |
 
+## Check using the earlier benchmark setup
+
+The original 40% figure came from a pair of long-lived Node processes on an otherwise idle machine with no CPU affinity restriction. I repeated both endpoints using those conditions, the original input order, the same warmups, the same three-layout control and the refined lazy build. Both runs use `certify: false` on the two output requests. Each left the result hashes unchanged on all 5,776 steps. They are separate checks of sensitivity to execution conditions and are not pooled with the single-CPU comparisons.
+
+| Receipts read | Process CPU, s | CPU saved and 95% interval | Main-thread CPU, s | P95 elapsed, ms/step |
+| --- | ---: | ---: | ---: | ---: |
+| Neither | 161.30 → 159.74 | 1.0% (−1.0% to 2.9%) | 117.91 → 117.16 | 52.76 → 51.34 |
+| Both | 294.66 → 175.84 | 40.3% (37.3% to 43.4%) | 216.57 → 130.44 | 100.14 → 57.56 |
+
+With both receipts read, the isolated comparison reproduced the previous saving almost exactly. The paired four-way run measured a smaller gain. Use roughly 37–40% as the observed range for this corpus, and avoid treating it as a guaranteed minimum.
+
 ## Work and correctness
 
 The untimed replay counted 5,836 layouts with upfront certification off and both receipts read. Every one of the 5,758 successfully verified steps took one layout. The other 18 preserved their negative verification outcomes and fallback behavior. The counts below include them.
