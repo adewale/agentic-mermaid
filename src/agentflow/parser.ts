@@ -1,7 +1,7 @@
 import { containsFlowchartOpaqueSyntax } from '../agent/flowchart-unsupported.ts'
 import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
-import { parseMermaid } from '../parser.ts'
+import { flowchartMetadataTargets, parseMermaid } from '../parser.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { consumeClassShorthandPrefix } from '../shared/mermaid-identifiers.ts'
 import { freezeDisplayPlan, prepareDisplayText } from '../shared/display-text.ts'
@@ -79,9 +79,6 @@ function metadataDeclaration(text: string, scan: FlowchartScan, before: number):
 const FLOW_HEADER = /^flow(?![\p{L}\p{N}_.:-])/u
 
 const UNREAD_METADATA = 'Unclosed quote or bracket before AgentFlow metadata'
-
-/** The node fields only Flowchart's reading of a `@{…}` block sets. */
-const V11_METADATA_FIELDS = ['authoredShape', 'semanticShape', 'icon', 'image', 'imageFrame', 'iconForm'] as const
 
 /** The source's statement groups, with the `%%` comment after a `flow`
  * header dropped from the line that starts the header: Mermaid's AgentFlow
@@ -240,12 +237,6 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
       } : undefined
       const scan = scanFlowchartOpenLabelQuoteAsText(text)
       const blocks = scan.regions.filter(region => region.kind === 'metadata' && region.parent === -1)
-      // Flowchart's node reader may end a shape the scan leaves open before a
-      // `@{` and read the block as its own metadata, keeping only the keys
-      // Flowchart knows. Where the scan cannot tell, the statement is refused.
-      const open = scan.regions.find(region => region.parent === -1 && region.kind === 'shape' && !region.closed)
-      const openMetadata = open && text.indexOf('@{', open.contentStart)
-      if (openMetadata !== undefined && openMetadata >= 0) throw syntaxError(UNREAD_METADATA, flowchartGroupPosition(group, statement.start + open!.start))
       let attachment = false, withoutMetadata = '', cursor = 0
       const anonymousFlow = /^flow\s*(?:@\s*\{|$)/i.test(text) ? syntheticIdentity('flow') : undefined
       for (const block of blocks) {
@@ -322,12 +313,11 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     if (error instanceof MermaidSyntaxError) locateTopologyError(error, grammar, origins, groups)
     throw error
   }
-  // Every block AgentFlow classified is gone from the topology, so a node
-  // Flowchart still gives metadata read a block the scan took for label
-  // text, keeping only the keys Flowchart knows.
-  for (const node of graph.nodes.values()) {
-    if (!V11_METADATA_FIELDS.some(field => node[field] !== undefined)) continue
-    const row = grammar.findIndex(line => line.includes('@{') && line.includes(node.id))
+  // Every block AgentFlow classified is gone from the topology, so a block
+  // Flowchart's reader still finds is one AgentFlow took for label text;
+  // Flowchart would keep only the keys it knows.
+  for (const id of flowchartMetadataTargets(graph)) {
+    const row = grammar.findIndex(line => line.includes('@') && line.includes(id))
     const group = row < 0 ? undefined : groups[origins[row * 2]!]
     throw syntaxError(UNREAD_METADATA, group && flowchartGroupPosition(group, origins[row * 2 + 1]!))
   }

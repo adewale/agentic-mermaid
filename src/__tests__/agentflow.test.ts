@@ -258,6 +258,8 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     ['agentflow-beta LR\nok["<br>("Clean?"]@{ shape: decision, instruction: "x" }', 'Unclosed quote or bracket before AgentFlow metadata'],
     ['agentflow-beta\n  flow r[R]\n    c[Check]\n    ok["Acc]@{ shape: decision, instruction: "a ] b" }\n    c --> ok\n  end', 'Unclosed quote or bracket before AgentFlow metadata'],
     ['agentflow-beta\n  flow r[R]\n    c[Check]\n    ok["Acc]@{ shape: decision, instruction: "x" } --> d["y]\n    c --> ok\n  end', 'Unclosed quote or bracket before AgentFlow metadata'],
+    // A block that sets no shape, icon or image is Flowchart's metadata all the same.
+    ['agentflow-beta\n  ok["Acc]@{ label: "Y", instruction: "a ] b" }', 'Unclosed quote or bracket before AgentFlow metadata'],
     // Flowchart reads this header as a title naming another subgraph; Mermaid rejects it.
     ['agentflow-beta LR\nflow team[Team]\n  flow f[Designer] :::c\n  a\n  end\nend', 'AgentFlow cannot read the header of flow f'],
   ] as const) {

@@ -294,7 +294,24 @@ interface MetadataStatement {
   entries: ReadonlyMap<string, unknown>
 }
 
+// The node and edge ids each parsed graph's `@{…}` blocks were read for, so
+// a dialect that removes its own blocks first (AgentFlow) can tell whether
+// this reader found one it did not, as `flowchartMetadataTargets` reports.
+const metadataTargets = new WeakMap<MermaidGraph, Set<string>>()
+const recordMetadataTarget = (graph: MermaidGraph, id: string): void => {
+  let targets = metadataTargets.get(graph)
+  if (!targets) metadataTargets.set(graph, targets = new Set())
+  targets.add(id)
+}
+
+/** The ids of the nodes and edges a `@{…}` block was read for in a graph
+ * `parseMermaid` returned. */
+export function flowchartMetadataTargets(graph: MermaidGraph): ReadonlySet<string> {
+  return metadataTargets.get(graph) ?? new Set()
+}
+
 function applyFlowchartEdgeMetadata(graph: MermaidGraph, { id, entries }: MetadataStatement): void {
+  recordMetadataTarget(graph, id)
   const edge = graph.edges.find(candidate => candidate.id === id)
   if (!edge) return
   const curve = metadataField(entries, 'curve')
@@ -1677,6 +1694,7 @@ function applyNodeMetadata(
   entries: ReadonlyMap<string, unknown>,
   graph: MermaidGraph,
   subgraphStack: MermaidSubgraph[]): void {
+  recordMetadataTarget(graph, id)
   // Upstream reads a truthy `label` only; an explicit empty label stays empty
   // here, the spelling a label-less shape (`sm-circ`) is written with.
   const rawLabel = entries.get('label')

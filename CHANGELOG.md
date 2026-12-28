@@ -686,7 +686,8 @@ read **Breaking changes** before upgrading.
     a different node: it left its flow and lost its shape. Where Flowchart
     would still read a block AgentFlow took for label text
     (`ok["<br>("Clean?"]@{ … }`, or `ok["Acc]@{ … }` whose value holds a
-    `]`, both of which Mermaid rejects), the statement is refused as
+    `]`, both of which Mermaid rejects), whatever keys it holds, the
+    statement is refused as
     "Unclosed quote or bracket before AgentFlow metadata" rather than read
     with keys lost.
   - AgentFlow: a `%%` comment after a `flow` header is a comment, as in
