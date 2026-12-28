@@ -11,7 +11,7 @@
 import type { ConnectorLabelDescriptor, ConnectorMark, Geometry, MarkAttributes, MarkPaint, SceneTransform, ShapeMark, TextMark } from './ir.ts'
 import type { SvgSemanticIdentity } from './identity.ts'
 import type { SvgSemanticAccessibility } from './accessibility.ts'
-import { hasDomSvgIdentityRole } from './identity.ts'
+import { hasDomSvgIdentityRole, inlineLabelDataId } from './identity.ts'
 import { serializeTransform } from './transforms.ts'
 import { connectorInlineLabelText } from './bounds.ts'
 import { escapeAttr, escapeXml, renderMultilineText } from '../multiline-utils.ts'
@@ -215,7 +215,7 @@ function connectorInlineLabelSvg(node: ConnectorMark, label: ConnectorLabelDescr
     } : {}),
   }
   const out = new SvgWriter(colours)
-  out.attribute('data-id', label.id ?? `${node.id}-label-${index + 1}`)
+  out.attribute('data-id', label.id ?? inlineLabelDataId(node.id, index))
   out.attribute('data-role', 'label')
   out.attribute('data-connector-label-for', node.id)
   out.attribute('font-size', block.fontSize)

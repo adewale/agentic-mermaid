@@ -18,7 +18,7 @@ import { endFront, pointOnRoutingBoundary, shapeRoutingProfile, type EndFront } 
 import { resolveLabelContent } from './shared/display-text.ts'
 import { countPointPairCrossings } from './shared/edge-crossing-pair.ts'
 import { LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, captionBesideOffset, captionCentredOnRun, captionOnRunOffset, edgeStrokeWidth, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle, segmentEntersLabelRectangle } from './shared/edge-label-geometry.ts'
-import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from './shared/edge-selectors.ts'
 import { chargeComparisons } from './shared/ink-index.ts'
 import { rectangleFromSize, rectanglesOverlap, type Rectangle } from './shared/rectangle.ts'
 import { resolveRenderStyle } from './styles.ts'
@@ -123,7 +123,7 @@ function sourceRouteHitchScan(positioned: { nodes: PositionedNode[]; edges: Posi
   )
   const nodeMap = indexRouteNodes(positioned.nodes)
   const sideUse = ctx.sideUse!
-  const warningIds = positionedEdgeWarningIds(positioned.edges)
+  const warningIds = positionedGraphEdgePublicIds(positioned)
   const proof: RouteHitchRead<PositionedNode, PositionedEdge> = { edges: positioned.edges, axis, sideUse,
     node: id => nodeMap.get(id), shape: node => node, edge: edge => edge, points: edge => edge.points,
     claim: edge => edge.routeCertificate, bundleExempt: hasBundleRouteExemption, warning: edge => warningIds.get(edge)!,
@@ -1464,7 +1464,7 @@ export function auditRouteContracts(positioned: { nodes: PositionedNode[]; edges
   const TOL = 1
   // Findings name edges as the edge operations do, so parallel edges and
   // self-loops are told apart (`A->A#1`).
-  const warningIds = positionedEdgeWarningIds(positioned.edges)
+  const warningIds = positionedGraphEdgePublicIds(positioned)
   const warningId = (edge: PositionedEdge): string => warningIds.get(edge) ?? edgeId(edge)
 
   for (const edge of positioned.edges) {

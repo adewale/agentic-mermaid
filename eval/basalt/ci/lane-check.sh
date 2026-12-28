@@ -4,7 +4,7 @@
 #   --output-change: the lane's change is meant to alter SVG output; the corpus digest is
 #   then reported but not required to equal the frozen value.
 # Checks: typecheck (tsconfig.json, tsconfig.repo.json); biome lint of the
-# changed lintable files; SVG corpus digest (must be 6025a75ffcc61603 with 0 errors); the test
+# changed lintable files; SVG corpus digest (must equal FROZEN below, with 0 errors); the test
 # files under src/__tests__ and eval/ related to the change; and, when anything under src outside src/__tests__ changed,
 # the heap kept per render (probe/cold.mjs heap, about three minutes). "Changed" = working tree (committed + uncommitted + untracked)
 # against ${LANE_BASE:-origin/basalt-backend}. Related = changed test files, test files whose name contains a
@@ -17,7 +17,7 @@ set -u
 CI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${CI_OUT:-/tmp/am-ci-local}; PAR=${CI_TEST_PARALLEL:-2}; BASE=${LANE_BASE:-origin/basalt-backend}
 tsc() { if [ -n "${CI_TSC:-}" ]; then "$CI_TSC" "$1"; elif [ "$1" = tsconfig.json ] && [ -f scripts/ci/typecheck-core.ts ]; then bun scripts/ci/typecheck-core.ts; else node node_modules/typescript/bin/tsc --noEmit -p "$1"; fi; }
-FROZEN=a9c006d1974af67d
+FROZEN=ea5180c20df5db26
 # What src/basalt and src/scene must keep, in tests that no name or import ties
 # to those modules: the work limits are rendered in a child process.
 REQUIRED='src/__tests__/scene-work-limits.test.ts src/__tests__/paint-certification.test.ts'

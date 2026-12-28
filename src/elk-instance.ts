@@ -1,17 +1,16 @@
 /** Shared synchronous ELK Layered boundary. */
 
-import type { LayerReuse } from './elk-layered/kernel/graph.ts'
 import type { ElkNode } from 'elkjs'
 import { assertLayoutGraphWork } from './shared/family-work-limits.ts'
 import { measureRenderStage } from './render-stages.ts'
 import { elkSolver } from './elk-solver.ts'
 import { fitSizeToLayoutGrid, snapToLayoutGrid } from './shared/layout-grid.ts'
 
-export function elkLayoutSync(graph: ElkNode, reuse?: LayerReuse): ElkNode {
+export function elkLayoutSync(graph: ElkNode): ElkNode {
   return measureRenderStage('elk', () => {
     const fitted = fitElkSizesToLayoutGrid(graph)
     assertLayoutGraphWork(fitted)
-    return snapElkLayoutToGrid(elkSolver()(fitted, reuse))
+    return snapElkLayoutToGrid(elkSolver()(fitted))
   })
 }
 

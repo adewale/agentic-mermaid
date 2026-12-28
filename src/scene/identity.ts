@@ -21,6 +21,14 @@ function readableIdentityAtom(value: string): boolean {
   return !value.includes('->') && !/[#:"\[\],\u0000-\u001f]/.test(value)
 }
 
+/** The data-id the SVG writes for a connector's inline label that has no id
+ * of its own, the `index`-th label (from 0) of connector `ownerId`. The
+ * writer and the paint inspection both read it here, so a certificate names
+ * the label as the drawing does. */
+export function inlineLabelDataId(ownerId: string, index: number): string {
+  return `${ownerId}-label-${index + 1}`
+}
+
 /** Keep established readable IDs for ordinary Mermaid identifiers while
  * switching delimiter-bearing source identities to an injective JSON tuple. */
 export function semanticRelationId(from: string, to: string, prefix = ''): string {

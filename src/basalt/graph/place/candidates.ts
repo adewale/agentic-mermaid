@@ -4,7 +4,6 @@ import { contractBipartiteBlocks, JUNCTION_SIZE } from '../../../layout/junction
 import { contractedLayoutCostReceipt, type LayoutCostReceipt, layoutCostReceipt } from '../../../layout/layout-cost.ts'
 import { layoutOptimization } from '../../../layout/optimization-context.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
-import type { LayerReuse } from '../../../elk-layered/kernel/graph.ts'
 import { type LayoutCertificationCandidate, type LayoutCertificationReceipt, type LayoutCandidateResult, type CertifiedSelection, withinLayoutPreferenceBudget } from '../../../layout/certification.ts'
 import { findSubgraph, layoutEnvFlag } from '../../../layout/geometry.ts'
 import { hasParallelGeometryPair } from '../../../layout/passes/parallel-lanes.ts'
@@ -92,14 +91,11 @@ export function graphCandidatePolicy(graph: MermaidGraph, options: LayoutEngineO
   const recipes: GraphCandidateRecipe[] = [{ strategy: 'default', options: () => options }]
   if (!options.separateHierarchy) recipes.push({ strategy: 'separate-hierarchy', options: () => ({ ...options, separateHierarchy: true }), qualityAlternative: compareRoutes && distinctHierarchy })
   if (!options.disableCorankFanIn && !layoutEnvFlag('APL_NO_CORANK_FANIN')) recipes.push({ strategy: 'without-corank', options: () => ({ ...options, disableCorankFanIn: true }), qualityAlternative: compareRoutes && corankFanInBalancingLabels(graph, style).size > 0 })
-  // Source reuse is decided before cost truncation. The cost branch itself
-  // suppresses reuse, just as in the original caller.
-  const reuse: LayerReuse | undefined = !layoutCost && (graph.subgraphs.length || options.graphLayout?.quality === 'balanced' || recipes.some(recipe => recipe.qualityAlternative)) ? { ranks: new Map(), slots: new Map() } : undefined
   const allowUncertified = options.layoutSafety !== 'strict'
   if (layoutCost) recipes.length = Math.min(recipes.length, layoutCost.maxCandidates)
   const last = recipes.at(-1)!, materialize = last.options
   last.options = () => ({ ...materialize(), linkRankFallback: 'unmoved' })
-  return { recipes, reuse, allowUncertified }
+  return { recipes, allowUncertified }
 }
 
 /** The original authored-cost/contraction decision precedes candidate policy.

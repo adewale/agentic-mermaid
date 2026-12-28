@@ -4674,7 +4674,7 @@ Both reviewers found sound: edge names agree across SVG data-id, layout JSON, AS
 - Suggested change: in `edgeSelectorIndices`, set every full occurrence selector `A->B#k` first, then each alias `A->B` only where unset, then authored ids as now. A copy with this order gave 0 duplicates and 0 misresolutions over 20,000 and 50,000 random graphs. It changes which edge `remove_edge "A->B#1"` reaches on this source (edge 2, the one the surfaces name); state that and pin it.
 - How to confirm: the row `{ source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] }` in the "every surface names an edge alike" table of `src/__tests__/builtin-family-layout-backends.test.ts` (it checks layout JSON and ASCII regions too), and a property of `edgePublicIds` at its owner over node names containing `#k`: names unique and `edgeSelectorIndices(edges).get(name) === index`. Both fail at b8004293c.
 
-Response:
+Response: fixed on basalt/edge-names in f2a39f666 (introduced for SVG and ASCII by 81821e139, as stated; the layout JSON duplicate and the misresolving selector were on the base). `edgeSelectorIndices` sets every occurrence selector first, then each alias only where its spelling is free, then authored ids. On `A -->|first| B`, `A -->|second| B`, `A -->|to B#1| B#1`, `remove_edge "A->B#1"` removed the edge to `B#1` before and removes the second A->B edge now; `A->B#1#0` removes the edge to `B#1` (pinned in `edge-selector-contract.test.ts`). The suggested table row and a property of `edgePublicIds` (names unique, each selecting its own edge, over node names ending in `#k`, with the reduced graph as an example) fail at d03147683 (81821e139 merged with ac5f8a790; b8004293c is not on the remote) and pass after. Real input: 0.
 
 ### R53-2. Minor. One public edge name is recomputed by 14 consumers with six spellings of the held-id set
 
@@ -4684,7 +4684,7 @@ Response:
 - Suggested change: compute once per graph (Basalt: a `publicId` on the edge presentation row read by the three Basalt sites; elsewhere `graphEdgePublicIds(graph)` / `positionedGraphEdgePublicIds(positioned)` deriving the held set); make `held` required or private; correct the comment.
 - How to confirm: no call site builds a held set; the name table passes unchanged.
 
-Response:
+Response: fixed on basalt/edge-names in 4d1e94ddf. `graphEdgePublicIds(graph)` and `positionedGraphEdgePublicIds(positioned)` derive the held ids; `edgePublicIds` takes node and group ids with no default. Basalt computes the names once per graph in the route model and holds each on the edge's presentation row as `publicId`, read by candidate reads, contract lanes and the SVG writer; Swimlane supplies it on its drawing rows. No call site builds a held set; the production.ts comment is corrected. SVG, certificate, layout JSON, ASCII text and regions, and verify are byte-identical to f2a39f666 on the 656 real diagrams.
 
 ### R53-3. Minor. `graphEdgeOccurrences` duplicates `connectorOccurrences`, documents the replaced rule, and its held check is unreachable for C4
 
@@ -4694,7 +4694,7 @@ Response:
 - Suggested change: make `connectorOccurrences` generic over the reference type and call it from C4 with `publicId: edge => edge.id!`; delete `graphEdgeOccurrences` and `c4BoxIds`.
 - How to confirm: `graphEdgeOccurrences` gone; C4 SVG digest unchanged.
 
-Response:
+Response: fixed on basalt/edge-names in 0099e0cd5. `connectorOccurrences` is generic over the reference type; C4 passes each relationship's allocated id; `graphEdgeOccurrences` and `c4BoxIds` are deleted. C4 SVGs are unchanged (the corpus digest is unchanged by R53-2..5, ea5180c20df5db26, and no C4 real diagram is among the changed SVGs).
 
 ### R53-4. Minor. The design doc still describes the deleted LayerReuse tables
 
@@ -4703,7 +4703,7 @@ Response:
 - Suggested change: delete the bullet, or say candidates share no layering or slot work (decision 88).
 - How to confirm: `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
-Response:
+Response: fixed on basalt/layer-reuse. The bullet now says candidates share no layering or slot work, each attempt ordering its own ranks and planning its own slots (decision 88); `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
 ### R53-5. Minor. An unnamed inline label's data-id is spelled by both the writer and the paint recorder
 
@@ -4712,7 +4712,7 @@ Response:
 - Suggested change: one exported helper (for example `inlineLabelDataId(ownerId, index)`) used at both sites.
 - How to confirm: the two literals are gone; the paint-certification row for an unnamed inline label passes.
 
-Response:
+Response: fixed on basalt/edge-names in fe9cffdf5. `inlineLabelDataId(ownerId, index)` in `src/scene/identity.ts` is called by the SVG writer and the paint inspection; the two literals are gone and the unnamed-inline-label paint-certification test passes unchanged.
 
 ## Round 54 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover cecadd0a4 (R52-1 and R52-5 fixes), against basalt-backend 012d9dba2
 

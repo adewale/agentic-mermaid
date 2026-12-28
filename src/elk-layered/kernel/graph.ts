@@ -152,15 +152,7 @@ export interface GraphGeometry {
   options: Options
 }
 
-// Private to a bounded placement search. Retain only numbers by value,
-// never kernel objects, input identities, random streams or caller records.
-export interface LayerReuse {
-  ranks: Map<string, number[][]>
-  slots: Map<string, number[]>
-}
-
 export interface LayoutGraph {
-  reuse?: LayerReuse
   hasHyperedges?: boolean
   geometry?: GraphGeometry
   hasExternalPorts?: boolean
@@ -192,7 +184,7 @@ export interface LayoutGraph {
 
 // The importer keeps original JSON objects for emission. Input order, phase
 // order, and source ownership are separate from mutable layer/component arrays.
-export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
+export function importGraph(data: object): LayoutGraph {
   elementId(data)
   const id = primitiveString(readMember(data, 'id'))
   const options = importOptions(data)
@@ -212,7 +204,7 @@ export function importGraph(data: object, reuse?: LayerReuse): LayoutGraph {
   const ids = new Map<string | number, LayoutNode>(), portIds = new Map<string | number, LayoutPort>()
   const register = (nodes: LayoutNode[]): void => { for (const node of nodes) { if (node.key !== null) ids.set(node.key, node); for (const port of node.sourcePorts) if (port.key !== null) portIds.set(port.key, port); register(node.children) } }
   register(nodes)
-  return initializeLayoutGraph(graph, reuse, current => importEdges(current, ids, portIds))
+  return initializeLayoutGraph(graph, current => importEdges(current, ids, portIds))
 }
 
 export interface LayoutGraphInput {
@@ -243,10 +235,9 @@ function layoutGraphDirection(options: Options): Direction {
 /** Shared hierarchy/port/model-order initialization, independent of JSON access.
  * Frontends connect their own edges after all hierarchy graphs exist, in the
  * same root-first traversal used by the original importer. */
-export function initializeLayoutGraph(graph: LayoutGraph, reuse: LayerReuse | undefined, connectEdges: (graph: LayoutGraph) => void): LayoutGraph {
+export function initializeLayoutGraph(graph: LayoutGraph, connectEdges: (graph: LayoutGraph) => void): LayoutGraph {
   const graphs: LayoutGraph[] = []
   const buildGraphs = (current: LayoutGraph, inherited: 'SEPARATE_CHILDREN' | 'INCLUDE_CHILDREN', compoundRoot?: LayoutGraph): void => {
-    current.reuse = reuse
     const requested = enumOption(current.options, 'hierarchyHandling', ['INHERIT', 'SEPARATE_CHILDREN', 'INCLUDE_CHILDREN'] as const, 'INHERIT')
     const handling = requested === 'INHERIT' ? inherited : requested
     current.options.set('hierarchyHandling', handling); graphs.push(current)
