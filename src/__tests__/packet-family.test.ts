@@ -165,7 +165,7 @@ test('Packet conserves every authored bit across independently generated row cut
 
 test('Packet terminal canvases past the output ceiling are refused before they are drawn', () => {
   // Each bit is within its bound, but the row's terminal canvas would hold far
-  // more cells than the certified output, so it is refused as source work.
+  // more cells than drawing can afford, so it is refused as source work.
   const source = '---\nconfig:\n  packet:\n    bitWidth: 1000000\n---\npacket-beta\n0-15: "Source"'
   expect(() => renderMermaidASCII(source)).toThrow(TerminalWorkLimitError)
   expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR'))

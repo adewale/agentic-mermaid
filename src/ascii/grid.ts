@@ -13,6 +13,7 @@ import type {
 } from './types.ts'
 import { gridKey, gridCoordDirection } from './types.ts'
 import { mkCanvas, setCanvasSizeToGrid } from './canvas.ts'
+import { assertTerminalCanvas } from './terminal-limits.ts'
 import { determinePath, determineLabelLine } from './edge-routing.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { analyzeEdgeBundles, processBundles } from './edge-bundling.ts'
@@ -473,6 +474,15 @@ function reserveProtectedEnvelopes(graph: AsciiGraph): void {
 }
 
 /** Measure cards and complete nested frames from the same grid projection. */
+/** Refuse the grid's canvas, from its column widths and row heights, before
+ * any box is drawn into it. */
+function assertGridCanvas(graph: AsciiGraph): void {
+  let width = 0, height = 0
+  for (const columnWidth of graph.columnWidth.values()) width += columnWidth
+  for (const rowHeight of graph.rowHeight.values()) height += rowHeight
+  assertTerminalCanvas(width, height)
+}
+
 function projectNodeEnvelopes(graph: AsciiGraph): Map<AsciiNode, Rectangle> {
   const projected = new Map<AsciiNode, Rectangle>()
   for (const node of graph.nodes) {
@@ -1018,6 +1028,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
   }
   reserveSubgraphHeaders(graph)
   spillSeats(graph)
+  assertGridCanvas(graph)
 
   // Analyze edges for bundling (parallel links like A & B --> C)
   // This groups edges that share sources or targets for cleaner visualization
@@ -1077,6 +1088,7 @@ export function createMapping(graph: AsciiGraph, options: { rootsInDeclarationOr
     graph.trunkJunctions = original.junctions.filter(junction => retainedTrunks.has(junction.trunk))
     reserveGraphEdgeCapacity(graph, () => projectNodeEnvelopes(graph), selected)
     reserveProtectedEnvelopes(graph)
+    assertGridCanvas(graph)
     for (const node of graph.nodes) {
       node.drawn = original.drawn.get(node)!
       node.drawingCoord = gridToDrawingCoord(graph, node.gridCoord!)

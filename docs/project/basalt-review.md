@@ -4799,7 +4799,24 @@ Both reviewers found sound: SVG and ASCII byte-identical to the base for every v
 - Suggested change: call the shared `assertTerminalCanvas(sum(columnWidth), sum(rowHeight))` in the graph adapter once column widths and row heights are known, before routing or drawing, and again where `project` resizes; set the padding cap from a measurement (no test or real diagram sets more than 5), or stop allocating a cell for every interior cell of a box.
 - How to confirm: in `terminal-output-contract.test.ts` under the memory limit, `renderMermaidASCII` of a 6-node chain at 256 and a 30-node fan at 100 throw `TerminalWorkLimitError` or draw within the ceiling, without aborting. Both abort at 0098ea7bd.
 
-Response:
+Response: fixed. The graph adapter checks its canvas with the shared
+`assertTerminalCanvas` once column widths and row heights are known (before
+bundling and routing) and again in `project` once protected envelopes are
+reserved, before any box is drawn; Packet keeps the same check. The bound is
+`TERMINAL_MAX_CANVAS_CELLS` = 1,000,000 cells, from a measurement: a painted
+cell costs about 950 bytes (a six-box chain of 2353 × 387 cells peaks at
+815 MB), and under `ulimit -v 3000000` drawing aborted between 1.10 and 1.37
+million cells. `TERMINAL_MAX_PADDING` stays 256: one box at 256 is about 267k
+cells, so the padding cap is not what runs out; the canvas bound covers every
+multi-box grid. Under the limit the six-node chain at 256 and the 30-node fan
+at 100 are refused with `TerminalWorkLimitError` (`canvas`); the chain at 192
+draws (747 MB), a 14-node chain at 128 draws (961k cells, 777 MB) and a 16-node
+one is refused. Every family example at padding 256 draws except Flowchart's,
+which is refused typed. The 656 real diagrams at default options all draw in
+ASCII; the largest canvas is 271,767 cells (`fixture/mermaid-6337.mmd`), so
+the check refuses none. Red → green: the new `terminal-output-contract` test
+aborts the process (exit 134) at 0098ea7bd under the limit, the other 39
+pass; 40 pass on the head.
 
 ### R56-2. Important. Requirement and treeView still read keys around their rule tables: a value reported as having no effect changes the drawing or fails the render
 

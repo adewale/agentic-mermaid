@@ -13,6 +13,7 @@ import { connector } from '../scene/marks.ts'
 import { prepareDisplayText } from '../shared/display-text.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
 import { resolveTerminalOutputPolicy, TerminalOutputPolicyError } from '../terminal-contract.ts'
+import { TerminalWorkLimitError } from '../ascii/terminal-limits.ts'
 import { secureTerminalHtmlOutput } from '../terminal-security.ts'
 import { projectTerminalStyle } from '../terminal-style.ts'
 import { withoutTerminalColor } from './helpers/terminal-text.ts'
@@ -644,4 +645,14 @@ describe('canonical terminal output policy', () => {
     expect(widerPadding.receipt.requestDigest).not.toBe(implicit.receipt.requestDigest)
     expect(widerPadding.text).not.toBe(implicit.text)
   })
+})
+
+test('an admitted padding whose graph canvas would exhaust memory is refused before any box is drawn', () => {
+  // Each box is drawn cell by cell, so memory follows the canvas: these grids
+  // pass option admission but are refused as source work instead of aborting.
+  const chain = `flowchart LR\n${Array.from({ length: 5 }, (_, i) => `  N${i} --> N${i + 1}`).join('\n')}`
+  const fan = `flowchart LR\n${Array.from({ length: 30 }, (_, i) => `  H --> N${i}`).join('\n')}`
+  expect(() => renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 })).toThrow(TerminalWorkLimitError)
+  expect(() => renderMermaidASCIIWithReceipt(fan, { boxBorderPadding: 100 })).toThrow(TerminalWorkLimitError)
+  expect(renderMermaidASCIIWithReceipt('flowchart LR\n  A[Alpha]', { boxBorderPadding: 256 }).text.split('\n').length).toBe(515)
 })

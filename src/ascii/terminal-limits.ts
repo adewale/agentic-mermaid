@@ -48,10 +48,16 @@ export class TerminalWorkLimitError extends RangeError {
   }
 }
 
+/** Cells a terminal canvas may hold, line breaks included. A painted cell
+ * costs about 950 bytes while it is drawn (a six-box chain of 2353 x 387 cells
+ * peaks at 815 MB), and under a 3 GB address space drawing aborts between 1.1
+ * and 1.4 million painted cells; Architecture's projection keeps the same
+ * million-cell bound. */
+export const TERMINAL_MAX_CANVAS_CELLS = 1_000_000
+
 /** Refuse a terminal canvas of `width` x `height` cells, measured before its
- * document is allocated, whose text could not fit the certified output
- * ceiling: drawing it first would exhaust memory before any check runs. */
+ * cells are drawn: drawing it first would exhaust memory before any other
+ * check runs. */
 export function assertTerminalCanvas(width: number, height: number): void {
-  const limit = TERMINAL_CERTIFICATION_LIMITS.maxOutputCodeUnits
-  if (!((width + 1) * height <= limit)) throw new TerminalWorkLimitError('canvas', limit)
+  if (!((width + 1) * height <= TERMINAL_MAX_CANVAS_CELLS)) throw new TerminalWorkLimitError('canvas', TERMINAL_MAX_CANVAS_CELLS)
 }
