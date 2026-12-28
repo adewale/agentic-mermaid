@@ -4881,3 +4881,46 @@ Response:
 - How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
 
 Response:
+
+## Round 58 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 af560c294 (R56-1 to R56-5 fixes) merged onto basalt-backend a812e3cb0 (candidate a44582a39, integrator's local merge); scope `git diff 3efd05f5b af560c294`
+
+Both reviewers found sound: SVG and ASCII byte-identical to a812e3cb0 over 1,082 and 2,688 config cases (Requirement, treeView, Journey, XYChart, 27 to 56 values each) for every value the old readers drew, except the documented changes; the family-rubric zero-size label skip hides no ink (zero-size label boxes occur only with empty text: State 74, Flowchart 2 over the 656 real diagrams and family examples; the measurer gives at least 2.4 px for any non-empty string); the grid canvas bound refuses no ordinary or real diagram (largest real canvas 672k cells across default, `maxWidth: 40`, `targetWidth: 80`, `useAscii`, paddings up to 12); Requirement clamps reproduce the base; reader and diagnostics agree except Requirement colour keys (R56-2, #303). Notes, not findings: `assertGridCanvas` sits under `projectNodeEnvelopes`'s doc comment (`src/ascii/grid.ts`); Journey `taskFontSize: "60000em"` is admitted then fails as SceneValidationError (present). Five findings proposed, merged into four, all survived cross-examination; the integrator reproduced R58-1 (Quadrant) and R58-3. R58-1 was found by both reviewers independently.
+
+### R58-1. Important. AuthoredGeometryError blames config because a field is set, not because it caused the refusal
+
+- Where (a44582a39): `src/layout/final-family-policy.ts:19-20` (any off-canvas-only refusal goes to `authoredExtent` when it is non-empty); `src/svg-family-hooks/xychart.ts:43-45` and `src/svg-family-hooks/quadrant.ts:24` (`authoredExtent` is every size field that is set); `src/svg-family-hooks/er.ts:20-29` (any ER_ROUTE_BLOCKED with gap below 90 goes to `er.rankSpacing`).
+- Claim: refusals that also happen at default config are reported RENDER_FAILED origin config, "change it or leave it unset", and leaving it unset does not help. Quadrant `P: [1, 1] radius: 30`: INTERNAL_ERROR with no key or `titleFontSize: 20`, but blamed on `pointRadius` when `pointRadius: 5` (the default) is set, and on `chartWidth` when `chartWidth: 2000` is set. XYChart with an x-axis title of about 90 characters: INTERNAL_ERROR at default size, blamed on `xyChart.height` when `height: 400` or `1000` is set (wrong axis) and on `width` when `width: 700` (the default) is set. ER: a diagram that fails at the default gap 90 is blamed on `er.rankSpacing` at 89 or 80, while 60 and 30 draw. Introduced by af560c294 (the base reported INTERNAL_ERROR); real input 0.
+- Evidence: both reviewers independently; integrator reproduced the Quadrant rows.
+- Suggested change: attribute only on evidence of cause: on the failure path, lay out once more with the named fields at their defaults and blame config only if that passes, otherwise rethrow the original error; at minimum name only the overflowing axis's field when below its default, drop `chartWidth`/`chartHeight` and per-point radii from Quadrant's attribution, and keep ER as INTERNAL_ERROR unless the default gap draws (see R58-3).
+- How to confirm: rows in `config-diagnostic-parity.test.ts`: the Quadrant source with `chartWidth: 2000` and the XYChart source with `height: 1000` report what they report without the key; the ER source at `rankSpacing: 89` reports no `origin: 'config'`. All fail at a44582a39; the existing `rankSpacing: 20`, `width: 12`, `height: 12` rows keep passing.
+
+Response:
+
+### R58-2. Important. The canvas bound is per canvas, but the flowchart ASCII fallback keeps two canvases alive: an admitted `boxBorderPadding` still aborts
+
+- Where (a44582a39): `src/render-family-hooks.ts:117-131` (the first graph stays referenced while the declaration-order fallback draws a full second graph); `assertGridCanvas` (`src/ascii/grid.ts:479-484`, `:1031`, `:1091`) checks each grid alone.
+- Claim: `renderMermaidASCII` of `eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd` under `ulimit -v 3000000`: `boxBorderPadding` 100 draws (931 MB), 110 and 114 die (RangeError Out of memory, segfault exit 139 or abort exit 134, varying by run; first canvas 553,425 cells, fallback 959,146), 118 is refused as TerminalWorkLimitError. R56-1's class is not closed on the fallback path. Present at the base (no canvas check at all).
+- Evidence: both reviewers.
+- Suggested change: release the first canvas before drawing the fallback, keeping only its verdict; or charge every canvas one render draws against the one bound (pass the remaining budget to the fallback, and keep the first drawing if the fallback does not fit).
+- How to confirm: in `terminal-output-contract.test.ts` under the memory limit, the fixture at `boxBorderPadding` 110 to 117 returns text or throws TerminalWorkLimitError, never RangeError or an abort.
+
+Response:
+
+### R58-3. Important. Small ER diagrams with a reciprocal pair and short labels fail at default settings
+
+- Where: the `ErRouteGeometryError` throw sites in `src/basalt/families/er/route.ts` (lines 68, 353, 358, 394, 406, 422, 554-581).
+- Claim: `erDiagram\n  PERSON ||--|| CAR : "is"\n  CAR }o--|| PERSON : "of"\n  DRIVER |o--o| PERSON : "to"` refuses with ER_ROUTE_BLOCKED ("no clear frame corridor from CAR to PERSON"), verify INTERNAL_ERROR; the same shape draws with longer labels. 16 of 400 and 6 of 250 random small ER diagrams fail at default spacing; 0 of the 656 real diagrams. Present before Basalt (9dd3e47). This breaks the premise of R56-3's Response that a corridor is blocked only by an authored gap, and is the cause behind R58-1's ER half.
+- Evidence: both reviewers; integrator reproduced.
+- Suggested change: fix the corridor search for a reciprocal pair beside a third entity (a refused valid diagram is an invariant break, which CLAUDE.md admits from any input); until then such refusals stay INTERNAL_ERROR.
+- How to confirm: an ER row with the PERSON/CAR/DRIVER source renders; it fails today.
+
+Response:
+
+### R58-4. Minor. XYChart config is still interpreted in three places, which disagree on the top-level fallback
+
+- Where (a44582a39): `src/xychart/parser.ts:531-552` (rules, fallback at `:538-539`); `src/xychart/config.ts:78-110` re-applies the rules to admitted values; `src/xychart/config-diagnostics.ts:15-16` re-encodes the fallback; `src/xychart/parser.ts:580` (`XY_AXIS_KEYS`) copies the table's keys.
+- Claim: section `xyChart.useWidth: -5` with top-level `useWidth: 2000000` draws 700 px (the base drew 2000000 px) and verify names only `xyChart.useWidth`: the diagnostic skips the top-level key whenever the section has the key, even when the section's value is invalid. The R56-4 class in one remaining case. Introduced (the duplicate fallback and second pass); real input 0.
+- Suggested change: `resolveXYChartRenderConfig` only fills defaults; the diagnostics call the reader's fallback function; derive the axis keys from the table.
+- How to confirm: a parity row where section `useWidth: -5` plus top-level `2e6` also reports `useWidth`; fails at a44582a39.
+
+Response:
