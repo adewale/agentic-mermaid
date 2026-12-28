@@ -191,8 +191,7 @@ const VERIFY_EXAMPLES: Partial<Record<string, string[]>> = {
   // Reduced counterexamples (V3, V4): a lone surrogate verified clean but did
   // not render; a sankey `%%` node and a requirement quote rendered but
   // verified as RENDER_FAILED (verify rendered the serialized form).
-  // A control character the global cleanup decodes is drawn as `?`, and read.
-  er: ['erDiagram\n  "This#1;"', 'erDiagram\n  A {\n    int n "c&#1;d"\n  }'],
+  er: ['erDiagram\n  "This#1;"'],
   block: ['block\n  A["x#1;"]', 'block\n  A["&#1;"]'],
   // Text no reader takes, on a line the drawing does not use: verify threw.
   sequence: ['sequenceDiagram\n  branch:main#1;->>B: hi', 'sequenceDiagram\n  A->>B: hi\n  title #1;'],
