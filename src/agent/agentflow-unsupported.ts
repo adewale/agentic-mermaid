@@ -118,15 +118,32 @@ const DIRECTION_LINE = /direction\s+(?:TB|BT|RL|LR|TD)/
 /** Mermaid's reading of a `--` that is not a link (`--+[x>]`): the start of
  * link text, read across lines to the next `--+[x>]`. `end` is where that
  * link ends; a `--` before it that is no link, or the end of the text, is a
- * rejection. */
-function edgeTextRejection(source: string, at: number): { reason: string; unclosed?: true } | { end: number } {
-  const link = /\s*-{2,}[x>]/y
-  let cursor = at + 2
-  while (/\s/.test(source[cursor] ?? '')) cursor++
-  for (; cursor < source.length; cursor++) {
-    link.lastIndex = cursor
-    if (link.test(source)) return { end: link.lastIndex }
-    if (source[cursor] === '-' && source[cursor + 1] === '-') return { reason: 'a `--` in it is no `-->` or `--x`' }
+ * rejection. A quote there opens a string (`"…"`, or markdown "`…`"), whose
+ * `--` is text, and which an unclosed quote runs to the end of the source:
+ * a rejection. A string that is not the whole link text, an empty one, or a
+ * markdown one not plainly closed gives no verdict. Whitespace is no text:
+ * it ends the `--` or starts the closing link. */
+function edgeTextRejection(source: string, at: number): { reason: string; unclosed?: true } | { end: number } | undefined {
+  const link = /-{2,}[x>]/y
+  let strings = 0, text = false
+  for (let cursor = at + 2; cursor < source.length; cursor++) {
+    const char = source[cursor]!
+    if (char === '"') {
+      const markdown = source[cursor + 1] === '`'
+      const close = markdown ? source.indexOf('`"', cursor + 2) : source.indexOf('"', cursor + 1)
+      const body = markdown ? cursor + 2 : cursor + 1
+      if (close < 0 && !markdown) return { reason: 'a quote in it is never closed', unclosed: true }
+      if (close <= body || markdown && /[`"]/.test(source.slice(body, close))) return undefined
+      strings++
+      cursor = markdown ? close + 1 : close
+      continue
+    }
+    if (char === '-') {
+      link.lastIndex = cursor
+      if (link.test(source)) return strings && (text || strings > 1) ? undefined : { end: link.lastIndex }
+      if (source[cursor + 1] === '-') return { reason: 'a `--` in it is no `-->` or `--x`' }
+    }
+    if (!/\s/.test(char)) text = true
   }
   return { reason: 'no `-->` or `--x` ends it', unclosed: true }
 }
@@ -237,16 +254,21 @@ function firstRejection(source: string): Rejection | undefined {
         if (!text.startsWith('--') || /^-{2,}[x>]$/.test(text)) continue
         const start = at(group, statement.start + link.start)
         if (start >= cut) break
+        // Mermaid reads a link of ours inside its link text as text.
+        if (start < linkText) continue
         const edge = edgeTextRejection(read, start)
+        if (!edge) return undefined
         if ('reason' in edge) {
           if (edge.unclosed && !directive.ends) return undefined
           return warning('agentflow_link', flowchartGroupPosition(group, statement.start + link.start).line + 1, `Mermaid 12.2.0 rejects this AgentFlow link: it reads \`--\` as the start of link text, and ${edge.reason}. Ours draws it as written; AgentFlow's links are \`-->\`, \`--x\` and \`-.-\`.`)
         }
         // Ours reads on from where Mermaid's link ends: the closer of our
-        // link text, or a later link of ours that ends there. A quote in
-        // Mermaid's link text opens a string; a `%%` there is text.
-        const closer = edgeTexts.has(link.start) ? scan.links[index + 1] : scan.links.slice(index + 1).find(later => at(group, statement.start + later.end) === edge.end)
-        if (!closer || at(group, statement.start + closer.end) !== edge.end || /"|%%/.test(read.slice(start, edge.end))) return undefined
+        // link text, or a later link of ours that ends there. A `%%` in
+        // Mermaid's link text is text.
+        let next = index + 1
+        if (!edgeTexts.has(link.start)) while (next < scan.links.length && at(group, statement.start + scan.links[next]!.end) < edge.end) next++
+        const closer = scan.links[next]
+        if (!closer || at(group, statement.start + closer.end) !== edge.end || read.slice(start, edge.end).includes('%%')) return undefined
         linkText = edge.end
       }
       for (const region of scan.regions) {

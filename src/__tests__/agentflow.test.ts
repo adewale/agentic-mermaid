@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { decodeHTML } from 'entities'
 import fc from 'fast-check'
 import { mutateAgentflow, parseAgentflowBody } from '../agent/agentflow-body.ts'
+import { agentflowRejectedSyntaxWarnings } from '../agent/agentflow-unsupported.ts'
 import { applyOps } from '../agent/apply.ts'
 import { mutateChecked, parseRegisteredMermaid, renderMermaidASCII, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { agentflowMetadata, parseAgentflow } from '../agentflow/parser.ts'
@@ -18,6 +19,7 @@ import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { PositionedGraph } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { expectNearLinearGrowth } from './helpers/complexity.ts'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
@@ -471,8 +473,25 @@ test.each([
   ['agentflow-beta\n  a --- b', ['agentflow_link@2']],
   ['agentflow-beta\n  a --- b --> c\n  d[x(y)]', ['agentflow_label@3']],
   ['agentflow-beta\n  a -- t --> b[x(y)]', ['agentflow_label@2']],
+  // A quote in link text opens a string, whose `--` is text, and which an
+  // unclosed quote runs to the end of the source.
+  ['agentflow-beta\n  a -- "x -- y" --> c', []],
+  ['agentflow-beta\n  a -- "`x -- y`" --x c', []],
+  ['agentflow-beta\n  a -- "x" --> c\n  d[x(y)] --> e', ['agentflow_label@3']],
+  ['agentflow-beta\n  a -- "x --> c\n  d[x(y)]', ['agentflow_link@2']],
 ] as Array<[string, string[]]>)('verify reports AgentFlow source Mermaid rejects: %s', (source, reported) => {
   expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
+})
+
+// Link text runs to the next `-->` or `--x` whatever lies between. Across
+// lines ours ends the statement where Mermaid's link text runs on: no verdict.
+test.each([
+  ['spaces', (size: number) => `agentflow-beta\n  a --- b${' '.repeat(size)}c --> d\n  e[x(y)]`, ['agentflow_label']],
+  ['blank lines', (size: number) => `agentflow-beta\n  a --- b${'\n'.repeat(size)}  c --> d\n  e[x(y)]`, []],
+] as const)('reading link text grows linearly across %s', (label, source, reported) => {
+  expectNearLinearGrowth(`link text across ${label}`, size => {
+    expect(agentflowRejectedSyntaxWarnings(source(size)).map(found => found.syntax)).toEqual([...reported])
+  }, 80_000)
 })
 
 // A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.

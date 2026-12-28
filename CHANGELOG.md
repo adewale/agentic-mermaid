@@ -750,8 +750,10 @@ read **Breaking changes** before upgrading.
   written `%%%{word`, one inside a statement that continues on the next
   line (`a --> %% note`), and a `--` that is no AgentFlow link where no
   `-->` or `--x` follows to end the link text Mermaid reads from it
-  (`a --- b`). Where Mermaid's reading leaves statement level (link text
-  after `---` or `--o`, a line holding `direction LR`) it reports nothing.
+  (`a --- b`); a `--` inside a quoted link text is text, as in Mermaid
+  (`a -- "x -- y" --> c`). Where Mermaid's reading leaves statement level
+  (link text after `---` or `--o`, a quoted string beside other link text,
+  a line holding `direction LR`) it reports nothing.
   Drawings and written source do not change.
 - **Writers write what Mermaid and our readers read back, and two
   generated-input failures are refusals instead of crashes.** Found by

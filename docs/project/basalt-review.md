@@ -5431,7 +5431,7 @@ Response:
 - Suggested change: read a `"` as Mermaid's string token: skip to its closing quote (no verdict if unclosed), and give up only on a string that is not the whole edge text. Reviewer B's scratch patch (about six lines with R67-3) removes all eight false warnings and adds none over 71 probes.
 - How to confirm: rows `a -- "x -- y" --> c` → `[]` and `a -- "x" --> c\n  d[x(y)] --> e` → `agentflow_label@3` in the AgentFlow rejection table. Fail at ae6a4cbe5.
 
-Response:
+Response: fixed. In `edgeTextRejection` a `"` opens Mermaid's string: a plain one is skipped to its closing quote, a markdown one ("`…`") to its "`\"", and the closing link is looked for after it, so a `--` inside is text. A string that is not the whole link text, an empty one, or a markdown one holding a quote or backtick gives no verdict; an unclosed plain string runs Mermaid's string to the end of the source and is reported like an unclosed label (`agentflow_link`, only where no directive cut leaves the end of the source unread). The caller's quote check is gone (`%%` still gives no verdict), and a link of ours inside Mermaid's link text is not read again. Rows in the rejection table, each checked against the pinned reference: `a -- "x -- y" --> c` and `a -- "`x -- y`" --x c` → none, `a -- "x" --> c\n  d[x(y)] --> e` → `agentflow_label@3`, `a -- "x --> c\n  d[x(y)]` → `agentflow_link@2`; all four fail at ae6a4cbe5. False warnings: 0 over the reviewers' seven accepted forms, a 1,500-source quote fuzz, the earlier fuzz and probe sets and the 2,678 Mermaid-accepted mutated sources (7 at ae6a4cbe5 over these, all the reviewers' forms); unwarned rejections over the mutated sources 216 → 213; 0 of 16 real AgentFlow diagrams warned. Over 19,397 sources the verdict changes only where the source holds a quote.
 
 ### R67-3. Minor. The link-text reading is quadratic on whitespace
 
@@ -5441,7 +5441,7 @@ Response:
 - Suggested change: try a link only where `source[cursor] === '-'` with `/-{2,}[x>]/y` (Mermaid's leading `\s*` only decides which token takes the whitespace), drop the pre-skip loop, and find the later link by index. Reviewer B: 14-17 ms at 80k with identical verdicts.
 - How to confirm: the 80k-space source runs the rule in under 50 ms with the verdict table unchanged.
 
-Response:
+Response: fixed. The reading tries `/-{2,}[x>]/y` only where the character is `-` (whitespace is text either way; Mermaid's leading `\s*` only decides which token takes it), the pre-skip is gone, and the later link of ours that ends where Mermaid's link does is found by walking forward from the current index rather than slicing the rest of the list. At 80k: spaces 1,717 → 7.2 ms, blank lines 1,744 → 9.8 ms, the single-line chain 45 → 8.9 ms (`agentflowRejectedSyntaxWarnings`, fastest of three); verdicts unchanged on every source without a quote (19,397 compared). The test uses the repository's growth check (`expectNearLinearGrowth`, size 80,000 against 10,000) rather than a fixed 50 ms ceiling, which `helpers/complexity.ts` rules out as flaky under load; the spaces and blank-line rows fail at ae6a4cbe5 (5.6 and 8.0 s). The chain is not a row: its slice cost stays within the growth limit at that size, so the row would not fail on the regression.
 
 ### R67-4. Minor. R65-4 trims trailing whitespace off a statement after an `accDescr {…}` closer, so Kanban and Venn spans run past the statement
 
