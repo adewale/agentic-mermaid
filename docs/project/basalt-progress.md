@@ -89,13 +89,16 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
   - Review rounds 56 to 62 run today. Open: R58-3 (small ER diagrams refused at default,
     present before Basalt; ER lane next), R60-1 and R60-2 (`basalt/engine-errors-2`: an
     admitted `boxBorderPadding` still aborts because the cell bound counts one candidate
-    canvas; fix in progress), R61-1 to R61-3 (`basalt/verify-once`: test gap, the
-    assertions switch, predicates; fix in progress), round 62 (`basalt/kit-cutover`
+    canvas; fix in progress), round 62 (`basalt/kit-cutover`
     accTitle revision, running).
-  - Decision 95(2), `verify` draws once: `basalt/verify-once` `09c5102a9`; verify alone 0.87
-    to 0.89 of its base, level with keeping off; verify's certificate is now the ordinary
-    drawing's (operations and viewport spelling differ). Waiting on R61 fixes, the timing
-    machine's twinned confirmation and CI machine 2's call-order sets.
+  - Merged 28 December, 15:00: decision 95(2), `verify` draws once (`basalt/verify-once`
+    `ada3aa10e`, rounds 61 and its fixes): verify's one drawing is the ordinary drawing;
+    where the ordinary drawing refuses, verify reports it and keeps nothing (also under strict
+    and the Scene-assertions switch); verify's certificate is the ordinary drawing's
+    (`checks.operations` and viewport spelling differ from before). Verify alone 0.87 to 0.89
+    of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
+    confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
+    follow the merge).
   - Next for the readers lane: the AgentFlow part of decision 95(4).
   - Construct lane: `edge-names` and `layer-reuse` done (digest `ea5180c20df5db26`); pushes
     need the owner's yes in that lane's session.

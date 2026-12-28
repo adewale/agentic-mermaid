@@ -17,12 +17,12 @@ import { withSceneDrawing } from './scene-drawing.ts'
 
 const uncached = <T>(run: () => T): T => withPerformanceExperiments(PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), run)
 
-/** The unit preload cross-checks every Scene, and Basalt's writer declines a
- * request whose Scene must be cross-checked, so here only a strict request
- * asks for that. The output cache is off. */
+/** The unit preload turns the Scene assertions switch on; here it is off, so
+ * these renders draw as the package does and only a strict request lowers a
+ * checked Scene. The output cache is off. */
 function directly<T>(run: () => T): T {
-  const crossChecks = spyOn(assertions, 'sceneAssertionsEnabled').mockImplementation(request => request?.renderOptions.layoutSafety === 'strict')
-  try { return uncached(run) } finally { crossChecks.mockRestore() }
+  const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+  try { return uncached(run) } finally { switched.mockRestore() }
 }
 
 /** Public renders, on Basalt's staged writer where it serves them. They ask for certification (plan

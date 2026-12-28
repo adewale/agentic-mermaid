@@ -7,13 +7,14 @@
 // and MCP; a caller that writes into its receipt; PNG; and the requests the
 // cache must not answer.
 
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
+import * as assertions from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
 import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
@@ -26,6 +27,14 @@ import { HOSTED_CODE_MODE_HOST_POLICY } from '../render-host-policy.ts'
 
 const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), ...(cache ? ['output-cache' as const] : [])]
 const withCache = <T>(cache: boolean, run: () => T): T => withPerformanceExperiments(flags(cache), run)
+
+/** Run with the unit preload's Scene assertions switch off, as the package
+ * runs: under the switch verify keeps nothing (review R61-2), so what verify
+ * keeps is tested as it is shipped. */
+function asPackaged<T>(run: () => T): T {
+  const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+  try { return run() } finally { switched.mockRestore() }
+}
 
 const pipelines: Record<string, <T>(run: () => T) => T> = {
   scene: run => withSceneDrawing(run),
@@ -143,12 +152,12 @@ test("an agent's step answers as uncached calls do, lays the source out as often
     }, () => step(source))
     return { layouts, entries, ...rest, ...(typeof receipts === 'function' ? { receipts: receipts() } : {}) }
   }
-  for (const { shape, layouts: expectedLayouts, entries: expectedEntries, step, ...row } of agentSteps) for (const id of row.families ?? families) for (const name of Object.keys(pipelines)) {
+  for (const { shape, layouts: expectedLayouts, entries: expectedEntries, step, ...row } of agentSteps) for (const id of row.families ?? families) for (const name of Object.keys(pipelines)) asPackaged(() => {
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
     const { layouts: _, entries: __, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
     const { layouts, entries, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
     expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: expectedLayouts, entries: expectedEntries, ...cold })
-  }
+  })
 }, 180_000)
 
 // Verify keeps what it finished under the key of its own request. A term
@@ -183,7 +192,7 @@ const keyTerms: Array<{ term: string; source: string; options: RenderOptions; fo
   { term: 'nodeSpacing', source: eventModeling, options: { nodeSpacing: 70 } },
 ]
 test('what verify kept under one key term does not answer a request without it', () => {
-  for (const { term, source, options, follower = {} } of keyTerms) for (const name of Object.keys(pipelines)) {
+  for (const { term, source, options, follower = {} } of keyTerms) for (const name of Object.keys(pipelines)) asPackaged(() => {
     const pipeline = pipelines[name]!, unique = `${source}\n%% key term ${term} ${name}`, label = `${term}: ${source.split('\n')[0]} on ${name}`
     const answers = (requested: RenderOptions) => ({ svg: renderMermaidSVGWithReceipt(unique, requested).svg, layout: json(layoutMermaidWithReceipt(unique, requested).layout) })
     const cold = pipeline(() => withCache(false, () => answers(follower)))
@@ -191,7 +200,7 @@ test('what verify kept under one key term does not answer a request without it',
     expect({ label, termChangesTheAnswer: !Bun.deepEquals(coldWithTerm, cold) }).toEqual({ label, termChangesTheAnswer: true })
     const warm = pipeline(() => withCache(true, () => { verifyMermaid(unique, { renderOptions: { ...follower, ...options } }); return answers(follower) }))
     expect({ label, ...warm }).toEqual({ label, ...cold })
-  }
+  })
 }, 180_000)
 
 /** Try to write every array and record reachable from a receipt. */
