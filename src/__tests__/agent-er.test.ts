@@ -296,6 +296,18 @@ describe('ER — mutate', () => {
 })
 
 describe('ER — round-trip', () => {
+  test.each(['Billing domain', 'end', '1', 'accTitle', 'accDescr'])('a relationship end naming subgraph "%s" is written quoted', id => {
+    const relation = `"${id}" ||--|| C : x\nC ||--|| "${id}" : y`, block = `subgraph "${id}"\nA\nend`
+    for (const source of [`erDiagram\n${relation}\n${block}`, `erDiagram\n${block}\n${relation}`]) {
+      const written = serializeMermaid(parse(source))
+      expect(written).toContain(`  "${id}" ||--|| C : x\n  C ||--|| "${id}" : y\n`)
+      const { entities, relations, groups } = asEr(parse(written))!.body
+      expect(entities.map(entity => entity.id).sort()).toEqual(['A', 'C'])
+      expect(relations.map(({ from, to }) => [from, to])).toEqual([[id, 'C'], ['C', id]])
+      expect(groups!.map(group => group.id)).toEqual([id])
+    }
+  })
+
   test('serialize → parse → serialize is stable', () => {
     const src = `erDiagram
   CUSTOMER {
