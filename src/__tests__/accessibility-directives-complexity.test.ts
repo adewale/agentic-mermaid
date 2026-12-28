@@ -20,7 +20,7 @@ test('whitespace-only accDescr is not an empty directive and stays bounded throu
 })
 
 test('valid inline and block accDescr directives retain their text and suffix', () => {
-  for (const line of ['accDescr: A description', 'accDescr A description', 'accDescr : A description']) {
+  for (const line of ['accDescr: A description', 'accDescr:A description', 'accDescr : A description']) {
     expect(parseAccessibilityDirective([line], 0)).toMatchObject({
       title: false,
       form: 'inline',

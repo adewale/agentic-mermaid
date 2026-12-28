@@ -8,6 +8,7 @@ import { T as RequirementToken, TOKEN_NAMES as requirementTokenNames } from '../
 import { normalizeMermaidSource, preservedMermaidFamilySource, preservedMermaidFamilyText, type NormalizedMermaidSource } from '../mermaid-source.ts'
 import { parseKanbanDiagram } from '../kanban/parser.ts'
 import { sourceLineStarts, sourceSpan } from '../family-detection.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
 import { readAuthoredGrammarAccessibility } from '../shared/grammar-text.ts'
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
@@ -33,6 +34,11 @@ export function isStableFamilyBody(body: FamilyParsedBody): body is StableBody {
   return body.kind === 'packet' || body.kind === 'kanban' || body.kind === 'requirement' || body.kind === 'block' || body.kind === 'treemap' || body.kind === 'ishikawa'
 }
 
+/** As drawn, or as written where the render refuses the text. */
+function blockReadBackText(authored: string): string {
+  return readOr(() => blockDisplayText(authored), authored)
+}
+
 export function stableFamilyTree(body: StableBody): { nodes: { id: string; label: string; parentId?: string; value?: number }[]; edges: { from: string; to: string; label?: string; direction?: Exclude<ArrowheadDirection, 'forward'> }[] } {
   switch (body.kind) {
     case 'packet':
@@ -45,11 +51,11 @@ export function stableFamilyTree(body: StableBody): { nodes: { id: string; label
       return {
         nodes: blockEntries(body)
           .filter(entry => entry.node.type !== 'space')
-          .map(entry => ({ id: entry.node.id, label: entry.node.label === undefined ? entry.node.id : blockDisplayText(entry.node.label), ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
+          .map(entry => ({ id: entry.node.id, label: entry.node.label === undefined ? entry.node.id : blockReadBackText(entry.node.label), ...(entry.parentId ? { parentId: entry.parentId } : {}) })),
         edges: body.edges.map(edge => {
           // The arrowheads the renderer draws: an end with a block marker.
           const direction = arrowheadDirection(`${edge.arrowTypeStart}:start` in blockMarkers, `${edge.arrowTypeEnd}:end` in blockMarkers)
-          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: blockDisplayText(edge.label) } : {}), ...(direction === 'forward' ? {} : { direction }) }
+          return { from: edge.start!, to: edge.end!, ...(edge.label ? { label: blockReadBackText(edge.label) } : {}), ...(direction === 'forward' ? {} : { direction }) }
         }),
       }
     case 'treemap':

@@ -1,9 +1,10 @@
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 
-/** These INITIAL-state rules precede taskTxt. The bare colon-adjacent words
+/** These INITIAL-state rules precede taskTxt. The `:` that ends a label can
+ * complete an accessibility word. The bare colon-adjacent words
  * are kept separate: they become directives only when whitespace follows. */
-const INITIAL_TOKEN = /^(?:(?:gantt|inclusiveEndDates|topAxis|dateFormat|axisFormat|tickInterval|includes|excludes|todayMarker|weekday|weekend|click|accTitle|accDescr)\b|\d{4}-\d{2}-\d{2}\b|(?:title|section|call|accDescription)\s|href\s+")/i
+const INITIAL_TOKEN = /^(?:(?:gantt|inclusiveEndDates|topAxis|dateFormat|axisFormat|tickInterval|includes|excludes|todayMarker|weekday|weekend|click)\b|accTitle\s*(?::|$)|accDescr\s*(?:[:{]|$)|\d{4}-\d{2}-\d{2}\b|(?:title|section|call|accDescription)\s|href\s+")/i
 
 export const GANTT_ADJACENT_TASK_COLON = /^(?:call|title|section|accDescription)$/i
 

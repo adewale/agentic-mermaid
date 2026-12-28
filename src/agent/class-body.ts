@@ -1,3 +1,4 @@
+import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from '../class/interface-occurrences.ts'
 
 // ============================================================================
@@ -34,10 +35,10 @@ import { classInterfaceSide, createClassInterfaceAllocator } from '../class/inte
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import type { ClassStatementNode } from '../class/parser.ts'
-import { classCommentRejections, classDiagramHasStatement, classStatementEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
+import { classCommentRejections, classDiagramHasStatement, classDirectiveEnds, MERMAID_DIRECTIVE_RE, parseClassBodyAnnotationToken, parseClassDiagram, parseClassMember, parseClassRelationship, readClassStatements, readsAsClassName, supportedRelationEndpoint, withoutStyleComment } from '../class/parser.ts'
 import { classTextLabel, decodeClassText, hasClassDirectionToken, memberToString, writeClassText } from '../class/text.ts'
 import { toMermaidLines } from '../mermaid-source-wrapper.ts'
-import { parseAccessibilityDirective, scanAccessibilityDirectives, withAccessibilityFields } from '../shared/accessibility-directives.ts'
+import { parseAccessibilityDirective, scanAccessibilityDirectives, statementEndAt, withAccessibilityFields } from '../shared/accessibility-directives.ts'
 import { normalizeMermaidSource, preservedMermaidFamilySource, withFrontmatterTitle } from '../mermaid-source.ts'
 import { sourceLineStarts, sourcePointAt } from '../shared/source-spans.ts'
 import { prepareDisplayText, resolveLabelContent } from '../shared/display-text.ts'
@@ -428,10 +429,11 @@ function arrowForRelation(relation: ClassRelation): string {
 
 function quoteIfNeeded(id: string): string {
   // Mermaid reads `call` before a blank as a callback where a statement starts.
-  if (/^[\w$]+$/.test(id) && id !== 'call' && supportedRelationEndpoint(id, id)) {
+  // It reads `accTitle` and `accDescr` before a `:` as an accessibility line.
+  if (/^[\w$]+$/.test(id) && !/^(?:call|accTitle|accDescr)$/i.test(id) && supportedRelationEndpoint(id, id)) {
     const relation = `${id} -- __endpoint`
     const statements = readClassStatements([id, relation]).statements
-    if (parseAccessibilityDirective([relation], 0) === null && statements[0]?.value.kind !== 'header' && statements[1]?.value.kind === 'relationship') return id
+    if (statements[0]?.value.kind !== 'header' && statements[1]?.value.kind === 'relationship') return id
   }
   return `\`${id}\``
 }
@@ -683,7 +685,9 @@ function validateClassMembers(members: readonly string[]): MutationError | undef
     if (toMermaidLines(decoded).length !== 1) {
       return { code: 'INVALID_OP', message: 'Class members must contain text, not blank lines, comments or init directives' }
     }
-    if (parseAccessibilityDirective([decoded], 0) !== null) {
+    // A class body reads one as a member; a member that holds a brace is
+    // written inline, after a `:`, where Mermaid reads the directive.
+    if (/[{}]/.test(decoded) && parseAccessibilityDirective([decoded], 0) !== null) {
       return { code: 'INVALID_OP', message: 'Class members cannot be accessibility directives' }
     }
     if (new RegExp(MERMAID_DIRECTIVE_RE.source, 'i').test(decoded)) {
@@ -785,7 +789,7 @@ function classMemberSourceEdit(source: string, id: string, index: number, target
   const refuse = (): Result<never, MutationError> => err({ code: 'INVALID_OP', message: 'Member removal requires an unambiguous authored member owning one complete physical line without comments or directives' })
   const payload = preservedMermaidFamilySource(normalizeMermaidSource(source), 'authored')
   if (payload.text.includes('\r')) return refuse()
-  const lines = payload.text.split('\n'), scanned = scanAccessibilityDirectives(lines, classStatementEnds(lines))
+  const lines = payload.text.split('\n'), scanned = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   const tree = readClassStatements(scanned.familyLines, undefined, false)
   if (scanned.unclosedIndex !== undefined || tree.diagnostics.length) return refuse()
   const members: ClassSourceMember[] = [], counts = { attributes: 0, methods: 0 }
@@ -892,7 +896,7 @@ export function mutateClassSource(source: string, op: ClassMutationOp): Result<r
 function classIdentitySourceEdits(source: string, id: string, replacement?: string): Result<readonly SourceEdit[], MutationError> {
   const refuse = (message: string): Result<never, MutationError> => err({ code: 'INVALID_OP', message })
   const payload = preservedMermaidFamilySource(normalizeMermaidSource(source), 'authored')
-  const lines = payload.text.split('\n'), scanned = scanAccessibilityDirectives(lines, classStatementEnds(lines))
+  const lines = payload.text.split('\n'), scanned = scanAccessibilityDirectives(lines, classDirectiveEnds(lines))
   const tree = readClassStatements(scanned.familyLines, undefined, false)
   if (tree.diagnostics.length || scanned.unclosedIndex !== undefined) return refuse('Class edit requires complete statement ownership')
   const edits: SourceEdit[] = [], starts = sourceLineStarts(source), payloadStarts = sourceLineStarts(payload.text)
@@ -1310,6 +1314,10 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
           message: 'This link is read as a link to its URL. Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL quoted, and rejects this line. The writer writes `click A href "…"`.',
         })
       }
+      if (value.kind === 'relationship' && midlineAccessibilityWords(/^(?:"[^"]*"|`[^`]*`|:::|[^":`])*:?/.exec(node.text)![0].replace(/"[^"]*"|`[^`]*`/g, text => ' '.repeat(text.length)), /\w$/).length > 0) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'class_accessibility_name', line: header + 1 + node.source.line,
+        message: `${MIDLINE_ACCESSIBILITY_MESSAGE}, or put it in backticks.`,
+      })
       if (value.kind === 'header') warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_repeated_header', line: header + 1 + node.source.line,
         message: 'A second `classDiagram` header is read as nothing, and the writer leaves it out. Pinned Mermaid rejects it. Remove it.',
@@ -1357,11 +1365,12 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
  * blank lines; and the body lines of empty accessibility descriptions. */
 function classSourceStatements(bodyLines: readonly string[]): { statements: ClassStatementNode[]; emptyDescriptions: number[] } {
   const statementLines = [...bodyLines]
+  const ends = classDirectiveEnds(bodyLines)
   const emptyDescriptions: number[] = []
   for (let index = 0; index < statementLines.length; index++) {
     const directive = parseAccessibilityDirective(statementLines, index)
     if (directive === undefined) break
-    if (directive === null) continue
+    if (directive === null) { index = statementEndAt(ends, index, statementLines.length); continue }
     if (!directive.title && directive.form !== 'grammar' && directive.value === '') emptyDescriptions.push(index)
     for (let at = index; at <= directive.endIndex; at++) statementLines[at] = ''
     if (directive.suffixLine) statementLines[directive.endIndex] = directive.suffixLine

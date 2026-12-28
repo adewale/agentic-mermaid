@@ -1,3 +1,4 @@
+import { readOr } from '../shared/statement-reader.ts'
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
@@ -49,7 +50,7 @@ import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
-import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
+import { accessibilityColonWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
@@ -580,7 +581,7 @@ function treemapNumericExtensionWarnings(d: ValidDiagram): LayoutWarning[] {
 }
 
 function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutWarning[] {
-  const accessibilityProblem = d.body.kind === 'opaque' ? accessibilitySerializationProblem(d.body.source, getFamily(d.kind)?.statementEnds) : undefined
+  const accessibilityProblem = d.body.kind === 'opaque' ? accessibilitySerializationProblem(d.body.source, getFamily(d.kind)) : undefined
   const wrapper = d.meta.wrapperSource ?? ''
   const frontmatter = matchMermaidFrontmatter(wrapper)
   const wrapperWarnings: LayoutWarning[] = frontmatter && frontmatter.yaml === '' ? [{
@@ -594,7 +595,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
     message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
-  if (cleanup) return [...wrapperWarnings, ...mermaidCleanupWarnings(cleanup)]
+  if (cleanup) return [...wrapperWarnings, ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
   if (authored !== undefined) return [...wrapperWarnings, ...mermaidCleanupWarnings(authored)]
   return [...wrapperWarnings, ...mermaidCleanupWarnings(d.canonicalSource).map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.line !== undefined
     ? { ...warning, line: authoredLineForCanonical(d.source, warning.line) } : warning)
@@ -1508,7 +1509,9 @@ function verifySequence(d: ValidDiagram & { body: SequenceBody }, cap: number, o
     const labels = (plugin?.extractLabels ?? extractLabelsGeneric)(opaqueLines.join('\n'))
     const seen = new Set<string>()
     for (const lbl of labels) {
-      const text = readSequenceText(lbl.text)
+      // The render refuses a line whose text cannot be read; that is reported.
+      const text = readOr(() => readSequenceText(lbl.text), null)
+      if (!text) continue
       const w = labelOverflowWarning(lbl.target, resolveLabelContent(text.value, text.content), cap)
       if (!w) continue
       const key = `${lbl.target}:${lbl.text}`

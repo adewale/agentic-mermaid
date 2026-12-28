@@ -110,11 +110,14 @@ function authoredLineMap(canonicalSource: string, authoredSource: string, preser
   for (let index = 0; index < canonical.length; index++) {
     const wanted = canonical[index]!.text.trim()
     if (!wanted) continue
+    // Normalization writes the colon an accessibility line lacks.
+    const colonless = wanted.replace(/(acc(?:Title|Descr)):(?=\s)/gi, '$1')
     let found = -1
     for (let authoredIndex = cursor; authoredIndex < authored.length; authoredIndex++) {
       // Normalization removes a directive inside a statement.
       const text = authored[authoredIndex]!.text
-      if (text.trim() === wanted || (text.includes('%%{') && text.replace(new RegExp(INIT_DIRECTIVE_REGEX.source, 'g'), '').replace(MERMAID_DIRECTIVE_REGEX, '').trim() === wanted)) {
+      const trimmed = text.trim()
+      if (trimmed === wanted || trimmed === colonless || (text.includes('%%{') && text.replace(new RegExp(INIT_DIRECTIVE_REGEX.source, 'g'), '').replace(MERMAID_DIRECTIVE_REGEX, '').trim() === wanted)) {
         found = authoredIndex
         break
       }

@@ -1,3 +1,5 @@
+import { parseMermaid } from '../parser.ts'
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { sceneLowering } from '../scene/drawing.ts'
@@ -8,6 +10,7 @@ import { diagnoseSwimlaneConfig, swimlaneThemeColors } from '../swimlane/config.
 import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 
 export const SWIMLANE_SVG_HOOKS = {
+  statements: statementsAlone(text => parseMermaid(`flowchart\n${text}`)),
   statementGroups: coalesceFlowchartLines,
   configDiagnostics: diagnoseSwimlaneConfig,
   normalizeRequest: ctx => {
