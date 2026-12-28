@@ -1,3 +1,4 @@
+import { readsAlone } from '../shared/statement-reader.ts'
 import { diagnoseClassConfig } from '../class/config-diagnostics.ts'
 import { resolveClassRenderOptions } from '../class/config.ts'
 import { classDirectiveEnds, classStatementEnds, readClassStatements } from '../class/parser.ts'
@@ -11,7 +12,7 @@ import { sceneLowering } from '../scene/drawing.ts'
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const CLASS_SVG_HOOKS = {
   directiveEnds: classDirectiveEnds,
-  statementReader: () => text => readClassStatements([text], undefined, false).statements.every(({ value }) => value.kind !== 'unknown'),
+  statementReader: readsAlone(text => readClassStatements([text], undefined, false).statements.every(({ value }) => value.kind !== 'unknown')),
   configDiagnostics: diagnoseClassConfig,
   statementEnds: classStatementEnds,
   normalizeRequest: ctx => ({

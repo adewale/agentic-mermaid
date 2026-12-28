@@ -1,3 +1,4 @@
+import { readOr } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
@@ -694,7 +695,7 @@ export function classDirectiveEnds(lines: readonly string[]): number[] {
     const directive = /^\s*accDescr\s*:?\s*\{/i.test(lines[index]!) ? parseAccessibilityDirective(lines, index) : null
     if (directive) { members.fill('', index, directive.endIndex + 1); index = directive.endIndex }
   }
-  const pending = [...readClassStatements(members, undefined, false).statements]
+  const pending = readOr(() => [...readClassStatements(members, undefined, false).statements], [])
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.value.kind === 'class' && node.value.declaration.opensBody) {

@@ -1,3 +1,4 @@
+import { readsAlone } from '../shared/statement-reader.ts'
 import { withDrawingLayout } from '../experimental/owned-family.ts'
 import type { FamilyLayoutContext } from '../agent/family-registry.ts'
 import { diagnoseGanttConfig } from '../gantt/config-diagnostics.ts'
@@ -24,7 +25,7 @@ function layout(ctx: FamilyLayoutContext, drawing: boolean) {
 /** The gantt SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const GANTT_SVG_HOOKS = {
-  statementReader: () => readsGanttTask,
+  statementReader: readsAlone(readsGanttTask),
   configDiagnostics: diagnoseGanttConfig,
   normalizeRequest: ctx => ({
     familyConfig: { config: resolveGanttFrontmatterConfig(ctx.source.frontmatter) },

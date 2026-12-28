@@ -3,15 +3,19 @@ import { DeferredDependencyError } from '../layout/certification-error.ts'
 /** Whether a line makes a statement of its family (FamilyOperations.statementReader). */
 export type StatementReader = (text: string, line: number) => boolean
 
-/** A statement is what the family's own parser reads by itself. */
-export function readsAlone(parse: (text: string) => unknown): () => StatementReader {
-  return () => text => {
-    try { parse(text) } catch (error) {
-      if (error instanceof DeferredDependencyError) throw error
-      return false
-    }
-    return true
+/** `read`, or `refused` for a source the family's reader refuses: normalization
+ * asks before the render and verify that report the refusal. */
+export function readOr<T>(read: () => T, refused: T): T {
+  try { return read() } catch (error) {
+    if (error instanceof DeferredDependencyError) throw error
+    return refused
   }
+}
+
+/** A statement is what the family's own reader reads by itself: it answers
+ * false, or refuses it, where the text is none. */
+export function readsAlone(read: (text: string) => unknown): () => StatementReader {
+  return () => text => readOr(() => read(text) !== false, false)
 }
 
 /** Every line is text of a family that has no other reading for it. */

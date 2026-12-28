@@ -1,3 +1,4 @@
+import { readsAlone } from '../shared/statement-reader.ts'
 import { scanSequenceStatementLines } from '../sequence/statements.ts'
 import { diagnoseSequenceConfig } from '../sequence/config-diagnostics.ts'
 import { projectSequencePositioned } from '../positioned-views/sequence.ts'
@@ -14,7 +15,7 @@ import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const SEQUENCE_SVG_HOOKS = {
   statementSpans: scanSequenceStatementLines,
-  statementReader: () => text => parseSequenceStatement(text) !== null,
+  statementReader: readsAlone(text => parseSequenceStatement(text) !== null),
   configDiagnostics: diagnoseSequenceConfig,
   // Wire-or-warn config threading (src/sequence/config.ts): the typed
   // `sequence` frontmatter/init section's wired keys reach the parser
