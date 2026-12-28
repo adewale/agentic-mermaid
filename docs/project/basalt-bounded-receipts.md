@@ -1,11 +1,54 @@
 # Retaining certification inputs across documents
 
-This opt-in experiment extends [lazy certification](basalt-lazy-certification.md).
+This opt-in experiment extends [lazy certification](https://github.com/adewale/agentic-mermaid/blob/2d1aa8121/docs/project/basalt-lazy-certification.md).
 It targets an agent that verifies a document, takes the SVG and layout, works
 on other documents and later reads both receipts. A successful verify already
 paid for its layout. Keep only enough private inputs for the actual ordinary
 writers to certify what they produced. A verified Scene receipt is not
 interchangeable with an SVG or layout receipt.
+
+**For 32 interleaved documents, use 6 MiB of extra pending-proof allowance
+per worker.** With both receipts read it retained one layout for every
+successful verification. In an isolated, unpinned rerun, process CPU fell
+from **295.04 s to 182.95 s** (38.0% saved, paired 95% interval 34.0–41.5%).
+Main-thread CPU fell from 214.47 s to 132.58 s. P95 active process CPU per
+step fell from 148.97 ms to 84.91 ms. At the same budget the pinned sweep
+saved 39.1%. This supports a roughly 38–40% saving under this workload.
+It does not demonstrate a 40% minimum.
+
+The earlier sequential unpinned experiment measured 294.67 s vs 175.85 s.
+Delayed FIFO reads with the previous single-slot strategy recovered only
+4.4% in the new paired sweep. The isolated rerun above uses the earlier
+control build and CPU availability, alongside the guarded prototype
+and delayed order. All 5,776 public answers matched. On the separate unread pass the 6 MiB policy had no measurable
+penalty. A 5 MiB pool with overflow bypass came close on CPU and required
+occasional recomputation.
+
+## Handoff to the implementing agents
+
+1. **Use a per-worker byte limit.** For up to 32 delayed documents on this
+   workload, start with 6 MiB (6,291,456 bytes) of estimated pending
+   retention. Reserve 8 MiB when the document mix is less predictable.
+   Use 4 MiB for eight documents or 12 MiB for 64 as starting points.
+   Treat these as additional to the ordinary cache. Watch peak live charge
+   and forced rerenders, then resize from traces of the actual consumer.
+2. **Choose admission from the delivery pattern.** For known FIFO consumers
+   near capacity, try `skip` with 5 MiB at width 32. Preserve the next
+   drawing due for a read. For consumers that may abandon receipts or
+   read only one, start with passive LRU. Before adopting skip globally,
+   add explicit release on cancellation or supersession and test stale
+   unread groups, reverse order, bursts and changing document sizes.
+3. **Keep certification lazy by default.** If both receipts are guaranteed
+   and memory is tight, try 1 MiB with `certify` on pressure. Measure the
+   triggering verify's tail latency and cap speculative work per call.
+   A zero-byte policy can precompute everything, but still needs space
+   to store completed proofs. This mode is expensive for unread workloads.
+4. **Gate by correctness and actual work.** Compare complete answers and
+   refusals with the cold oracle. Track verified successes with one layout,
+   certificate rerenders, admissions, pressure decisions, failed upgrades,
+   releases and peak charges. Never suppress a producer or turn missing
+   evidence into a successful certificate to meet the budget. Recalibrate
+   the estimator on large real inputs and in each supported runtime.
 
 ## How much to retain
 
@@ -64,6 +107,101 @@ These samples use different groupings from the 189 rounds. They measure
 incremental live heap on this Node build. They do not establish upper
 bounds for other inputs or allocators. Do not discount the estimator to
 the average heap ratio.
+
+## Handling pressure in request order
+
+A cache that is full of pending reads behaves differently from a cache
+of completed answers. With first-in, first-out consumption the least
+recently used drawing is about to become the most valuable one. Dropping
+that drawing can repeat the mistake at every admission.
+
+| Same 32-document run | CPU, s | Savings | 95% interval | P95 active CPU per version |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 376.89 | — | — | 180.12 ms |
+| Evict oldest, 4 MiB | 321.50 | 14.7% | 6.3–23.2% | 167.41 ms |
+| Skip incoming, 4 MiB | 256.03 | 32.1% | 25.1–38.2% | 119.36 ms |
+| Skip incoming, 5 MiB | 227.54 | 39.6% | 34.6–43.9% | 108.40 ms |
+
+At identical memory, changing admission alone saved another **65.47 CPU
+seconds** and avoided **5,906 layout executions**. This is a paired
+comparison from the final guarded implementation, separate from the
+initial sweep. Inputs that were skipped took the ordinary path on read.
+At 5 MiB the 33 skips cost 66 extra layouts, leaving 99.4% of successful
+steps with just one layout. This is the smallest tested passive budget
+near 40% for this width. It does not locate an exact minimum.
+
+## Spending CPU instead of keeping geometry
+
+On 32 interleaved documents, a 1 MiB budget can preserve the saving if both
+proofs will definitely be read. This makes almost all certification eager.
+The bounded run finished 11,158 of 11,444 new producer slots on pressure,
+including nine oversized arrivals. Only 286 were resolved by an actual read.
+Zero pending bytes with this policy computes both proofs immediately. Both
+policies still use the normal cache for completed certificates.
+
+| Read pattern | Mode | Paired CPU, s | Savings vs control | 95% interval |
+| --- | --- | ---: | ---: | ---: |
+| Both | Original | 416.32 | — | — |
+| Both | Previous lazy, last verify only | 397.81 | 4.4% | −0.4–9.2% |
+| Both | Certify on pressure, 1 MiB | 242.05 | 41.9% | 38.1–45.1% |
+| Both | Certify on arrival, 0 MiB | 259.25 | 37.7% | 33.5–41.2% |
+| Neither | Original | 206.65 | — | — |
+| Neither | Ordinary eviction, 6 MiB | 204.02 | 1.3% | −6.0–8.3% |
+| Neither | Certify on pressure, 1 MiB | 235.45 | −13.9% | −25.1 to −4.2% |
+| Neither | Certify on arrival, 0 MiB | 237.09 | −14.7% | −24.9 to −6.1% |
+
+The unread result for 6 MiB is consistent with no change. A forced
+certification can do work for multiple older documents inside the current
+verify call, including for consumers who will never read either receipt.
+Keep that mode opt-in. An outer refusal policy may prevent precomputation
+for an older drawing. If it fails, preserve the ordinary read and retry.
+The pressure replay recorded no such failures on this corpus.
+
+## Work counts from the final prototype
+
+These counts come from separate observer replays with 32 documents and
+both receipts read. They include all 5,776 steps. The one-layout column
+counts just the 5,758 successful verifications. The 18 unsuccessful inputs
+took 78 layouts in every arm. Repeated versions can reuse completed
+certificates.
+
+| Mode | One-layout successes | Total layouts | Certificate rerenders | Paint checks | Groups lost or bypassed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 0 | 17,316 | 11,512 | 17,288 | — |
+| LRU, 4 MiB | 2,474 | 12,391 | 6,587 | 15,731 | 3,284 evicted |
+| Skip, 4 MiB | 5,433 | 6,485 | 681 | 13,870 | 325 bypassed |
+| Skip, 5 MiB | 5,725 | 5,902 | 98 | 13,706 | 33 bypassed |
+| LRU, 6 MiB | 5,758 | 5,836 | 32 | 13,696 | 0 |
+| Certify on pressure, 1 MiB | 5,758 | 5,836 | 32 | 13,696 | 0 lost |
+
+The 6 MiB cap admitted 5,722 new groups. All 11,444 producer slots were
+read and all groups released. The other 36 successful versions needed
+no new group. It avoided 11,480 layouts relative to the original and
+matched the generous-cap trace. No observed pending charge exceeded its
+limit. Checks are shared only when evidence is produced by the same
+writer. The original verification, SVG and layout answers were independently
+compared on every version.
+
+## Correctness and scope
+
+The replay checks serialized verification results, SVG bytes, layout JSON
+and both receipts against the original sequential hashes. Every arm matched
+its expected results. The extra pressure checks used a deliberately small
+64 KiB cap. All 656 corpus diagrams, 12 controls and 89 non-default option
+cases matched in deferred and explicit modes, including warm reads, refusals
+and expected errors. The targeted tests also exercise caller mutation,
+receipt order, partially consumed pairs, oversize inputs, zero budgets and
+late reads. The 8 MiB run passed 753 tests across six files. The two tests
+specific to last-verify behavior passed in a separate unset-budget run.
+Both typecheck targets and lint on changed TypeScript files passed. The
+full repository suite was not run.
+
+These are synchronous Node library measurements on one synthetic delayed
+schedule with real document contents. They do not establish a saving for
+isolated first renders, other cache eviction patterns, readers of just one
+receipt or arbitrary document sizes. If only one receipt is ever read, the
+sibling can keep the charge until eviction. A nearby answer can also be
+evicted by the finished-output LRU independently of the pending limit.
 
 ## How to run the prototype
 
@@ -143,3 +281,25 @@ including unsuccessful outcomes. Trace and forced-GC builds run separately.
 A paired bootstrap resamples whole groups, keeping interdependent documents
 together. Its intervals describe sensitivity to this document mix, not
 run-to-run timing jitter.
+
+### Builds and interpretation
+
+Node 24.19.0, production bundles from `tsup --no-dts`, with the normal
+text-spans and output-cache experiments enabled. The control is
+`f9f7519b0` with verification evidence disabled, the same three-layout
+control used in the sequential study. The previous lazy implementation
+is `3d5f576fb`. The initial size and certification-pressure sweeps used
+`9da0a7550`. The 64 KiB non-default checks used `51dc2cbfc` after
+excluding callbacks and text-measurement caches. The skip comparison,
+unread control, matched work traces and isolated rerun used `5a7cf8a08`.
+The sweeps ran concurrently on separate pinned cores with some overlapping
+diagnostics. The isolated run used the worker's normal CPU availability
+without these other jobs. Use controls within each sweep. Small differences
+across sweeps do not identify a faster policy.
+
+The exact JSONL input has SHA-256
+`166d74e4282625075288dd2d16bf4ce137104f222d4bbca5468e570810250a0c`.
+The evidence archive contains inputs, hashes, the two original sequential
+runs, full delayed timings and traces, heap samples, quality comparisons,
+test logs, analysis and reproduction scripts. No full documents, diagrams
+or raw benchmark dumps are required in the runtime package.
