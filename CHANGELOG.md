@@ -400,6 +400,10 @@ read **Breaking changes** before upgrading.
   (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
   now; it became the diagram's title and left the class.
 
+- **`verify` reports a Sequence or Journey source it cannot read.** It threw on a
+  code for a control character, such as `#1;`, on a line the drawing refuses or
+  does not use.
+
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
   ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a

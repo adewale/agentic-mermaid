@@ -1,5 +1,6 @@
 import { decodeXML } from 'entities'
-import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
+import { encodeMermaidEntities, TERMINAL_CONTROL_RE } from '../shared/mermaid-entities.ts'
+import { syntaxError } from '../shared/syntax-error.ts'
 
 const XML_REFERENCE = /&amp;((?:amp;)*(?:#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z\d]{0,31});)|&(?:#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z\d]{0,31});/g
 
@@ -9,6 +10,11 @@ const XML_REFERENCE = /&amp;((?:amp;)*(?:#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z\
 export function journeyGrammarText(authored: string): string {
   return authored.replace(XML_REFERENCE, (reference, doubled: string | undefined) => {
     const decoded = doubled === undefined ? decodeXML(reference) : `&${doubled}`
+    if (TERMINAL_CONTROL_RE.test(decoded)) throw syntaxError({
+      what: 'Journey text entity projects a terminal control character',
+      expectedForm: 'an entity that displays printable text',
+      example: 'Read &#9829;: 5: me',
+    })
     return encodeMermaidEntities(decoded, decoded)
   })
 }

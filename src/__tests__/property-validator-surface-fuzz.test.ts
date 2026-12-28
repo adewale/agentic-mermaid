@@ -190,6 +190,9 @@ const VERIFY_EXAMPLES: Partial<Record<string, string[]>> = {
   // Reduced counterexamples (V3, V4): a lone surrogate verified clean but did
   // not render; a sankey `%%` node and a requirement quote rendered but
   // verified as RENDER_FAILED (verify rendered the serialized form).
+  // Text no reader takes, on a line the drawing does not use: verify threw.
+  sequence: ['sequenceDiagram\n  branch:main#1;->>B: hi'],
+  journey: ['journey\n  section s\n  t: 5: me\n  accTitle: #1;', 'journey\n  title &#1;', 'journey\n  zz\n  title #1;'],
   packet: ['packet\n0-15: "a\uD800b"'],
   sankey: ['sankey-beta\n  "%%",B,10'],
   requirement: ['requirementDiagram\n  requirement r {\n    id: 1\n    text: a"b\n  }'],

@@ -7,6 +7,7 @@ import { USECASE_SOURCE_HOOKS } from './usecase-body.ts'
 import { AGENTFLOW_SOURCE_HOOKS } from './agentflow-body.ts'
 import { TREEVIEW_SOURCE_HOOKS } from './treeview-body.ts'
 import { SWIMLANE_SOURCE_HOOKS } from './swimlane-body.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { ZENUML_SOURCE_HOOKS } from './zenuml-body.ts'
@@ -836,7 +837,8 @@ function extractJourneyLabels(source: string): ExtractedLabel[] {
       if (part) out.push({ text: part, target: `line${lineIndex + 1}` })
     }
   }
-  walkJourneyLines(lines, headerIndex + 1, {
+  // The labels before a line whose text cannot be read; the render refuses it.
+  readOr(() => walkJourneyLines(lines, headerIndex + 1, {
     title: push,
     accTitle: push,
     accDescr: push,
@@ -845,7 +847,7 @@ function extractJourneyLabels(source: string): ExtractedLabel[] {
       push(text, lineIndex)
       for (const actor of actors) push(actor, lineIndex)
     },
-  })
+  }), undefined)
   return out
 }
 

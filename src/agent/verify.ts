@@ -1,3 +1,4 @@
+import { readOr } from '../shared/statement-reader.ts'
 import { frameContains, PRODUCER_ROUNDOFF, rectangleFromBox } from '../shared/frame-containment.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { canonicalWrapperConfig } from './wrapper-portability.ts'
@@ -1508,7 +1509,9 @@ function verifySequence(d: ValidDiagram & { body: SequenceBody }, cap: number, o
     const labels = (plugin?.extractLabels ?? extractLabelsGeneric)(opaqueLines.join('\n'))
     const seen = new Set<string>()
     for (const lbl of labels) {
-      const text = readSequenceText(lbl.text)
+      // The render refuses a line whose text cannot be read; that is reported.
+      const text = readOr(() => readSequenceText(lbl.text), null)
+      if (!text) continue
       const w = labelOverflowWarning(lbl.target, resolveLabelContent(text.value, text.content), cap)
       if (!w) continue
       const key = `${lbl.target}:${lbl.text}`
