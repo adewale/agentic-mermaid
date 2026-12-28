@@ -1,3 +1,7 @@
+import type { RouteDrawingData } from '../basalt/svg/route-graph-source.ts'
+import { ordinaryGraphicalStagingEligible } from '../graphical-staging-policy.ts'
+import { retainedRows } from '../shared/retained-layout.ts'
+import type { PositionedGraph } from '../types.ts'
 import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { isBuiltinDefaultBackend } from './backend.ts'
@@ -183,7 +187,10 @@ export function lazyOrdinaryCertification(request: ResolvedRenderRequest, layout
   const chosen = positionedDirectProducer(request, layout, true)
   if ('bypass' in chosen) {
     const certification = ordinarySceneCertification(request, layout)
-    return certification ? () => certification : undefined
+    if (!certification) return undefined
+    const proof = () => certification
+    proofBytes.set(proof, certification.issues.length * 1024)
+    return proof
   }
   const deferred: DeferredDirectPaint = {}
   const { header, extrema } = drawPositionedDirect(request, layout, chosen, false, deferred)
@@ -196,10 +203,52 @@ export function lazyOrdinaryCertification(request: ResolvedRenderRequest, layout
   const { textMeasurement } = chosen.plan
   const supported = !request.appearance.colors.shadow
   const scope = capturePerformanceExperimentScope()
-  return sharedProof(() => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
+  const proof = sharedProof(() => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
     const paint = withTextMeasurementExecution(textMeasurement, inspect)
     return composeGeometryCertification(directPaintProof({ header, extrema, paint }, labels, supported), uncertifiedLayout, layoutCost)
   }))))
+  // Projected marks retain label regions, prepared text and authored IDs.
+  const regions = (labels?.nodes.length ?? 0) + (labels?.labels?.length ?? 0)
+  proofBytes.set(proof, (deferred.fragmentBytes ?? Number.MAX_SAFE_INTEGER) + regions * 640)
+  return proof
+}
+
+// Only a number is attached to each existing factory. This index does not
+// keep either the factory or a second reference to its inputs alive.
+const proofBytes = new WeakMap<() => PaintLayoutCertification | undefined, number>()
+
+/** One pooled admission charge for both receipts. This is a conservative
+ * size proxy, not a hard JavaScript heap bound. It uses existing counts,
+ * never serializes the graph or walks fragment descendants. Shared strings
+ * are charged even when the engine interns or stores them as Latin-1. */
+export function estimatedProofBytes(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svg: string, lazy: () => PaintLayoutCertification | undefined): number {
+  const ordinary = proofBytes.get(lazy)
+  if (ordinary === undefined) return Number.MAX_SAFE_INTEGER
+  // Shared closures, header, paint allowance, retained certificate, cost
+  // receipt and any additional per-violation records.
+  const shared = 8192 + ordinary + (layout.uncertifiedLayout?.violations.length ?? 0) * 1024
+  if (!ordinaryGraphicalStagingEligible(request, 'flowchart', 'state', 'agentflow', 'swimlane')) return shared
+
+  // The staged producer can decline on first read. Until then it retains
+  // the selected rows, the resolved request and the secured SVG to compare.
+  const position = layout.positioned as PositionedGraph
+  const { drawing } = retainedRows<RouteDrawingData>(position, position.nodes)
+  const { nodes, edges, groups, notes, geometry } = drawing
+  // Family metadata, style, prepared blocks and row references. Geometry
+  // uses six box columns, two point columns and two path columns. Allow
+  // 16 bytes per numeric cell including array capacity and boxing.
+  const rows = (nodes.length + edges.length + groups.length + notes.length) * 1536
+  const columns = 16 * (6 * geometry.boxes.length + 2 * geometry.points.length + 2 * geometry.paths.length)
+  const source = request.source
+  // Resolved plan and options, normalized source views, line slots, source
+  // mappings, comments and wrapper metadata. Include the full SVG even if
+  // an ordinary output cache entry also holds the string.
+  const views = source.originalText.length + source.text.length + source.body.length + source.familyText.length
+    + source.familyBody.length + (source.authoredFamilyBody?.length ?? 0) + (source.wrapperSource?.length ?? 0)
+  const lines = source.lines.length + source.familyLines.length + (source.authoredFamilyLines?.length ?? 0)
+  const metadata = 16384 + lines * 64 + source.comments.length * 128 + source.initDirectives.length * 1024
+    + (source.cleanup?.changes.length ?? 0) * 512
+  return shared + rows + columns + metadata + 2 * (views + svg.length)
 }
 
 /** Release the fragments after either consumer has certified them. */

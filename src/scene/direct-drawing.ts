@@ -56,6 +56,8 @@ export interface DirectDrawing {
 /** Private handoff from verify's validated drawing to its deferred proof. */
 export interface DeferredDirectPaint {
   inspect?: () => ScenePaintGeometryInspection
+  /** Estimated bytes for the occurrence tree and its emitted strings. */
+  fragmentBytes?: number
 }
 
 /** Only the original built-in producers treat the factory result as opaque.
@@ -471,7 +473,14 @@ export function drawDirect(
   // builds its records as it draws and folds them.
   if (!certified) {
     const extrema = paintExtrema(paintHeader, parts)
-    if (deferred && privateGroups) deferred.inspect = deferredInspection(paintHeader, parts, emission, drawn, extrema)
+    if (deferred && privateGroups) {
+      deferred.inspect = deferredInspection(paintHeader, parts, emission, drawn, extrema)
+      // Existing composition totals count occurrences, including reused
+      // children. Allow 1.5 KiB for a mark, its typed fields and wrappers,
+      // plus two UTF-16 copies of the written markup (original and styled).
+      // This charges chunk indentation even when no joined string survives.
+      deferred.fragmentBytes = nodeCount * 1536 + Math.max(0, characters) * 4
+    }
     return { svg, header: paintHeader, preparedText, extrema, written: privateGroups }
   }
   const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
