@@ -150,6 +150,9 @@ const ER_READ_GENEROUSLY: ReadonlyArray<readonly [string, 'er' | 'opaque', strin
   ['erDiagram\n  A {\n    int id PK FK\n  }', 'er', '>id<', 'er_attribute_form', 3],
   ['erDiagram\n  A { int id "c" PK }', 'er', '>c<', 'er_attribute_form', 2],
   ['erDiagram\n  A\n  end', 'er', '>end<', 'er_keyword_name', 3],
+  // Mermaid reads these names as an accessibility statement before a `:`.
+  ['erDiagram\n  A ||--|| accTitle : x', 'er', '>accTitle<', 'er_keyword_name', 2],
+  ['erDiagram\n  A\n  B one to one ACCDESCR:::hot : x', 'er', '>ACCDESCR<', 'er_keyword_name', 3],
   ['erDiagram\n  A ||--o{ B : places order', 'er', '>places order<', 'er_label_words', 2],
   // Mermaid reads the label `x` and declares an entity `y`.
   ['erDiagram\n  A ||--o{ B : x"y"', 'er', '>x&quot;y&quot;<', 'er_label_words', 2],
@@ -189,6 +192,7 @@ describe('ER source Mermaid rejects, read generously', () => {
     'erDiagram\n  A {\n  int x "a\n  b %% c"\n  }',
     'erDiagram\n  A ||--o{ B : oneself',
     'erDiagram\n  A ||--o{ B : #35;x',
+    'erDiagram\n  accTitle[x]\n  A ||--|| "accTitle" : accDescr',
   ])('%j has nothing to report', async source => {
     await expectParity(source)
     expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])

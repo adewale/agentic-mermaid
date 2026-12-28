@@ -2662,6 +2662,24 @@ third way, `verify` reporting the refusal its ordinary drawing already finds, so
 and the render agree at no new cost. The owner's yes in the construct lane's and the timing
 machine's own sessions is still needed for their pushes.
 
+**95. The owner's yeses of 28 December, about 10:00 UTC ("Yes to the timing machine" and "Yes,
+record them and assign them").** (1) The timing machine may push later timing runs to
+`basalt-timing-results` without asking each time: results files only, that branch only, no
+force-push. (2) `verify` draws once (option C): the drawing `verify` makes is charged every
+budget the ordinary drawing is, so it is the ordinary drawing, and the second drawing added by
+`f3a8bc2fe` to decide whether verify may keep its outputs is deleted. Evidence: over the 656
+real diagrams, `verify` alone went from 1.02 to 1.15 of the pre-merge base at `f3a8bc2fe` and
+nowhere else, and is level with keeping off; the commit adds 655 ordinary drawings to `verify`,
+the both-receipts step and local Code Mode. Where the ordinary drawing would refuse, `verify`
+reports that refusal. (3) An ER declaration or relationship naming a subgraph is the subgraph,
+as Mermaid reads it; attributes on such a declaration are reported, not drawn (as merged at
+`21c793e97`). (4) Swimlane and AgentFlow report source Mermaid 12.2.0 rejects with
+`UNSUPPORTED_SYNTAX`, using each family's own Mermaid grammar, checked against the pinned
+reference, not Flowchart's rules (AgentFlow's lexer reads `%%` and `%` differently). (5)
+Byte-bounded lazy certification waits for the decision 94(8) profile; no prototype before it.
+(6) `verify` reports an ER name `accTitle` or `accDescr` written unquoted, which Mermaid
+rejects. The today-marker stays as decision 92(12) left it.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
