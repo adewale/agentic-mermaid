@@ -1,4 +1,6 @@
-import { countPolylineCrossings } from '../../../shared/edge-crossings.ts'
+import { nativeEnabled, observeNative } from '../../native-options.ts'
+import { placeArchitectureGrid } from './grid.ts'
+import { countPolylineCrossings, measureRouteContacts } from '../../../shared/edge-crossings.ts'
 import { architectureMarkerTerminal } from '../../../architecture/markers.ts'
 import { architectureIconFallbackBlock } from '../../../architecture/icon-layout.ts'
 import { assertArchitectureDiagramWork } from '../../../shared/family-work-limits.ts'
@@ -16,12 +18,9 @@ import { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionFace, 
 import { ROUTE_EPSILON, SPREAD_CONTACT_MARGIN, SPREAD_CONTACT_PITCH, ancestorFrameLines, architectureHeaderObstacles, architectureRouteObstacles, edgeMidpoint, groupsEdgeEntersOrLeaves, routeArchitectureEdge, routeClearsObstacles, runsAlongFrame, separateEdgeLabels, titleStrips, type ArchitectureCandidate, type FrameLine } from './route.ts'
 import { GROUP_EDGE_PAD, JUNCTION_PLACEMENT_PADDING, EMPTY_GROUP_BODY, ARCHITECTURE_TITLE_FONT_SIZE, ARCHITECTURE_TITLE_FONT_WEIGHT, TITLE_Y, EDGE_LABEL_PADDING, LABEL_CANVAS_MARGIN, TITLE_SIDE_PADDING } from './shared.ts'
 /**
- * Lay out an architecture diagram on Basalt: ELK placement on the slab
- * (place.ts), then the family stages moved from the original layout
- * (alignments, side constraints, group frames, titles, side-port routing
- * through the orthogonal router), which read and write the layout's slab
- * rows through the faces (positioned.ts). The Architecture layout of every
- * entry, SVG and terminal alike.
+ * Place on discrete tracks when the authored constraints permit it, or
+ * use ELK placement and family corrections. Both write the same slab and
+ * use the same side-port router, header checks and canvas calculation.
  */
 export function layoutArchitectureOnBasalt(
   diagram: ArchitectureDiagram,
@@ -58,89 +57,20 @@ function layoutArchitecture(
   const serviceText = new Map(diagram.services.map(service => [service.id, roleBlock(service.label, 'service')]))
   const groupText = new Map(diagram.groups.map(group => [group.id, roleBlock(group.label, 'group')]))
   const edgeText = diagram.edges.map(edge => edge.label === undefined ? undefined : roleBlock(edge.label, 'edge'))
-  const graph = architectureToMermaidGraph(diagram)
   const requestedHeaderMinimum = options.architecture?.visual?.groupHeaderHeight
   if (requestedHeaderMinimum !== undefined && (!Number.isFinite(requestedHeaderMinimum) || requestedHeaderMinimum <= 0)) throw new RangeError('Invalid Architecture group-header minimum')
   const reservedHeaderPadding = requestedHeaderMinimum === undefined ? undefined : Math.max(GROUP_EDGE_PAD, typography.groupPaddingY)
   const junctionDiameter = 2 * (typography.junctionOuterRadius ?? DEFAULT_ARCHITECTURE_VISUAL.junctionOuterRadius)
-  for (const [id, block] of serviceText) graph.nodes.get(id)!.label = block.text
   const iconTextBlocks = new Map(diagram.services.filter(service => service.iconText !== undefined).map(service => [service.id, preparePixelText(service.iconText!, {
     display: 'literal', fontSize: typography.serviceFontSize, fontWeight: 700,
   })]))
-  for (const [id, iconBlock] of iconTextBlocks) {
-    const labelBlock = serviceText.get(id)!
-    // Placement reserves the combined footprint; lowering retains two text
-    // blocks so literal icon text never acquires label formatting semantics.
-    graph.nodes.get(id)!.labelBlock = { ...labelBlock, width: labelBlock.width + iconBlock.width + (iconBlock.width ? 10 : 0), height: Math.max(labelBlock.height, iconBlock.height) }
-  }
-  // An empty group still owns a visible frame: give placement an unpainted
-  // body the width of its header, which no authored id (no colon) can name.
-  const emptyGroupBodies = new Map<string, { width: number; height: number }>()
-  const prepareGroup = (group: typeof graph.subgraphs[number]): void => {
-    group.label = groupText.get(group.id)!.text
-    if (requestedHeaderMinimum !== undefined) group.headerMinHeight = requestedHeaderMinimum
-    if (group.nodeIds.length === 0 && group.children.length === 0) {
-      const id = `empty-group:${group.id}`
-      graph.nodes.set(id, { id, label: '', shape: 'rectangle' })
-      group.nodeIds.push(id)
-      emptyGroupBodies.set(id, { width: Math.max(EMPTY_GROUP_BODY.width, groupText.get(group.id)!.width + (group.titleOffset ?? 0)), height: EMPTY_GROUP_BODY.height })
-    }
-    group.children.forEach(prepareGroup)
-  }
-  graph.subgraphs.forEach(prepareGroup)
-  graph.edges.forEach((edge, index) => { edge.label = edgeText[index]?.text })
-  const placementOptions = {
-    // Keep placement clearance separate from the drawn surface. Larger rings
-    // reserve their own footprint instead of borrowing State's fixed size.
-    nodeSizes: new Map([...diagram.junctions.map(junction => [junction.id, {
-      width: junctionDiameter + 2 * JUNCTION_PLACEMENT_PADDING,
-      height: junctionDiameter + 2 * JUNCTION_PLACEMENT_PADDING,
-    }] as const), ...emptyGroupBodies]),
-    padding: options.padding ?? 40,
-    nodeSpacing: options.nodeSpacing ?? ARCHITECTURE_DEFAULT_NODE_SPACING,
-    layerSpacing: options.layerSpacing ?? ARCHITECTURE_DEFAULT_LAYER_SPACING,
-    // The graph's temporary routes do not describe the side-constrained paths
-    // below. Their cosmetic score cannot rank Architecture's final artifact.
-    compareRoutePreferences: false,
-    styleFace: metrics ? {
-      node: {
-        fontSize: metrics.serviceFontSize,
-        fontWeight: metrics.serviceFontWeight,
-        letterSpacing: metrics.serviceLetterSpacing,
-        textTransform: undefined,
-        paddingX: metrics.servicePaddingX,
-        paddingY: metrics.servicePaddingY,
-        cornerRadius: metrics.serviceCornerRadius,
-        lineWidth: metrics.serviceLineWidth,
-      },
-      edge: {
-        fontSize: metrics.edgeFontSize,
-        fontWeight: metrics.edgeFontWeight,
-        letterSpacing: metrics.edgeLetterSpacing,
-        textTransform: undefined,
-        lineWidth: metrics.edgeLineWidth,
-        bendRadius: metrics.edgeBendRadius,
-      },
-      group: {
-        fontSize: metrics.groupFontSize,
-        fontWeight: metrics.groupFontWeight,
-        letterSpacing: metrics.groupLetterSpacing,
-        fontFamily: metrics.groupFont,
-        textTransform: undefined,
-        paddingX: metrics.groupPaddingX,
-        paddingY: metrics.groupPaddingY,
-        cornerRadius: metrics.groupCornerRadius,
-        lineWidth: metrics.groupLineWidth,
-      },
-    } : undefined,
-  }
   const servicesById = new Map(diagram.services.map((service) => [service.id, service]))
   const groupsById = new Map(diagram.groups.map((group) => [group.id, group]))
   const junctionsById = new Map(diagram.junctions.map((junction) => [junction.id, junction]))
 
   // Selection owns the completed family artifact. A raw placement cannot
   // publish success before its alignments, contacts and headers have passed.
-  const finish = (layout: ArchitectureLayout, positioned: ArchitecturePlacement): PositionedArchitectureDiagram => {
+  const finish = (layout: ArchitectureLayout, positioned: ArchitecturePlacement, grid = false): PositionedArchitectureDiagram => {
     const { slab, services, junctions } = layout
     const serviceBounds = new Map<string, ArchitectureServiceFace>()
     const junctionBounds = new Map<string, ArchitectureJunctionFace>()
@@ -178,7 +108,7 @@ function layoutArchitecture(
     // order and before group bounds/architecture routes are frozen. Directive
     // order seeds the free-axis positions; complete-component gap repair then
     // preserves visibility when row and column requests intersect.
-    applyArchitectureAlignments(
+    if (!grid || diagram.alignments.length > 1) applyArchitectureAlignments(
       diagram,
       services,
       junctions,
@@ -207,7 +137,7 @@ function layoutArchitecture(
       return [group.id, extent ? { left: extent.left - group.x, right: group.x + group.width - extent.right } : undefined] as const
     }))
     const labelPadding = typography.groupLabelPaddingX ?? DEFAULT_ARCHITECTURE_VISUAL.groupLabelPaddingX
-    const sideConstraintsChanged = applyArchitectureSideConstraints(
+    const sideConstraintsChanged = (!grid || diagram.alignments.length > 1) && applyArchitectureSideConstraints(
       diagram,
       services,
       junctions,
@@ -531,8 +461,117 @@ function layoutArchitecture(
     if (titleText) layout.title = { text: titleText, block: titleBlock, anchor: slab.appendPoint({ owner: slab.boxes.owner[layout.canvas]!, role: 'text-anchor', x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2 }) }
     return positionedArchitectureView(layout, readRows)
   }
+  if (nativeEnabled('architecture') && routed) {
+    if (!options.graphLayout && !options.architecture?.visual && !iconTextBlocks.size && diagram.edges.length &&
+      (options.layerSpacing ?? ARCHITECTURE_DEFAULT_LAYER_SPACING) === ARCHITECTURE_DEFAULT_LAYER_SPACING &&
+      (options.nodeSpacing ?? ARCHITECTURE_DEFAULT_NODE_SPACING) === ARCHITECTURE_DEFAULT_NODE_SPACING &&
+      !diagram.edges.some(edge => edge.label || edge.source.id === edge.target.id)) {
+      const layout = createArchitectureLayout(diagram)
+      const grid = placeArchitectureGrid(diagram, layout, typography, serviceText, groupText,
+        options.nodeSpacing ?? ARCHITECTURE_DEFAULT_NODE_SPACING, options.layerSpacing ?? ARCHITECTURE_DEFAULT_LAYER_SPACING,
+        options.padding ?? 40, junctionDiameter)
+      if (grid) {
+        try {
+          const result = finish(layout, grid, true)
+          if (cleanGridRoutes(result)) {
+            observeNative('architecture', 'used')
+            return result
+          }
+        } catch (error) {
+          if (!(error instanceof LayoutCertificationError)) throw error
+        }
+      }
+    }
+    observeNative('architecture', 'fallback')
+  }
+  const graph = architectureToMermaidGraph(diagram)
+  for (const [id, block] of serviceText) graph.nodes.get(id)!.label = block.text
+  for (const [id, iconBlock] of iconTextBlocks) {
+    const labelBlock = serviceText.get(id)!
+    // Placement reserves the combined footprint; lowering retains two text
+    // blocks so literal icon text never acquires label formatting semantics.
+    graph.nodes.get(id)!.labelBlock = { ...labelBlock, width: labelBlock.width + iconBlock.width + (iconBlock.width ? 10 : 0), height: Math.max(labelBlock.height, iconBlock.height) }
+  }
+  // An empty group still owns a visible frame: give placement an unpainted
+  // body the width of its header, which no authored id (no colon) can name.
+  const emptyGroupBodies = new Map<string, { width: number; height: number }>()
+  const prepareGroup = (group: typeof graph.subgraphs[number]): void => {
+    group.label = groupText.get(group.id)!.text
+    if (requestedHeaderMinimum !== undefined) group.headerMinHeight = requestedHeaderMinimum
+    if (group.nodeIds.length === 0 && group.children.length === 0) {
+      const id = `empty-group:${group.id}`
+      graph.nodes.set(id, { id, label: '', shape: 'rectangle' })
+      group.nodeIds.push(id)
+      emptyGroupBodies.set(id, { width: Math.max(EMPTY_GROUP_BODY.width, groupText.get(group.id)!.width + (group.titleOffset ?? 0)), height: EMPTY_GROUP_BODY.height })
+    }
+    group.children.forEach(prepareGroup)
+  }
+  graph.subgraphs.forEach(prepareGroup)
+  graph.edges.forEach((edge, index) => { edge.label = edgeText[index]?.text })
+  const placementOptions = {
+    // Keep placement clearance separate from the drawn surface. Larger rings
+    // reserve their own footprint instead of borrowing State's fixed size.
+    nodeSizes: new Map([...diagram.junctions.map(junction => [junction.id, {
+      width: junctionDiameter + 2 * JUNCTION_PLACEMENT_PADDING,
+      height: junctionDiameter + 2 * JUNCTION_PLACEMENT_PADDING,
+    }] as const), ...emptyGroupBodies]),
+    padding: options.padding ?? 40,
+    nodeSpacing: options.nodeSpacing ?? ARCHITECTURE_DEFAULT_NODE_SPACING,
+    layerSpacing: options.layerSpacing ?? ARCHITECTURE_DEFAULT_LAYER_SPACING,
+    // The graph's temporary routes do not describe the side-constrained paths
+    // below. Their cosmetic score cannot rank Architecture's final artifact.
+    compareRoutePreferences: false,
+    styleFace: metrics ? {
+      node: {
+        fontSize: metrics.serviceFontSize,
+        fontWeight: metrics.serviceFontWeight,
+        letterSpacing: metrics.serviceLetterSpacing,
+        textTransform: undefined,
+        paddingX: metrics.servicePaddingX,
+        paddingY: metrics.servicePaddingY,
+        cornerRadius: metrics.serviceCornerRadius,
+        lineWidth: metrics.serviceLineWidth,
+      },
+      edge: {
+        fontSize: metrics.edgeFontSize,
+        fontWeight: metrics.edgeFontWeight,
+        letterSpacing: metrics.edgeLetterSpacing,
+        textTransform: undefined,
+        lineWidth: metrics.edgeLineWidth,
+        bendRadius: metrics.edgeBendRadius,
+      },
+      group: {
+        fontSize: metrics.groupFontSize,
+        fontWeight: metrics.groupFontWeight,
+        letterSpacing: metrics.groupLetterSpacing,
+        fontFamily: metrics.groupFont,
+        textTransform: undefined,
+        paddingX: metrics.groupPaddingX,
+        paddingY: metrics.groupPaddingY,
+        cornerRadius: metrics.groupCornerRadius,
+        lineWidth: metrics.groupLineWidth,
+      },
+    } : undefined,
+  }
   return runElkGraphBackend(options, () => {
     const layout = createArchitectureLayout(diagram)
     return finish(layout, placeArchitectureGraph(graph, { ...placementOptions, preserveSubgraphChildOrder: true }, layout))
   })
+}
+
+
+/** A grid proposal is accepted only if each connector takes a direct
+ * channel, with no obstacle detour, false junction or crossing. */
+function cleanGridRoutes(drawing: PositionedArchitectureDiagram): boolean {
+  const routes = []
+  for (const edge of drawing.edges) {
+    const points = edge.points
+    const horizontal = (side: string): boolean => side === 'L' || side === 'R'
+    const bends = horizontal(edge.source.side) === horizontal(edge.target.side) ? 2 : 1
+    if (edge.placement !== 'satisfied' || !edge.obstacleFree || points.length > 2 + bends) return false
+    routes.push({ points, ends: [edge.source.id, edge.target.id] as const })
+  }
+  if (countPolylineCrossings(routes)) return false
+  const contacts = measureRouteContacts(routes)
+  return !contacts.touches && !contacts.overlaps
 }
