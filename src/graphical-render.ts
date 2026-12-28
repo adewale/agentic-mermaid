@@ -286,7 +286,7 @@ function renderResolvedMermaidSVG(
 ): ResolvedGraphicalExecution {
   const result = staged?.(request, securityDiagnostics)
   if (result) return result
-  const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request))
+  const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request, !consumeLayout))
   consumeLayout?.consume(request, layout)
   return renderPositionedMermaidSVG(request, layout, securityDiagnostics)
 }

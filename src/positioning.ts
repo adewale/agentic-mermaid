@@ -8,6 +8,13 @@ import { layoutDebugEnvIdentity } from './layout/debug-env.ts'
 // layout JSON, verification, certificates and quality projections cannot
 // silently reconstruct a smaller option object.
 
+import type { PositionedArchitectureDiagram } from './architecture/types.ts'
+import { withArchitectureRows } from './basalt/families/architecture/rows.ts'
+import { checkArchitectureRows } from './basalt/families/architecture/check-rows.ts'
+import { nativeEnabled } from './basalt/native-options.ts'
+import { graphicalStagingEligible } from './graphical-staging-policy.ts'
+import { sceneAssertionsEnabled } from './scene/assertions.ts'
+import { certificationAsked } from './shared/certification-ask.ts'
 import type { FamilyLayoutResult, FamilyPositionedProjectionOptions, FamilyPositionedView } from './agent/families.ts'
 import type { FamilyLayoutContext } from './agent/family-registry.ts'
 import type { FamilyId } from './agent/types.ts'
@@ -54,8 +61,8 @@ export function positionResolvedFamily(familyId: FamilyId, request: ResolvedRend
 }
 
 /** Private render adapter: a family may lay out a smaller drawing artifact. */
-export function positionFamilyForDirectRender(request: ResolvedRenderRequest): FamilyLayoutResult {
-  return positionFamily(resolvedRenderExecutionPlanOf(request).family.id, request, request.source, {}, true)
+export function positionFamilyForDirectRender(request: ResolvedRenderRequest, allowRows = false): FamilyLayoutResult {
+  return positionFamily(resolvedRenderExecutionPlanOf(request).family.id, request, request.source, {}, true, allowRows)
 }
 
 /** The family's layout hooks and the strategy its final check reports. */
@@ -121,8 +128,10 @@ export function resolvedRequestKey(request: ResolvedRenderRequest): { readonly k
   return key.length <= 65536 ? { key } : { bypass: 'key-limit' }
 }
 
-function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, privateDrawing: boolean): FamilyLayoutResult {
+function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, source: Readonly<NormalizedMermaidSource>, projectionOptions: FamilyPositionedProjectionOptions, privateDrawing: boolean, allowRows = false): FamilyLayoutResult {
   const { executionPlan, descriptor, certifyFinal, strategy, drawing } = familyLayoutPolicy(familyId, request, privateDrawing)
+  const rows = allowRows && privateDrawing && familyId === 'architecture' && nativeEnabled('rows')
+    && graphicalStagingEligible(request, 'architecture') && !sceneAssertionsEnabled(request) && !certificationAsked(request)
   const position = () => withTextMeasurementExecution(executionPlan.textMeasurement, () => {
     const role = request.output === 'ascii' || request.output === 'unicode' || request.output === 'html' ? 'companion' : 'primary'
     const produced: GraphLayoutDecision[] = []
@@ -138,6 +147,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
         retainRequestGraphLayoutDecision(request, decision, role)
       }, () => {
         const context = effectiveFamilyLayoutContext(request, source)
+        if (rows) return withArchitectureRows(() => descriptor.layout!(context), context.source)
         return drawing ? drawing(context) : descriptor.layout!(context)
       }),
     ) }
@@ -152,6 +162,13 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       // Report layout safety draws drawable failures with an uncertified
       // receipt (merged with the graph candidate loop's); strict refuses.
       withFinalFamilyCheck(strategy, () => {
+        if (rows) {
+          const violations = checkArchitectureRows(result.positioned as PositionedArchitectureDiagram)
+          const uncertified = finalFamilyReceipt(request, strategy, violations, () => {}, () => graphUncertifiedReceipt(result.positioned))
+          if (uncertified) result.uncertifiedLayout = uncertified
+          else delete result.uncertifiedLayout
+          return
+        }
         const view = descriptor.projectPositioned!({ positioned: result.positioned, options: projectionOptions })
         const violations = assessRenderedLayoutHardViolations({ ...view, kind: familyId })
         const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned))
