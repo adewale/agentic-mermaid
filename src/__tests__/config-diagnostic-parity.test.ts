@@ -23,10 +23,10 @@ describe('family config diagnostics have one schema-owned contract', () => {
   ] as const)('spacing past the Scene extent is a config refusal: %s', (_, source, renderOptions, field) => {
     const failures = verifyMermaid(source, { renderOptions }).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
     if (field) {
-      expect(failures.map(warning => [warning.code, warning.field])).toEqual([['INEFFECTIVE_CONFIG', field]])
+      expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field })])
       expect(renderMermaidSVG(source)).toContain('<svg')
     } else {
-      expect(failures.map(warning => warning.code)).toEqual(['RENDER_FAILED'])
+      expect(failures).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config' })])
       let thrown: unknown
       try { renderMermaidSVG(source, renderOptions) } catch (error) { thrown = error }
       expect(renderErrorOrigin(thrown)).toBe('config')
