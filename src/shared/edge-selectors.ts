@@ -15,12 +15,17 @@ export function edgeEndpointSelectors(edges: readonly SelectableEdge[]): string[
   })
 }
 
-/** Authored identities take precedence over generated endpoint aliases. */
+/** Authored identities take precedence over generated selectors, and an
+ * occurrence selector `A->B#k` over an alias `A->B`. A node id may end in
+ * `#<digits>`, so the alias of the pair A->`B#1` is spelled like the second
+ * A->B edge's selector; that spelling selects the second A->B edge. Occurrence
+ * selectors are unique: the digits after the last `#` are the occurrence. */
 export function edgeSelectorIndices(edges: readonly SelectableEdge[]): Map<string, number> {
-  const indices = new Map<string, number>()
-  edgeEndpointSelectors(edges).forEach((selector, index) => {
-    indices.set(selector, index)
-    if (selector.endsWith('#0')) indices.set(selector.slice(0, -2), index)
+  const indices = new Map<string, number>(), selectors = edgeEndpointSelectors(edges)
+  selectors.forEach((selector, index) => indices.set(selector, index))
+  selectors.forEach((selector, index) => {
+    const alias = selector.slice(0, -2)
+    if (selector.endsWith('#0') && !indices.has(alias)) indices.set(alias, index)
   })
   // Match the first authored identity, as mutation historically does, even
   // when another edge's generated alias has the same spelling.

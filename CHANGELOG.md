@@ -22,6 +22,11 @@ read **Breaking changes** before upgrading.
   (and bundle names built from them) of the same 174, change only in these
   names; 21 `verifyMermaid` results
   change only `A->B#0` to `A->B`. Architecture edges keep their ids.
+  A node id may end in `#<digits>`: beside `A --> B`, `A --> B` and
+  `A --> B#1`, the name `A->B#1` now selects the second A->B edge in every
+  edit operation and layout hint, as every surface names it, and the edge to
+  `B#1` is `A->B#1#0`. Before, `A->B#1` selected the edge to `B#1`, the SVG
+  wrote that name twice and the ASCII render threw.
 
 - **Default CLI and MCP render output no longer carries a layout certificate.**
   A render computes its paint or terminal certificate only when a caller

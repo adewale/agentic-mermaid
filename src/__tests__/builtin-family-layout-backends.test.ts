@@ -180,6 +180,7 @@ test.each<{ source: string; names: string[] }>([
   { source: 'flowchart LR\nA node-shape:A@--> B', names: ['node-shape:A'] },
   { source: 'flowchart LR\nA --> B\nA edge:A@--> B', names: ['A->B', 'edge:A'] },
   { source: 'flowchart LR\nA --> B#1\nA --> B\nA --> B', names: ['A->B#1#0', 'A->B', 'A->B#1'] },
+  { source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] },
   // Node A keeps the id A, so the link is named by its endpoints.
   { source: 'flowchart LR\nA A@--> B', names: ['A->B'] },
   { source: 'stateDiagram-v2\nA --> B\nA --> B\nB --> B', names: ['A->B', 'A->B#1', 'B->B'] },
