@@ -19,12 +19,14 @@ interface FamilyReading {
   /** For each line, the last line its text runs on to: none up to there is a
    * directive. Undefined where that is each line itself. */
   ends?: readonly number[]
-  statements: readonly FamilyStatement[]
+  /** Null where the reader refuses the source: its parse reports that, and no
+   * line is known to be anything but the family's. */
+  statements: readonly FamilyStatement[] | null
 }
 
 /** One source's reading, which its normalization, comments, source map and
  * parser each ask for. */
-const READINGS = new RequestLocalMap<string, Map<unknown, readonly FamilyStatement[]>>()
+const READINGS = new RequestLocalMap<string, Map<unknown, FamilyReading['statements']>>()
 
 /** Asks nothing of a source without either word, which holds no directive. */
 function readFamily(family: Family, lines: readonly string[], known?: readonly number[]): FamilyReading {
@@ -32,9 +34,13 @@ function readFamily(family: Family, lines: readonly string[], known?: readonly n
   const ends = known ?? withoutParserObservation(() => family.statementEnds?.(lines))
   if (!family.statements) return { ends, statements: [] }
   // Not the parse a caller observes, nor the one that reports a refusal.
-  const text = lines.join('\n'), read = READINGS.get(text) ?? new Map<unknown, readonly FamilyStatement[]>()
-  const statements = read.get(family.statements) ?? withoutParserObservation(() => readOr(() => family.statements!(lines, ends), []))
-  READINGS.set(text, read.set(family.statements, statements))
+  const text = lines.join('\n'), read = READINGS.get(text) ?? new Map<unknown, FamilyReading['statements']>()
+  let statements = read.get(family.statements)
+  if (statements === undefined) {
+    statements = withoutParserObservation(() => readOr(() => family.statements!(lines, ends), null))
+    READINGS.set(text, read.set(family.statements, statements))
+  }
+  if (!statements) return { ends, statements }
   const reach = ends ? [...ends] : lines.map((_, line) => line)
   for (const { line, endLine, own } of statements) if (own && endLine > reach[line]!) reach[line] = endLine
   return { ends: reach, statements }
@@ -59,7 +65,7 @@ function statementsByLine(statements: readonly FamilyStatement[]): Map<number, F
 
 /** `lines` cut where the family takes a `;` for a line break, or as they are. */
 export function packedStatementLines(family: Family, lines: string[]): string[] {
-  const at = statementsByLine(readFamily(family, lines).statements.filter(({ endColumn }) => endColumn !== undefined))
+  const at = statementsByLine((readFamily(family, lines).statements ?? []).filter(({ endColumn }) => endColumn !== undefined))
   return at.size === 0 ? lines : lines.flatMap((text, line) => at.get(line)?.map(({ column, endColumn }) => text.slice(column, endColumn)) ?? [text])
 }
 
@@ -68,6 +74,7 @@ export function packedStatementLines(family: Family, lines: string[]): string[] 
 export function colonlessAccessibilityLines(lines: readonly string[], family: Family): { ends?: readonly number[]; found: Array<{ line: number; column: number }> } {
   const { ends, statements } = readFamily(family, lines)
   const found: Array<{ line: number; column: number }> = []
+  if (!statements) return { ends, found }
   const at = statementsByLine(statements)
   for (let index = 0; index < lines.length; index++) {
     const directive = parseAccessibilityDirective(lines, index)

@@ -370,7 +370,7 @@ function renderAttribute<T>(
 
   // Comment (right-aligned in its column, as Mermaid draws it after the name)
   if (attr.comment) {
-    const comment = erCommentText(attr.comment, attr.commentContent)
+    const comment = sanitizeDisplayLines(erCommentText(attr.comment, attr.commentContent))
     rowNodes.push(marks.text({
       id: `${attrId}:comment`,
       role: 'attribute',

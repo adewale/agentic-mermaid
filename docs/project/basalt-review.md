@@ -5387,7 +5387,7 @@ Response:
 - Suggested change: a refusal is not "no statements": `readOr(..., null)` (cached too), and `colonlessAccessibilityLines` returns `found: []` on a refusal, so the family's own parse reports it, as at 4943c5661. Reviewer A applied this (about six lines) in a scratch copy: 10,980 accessibility-mix sources across Sequence, Class, C4, ER, Block, Flowchart, State, Kanban, Mindmap, Journey and Gantt match 4943c5661 apart from the 24 intended Journey verify fixes.
 - How to confirm: a row at the colon-writing boundary beside the `accTitle Sales` ER rows: the source above draws entity B and has no `<title>`. Fails at 5cc77688d.
 
-Response:
+Response: fixed. A refusal is `null`, not an empty list, and is cached as such (`readFamily` in accessibility-colon.ts). `colonlessAccessibilityLines` then finds nothing and `packedStatementLines` cuts nothing, so every line stays the family's and its parse reports the refusal, as at 4943c5661. Red on 822cc52f9, green now: both sources of the evidence, in section-a-render-contract.test.ts, keep their second entity and get no title. The 11,808 insertion sources give the same counts (0 newly refused).
 
 ### R66-3. Minor. Describing a Block diagram as JSON or a tree throws on a label entity, including a source that renders
 
@@ -5397,7 +5397,7 @@ Response:
 - Suggested change: describe never throws on text a reader refuses: use the stored authored label, or read it as `readOr` does for verify, at the Block tree projection.
 - How to confirm: `block\nA["&#1;"]` and `block\nA["#1;"]` in a describe-total check (the validator fuzz examples): they return JSON. Throw at 5cc77688d.
 
-Response:
+Response: fixed with the describe fold-in, by one rule: text a read-back surface cannot read as drawn stands as written. Block ids and labels, ER entity names and Sequence payloads each apply it where describe and the facts read them. The validator fuzz now runs `describeMermaid`, `describeMermaidTree`, `describeMermaidFacts` and `analyzeMermaid` on every source of every family that parses, with this finding's sources among its examples; Block, ER and Sequence fail on 822cc52f9. 20,458 variants of real diagrams and 19,149 generated sources: 0 throws.
 
 ### R66-4. Minor. ER: verify reports RENDER_FAILED for an attribute comment the default render draws
 
@@ -5407,4 +5407,4 @@ Response:
 - Suggested change: one judgement for control characters in ER text: the attribute-comment reader refuses the decoded control character as it does `#1;`, so render and verify agree.
 - How to confirm: the source in `VERIFY_EXAMPLES.er` in `src/__tests__/property-validator-surface-fuzz.test.ts`. Fails at 5cc77688d.
 
-Response:
+Response: fixed, the other way round from the suggestion. ER's relation labels, entity names and aliases already draw a decoded control character as `?` and verify clean, through the display rule all families share (`sanitizeDisplayLines`); only the attribute comment gave the Scene its raw text. It now goes through the same rule, so render, verify and strict layout agree and no source that drew is refused. `#1;` is still refused in every ER text. The source is in `VERIFY_EXAMPLES.er`; the same source with the raw character is clean too.

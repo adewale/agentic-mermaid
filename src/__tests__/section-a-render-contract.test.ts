@@ -798,6 +798,16 @@ xychart-beta
     expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
   })
 
+  // The raw text holds an entity ER's reader refuses; the render reads it decoded.
+  test.each([
+    ['erDiagram\nA {\n  string x "first\naccTitle y"\n}\nENTITY-B {\n  int n "tab&#9;here"\n}', 'ENTITY-B'],
+    ['erDiagram\nA {\n  int n "c&#9;d"\n}\naccTitle ||--o{ ENTITY-B : has', 'ENTITY-B'],
+  ])('an entity refused in one line of %j loses no other', (source, entity) => {
+    const svg = renderMermaidSVG(source)
+    expect(svg).toContain(`>${entity}<`)
+    expect(svg).not.toMatch(/<title id=/)
+  })
+
   test('a class keeps its accTitle member beside the diagram title through a rewrite', () => {
     const parsed = parseRegisteredMermaid('classDiagram\nclass A {\n  accTitle: String\n  accDescr {\n    About A\n  }\n  +a\n}\naccTitle: Real title')
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
