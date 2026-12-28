@@ -1,0 +1,38 @@
+REPORT: edge-names and the LayerReuse deletion cost nothing measurable. a41e487ba against 20d76c880 is within 1% in every step on Node and Bun, peak memory is level, and the output differs only as expected.
+
+Method: 656 real diagrams, both commits twinned, 4 rounds, arm order shuffled per diagram, fresh processes per round, BUN_OPTIONS unset, Node 24.19.0 and Bun, 1-min load <=1.0 before each run, unminified source bundles. No errors. Ratios are time(a41e487ba)/time(20d76c880); above 1 = slower.
+
+1. TIME, geomean [95%] and total
+                 Node                          Bun
+SVG render   0.994 [0.979, 1.009]        0.998 [0.974, 1.029]
+verify       1.002 [0.985, 1.014]        1.008 [0.986, 1.031]
+receipts     1.005 [0.994, 1.020]        1.004 [0.986, 1.026]
+terminal     0.997 [0.976, 1.023]        1.002 [0.981, 1.027]
+Totals, Node: 0.989, 0.999, 1.009, 1.007. Bun: 1.007, 1.008, 1.003, 0.998. All total intervals include 1.
+Same-commit pairs: 0.995 to 1.012, all intervals include 1.
+Narrower interval, over per-diagram medians (as in the terminal-budget report):
+SVG render   0.994 [0.988, 0.999]        0.998 [0.991, 1.005]
+verify       1.002 [0.997, 1.007]        1.008 [1.004, 1.013]
+receipts     1.005 [1.001, 1.009]        1.004 [0.999, 1.009]
+terminal     0.997 [0.989, 1.005]        1.002 [0.998, 1.006]
+By that interval three cells miss 1, all by under 1%: Node SVG faster, Node receipts and Bun verify slower. But so do two same-commit pairs (a41e487ba terminal: Node 1.012, Bun 1.010), so I would not claim a real change of this size either way.
+
+2. PEAK RSS, one process running all 656, median of 5 (range), MB; the two commits ran side by side, one process each
+                      20d76c880              a41e487ba
+Node SVG render    411.2 (408.1-415.0)    416.1 (409.4-420.0)
+Node verify        490.0 (482.1-499.4)    494.0 (479.6-512.2)
+Node receipts      708.7 (680.3-713.1)    684.1 (670.6-705.4)
+Node terminal      460.0 (457.8-470.3)    461.0 (457.0-465.0)
+Bun SVG render     440.3 (438.5-445.0)    438.6 (433.6-443.5)
+Bun verify         535.3 (533.0-538.2)    534.5 (531.1-547.3)
+Bun receipts       675.9 (667.4-680.8)    666.3 (660.5-701.7)
+Bun terminal       398.4 (370.6-412.2)    394.9 (379.1-412.1)
+Every pair of ranges overlaps.
+
+3. OUTPUT, identical of 656 (Node, untimed)
+SVG 482. In the other 174, 1,155 data-id values change, every one by the rule edge:A->B#0 to A->B (and #n kept for later edges). The only other change is each SVG's own am-... scope class, a hash of its content, in the class attribute and the style block. No geometry, text or tag differs.
+verify 635. The other 21 differ only by A->B#0 becoming A->B.
+Layout JSON 656. Layout receipt 656. ASCII text 656.
+SVG receipt 482. The other 174 are the same count as the changed SVGs; I looked at the first difference in two of them (graphicalProjectionDigest) and did not check the rest field by field.
+ASCII receipt 655: xmiksay-mermaid-397 counts 197,050 budget operations instead of 197,051. Not in the changelog; the drawn text is the same. I did not trace it.
+174 and 21 match the changelog. I did not compare the ASCII region ids or the hand-drawn C4 certificate it also mentions.

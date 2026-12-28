@@ -1,0 +1,138 @@
+START bun t99.ts node svg 4 e-node-svg.json  19:30:45 up 2 min,  0 user,  load average: 0.93, 0.43, 0.17
+node svg round 1 19:31:16
+node svg round 2 19:31:47
+node svg round 3 19:32:19
+node svg round 4 19:32:50
+errors {} drift {} same hash as headA {"ebaseA":482,"ebaseB":482,"eheadA":656,"eheadB":656}
+exit 0 END  19:32:50 up 4 min,  0 user,  load average: 1.66, 0.85, 0.35
+START bun t99.ts node verify 4 e-node-verify.json  19:33:20 up 5 min,  0 user,  load average: 1.00, 0.77, 0.34
+node verify round 1 19:34:08
+node verify round 2 19:34:58
+node verify round 3 19:35:49
+node verify round 4 19:36:41
+errors {} drift {} same hash as headA {"ebaseA":635,"ebaseB":635,"eheadA":656,"eheadB":656}
+exit 0 END  19:36:41 up 8 min,  0 user,  load average: 1.68, 1.19, 0.60
+START bun t99.ts node receipts 4 e-node-receipts.json  19:37:21 up 9 min,  0 user,  load average: 0.97, 1.07, 0.58
+node receipts round 1 19:38:49
+node receipts round 2 19:40:17
+node receipts round 3 19:41:47
+node receipts round 4 19:43:12
+errors {} drift {} same hash as headA {"ebaseA":482,"ebaseB":482,"eheadA":656,"eheadB":656}
+exit 0 END  19:43:12 up 14 min,  0 user,  load average: 1.70, 1.43, 0.91
+START bun t99.ts node term 4 e-node-term.json  19:43:47 up 15 min,  0 user,  load average: 0.95, 1.27, 0.87
+node term round 1 19:44:15
+node term round 2 19:44:46
+node term round 3 19:45:17
+node term round 4 19:45:52
+errors {} drift {} same hash as headA {"ebaseA":656,"ebaseB":656,"eheadA":656,"eheadB":656}
+exit 0 END  19:45:52 up 17 min,  0 user,  load average: 1.06, 1.25, 0.93
+START bun t99.ts bun svg 4 e-bun-svg.json  19:45:57 up 17 min,  0 user,  load average: 0.98, 1.23, 0.92
+bun svg round 1 19:46:35
+bun svg round 2 19:47:10
+bun svg round 3 19:47:43
+bun svg round 4 19:48:16
+errors {} drift {} same hash as headA {"ebaseA":482,"ebaseB":482,"eheadA":656,"eheadB":656}
+exit 0 END  19:48:16 up 19 min,  0 user,  load average: 1.31, 1.34, 1.01
+START bun t99.ts bun verify 4 e-bun-verify.json  19:48:36 up 20 min,  0 user,  load average: 0.94, 1.25, 0.99
+bun verify round 1 19:49:25
+bun verify round 2 19:50:14
+bun verify round 3 19:51:02
+bun verify round 4 19:51:52
+errors {} drift {} same hash as headA {"ebaseA":635,"ebaseB":635,"eheadA":656,"eheadB":656}
+exit 0 END  19:51:52 up 23 min,  0 user,  load average: 1.81, 1.67, 1.21
+START bun t99.ts bun receipts 4 e-bun-receipts.json  19:52:32 up 24 min,  0 user,  load average: 0.93, 1.46, 1.16
+bun receipts round 1 19:54:05
+bun receipts round 2 19:55:37
+bun receipts round 3 19:57:09
+bun receipts round 4 19:58:36
+errors {} drift {} same hash as headA {"ebaseA":482,"ebaseB":482,"eheadA":656,"eheadB":656}
+exit 0 END  19:58:36 up 30 min,  0 user,  load average: 1.73, 1.72, 1.39
+START bun t99.ts bun term 4 e-bun-term.json  19:59:11 up 30 min,  0 user,  load average: 0.96, 1.53, 1.33
+bun term round 1 19:59:39
+bun term round 2 20:00:07
+bun term round 3 20:00:34
+bun term round 4 20:01:02
+errors {} drift {} same hash as headA {"ebaseA":656,"ebaseB":656,"eheadA":656,"eheadB":656}
+exit 0 END  20:01:02 up 32 min,  0 user,  load average: 1.29, 1.49, 1.34
+TDONE
+RSS node {"b":"ehead","mode":"svg","maxRssMB":416.12890625}
+RSS node {"b":"ebase","mode":"svg","maxRssMB":411.19921875}
+RSS node {"b":"ebase","mode":"verify","maxRssMB":487.80859375}
+RSS node {"b":"ehead","mode":"verify","maxRssMB":490.74609375}
+RSS node {"b":"ebase","mode":"receipts","maxRssMB":709.24609375}
+RSS node {"b":"ehead","mode":"receipts","maxRssMB":684.0625}
+RSS node {"b":"ehead","mode":"term","maxRssMB":461.96875}
+RSS node {"b":"ebase","mode":"term","maxRssMB":470.296875}
+RSS bun {"b":"ebase","mode":"svg","maxRssMB":438.546875}
+RSS bun {"b":"ehead","mode":"svg","maxRssMB":437.98828125}
+RSS bun {"b":"ehead","mode":"verify","maxRssMB":547.27734375}
+RSS bun {"b":"ebase","mode":"verify","maxRssMB":534.4765625}
+RSS bun {"b":"ehead","mode":"receipts","maxRssMB":701.7265625}
+RSS bun {"b":"ebase","mode":"receipts","maxRssMB":675.8984375}
+RSS bun {"b":"ebase","mode":"term","maxRssMB":398.39453125}
+RSS bun {"b":"ehead","mode":"term","maxRssMB":394.85546875}
+RSS node {"b":"ebase","mode":"svg","maxRssMB":414.95703125}
+RSS node {"b":"ehead","mode":"svg","maxRssMB":416.71484375}
+RSS node {"b":"ehead","mode":"verify","maxRssMB":494.0078125}
+RSS node {"b":"ebase","mode":"verify","maxRssMB":489.98046875}
+RSS node {"b":"ebase","mode":"receipts","maxRssMB":708.6875}
+RSS node {"b":"ehead","mode":"receipts","maxRssMB":705.3515625}
+RSS node {"b":"ebase","mode":"term","maxRssMB":468.19921875}
+RSS node {"b":"ehead","mode":"term","maxRssMB":457.015625}
+RSS bun {"b":"ebase","mode":"svg","maxRssMB":440.1328125}
+RSS bun {"b":"ehead","mode":"svg","maxRssMB":438.55859375}
+RSS bun {"b":"ebase","mode":"verify","maxRssMB":538.2265625}
+RSS bun {"b":"ehead","mode":"verify","maxRssMB":534.50390625}
+RSS bun {"b":"ebase","mode":"receipts","maxRssMB":672.19921875}
+RSS bun {"b":"ehead","mode":"receipts","maxRssMB":666.609375}
+RSS bun {"b":"ebase","mode":"term","maxRssMB":370.5859375}
+RSS bun {"b":"ehead","mode":"term","maxRssMB":412.0703125}
+RSS node {"b":"ehead","mode":"svg","maxRssMB":420.0390625}
+RSS node {"b":"ebase","mode":"svg","maxRssMB":412.34375}
+RSS node {"b":"ehead","mode":"verify","maxRssMB":479.61328125}
+RSS node {"b":"ebase","mode":"verify","maxRssMB":499.4140625}
+RSS node {"b":"ebase","mode":"receipts","maxRssMB":694.96875}
+RSS node {"b":"ehead","mode":"receipts","maxRssMB":696.5390625}
+RSS node {"b":"ehead","mode":"term","maxRssMB":460.38671875}
+RSS node {"b":"ebase","mode":"term","maxRssMB":459.84765625}
+RSS bun {"b":"ebase","mode":"svg","maxRssMB":444.1328125}
+RSS bun {"b":"ehead","mode":"svg","maxRssMB":443.5078125}
+RSS bun {"b":"ehead","mode":"verify","maxRssMB":546.328125}
+RSS bun {"b":"ebase","mode":"verify","maxRssMB":535.28515625}
+RSS bun {"b":"ehead","mode":"receipts","maxRssMB":666.31640625}
+RSS bun {"b":"ebase","mode":"receipts","maxRssMB":680.828125}
+RSS bun {"b":"ehead","mode":"term","maxRssMB":379.10546875}
+RSS bun {"b":"ebase","mode":"term","maxRssMB":393.70703125}
+RSS node {"b":"ebase","mode":"svg","maxRssMB":408.109375}
+RSS node {"b":"ehead","mode":"svg","maxRssMB":409.40625}
+RSS node {"b":"ehead","mode":"verify","maxRssMB":503.44921875}
+RSS node {"b":"ebase","mode":"verify","maxRssMB":496.8984375}
+RSS node {"b":"ebase","mode":"receipts","maxRssMB":680.328125}
+RSS node {"b":"ehead","mode":"receipts","maxRssMB":671.69921875}
+RSS node {"b":"ehead","mode":"term","maxRssMB":460.953125}
+RSS node {"b":"ebase","mode":"term","maxRssMB":457.76171875}
+RSS bun {"b":"ebase","mode":"svg","maxRssMB":440.34375}
+RSS bun {"b":"ehead","mode":"svg","maxRssMB":443.4609375}
+RSS bun {"b":"ebase","mode":"verify","maxRssMB":533.03515625}
+RSS bun {"b":"ehead","mode":"verify","maxRssMB":531.08203125}
+RSS bun {"b":"ehead","mode":"receipts","maxRssMB":662.21484375}
+RSS bun {"b":"ebase","mode":"receipts","maxRssMB":678.0234375}
+RSS bun {"b":"ehead","mode":"term","maxRssMB":405.0546875}
+RSS bun {"b":"ebase","mode":"term","maxRssMB":412.23828125}
+RSS node {"b":"ehead","mode":"svg","maxRssMB":414.828125}
+RSS node {"b":"ebase","mode":"svg","maxRssMB":410.87109375}
+RSS node {"b":"ebase","mode":"verify","maxRssMB":482.12890625}
+RSS node {"b":"ehead","mode":"verify","maxRssMB":512.15625}
+RSS node {"b":"ebase","mode":"receipts","maxRssMB":713.09375}
+RSS node {"b":"ehead","mode":"receipts","maxRssMB":670.56640625}
+RSS node {"b":"ehead","mode":"term","maxRssMB":465.03515625}
+RSS node {"b":"ebase","mode":"term","maxRssMB":460.0234375}
+RSS bun {"b":"ehead","mode":"svg","maxRssMB":433.55078125}
+RSS bun {"b":"ebase","mode":"svg","maxRssMB":444.9609375}
+RSS bun {"b":"ebase","mode":"verify","maxRssMB":535.77734375}
+RSS bun {"b":"ehead","mode":"verify","maxRssMB":532.40625}
+RSS bun {"b":"ehead","mode":"receipts","maxRssMB":660.54296875}
+RSS bun {"b":"ebase","mode":"receipts","maxRssMB":667.43359375}
+RSS bun {"b":"ebase","mode":"term","maxRssMB":406.86328125}
+RSS bun {"b":"ehead","mode":"term","maxRssMB":379.08203125}
+ALLDONE
