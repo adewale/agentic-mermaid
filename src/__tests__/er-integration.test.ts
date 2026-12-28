@@ -384,6 +384,18 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
     }
   })
 
+  // Captions of lines that run side by side each need room on their own line.
+  it.each([
+    ['PERSON ||--|| CAR : "is"', 'CAR }o--|| PERSON : "of"', 'DRIVER |o--o| PERSON : "to"'],
+    ['CAR }|--o{ PERSON : "is"', 'CAR }|--o| PERSON : "of"', 'CAR }o--|| PERSON : ""'],
+    ['CAR }|--o| PERSON : "has many"', 'CAR |o--|| PERSON : "places an order for"', 'PERSON }o--o{ CAR : ""'],
+  ])('draws neighbouring relationships %j, %j, %j', (...relationships: string[]) => {
+    const svg = renderMermaidSVG(`erDiagram\n${relationships.join('\n')}`)
+    const labels = relationships.map(line => /"(.*)"/.exec(line)![1]!).filter(Boolean)
+    const seats = labelsOnOwnPolyline(svg, new Map(labels.map(label => [label, labelPill(svg, label)])))
+    expect(seats).toEqual(Object.fromEntries(labels.map(label => [label, true])))
+  })
+
   it('label background pill also sits on the polyline', () => {
     const svg = renderMermaidSVG(`erDiagram
       A ||--o{ B : test`)

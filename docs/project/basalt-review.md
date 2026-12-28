@@ -5024,7 +5024,7 @@ moved back to `projectNodeEnvelopes`.
 - Suggested change: fix the corridor search for a reciprocal pair beside a third entity (a refused valid diagram is an invariant break, which CLAUDE.md admits from any input); until then such refusals stay INTERNAL_ERROR.
 - How to confirm: an ER row with the PERSON/CAR/DRIVER source renders; it fails today.
 
-Response:
+Response: fixed at the cause, which is not the corridor search. ER draws a caption on its line, but asked the placement for room beside it, so a neighbouring line could be placed through the caption's seat. The caption then had no seat, its relationship was detoured, and the detour crossed another relationship's cardinality. `placeEr` now asks for the room on the line (`elk.edgeLabels.inline`, as Flowchart does). Over 30,000 random small ER diagrams refusals fall from 727 to 5; no detour, retry or fallback was added. The 5 are four sets of five parallel relationships between two cards, where moving a crowded port takes 1.6 px of a caption's room, and one card's self-relationship among four others. Reserving 16 px of extra height instead of 6 draws the four, but moves one real diagram (official ER #12), so it was left out. 0 of the 656 real diagrams change: the real ER diagrams are all trees. Red to green: three rows in er-integration.test.ts.
 
 ### R58-4. Minor. XYChart config is still interpreted in three places, which disagree on the top-level fallback
 
