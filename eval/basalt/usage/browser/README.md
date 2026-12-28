@@ -11,7 +11,8 @@ sequences of `eval/basalt/usage/` (frozen format in `../README.md`).
 | --- | --- | --- | --- |
 | `am-head` | AM head (default `origin/basalt-backend`) | lazy ESM `dist/browser-lazy/index.js`; each family fetches its own closure | `renderMermaidSVGAsync` |
 | `am-head-twin` | the same files under another URL | A/A control, in every run | same |
-| `am-main` | AM Main (default `78dc57487`, pre-Basalt) | lazy ESM, its own clean build | same |
+| `am-main` | AM Main (default `78dc57487`, pre-Basalt) | lazy ESM, its packed release | same |
+| `am-<sha9>` | each `--am-rev LABEL=REV` (repeatable) | lazy ESM, its packed release | same |
 | `am-head-global` | AM head | global script `dist/browser.global.js` | `agenticMermaid.renderMermaidSVG` |
 | `mermaid` | Mermaid 13.0.0 | ESM `dist/mermaid.esm.min.mjs`, lazy chunks | `mermaid.render` |
 | `mermaid-global` | Mermaid 13.0.0 | global script `dist/mermaid.min.js` (Trident's lane) | `mermaid.render` |
@@ -52,7 +53,10 @@ A render counts only if the call returned a string that parses as an SVG
 document (`DOMParser`), the SVG is in the DOM, and it is not Mermaid's error
 diagram. A thrown error, a 15 s render, a hang (the page is replaced) or a
 non-SVG result is a failure, counted per project and family and kept out of
-the timings. External requests are refused offline and counted.
+the timings. External requests are refused offline and counted. The report's
+**Timed steps** table accounts for every page open and every preview step
+each arm was given, per round: timed, or untimed with the reason (the failure
+class and the page's message).
 
 ## Timing discipline
 
@@ -69,9 +73,14 @@ the timings. External requests are refused offline and counted.
 
 ## Run it on a quiet machine
 
-From a fresh clone (Bun 1.4.0 or later and `openssl`; the script builds both AM revisions
-from `git archive` with their own lockfiles and installs the peers itself, into
-`../am-usage-browser`, outside the source tree):
+From a fresh clone (Bun 1.4.0 or later, npm and `openssl`). The script
+prepares everything itself, sharing the Node harness's cache (`--cache`, else
+`$AM_USAGE_CACHE`, else `~/.cache/agentic-mermaid/usage`; see `../README.md`):
+each AM revision is built in a one-commit clone and packed as a release is, and
+the page serves the installed package's `dist/`; the peers are the same npm
+installs the Node harness times. BM and ZM bundles, compressed files and
+results go to the work directory (`--work`, default `../am-usage-browser`),
+outside the source tree:
 
 ```sh
 git clone https://github.com/adewale/agentic-mermaid.git && cd agentic-mermaid
@@ -92,7 +101,7 @@ sequences and ten arms; expect about two and a half hours on 4 vCPUs. Results go
 `meta.json` (revisions, versions, entry hashes, Chromium, machine, load
 average at start and end), `summary.json` and `report.md`. Rebuild the report
 from raw records with `--report <dir>/raw.jsonl`. Nothing is written to the
-repository. `--help` lists every option (`--arms`, `--families`, `--rounds`,
+repository. `--help` lists every option (`--arms`, `--am-rev`, `--cache`, `--families`, `--rounds`,
 `--throttled-rounds`, `--preview-rounds`, `--max-sequences`, `--seed`, `--wait-for <lock>`).
 
 ## Limits

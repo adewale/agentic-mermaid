@@ -3,7 +3,8 @@
 // head arm over the units where the arm, AM head and its A/A twin all
 // succeeded in every round, with the twin's ratio over the same units beside it.
 import type { OpenResult, StepResult, Transfer } from './measure.ts'
-import { absolute, median, quantile, ratio, type Estimate } from './stats.ts'
+import { median, quantile } from '../stats.ts'
+import { absolute, ratio, type Estimate } from './stats.ts'
 
 export const BASE = 'am-head', TWIN = 'am-head-twin'
 
@@ -179,6 +180,43 @@ export function buildReport(records: readonly RawRecord[], meta: Meta): { summar
     }
     summary.heap = heap
   }
+  // Every scheduled page open and preview step is timed or listed with why not.
+  {
+    const why = (failure: string | null | undefined, error?: string) => `${failure ?? 'missing'}${error ? `: ${error.replace(/\s+/g, ' ').slice(0, 80)}` : ''}`
+    const listed = (counts: Map<string, number>) => [...counts].sort((p, q) => q[1] - p[1]).map(([reason, count]) => `${count} ${reason}`).join('; ') || '—'
+    const bump = (counts: Map<string, number>, reason: string) => counts.set(reason, (counts.get(reason) ?? 0) + 1)
+    lines.push('', '## Timed steps', '', 'Every page open and every live-preview step each arm was given, per round: timed (an SVG in the DOM, with its time) or untimed with the reason. A step that is drawn in every round can still be left out of a comparison when another arm, or (in live preview) another step of its sequence, failed; the tables above count those units as failed.', '')
+    lines.push(`| Arm | ${profiles.map(profile => `page opens timed (${profile})`).join(' | ')} | untimed page opens (why) | preview step-rounds timed | untimed preview step-rounds (why) | preview steps timed in every round | sequences in the latency table |`, `| --- | ${profiles.map(() => '---').join(' | ')} | --- | --- | --- | --- | --- |`)
+    const previewRecords = records.filter((record): record is PreviewRecord => record.kind === 'preview')
+    const previewRounds = [...new Set(previewRecords.map(record => record.round))].length
+    const timedSteps: Record<string, unknown> = {}
+    for (const arm of arms) {
+      const openUntimed = new Map<string, number>()
+      const openCols = profiles.map(profile => {
+        const own = opens.filter(record => record.arm === arm && record.profile === profile)
+        const timed = own.filter(record => !record.failure && typeof record.ttfdMs === 'number')
+        for (const record of own) if (!timed.includes(record)) bump(openUntimed, `${profile} ${why(record.failure, record.error)}`)
+        return `${timed.length}/${own.length}`
+      })
+      const own = previewRecords.filter(record => record.arm === arm)
+      const stepUntimed = new Map<string, number>(), perStep = new Map<string, number>()
+      let run = 0, timed = 0
+      for (const record of own) {
+        for (const [index, step] of record.steps.entries()) {
+          run++
+          if (step && !step.failure) { timed++; perStep.set(`${record.id}#${index}`, (perStep.get(`${record.id}#${index}`) ?? 0) + 1) } else bump(stepUntimed, step ? why(step.failure, step.error) : why(record.failure))
+        }
+      }
+      const steps = new Set(own.flatMap(record => record.steps.map((_, index) => `${record.id}#${index}`)))
+      const everyRound = [...steps].filter(key => perStep.get(key) === previewRounds).length
+      const sequenceIds = [...new Set(own.map(record => record.id))]
+      const inTable = sequenceIds.filter(id => { const rows = own.filter(record => record.id === id); return rows.length === previewRounds && rows.every(record => !record.failure && record.steps.every(step => step && !step.failure)) }).length
+      timedSteps[arm] = { opens: Object.fromEntries(profiles.map((profile, i) => [profile, openCols[i]])), untimedOpens: Object.fromEntries(openUntimed), previewStepRounds: { run, timed }, untimedPreviewSteps: Object.fromEntries(stepUntimed), previewStepsEveryRound: `${everyRound}/${steps.size}`, sequencesInTable: `${inTable}/${sequenceIds.length}` }
+      lines.push(`| ${arm} | ${openCols.join(' | ')} | ${listed(openUntimed)} | ${own.length ? `${timed}/${run}` : '–'} | ${own.length ? listed(stepUntimed) : '–'} | ${own.length ? `${everyRound}/${steps.size}` : '–'} | ${own.length ? `${inTable}/${sequenceIds.length}` : '–'} |`)
+    }
+    summary.timedSteps = timedSteps
+  }
+
   // Headline: one row per arm, from the sections above.
   const head: string[] = ['## Headline', '', 'Times are medians over the diagrams (or sequences) the arm drew; ratios and AA are over the units the arm, am-head and am-head-twin all drew (the "all small" / "all large" rows and the live-preview "all" row below). ok counts page-open diagrams drawn in every round.', '']
   const profileCols = profiles.flatMap(profile => [`first SVG, small (${profile})`, `first SVG, large (${profile})`])

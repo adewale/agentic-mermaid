@@ -3,6 +3,7 @@
 // handing the project's public render call to the shared driver; nothing
 // else differs between arms.
 import { join } from 'node:path'
+import type { Peers } from './prepare.ts'
 
 export interface Arm {
   id: string
@@ -19,7 +20,9 @@ export interface Arm {
   loader: string
 }
 
-export interface ArmInputs { headDir: string; headSha: string; mainDir: string; mainSha: string; peersDir: string; peerVersion: (name: string) => string }
+/** AM revisions are package roots of the packed release (`dist/` inside);
+ * `extras` are further revisions (`--am-rev`). */
+export interface ArmInputs { headDir: string; headSha: string; mainDir: string; mainSha: string; extras: { label: string; dir: string; sha: string }[]; peers: Peers }
 
 const moduleLoader = (body: string) => `<script type="module">${body}</script>`
 const globalLoader = (src: string, body: string) => `<script src="${src}"></script><script>${body}</script>`
@@ -28,12 +31,13 @@ const globalLoader = (src: string, body: string) => `<script src="${src}"></scri
 const amLazy = (id: string) => moduleLoader(`import{renderMermaidSVGAsync}from'/a/${id}/browser-lazy/index.js';__usage.install(s=>renderMermaidSVGAsync(s))`)
 
 export function arms(input: ArmInputs): Arm[] {
-  const nm = (name: string) => join(input.peersDir, 'node_modules', name)
+  const nm = input.peers.root, peerVersion = input.peers.version
   const head = (sha: string) => sha.slice(0, 9)
   return [
     { id: 'am-head', project: 'AM head', distribution: 'lazy ESM (dist/browser-lazy)', root: join(input.headDir, 'dist'), entry: 'browser-lazy/index.js', version: head(input.headSha), loader: amLazy('am-head') },
     { id: 'am-head-twin', project: 'AM head (A/A twin)', distribution: 'lazy ESM (dist/browser-lazy)', root: join(input.headDir, 'dist'), entry: 'browser-lazy/index.js', version: head(input.headSha), twinOf: 'am-head', loader: amLazy('am-head-twin') },
     { id: 'am-main', project: 'AM Main', distribution: 'lazy ESM (dist/browser-lazy)', root: join(input.mainDir, 'dist'), entry: 'browser-lazy/index.js', version: head(input.mainSha), loader: amLazy('am-main') },
+    ...input.extras.map(extra => ({ id: `am-${head(extra.sha)}`, project: `AM ${extra.label}`, distribution: 'lazy ESM (dist/browser-lazy)', root: join(extra.dir, 'dist'), entry: 'browser-lazy/index.js', version: head(extra.sha), loader: amLazy(`am-${head(extra.sha)}`) })),
     { id: 'am-head-global', project: 'AM head', distribution: 'global script (dist/browser.global.js)', root: join(input.headDir, 'dist'), entry: 'browser.global.js', version: head(input.headSha), loader: globalLoader('/a/am-head-global/browser.global.js', '__usage.install(s=>agenticMermaid.renderMermaidSVG(s))') },
     {
       id: 'mermaid',
@@ -41,7 +45,7 @@ export function arms(input: ArmInputs): Arm[] {
       distribution: 'ESM (dist/mermaid.esm.min.mjs, lazy chunks)',
       root: join(nm('mermaid'), 'dist'),
       entry: 'mermaid.esm.min.mjs',
-      version: input.peerVersion('mermaid'),
+      version: peerVersion('mermaid'),
       loader: moduleLoader(`import mermaid from'/a/mermaid/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:false,securityLevel:'strict',logLevel:'fatal'});let n=0;__usage.install(async s=>(await mermaid.render('usage'+ ++n,s)).svg)`),
     },
     {
@@ -50,13 +54,13 @@ export function arms(input: ArmInputs): Arm[] {
       distribution: 'global script (dist/mermaid.min.js)',
       root: join(nm('mermaid'), 'dist'),
       entry: 'mermaid.min.js',
-      version: input.peerVersion('mermaid'),
+      version: peerVersion('mermaid'),
       loader: globalLoader('/a/mermaid-global/mermaid.min.js', `mermaid.initialize({startOnLoad:false,securityLevel:'strict',logLevel:'fatal'});let n=0;__usage.install(async s=>(await mermaid.render('usage'+ ++n,s)).svg)`),
     },
-    { id: 'pele', project: 'Pele', distribution: 'global script (dist/pele.global.js)', root: join(nm('pele'), 'dist'), entry: 'pele.global.js', version: input.peerVersion('pele'), loader: globalLoader('/a/pele/pele.global.js', '__usage.install(s=>pele.render(s).svg)') },
-    { id: 'pele-lazy', project: 'Pele', distribution: 'lazy ESM (pele/lazy)', root: join(nm('pele'), 'dist'), entry: 'esm/lazy.js', version: input.peerVersion('pele'), loader: moduleLoader(`import{renderAsync}from'/a/pele-lazy/esm/lazy.js';__usage.install(async s=>(await renderAsync(s)).svg)`) },
-    { id: 'bm', project: 'BM', distribution: 'package ESM bundled to one script', root: join(input.peersDir, 'bundles'), entry: 'bm.js', version: input.peerVersion('beautiful-mermaid'), loader: globalLoader('/a/bm/bm.js', '__usage.install(s=>unifiedPeer.renderMermaidSVG(s))') },
-    { id: 'zm', project: 'ZM', distribution: 'package ESM + registerElk bundled to one script', root: join(input.peersDir, 'bundles'), entry: 'zm.js', version: input.peerVersion('zombie-mermaid'), loader: globalLoader('/a/zm/zm.js', '__usage.install(s=>unifiedPeer.renderMermaidSVG(s))') },
+    { id: 'pele', project: 'Pele', distribution: 'global script (dist/pele.global.js)', root: join(nm('pele'), 'dist'), entry: 'pele.global.js', version: peerVersion('pele'), loader: globalLoader('/a/pele/pele.global.js', '__usage.install(s=>pele.render(s).svg)') },
+    { id: 'pele-lazy', project: 'Pele', distribution: 'lazy ESM (pele/lazy)', root: join(nm('pele'), 'dist'), entry: 'esm/lazy.js', version: peerVersion('pele'), loader: moduleLoader(`import{renderAsync}from'/a/pele-lazy/esm/lazy.js';__usage.install(async s=>(await renderAsync(s)).svg)`) },
+    { id: 'bm', project: 'BM', distribution: 'package ESM bundled to one script', root: input.peers.bundles, entry: 'bm.js', version: peerVersion('beautiful-mermaid'), loader: globalLoader('/a/bm/bm.js', '__usage.install(s=>unifiedPeer.renderMermaidSVG(s))') },
+    { id: 'zm', project: 'ZM', distribution: 'package ESM + registerElk bundled to one script', root: input.peers.bundles, entry: 'zm.js', version: peerVersion('zombie-mermaid'), loader: globalLoader('/a/zm/zm.js', '__usage.install(s=>unifiedPeer.renderMermaidSVG(s))') },
   ]
 }
 

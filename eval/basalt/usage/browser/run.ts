@@ -5,19 +5,22 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { cpus, loadavg, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
+import { parseAmRev, usageCache, usageCacheRoot } from '../prepare.ts'
+import { rng, shuffled as shuffle } from '../stats.ts'
 import { arms as allArms, type Arm } from './arms.ts'
 import { corpus, openCases, readEdits, type EditSequence } from './inputs.ts'
 import { livePreview, NETWORK_PROFILES, pageOpen, StaticServer } from './measure.ts'
-import { prepareAm, preparePeers, resolveRevision, sha256 } from './prepare.ts'
+import { preparePeers, sha256 } from './prepare.ts'
 import { BASE, buildReport, type Meta, type RawRecord, TWIN } from './report.ts'
-import { rng, shuffle } from './stats.ts'
 
 const USAGE = `Usage: bun eval/basalt/usage/browser/run.ts [--quick] [options]
   --quick                 smoke: 3 families, 2 rounds, local network, 2 sequences per family
-  --work <dir>            builds, peers, compressed files, results (default ../am-usage-browser)
+  --work <dir>            peer bundles, compressed files, results (default ../am-usage-browser)
+  --cache <dir>           AM releases and npm installs, shared with the Node harness (default $AM_USAGE_CACHE, else ~/.cache/agentic-mermaid/usage)
   --out <dir>             results directory (default <work>/results/<UTC stamp>)
   --head <rev>            AM head revision (default origin/basalt-backend)
   --main <rev>            AM Main revision (default 78dc57487)
+  --am-rev <LABEL=REV>    another AM revision as an arm (repeatable; a bare REV is labelled by its commit)
   --edits <file.jsonl>    edit sequences {"id","family","steps":[...]} (default: run eval/basalt/usage/sequences.ts when present)
   --arms <a,b,...>        subset of arms (${BASE} and ${TWIN} are always kept)
   --families <a,b,...>    subset of families
@@ -60,11 +63,16 @@ if (rounds < 1) throw new Error('--rounds must be at least 1')
 
 // Prepare every distribution before anything is timed.
 mkdirSync(work, { recursive: true })
-const headSha = resolveRevision(repoRoot, arg('--head') ?? 'origin/basalt-backend'), mainSha = resolveRevision(repoRoot, arg('--main') ?? '78dc57487')
-const headDir = prepareAm(repoRoot, work, headSha), mainDir = prepareAm(repoRoot, work, mainSha), peersDir = await preparePeers(work)
-const peerVersion = (name: string) => JSON.parse(readFileSync(join(peersDir, 'node_modules', name, 'package.json'), 'utf8')).version as string
+// Agentic Mermaid arms serve the packed release's dist/, installed from the
+// cache the Node harness uses (the same builds and installs).
+const cache = usageCache(repoRoot, usageCacheRoot(repoRoot, arg('--cache')), (...parts) => console.error('[prepare]', ...parts))
+const amDir = (key: string, sha: string) => join(cache.amPrefix(key, sha), 'node_modules', 'agentic-mermaid')
+const headSha = cache.resolveRev(arg('--head') ?? 'origin/basalt-backend'), mainSha = cache.resolveRev(arg('--main') ?? '78dc57487')
+const headDir = amDir('am-head-a', headSha), mainDir = amDir('am-main', mainSha)
+const extras = args('--am-rev').map(parseAmRev).map(({ label, rev }) => { const sha = cache.resolveRev(rev); return { label: label ?? sha.slice(0, 9), sha, dir: amDir(`am-${sha.slice(0, 9)}`, sha) } })
+const peers = await preparePeers(cache.npmPrefix, work)
 const selectedArms = list('--arms')
-const arms: Arm[] = allArms({ headDir, headSha, mainDir, mainSha, peersDir, peerVersion }).filter(arm => !selectedArms || selectedArms.has(arm.id) || arm.id === BASE || arm.id === TWIN)
+const arms: Arm[] = allArms({ headDir, headSha, mainDir, mainSha, extras, peers }).filter(arm => !selectedArms || selectedArms.has(arm.id) || arm.id === BASE || arm.id === TWIN)
 const server = new StaticServer(arms, join(work, 'compressed'))
 console.error('[prepare] precompressing served files')
 server.precompress()

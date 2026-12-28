@@ -1,40 +1,10 @@
-// Seeded order and bootstrap intervals. A table is [unit][round]: units are
-// diagrams or edit sequences, rounds are the interleaved repetitions. The
-// bootstrap resamples both, keeping an arm and its comparator paired by round.
+// Bootstrap intervals over the browser harness's tables, on the Node
+// harness's seeded generator and order statistics (../stats.ts). A table is
+// [unit][round]: units are diagrams or edit sequences, rounds are the
+// interleaved repetitions. The bootstrap resamples both, keeping an arm and
+// its comparator paired by round.
 
-export function rng(seed: number): () => number {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-export function shuffle<T>(values: readonly T[], random: () => number): T[] {
-  const out = [...values]
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1))
-    ;[out[i], out[j]] = [out[j]!, out[i]!]
-  }
-  return out
-}
-
-export function median(values: readonly number[]): number {
-  if (!values.length) return Number.NaN
-  const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
-}
-
-export function quantile(values: readonly number[], q: number): number {
-  if (!values.length) return Number.NaN
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))]!
-}
-
-const geomean = (values: readonly number[]) => Math.exp(values.reduce((sum, value) => sum + Math.log(value), 0) / values.length)
+import { geomean, median, quantile, rng } from '../stats.ts'
 
 export interface Estimate { point: number; lo: number; hi: number; n: number }
 

@@ -22,10 +22,11 @@
 // AM head is installed twice (A and B): every ratio is printed beside the
 // A/A ratio of those twins. See README.md.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { cpus, homedir, loadavg } from 'node:os'
+import { cpus, loadavg } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { SaxesParser } from 'saxes'
 import { realDiagrams } from '../../quality/real-diagrams.ts'
+import { nodeResolve, PEERS, parseAmRev, pkgVersion, run, usageCache, usageCacheRoot } from './prepare.ts'
 import { fmt, fmtInterval, geomean, type Interval, itemBootstrap, median, quantile, ratioBootstrap, rng, shuffled, sum, sumRatioBootstrap } from './stats.ts'
 
 const REPO = resolve(import.meta.dir, '..', '..', '..')
@@ -48,96 +49,23 @@ const HEAD_REV = arg('--head-rev') ?? 'origin/basalt-backend'
 const MAIN_REV = arg('--main-rev') ?? '78dc57487'
 // More Agentic Mermaid revisions as arms beside head and Main: `LABEL=REV`,
 // or a bare REV labelled by its commit.
-const EXTRA_REVS = args('--am-rev').map(spec => { const cut = spec.indexOf('='); return cut < 0 ? { label: undefined, rev: spec } : { label: spec.slice(0, cut), rev: spec.slice(cut + 1) } })
+const EXTRA_REVS = args('--am-rev').map(parseAmRev)
 const LOCKS = [...args('--wait-lock'), ...(process.env.USAGE_WAIT_LOCKS?.split(':').filter(Boolean) ?? [])]
-const PEERS = { mermaid: '13.0.0', pele: '1.13.0', 'beautiful-mermaid': '1.1.3', 'zombie-mermaid': '5.17.0' } as const
 const MMDC = '@mermaid-js/mermaid-cli@12.2.0'
 const CALL_TIMEOUT_MS = 60_000
 
-const cacheRoot = resolve(arg('--cache') ?? process.env.AM_USAGE_CACHE ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'agentic-mermaid', 'usage'))
-if (!relative(REPO, cacheRoot).startsWith('..')) throw new Error(`The cache ${cacheRoot} is inside this repository`)
+const cacheRoot = usageCacheRoot(REPO, arg('--cache'))
 const outDir = resolve(arg('--out') ?? join(HERE, 'out', `run-${new Date().toISOString().replace(/[:.]/g, '-')}`))
 mkdirSync(outDir, { recursive: true })
-mkdirSync(cacheRoot, { recursive: true })
 
-// Measured processes inherit neither Bun's nor Node's option variables;
-// builds and installs keep NODE_OPTIONS (a machine may need its heap or CA flags there).
+// Measured processes inherit neither Bun's nor Node's option variables.
 const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'BUN_OPTIONS' && k !== 'NODE_OPTIONS')) as Record<string, string>
-const toolEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'BUN_OPTIONS')) as Record<string, string>
 const log = (...parts: unknown[]) => console.error(`[usage ${new Date().toISOString().slice(11, 19)}]`, ...parts)
-
-function run(cmd: string[], cwd: string, extraEnv: Record<string, string> = {}): string {
-  const r = Bun.spawnSync(cmd, { cwd, env: { ...toolEnv, ...extraEnv }, stdout: 'pipe', stderr: 'pipe' })
-  if (r.exitCode !== 0) throw new Error(`${cmd.join(' ')} (in ${cwd}) failed: ${r.stderr.toString().slice(-2000)}`)
-  return r.stdout.toString().trim()
-}
 const git = (a: string[], cwd = REPO) => run(['git', ...a], cwd)
 
 // ---- preparation ------------------------------------------------------------
-function resolveRev(rev: string): string {
-  try { return git(['rev-parse', '--verify', `${rev}^{commit}`]) } catch {
-    const branch = rev.replace(/^origin\//, '')
-    try { git(['fetch', '--no-tags', 'origin', branch]) } catch { git(['fetch', '--no-tags', 'origin', rev]) }
-    return git(['rev-parse', '--verify', `${rev}^{commit}`])
-  }
-}
-
-/** Build and pack Agentic Mermaid at `sha` in a one-commit clone under the cache. */
-function amTarball(sha: string): string {
-  const dir = join(cacheRoot, 'am', sha.slice(0, 12)), src = join(dir, 'src'), done = join(dir, 'tarball.txt')
-  if (existsSync(done)) return readFileSync(done, 'utf8').trim()
-  log(`building Agentic Mermaid ${sha.slice(0, 9)} (one-commit clone, bun install, bun run build, npm pack)`)
-  rmSync(dir, { recursive: true, force: true })
-  mkdirSync(src, { recursive: true })
-  git(['init', '-q'], src)
-  git(['fetch', '-q', '--depth', '1', '--no-tags', REPO, sha], src)
-  git(['-c', 'advice.detachedHead=false', 'checkout', '-q', 'FETCH_HEAD'], src)
-  run(['bun', 'install', '--frozen-lockfile'], src)
-  run(['bun', 'run', 'build'], src)
-  const name = run(['npm', 'pack', '--ignore-scripts', '--pack-destination', dir], src).split('\n').at(-1)!
-  const tarball = join(dir, name)
-  writeFileSync(done, tarball)
-  return tarball
-}
-
-// The MCP surfaces an agent reaches (Code Mode's sandbox, the hosted entry's
-// runner, the source tools) are not package entries: each revision bundles
-// them with its own esbuild, as its MCP server is bundled.
-const SURFACE_ENTRY = "export { executeInSandbox } from './src/mcp/sandbox.ts'\nexport { runUserCode } from './src/mcp/harness-runtime.ts'\nexport { runSourceTool } from './src/mcp/source-tools.ts'\n"
+const { resolveRev, amTarball, amSurface, npmPrefix } = usageCache(REPO, cacheRoot, log)
 const SURFACE_LANES = ['preview', 'code-mode']
-
-/** The surface bundle of `sha`, built in its clone under the cache. */
-function amSurface(sha: string): string {
-  amTarball(sha)
-  const dir = join(cacheRoot, 'am', sha.slice(0, 12)), src = join(dir, 'src'), out = join(dir, 'surface.mjs')
-  if (existsSync(out)) return out
-  if (!existsSync(join(src, 'node_modules', 'esbuild'))) throw new Error(`${src} has no esbuild: remove ${dir} to rebuild it`)
-  log(`bundling the MCP surfaces of ${sha.slice(0, 9)}`)
-  writeFileSync(join(src, 'usage-surface-entry.ts'), SURFACE_ENTRY)
-  run(['node', join(src, 'node_modules', 'esbuild', 'bin', 'esbuild'), 'usage-surface-entry.ts', '--bundle', '--platform=node', '--format=esm', '--target=node24', '--log-level=warning',
-    "--banner:js=import { createRequire as __usageCreateRequire } from 'node:module'; const require = __usageCreateRequire(import.meta.url);", `--outfile=${out}.tmp`], src)
-  run(['mv', `${out}.tmp`, out], dir)
-  return out
-}
-
-/** An npm install of `spec` in its own prefix. */
-function npmPrefix(key: string, spec: string, scripts = false): string {
-  const prefix = join(cacheRoot, 'npm', key.replace(/[^\w.@-]+/g, '_')), done = join(prefix, 'installed.txt')
-  if (existsSync(done) && readFileSync(done, 'utf8') === spec) return prefix
-  log(`installing ${spec} -> ${prefix}`)
-  rmSync(prefix, { recursive: true, force: true })
-  mkdirSync(prefix, { recursive: true })
-  writeFileSync(join(prefix, 'package.json'), '{"private":true}\n')
-  run(['npm', 'install', '--no-audit', '--no-fund', ...(scripts ? [] : ['--ignore-scripts']), spec], prefix, { npm_config_cache: join(cacheRoot, 'npm-cache') })
-  writeFileSync(done, spec)
-  return prefix
-}
-
-/** The file Node's import conditions select for `specifier` from `prefix`. */
-function nodeResolve(prefix: string, specifier: string): string {
-  return run(['node', '--input-type=module', '-e', 'process.stdout.write(new URL(import.meta.resolve(process.argv[1])).pathname)', specifier], prefix)
-}
-const pkgVersion = (prefix: string, name: string) => (JSON.parse(readFileSync(join(prefix, 'node_modules', name, 'package.json'), 'utf8')) as { version: string }).version
 
 interface Arm {
   key: string; label: string; project: string; version: string
