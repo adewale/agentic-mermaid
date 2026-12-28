@@ -27,8 +27,9 @@ export function layoutArchitectureOnBasalt(
   diagram: ArchitectureDiagram,
   options: RenderOptions = {},
   metrics?: ArchitectureLayoutMetrics,
+  readRows = false,
 ): PositionedArchitectureDiagram {
-  return layoutArchitecture(diagram, options, metrics, true)
+  return layoutArchitecture(diagram, options, metrics, true, readRows)
 }
 
 /** The placement half of layoutArchitectureOnBasalt: services, junctions,
@@ -45,6 +46,7 @@ function layoutArchitecture(
   options: RenderOptions,
   metrics: ArchitectureLayoutMetrics | undefined,
   routed: boolean,
+  readRows = false,
 ): PositionedArchitectureDiagram {
   assertArchitectureDiagramWork(diagram)
   const typography = metrics ?? architectureLayoutMetrics(DEFAULT_ARCHITECTURE_VISUAL)
@@ -303,7 +305,7 @@ function layoutArchitecture(
       if (headerFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-headers', violations: headerFailures }])
       setCanvas(layout, width, height)
       if (titleText) layout.title = { text: titleText, block: titleBlock, anchor: slab.appendPoint({ owner: slab.boxes.owner[layout.canvas]!, role: 'text-anchor', x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2 }) }
-      return positionedArchitectureView(layout)
+      return positionedArchitectureView(layout, readRows)
     }
 
     // Relations from different sources arriving on one side of one service
@@ -527,7 +529,7 @@ function layoutArchitecture(
     if (headerFailures.length) throw new LayoutCertificationError([{ strategy: 'architecture-final-headers', violations: headerFailures }])
     setCanvas(layout, width, height)
     if (titleText) layout.title = { text: titleText, block: titleBlock, anchor: slab.appendPoint({ owner: slab.boxes.owner[layout.canvas]!, role: 'text-anchor', x: width / 2, y: TITLE_Y + (titleHeight - ARCHITECTURE_TITLE_FONT_SIZE) / 2 }) }
-    return positionedArchitectureView(layout)
+    return positionedArchitectureView(layout, readRows)
   }
   return runElkGraphBackend(options, () => {
     const layout = createArchitectureLayout(diagram)

@@ -11,6 +11,7 @@ import type { ArchitectureDiagram, ArchitectureEndpoint, PositionedArchitectureD
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromSize } from '../../../shared/rectangle.ts'
 import type { Point } from '../../../types.ts'
+import { observeNative } from '../../native-options.ts'
 import { createIdentityTable } from '../../core/ids.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
@@ -162,11 +163,12 @@ export interface ArchitectureLayout {
 /** An empty layout with its identities and canvas row. */
 export function createArchitectureLayout(diagram: ArchitectureDiagram): ArchitectureLayout {
   const identities = createIdentityTable('')
+  const groupParent = new Map(diagram.groups.map(item => [item.id, item.parentId]))
   const groupOwners = new Map<string, number>()
   const group = (id: string): number => {
     const prior = groupOwners.get(id)
     if (prior !== undefined) return prior
-    const parentId = diagram.groups.find(item => item.id === id)?.parentId
+    const parentId = groupParent.get(id)
     const owner = identities.intern({ id, role: 'group', parent: parentId === undefined ? undefined : group(parentId) })
     groupOwners.set(id, owner)
     return owner
@@ -208,8 +210,9 @@ export function translateArchitecture(layout: ArchitectureLayout, dx: number | u
 }
 
 /** The positioned architecture diagram, read from the rows. */
-export function positionedArchitectureView(layout: ArchitectureLayout): PositionedArchitectureDiagram {
+export function positionedArchitectureView(layout: ArchitectureLayout, readRows = false): PositionedArchitectureDiagram {
   const b = layout.slab.boxes, title = layout.title
+  if (readRows) observeNative('rows', 'used')
   const group = (face: ArchitectureGroupFace): PositionedArchitectureGroup => ({
     id: face.id, label: face.label, icon: face.icon, parentId: face.parentId,
     x: face.x, y: face.y, width: face.width, height: face.height, headerHeight: face.headerHeight,
@@ -219,14 +222,14 @@ export function positionedArchitectureView(layout: ArchitectureLayout): Position
     width: b.width[layout.canvas]!,
     height: b.height[layout.canvas]!,
     ...(title ? { title: { text: title.text, x: layout.slab.points.x[title.anchor]!, y: layout.slab.points.y[title.anchor]!, block: title.block } } : {}),
-    groups: layout.groups.map(group),
-    services: layout.services.map(face => ({
+    groups: readRows ? layout.groups : layout.groups.map(group),
+    services: readRows ? layout.services : layout.services.map(face => ({
       x: face.x, y: face.y, width: face.width, height: face.height, id: face.id, label: face.label, labelBlock: face.labelBlock,
       ...(face.iconText !== undefined ? { iconText: face.iconText, iconTextBlock: face.iconTextBlock } : {}),
       iconFallbackBlock: face.iconFallbackBlock, icon: face.icon, parentId: face.parentId, labelPosition: face.labelPosition,
     })),
-    junctions: layout.junctions.map(face => ({ x: face.x, y: face.y, width: face.width, height: face.height, id: face.id, parentId: face.parentId })),
-    edges: layout.edges.map(face => ({
+    junctions: readRows ? layout.junctions : layout.junctions.map(face => ({ x: face.x, y: face.y, width: face.width, height: face.height, id: face.id, parentId: face.parentId })),
+    edges: readRows ? layout.edges : layout.edges.map(face => ({
       source: face.source, target: face.target, label: face.label, hasArrowStart: face.hasArrowStart, hasArrowEnd: face.hasArrowEnd,
       points: face.points, labelPosition: face.labelPosition, placement: face.placement, sourceFacesTarget: face.sourceFacesTarget,
       targetFacesSource: face.targetFacesSource, obstacleFree: face.obstacleFree, labelBlock: face.labelBlock,
