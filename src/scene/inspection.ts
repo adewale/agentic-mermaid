@@ -9,7 +9,7 @@ import type { Rectangle } from '../shared/rectangle.ts'
 import type { PaintPathRingSegments } from './paint-certification.ts'
 import type { SketchPaintEvidence, SketchPaintLeaf } from './sketch-evidence.ts'
 import { conditionalPaint } from './paint-viewport.ts'
-import { hasDomSvgIdentityRole } from './identity.ts'
+import { hasDomSvgIdentityRole, inlineLabelDataId } from './identity.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
@@ -493,7 +493,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       if (label.visual?.kind !== 'inline') return
       const { hidden, bounds, measured } = inlineLabelPaintBounds(label, matrix, groupOpacity)
       const inline: ScenePaintGeometry = {
-        key: `${key}.label.${labelIndex}`, id: label.id ?? `${node.id}:label:${labelIndex}`, ...(label.id === undefined ? { name: `${node.id}-label-${labelIndex + 1}` } : {}), kind: 'text', role: 'label',
+        key: `${key}.label.${labelIndex}`, id: label.id ?? `${node.id}:label:${labelIndex}`, ...(label.id === undefined ? { name: inlineLabelDataId(node.id, labelIndex) } : {}), kind: 'text', role: 'label',
         owner: primitive.owner, ancestors: primitive.ancestors, order: primitives.length,
         coverage: hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured',
         ...(primitive.visibility ? { visibility: primitive.visibility } : {}),
