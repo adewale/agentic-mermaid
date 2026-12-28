@@ -4522,7 +4522,12 @@ Response:
 - Suggested change: decide "this id is a subgraph" once, as relationship ends already are; a declaration naming a subgraph creates no entity, its `:::` goes to the group once closed. What happens to attributes on such a declaration (`G { string a }`, which Mermaid drops) is with the owner; until answered, report them, do not draw a second card.
 - How to confirm: rows in the `ER %s naming a subgraph paints its frame` table for `G:::hot` after `end` and `G { string a }`: exactly one `data-id="G"` and the frame painted; both fail at 3bfbbd788.
 
-Response:
+Response: fixed. The creation fold takes the ids of every subgraph the source
+opens, so a declaration, relationship end or `style` line naming one, above or
+below its block, creates no entity. Its `:::` goes to the subgraph once closed.
+`verify` reports attributes, an alias, or nesting by name (`G` inside another
+subgraph) as INEFFECTIVE_CONFIG, and the typed body keeps that source whole. A
+typed edit cannot give an entity a subgraph's id.
 
 ### R50-4. Minor. ER `style` applies to a subgraph wherever it is written, `class` only after `end`; Mermaid applies neither before `end`
 
@@ -4532,7 +4537,8 @@ Response:
 - Suggested change: one rule for both lines: either report both before `end` (as `class` is), or apply both anywhere with a warning and a `divergences.md` row; fix the test comment.
 - How to confirm: `style G` and `class G` inside `subgraph G` give the same verify code and the same frame paint.
 
-Response:
+Response: fixed. Both lines style a subgraph only after its `end`, and `verify`
+reports either one written earlier. The test comment now says so.
 
 ### R50-5. Minor. ER frame and card border width are derived twice and disagree on `stroke-width:0`
 

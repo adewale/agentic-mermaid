@@ -372,8 +372,15 @@ read **Breaking changes** before upgrading.
 
 - **ER `class` and `style` colour a subgraph.** A `class` naming a subgraph drew
   nothing, and a `style` naming one drew a second box with the subgraph's name.
-  Both now style the subgraph's frame, as in Mermaid, and a rewrite keeps them.
+  Both now style the subgraph's frame when written after its `end`, as in
+  Mermaid, and a rewrite keeps them; `verify` reports one written earlier.
   `ErGroup` carries them in the new optional `className` and `style`.
+
+- **An ER subgraph's name draws one element.** Declaring an entity with a
+  subgraph's name, or relating to the subgraph above its block, drew a second
+  box. The name now always means the subgraph. `verify` reports attributes, an
+  alias or a parent given to it that way, which are not drawn, and such a source
+  is kept as written instead of being open to typed edits.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an

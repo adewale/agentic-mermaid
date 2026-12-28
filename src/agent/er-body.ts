@@ -154,7 +154,9 @@ function erBodyWriteProblem(body: ErBody): string | undefined {
     }
     if (entity.style && writeErStyleText(entity.style) === undefined) return `ER entity ${JSON.stringify(entity.id)} has style text with no supported lossless Mermaid spelling`
   }
+  const entityIds = new Set(body.entities.map(entity => entity.id))
   for (const group of body.groups ?? []) {
+    if (entityIds.has(group.id)) return `ER subgraph ${JSON.stringify(group.id)} and an entity share an id, which names only the subgraph`
     for (const name of graphClassNames(group.className)) {
       if (!writableErClassName(name)) return `ER class name ${JSON.stringify(name)} has no supported lossless Mermaid spelling`
     }
@@ -209,6 +211,15 @@ function readErBody(lines: string[]): ErBody | null {
   const groupById = new Map<string, ErGroup>()
   const groupIds = new Set(source.placement.groups.map(group => group.id)), closed = new Set<string>()
   const classNamesByGroup = new Map<string, string[]>(), groupStyles = new Map<string, Record<string, string>>()
+  const classGroup = (id: string, classNames: string[]): void => {
+    if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
+  }
+  /** A declaration or relationship end that names a subgraph. False where the
+   * body has no place for it all: an alias, or nesting by name (`within`). */
+  const nameGroup = ({ id, className, alias }: { id: string; className?: string; alias?: string }, within?: string): boolean => {
+    if (className) classGroup(id, className.split(' '))
+    return alias === undefined && (within === undefined || within === id || source.placement.owner.get(id) === within)
+  }
   for (const entry of source.statements) {
     const statement = entry.syntax
     switch (statement.kind) {
@@ -219,7 +230,11 @@ function readErBody(lines: string[]): ErBody | null {
         if (entry.entityId !== undefined) return null
         statements.push({ kind: 'opaque-block', lines: [entry.raw] })
         break
-      case 'attribute': entityMap.get(entry.entityId!)!.attributes.push({ text: statement.text }); break
+      case 'attribute':
+        // A subgraph has no attributes; keep the source whole, not without them.
+        if (groupIds.has(entry.entityId!)) return null
+        entityMap.get(entry.entityId!)!.attributes.push({ text: statement.text })
+        break
       case 'direction': {
         const group = entry.groupId !== undefined ? groupById.get(entry.groupId) : undefined
         if (group) group.direction = statement.direction
@@ -248,7 +263,7 @@ function readErBody(lines: string[]): ErBody | null {
         for (const id of statement.ids) {
           // Upstream ignores class assignments before an entity exists or a
           // subgraph closes.
-          if (closed.has(id)) recordErClassNames(classNamesByGroup, id, statement.classNames)
+          if (groupIds.has(id)) classGroup(id, statement.classNames)
           else if (entityMap.has(id)) recordErClassNames(classNamesByEntity, id, statement.classNames)
         }
         break
@@ -256,7 +271,7 @@ function readErBody(lines: string[]): ErBody | null {
         if (statement.ids.length === 0 || Object.keys(statement.props).length === 0) return null
         for (const id of statement.ids) {
           if (groupIds.has(id)) {
-            groupStyles.set(id, { ...groupStyles.get(id), ...statement.props })
+            if (closed.has(id)) groupStyles.set(id, { ...groupStyles.get(id), ...statement.props })
             continue
           }
           const entity = upsert(id)
@@ -279,7 +294,7 @@ function readErBody(lines: string[]): ErBody | null {
         })
         for (const end of [relation.entity1, relation.entity2]) {
           if (entry.relationEntityIds!.includes(end.id)) upsert(end.id, end.className)
-          else if (end.className && closed.has(end.id)) recordErClassNames(classNamesByGroup, end.id, end.className.split(' '))
+          else if (!nameGroup(end)) return null
         }
         statements.push({ kind: 'relation', ref: relationIndex })
         break
@@ -287,6 +302,10 @@ function readErBody(lines: string[]): ErBody | null {
       case 'block-open': {
         // Entity with attribute block. The reference may carry a display alias.
         const { reference } = statement
+        if (groupIds.has(reference.id)) {
+          if (!nameGroup(reference, entry.groupId)) return null
+          break
+        }
         upsert(reference.id, reference.className)
         declareEntityStatement(reference.id)
         break
@@ -294,6 +313,10 @@ function readErBody(lines: string[]): ErBody | null {
       case 'entity': {
         // Bare or aliased entity declaration (no attributes).
         const { reference } = statement
+        if (groupIds.has(reference.id)) {
+          if (!nameGroup(reference, entry.groupId)) return null
+          break
+        }
         upsert(reference.id, reference.className)
         declareEntityStatement(reference.id)
         break
@@ -361,7 +384,7 @@ function styleCreatesErEntity(entity: ErEntity): boolean {
 /** The subgraph re-reading the body's statements alone gives each entity
  * they name: the shared creation fold (src/er/creation.ts) over them. */
 function statementErGroups(body: ErBody, predeclared: ReadonlySet<string>): ReadonlyMap<string, string> {
-  const fold = createErCreationFold()
+  const fold = createErCreationFold((body.groups ?? []).map(group => group.id))
   for (const statement of body.statements ?? []) {
     // A declaration moved into the prefix is omitted at its former position.
     // Its owner may therefore need a bare mention before that group closes.
@@ -390,7 +413,7 @@ function foldErStatement(fold: ErCreationFold, body: ErBody, statement: ErStatem
  */
 function insertAfterCreatingStatement(body: ErBody, id: string, statement: ErStatement): void {
   const statements = ensureErStatements(body)
-  const fold = createErCreationFold()
+  const fold = createErCreationFold((body.groups ?? []).map(group => group.id))
   const at = statements.findIndex(candidate => {
     foldErStatement(fold, body, candidate)
     return fold.created(id)
@@ -418,7 +441,7 @@ export function renderEr(body: ErBody): string {
 
 function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; order: readonly string[] } {
   const lines: string[] = ['erDiagram']
-  const fold = createErCreationFold()
+  const fold = createErCreationFold((body.groups ?? []).map(group => group.id))
   const predeclared = new Set(prefix.map(entity => entity.id))
   const entityById = new Map(body.entities.map(entity => [entity.id, entity]))
   const groupById = new Map((body.groups ?? []).map(group => [group.id, group]))
@@ -579,11 +602,10 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     const reference = renderErEntityReference({ ...entity, label: undefined })
     const classes = entity.className?.trim().split(/[ \t]+/).join(',')
     // A `style` line lexes its id as style text, so a keyword or a number is
-    // written bare there; a `class` line cannot name one at all, and one
-    // that names a subgraph's id styles the subgraph, so there its class goes
-    // on the entity itself (`"one":::foo`).
+    // written bare there; a `class` line cannot name one at all, so its class
+    // goes on the entity itself (`"one":::foo`).
     const classLine = classes === undefined ? undefined
-      : !writableErClassName(entity.id) || groupById.has(entity.id) ? `  ${reference}:::${classes}` : `  class ${reference} ${classes}`
+      : !writableErClassName(entity.id) ? `  ${reference}:::${classes}` : `  class ${reference} ${classes}`
     const styleLine = entity.style ? writeErStyleStatement(`  style ${ER_STYLE_TEXT.test(entity.id) ? entity.id : reference}`, entity.style) : undefined
     if (styleLine) fold.style(entity.id)
     // `class` applies only to an entity that exists, so it follows the `style`
@@ -678,6 +700,7 @@ export function mutateEr(body: ErBody, op: ErMutationOp): Result<ErBody, Mutatio
       if (!parseErEntityReference(op.id) || op.id.includes(':::') || op.id.includes('[')) {
         return err({ code: 'INVALID_OP', message: `ER entity id "${op.id}" must be a bare identifier` })
       }
+      if (b.groups?.some(group => group.id === op.id)) return err({ code: 'DUPLICATE_ENTITY', message: `${op.id} already names a subgraph` })
       if (find(op.id)) return err({ code: 'DUPLICATE_ENTITY', message: `entity ${op.id} already exists` })
       const attributes = op.attributes ?? []
       if (attributes.some(text => !writesPortableErAttribute(text))) {
@@ -708,6 +731,7 @@ export function mutateEr(body: ErBody, op: ErMutationOp): Result<ErBody, Mutatio
       if (!parseErEntityReference(op.to) || op.to.includes(':::') || op.to.includes('[')) {
         return err({ code: 'INVALID_OP', message: `ER entity id "${op.to}" must be a bare identifier` })
       }
+      if (b.groups?.some(group => group.id === op.to)) return err({ code: 'DUPLICATE_ENTITY', message: `${op.to} already names a subgraph` })
       if (find(op.to)) return err({ code: 'DUPLICATE_ENTITY', message: `entity ${op.to} already exists` })
       if (opaqueMentions(b, op.from)) return err({ code: 'INVALID_OP', message: `Cannot rename entity ${op.from}: an opaque preserved ER segment references it` })
       e.id = op.to

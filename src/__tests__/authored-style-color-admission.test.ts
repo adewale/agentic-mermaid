@@ -157,11 +157,13 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     expect(expected.length).toBeGreaterThan(3)
   })
 
-  // Mermaid puts these on the subgraph, never on a second box of its id.
+  // As in Mermaid, each of these after the subgraph's `end` styles it, and no
+  // name of a subgraph draws a second box.
   test.each<[name: string, lines: string]>([
     ['class', 'subgraph G\nA ||--o{ B : has\nend\nclass G hot'],
     ['style', 'subgraph G\nA ||--o{ B : has\nend\nstyle G fill:#ff0000,stroke:#0000ff,stroke-width:4px'],
-    ['style above it', 'style G fill:#ff0000,stroke:#0000ff,stroke-width:4px\nsubgraph G\nA ||--o{ B : has\nend'],
+    ['classed declaration', 'subgraph G\nA ||--o{ B : has\nend\nG:::hot'],
+    ['relationship above it', 'G ||--|| C : has\nsubgraph G\nA ||--o{ B : has\nend\nclass G hot'],
     ['classed relationship end', 'subgraph G\nA ||--o{ B : has\nend\nG:::hot ||--|| C : has'],
   ])('ER %s naming a subgraph paints its frame', (_name, lines) => {
     // `default` styles entities alone, and a style must not leak onto one.
@@ -176,6 +178,24 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     expect(renderMermaidSVG(serializeMermaid(parsed.value))).toBe(svg)
   })
 
+  // Mermaid gives a subgraph no attributes, alias or parent by name, or drops
+  // them; verify reports each, and the source is kept whole.
+  test.each([
+    ['G {\nstring a\nint b\n}', 'subgraph G.attributes'],
+    ['G["Other"]', 'subgraph G.alias'],
+    ['subgraph H\nG\nend', 'subgraph G.parent'],
+  ])('ER %s naming a subgraph reports what it cannot draw', (lines, field) => {
+    for (const source of [`erDiagram\nsubgraph G\nA\nend\n${lines}`, `erDiagram\n${lines}\nsubgraph G\nA\nend`]) {
+      expect(renderMermaidSVG(source).split('data-id="G"')).toHaveLength(2)
+      const { ok, warnings } = verifyMermaid(source)
+      expect(ok).toBe(true)
+      expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG')).toEqual([expect.objectContaining({ field })])
+      const parsed = parseRegisteredMermaid(source)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      expect(serializeMermaid(parsed.value).trim()).toBe(source)
+    }
+  })
+
   // These lines leave the typed body, so a rewrite drops them; verify says so.
   test.each<[name: string, source: string, reported: object]>([
     ['Requirement style', `${REQUIREMENT}\nstyle Z fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z' }],
@@ -188,6 +208,8 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ['ER class above its entity', 'erDiagram\nclass A hot\nA ||--o{ B : has\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class A' }],
     // As in Mermaid, a class reaches a subgraph only once it has closed.
     ['ER class inside its subgraph', 'erDiagram\nsubgraph G\nclass G hot\nA\nend\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class G', message: expect.stringContaining('no closed subgraph') }],
+    ['ER style inside its subgraph', 'erDiagram\nsubgraph G\nstyle G fill:#ff0000\nA\nend', { code: 'INEFFECTIVE_CONFIG', field: 'style G', message: expect.stringContaining('no closed subgraph') }],
+    ['ER style above its subgraph', 'erDiagram\nstyle G fill:#ff0000\nsubgraph G\nA\nend', { code: 'INEFFECTIVE_CONFIG', field: 'style G', message: expect.stringContaining('no closed subgraph') }],
     ['Swimlane linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5, message: expect.stringContaining('linkStyle 9 names no link') }],
     ['Swimlane linkStyle curve', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 9 interpolate basis', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index' }],
     ['Agentflow linkStyle', 'agentflow-beta\nA[a] --> B[b]\nlinkStyle 1 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', line: 3, message: expect.stringContaining('linkStyle 1 names no link') }],
