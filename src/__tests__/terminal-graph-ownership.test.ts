@@ -761,3 +761,29 @@ for (const useAscii of [false, true]) {
     expect(cues[sequenceTypes.indexOf('database')]).toBe(nodeCue(flowchart, 'A'))
   })
 }
+
+test('a node owns its whole box, blank rows included, in Flowchart and Swimlane alike', () => {
+  // Boxes taller and wider than their labels. Ownership is what hit testing
+  // and owned-cell spans read, so every cell of the box, border to border, is
+  // the node's: a blank interior cell left unowned is a miss inside the box.
+  for (const [source, options] of [
+    ['flowchart LR\n  A[Start] --> B[A much longer label<br/>on two lines]', { boxBorderPadding: 3 }],
+    ['swimlane-beta LR\n  subgraph L1[Lane one]\n    A[Start]\n  end\n  subgraph L2[Lane two]\n    B[A much longer label<br/>on two lines] --> C[x]\n  end\n  A --> B', {}],
+  ] as const) {
+    const meta = renderMermaidASCIIWithMeta(source, options)
+    const lines = meta.ascii.split('\n')
+    const node = meta.regions.find(region => region.id === 'B' && region.kind === 'node')!
+    // The box drawn around the label's first character.
+    const label = node.authoredTextCells![0]!
+    let left = label.column
+    while (lines[label.row]![left] !== '│') left--
+    let top = label.row
+    while (lines[top]![left] !== '┌') top--
+    const right = lines[top]!.indexOf('┐', left), bottom = lines.findIndex((line, row) => row > top && line[left] === '└')
+    expect(bottom - top).toBeGreaterThan(4)
+    const owned = new Set((node.ownedCellSpans ?? []).flatMap(span => Array.from({ length: span.end - span.start }, (_, index) => `${span.row},${span.start + index}`)))
+    const missing: string[] = []
+    for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) if (!owned.has(`${row},${column}`)) missing.push(`${row},${column}`)
+    expect({ source: source.split('\n')[0], missing: missing.length }).toEqual({ source: source.split('\n')[0], missing: 0 })
+  }
+})

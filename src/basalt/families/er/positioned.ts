@@ -110,14 +110,16 @@ export function addGroup(layout: ErLayout, face: ErGroupFace, box: ErBox): numbe
   layout.groupBoxes.push(layout.slab.appendBox({ owner, role: 'group', ...rectangleFromSize(box.x, box.y, box.width, box.height) }))
   return layout.groups.length - 1
 }
-/** Add relationship `index` (relationships are added in diagram order) on
- * `path`, or on a new path row. */
-export function addRelationship(layout: ErLayout, face: ErRelationshipFace, points: readonly Point[], path?: number): void {
-  const index = layout.relationships.length, owner = layout.model.relationOwners[index]!, related = layout.model.diagram.relationships[index]
-  if (!related || related.entity1 !== face.entity1 || related.entity2 !== face.entity2) throw new BasaltInvariantError(`er relationship ${index} does not match its admitted relationship`)
-  layout.relationships.push(face)
+/** Add the model's relationship `index` on `path`, or on a new path row. */
+export function addRelationship(layout: ErLayout, index: number, points: readonly Point[], path?: number, labelBlock?: PixelTextBlock): void {
+  const owner = layout.model.relationOwners[index]!, rel = layout.model.diagram.relationships[index]!
+  layout.relationships[index] = {
+    entity1: rel.entity1, entity2: rel.entity2,
+    cardinality1: rel.cardinality1, cardinality2: rel.cardinality2,
+    label: rel.label, ...(rel.labelContent ? { labelContent: rel.labelContent } : {}), ...(labelBlock ? { labelBlock } : {}), identifying: rel.identifying,
+  }
   if (path === undefined) path = layout.slab.appendPath({ owner, pointStart: layout.slab.points.length, pointCount: 0 })
-  layout.routes.push({ path, preferred: -1, final: -1 })
+  layout.routes[index] = { path, preferred: -1, final: -1 }
   setRouteOf(layout, index, points)
 }
 

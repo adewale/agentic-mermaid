@@ -1,4 +1,6 @@
 import type { AsciiContext } from '../agent/families.ts'
+import { configValue } from '../shared/config-value-rules.ts'
+import { TREEVIEW_VALUE_RULES } from '../treeview/config.ts'
 import { treeviewIconLabel, treeviewRows } from '../treeview/hierarchy.ts'
 import { parseTreeviewDiagram } from '../treeview/parser.ts'
 import { terminalArtifact } from './terminal-artifact.ts'
@@ -17,7 +19,7 @@ export function renderTreeviewTerminal(ctx: AsciiContext) {
     const rails = ancestorsContinue.map(more => outlineRail(ctx.config.useAscii, more, 4)).join('')
     const prefix = depth ? rails + outlineBranch(ctx.config.useAscii, last, 2) : ''
     const continuation = depth ? rails + outlineRail(ctx.config.useAscii, !last, 4) : ''
-    const icon = treeviewIconLabel(node.icon, node.nodeType, config?.showIcons === true)
+    const icon = treeviewIconLabel(node.icon, node.nodeType, configValue<boolean>(TREEVIEW_VALUE_RULES, config, 'showIcons') === true)
     const label = `${icon ? `${ctx.config.useAscii && icon === '▱' ? '[dir]' : ctx.config.useAscii && icon === '▤' ? '[file]' : icon} ` : ''}${node.label}${node.nodeType === 'directory' ? '/' : ''}${node.description !== undefined ? `  ${ctx.config.useAscii ? '--' : '—'} ${node.description}` : ''}`
     const owner = { id: node.id, kind: 'node' as const, ...(node.parentId ? { parent: { id: node.parentId, kind: 'node' as const } } : {}) }
     const lines = wrapText(label, ctx.options.targetWidth ? Math.max(1, ctx.options.targetWidth - visualWidth(prefix)) : undefined)

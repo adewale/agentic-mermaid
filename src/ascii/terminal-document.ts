@@ -5,7 +5,7 @@ import { observeWork } from '../performance-observations.ts'
 import { sanitizeTerminalText } from '../terminal-security.ts'
 import type { TerminalProjectionDiagnostic } from '../terminal-style.ts'
 import { colorizeLine, colorizeText, DEFAULT_ASCII_THEME } from './ansi.ts'
-import { TERMINAL_CERTIFICATION_LIMITS, TERMINAL_OWNER_COMPOSITION_LIMIT, TERMINAL_SHARED_CELL_OWNERS, TerminalWorkLimitError } from './terminal-limits.ts'
+import { chargeTerminalCells, TERMINAL_CERTIFICATION_LIMITS, TERMINAL_OWNER_COMPOSITION_LIMIT, TERMINAL_SHARED_CELL_OWNERS, TerminalWorkLimitError } from './terminal-limits.ts'
 import { snapshotTerminalPort, terminalPathAdmission } from './terminal-route.ts'
 import type { AsciiTheme, CharRole, ColorMode } from './types.ts'
 import { charVisualWidth, visualWidth, WIDE_CHAR_CONTINUATION } from './width.ts'
@@ -1479,6 +1479,7 @@ export class TerminalDocument {
       bottom = y + 1
     if (right > this.width || bottom > this.height || !Number.isSafeInteger(right) || !Number.isSafeInteger(bottom) || right < 0 || bottom < 0) this.resize(right, bottom)
     else this.emittedWidths = undefined
+    chargeTerminalCells(width)
     let row = this.rows.get(y)
     if (!row) {
       row = new Map()

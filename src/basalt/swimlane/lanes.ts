@@ -59,10 +59,14 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     if (owner !== undefined) inputs[owner]!.nodes.set(id, node)
   }
   // Self-loops have no rank/order contribution. Swimlane owns their routes,
-  // so generic placement's loop-attachment capacity must not reject them.
+  // so generic placement's loop-attachment capacity must not reject them. An
+  // edge to or from the lane itself is not a shape of the lane's local graph:
+  // the lane router, which resolves lane endpoints, draws it.
   for (const edge of graph.edges) {
     const owner = owners.get(edge.source)
-    if (edge.source !== edge.target && owner !== undefined && owner === owners.get(edge.target)) inputs[owner]!.edges.push(edge)
+    if (edge.source === edge.target || owner === undefined || owner !== owners.get(edge.target)) continue
+    const lane = lanes[owner]!.id
+    if (edge.source !== lane && edge.target !== lane) inputs[owner]!.edges.push(edge)
   }
   const occurrences = new Map<string, Edge[]>()
   for (const edge of edges) {

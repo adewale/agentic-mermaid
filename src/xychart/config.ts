@@ -4,6 +4,47 @@ import type {
   XYAxisRenderConfig,
   XYChartConfig,
 } from './types.ts'
+import { boolean, clampedNumber, configValue, finite, oneOf, positiveSpacing, rule, spacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
+
+/** The values each `xyChart` key admits, read by the resolver and the
+ * diagnostics alike: sizes and gaps no larger than a Scene can hold. */
+export const XYCHART_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  width: positiveSpacing, height: positiveSpacing, useMaxWidth: boolean, useWidth: positiveSpacing,
+  titleFontSize: positiveSpacing, titlePadding: spacing,
+  chartOrientation: oneOf('vertical', 'horizontal'),
+  // The plot keeps at least a tenth of the chart.
+  plotReservedSpacePercent: clampedNumber('a finite number from 10 through 100', value => (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 100 ? value : undefined), 10, 100),
+  showDataLabel: boolean, showDataLabelOutsideBar: boolean, showTitle: boolean, showLegend: boolean,
+  legendFontSize: positiveSpacing, legendPadding: spacing,
+  xAxis: rule('an axis-config object', value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)),
+  yAxis: rule('an axis-config object', value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)),
+}
+
+/** The values each `xyChart.xAxis` / `yAxis` key admits. */
+export const XY_AXIS_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  showLabel: boolean, labelFontSize: positiveSpacing, labelPadding: spacing, labelRotation: finite,
+  showTitle: boolean, titleFontSize: positiveSpacing, titlePadding: spacing,
+  showTick: boolean, tickLength: spacing, tickWidth: positiveSpacing,
+  showAxisLine: boolean, axisLineWidth: positiveSpacing,
+}
+
+/** Axis keys accepted for Mermaid compatibility that the drawing does not read. */
+export const XY_AXIS_IGNORED_KEYS: ReadonlySet<string> = new Set(['labelRotation'])
+
+/** Keys the chart reads from the top of the config when its own section has
+ * no valid value. */
+export const XYCHART_TOP_LEVEL_KEYS = ['useMaxWidth', 'useWidth'] as const
+
+/** The one reading of a top-level fallback key: the section's valid value,
+ * otherwise the top level's. `ignored` hears of a top-level value read and
+ * found invalid. */
+export function xyChartFallbackValue<T>(section: unknown, top: unknown, key: typeof XYCHART_TOP_LEVEL_KEYS[number], ignored?: (key: string) => void): T | undefined {
+  const own = configValue<T>(XYCHART_VALUE_RULES, section, key)
+  if (own !== undefined) return own
+  const value = configValue<T>(XYCHART_VALUE_RULES, top, key)
+  if (value === undefined && top && typeof top === 'object' && !Array.isArray(top) && (top as Record<string, unknown>)[key] !== undefined) ignored?.(key)
+  return value
+}
 
 export const DEFAULT_XY_AXIS_CONFIG: ResolvedXYAxisRenderConfig = {
   showLabel: true,
@@ -38,68 +79,43 @@ export const DEFAULT_XY_CHART_CONFIG: ResolvedXYChartConfig = {
   yAxis: { ...DEFAULT_XY_AXIS_CONFIG },
 }
 
-export function resolveXYAxisRenderConfig(config?: XYAxisRenderConfig): ResolvedXYAxisRenderConfig {
+/** Fill the defaults the reader left unset; every value it set is admitted. */
+export function resolveXYAxisRenderConfig(config: XYAxisRenderConfig = {}): ResolvedXYAxisRenderConfig {
   return {
-    showLabel: getBoolean(config?.showLabel, DEFAULT_XY_AXIS_CONFIG.showLabel),
-    labelFontSize: getPositiveNumber(config?.labelFontSize, DEFAULT_XY_AXIS_CONFIG.labelFontSize),
-    labelPadding: getNonNegativeNumber(config?.labelPadding, DEFAULT_XY_AXIS_CONFIG.labelPadding),
-    showTitle: getBoolean(config?.showTitle, DEFAULT_XY_AXIS_CONFIG.showTitle),
-    titleFontSize: getPositiveNumber(config?.titleFontSize, DEFAULT_XY_AXIS_CONFIG.titleFontSize),
-    titlePadding: getNonNegativeNumber(config?.titlePadding, DEFAULT_XY_AXIS_CONFIG.titlePadding),
-    showTick: getBoolean(config?.showTick, DEFAULT_XY_AXIS_CONFIG.showTick),
-    tickLength: getNonNegativeNumber(config?.tickLength, DEFAULT_XY_AXIS_CONFIG.tickLength),
-    tickWidth: getPositiveNumber(config?.tickWidth, DEFAULT_XY_AXIS_CONFIG.tickWidth),
-    showAxisLine: getBoolean(config?.showAxisLine, DEFAULT_XY_AXIS_CONFIG.showAxisLine),
-    axisLineWidth: getPositiveNumber(config?.axisLineWidth, DEFAULT_XY_AXIS_CONFIG.axisLineWidth),
+    showLabel: config.showLabel ?? DEFAULT_XY_AXIS_CONFIG.showLabel,
+    labelFontSize: config.labelFontSize ?? DEFAULT_XY_AXIS_CONFIG.labelFontSize,
+    labelPadding: config.labelPadding ?? DEFAULT_XY_AXIS_CONFIG.labelPadding,
+    showTitle: config.showTitle ?? DEFAULT_XY_AXIS_CONFIG.showTitle,
+    titleFontSize: config.titleFontSize ?? DEFAULT_XY_AXIS_CONFIG.titleFontSize,
+    titlePadding: config.titlePadding ?? DEFAULT_XY_AXIS_CONFIG.titlePadding,
+    showTick: config.showTick ?? DEFAULT_XY_AXIS_CONFIG.showTick,
+    tickLength: config.tickLength ?? DEFAULT_XY_AXIS_CONFIG.tickLength,
+    tickWidth: config.tickWidth ?? DEFAULT_XY_AXIS_CONFIG.tickWidth,
+    showAxisLine: config.showAxisLine ?? DEFAULT_XY_AXIS_CONFIG.showAxisLine,
+    axisLineWidth: config.axisLineWidth ?? DEFAULT_XY_AXIS_CONFIG.axisLineWidth,
   }
 }
 
+/** Fill the defaults the reader (`resolveXYChartConfig`) left unset; every
+ * value it set is admitted by XYCHART_VALUE_RULES. */
 export function resolveXYChartRenderConfig(config: XYChartConfig): ResolvedXYChartConfig {
+  const defaults = DEFAULT_XY_CHART_CONFIG
   return {
-    width: getPositiveNumber(config.width, DEFAULT_XY_CHART_CONFIG.width),
-    height: getPositiveNumber(config.height, DEFAULT_XY_CHART_CONFIG.height),
-    useMaxWidth: getBoolean(config.useMaxWidth, DEFAULT_XY_CHART_CONFIG.useMaxWidth),
-    useWidth: getOptionalPositiveNumber(config.useWidth),
-    titleFontSize: getPositiveNumber(config.titleFontSize, DEFAULT_XY_CHART_CONFIG.titleFontSize),
-    titlePadding: getNonNegativeNumber(config.titlePadding, DEFAULT_XY_CHART_CONFIG.titlePadding),
-    chartOrientation: config.chartOrientation === 'vertical' || config.chartOrientation === 'horizontal'
-      ? config.chartOrientation
-      : DEFAULT_XY_CHART_CONFIG.chartOrientation,
-    plotReservedSpacePercent: getBoundedPositiveNumber(
-      config.plotReservedSpacePercent,
-      DEFAULT_XY_CHART_CONFIG.plotReservedSpacePercent,
-      10,
-      100,
-    ),
-    showDataLabel: getBoolean(config.showDataLabel, DEFAULT_XY_CHART_CONFIG.showDataLabel),
-    showDataLabelOutsideBar: getBoolean(config.showDataLabelOutsideBar, DEFAULT_XY_CHART_CONFIG.showDataLabelOutsideBar),
-    showTitle: getBoolean(config.showTitle, DEFAULT_XY_CHART_CONFIG.showTitle),
-    showLegend: getBoolean(config.showLegend, DEFAULT_XY_CHART_CONFIG.showLegend),
-    legendFontSize: getPositiveNumber(config.legendFontSize, DEFAULT_XY_CHART_CONFIG.legendFontSize),
-    legendPadding: getNonNegativeNumber(config.legendPadding, DEFAULT_XY_CHART_CONFIG.legendPadding),
+    width: config.width ?? defaults.width,
+    height: config.height ?? defaults.height,
+    useMaxWidth: config.useMaxWidth ?? defaults.useMaxWidth,
+    useWidth: config.useWidth,
+    titleFontSize: config.titleFontSize ?? defaults.titleFontSize,
+    titlePadding: config.titlePadding ?? defaults.titlePadding,
+    chartOrientation: config.chartOrientation ?? defaults.chartOrientation,
+    plotReservedSpacePercent: config.plotReservedSpacePercent ?? defaults.plotReservedSpacePercent,
+    showDataLabel: config.showDataLabel ?? defaults.showDataLabel,
+    showDataLabelOutsideBar: config.showDataLabelOutsideBar ?? defaults.showDataLabelOutsideBar,
+    showTitle: config.showTitle ?? defaults.showTitle,
+    showLegend: config.showLegend ?? defaults.showLegend,
+    legendFontSize: config.legendFontSize ?? defaults.legendFontSize,
+    legendPadding: config.legendPadding ?? defaults.legendPadding,
     xAxis: resolveXYAxisRenderConfig(config.xAxis),
     yAxis: resolveXYAxisRenderConfig(config.yAxis),
   }
-}
-
-function getPositiveNumber(value: number | undefined, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
-}
-
-function getNonNegativeNumber(value: number | undefined, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
-}
-
-function getOptionalPositiveNumber(value: number | undefined): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
-}
-
-function getBoundedPositiveNumber(value: number | undefined, fallback: number, minimum: number, maximum: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= maximum
-    ? Math.max(minimum, value)
-    : fallback
-}
-
-function getBoolean(value: boolean | undefined, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback
 }

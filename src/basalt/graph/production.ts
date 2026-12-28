@@ -8,7 +8,6 @@ import { observeFallback } from '../../performance-observations.ts'
 import { measureRenderStage } from '../../render-stages.ts'
 import type { MermaidGraph } from '../../types.ts'
 import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
-import { BasaltInvariantError } from '../invariant-error.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
 import { placeLinearRanks } from './place/linear.ts'
@@ -134,7 +133,7 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
             break
           } catch (error) {
             if (error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError) throw error
-            lastError = error instanceof NonFiniteDirectPlacementError ? new BasaltInvariantError('ELK returned non-finite layout geometry') : error
+            lastError = error
             reason = error instanceof NonFiniteDirectPlacementError ? 'non-finite-geometry' : 'exception'
           }
         }

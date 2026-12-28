@@ -4,6 +4,8 @@ import type { RenderOptions, TextTransform } from '../types.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
+import { clampedNumber, configValue, numericLike, numericLikeNumber, type ConfigValueRule } from '../shared/config-value-rules.ts'
+import { SCENE_MAX_EXTENT } from '../shared/scene-extent.ts'
 
 // Deterministic spacing defaults, shared with layout.ts so the
 // idealEdgeLengthMultiplier mapping and the layout fallback cannot drift.
@@ -148,7 +150,7 @@ export function resolveArchitectureVisualConfig(
   const architecture = getMap(mermaidConfig, 'architecture')
 
   const baseFontSize = clamp(
-    getPositiveNumber(architecture, 'fontSize')
+    configuredNumber(architecture, 'fontSize')
       ?? getPositiveNumber(mermaidConfig, 'fontSize')
       ?? getPositiveNumber(themeVariables, 'fontSize')
       ?? DEFAULT_ARCHITECTURE_VISUAL.serviceFontSize,
@@ -157,7 +159,7 @@ export function resolveArchitectureVisualConfig(
   )
 
   const serviceIconSize = clamp(
-    getPositiveNumber(architecture, 'iconSize') ?? DEFAULT_ARCHITECTURE_VISUAL.serviceIconSize,
+    configuredNumber(architecture, 'iconSize') ?? DEFAULT_ARCHITECTURE_VISUAL.serviceIconSize,
     12,
     40,
   )
@@ -250,7 +252,7 @@ export function resolveArchitectureVisualConfig(
   return {
     visual,
     layout: architectureLayoutMetrics(visual),
-    padding: getNonNegativeNumber(architecture, 'padding'),
+    padding: configuredNumber(architecture, 'padding'),
     nodeSpacing: resolveNodeSeparation(architecture),
     layerSpacing: resolveIdealEdgeLength(architecture),
   }
@@ -271,16 +273,49 @@ export function resolveArchitectureVisualConfig(
 //          src/agent/families.ts), never silently swallowed.
 // ---------------------------------------------------------------------------
 
+const positiveNumber = (value: unknown): number | undefined => {
+  const number = numericLikeNumber(value)
+  return number !== undefined && number > 0 ? number : undefined
+}
+const finiteNonNegativeNumber = (value: unknown): number | undefined => {
+  const number = numericLikeNumber(value)
+  return number !== undefined && Number.isFinite(number) && number >= 0 ? number : undefined
+}
+const finitePositiveNumber = (value: unknown): number | undefined => {
+  const number = finiteNonNegativeNumber(value)
+  return number !== undefined && number > 0 ? number : undefined
+}
+
+/** The `architecture` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. Padding stops at the Scene extent; the
+ * font, icon and spacing keys are drawn clamped to small ranges, and a value
+ * outside one is reported as clamped. */
+export const ARCHITECTURE_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  padding: numericLike(0, false, SCENE_MAX_EXTENT),
+  iconSize: clampedNumber('a numeric value from 12 through 40', positiveNumber, 12, 40),
+  fontSize: clampedNumber('a numeric value from 10 through 24', positiveNumber, 10, 24),
+  nodeSeparation: clampedNumber('a numeric value from 0 through 512', finiteNonNegativeNumber, 0, 512),
+  idealEdgeLengthMultiplier: clampedNumber(
+    `a numeric value whose layer gap, ${ARCHITECTURE_DEFAULT_LAYER_SPACING} × value ÷ ${IDEAL_EDGE_LENGTH_BASELINE}, is 8 through 512`,
+    finitePositiveNumber,
+    8 * IDEAL_EDGE_LENGTH_BASELINE / ARCHITECTURE_DEFAULT_LAYER_SPACING,
+    512 * IDEAL_EDGE_LENGTH_BASELINE / ARCHITECTURE_DEFAULT_LAYER_SPACING,
+  ),
+}
+
+/** `key` as its rule admits it (clamped where the rule clamps), as a number. */
+function configuredNumber(architecture: MermaidFrontmatterMap | undefined, key: string): number | undefined {
+  return numericLikeNumber(configValue(ARCHITECTURE_VALUE_RULES, architecture, key))
+}
+
 function resolveNodeSeparation(architecture: MermaidFrontmatterMap | undefined): number | undefined {
-  const value = getNumber(architecture, 'nodeSeparation')
-  if (value === undefined || !Number.isFinite(value) || value < 0) return undefined
-  return clamp(Math.round(value), 0, 512)
+  const value = configuredNumber(architecture, 'nodeSeparation')
+  return value === undefined ? undefined : clamp(Math.round(value), 0, 512)
 }
 
 function resolveIdealEdgeLength(architecture: MermaidFrontmatterMap | undefined): number | undefined {
-  const multiplier = getNumber(architecture, 'idealEdgeLengthMultiplier')
-  if (multiplier === undefined || !Number.isFinite(multiplier) || multiplier <= 0) return undefined
-  return clamp(Math.round(ARCHITECTURE_DEFAULT_LAYER_SPACING * multiplier / IDEAL_EDGE_LENGTH_BASELINE), 8, 512)
+  const multiplier = configuredNumber(architecture, 'idealEdgeLengthMultiplier')
+  return multiplier === undefined ? undefined : clamp(Math.round(ARCHITECTURE_DEFAULT_LAYER_SPACING * multiplier / IDEAL_EDGE_LENGTH_BASELINE), 8, 512)
 }
 
 export function architectureLayoutMetrics(visual: ArchitectureVisualConfig): ArchitectureLayoutMetrics {
@@ -328,32 +363,13 @@ function getString(map: MermaidFrontmatterMap | undefined, key: string): string 
   return typeof value === 'string' ? value : undefined
 }
 
-function getNumber(map: MermaidFrontmatterMap | undefined, key: string): number | undefined {
-  return toNumber(map?.[key])
-}
-
 function getPositiveNumber(map: MermaidFrontmatterMap | undefined, key: string): number | undefined {
-  const value = getNumber(map, key)
-  return value !== undefined && value > 0 ? value : undefined
-}
-
-function getNonNegativeNumber(map: MermaidFrontmatterMap | undefined, key: string): number | undefined {
-  const value = getNumber(map, key)
-  return value !== undefined && value >= 0 ? value : undefined
+  return positiveNumber(map?.[key])
 }
 
 function getMap(map: MermaidFrontmatterMap | undefined, key: string): MermaidFrontmatterMap | undefined {
   const value = map?.[key]
   return isMap(value) ? value : undefined
-}
-
-function toNumber(value: MermaidConfigValue | undefined): number | undefined {
-  if (typeof value === 'number') return value
-  if (typeof value !== 'string') return undefined
-
-  const normalized = value.trim()
-  const match = normalized.match(/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px)?$/i)
-  return match ? Number.parseFloat(normalized) : undefined
 }
 
 function clamp(value: number, min: number, max: number): number {

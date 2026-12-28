@@ -65,7 +65,7 @@ export interface DirectPlacement {
 
 /** Only actual emitted non-finite kernel geometry is a degradable result.
  * Other slab/topology/ownership failures retain their original error kind. */
-export class NonFiniteDirectPlacementError extends BasaltInvariantError {
+export class NonFiniteDirectPlacementError extends Error {
   constructor() { super('ELK returned non-finite layout geometry'); this.name = 'NonFiniteDirectPlacementError' }
 }
 
@@ -163,8 +163,7 @@ function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners
     for (const [index, child] of (row.children ?? []).entries()) node.children.push(create(child, index, node))
     return node
   }
-  const rootRow = topology.nodes[root]
-  if (!rootRow || rootRow.owner.kind !== 'root') throw new BasaltInvariantError('Placement root is not a root handle')
+  const rootRow = topology.nodes[root]!
   const rootLabels = labels(rootRow.input.labels, root, { node: root })
   nodeLabels[root] = rootLabels.handles
   nodePorts[root] = []
@@ -353,8 +352,7 @@ export function placeUnarranged(topology: DensePlacementTopology, owners: Placem
 
 /** Same established bypass, without resolving the deferred kernel provider. */
 function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwners, padding: number): DirectPlacement {
-  const root = topology.root, row = topology.nodes[root]!, child = row.children?.[0]
-  if (child === undefined || row.children?.length !== 1 || topology.edges.length || topology.ports.length || row.input.labels?.length || topology.nodes[child]!.children?.length) throw new BasaltInvariantError('Direct singleton placement requires one unconnected leaf')
+  const root = topology.root, row = topology.nodes[root]!, child = row.children![0]!
   const input = topology.nodes[child]!, identity = input.owner.kind === 'node' ? nodeIdentity(owners, input.owner.id) : undefined
   if (identity === undefined) throw new BasaltInvariantError('Direct singleton leaf has no semantic owner')
   const slab = createGeometrySlab('layout-grid', owners.identities), width = fitSizeToLayoutGrid(input.input.width ?? 0), height = fitSizeToLayoutGrid(input.input.height ?? 0), outer = singleLeafOuterSize(width, height, padding)
@@ -366,6 +364,5 @@ function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwne
   const nodes: PlacedNode[] = []
   nodes[root] = ({ id: row.input.id, owner: owners.root, box: rootBox, children: ([child]), edges: ([]), labels: ([]), ports: ([]) })
   nodes[child] = ({ id: input.input.id, owner: identity, parent: root, box: childBox, labels: (labels.map((_, i) => i)), ports: ([]) })
-  if (nodes.length !== topology.nodes.length || topology.nodes.some((_, at) => !nodes[at])) throw new BasaltInvariantError('Direct singleton topology has unreachable nodes')
   return ({ identities: owners.identities, geometry: slab, root, nodes: (nodes), labels: (labels), ports: ([]), edges: ([]) })
 }
