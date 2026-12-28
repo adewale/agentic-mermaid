@@ -4604,3 +4604,57 @@ Response:
 - How to confirm: an AgentFlow row giving exactly one INEFFECTIVE_CONFIG with field `flowchart.rankSpacing`; fails at 2b7b2add4.
 
 Response:
+
+## Round 52 (scheduled) — 2026-12-28: the four unreviewed fix commits in basalt-backend fd0819852 (6a7195a88, fa8c51ace, 289e406ef, d97383997), against c3eb55fe4
+
+Both reviewers found sound: no AgentFlow source drawn correctly before is now refused (244 sources plus about 1,400 generated `@{` combinations; every new refusal had lost metadata at 512e2fea1); SVG byte-identical over 157 AgentFlow and 116 ER sources; `flowchartMetadataTargets` changes no Flowchart output and retains nothing across renders; ER renderer, ASCII, typed body, writer and verify agree for subgraph ids above, below and inside their blocks, quoted and bare, `G:::hot`, `style`/`class` inside, aliases and attributes; typed edits draw no duplicate data-id; one `erBorderWidth`; deterministic over 42 warm and cold renders. Eight findings proposed, merged into five; all survived cross-examination with corrections noted, and the integrator reproduced R52-1, R52-2 and R52-3. Dropped: the two parallel ER readers (design only; no disagreement found).
+
+### R52-1. Important. The ER writer writes a relationship end that names a subgraph without quotes: Mermaid rejects or misreads the output
+
+- Where (fd0819852): `src/agent/er-body.ts:469-470` (`pushRelation` writes the raw `relation.from`/`relation.to` when the end is not an entity); the subgraph header at `:570` quotes the same id.
+- Claim: `erDiagram\n"end" ||--|| C : x\nsubgraph "end"\nA\nend` is written `end ||--|| C : x`, which Mermaid 12.2.0 rejects (parse error, got 'END'); verify is silent and typed edits succeed, so `applyOps` writes Mermaid that Mermaid cannot read (same for `"1"`). `"Billing domain"` is written bare and read back as two entities; verify reports CONTENT_DROPPED_ON_ROUNDTRIP for that one. Divergences rows 642 and 711 say the relationship is written as authored and the id quoted. Present at c3eb55fe4 for relationships below the block; 6a7195a88 extended it to relationships above.
+- Evidence: integrator at fd0819852: written `erDiagram\n  end ||--|| C : x\n  subgraph "end"…`, verify `[]`; both reviewers ran the reference.
+- Suggested change: one quoting helper for a subgraph id, used by the subgraph header and by every relation end that is not an entity.
+- How to confirm: rows in `src/__tests__/agent-er.test.ts` for ids `Billing domain`, `end` and `1`, relation above and below the block: the written relation end is quoted and the output re-parses to the same relations and subgraphs. Fails at fd0819852.
+
+Response:
+
+### R52-2. Important. AgentFlow metadata after a `:::class` goes to a phantom node
+
+- Where (fd0819852): `src/agentflow/parser.ts:66-77` (`metadataDeclaration`; the id pattern at `:72` includes `:`, and the shape lookup at `:68` misses a shape followed by `:::c`).
+- Claim: Mermaid 12.2.0 draws `A:::c@{ shape: tool } --> B` as one node A with class `c` and the tool role; ours attaches the block to `A:::c`, draws a third node `A:::c` and leaves A without its role (`A["x"]:::c@{…}` draws a node `:::c`). The writer emits `A:::c[A:::c]`; verify reports only CONTENT_DROPPED_ON_ROUNDTRIP. AgentFlow removes the block itself, so the R50-1 refusal cannot see it. Already present at c3eb55fe4.
+- Evidence: integrator at fd0819852: data-ids `A | B | A:::c`; both reviewers ran the reference.
+- Suggested change: drop a trailing class shorthand before locating the shape and id (`consumeClassShorthandPrefix`, already imported, or the shared `flowchartNodeIdLength`), so the target is `A` and the topology keeps `A:::c` for Flowchart to apply the class.
+- How to confirm: accepted-source rows in `src/__tests__/agentflow.test.ts`: `A:::c@{ shape: tool } --> B` has exactly nodes {A, B}, A has the tool role and class `c`; the `A["x"]:::c@{…}` variant draws one node A. Fail at fd0819852.
+
+Response:
+
+### R52-3. Minor. The R50-1 refusal reports the wrong source line, through a side channel the reader does not need
+
+- Where (fd0819852): `src/parser.ts:297-311` (module WeakMap, `recordMetadataTarget`, export `flowchartMetadataTargets`), written at `:314` and `:1697`; read at `src/agentflow/parser.ts:316-322` (`grammar.findIndex(line => line.includes('@') && line.includes(id))`).
+- Claim: the reader knows where it read each block but records only the id; AgentFlow guesses the row by substring search, so any earlier line with an `@` and the id as a substring takes the error. Verify, CLI and MCP point at an unrelated line. Introduced by 289e406ef and d97383997.
+- Evidence: integrator: `agentflow-beta\n  ab e1@--> cd\n  a["Acc]@{ label: "Y", instruction: "x ] y" }` is refused at line 2 (the harmless edge); both reviewers.
+- Suggested change: have Flowchart's internal parse take an option that refuses an unclassified `@{` block where it reads it, on both the node and the edge-metadata paths (`applyNodeMetadata`, `applyFlowchartEdgeMetadata`), throwing `MermaidSyntaxError` at its row and column; AgentFlow passes it and `locateTopologyError` maps the position. Delete the WeakMap, `recordMetadataTarget`, the export and the search.
+- How to confirm: the source above is refused at line 3 (and the reviewer's four-line variant at line 4); the R50-1 rows and an unclassified edge-id block are still refused. Fails at fd0819852.
+
+Response:
+
+### R52-4. Minor. AgentFlow reads `%%` as a comment only after a `flow` header, in two places with a re-scan loop; Mermaid reads it after any statement
+
+- Where (fd0819852): `src/agentflow/parser.ts:87-95` (`flowchartGroupsWithoutHeaderComments`, re-coalescing the whole source after each stripped header) called at `:212`, and the per-statement strip at `:222`; `docs/project/divergences.md:665`.
+- Claim: Mermaid's AgentFlow lexer treats `%%` not followed by `{` as a comment anywhere outside strings (`agentflow.jison:225`). Ours refuses `agentflow-beta\n  x --> y %% note\n  a --> b` ("Invalid flowchart statement"), and refuses header comments that follow `;` or end a multi-line header whose comment holds a bracket (`flow F["Review\n  loop"] %% see [notes`, `a --> b; flow F %% see (notes`) with "AgentFlow container is missing end"; all draw in Mermaid. The divergences row says reading the rest of the line as a comment is what every other family does, which is false for AgentFlow. The loop is quadratic (1,000 commented headers: 2.6 s against 0.09 s at 512e2fea1). The general gap was already present; the two sites and the loop came in 512e2fea1 and 289e406ef. Real input: no AgentFlow fixture, upstream doc or spec string uses a trailing comment.
+- Evidence: both reviewers ran the reference and ours.
+- Suggested change: one strip inside the coalescer's per-line step, for AgentFlow, while it still carries its string and bracket state across lines: cut a top-level `%%` (not followed by `{`) to the end of the physical line. Delete `flowchartGroupsWithoutHeaderComments` and the strip at `:222`; correct the divergences row.
+- How to confirm: the three sources above draw as Mermaid does; the five header rows and the R50-2 row still pass; `x["a %% b"]` keeps its label.
+
+Response:
+
+### R52-5. Minor. An ER relationship end inside one subgraph that names another subgraph does not nest it, silently, with no divergence row
+
+- Where (fd0819852): `src/er/creation.ts:79` (`if (subgraphIds.has(id)) return` before the open subgraph's `names.push(id)` at `:82`).
+- Claim: Mermaid 12.2.0 nests G in H for `subgraph H / A ||--|| G : x / end` with G's block elsewhere; ours leaves G at the top level, verify says nothing, and the typed body stays typed. A bare `G` listed inside H is reported (INEFFECTIVE_CONFIG `subgraph G.parent`, body opaque), so only the relationship case is silent. Flowchart has the same reading and records it (divergences.md row 686: a link endpoint does not move a subgraph); ER has no row. Partly introduced: at c3eb55fe4 G was drawn as a second card.
+- Evidence: both reviewers ran the reference.
+- Suggested change: record the ER reading beside Flowchart's row 686 and report the relationship case as the listing case is, or nest both; the first keeps one rule across families.
+- How to confirm: verify on the source above names `subgraph G.parent`, and divergences.md has the ER row.
+
+Response:
