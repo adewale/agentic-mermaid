@@ -974,21 +974,10 @@ export function parseErDiagram(lines: string[]): ErDiagram {
   }
   // The subgraphs a declaration gave attributes, each reported once.
   const attributed = new Set<string>()
-  // Subgraphs named inside another, each reported once.
-  const distant = new Set<string>()
-  const encloses = (id: string, group: string | undefined): boolean => {
-    for (let at = group; at !== undefined; at = source.placement.owner.get(at)) if (at === id) return true
-    return false
-  }
-  // A declaration or relationship end that names a subgraph. `within` is the
-  // subgraph around the statement, which Mermaid would nest this one in.
-  const nameGroup = ({ id, className, alias }: ParsedErEntityReference, within?: string): void => {
+  // A declaration or relationship end that names a subgraph.
+  const nameGroup = ({ id, className, alias }: ParsedErEntityReference): void => {
     if (className) classGroup(id, className.split(' '))
     if (alias !== undefined) reportNoEffect(`subgraph ${id}.alias`, `${id} names a subgraph, so the alias written on it is not drawn. Write its title on the subgraph line.`)
-    if (within !== undefined && within !== id && source.placement.owner.get(id) !== within && !distant.has(id)) {
-      distant.add(id)
-      reportNoEffect(`subgraph ${id}.parent`, `${id} names a subgraph written elsewhere, which stays there: naming it inside ${within} does not nest it. Write its subgraph block inside ${within}.`)
-    }
   }
   for (const entry of source.statements) {
     const statement = entry.syntax
@@ -1048,7 +1037,7 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         }
         break
       case 'block-open':
-        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference, entry.groupId)
+        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference)
         else declare(statement.reference)
         break
       case 'relation': {
@@ -1061,20 +1050,23 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         // Group endpoints retain group identity instead of minting phantom entities.
         for (const end of [statement.relation.entity1, statement.relation.entity2]) {
           if (entry.relationEntityIds!.includes(end.id)) ensureStyledEntity(end.id, end.className)
-          // Relating to a subgraph around the line asks for no nesting.
-          else nameGroup(end, encloses(end.id, entry.groupId) ? undefined : entry.groupId)
+          else nameGroup(end)
         }
         break
       }
       case 'entity':
         // Bare entities are emitted by the typed serializer.
-        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference, entry.groupId)
+        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference)
         else declare(statement.reference)
         break
     }
   }
 
   const placement = source.placement
+  // A subgraph Mermaid would nest in itself is reported by the source checks.
+  for (const [id, { parent, cycle }] of placement.nestedByName) {
+    if (!cycle) reportNoEffect(`subgraph ${id}.parent`, `${id} names a subgraph written elsewhere, which stays there: naming it inside ${parent} does not nest it. Write its subgraph block inside ${parent}.`)
+  }
   for (const [id, names] of classNamesByEntity) {
     entityMap.get(id)!.className = names.join(' ')
     if (parserObservationActive('er')) observeParserMutation('er', 'resolveEntityClasses', { id, className: entityMap.get(id)!.className })

@@ -83,7 +83,7 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
   }
   for (const [index, what, portable] of quotedText) warn(header + index + 1, 'er_quoted_text', what, portable)
   if (source) {
-    const directionLines = new Set<number>()
+    const directionLines = new Set<number>(), cycles = new Set<string>()
     for (const entry of source.statements) {
       const { syntax } = entry
       if (syntax.kind === 'unknown') warnings.push({
@@ -94,6 +94,14 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
         : syntax.kind === 'relation' ? [syntax.relation.entity1, syntax.relation.entity2] : []
       for (const reference of references) {
         if (!reference.quoted && isErKeywordName(reference.id)) warn(header + entry.line + 1, 'er_keyword_name', `ER name ${reference.id} is read as a name, where Mermaid reads a keyword`, `quote it ("${reference.id}")`)
+        const nested = source.placement.nestedByName.get(reference.id)
+        if (nested?.cycle && nested.parent === entry.groupId && !cycles.has(reference.id)) {
+          cycles.add(reference.id)
+          warnings.push({
+            code: 'UNSUPPORTED_SYNTAX', syntax: 'er_subgraph_cycle', line: header + entry.line + 2,
+            message: `Naming subgraph ${reference.id} inside ${nested.parent} is read without moving it. Pinned Mermaid nests ${reference.id} inside itself there and cannot lay out a relationship beside it; write the line outside ${nested.parent}`,
+          })
+        }
       }
       const classNames = syntax.kind === 'class' ? syntax.classNames : references.flatMap(reference => reference.className?.split(' ') ?? [])
       for (const name of classNames) if (!writableErClassName(name)) warn(header + entry.line + 1, 'er_class_name', `ER class name ${JSON.stringify(name)} has no supported lossless spelling`, 'the source and drawing are preserved, but typed editing is unavailable')
@@ -215,11 +223,11 @@ function readErBody(lines: string[]): ErBody | null {
     if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
   }
   /** A declaration or relationship end that names a subgraph. False where the
-   * body has no place for it all: an alias, or a declaration that names it
-   * inside another subgraph (`within`). A relationship there is kept as is. */
+   * body has no place for it all: an alias, or a declaration by which Mermaid
+   * would nest it in `within`. A relationship there is kept as is. */
   const nameGroup = ({ id, className, alias }: { id: string; className?: string; alias?: string }, within?: string): boolean => {
     if (className) classGroup(id, className.split(' '))
-    return alias === undefined && (within === undefined || within === id || source.placement.owner.get(id) === within)
+    return alias === undefined && (within === undefined || source.placement.nestedByName.get(id)?.parent !== within)
   }
   for (const entry of source.statements) {
     const statement = entry.syntax

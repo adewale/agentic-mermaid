@@ -384,8 +384,9 @@ read **Breaking changes** before upgrading.
 
 - **A rewrite quotes an ER subgraph's name in relationships.** It wrote
   `"end" ||--|| C` as `end ||--|| C`, which Mermaid rejects, and
-  `"Billing domain"` as two names. `verify` also reports a relationship inside
-  one subgraph that names another, which Mermaid would nest and ours does not.
+  `"Billing domain"` as two names.
+  `verify` also reports a relationship inside one subgraph that names another
+  where Mermaid would nest it and ours does not, or cannot draw it at all.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an

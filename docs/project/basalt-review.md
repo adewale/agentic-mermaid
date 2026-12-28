@@ -4726,7 +4726,9 @@ Both reviewers found sound: one helper writes a subgraph id in its header and at
 - Suggested change: report only when Mermaid would nest G: skip when H encloses G's owner at any depth, and when G's owner block closes before H opens; apply the same rule to the listing check; qualify the divergences row.
 - How to confirm: rows in `src/__tests__/authored-style-color-admission.test.ts`: the deep and earlier-sibling sources give `[]`, the existing G-after-H row still reports. Both new rows fail at cecadd0a4.
 
-Response:
+Response: fixed. The creation fold also keeps Mermaid's own membership of
+subgraphs, names included, so the report and the listing check fire exactly when
+Mermaid's parent differs from ours. The divergences row says so.
 
 ### R54-2. Minor. A subgraph or entity named `accTitle` or `accDescr` is written bare at a relationship end: Mermaid rejects it or our reader reads an accessibility line
 
@@ -4746,4 +4748,7 @@ Response:
 - Suggested change: keep our drawing; report the enclosing case (UNSUPPORTED_SYNTAX: Mermaid nests the subgraph inside itself and cannot lay it out); record it in the divergences row; correct the test comment.
 - How to confirm: verify on `erDiagram\nsubgraph H\nA ||--|| H : x\nend` and on the ancestor case names the subgraph; R54-1's rows stay `[]`.
 
-Response:
+Response: fixed. `verify` reports every subgraph Mermaid would nest in itself
+(`er_subgraph_cycle`), two subgraphs that name each other included; the drawing
+is unchanged. In a browser, Mermaid 12.2.0 gave no result in 15 s for each. The
+divergences row and the test comment say so.

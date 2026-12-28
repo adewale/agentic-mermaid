@@ -199,8 +199,29 @@ describe('authored style color admission (#303, source/typed slice)', () => {
   test('an ER relationship inside one subgraph does not nest another, and verify says so', () => {
     const source = 'erDiagram\nsubgraph H\nA ||--|| G : x\nG ||--|| A : y\nend\nsubgraph G\nB\nend'
     expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'subgraph G.parent' })])
-    // Naming a subgraph already there, or one around the relationship, is no nesting.
-    expect(verifyMermaid('erDiagram\nsubgraph P\nsubgraph G\nB\nend\nsubgraph H\nA ||--|| P : x\nend\nC ||--|| G : y\nend').warnings).toEqual([])
+  })
+
+  // The first subgraph to close keeps an id, in Mermaid as here.
+  test.each([
+    ['deeper in the same one', 'subgraph H\nsubgraph K\nsubgraph G\nB\nend\nend\nA ||--|| G : x\nend'],
+    ['in a sibling closed earlier', 'subgraph K\nsubgraph G\nB\nend\nend\nsubgraph H\nA ||--|| G : x\nend'],
+  ])('verify is silent on an ER relationship to a subgraph %s', (_, lines) => {
+    expect(verifyMermaid(`erDiagram\n${lines}`).warnings).toEqual([])
+    expect(verifyMermaid(`erDiagram\n${lines.replace(' ||--|| G : x', '\nG')}`).warnings).toEqual([])
+  })
+
+  // Mermaid nests each of these subgraphs inside itself and never finishes the
+  // layout. Ours draws them where their blocks are.
+  test.each([
+    ['its own', 'subgraph H\nA ||--|| H : x\nend', [['H', 3]]],
+    ['the one around it', 'subgraph P\nsubgraph H\nA ||--|| P : x\nP ||--|| A : y\nend\nend', [['P', 4]]],
+    ['each other', 'subgraph H\nA ||--|| G : x\nend\nsubgraph G\nB ||--|| H : x\nend', [['G', 3], ['H', 6]]],
+    ['its own, listed', 'subgraph H\nA ||--|| B : x\nH\nend', [['H', 4]]],
+  ] as const)('verify reports ER subgraphs that name %s', (_, lines, expected) => {
+    const { ok, warnings } = verifyMermaid(`erDiagram\n${lines}`)
+    expect(ok).toBe(true)
+    expect(warnings.filter(warning => !('syntax' in warning && warning.syntax === 'er_opaque'))).toEqual(expected.map(([id, line]) =>
+      expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'er_subgraph_cycle', line, message: expect.stringContaining(`subgraph ${id} `) })))
   })
 
   test('an authored stroke-width of 0 leaves an ER card and frame without a border', () => {
