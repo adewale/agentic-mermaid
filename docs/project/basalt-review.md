@@ -5024,7 +5024,7 @@ moved back to `projectNodeEnvelopes`.
 - Suggested change: fix the corridor search for a reciprocal pair beside a third entity (a refused valid diagram is an invariant break, which CLAUDE.md admits from any input); until then such refusals stay INTERNAL_ERROR.
 - How to confirm: an ER row with the PERSON/CAR/DRIVER source renders; it fails today.
 
-Response: fixed at the cause, which is not the corridor search. ER draws a caption on its line, but asked the placement for room beside it, so a neighbouring line could be placed through the caption's seat. The caption then had no seat, its relationship was detoured, and the detour crossed another relationship's cardinality. `placeEr` now asks for the room on the line (`elk.edgeLabels.inline`, as Flowchart does). Over 30,000 random small ER diagrams refusals fall from 727 to 5; no detour, retry or fallback was added. The 5 are four sets of five parallel relationships between two cards, where moving a crowded port takes 1.6 px of a caption's room, and one card's self-relationship among four others. Reserving 16 px of extra height instead of 6 draws the four, but moves one real diagram (official ER #12), so it was left out. 0 of the 656 real diagrams change: the real ER diagrams are all trees. Red to green: three rows in er-integration.test.ts.
+Response: fixed at the cause, which is not the corridor search. ER draws a caption on its line, but asked the placement for room beside it, so a neighbouring line could be placed through the caption's seat. The caption then had no seat, its relationship was detoured, and the detour crossed another relationship's cardinality. `placeEr` now asks for the room on the line (`elk.edgeLabels.inline`, as Flowchart does). Over 30,000 random small ER diagrams refusals fall from 727 to 5; no detour, retry or fallback was added. The 5 are four sets of five parallel relationships between two cards, where moving a crowded port takes 1.6 px of a caption's room, and one card's self-relationship among four others. (R68-1 counts both ways, over medium diagrams too, and restates this class.) Reserving 16 px of extra height instead of 6 draws the four, but moves one real diagram (official ER #12), so it was left out. 0 of the 656 real diagrams change: the real ER diagrams are all trees. Red to green: three rows in er-integration.test.ts.
 
 ### R58-4. Minor. XYChart config is still interpreted in three places, which disagree on the top-level fallback
 
@@ -5465,7 +5465,16 @@ Both reviewers found sound: R67-1's restore of a late-loading scope to its load-
 - Suggested change: no fallback or retry for generated input. Make the evidence two-sided (count sources drawn before and refused after, over medium diagrams as well), and state the remaining class as it is; explain the face-crowding refusal if the caption seat drawn differs from the room reserved.
 - How to confirm: the Response states the regressed count and class; an er-integration row for the source above, if it is made to draw, fails at 4f049369d.
 
-Response:
+Response: fixed, one line, and the evidence is now two-sided. The refusal at `route.ts:554` is not about the caption seat: the port loop leaves captions out. In nearly every case one foreign line, in the first lane beside the card, runs past the whole face. `placeEr` keeps that lane clear of the glyph, its corner and half a stroke (25.1 px at the defaults), but the port loop asked for one and three quarter strokes more, so such a line blocked every seat of the face. The loop now asks for the glyph and its corner, which is what the placement reserves; the final proof is unchanged. A passing line may now touch the outer edge of a circle where the diagram was refused before.
+
+Random diagrams, against cf84de294 (before the inline room):
+
+| Sample | Refused before | At 4f9b563a2 (of them drawn before) | Now (of them drawn before) |
+| --- | --- | --- | --- |
+| 12,000 medium (4-9 entities, 5-14 relationships) | 1,448 | 41 (7) | 9 (3) |
+| 30,000 small (2-5 entities, 2-5 relationships) | 797 | 5 (4) | 4 (4) |
+
+What remains: all 4 small ones and one medium one hold five parallel relationships between the same two cards; the other 8 medium ones hold a self-relationship among 10 or more relationships. They end at `route.ts:554`, `:687` and `:694`, `detours.ts:152`, the caption work limit (`labels.ts:70`) or paint certification. Wider lines still refuse more: with `lineWidth: 2, bendRadius: 8`, 72 of 4,500 medium ones (116 before; 2 drawn before). 0 of the 656 real diagrams change, and no other ER source in the repository. Widening the lane instead gives the same counts but moves 10 real diagrams. Red to green: the row "draws a relationship whose card another line runs past"; the finding's source draws and verifies clean.
 
 ### R68-2. Minor. R67-4's column channel changes no output: once the suffix keeps its end, `suffixColumn` and `familyShifts` restate the old right-alignment
 

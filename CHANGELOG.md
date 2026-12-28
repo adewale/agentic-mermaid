@@ -727,8 +727,9 @@ read **Breaking changes** before upgrading.
 - **Small ER diagrams with parallel or reciprocal relationships draw instead
   of being refused.** The placement reserved a caption's room beside its line,
   though the caption is drawn on it, so short labels could leave no room and the
-  render threw `ER_ROUTE_BLOCKED`. Of 30,000 random small ER diagrams 727 were
-  refused before and 5 are now. ER diagrams whose relationships form a loop can
+  render threw `ER_ROUTE_BLOCKED`; and a line running past a card could leave
+  that card's own relationships no place to attach. Of 12,000 random medium ER
+  diagrams 1,448 were refused before and 9 are now. ER diagrams whose relationships form a loop can
   move by some pixels; no real diagram changes.
 
 - **`verify` reports Swimlane source Mermaid rejects, as for Flowchart.**
