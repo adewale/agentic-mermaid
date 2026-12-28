@@ -13,7 +13,7 @@ import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verify
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
-import { verifyEvidenceEnabled, verifyEvidenceLazy } from '../output-cache.ts'
+import { proofBudgetEnabled, verifyEvidenceEnabled, verifyEvidenceLazy } from '../output-cache.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import { sceneAssertionsEnabled } from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
@@ -126,22 +126,25 @@ const agentSteps: { shape: string, layouts: number, entries: number, families?: 
 ]
 test("an agent's step answers as uncached calls do, lays the source out as often as its call shape needs and keeps only what a following call reads", () => {
   const counted = (source: string, step: (source: string) => Record<string, unknown>) => {
-    let layouts = 0, entries = 0
+    let layouts = 0, entries = 0, oversize = false
     const { receipts, ...rest } = withPerformanceObserver(event => {
       if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units
+      if (event.kind === 'proof-budget' && event.outcome === 'oversize') oversize = true
       if (event.kind === 'cache' && event.outcome === 'store' && !event.reason) entries++
     }, () => step(source))
-    return { layouts, entries, ...rest, ...(typeof receipts === 'function' ? { receipts: receipts() } : {}) }
+    return { layouts, entries, oversize, ...rest, ...(typeof receipts === 'function' ? { receipts: receipts() } : {}) }
   }
   for (const { shape, layouts: expectedLayouts, entries: expectedEntries, step, ...row } of agentSteps) for (const id of row.families ?? families) for (const name of Object.keys(pipelines)) {
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
-    const { layouts: _, entries: __, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
-    const { layouts, entries, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
+    const { layouts: _, entries: __, oversize: ___, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
+    const { layouts, entries, oversize, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
     // The Scene test double is an opaque scoped renderer. It must obtain
     // its SVG certificate itself. Only the built-in graph kit can attest
     // which SVG producer served the request.
-    const opaqueProof = name === 'scene' && verifyEvidenceEnabled() && (shape === 'library, receipts read' || shape === 'library, certificates requested')
-    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: opaqueProof ? 2 : expectedLayouts, entries: expectedEntries, ...cold })
+    const asks = shape === 'library, receipts read' || shape === 'library, certificates requested'
+    const fallback = asks && oversize && process.env.AGENTIC_MERMAID_PENDING_PRESSURE !== 'certify'
+    const opaqueProof = asks && name === 'scene' && verifyEvidenceEnabled()
+    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: fallback ? 3 : opaqueProof ? 2 : expectedLayouts, entries: expectedEntries, ...cold })
   }
 }, 180_000)
 
@@ -200,9 +203,10 @@ test('verification upgrades earlier uncertified answers without sharing caller-o
   const expected = json(cold)
   withCache(true, () => {
     read(false) // Populate both entries without consuming their receipts.
-    let layouts = 0
+    let layouts = 0, oversize = false
     withPerformanceObserver(event => {
       if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units
+      if (event.kind === 'proof-budget' && event.outcome === 'oversize') oversize = true
     }, () => {
       const verified = verifyMermaid(source)
       expect(verified.ok).toBe(true)
@@ -214,11 +218,16 @@ test('verification upgrades earlier uncertified answers without sharing caller-o
       scribble(late)
       expect(json(read(true))).toEqual(expected)
     })
-    if (verifyEvidenceEnabled()) expect(layouts).toBe(1)
+    // Oversize fallback needs verify, two deferred reads, and the next
+    // explicit layout ask. The SVG ask hits its already-read certificate.
+    const fallback = oversize && process.env.AGENTIC_MERMAID_PENDING_PRESSURE !== 'certify'
+    if (verifyEvidenceEnabled()) expect(layouts).toBe(fallback ? 4 : 1)
   })
 })
 
-const lazyTest = test.skipIf(!verifyEvidenceLazy())
+// In the original lazy arm only the last step survives and it always
+// fits. The bounded modes below exercise their own pressure policies.
+const lazyTest = test.skipIf(!verifyEvidenceLazy() || proofBudgetEnabled())
 
 function trackProofWork(run: (work: { layouts: number; checks: number; rerenders: number }) => void) {
   const work = { layouts: 0, checks: 0, rerenders: 0 }
@@ -295,6 +304,89 @@ lazyTest('late receipts fall back to their own requests after newer verification
     })
   })
 })
+
+// Both budget and Scene assertions are read at module initialization. Run
+// the real staged SVG and direct layout producers in a fresh process.
+test('interleaved receipts keep the most recently read drawing and resolve pressure without changing either proof', () => {
+  const probe = String.raw`
+    import assert from 'node:assert/strict'
+    import { verifyMermaid, layoutMermaidWithReceipt, renderMermaidSVGWithReceipt } from './src/agent/index.ts'
+    import { withPerformanceExperiments } from './src/experimental-performance.ts'
+    import { withPerformanceObserver } from './src/performance-observations.ts'
+    const sources = ['A', 'B', 'C', 'D'].map(id => 'flowchart LR\n' + id + '[wide 界] --> |caption| End')
+    const outputs = (source, certify) => ({
+      svg: renderMermaidSVGWithReceipt(source, { certify }),
+      layout: layoutMermaidWithReceipt(source, { certify }),
+    })
+    const cold = withPerformanceExperiments(['text-spans'], () => sources.map(source => outputs(source, true)))
+    const budget = [], checksAtVerify = []
+    let layouts = 0, checks = 0, rerenders = 0, bRerenders = 0
+    const verify = i => {
+      const result = verifyMermaid(sources[i])
+      assert(result.ok)
+      Reflect.set(result.layout.nodes[0], 'label', 'caller edit')
+      const held = outputs(sources[i], false)
+      assert.equal(held.svg.svg, cold[i].svg.svg)
+      assert.deepEqual(held.layout.layout, cold[i].layout.layout)
+      Reflect.set(held.layout.layout.nodes[0], 'id', 'caller edit')
+      return name => {
+        const receipt = held[name].receipt, proof = receipt.layoutCertification
+        assert.equal(proof.status, 'unverified')
+        assert.equal(JSON.stringify(receipt), JSON.stringify(cold[i][name].receipt))
+        assert.equal(receipt.layoutCertification, proof)
+        Reflect.set(proof.issues[0], 'message', 'caller edit')
+      }
+    }
+    withPerformanceObserver(e => {
+      if (e.kind === 'proof-budget') budget.push(e)
+      if (e.kind !== 'work') return
+      if (e.owner === 'request-layout') layouts += e.units
+      if (e.owner === 'paint-certification') checks += e.units
+      if (e.owner === 'certificate-rerender') rerenders += e.units
+    }, () => {
+      const a = verify(0), b = verify(1)
+      checksAtVerify.push(checks)
+      a('svg') // A still needs its layout. B is now least recently used.
+      const c = verify(2)
+      checksAtVerify.push(checks)
+      const before = rerenders
+      b('layout'); b('svg')
+      bRerenders = rerenders - before
+      const d = verify(3) // Pressure now affects only A's unfinished layout.
+      checksAtVerify.push(checks)
+      d('svg'); c('layout'); a('layout'); c('svg'); d('layout')
+    })
+    for (const [i, source] of sources.entries()) assert.deepEqual(outputs(source, true), cold[i])
+    console.log(JSON.stringify({ budget, checksAtVerify, layouts, checks, rerenders, bRerenders }))
+  `
+  const run = (limit: number, pressure = '') => {
+    const child = Bun.spawnSync([process.execPath, '-e', probe], {
+      cwd: `${import.meta.dir}/../..`, stdout: 'pipe', stderr: 'pipe',
+      env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_EXPERIMENTS: 'text-spans,output-cache',
+        AGENTIC_MERMAID_VERIFY_EVIDENCE: 'lazy', AGENTIC_MERMAID_PENDING_BYTES: String(limit), AGENTIC_MERMAID_PENDING_PRESSURE: pressure },
+    })
+    expect(child.exitCode, child.stderr.toString()).toBe(0)
+    const { budget, ...work } = JSON.parse(child.stdout.toString()) as {
+      budget: Extract<PerformanceObservation, { kind: 'proof-budget' }>[]
+      checksAtVerify: number[]; layouts: number; checks: number; rerenders: number; bRerenders: number
+    }
+    expect(budget.every(e => e.bytes >= 0 && e.peakBytes <= limit && e.limitBytes === limit)).toBe(true)
+    expect(budget.at(-1)?.bytes).toBe(0)
+    const count = (name: string) => budget.filter(e => e.outcome === name).length
+    return { ...work, evictions: count('evict'), oversize: count('oversize'), certified: count('certify'),
+      charges: budget.filter(e => e.outcome === 'store').map(e => e.groupBytes) }
+  }
+  const { charges, ...roomy } = run(8 * 1024 * 1024)
+  expect(charges).toHaveLength(4)
+  expect(roomy).toEqual({ checksAtVerify: [2, 4, 7], layouts: 4, checks: 12, rerenders: 0, bRerenders: 0, evictions: 0, oversize: 0, certified: 0 })
+  // Fit any two of these similar diagrams without pinning a byte estimator.
+  const two = 2 * Math.max(...charges)
+  expect(two).toBeLessThan(3 * Math.min(...charges))
+  expect(run(two)).toMatchObject({ checksAtVerify: [2, 4, 7], layouts: 7, checks: 12, rerenders: 3, bRerenders: 2, evictions: 2, oversize: 0, certified: 0 })
+  expect(run(two, 'certify')).toMatchObject({ checksAtVerify: [2, 6, 8], layouts: 4, checks: 12, rerenders: 0, evictions: 2, oversize: 0, certified: 3 })
+  expect(run(1)).toMatchObject({ layouts: 12, checks: 12, rerenders: 8, evictions: 0, oversize: 4, certified: 0 })
+  expect(run(0, 'certify')).toMatchObject({ checksAtVerify: [6, 9, 12], layouts: 4, checks: 12, rerenders: 0, evictions: 0, oversize: 4, certified: 8 })
+}, 60_000)
 
 test('a layout has the shape of a cold one: no two labels share a container object', () => {
   // A C4 legend's heading and entries share its frame, and every XYChart
