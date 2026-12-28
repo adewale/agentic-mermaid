@@ -378,7 +378,7 @@ read **Breaking changes** before upgrading.
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
   ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a
-  Swimlane or Agentflow `linkStyle` past the last link, which Mermaid rejects
+  Swimlane or Agentflow `linkStyle` past the links above it, which Mermaid rejects
   (`UNSUPPORTED_SYNTAX`). Drawings and written source do not change.
 
 - **`classDef default` styles Use Case diagrams.** It was ignored there. As in

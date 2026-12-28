@@ -188,13 +188,18 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ['ER class above its entity', 'erDiagram\nclass A hot\nA ||--o{ B : has\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class A' }],
     // As in Mermaid, a class reaches a subgraph only once it has closed.
     ['ER class inside its subgraph', 'erDiagram\nsubgraph G\nclass G hot\nA\nend\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class G', message: expect.stringContaining('no closed subgraph') }],
-    ['Swimlane linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', message: expect.stringContaining('linkStyle 9 names no link') }],
+    ['Swimlane linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5, message: expect.stringContaining('linkStyle 9 names no link') }],
     ['Swimlane linkStyle curve', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 9 interpolate basis', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index' }],
-    ['Agentflow linkStyle', 'agentflow-beta\nA[a] --> B[b]\nlinkStyle 1 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', message: expect.stringContaining('linkStyle 1 names no link') }],
-  ])('verify reports a %s line that reaches nothing', (_name, source, reported) => {
+    ['Agentflow linkStyle', 'agentflow-beta\nA[a] --> B[b]\nlinkStyle 1 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', line: 3, message: expect.stringContaining('linkStyle 1 names no link') }],
+    // An opaque body, and an index that names a later link.
+    ['Swimlane markdown linkStyle', 'swimlane-beta\nsubgraph L\nA["`**x**`"] --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5 }],
+    ['Swimlane early linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 1 stroke:#ff0000\nB --> A', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5, message: expect.stringContaining('comes before the link') }],
+    ['Agentflow early linkStyle', 'agentflow-beta\nflow F\nA[a] --> B[b]\nlinkStyle 0,1 stroke:#ff0000\nB --> A\nend', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', line: 4, message: expect.stringContaining('comes before the link') }],
+  ])('verify reports a %s line that reaches nothing above it', (_name, source, reported) => {
     const { ok, warnings } = verifyMermaid(source)
     expect(ok).toBe(true)
-    expect(warnings).toEqual([expect.objectContaining(reported)])
+    // An opaque body is reported for its own syntax too.
+    expect(warnings.filter(warning => !('syntax' in warning) || warning.syntax !== 'flowchart_markdown_string')).toEqual([expect.objectContaining(reported)])
   })
 
   test('the same value is refused once anything drawn uses it', () => {

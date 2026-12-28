@@ -1,3 +1,4 @@
+import { agentflowUnsupportedSyntaxWarnings } from './agentflow-body.ts'
 import { architectureUnsupportedSyntaxWarnings } from './architecture-body.ts'
 import { blockUnsupportedSyntaxWarnings } from './block-body.ts'
 import { classUnsupportedSyntaxWarnings } from './class-body.ts'
@@ -26,6 +27,7 @@ import { xychartUnsupportedSyntaxWarnings } from './xychart-body.ts'
  * names the authored line. Given
  * the authored source, a rule may read a canonical line as authored. */
 const UPSTREAM_REJECTED_SYNTAX: Partial<Record<ValidDiagram['kind'], (canonicalSource: string, authoredLine?: (canonicalLine: number) => string | undefined) => LayoutWarning[]>> = {
+  agentflow: agentflowUnsupportedSyntaxWarnings,
   eventmodeling: eventModelingUnsupportedSyntaxWarnings,
   architecture: architectureUnsupportedSyntaxWarnings,
   block: blockUnsupportedSyntaxWarnings,

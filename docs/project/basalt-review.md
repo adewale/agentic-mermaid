@@ -4397,4 +4397,7 @@ relationship written above the subgraph, still draws an entity with that id.
 - Suggested change: one source-order rule: export `linkStyleIndexWarnings`, call it for Swimlane (opaque and typed) on `swimlaneFlowchartSource`, give it a link-counting reader parameter for Agentflow (its source is not Flowchart text), and delete `linkStylePastEndWarnings`; warnings carry a line as Flowchart's do.
 - How to confirm: rows in the new table of `src/__tests__/authored-style-color-admission.test.ts` for the opaque Swimlane source and the two "before its link" sources, expecting `UNSUPPORTED_SYNTAX`; all three fail at 31777f648.
 
-Response:
+Response: fixed. One source-order rule, `linkStyleIndexWarnings`, serves
+Flowchart, Swimlane (typed and opaque) and Agentflow, whose links it
+counts through a reader argument. `linkStylePastEndWarnings` is gone, and the
+new warnings name their line.

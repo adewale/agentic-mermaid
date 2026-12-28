@@ -3,7 +3,7 @@ import type { FamilyOperations } from './families.ts'
 import type { DiagramBody, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, edgeSourceMapKey, mutateFlowchart } from './flowchart-body.ts'
-import { linkStylePastEndWarnings } from './flowchart-unsupported.ts'
+import { flowchartStatements, linkStyleIndexWarnings } from './flowchart-unsupported.ts'
 import { parseAgentflow, agentflowMetadata, agentflowRole, agentflowShapeRole } from '../agentflow/parser.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
 import type { AgentflowBody, AgentflowMutationOp } from '../agentflow/types.ts'
@@ -127,6 +127,15 @@ function agentflowShapeWarnings(body: AgentflowBody): LayoutWarning[] {
   return warnings
 }
 
+/** Each `linkStyle` index past the links above its line. A flow or global
+ * block still open there has no `end` to read, and no block changes how many
+ * links there are, so the count leaves blocks out. */
+export function agentflowUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
+  const statements = flowchartStatements(canonicalSource.replace(/^\s*agentflow-beta\b/i, 'flowchart'))
+  return linkStyleIndexWarnings(statements, before =>
+    parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')
+}
+
 export const AGENTFLOW_SOURCE_HOOKS = {
   canonicalSource: 'preserved',
   renderSource: () => 'canonical',
@@ -140,7 +149,7 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     if (body.kind !== 'agentflow') throw new Error(`AgentFlow serializer received ${body.kind}`)
     return renderAgentflow(body)
   },
-  verify: body => body.kind === 'agentflow' ? [...agentflowShapeWarnings(body), ...linkStylePastEndWarnings(body.graph, 'agentflow_link_style_index')] : [],
+  verify: body => body.kind === 'agentflow' ? agentflowShapeWarnings(body) : [],
   sourceMapGrammar: 'flowchart',
   buildSourceMap: (body, source) => {
     const map = body.kind === 'agentflow'
