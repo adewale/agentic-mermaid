@@ -5266,7 +5266,7 @@ Response: fixed by lowering the ceiling to 2,000,000. Measured with the bound li
 - Suggested change: one helper that fills a box's interior and overlays it, called by both the flowchart path and `swimlane.ts`, so no adapter can draw a box without owning its interior.
 - How to confirm: a Swimlane case where a node taller than its label has `ownedCellSpans` covering the full box; receipt certification counts on swimlanes.md#0 equal 803e94292's. Fails at ea4ffdb96.
 
-Response:
+Response: fixed as suggested. `paintNodeBox` in `draw.ts` fills a node box's blank interior under the node's owner, then overlays the border and label `drawNode` drew; `drawGraphCandidate` and `swimlane.ts` both paint node boxes through it, and `drawBoxWithGridDimensions` draws under the same `nodeBoxOwner`. The R60-1 comparison is redone on receipts and ownership: 656 real diagrams, the stress fixture and a tall-node Swimlane at nine option sets (default, `maxWidth: 40`, `targetWidth: 80`, `useAscii`, HTML, `boxBorderPadding`, `paddingX`, `paddingY` and all three at 12), comparing text, the receipt JSON (certification counts included) and `renderMermaidASCIIWithMeta` regions (`ownedCellSpans`), action `cellSpans` and warnings: all 5922 equal 803e94292's but mermaid-6337 at `boxBorderPadding: 12` (two sets), refused there as `canvas` and drawn now (R60-1). New `terminal-graph-ownership` test: in Flowchart and Swimlane, every cell of a node box taller than its label is in the node's `ownedCellSpans`. At ea4ffdb96 it fails (84 Swimlane cells unowned); at 803e94292 and with the change it passes.
 
 ### R63-4. Minor. The in-process output-cache soundness property no longer tests what verify keeps, and its header says it does
 

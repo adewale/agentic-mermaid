@@ -2,7 +2,7 @@ import type { AsciiContext } from '../agent/families.ts'
 import { checkAllGraphAuthoredStyles } from '../shared/style-props.ts'
 import { parseSwimlaneRenderSource } from '../swimlane/parser.ts'
 import { convertToAsciiGraph } from './converter.ts'
-import { drawNode, joinUnmarkedEnds } from './draw.ts'
+import { drawNode, joinUnmarkedEnds, paintNodeBox } from './draw.ts'
 import { terminalArtifact, type TerminalArtifact } from './terminal-artifact.ts'
 import { paintContainerTitle } from './container-title.ts'
 import { TerminalDocument, terminalEdgeLineStyle, terminalEdgeMarker, type TerminalOwner, oppositeTerminalSide } from './terminal-document.ts'
@@ -320,9 +320,8 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     node.gridCoord = { x: 0, y: 0 }
     graph.columnWidth = new Map([[0, 1], [1, box.width - 2]])
     graph.rowHeight = new Map([[0, 1], [1, box.height - 2]])
-    const drawing = drawNode(node, graph)
     document.region({ id: box.id, kind: 'node', parent: { id: box.parent!, kind: 'subgraph' } }, box)
-    document.overlay(drawing, box.x, box.y)
+    paintNodeBox(document, node, graph, drawNode(node, graph), box)
   }
   joinUnmarkedEnds(document, joins, config.useAscii)
   if (maxWidth && document.width > maxWidth) throw new AsciiWidthError(maxWidth, document.width, 'swimlane', 'MINIMUM_GEOMETRY')

@@ -25,7 +25,7 @@ import { terminalBandInsets, terminalNodeBandInsets, terminalShapeCue, type Term
 import { getShapeAttachmentPoint } from './shapes/index.ts'
 import { safeCssColor } from '../shared/css-color.ts'
 import { paintContainerTitle } from './container-title.ts'
-import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalBounds, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
+import { measuredText, terminalCellConnections, terminalOwnedStrokeMask, terminalEdgeLineStyle, terminalEdgeMarker, type MeasuredTerminalText, type TerminalPaint, type TerminalCell, type TerminalLineStyle, type TerminalMarker, type TerminalOwner, type TerminalPort, type TerminalSide } from './terminal-document.ts'
 import type { PathOccupancy } from './occupancy.ts'
 import { getPath, mergePath } from './pathfinder.ts'
 import { allocateFacePort } from './terminal-geometry.ts'
@@ -171,8 +171,7 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const to: DrawingCoord = { x: w, y: h }
   const box = mkCanvas(Math.max(from.x, to.x), Math.max(from.y, to.y))
 
-  const parent = graph.subgraphs.filter(group => group.nodes.includes(node)).at(-1)
-  return box.scope({ id: node.name, kind: 'node', ...(parent ? { parent: { id: parent.id, kind: graph.containerKind ?? 'subgraph' } } : {}) }, () => {
+  return box.scope(nodeBoxOwner(node, graph), () => {
   const cue = terminalShapeCue(node.shape, node.semanticShape)
   // Interior bands, inside the border: a database's rims are strokes (they
   // match top and bottom); rules and waves are marks (see TerminalShapeCue).
@@ -183,8 +182,8 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
   const top = from.y + 1 + labelInset.top, bottom = to.y - 1 - labelInset.bottom, left = from.x + 1 + inset.left, right = to.x - 1
   const startY = Math.floor((top + bottom) / 2) - Math.floor((lines.length - 1) / 2)
   // Of the blank interior, only the label's rows are drawn here, for the
-  // label's text block to take in; the canvas fills the rest beneath this
-  // box (paintNodeBox), so a box's blank cells are not held twice.
+  // label's text block to take in; paintNodeBox fills the rest on the
+  // canvas, beneath this box, so a box's blank cells are not held twice.
   const labelTop = Math.max(1, startY), labelBottom = Math.min(h, startY + lines.length)
   box.fill(1, labelTop, Math.max(0, w - 1), Math.max(0, labelBottom - labelTop))
   const corners = useAscii ? cue.corners.ascii : cue.corners.unicode
@@ -242,6 +241,22 @@ function drawBoxWithGridDimensions(node: AsciiNode, graph: AsciiGraph): Canvas {
 
   return box
   })
+}
+
+/** The owner a node's box is drawn under. */
+function nodeBoxOwner(node: AsciiNode, graph: AsciiGraph): TerminalOwner {
+  const parent = graph.subgraphs.filter(group => group.nodes.includes(node)).at(-1)
+  return { id: node.name, kind: 'node', ...(parent ? { parent: { id: parent.id, kind: graph.containerKind ?? 'subgraph' } } : {}) }
+}
+
+/** Paint a node's box onto `document` at `at`: its blank interior, then the
+ * border and label `drawing` holds (drawNode), which leaves the interior to
+ * this. Every adapter paints node boxes through here, so a box owns its
+ * whole interior. `attribution` re-owns the drawing and its interior. */
+export function paintNodeBox(document: Canvas, node: AsciiNode, graph: AsciiGraph, drawing: Canvas, at: { x: number; y: number }, attribution?: { owner: TerminalOwner; paint: Omit<TerminalPaint, 'owner'> }): void {
+  const strokeColor = safeCssColor(node.styleClass.styles.stroke)
+  document.fill(at.x + 1, at.y + 1, Math.max(0, drawing.width - 2), Math.max(0, drawing.height - 2), { ...attribution?.paint, owner: attribution?.owner ?? nodeBoxOwner(node, graph), ...(strokeColor ? { color: strokeColor } : {}) })
+  document.overlay(attribution ? drawing.attribute(attribution.owner, attribution.paint) : drawing, at.x, at.y)
 }
 
 /**
@@ -2333,16 +2348,6 @@ export function drawGraph(graph: AsciiGraph): Canvas {
   }
 }
 
-/** Paint a node's box onto the canvas: its blank interior first, then the
- * border and label drawBox drew. The box document is then released, keeping
- * only its size, so the canvas holds the box's cells once. */
-function paintNodeBox(document: Canvas, node: AsciiNode, owner: TerminalOwner, box: TerminalBounds): void {
-  const strokeColor = safeCssColor(node.styleClass.styles.stroke)
-  document.fill(box.x + 1, box.y + 1, Math.max(0, box.width - 2), Math.max(0, box.height - 2), { owner, role: 'border', ...(strokeColor ? { color: strokeColor } : {}) })
-  document.overlay(node.drawing!.attribute(owner, { role: 'border' }), box.x, box.y)
-  node.drawing = node.drawing!.blank()
-}
-
 /** Each attempt is private. A closure expansion discards all geometry and
  * owner registrations before projecting the finite larger unit set. */
 function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
@@ -2371,7 +2376,9 @@ function drawGraphCandidate(graph: AsciiGraph): Canvas | Set<AsciiEdge> {
     } else if (!node.drawn && node.drawingCoord && node.drawing) {
       const owner = { id: node.name, kind: 'node' as const, ...(parentFor.has(node.name) ? { parent: { id: parentFor.get(node.name)!, kind: containerKind } } : {}) }
       const box = { x: node.drawingCoord.x, y: node.drawingCoord.y, width: node.drawing.width, height: node.drawing.height }, sides = drawnSides(node, graph)
-      paintNodeBox(document, node, owner, box)
+      paintNodeBox(document, node, graph, node.drawing, box, { owner, paint: { role: 'border' } })
+      // Only the box's size is read after this.
+      node.drawing = node.drawing.blank()
       // A rectangle may leave authored sides open (`borders`); those sides
       // are openings of its frame, corners included.
       const openings: Array<{ x: number; y: number }> = []
