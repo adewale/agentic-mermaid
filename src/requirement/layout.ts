@@ -7,7 +7,9 @@ import { resolveRoleStyle } from '../scene/roles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { assertRequirementDiagramWork } from '../shared/family-work-limits.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
-import { boolean, configValue, numericLike, positiveSpacing, range, spacing, stringValue, type ConfigValueRule } from '../shared/config-value-rules.ts'
+import { boolean, clampedNumber, configValue, positiveSpacing, rule, spacing, stringValue, type ConfigValueRule } from '../shared/config-value-rules.ts'
+import { drawableStrokeWidth } from '../shared/authored-style-paint.ts'
+import { SCENE_MAX_EXTENT } from '../shared/scene-extent.ts'
 import { layoutTextRows } from '../shared/text-rows.ts'
 import { authoredFontSize, authoredFontWeight, checkedAuthoredStyle } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
@@ -16,19 +18,22 @@ import type { PositionedRequirementDiagram, RequirementBody, RequirementCard } f
 import { requirementDisplayText } from './display.ts'
 import type { RequirementStyles } from './parser.ts'
 
+/** A card metric: a finite number from `minimum`, drawn at most 2000. */
+const cardMetric = (minimum: number): ConfigValueRule => clampedNumber(`a finite number from ${minimum} through 2000`, value => (typeof value === 'number' && Number.isFinite(value) && value >= minimum ? value : undefined), minimum, 2000)
+
 /** The `requirement` keys this renderer reads, and the values it admits; its
- * diagnostics read the same table. Card metrics stop at 2000, spacing and the
- * label width at the Scene extent. */
+ * diagnostics read the same table. Card metrics are clamped at 2000, spacing
+ * and the label width stop at the Scene extent. */
 export const REQUIREMENT_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
   rect_fill: stringValue,
   text_color: stringValue,
   rect_border_color: stringValue,
-  rect_border_size: numericLike(0),
-  rect_min_width: range(1, 2000),
-  rect_min_height: range(0, 2000),
-  rect_padding: range(0, 2000),
-  line_height: range(0, 2000),
-  fontSize: range(1, 2000),
+  rect_border_size: rule(`a stroke width the Scene draws, such as 2 or "2px", no greater than ${SCENE_MAX_EXTENT}`, value => (typeof value === 'number' || typeof value === 'string') && drawableStrokeWidth(String(value))),
+  rect_min_width: cardMetric(1),
+  rect_min_height: cardMetric(0),
+  rect_padding: cardMetric(0),
+  line_height: cardMetric(0),
+  fontSize: cardMetric(1),
   maxWidth: positiveSpacing,
   nodeSpacing: spacing,
   rankSpacing: spacing,
@@ -44,9 +49,9 @@ export function layoutRequirementDiagram({ body: model, styles }: { body: Requir
     pad = options.padding ?? 32
   const metric = (key: string, fallback: number): number => configValue<number>(REQUIREMENT_VALUE_RULES, config, key) ?? fallback
   const maxWidth = metric('maxWidth', 320)
-  const inset = metric('rect_padding', 16),
-    insetX = config.rect_padding === undefined ? (face?.node?.paddingX ?? inset) : inset,
-    insetY = config.rect_padding === undefined ? (face?.node?.paddingY ?? inset) : inset,
+  const inset = configValue<number>(REQUIREMENT_VALUE_RULES, config, 'rect_padding'),
+    insetX = inset ?? face?.node?.paddingX ?? 16,
+    insetY = inset ?? face?.node?.paddingY ?? 16,
     minWidth = metric('rect_min_width', 140),
     minHeight = metric('rect_min_height', 0),
     rowStride = metric('line_height', 0)
@@ -56,8 +61,10 @@ export function layoutRequirementDiagram({ body: model, styles }: { body: Requir
     ['text_color', 'color'],
     ['rect_border_color', 'stroke'],
     ['rect_border_size', 'stroke-width'],
-  ])
-    if (typeof config[key!] === 'string' || (key === 'rect_border_size' && typeof config[key!] === 'number' && Number.isFinite(config[key!]))) configuredStyle[property!] = String(config[key!])
+  ]) {
+    const value = configValue<string | number>(REQUIREMENT_VALUE_RULES, config, key!)
+    if (value !== undefined) configuredStyle[property!] = String(value)
+  }
   checkedAuthoredStyle(configuredStyle, 'requirement config')
   const nodes: RequirementCard[] = [...model.requirements.map(requirement => ({ requirement, element: undefined })), ...model.elements.map(element => ({ requirement: undefined, element }))].map(({ requirement, element }) => {
     const record = requirement ?? element!,

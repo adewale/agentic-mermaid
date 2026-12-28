@@ -1,6 +1,7 @@
 import { type BrowserSvgFamilyHooks, layoutResult, positionedView, scene } from '../browser-lazy/family.ts'
 import { diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
-import { layoutTreeviewDiagram, TREEVIEW_VALUE_RULES } from '../treeview/layout.ts'
+import { TREEVIEW_VALUE_RULES } from '../treeview/config.ts'
+import { layoutTreeviewDiagram } from '../treeview/layout.ts'
 import { parseTreeviewDiagram } from '../treeview/parser.ts'
 import { projectTreeviewPositioned } from '../treeview/projection.ts'
 import { lowerTreeviewScene } from '../treeview/renderer.ts'

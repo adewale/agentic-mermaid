@@ -4826,7 +4826,23 @@ pass; 40 pass on the head.
 - Suggested change: read every Requirement key through `configValue` (`insetX = configValue(...) ?? face?.node?.paddingX ?? 16`), with `rect_border_size`'s rule admitting only what `stroke-width` accepts; add `showIcons: boolean` to treeView's table.
 - How to confirm: rows in `config-diagnostic-parity.test.ts`: `rect_padding: 5000` under that Style draws byte-identical to no key; `rect_border_size: -3` draws with one INEFFECTIVE_CONFIG; `showIcons: "yes"` gives one INEFFECTIVE_CONFIG. All fail at 0098ea7bd.
 
-Response:
+Response: fixed. Requirement reads every key through `configValue`: an
+ignored `rect_padding` leaves the Style's node padding (`insetX = configValue(…)
+?? face?.node?.paddingX ?? 16`), and `rect_border_size` admits only a stroke
+width the Scene draws (`drawableStrokeWidth`, the `stroke-width` paint rule and
+the extent bound), so `-3` and `"thick"` are named and ignored instead of
+failing the render. The three colors stay `stringValue`: the #303
+theme-color-admission table owns their paint refusals. treeView's
+`showIcons: boolean` joins `TREEVIEW_VALUE_RULES` (moved to
+`src/treeview/config.ts` so the terminal adapter reads it without the SVG
+layout), and SVG and ASCII both read it through `configValue`. The suggested
+row `rect_padding: 5000` conflicts with R56-5 (5000 now draws the 2000 clamp
+and is reported as clamped, as at c47401cd8), so the row uses the values the
+claim names as ignored: `rect_padding: -1` and `"abc"` under
+`style.roles.node.paddingX: 60` draw byte-identical to no key. Red → green: the
+five rows in `config-diagnostic-parity.test.ts` (`rect_padding` -1 and "abc",
+`rect_border_size` -3 and "thick", `showIcons: "yes"`) fail at 0098ea7bd and
+pass on the head.
 
 ### R56-3. Important. Small authored values inside the bounds still refuse the render as INTERNAL_ERROR
 
@@ -4854,4 +4870,12 @@ Response:
 - Suggested change: `clampedNumber` for the five Requirement metrics (draw the clamp, report "clamped"); accept a trailing dot in `positiveCssSize`.
 - How to confirm: `rect_padding: 2500` and `taskFontSize: "30."` render byte-identical to c47401cd8, the first with one INEFFECTIVE_CONFIG saying it is clamped. Both fail at 0098ea7bd.
 
-Response:
+Response: fixed. Requirement's five card metrics use `clampedNumber`
+(minimum through 2000), so a value above 2000 draws the 2000 clamp again and is
+reported as clamped; `positiveCssSize` accepts what `cssFontSizeToPx` did (digits
+and dots with an optional px/em/ex unit, so "30." and "30.px" are 30). Checked
+against c47401cd8 directly: `rect_padding`, `fontSize`, `line_height`,
+`rect_min_width`, `rect_min_height` at 2500 and Journey `taskFontSize` "30." and
+"30.px" and `titleFontSize` "30." render byte-identical. Red → green: the
+`clamped` rows `requirement.rect_padding 2500` and `requirement.fontSize 2500`
+and the two trailing-dot rows fail at 0098ea7bd and pass on the head.

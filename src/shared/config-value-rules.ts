@@ -29,11 +29,12 @@ export const boundedNonNegative = (max: number): ConfigValueRule => rule(
   `a finite non-negative number no greater than ${max}`,
   value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max,
 )
-/** A font size: a number, or a CSS length in px, em or ex, positive and no
- * larger than a Scene can hold. */
+/** A font size: a number, or a CSS length in px, em or ex (digits and dots,
+ * read as `parseFloat` reads them, so "30." is 30), positive and no larger
+ * than a Scene can hold. */
 export const positiveCssSize = rule(`a positive number, or a CSS length in px, em or ex, no greater than ${SCENE_MAX_EXTENT}`, value => {
   const parsed = typeof value === 'number' ? value
-    : typeof value === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|ex)?$/i.test(value.trim()) ? Number.parseFloat(value) : Number.NaN
+    : typeof value === 'string' && /^[0-9.]+(?:px|em|ex)?$/i.test(value.trim()) ? Number.parseFloat(value.trim()) : Number.NaN
   return Number.isFinite(parsed) && parsed > 0 && parsed <= SCENE_MAX_EXTENT
 })
 export const numericLike = (minimum: number, exclusive = false, maximum = Number.POSITIVE_INFINITY): ConfigValueRule => rule(

@@ -52,6 +52,7 @@ describe('family config diagnostics have one schema-owned contract', () => {
     ['block.padding', 500, 200],
     ['architecture.iconSize', 100, 40], ['architecture.fontSize', 100, 24], ['architecture.fontSize', 4, 10],
     ['architecture.nodeSeparation', 1000, 512], ['architecture.idealEdgeLengthMultiplier', 100, 512 * 1.5 / 56],
+    ['requirement.rect_padding', 2500, 2000], ['requirement.fontSize', 2500, 2000],
   ]
   const rows: [string, number][] = [
     ['class.rankSpacing', huge], ['state.rankSpacing', huge], ['requirement.nodeSpacing', huge],
@@ -63,8 +64,6 @@ describe('family config diagnostics have one schema-owned contract', () => {
     ['quadrantChart.chartWidth', huge], ['quadrantChart.chartHeight', huge], ['quadrantChart.quadrantPadding', huge], ['quadrantChart.titlePadding', huge], ['quadrantChart.pointRadius', 1e9],
     ['xyChart.width', huge], ['xyChart.height', huge],
     ['eventmodeling.rowHeight', huge], ['eventmodeling.padding', 2e6], ['architecture.padding', 2e6],
-    // Requirement's card metrics stop at 2000, where it used to clamp silently.
-    ['requirement.rect_padding', 5000],
     ['packet.bitWidth', 2e6],
     // Ignored outside the range the reader draws.
     ['treeView.paddingY', 5000], ['treeView.rowIndent', 5000],
@@ -90,6 +89,30 @@ describe('family config diagnostics have one schema-owned contract', () => {
     const source = configured(section, key, value, bodies[section]!)
     expect(verifyMermaid(source).warnings.find(warning => warning.code === 'INEFFECTIVE_CONFIG')?.message).toContain('clamped')
     expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(configured(section, key, drawnAs, bodies[section]!)))
+  })
+
+  // A value reported as having no effect draws as if absent (R56-2), and a
+  // drawable value never fails the render.
+  const node60: RenderOptions = { style: { roles: { node: { paddingX: 60 } } } }
+  test.each([
+    ['requirement.rect_padding', '-1', node60],
+    ['requirement.rect_padding', '"abc"', node60],
+    ['requirement.rect_border_size', '-3', {}],
+    ['requirement.rect_border_size', '"thick"', {}],
+    ['treeView.showIcons', '"yes"', {}],
+  ] as const)('an ignored family value is named and leaves the drawing as without it: %s %s', (field, value, renderOptions) => {
+    const [section, key] = field.split('.') as [string, string]
+    const source = `---\nconfig:\n  ${section}:\n    ${key}: ${value}\n---\n${bodies[section]}`
+    const failures = verifyMermaid(source, { renderOptions }).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
+    expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field })])
+    expect(renderMermaidSVG(source, renderOptions)).toBe(renderMermaidSVG(bodies[section]!, renderOptions))
+  })
+
+  // An old reader's CSS size: "30." was 30 (R56-5).
+  test.each(['"30."', '"30.px"'])('a CSS size with a trailing dot is its number: taskFontSize %s', value => {
+    const source = `---\nconfig:\n  journey:\n    taskFontSize: ${value}\n---\n${bodies.journey}`
+    expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG')).toEqual([])
+    expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(configured('journey', 'taskFontSize', 30, bodies.journey!)))
   })
 
   test('source wrappers and explicit config use the same fully qualified Journey diagnostic', () => {
