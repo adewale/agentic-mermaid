@@ -90,6 +90,11 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
     renderer draws and the typed parse refuses, 86 Mermaid rejections drawn without
     a warning across 17 families, and Block reading a trailing `%%` as a comment where
     Mermaid reads two blocks.
+  - Decision 94 (28 December): obvious answers chosen by the integrator. Merged: 94(6),
+    Basalt's invariant failures throw `BasaltInvariantError`, attributed to the engine
+    (`verify` reports `INTERNAL_ERROR`); 0 real diagrams change. In progress: 94(2) and (4)
+    on `basalt/kit-cutover` (Use Case `classDef default`, silent style-line losses), 94(5)
+    on `basalt/invariant-breaks`; 94(3) withdrawn (premise wrong); 94(7) in the perf check.
   - Owner questions: `classDef default` in State (Mermaid rejects it there) and
     Use Case; whether the today-marker's one checker should refuse `calc(...)`,
     `-5px` and quoted values (against 92(13)); the silent style-line losses below.
