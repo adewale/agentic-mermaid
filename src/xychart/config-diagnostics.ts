@@ -1,6 +1,6 @@
 import type { FamilyOperations } from '../agent/families.ts'
 import { diagnoseFamilyConfig, configSection } from '../shared/family-config-diagnostics.ts'
-import { XYCHART_VALUE_RULES, XY_AXIS_VALUE_RULES } from './config.ts'
+import { XYCHART_TOP_LEVEL_KEYS, XYCHART_VALUE_RULES, XY_AXIS_IGNORED_KEYS, XY_AXIS_VALUE_RULES, xyChartFallbackValue } from './config.ts'
 import type { ConfigDiagnostic } from '../types.ts'
 
 export const diagnoseXyChartConfig: NonNullable<FamilyOperations['configDiagnostics']> = context => {
@@ -9,12 +9,9 @@ export const diagnoseXyChartConfig: NonNullable<FamilyOperations['configDiagnost
   const warn = (field: string, expected: string): void => {
     diagnostics.push({ code: 'INEFFECTIVE_CONFIG', field, message: `${field} must be ${expected}; the invalid value has no effect.` })
   }
-  // The chart also reads these two from the top of the config when its own
-  // section does not set them.
-  const root = context.root && typeof context.root === 'object' && !Array.isArray(context.root) ? context.root as Record<string, unknown> : undefined
-  for (const key of ['useMaxWidth', 'useWidth'] as const) {
-    if (root && root[key] !== undefined && !(config && key in config) && !XYCHART_VALUE_RULES[key]!.valid(root[key])) warn(key, XYCHART_VALUE_RULES[key]!.expected)
-  }
+  // The chart also reads these from the top of the config: name a top-level
+  // value the reader reads and ignores.
+  for (const key of XYCHART_TOP_LEVEL_KEYS) xyChartFallbackValue(config, context.root, key, ignored => warn(ignored, XYCHART_VALUE_RULES[ignored]!.expected))
   if (!config) return diagnostics
   for (const axis of ['xAxis', 'yAxis'] as const) {
     const value = config[axis]
@@ -24,7 +21,7 @@ export const diagnoseXyChartConfig: NonNullable<FamilyOperations['configDiagnost
       const valueRule = XY_AXIS_VALUE_RULES[key]
       if (!valueRule) warn(`xyChart.${axis}.${key}`, 'a documented axis-config field')
       else if (!valueRule.valid(axisConfig[key])) warn(`xyChart.${axis}.${key}`, valueRule.expected)
-      else if (key === 'labelRotation') diagnostics.push({
+      else if (XY_AXIS_IGNORED_KEYS.has(key)) diagnostics.push({
         code: 'INEFFECTIVE_CONFIG',
         field: `xyChart.${axis}.${key}`,
         message: `xyChart ${axis}.${key} is accepted for Mermaid compatibility but has no effect on this renderer.`,

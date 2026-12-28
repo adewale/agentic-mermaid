@@ -53,6 +53,7 @@ describe('family config diagnostics have one schema-owned contract', () => {
     ['architecture.iconSize', 100, 40], ['architecture.fontSize', 100, 24], ['architecture.fontSize', 4, 10],
     ['architecture.nodeSeparation', 1000, 512], ['architecture.idealEdgeLengthMultiplier', 100, 512 * 1.5 / 56],
     ['requirement.rect_padding', 2500, 2000], ['requirement.fontSize', 2500, 2000],
+    ['xyChart.plotReservedSpacePercent', 5, 10],
   ]
   const rows: [string, number][] = [
     ['class.rankSpacing', huge], ['state.rankSpacing', huge], ['requirement.nodeSpacing', huge],
@@ -115,10 +116,14 @@ describe('family config diagnostics have one schema-owned contract', () => {
     expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(configured('journey', 'taskFontSize', 30, bodies.journey!)))
   })
 
-  test('a top-level XYChart width the chart cannot use is named, and the chart keeps its own (R56-4)', () => {
-    const source = `---\nconfig:\n  useWidth: 2000000\n---\n${bodies.xyChart}`
+  // The chart reads its section's value, else the top level's (R56-4, R58-4).
+  test.each([
+    ['', ['useWidth']],
+    ['\n  xyChart:\n    useWidth: -5', ['useWidth', 'xyChart.useWidth']],
+  ] as const)('a top-level XYChart width the chart cannot use is named, and the chart keeps its own: %j', (section, fields) => {
+    const source = `---\nconfig:\n  useWidth: 2000000${section}\n---\n${bodies.xyChart}`
     const failures = verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
-    expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'useWidth' })])
+    expect(failures).toEqual(fields.map(field => expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field })))
     expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(bodies.xyChart!))
   })
 

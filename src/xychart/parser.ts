@@ -20,7 +20,7 @@ import { quotedTextEnds, statementText, trailingCommentStart } from '../shared/t
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
 import { configValue } from '../shared/config-value-rules.ts'
-import { XYCHART_VALUE_RULES, XY_AXIS_VALUE_RULES } from './config.ts'
+import { XYCHART_VALUE_RULES, XY_AXIS_IGNORED_KEYS, XY_AXIS_VALUE_RULES, xyChartFallbackValue } from './config.ts'
 
 // ============================================================================
 // XY Chart parser
@@ -535,8 +535,8 @@ export function resolveXYChartConfig(frontmatter: MermaidFrontmatterMap): XYChar
   const config: XYChartConfig = {
     width: value(root, 'width'),
     height: value(root, 'height'),
-    useMaxWidth: value(root, 'useMaxWidth') ?? value(configRoot, 'useMaxWidth'),
-    useWidth: value(root, 'useWidth') ?? value(configRoot, 'useWidth'),
+    useMaxWidth: xyChartFallbackValue(root, configRoot, 'useMaxWidth'),
+    useWidth: xyChartFallbackValue(root, configRoot, 'useWidth'),
     titleFontSize: value(root, 'titleFontSize'),
     titlePadding: value(root, 'titlePadding'),
     chartOrientation: value(root, 'chartOrientation'),
@@ -577,7 +577,8 @@ export function resolveXYChartTheme(frontmatter: MermaidFrontmatterMap): XYChart
   return theme
 }
 
-const XY_AXIS_KEYS = ['showLabel', 'labelFontSize', 'labelPadding', 'showTitle', 'titleFontSize', 'titlePadding', 'showTick', 'tickLength', 'tickWidth', 'showAxisLine', 'axisLineWidth'] as const
+// The table's keys, less those the drawing does not read, are the axis fields.
+const XY_AXIS_KEYS = Object.keys(XY_AXIS_VALUE_RULES).filter(key => !XY_AXIS_IGNORED_KEYS.has(key)) as Array<keyof XYAxisRenderConfig>
 
 function resolveAxisConfig(root: MermaidFrontmatterMap, key: 'xAxis' | 'yAxis'): XYAxisRenderConfig | undefined {
   const axisRoot = getFrontmatterMap(root, [key])

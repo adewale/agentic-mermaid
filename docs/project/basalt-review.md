@@ -5033,4 +5033,18 @@ Response:
 - Suggested change: `resolveXYChartRenderConfig` only fills defaults; the diagnostics call the reader's fallback function; derive the axis keys from the table.
 - How to confirm: a parity row where section `useWidth: -5` plus top-level `2e6` also reports `useWidth`; fails at a44582a39.
 
-Response:
+Response: fixed. XYChart config is read once, by the reader through its rule
+tables. `resolveXYChartRenderConfig` and `resolveXYAxisRenderConfig` only fill
+defaults. The top-level fallback is one function in `src/xychart/config.ts`,
+`xyChartFallbackValue`: the section's valid value, otherwise the top level's.
+The reader uses it, and the diagnostics call it to hear of a top-level value
+read and ignored, so section `useWidth: -5` with top-level `2e6` names both
+`xyChart.useWidth` and `useWidth`. The axis keys are the table's keys, less
+`XY_AXIS_IGNORED_KEYS` (`labelRotation`, accepted with no effect, which the
+diagnostics also read from there). The render config's
+`Math.max(10, plotReservedSpacePercent)` is now the rule's clamp
+(`clampedNumber`, 10 through 100): a value in (0, 10) draws as before and is
+reported as clamped. Drawings are byte-identical to af560c294 for these cases.
+Red → green: the parity rows (section `useWidth: -5` plus top-level `2e6`; the
+clamped `plotReservedSpacePercent: 5`) fail at af560c294 and pass on the
+head.
