@@ -16,7 +16,7 @@ import { STABLE_FAMILY_DESCRIPTOR_SEEDS } from './stable-family-metadata.ts'
 // ============================================================================
 
 import type { DiagramKind, DiagramBody, FamilyParsedBody, ValidDiagramMeta, ParseError, SourceMap, FamilyId, ExternalFamilyId, AnyMutationOp, MutationError, LayoutWarning, VerifyOptions, Result, RenderedLayout } from './types.ts'
-import type { SourceSpanGrammar } from './source-map-spans.ts'
+import type { StatementGroups } from './source-map-spans.ts'
 import type { ConfigDiagnostic, PositionedDiagram, RenderContext, RenderOptions, ResolvedFamilyRenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { InternalStyleFace, StyleSpec } from '../scene/style-registry.ts'
@@ -30,6 +30,7 @@ import type { TerminalConnectorProjection } from '../terminal-style.ts'
 import { ExtensionCollisionError, createExtensionIdentity, parseExtensionId, requireExtensionContractCompatibility, type ExtensionIdentity } from '../shared/extension-identity.ts'
 import { UPSTREAM_MERMAID_FAMILY_INDEX } from '../upstream-family-index.ts'
 import { boundedUtf8ByteLength } from '../shared/utf8.ts'
+import { statementEndsOf } from '../shared/accessibility-directives.ts'
 
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { C4_CONFIG_KEYS, C4_NOOP_CONFIG_KEYS } from '../c4/config.ts'
@@ -344,6 +345,8 @@ export interface FamilyOperations {
    * there: a quoted string may run onto later lines (see quotedTextEnds).
    * Source normalization reads no line inside a statement as a universal
    * accTitle/accDescr directive. Omission: each line is its own statement.
+   * A family with `statementGroups` has this computed from it, whatever it
+   * declares here.
    */
   statementEnds?: (lines: readonly string[]) => readonly number[]
   /**
@@ -360,8 +363,11 @@ export interface FamilyOperations {
    * Optional source-map builder, run after a successful parse. The frozen
    * provenance context preserves authored payloads and original source spans.
    */
-  /** Grammar owned by the map producer for multiline authored statement spans. */
-  sourceMapGrammar?: SourceSpanGrammar
+  /** The family's statement reader, for a family whose parser reads its lines
+   * with the flowchart lexer: how they join into statements (a label, block
+   * or link running on; AgentFlow's trailing comments cut). Source-map spans,
+   * comment accounting and `statementEnds` read statements with it. */
+  statementGroups?: StatementGroups
   buildSourceMap?: (body: DiagramBody, canonicalSource: string, source?: FamilySourceMapContext) => SourceMap
   /**
    * Statements pinned Mermaid reads by where they stand while ours does not.
@@ -1614,7 +1620,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'statementEnds',
   'parse',
   'buildSourceMap',
-  'sourceMapGrammar',
+  'statementGroups',
   'existingTargets',
   'serialize',
   'mutate',
@@ -1743,6 +1749,8 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
   const defined = Object.fromEntries(Object.entries(captured).filter(([, value]) => value !== undefined))
   return Object.freeze({
     ...defined,
+    // A family with a statement reader has its statement ends from it.
+    ...(typeof captured.statementGroups === 'function' ? { statementEnds: statementEndsOf(captured.statementGroups as StatementGroups) } : {}),
     identity: snapshotFamilyIdentity(captured.identity),
     headers: snapshotDescriptorArray<string, string>(captured.headers, 'headers', item => item),
     aliases: snapshotDescriptorArray<string, string>(captured.aliases, 'aliases', item => item),
@@ -1863,7 +1871,7 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   if (descriptor.bodyMeta !== undefined && typeof descriptor.bodyMeta !== 'function') throw new TypeError(`Family ${descriptor.id} bodyMeta must be a function`)
   if (descriptor.renderSource !== undefined && typeof descriptor.renderSource !== 'function') throw new TypeError(`Family ${descriptor.id} renderSource must be a function`)
   if (descriptor.canonicalSource !== undefined && descriptor.canonicalSource !== 'preserved') throw new TypeError(`Family ${descriptor.id} canonicalSource must name the preserved source policy`)
-  if (descriptor.sourceMapGrammar !== undefined && descriptor.sourceMapGrammar !== 'generic' && descriptor.sourceMapGrammar !== 'flowchart') throw new TypeError(`Family ${descriptor.id} sourceMapGrammar must name a supported source-map grammar`)
+  if (descriptor.statementGroups !== undefined && typeof descriptor.statementGroups !== 'function') throw new TypeError(`Family ${descriptor.id} statementGroups must be a function`)
   if (descriptor.statementEnds !== undefined && typeof descriptor.statementEnds !== 'function') throw new TypeError(`Family ${descriptor.id} statementEnds must be a function`)
   if (typeof descriptor.detect !== 'function') throw new Error(`Family "${descriptor.id}" must declare a detector`)
   if (!Number.isSafeInteger(descriptor.collisionPriority)) throw new Error(`Family "${descriptor.id}" must declare an integer collisionPriority`)

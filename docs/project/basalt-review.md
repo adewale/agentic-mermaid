@@ -4628,7 +4628,7 @@ at every relationship end that is not an entity.
 - Suggested change: drop a trailing class shorthand before locating the shape and id (`consumeClassShorthandPrefix`, already imported, or the shared `flowchartNodeIdLength`), so the target is `A` and the topology keeps `A:::c` for Flowchart to apply the class.
 - How to confirm: accepted-source rows in `src/__tests__/agentflow.test.ts`: `A:::c@{ shape: tool } --> B` has exactly nodes {A, B}, A has the tool role and class `c`; the `A["x"]:::c@{…}` variant draws one node A. Fail at fd0819852.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `metadataDeclaration` drops a trailing class shorthand (`:::name`, read with `consumeClassShorthandPrefix`, top level only) before it locates the shape and id, so the block belongs to `A` and the topology keeps `A:::c` for Flowchart to apply the class. `A:::c@{ shape: tool } --> B` and `A["x"]:::c@{ shape: tool } --> B` draw exactly nodes A and B, A with the tool role and class `c`, before and after `serializeMermaid` (new `test.each`, both rows fail at 012d9dba2).
 
 ### R52-3. Minor. The R50-1 refusal reports the wrong source line, through a side channel the reader does not need
 
@@ -4638,7 +4638,7 @@ Response:
 - Suggested change: have Flowchart's internal parse take an option that refuses an unclassified `@{` block where it reads it, on both the node and the edge-metadata paths (`applyNodeMetadata`, `applyFlowchartEdgeMetadata`), throwing `MermaidSyntaxError` at its row and column; AgentFlow passes it and `locateTopologyError` maps the position. Delete the WeakMap, `recordMetadataTarget`, the export and the search.
 - How to confirm: the source above is refused at line 3 (and the reviewer's four-line variant at line 4); the R50-1 rows and an unclassified edge-id block are still refused. Fails at fd0819852.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `parseMermaid` takes an internal `FlowchartParseOptions` with `unreadMetadata`; Flowchart's reader throws it as a `MermaidSyntaxError` where it reads a `@{…}` block, on the node paths (`consumeMetadataNode`, `consumeNodeMetadataSuffix`) and the edge-metadata path, so the statement's location is set there and `locateTopologyError` maps it. AgentFlow passes it. The WeakMap, `recordMetadataTarget`, `flowchartMetadataTargets` and the `findIndex` search are deleted. The source above is refused at line 3 and the four-line variant at line 4 (new `test.each`, both fail at 012d9dba2); the R50-1 refusal rows still pass. I found no AgentFlow source that reaches Flowchart's edge-metadata path unclassified (AgentFlow classifies `e1@{…}`, `e1 @{…}` and `e1@ {…}`), so the edge path is held at `parseMermaid` with the option (a new test, fails at 012d9dba2, where the option does not exist).
 
 ### R52-4. Minor. AgentFlow reads `%%` as a comment only after a `flow` header, in two places with a re-scan loop; Mermaid reads it after any statement
 
@@ -4648,7 +4648,7 @@ Response:
 - Suggested change: one strip inside the coalescer's per-line step, for AgentFlow, while it still carries its string and bracket state across lines: cut a top-level `%%` (not followed by `{`) to the end of the physical line. Delete `flowchartGroupsWithoutHeaderComments` and the strip at `:222`; correct the divergences row.
 - How to confirm: the three sources above draw as Mermaid does; the five header rows and the R50-2 row still pass; `x["a %% b"]` keeps its label.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `coalesceFlowchartLines` takes `trailingComments`; in its per-line step, with the string and bracket state earlier lines left, it cuts a `%%` that is not followed by `{`, lies outside every region and does not continue a node id to the end of the physical line, then reads the line again. Mermaid reads `b%%x` and `logs%%` as ids (its node-string characters include `%`), so a `%%` right after an id character stays in the id; reader-diff found `fix -.- logs%%`, which Mermaid draws as a node `logs%%`. AgentFlow passes it; `flowchartGroupsWithoutHeaderComments`, `withoutTrailingComment`, `FLOW_HEADER` and the per-statement strip are deleted. `x --> y %% note`, `flow F["Review⏎  loop"] %% see [notes` and `a --> b; flow F %% see (notes` draw as Mermaid 12.2.0 does (new `test.each`, all three fail at 012d9dba2); the five header rows, the R50-2 row `x["a %% b"]` (label `a %% b`) and `a --> b%%x` (target `b%%x`) pass. 1,000 commented headers parse in 97 ms against 1,497 ms at 012d9dba2. The Block `%%` row in `docs/project/divergences.md` now says ours reads it as Mermaid's AgentFlow lexer does, and that Mermaid's Flowchart rejects a `%%` there.
 
 ### R52-5. Minor. An ER relationship end inside one subgraph that names another subgraph does not nest it, silently, with no divergence row
 
@@ -4766,7 +4766,7 @@ Both reviewers found sound: the Flowchart parse option keeps no state, is passed
 - Suggested change: make the cut part of AgentFlow's statement reading, not a flag each caller remembers: the coalescer records each comment it cuts on its group; AgentFlow's statement ends coalesce with the cut (an `agentflowStatementEnds`, used in `src/svg-family-hooks/agentflow.ts`); `markDroppedComments` coalesces AgentFlow with the cut and counts the recorded trailing comments, so the writer keeps them or verify reports COMMENT_DROPPED as for other families.
 - How to confirm: rows in `src/__tests__/agentflow.test.ts`: (a) renders with title `T`; (b) the written output keeps `%% keep` or verify reports COMMENT_DROPPED naming line 3; (c) the output keeps `note one` or verify reports COMMENT_DROPPED naming line 2. All fail at 869138af5.
 
-Response:
+Response: fixed; the writer keeps the comments. The `trailingComments` option is gone: `coalesceAgentflowLines` is AgentFlow's statement reading (Flowchart's, with the cut), and it records each comment it cuts on its group (`FlowchartLineGroup.comments`). Every AgentFlow reader of statements uses it: the parser, `agentflowStatementEnds` (`src/svg-family-hooks/agentflow.ts`, which finds `accTitle`/`accDescr`), `markDroppedComments`, and AgentFlow's source map (the `agentflow` source-map grammar and `buildFlowchartSourceMap`'s `flow` segments), whose edge spans place a comment. `markDroppedComments` counts the recorded comments with the full-line ones, so `retainBodyComments`, now run for AgentFlow as for Flowchart, anchors each to its statement and the writer puts it on a line of its own after that statement; an edit moves it as a Flowchart comment moves (`rebaseBodyComments` now covers AgentFlow edges: a rename keeps it after its edge, a removed edge leaves it at the end). Kept rather than reported: the comment is the author's, and a line of its own is a comment in Mermaid's Flowchart and AgentFlow both (the Block row of divergences.md does the same). (a) renders with title `T`; (b) is written `a[x] --> b`, `%% see (notes`, `%% keep`, `c --> d`; (c) `a --> b`, `%% note one`, `c --> d`; verify `[]` for all three. Rows: `a trailing comment is kept by the writer` in `src/__tests__/agentflow.test.ts`; all three fail at 869138af5, and (a) fails with the parser's cut alone (statement ends reverted).
 
 ### R55-2. Important. The R52-2 class strip moves a block onto the node before a `--x` link
 
@@ -4776,7 +4776,7 @@ Response:
 - Suggested change: strip the class only when no link starts between the `:::` and the block (`!scan.links.some(link => link.start >= classAt && link.start < end)`); with it, 0 of the 448 differ.
 - How to confirm: rows in the R52-2 `test.each` of `src/__tests__/agentflow.test.ts`: `A:::c--xB@{ shape: tool }` and `A["x"]:::c--xB@{ shape: tool }` give nodes {A, B}, B the tool role, A class `c` and the task role, before and after `serializeMermaid`. Both fail at 869138af5.
 
-Response:
+Response: fixed as suggested: the class is stripped only when no link starts between the `:::` and the block. The two rows join the R52-2 `test.each` (now naming the node that takes the block): A label, class `c`, task role; B the tool role, before and after `serializeMermaid`. Both fail at 869138af5. `A:::c---xB@{…}` and `A:::c-d--xB@{…}` give B the tool role too.
 
 ### R55-3. Minor. After a digit-only id or a non-ASCII letter, Mermaid starts a comment at `%%` and ours refuses
 
@@ -4785,7 +4785,7 @@ Response:
 - Suggested change: no code (CLAUDE.md, real input); name the two cases in the R52-4 Response or the comment at `coalesceFlowchartLines`.
 - How to confirm: the note names both cases.
 
-Response:
+Response: no code. The comment at `coalesceAgentflowLines` names both cases: after a digit-only id (`a --> 12%% note`) or a non-ASCII letter (`a --> é%% note`) Mermaid starts a comment, where ours reads the `%%` into the id and refuses the statement.
 
 ## Round 56 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2aff87336 (R51-1 to R51-5 fixes) merged onto basalt-backend c47401cd8 (candidate 0098ea7bd, integrator's local merge)
 
@@ -4851,7 +4851,7 @@ Both reviewers found sound: AgentFlow reader-diff (316 and 216 sources, Mermaid 
 - Suggested change: cut and record a directive group's text after `}` (`parseAccessibilityDirective(...).suffixLine`) the same way, and count those recorded comments in `markDroppedComments`.
 - How to confirm: the row `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d` with `['note one']` in `a trailing comment is kept by the writer` (`src/__tests__/agentflow.test.ts`) fails at f3fc88491.
 
-Response:
+Response: fixed as suggested. `coalesceAgentflowLines` cuts a comment in the statement after an `accDescr {…}` closer (the block holds no `}`, so the first on its last line closes it) and records it on the directive group; `markDroppedComments` counts every group's recorded comments, directive groups included. The row `accDescr {⏎multi⏎} a --> b %% note one⏎c --> d` in `a trailing comment is kept by the writer` fails at f3fc88491 and passes: the writer keeps `%% note one` after `a --> b`.
 
 ### R57-2. Important. verify's AgentFlow `linkStyle` check still reads statements the Flowchart way: it warns on a working `linkStyle` and misses a rejected one
 
@@ -4862,7 +4862,7 @@ Response:
 - Suggested change: minimal, a coalescer parameter on `flowchartStatements` with `coalesceAgentflowLines` passed from `agentflow-body.ts`; structural, the AgentFlow family carries its one statement reader on its descriptor and every reader takes it from there, so the kind and keyword tests go.
 - How to confirm: verify rows: the first source gets no `agentflow_link_style_index`; the second reports it at line 3. Both fail at f3fc88491.
 
-Response:
+Response: fixed structurally. A family's statement reader is one descriptor field, `statementGroups` (it replaces `sourceMapGrammar` and its `'flowchart'`/`'agentflow'` names and validator): Flowchart and Swimlane carry `coalesceFlowchartLines`, AgentFlow `coalesceAgentflowLines`. Source-map spans and `markDroppedComments` take the reader from the descriptor (the `diagram.kind` test is gone); `buildFlowchartSourceMap` and `flowchartStatements` take it as a parameter, which AgentFlow's descriptor hooks pass (the `groupKeyword === 'flow'` test is gone), so verify's `linkStyle` check reads AgentFlow's statements; the parser and `agentflowStatementEnds` use the same function. Rows by reader: parser and statement ends (`a trailing comment is kept by the writer`, the `accTitle` row), comment accounting (the same rows), source map (the rename assertion there, which needs the edge span), verify (`verify reads linkStyle indexes against AgentFlow statements`: the first source gets no warning, the second `agentflow_link_style_index` at line 3). Both verify rows fail at f3fc88491. Kind tests left: `retainBodyComments` and `rebaseBodyComments` test the body kind to find graph spans and edges, not to read statements.
 
 ### R57-3. Minor. Sources the base refused now draw without a warning where Mermaid rejects them
 
@@ -4871,7 +4871,7 @@ Response:
 - Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
 - How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
 
-Response:
+Response: deferred to the decision 95(4) AgentFlow rules, which are built from AgentFlow's grammar on `coalesceAgentflowLines` with 0 warnings on sources Mermaid accepts; the three forms are among the causes those rules count.
 
 ### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
 
@@ -4880,7 +4880,7 @@ Response:
 - Suggested change: anchor an inline comment to the last statement on the line ending before `%%` (`findLast` by span end).
 - How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
 
-Response:
+Response: recorded, not fixed: placement only, no content lost, real input 0, and the structural change does not touch it (`retainBodyComments` still takes the first statement covering the line).
 
 ## Round 58 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 af560c294 (R56-1 to R56-5 fixes) merged onto basalt-backend a812e3cb0 (candidate a44582a39, integrator's local merge); scope `git diff 3efd05f5b af560c294`
 
@@ -4937,7 +4937,7 @@ Both reviewers found sound: Flowchart and Swimlane unchanged over 2,052 sources 
 - Suggested change: one cut helper (scan with the leading-label rule, find the first `%%` `startsComment` accepts, cut and record) used by both paths; or end the directive group at the closer and let the main loop read the suffix as an ordinary statement from the closer's column, which is the parser's own view. Reviewer A's minimal patch (the leading-label re-lex in the suffix branch) kept 330 AgentFlow corpus variants identical and agreed with the ordinary cut on 80,000 fuzz suffixes.
 - How to confirm: a writer-boundary row `agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d` whose `meta.comments` holds `c` and whose written text contains `%% c`; fails at 5bf499c98.
 
-Response:
+Response: fixed by construction, the preferred way. AgentFlow's directive group ends at the `accDescr {…}` closer, and the main loop reads the statement after it as a line of its own from the closer's column (the block blanked to spaces, so columns stay the authored ones). That is the line source normalization hands the parser. The second cut is gone; the one cut applies the leading-label rule there as on any line. A comment alone after the closer (`} %% c`) is recorded by the reader, since source normalization records only comment lines. Flowchart's groups are unchanged. Introduced by the R57-1 fix. Rows in `a trailing comment is kept by the writer`: `accDescr { m } a["x] --> b %% c` keeps `c` through parse, write, re-read and rename, and fails at 6477a521c. `accDescr { m } %% c` keeps `c`; it passes at the base and guards the comment-only case, which the first version of this fix lost. Property `a statement after an accDescr closer reads as on a line of its own` (fast-check, 2,000 runs, with both reviewers' counterexamples as examples) fails at 6477a521c: after `accDescr { m } ` or a three-line block, the groups and cut comments match those of the same text on its own line. The reviewer's fuzz (80,000 suffixes) and scratch fuzzes found no difference: about 530,000 suffixes at the reader, and 15,000 sources end to end (comments read, comments written, COMMENT_DROPPED). Left as is: a suffix that begins with a link starts a statement, where the parser joins it to the line before the block; this changes grouping only, not comments, and has 0 real occurrences.
 
 ### R59-2. Minor (design). The statement reader can still be omitted or mismatched: optional parameters default to Flowchart's, and `statementEnds` is set separately from `statementGroups`
 
@@ -4947,7 +4947,7 @@ Response:
 - Suggested change: make the reader parameter required on `flowchartStatements`, `buildFlowchartSourceMap` and `flowchartSourceSegments` (Flowchart and Swimlane pass `coalesceFlowchartLines` explicitly); compute `statementEnds` from `statementGroups` so there is one field.
 - How to confirm: typecheck with the defaults removed lists every caller; afterwards `coalesceAgentflowLines` is named only on the descriptor and in the parser.
 
-Response:
+Response: fixed. The reader parameter is now required on `flowchartStatements`, `buildFlowchartSourceMap` (with `groupKeyword`) and `flowchartSourceSegments`. Typecheck listed 8 Flowchart and Swimlane callers, which now pass `coalesceFlowchartLines`; `flowchartLinkStyleWarnings` takes its statements instead of a default. Flowchart, Swimlane and AgentFlow each declare one field, `statementGroups`, on their SVG hooks. Those hooks are the half that both the agent descriptor and the browser's SVG-only descriptor take, because source normalization reads statement ends in the browser too. `statementEnds` is computed from `statementGroups` (`statementEndsOf`, in `shared/accessibility-directives.ts`) wherever a descriptor is built (`freezeDescriptor`, `createBrowserFamilyDescriptor`), so a family with a reader cannot carry a different `statementEnds`. `flowchartStatementEnds` and `agentflowStatementEnds` are gone. `coalesceAgentflowLines` is named on the descriptor (the SVG hooks), in the parser, and in AgentFlow's agent hooks (`agentflow-body.ts`), which pass it to the now-required parameter for the source map and verify's `linkStyle` rule. The agent hooks cannot read the SVG hooks' field: importing that module would load the render half into the agent chunks, and `buildSourceMap` receives no descriptor. No new row: behaviour is unchanged (digest, real corpus, reader-diff).
 
 ## Round 60 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 803e94292 (R58-1, R58-2, R58-4 fixes) merged onto basalt-backend 306add5f4 (candidate c2ad5bdd0, integrator's local merge); also the Swimlane part of decision 95(4), merged at a812e3cb0 without a round
 

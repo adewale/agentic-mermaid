@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { attachSourceMapSpans, mapObservedSource, recordAuthoredSourceMapSpans } from '../agent/source-map-spans.ts'
@@ -956,7 +957,7 @@ test('exact span categories including empty maps retain authority while absent c
   const exactLabels = new Map<string, SourceSpan>()
   const metadata: NonNullable<SourceMapSpans['metadata']> = new Map()
   recordAuthoredSourceMapSpans(map, { nodes: exactNodes, labels: exactLabels, metadata })
-  attachSourceMapSpans(map, source, source, sourcePreservationSpans(source, 'flowchart LR'), 'flowchart')
+  attachSourceMapSpans(map, source, source, sourcePreservationSpans(source, 'flowchart LR'), coalesceFlowchartLines)
   expect(map.spans!.nodes).toBe(exactNodes)
   expect([...map.spans!.nodes].map(([id, span]) => [id, textAt(source, span)])).toEqual([['A', 'A[Login]'], ['B', 'B[Done]']])
   expect(map.spans!.labels).toBe(exactLabels)

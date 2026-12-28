@@ -1,5 +1,5 @@
 import type { FamilySourceMapContext } from './family-registry.ts'
-import { coalesceFlowchartLines, type FlowchartScan, type FlowchartTextRange, flowchartTextArrowLabelRanges, scanFlowchart } from '../flowchart-lexer.ts'
+import { type FlowchartLineGroup, type FlowchartScan, type FlowchartTextRange, flowchartTextArrowLabelRanges, scanFlowchart } from '../flowchart-lexer.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
 import type { PreservedSourceSpans, SourceLocation, SourceMap, SourceMapSpans, SourceSpan } from './types.ts'
 import type { MermaidCleanup } from '../shared/mermaid-cleanup.ts'
@@ -149,10 +149,11 @@ interface AuthoredLineAnalysis {
   readonly quoteEnd: (start: number, limit: number) => number | undefined
 }
 
-/** Which lexer reads a family's authored lines. Flowchart lines are read by
- * the flowchart lexer (flowchart-lexer.ts), which the parser uses too; other
- * families keep the generic line scanner below. */
-export type SourceSpanGrammar = 'flowchart' | 'generic'
+/** A family's statement reader (`FamilyOperations.statementGroups`): how its
+ * authored lines join into statements. Families that have one read lines with
+ * the flowchart lexer (flowchart-lexer.ts), which their parsers use too;
+ * others keep the generic line scanner below. */
+export type StatementGroups = (lines: readonly string[]) => FlowchartLineGroup[]
 
 interface EnclosingDelimiterIndex {
   readonly openerAt: Int32Array
@@ -362,9 +363,9 @@ function statementSpan(lineStarts: readonly number[], position: AuthoredPosition
 /** For each canonical line of a flowchart statement the parser reads across
  * lines (coalesceFlowchartLines), the authored text from the statement's
  * first line to its last. */
-function flowchartStatementLines(canonicalLines: readonly PhysicalLine[], lines: ReadonlyMap<number, PhysicalLine>, authoredSource: string): Map<number, PhysicalLine> {
+function flowchartStatementLines(canonicalLines: readonly PhysicalLine[], lines: ReadonlyMap<number, PhysicalLine>, authoredSource: string, coalesce: StatementGroups): Map<number, PhysicalLine> {
   const result = new Map<number, PhysicalLine>()
-  for (const group of coalesceFlowchartLines(canonicalLines.map(line => line.text))) {
+  for (const group of coalesce(canonicalLines.map(line => line.text))) {
     if (!group.joined) continue
     const first = lines.get(group.line + 1)
     const last = group.joined.findLast(joined => lines.has(joined.line + 1))
@@ -485,14 +486,14 @@ function mapStatementSpans(locations: Map<string, SourceLocation>, lineStarts: r
 }
 
 /** Add exact authored spans without changing the legacy canonical locations. */
-export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, grammar: SourceSpanGrammar = 'generic'): SourceMap {
+export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups): SourceMap {
   authoredSourceBySourceMap.set(sourceMap, authoredSource)
   const authored = authoredSourceMapSpans.get(sourceMap)
   const lineStarts = sourceLineStarts(authoredSource)
   const lines = authoredLineMap(canonicalSource, authoredSource, preserved)
   const canonicalLines = physicalLines(canonicalSource)
   // A flowchart statement read across lines is analysed across them.
-  const statementLines = grammar === 'flowchart' ? flowchartStatementLines(canonicalLines, lines, authoredSource) : new Map<number, PhysicalLine>()
+  const statementLines = statementGroups ? flowchartStatementLines(canonicalLines, lines, authoredSource, statementGroups) : new Map<number, PhysicalLine>()
   const positionOf = (location: SourceLocation): AuthoredPosition | undefined => {
     const authoredLine = lines.get(location.line)
     const canonicalLine = canonicalLines[location.line - 1]
@@ -506,7 +507,7 @@ export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: stri
   const analysisFor = (line: PhysicalLine): AuthoredLineAnalysis => {
     const cached = lineAnalysisCache.get(line)
     if (cached) return cached
-    const flowchart = grammar === 'flowchart' ? scanFlowchart(line.text) : undefined
+    const flowchart = statementGroups ? scanFlowchart(line.text) : undefined
     const textArrowLabelRanges = flowchartTextArrowLabelRanges(line.text, flowchart)
     const quoted = flowchart ? undefined : genericQuotedMask(line.text)
     const analysis: AuthoredLineAnalysis = flowchart
