@@ -392,12 +392,11 @@ function retainRenderedOutput(request: ResolvedRenderRequest, key: string, rende
  * certified again on the positioned path, never a staged writer's. */
 const positionedRender: GraphicalLayoutConsumer = { validate() {}, consume() {} }
 
-/** The certificate of a render that did not ask, for its receipt's first
- * read: the same request rendered again, asking, under the selection the
- * render saw. Determinism makes the drawing the same, which is checked; the
- * certificate is written into the output cache for later hits. Holding the
- * drawing instead would keep about 20 times a receipt's memory alive. */
-function certificateOnRequest(request: ResolvedRenderRequest, svg: string, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): (() => PaintLayoutCertification | undefined) | undefined {
+/** Certify on first receipt access under the original render scope.
+ * A retained layout needs only a redraw. Otherwise repeat the layout.
+ * A cache hit has no layout decisions of its own, so an upgrade must
+ * preserve the original output's evidence even if it has since aged out. */
+function certificateOnRequest(request: ResolvedRenderRequest, svg: string, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined, original?: GraphicalOutput): (() => PaintLayoutCertification | undefined) | undefined {
   // Only a Scene render has a certificate; a family's own SVG has none.
   if (resolvedRenderExecutionPlanOf(request).mode !== 'scene') return undefined
   const scope = captureRenderScope()
@@ -412,7 +411,11 @@ function certificateOnRequest(request: ResolvedRenderRequest, svg: string, stage
       ? renderPositionedMermaidSVG(request, saved ?? positionFamilyForDirectRender(request), securityDiagnostics)
       : renderResolvedMermaidSVG(request, staged, securityDiagnostics)
     if (rendered.svg !== svg) throw new Error('A render asked for its certificate drew different output; rendering is not deterministic')
-    if (key !== undefined) retainRenderedOutput(request, key, rendered, securityDiagnostics)
+    if (key !== undefined) {
+      if (saved && original && rendered.layoutCertification) {
+        retainGraphicalOutput(key, { ...original, layoutCertification: rendered.layoutCertification })
+      } else retainRenderedOutput(request, key, rendered, securityDiagnostics)
+    }
     return rendered.layoutCertification
   })))
 }
@@ -436,7 +439,7 @@ export function graphicalSvgArtifact(
  * are this request's own, its render evidence is the output's. */
 function graphicalOutputArtifact(request: ResolvedRenderRequest, output: GraphicalOutput, staged: StagedGraphicalRenderer | undefined, consumeLayout: GraphicalLayoutConsumer | undefined): GraphicalSvgArtifact {
   const layoutCertification = output.layoutCertification
-  const certificate = layoutCertification ? () => layoutCertification : certificateOnRequest(request, output.svg, staged, consumeLayout)
+  const certificate = layoutCertification ? () => layoutCertification : certificateOnRequest(request, output.svg, staged, consumeLayout, output)
   return lazyGraphicalArtifact(output.svg, () => {
     const receipt = receiptOf(request, output.securityDiagnostics)
     return graphicalReceipt({

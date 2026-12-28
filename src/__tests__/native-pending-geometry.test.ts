@@ -130,3 +130,15 @@ test('both receipts replay safely after byte pressure below the entry cap', () =
   expect(hot.layouts).toBe(enabled ? 0 : 1)
   expect(hot.result?.status).toBe('passed')
 }), 30_000)
+
+test('upgrading a hit with a late proof keeps the original layout decisions', () => asPackaged(() => {
+  const read = () => renderMermaidSVGWithReceipt(`${architecture}\n%% proof upgrade`, { graphLayout: { quality: 'balanced' } }).receipt
+  const original = read()
+  expect(original.layoutDecisions).toEqual([expect.objectContaining({ selected: 'elk' })])
+  const cached = read()
+  expect(cached.layoutCertification?.status).toBe('passed')
+  const upgraded = read()
+  expect(upgraded.layoutDecisions).toEqual(original.layoutDecisions)
+  expect(upgraded.layoutOptimization).toEqual(original.layoutOptimization)
+  expect(upgraded.layoutCertification).toEqual(cached.layoutCertification)
+}))
