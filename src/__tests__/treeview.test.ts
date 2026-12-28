@@ -7,6 +7,7 @@ import { renderTreeviewTerminal } from '../ascii/treeview.ts'
 import { treeviewRows } from '../treeview/hierarchy.ts'
 import { layoutTreeviewDiagram } from '../treeview/layout.ts'
 import { parseTreeviewDiagram } from '../treeview/parser.ts'
+import { projectEntityMarkers } from '../shared/mermaid-entity-display.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
 const upstream = startUpstreamMermaid()
@@ -66,6 +67,21 @@ README.md icon(none)`
     const written = renderTreeview(body)
     expect(parseTreeviewDiagram(written)).toEqual(body)
     expect(await upstream.publicAccepts(written)).toBe(true)
+    // A box-drawing character anywhere on a content line puts Mermaid's reader
+    // in box-drawing format, where the writer's indented lines are an error.
+    for (const [label, description] of [['└── README.md', undefined], ['a│b ─ c', 'see ├━ ┃ ┗ ┣']] as const) {
+      const boxed = parseTreeviewDiagram(source)
+      boxed.nodes[1]!.label = label
+      boxed.nodes[1]!.description = description
+      const text = renderTreeview(boxed)
+      expect(parseTreeviewDiagram(text)).toEqual(boxed)
+      const names = await upstream.project(text, diagram => {
+        const visit = (node: { name: string; description?: string; children?: unknown[] }): string[] => [`${node.name}${node.description ? ` ## ${node.description}` : ''}`, ...((node.children ?? []) as (typeof node)[]).flatMap(visit)]
+        return visit(diagram.db.getRoot()).slice(1)
+      })
+      expect(names.ok, text).toBe(true)
+      if (names.ok) expect(projectEntityMarkers(names.value[1]!)).toBe(`${label}${description ? ` ## ${description}` : ''}`)
+    }
   })
 
   test('typed subtree moves preserve children and reject cycles without mutation', () => {

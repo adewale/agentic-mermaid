@@ -5,7 +5,12 @@ import { observeParserMutation, observeParserStatement } from '../shared/parser-
 import type { TreeviewBody, TreeviewNode } from './types.ts'
 
 export const isTreeviewHeader = (line: string): boolean => /^treeView-beta\s*(?:%%.*)?$/.test(line.trim())
-const read = (text: string) => readGrammarText(readGrammarAuthoredText(text), '\r\n')
+/** Mermaid's TreeView reads any of these characters on a content line, a name
+ * included, as box-drawing format, where an indented line without a branch
+ * prefix is an error. The writer, which indents, spells them as entities in
+ * names and descriptions; the reader reads those back. */
+export const TREEVIEW_BOX_CHARACTERS = '─━│┃└┗├┣'
+const read = (text: string) => readGrammarText(readGrammarAuthoredText(text), '\r\n' + TREEVIEW_BOX_CHARACTERS)
 
 /** Box-prefix normalization follows Pele's MIT implementation at 3a2f075.
  * Copyright 2026 kepano; see LICENSES/pele-MIT.txt. Labels are never stripped. */

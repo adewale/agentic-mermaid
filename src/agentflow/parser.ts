@@ -166,6 +166,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   const origins: number[] = []
   const append = (text: string, group: number, start: number): void => { grammar.push(text); origins.push(group, start) }
   const declaredParents = new Map<string, string | undefined>()
+  const flowHeaders = new Map<string, { line: number; col: number }>()
   const openScope = (id: string, global: boolean): void => {
     if (!declaredParents.has(id)) declaredParents.set(id, frames.at(-1)?.id)
     frames.push({ global, id, ...(!global && collectMappings ? { mapping: mappings.length } : {}) })
@@ -253,7 +254,10 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
         append('end', groupIndex, statement.start); continue
       }
       const flow = text.match(/^flow\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
-      if (flow) { openScope(flow[1]!, false); map?.(flow[1]!, 'flow'); append(`subgraph ${flow[1]}${flow[2]}`, groupIndex, statement.start); continue }
+      if (flow) {
+        if (!declaredParents.has(flow[1]!)) flowHeaders.set(flow[1]!, flowchartGroupPosition(group, statement.start))
+        openScope(flow[1]!, false); map?.(flow[1]!, 'flow'); append(`subgraph ${flow[1]}${flow[2]}`, groupIndex, statement.start); continue
+      }
       if (/^(?:subgraph|global|flow)\b/i.test(text)) throw syntaxError('Unsupported AgentFlow container declaration')
       const connector = text.match(/^connector\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
       if (connector) { connectors.add(connector[1]!); globals.add(connector[1]!); map?.(connector[1]!, 'connector'); text = `${connector[1]}${connector[2]}` }
@@ -291,7 +295,10 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   for (const group of allGroups.values()) group.children = []
   graph.subgraphs = []
   for (const [id, parentId] of declaredParents) {
-    const group = allGroups.get(id)!
+    const group = allGroups.get(id)
+    // Flowchart reads the rest of a `flow` header as its subgraph's label; a
+    // rest it reads as a whole title instead names another subgraph.
+    if (!group) throw syntaxError(`AgentFlow cannot read the header of flow ${id}`, flowHeaders.get(id))
     if (parentId === undefined) graph.subgraphs.push(group)
     else allGroups.get(parentId)!.children.push(group)
     if (parserObservationActive('agentflow')) observeParserMutation('agentflow', 'attach-flow', { id, parent: parentId })
@@ -316,6 +323,22 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   graph.subgraphs.forEach(clearGlobals)
   const roleMap = new Map<string, AgentflowRole>()
   for (const [id, node] of graph.nodes) {
+    // A node's `@{…}` is AgentFlow metadata. After a shape the lexer leaves
+    // open (`ok["Accurate?]@{ shape: decision }`) the block reaches Flowchart,
+    // which reads it as v11 data; keep that as the metadata it is, so the node
+    // is drawn, and its declaration written, as for a classified block.
+    if (node.authoredShape !== undefined || node.icon !== undefined || node.image !== undefined) {
+      metadata.set(id, agentflowMetadata({
+        ...(node.authoredShape !== undefined ? { shape: node.authoredShape } : {}),
+        ...(node.icon !== undefined ? { icon: node.icon } : {}),
+        ...(node.image !== undefined ? { img: node.image } : {}),
+        ...(node.iconForm !== undefined ? { form: node.iconForm } : {}),
+        ...metadata.get(id),
+      }))
+      if (invalidShape(metadata.get(id)!.shape)) throw syntaxError(`No such shape: ${JSON.stringify(metadata.get(id)!.shape)}. AgentFlow shapes must be known lowercase names`)
+      for (const field of ['authoredShape', 'semanticShape', 'icon', 'image', 'imageFrame', 'iconForm'] as const) delete node[field]
+      node.shape = 'rectangle'
+    }
     const data = metadata.get(id)
     const invalidAt = invalidShapeSources?.get(id)
     if (!connectors.has(id) && invalidAt)

@@ -632,6 +632,35 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **Writers write what Mermaid and our readers read back, and two
+  generated-input failures are refusals instead of crashes.** Found by
+  `reader-diff` on mutated diagrams; no real diagram in the quality corpus
+  was affected.
+  - TreeView: a name or description holding a box-drawing character
+    (`─━│┃└┗├┣`) put Mermaid 12.2.0's reader in box-drawing format, where the
+    writer's indented lines are an error ("Unexpected indentation without
+    box-drawing characters"). The writer now spells those characters as
+    entity codes, which our reader reads back as the characters.
+  - Mindmap: a quote and a backtick open a Markdown String only where a
+    rect's text starts, as in Mermaid. Elsewhere, as in a cloud whose text
+    is ``["`x`"`` (``id(["`x`"]``), they are text, so such a node, and the
+    writer's spelling of it, is no longer refused as an unclosed Markdown
+    String.
+  - AgentFlow: a `@{…}` block after a shape with an unclosed quote
+    (`ok["Accurate?]@{ shape: decision }`) is read as the node's metadata, as
+    after a closed shape. It was read as a Flowchart shape, so the writer put
+    `ok@{ shape: decision, … }` in the flow, which reads back as metadata on
+    a different node: it left its flow and lost its shape.
+  - AgentFlow: a `flow` header Flowchart reads as a whole title
+    (`flow f["ok"] %% note`, `flow f[Designer] :::c`) is refused with a
+    syntax error at the header, instead of a `TypeError` that `verify`
+    reported as `INTERNAL_ERROR`.
+  - Flowchart and Swimlane: source that parses only with its XML references
+    decoded, such as `A --&gt; B` or a `classDef` holding `&amp;`, is drawn
+    decoded, as before; the typed parse now keeps it as preserved source,
+    with its warning, instead of refusing it, so `verify` no longer reports
+    `RENDER_FAILED` for a diagram the renderer draws.
+
 - **Mindmap reads a backslash in a quoted label as text, as Mermaid does.**
   A quoted label ending in a backslash, such as `root("(a)\")` in any shape,
   in a Markdown String or before a `%%` comment, was refused as invalid node

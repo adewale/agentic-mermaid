@@ -253,6 +253,9 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     ['agentflow-beta LR\nflow team\na --> b', 'AgentFlow container is missing end'],
     ['agentflow-beta LR\na@{ shape: TOOL }', 'No such shape: "TOOL". AgentFlow shapes must be known lowercase names'],
     ['agentflow-beta LR\na@{ instruction: broken', 'Unclosed AgentFlow metadata block'],
+    // Flowchart reads these headers as titles naming another subgraph.
+    ['agentflow-beta LR\nflow f["ok"] %% note\na --> b\nend', 'AgentFlow cannot read the header of flow f'],
+    ['agentflow-beta LR\nflow team[Team]\n  flow f[Designer] :::c\n  a\n  end\nend', 'AgentFlow cannot read the header of flow f'],
   ] as const) {
     let failure: unknown
     try { parseAgentflowModel(input) } catch (error) { failure = error }
@@ -262,6 +265,24 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     const registered = parseRegisteredMermaid(input)
     expect(registered.ok && registered.value.body).toEqual({ kind: 'opaque', family: 'agentflow', source: input })
   }
+})
+
+// The lexer leaves a shape with an unclosed quote open, so the block after it
+// reaches Flowchart's v11 reader; it is metadata all the same, and a written
+// `ok@{ shape: … }` in the flow would be an attachment.
+test.each([
+  ['ok["Accurate?]@{ shape: decision }', '"Accurate?', { shape: 'decision' }, 'decision'],
+  ['ok["Acc]@{ icon: "fa:user", label: "Y" }', 'Y', { icon: 'fa:user' }, 'task'],
+] as const)('a metadata block after an open shape is metadata, as after a closed one: %s', (line, label, metadata, role) => {
+  const input = `agentflow-beta\n  flow r[R]\n    c[Check]\n    ${line}\n    c --> ok\n  end`
+  const body = parseAgentflow(input)
+  expect(body.metadata.get('ok')).toEqual(metadata)
+  expect(body.roles.get('ok')).toBe(role)
+  expect(body.graph.nodes.get('ok')).toMatchObject({ label, shape: 'rectangle' })
+  const parsed = parseRegisteredMermaid(input)
+  if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw new Error('expected a typed AgentFlow body')
+  const written = parseAgentflow(serializeMermaid(parsed.value))
+  for (const read of [body, written]) expect([read.graph.subgraphs[0]!.nodeIds, read.graph.nodes.get('ok'), read.metadata.get('ok'), read.roles.get('ok'), read.graph.edges.length]).toEqual([['c', 'ok'], body.graph.nodes.get('ok'), metadata, role, 1])
 })
 
 test('AgentFlow metadata host nesting refusal remains distinct from authored syntax errors', () => {
