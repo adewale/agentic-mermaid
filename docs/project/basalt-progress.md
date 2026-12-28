@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 23:05 UTC, by the integrator (owner's
+Updated 28 December 2026, about 23:55 UTC, by the integrator (owner's
 session). Decisions 1-97 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -109,11 +109,21 @@ session). Decisions 1-97 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 28 December, about 23:50: `basalt/closer-suffix` `cd97cfb14` (R68-2, R68-3): statement
+    columns after an `accDescr {…}` closer are read on the text with the directive blanked, in
+    every family (one shared helper; TreeView and Requirement one line each); R67-4's column
+    channel deleted (19 lines added, 25 removed). And `basalt/kit-cutover` `fa2f456c2` (R68-1):
+    ER port seats ask for the room the placement keeps beside a card; medium random ER refusals
+    1,448 → 9, small 797 → 4; 0 of 656 real diagrams change. Digest unchanged.
+  - Merged 28 December, about 23:10-23:40: the real-usage harnesses: `basalt/usage` `e818b939c`
+    (receipts, preview and Code Mode lanes) and `basalt/usage-browser` `949996611` (browser page
+    open and live preview on the current tree, sharing preparation and statistics with the Node
+    harness). Every step timed or listed with its reason; eval only.
   - Merged 28 December, about 23:00: `basalt/kit-cutover` `df033b252` (round 68): ER reserves a
     caption's room on its line, as Flowchart does (R58-3: refusals over 30,000 small random ER
     diagrams 727 → 5; 0 of 656 real diagrams change); ER attribute types and names draw a
     control character as `?`, so default render and verify agree at every ER text position.
-    R68-1 (a few medium diagrams newly refused) is open on the ER lane. Full suite on the lane:
+    R68-1 (a few medium diagrams newly refused) was fixed at 23:50. Full suite on the lane:
     21,628 pass. Digest unchanged.
   - Merged 28 December, about 22:15: `basalt/usage` `977915312`: the real-usage harness times
     every MCP step (18 empty-diagram verify verdicts were dropped) and reports untimed steps
