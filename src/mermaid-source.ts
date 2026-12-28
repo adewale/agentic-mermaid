@@ -873,6 +873,7 @@ function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermai
     const accessibility = index > statementEnd ? parseAccessibilityDirective(lines, index) : null
     if (accessibility === undefined) break
     if (accessibility !== null) {
+      if (accessibility.suffixComment !== undefined) comments.push({ text: accessibility.suffixComment.slice(2).trim(), line: accessibility.endIndex + 1 })
       if (accessibility.suffixLine) recordPackedSequenceComment(accessibility.suffixLine, accessibility.endIndex + 1)
       index = accessibility.endIndex
       continue

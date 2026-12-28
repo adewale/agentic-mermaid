@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
-import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
+import { coalesceAgentflowLines, coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { statementEndsOf } from '../shared/accessibility-directives.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid, mutate, asFlowchart, renderMermaidASCII } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
@@ -428,6 +428,17 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
   test('a text-arrow label runs on to no line that puts a `--` into it', () => {
     expect(coalesceFlowchartLines(['A -- x', '  A-- y --> B', 'C -- z', '  D --> E']).map(group => group.text))
       .toEqual(['A -- x', '  A-- y --> B', 'C -- z<br>D --> E'])
+  })
+
+  // The reader ends a block's group at its `}` and cuts a trailing comment
+  // without writing its caller's lines.
+  test.each([
+    ['flowchart', ['flowchart TD', '  accDescr { m } %% c', '  a --> b']],
+    ['agentflow', ['agentflow-beta', '  accDescr { m } a --> b %% c', '  c --> d']],
+  ] as const)('coalescing leaves its input unchanged: %s', (family, lines) => {
+    const input = Object.freeze([...lines])
+    ;(family === 'flowchart' ? coalesceFlowchartLines : coalesceAgentflowLines)(input)
+    expect(input).toEqual([...lines])
   })
 
   test.each([

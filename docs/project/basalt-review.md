@@ -4937,7 +4937,7 @@ Response: fixed structurally. A family's statement reader is one descriptor fiel
 - Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
 - How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
 
-Response: deferred to the decision 95(4) AgentFlow rules, which are built from AgentFlow's grammar on `coalesceAgentflowLines` with 0 warnings on sources Mermaid accepts; the three forms are among the causes those rules count.
+Response: fixed with the decision 95(4) AgentFlow rules (`src/agent/agentflow-unsupported.ts`, basalt/family-rejections): verify reports `agentflow_header_comment`, `agentflow_comment_directive` and `agentflow_comment_in_statement` on the three forms (`==>` and `-.->` too), and none on `a --> b %% mid` or `agentflow-beta TB %% c`. Two narrowings from the suggested change, each checked against the pinned reference: the directive rule needs `%%%{word` (Mermaid's directive pattern; `%%%{}` is accepted) and leaves style and class statements alone (Mermaid reads the left `%` as a value); the in-statement rule takes any comment cut from a line that is not its group's last, which also covers a next line beginning with a link (`a --> b %% c\n  --> d`). Red→green: the R57-3 rows fail on 379f4db8a.
 
 ### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
 
@@ -5286,7 +5286,7 @@ Response: fixed. The header names the split: in process, under the preload's Sce
 - Suggested change: a comment-only suffix after the closer is a full-line comment at that position (written before the next statement), in AgentFlow and Flowchart alike, so neither family moves or drops it.
 - How to confirm: in `a trailing comment is kept by the writer`, the AgentFlow source above writes `%% c` before `%% e` and `a --> b`; the Flowchart source keeps `%% c` in place. Both fail at ea4ffdb96.
 
-Response:
+Response: fixed by construction (basalt/family-rejections): a comment alone after an `accDescr {…}` closer is a comment line at that position. Source normalization (`sourceComments` in `src/mermaid-source.ts`) records it as one for every family; `coalesceLines` ends the block's group at the closer for it in Flowchart as in AgentFlow, and the R59-1 cut that made it AgentFlow's trailing comment is gone; `retainBodyComments` reads the line with accessibility directives masked, so a comment after one alone is no statement's. Both sources write `%% c` before `%% e` and `a --> b` (3 rows in `a trailing comment is kept by the writer`, including the multi-line closer; fail at a9146058d). The fuzz is a writer property over both families: a comment after the closer (block or one line) writes as the same comment on its own line (500 runs; 3,000 at seed 7 with 0 disagreements; the base fails on `%% c`). The same normalization also keeps the comment in State and Mindmap, which dropped it (Class, ER, Gantt, Pie, Sequence unchanged). Mermaid rejects the form in Flowchart and Swimlane; verify still reports nothing there (recorded, not changed here). Real input: 0 of 656 changed.
 
 ## Round 64 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover 4943c5661 (R62-1..4 answered: per-family statement table replaced by family-reader hooks; class-body `accTitle:` members) merged onto basalt-backend a0102f5d7 (candidate 9d272d735, integrator's local merge); scope `git diff 7312e750b 4943c5661 -- src docs CHANGELOG.md`
 
@@ -5333,7 +5333,7 @@ Both reviewers found sound: the AgentFlow `text` lexer port matches the compiled
 - Suggested change: no comment is read as a statement: `flowchartSourceSegments` skips comment groups (`!group.directive && group.text.trimStart().startsWith('%%')`, the test `markDroppedComments` already applies). Reviewer B verified it in a scratch copy (suffix equals own-line in Flowchart, AgentFlow and Swimlane).
 - How to confirm: a writer-property row whose tail is a node-only statement named in the comment (`%% see a` with `a[A]` / `b --> a`), and `source.spans.nodes.get('a').start.line` is the statement's line. Both fail at d19da57dc.
 
-Response:
+Response: fixed (basalt/family-rejections): `flowchartSourceSegments` skips comment groups (the test `markDroppedComments` applies), so no comment is read as a statement in Flowchart, Swimlane or AgentFlow. Rows: `flowchart LR\n  accDescr { m } %% see a\n  a[A]\n  b --> a` and `agentflow-beta\n  %% see a\n  a[A] %% note\n  b --> c` locate `a` at line 3 and write each comment before or after its statement; the writer property's tail now includes the node-only `a[A]` / `b --> a` (example `%% see a`). Red→green: both rows and the property fail at b5dadb17b.
 
 ### R65-2. Minor. The AgentFlow rule warns on source Mermaid accepts where Mermaid's lexer leaves statement level: Flowchart-only links and the whole-line `direction` rule
 
@@ -5343,7 +5343,7 @@ Response:
 - Suggested change: no verdict where Mermaid's lexer state is not statement level: stop reading (return `undefined`) once a statement holds a top-level `--` not followed by `-*[x>]` and not opening an edge-text region ours reads; and when a group's first line matches `/direction\s+(?:TB|BT|RL|LR|TD)/`, skip that line if the group is one line, otherwise no verdict.
 - How to confirm: the seven sources as no-warning rows in the AgentFlow rejection table; `a --> b[x(y)]`, `a ---- b[x(y)] --> c` and `a[x(y)] --> b` still warn. Fail at d19da57dc.
 
-Response:
+Response: fixed: no verdict where Mermaid's lexer leaves statement level. (a) For a top-level `--` that is not `--+[x>]`, the rule reads Mermaid's link text from it (START_LINK, then text to the next `\s*--+[x>]`, across lines): where that ends where one of our links ends it reads on past it, otherwise it gives no verdict; a `--` in the text that is no link, or no link to end it, is Mermaid's rejection, reported as `agentflow_link` (`a ---- b[x(y)] --> c`, `a --- b`; checked against the reference). A quote or `%%` in that text gives no verdict. (b) A group with a line matching `/direction\s+(?:TB|BT|RL|LR|TD)/` is skipped when it is one line and gives no verdict otherwise. The seven sources are rows (six with no warning; `a["Set direction TB"] --> b(x(y))` is refused by ours, so only `agentflow_opaque`); the three controls still warn. Fuzz: 0 false warnings over 309 accepted drawn sources in a 2,500-source link/label fuzz, 2,678 accepted over reader-diff seeds 1-10, and the earlier probe sets; AgentFlow seed 2 unwarned 26 → 22.
 
 ### R65-3. Minor. `coalesceFlowchartLines` writes into its caller's read-only array
 
@@ -5353,7 +5353,7 @@ Response:
 - Suggested change: the input is never written: copy on the first write (or always), and drop the `as string[]` casts.
 - How to confirm: a `coalesceFlowchartLines` boundary check that its argument is unchanged after coalescing `accDescr { m } %% c`. Fails at d19da57dc.
 
-Response:
+Response: fixed: `coalesceLines` copies its input on the first write (one `write` helper; the `as string[]` casts are gone). Boundary rows in `flowchart-parser-conformance.test.ts` coalesce a frozen input for Flowchart (closer comment) and AgentFlow (statement and trailing comment after the closer) and check it is unchanged; the Flowchart row fails at b5dadb17b.
 
 ### R65-4. Minor. Kanban fails to render a comment after an `accDescr {…}` closer; the comment-suffix test has three owners
 
@@ -5363,7 +5363,7 @@ Response:
 - Suggested change: one owner: `parseAccessibilityDirective` returns a comment suffix separately from a statement suffix, so every family reader treats it as a comment by construction (Kanban then needs no special case).
 - How to confirm: a Kanban row: the source renders, writes as the own-line comment, no `COMMENT_DROPPED`. Fails at d19da57dc.
 
-Response:
+Response: fixed with one owner: `parseAccessibilityDirective` returns a comment alone after the closer as `suffixComment` (from its `%%`), never as `suffixLine`. `scanAccessibilityDirectives` hands it to the family as a comment line at that position (so ER, Gantt and Sequence, which keep comment lines as statements, write it in place as before), `sourceComments` records it, and `coalesceLines` ends the block's group for it; the regex copies in `mermaid-source.ts` and `flowchart-lexer.ts` are gone, and Kanban needs no special case. Kanban row: the source reads columns and tasks, writes as the own-line form with `%% c`, no `COMMENT_DROPPED` or `RENDER_FAILED`; fails at b5dadb17b. Sweep over one real diagram of each of 33 families with the comment after the closer and on its own line: writer, SVG and verify agree in every family but C4 (it reports `c4_statements_on_one_line` for the suffix form, unchanged from the base), and only Kanban changes from the base. Lines touched: `src/mermaid-source.ts` 867-870 (`sourceComments`, the accessibility branch: two lines); `src/shared/accessibility-directives.ts` the `suffixComment` field, the block return, and the suffix push in `scanAccessibilityDirectives`.
 
 ## Round 66 (pre-merge for basalt/kit-cutover, and the scheduled round) — 2026-12-28: candidate 5cc77688d = basalt-backend a41e487ba + basalt/kit-cutover 822cc52f9 (integrator's local merge); scope: kit-cutover 2166abebf and 880ead16b (`git diff 4943c5661 822cc52f9` less the backend merge), and on basalt-backend the R63 fixes (`git diff ea4ffdb96 b098da40e`) with the resolutions in 0158b15b0, f39c4c7d0 and 822cc52f9
 
@@ -5431,7 +5431,7 @@ Response:
 - Suggested change: read a `"` as Mermaid's string token: skip to its closing quote (no verdict if unclosed), and give up only on a string that is not the whole edge text. Reviewer B's scratch patch (about six lines with R67-3) removes all eight false warnings and adds none over 71 probes.
 - How to confirm: rows `a -- "x -- y" --> c` → `[]` and `a -- "x" --> c\n  d[x(y)] --> e` → `agentflow_label@3` in the AgentFlow rejection table. Fail at ae6a4cbe5.
 
-Response:
+Response: fixed. In `edgeTextRejection` a `"` opens Mermaid's string: a plain one is skipped to its closing quote, a markdown one ("`…`") to its "`\"", and the closing link is looked for after it, so a `--` inside is text. A string that is not the whole link text, an empty one, or a markdown one holding a quote or backtick gives no verdict; an unclosed plain string runs Mermaid's string to the end of the source and is reported like an unclosed label (`agentflow_link`, only where no directive cut leaves the end of the source unread). The caller's quote check is gone (`%%` still gives no verdict), and a link of ours inside Mermaid's link text is not read again. Rows in the rejection table, each checked against the pinned reference: `a -- "x -- y" --> c` and `a -- "`x -- y`" --x c` → none, `a -- "x" --> c\n  d[x(y)] --> e` → `agentflow_label@3`, `a -- "x --> c\n  d[x(y)]` → `agentflow_link@2`; all four fail at ae6a4cbe5. False warnings: 0 over the reviewers' seven accepted forms, a 1,500-source quote fuzz, the earlier fuzz and probe sets and the 2,678 Mermaid-accepted mutated sources (7 at ae6a4cbe5 over these, all the reviewers' forms); unwarned rejections over the mutated sources 216 → 213; 0 of 16 real AgentFlow diagrams warned. Over 19,397 sources the verdict changes only where the source holds a quote.
 
 ### R67-3. Minor. The link-text reading is quadratic on whitespace
 
@@ -5441,7 +5441,7 @@ Response:
 - Suggested change: try a link only where `source[cursor] === '-'` with `/-{2,}[x>]/y` (Mermaid's leading `\s*` only decides which token takes the whitespace), drop the pre-skip loop, and find the later link by index. Reviewer B: 14-17 ms at 80k with identical verdicts.
 - How to confirm: the 80k-space source runs the rule in under 50 ms with the verdict table unchanged.
 
-Response:
+Response: fixed. The reading tries `/-{2,}[x>]/y` only where the character is `-` (whitespace is text either way; Mermaid's leading `\s*` only decides which token takes it), the pre-skip is gone, and the later link of ours that ends where Mermaid's link does is found by walking forward from the current index rather than slicing the rest of the list. At 80k: spaces 1,717 → 7.2 ms, blank lines 1,744 → 9.8 ms, the single-line chain 45 → 8.9 ms (`agentflowRejectedSyntaxWarnings`, fastest of three); verdicts unchanged on every source without a quote (19,397 compared). The test uses the repository's growth check (`expectNearLinearGrowth`, size 80,000 against 10,000) rather than a fixed 50 ms ceiling, which `helpers/complexity.ts` rules out as flaky under load; the spaces and blank-line rows fail at ae6a4cbe5 (5.6 and 8.0 s). The chain is not a row: its slice cost stays within the growth limit at that size, so the row would not fail on the regression.
 
 ### R67-4. Minor. R65-4 trims trailing whitespace off a statement after an `accDescr {…}` closer, so Kanban and Venn spans run past the statement
 
@@ -5451,4 +5451,4 @@ Response:
 - Suggested change: a statement suffix keeps its position by construction: the directive returns the suffix's own column (from the closer's `}`) and Kanban and Venn use it instead of right-aligning; at least keep `indent + after.trimStart()` untrimmed at the end.
 - How to confirm: span rows for both sources: start column 18, Venn end 23. Fail at ae6a4cbe5.
 
-Response:
+Response: fixed by construction. `parseAccessibilityDirective` reads the suffix from the closing line itself and returns its own column (`suffixColumn`) with `suffixLine` = indent + the suffix untrimmed at its end, as at b5dadb17b; `scanAccessibilityDirectives` records for that family line how far right its text stands (`familyShifts`). Kanban's line prefix is `suffixColumn` less the indent, and Venn's parser-row column is the recorded shift; neither right-aligns to the physical line any more. Span rows in agent-source-map.test.ts: `venn-beta\n  accDescr { m } set A   \n  set B` A at 2.18-2.23 (`set A`), the same after a multi-line block, Kanban `todo` from 2.18 with the trailing whitespace the family's own span keeps on a line of its own (2.3-2.16 there); the three trailing-whitespace rows fail at ae6a4cbe5, and the row with spaces after the closer is a guard (correct at the base too). Sweep over one real diagram of each of 33 families with the first statement after `accDescr { m } ` and then trailing spaces, or after the closer and three spaces: against a2dab7d5b only the Kanban spans change, and Venn's written title keeps the trailing spaces it keeps on a line of its own and at b5dadb17b (a2dab7d5b trimmed them). Lines touched: `src/shared/accessibility-directives.ts` the `suffixLine`/`suffixColumn` fields, the `familyShifts` field and its recording in `scanAccessibilityDirectives`, and the block return (the suffix read from the physical closing line); `src/mermaid-source.ts` none.
