@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { decodeHTML } from 'entities'
 import { mutateAgentflow, parseAgentflowBody } from '../agent/agentflow-body.ts'
+import { applyOps } from '../agent/apply.ts'
 import { mutateChecked, parseRegisteredMermaid, renderMermaidASCII, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { agentflowMetadata, parseAgentflow } from '../agentflow/parser.ts'
 import { projectAgentflowGraph } from '../agentflow/projection.ts'
@@ -253,8 +254,10 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     ['agentflow-beta LR\nflow team\na --> b', 'AgentFlow container is missing end'],
     ['agentflow-beta LR\na@{ shape: TOOL }', 'No such shape: "TOOL". AgentFlow shapes must be known lowercase names'],
     ['agentflow-beta LR\na@{ instruction: broken', 'Unclosed AgentFlow metadata block'],
-    // Flowchart's node reader ends this shape at its `]` and keeps only the metadata keys it knows (Mermaid rejects it).
-    ['agentflow-beta LR\nok["<br>("Clean?"]@{ shape: decision, instruction: "x" }', 'Unclosed quote before AgentFlow metadata'],
+    // Flowchart's node reader reads these blocks and keeps only the metadata keys it knows (Mermaid rejects them).
+    ['agentflow-beta LR\nok["<br>("Clean?"]@{ shape: decision, instruction: "x" }', 'Unclosed quote or bracket before AgentFlow metadata'],
+    ['agentflow-beta\n  flow r[R]\n    c[Check]\n    ok["Acc]@{ shape: decision, instruction: "a ] b" }\n    c --> ok\n  end', 'Unclosed quote or bracket before AgentFlow metadata'],
+    ['agentflow-beta\n  flow r[R]\n    c[Check]\n    ok["Acc]@{ shape: decision, instruction: "x" } --> d["y]\n    c --> ok\n  end', 'Unclosed quote or bracket before AgentFlow metadata'],
     // Flowchart reads this header as a title naming another subgraph; Mermaid rejects it.
     ['agentflow-beta LR\nflow team[Team]\n  flow f[Designer] :::c\n  a\n  end\nend', 'AgentFlow cannot read the header of flow f'],
   ] as const) {
@@ -265,6 +268,8 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     expect(parseAgentflowBody(input)).toEqual({ ok: true, value: { kind: 'opaque', family: 'agentflow', source: input } })
     const registered = parseRegisteredMermaid(input)
     expect(registered.ok && registered.value.body).toEqual({ kind: 'opaque', family: 'agentflow', source: input })
+    // A typed edit cannot rewrite what the reader refused.
+    expect(applyOps({ source: input, ops: [{ kind: 'set_direction', direction: 'LR' }], mode: 'structured' }).ok).toBe(false)
   }
 })
 
@@ -276,6 +281,14 @@ test.each([
 ] as const)('a `flow` header keeps its flow before a trailing comment: %s', (header, label) => {
   const body = parseAgentflow(`agentflow-beta LR\n${header}\na --> b\nend`)
   expect(body.graph.subgraphs.map(group => [group.id, group.label, group.nodeIds])).toEqual([['f', label, ['a', 'b']]])
+})
+
+// Only a line that starts a statement is a header: a label line that begins
+// with `flow` keeps its `%%`.
+test('a label line that begins with `flow` is label text, comment marks and all', () => {
+  const body = parseAgentflow('agentflow-beta\n  a["Plan the\n  flow %% of work"] --> b')
+  expect(body.graph.nodes.get('a')?.label).toBe('Plan the\nflow %% of work')
+  expect(body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b']])
 })
 
 // A shape whose opening quote no quote closes ends at its `]`, as Flowchart's

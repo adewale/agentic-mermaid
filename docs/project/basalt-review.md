@@ -4493,7 +4493,7 @@ Both reviewers found sound: on the 656 real diagrams, against basalt-backend 1fd
 - Suggested change: once AgentFlow has removed every block it classified, a node `parseMermaid` still gives v11 metadata (`authoredShape`, `semanticShape`, `icon`, `image`, `imageFrame`, `iconForm`) is the statement's syntax error, whatever the lexer did; word the refusal to cover an unclosed bracket too.
 - How to confirm: rows in `src/__tests__/agentflow.test.ts` for the `"a ] b"` and `--> d["y]` sources: kept `{shape, instruction}` through `serializeMermaid`, or refused; never `ok: true` with `ok` outside `r`. Both fail at 512e2fea1.
 
-Response:
+Response: fixed on basalt/invariant-breaks. After the topology is parsed, a node that `parseMermaid` still gives v11 metadata (`authoredShape`, `semanticShape`, `icon`, `image`, `imageFrame`, `iconForm`) read a block AgentFlow took for label text, since every classified block is gone by then; the statement is refused as "Unclosed quote or bracket before AgentFlow metadata", whatever the lexer did. The pre-parse refusal uses the same wording. Both sources are refusal rows of the strict-input table, which now also asserts that `applyOps` `set_direction` is refused for every row, so `ok` can no longer be written outside `flow r`; the two rows fail at 512e2fea1 (both parse, and the edit moves `ok`). Remaining gap: a block Flowchart reads that sets none of those fields (only `label`, or only keys Flowchart ignores) is still not detected after the parse.
 
 ### R50-2. Important. The AgentFlow header comment rule cuts a multi-line label line that starts with `flow`
 
@@ -4503,7 +4503,7 @@ Response:
 - Suggested change: strip only a line that starts a statement: coalesce first, take each group's first line when it matches `FLOW_HEADER`, strip its comment, then join; never touch a line continuing an open string, bracket or block.
 - How to confirm: an accepted-source row for the source above, giving node `a` with that label and no RENDER_FAILED; fails at 512e2fea1, the five header rows still pass.
 
-Response:
+Response: fixed on basalt/invariant-breaks (introduced by 512e2fea1, as stated). The source is coalesced first; a group whose first line is a `flow` header with a comment outside label text and brackets has that line's comment dropped, and the lines are coalesced again, until no such header is left. A line that continues an open string, bracket or block is never touched. The statement-level strip of a header's comment is unchanged. `agentflow-beta\n  a["Plan the\n  flow %% of work"] --> b` draws `a` with the label `Plan the\nflow %% of work` (new accepted-source test, fails at 512e2fea1); the five header rows still pass.
 
 ### R50-3. Important. An ER declaration naming a subgraph still draws a second element with its id, and `G:::hot` now means two things
 

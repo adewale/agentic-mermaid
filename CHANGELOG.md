@@ -678,15 +678,17 @@ read **Breaking changes** before upgrading.
     and the rect's continuation lines lose their indentation, as other
     shapes' do.
   - AgentFlow: a `@{…}` block after a shape with an unclosed quote
-    (`ok["Accurate?]@{ shape: decision }`, `ok[Accurate?"]@{ … }`) is read as the node's metadata,
-    every key of it, as after a closed shape. It was read as a Flowchart
+    (`ok["Accurate?]@{ shape: decision }`, `ok[Accurate?"]@{ … }`) is read
+    as the node's metadata, every key of it, as after a closed shape. It was read as a Flowchart
     shape, which kept only the shape Flowchart knows, so a `tool` was drawn
     as a task and keys such as `instruction` were lost, and the writer put
     `ok@{ shape: decision, … }` in the flow, which reads back as metadata on
-    a different node: it left its flow and lost its shape. Where a shape
-    stays open before a `@{` in another way (`ok["<br>("Clean?"]@{ … }`,
-    which Mermaid rejects), the statement is refused as "Unclosed quote
-    before AgentFlow metadata" rather than read with keys lost.
+    a different node: it left its flow and lost its shape. Where Flowchart
+    would still read a block AgentFlow took for label text
+    (`ok["<br>("Clean?"]@{ … }`, or `ok["Acc]@{ … }` whose value holds a
+    `]`, both of which Mermaid rejects), the statement is refused as
+    "Unclosed quote or bracket before AgentFlow metadata" rather than read
+    with keys lost.
   - AgentFlow: a `%%` comment after a `flow` header is a comment, as in
     Mermaid (`flow f["ok"] %% note` is flow `f` titled `ok`); it was a
     `TypeError` that `verify` reported as `INTERNAL_ERROR`. A header

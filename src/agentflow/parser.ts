@@ -78,6 +78,24 @@ function metadataDeclaration(text: string, scan: FlowchartScan, before: number):
 
 const FLOW_HEADER = /^flow(?![\p{L}\p{N}_.:-])/u
 
+const UNREAD_METADATA = 'Unclosed quote or bracket before AgentFlow metadata'
+
+/** The node fields only Flowchart's reading of a `@{…}` block sets. */
+const V11_METADATA_FIELDS = ['authoredShape', 'semanticShape', 'icon', 'image', 'imageFrame', 'iconForm'] as const
+
+/** The source's statement groups, with the `%%` comment after a `flow`
+ * header dropped from the line that starts the header: Mermaid's AgentFlow
+ * lexer skips it, and a quote in it must not carry the header on to the next
+ * line. A line that continues an open string, bracket or block is text. */
+function flowchartGroupsWithoutHeaderComments(lines: string[]): FlowchartLineGroup[] {
+  for (;;) {
+    const groups = coalesceFlowchartLines(lines)
+    const header = groups.find(group => FLOW_HEADER.test(lines[group.line]!.trimStart()) && withoutTrailingComment(lines[group.line]!) !== lines[group.line])
+    if (!header) return groups
+    lines[header.line] = withoutTrailingComment(lines[header.line]!)
+  }
+}
+
 /** The text up to its first `%%` outside label text and brackets. */
 function withoutTrailingComment(text: string): string {
   const { topLevel } = scanFlowchart(text)
@@ -194,9 +212,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     authoredIds.add(id)
     return id
   }
-  // Mermaid's AgentFlow lexer skips a `%%` comment after a `flow` header; a
-  // quote in it must not carry the header on to the next line.
-  const groups = coalesceFlowchartLines(source.split(/\r?\n/).map(line => (FLOW_HEADER.test(line.trimStart()) ? withoutTrailingComment(line) : line)))
+  const groups = flowchartGroupsWithoutHeaderComments(source.split(/\r?\n/))
   for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
     const group = groups[groupIndex]!
     // A full comment owns the rest of its physical line, including semicolons.
@@ -229,7 +245,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
       // Flowchart knows. Where the scan cannot tell, the statement is refused.
       const open = scan.regions.find(region => region.parent === -1 && region.kind === 'shape' && !region.closed)
       const openMetadata = open && text.indexOf('@{', open.contentStart)
-      if (openMetadata !== undefined && openMetadata >= 0) throw syntaxError('Unclosed quote before AgentFlow metadata', flowchartGroupPosition(group, statement.start + open!.start))
+      if (openMetadata !== undefined && openMetadata >= 0) throw syntaxError(UNREAD_METADATA, flowchartGroupPosition(group, statement.start + open!.start))
       let attachment = false, withoutMetadata = '', cursor = 0
       const anonymousFlow = /^flow\s*(?:@\s*\{|$)/i.test(text) ? syntheticIdentity('flow') : undefined
       for (const block of blocks) {
@@ -305,6 +321,15 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   catch (error) {
     if (error instanceof MermaidSyntaxError) locateTopologyError(error, grammar, origins, groups)
     throw error
+  }
+  // Every block AgentFlow classified is gone from the topology, so a node
+  // Flowchart still gives metadata read a block the scan took for label
+  // text, keeping only the keys Flowchart knows.
+  for (const node of graph.nodes.values()) {
+    if (!V11_METADATA_FIELDS.some(field => node[field] !== undefined)) continue
+    const row = grammar.findIndex(line => line.includes('@{') && line.includes(node.id))
+    const group = row < 0 ? undefined : groups[origins[row * 2]!]
+    throw syntaxError(UNREAD_METADATA, group && flowchartGroupPosition(group, origins[row * 2 + 1]!))
   }
   const allGroups = new Map<string, MermaidSubgraph>()
   const collect = (group: MermaidSubgraph): void => { allGroups.set(group.id, group); group.children.forEach(collect) }
