@@ -134,7 +134,7 @@ export function verifyTreeview(body: TreeviewBody, opts: VerifyOptions): LayoutW
 import { accessibilityFields } from '../shared/accessibility-directives.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
 import { mapObservedSource } from './source-map-spans.ts'
-import { sourceLineStarts } from '../family-detection.ts'
+import { maskAccessibilityDirectivesForSourceMap, sourceLineStarts } from '../family-detection.ts'
 import type { FamilyOperations } from './families.ts'
 
 export const TREEVIEW_SOURCE_HOOKS: FamilyOperations = {
@@ -168,12 +168,13 @@ export const TREEVIEW_SOURCE_HOOKS: FamilyOperations = {
   },
   buildSourceMap: (body, source, context) => mapObservedSource(source, context, (source, range) => {
     if (body.kind !== 'treeview') return
-    const starts = sourceLineStarts(source)
+    // Columns are read with accessibility directives blanked, as the builder's text is.
+    const starts = sourceLineStarts(source), columns = maskAccessibilityDirectivesForSourceMap(source)
     withParserObservation(
       'treeview',
       event => {
         if (event.unit !== 'mutation' || event.kind !== 'add-node' || !event.source?.line) return
-        const offset = starts[event.source.line - 1]!, raw = source.slice(offset, starts[event.source.line] ?? source.length)
+        const offset = starts[event.source.line - 1]!, raw = columns.slice(offset, starts[event.source.line] ?? source.length)
         const node = event.value as unknown as TreeviewBody['nodes'][number]
         const record = range(offset + raw.length - raw.trimStart().length, offset + raw.trimEnd().length)
         record('nodes', node.id)
