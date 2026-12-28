@@ -4710,3 +4710,37 @@ Response:
 - How to confirm: the two literals are gone; the paint-certification row for an unnamed inline label passes.
 
 Response:
+
+## Round 54 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover cecadd0a4 (R52-1 and R52-5 fixes), against basalt-backend 012d9dba2
+
+Both reviewers found sound: one helper writes a subgraph id in its header and at relationship ends, and 29 ids (`end`, `END`, digits, cardinality words, keywords, punctuation, unicode) read back as the same subgraph in ours and Mermaid 12.2.0, above and below the block; `class`/`style` on a subgraph stay guarded; the new report fires once per subgraph where Mermaid nests G in H (G at top level before or after H, in a sibling closing after H, in an ancestor of H); typed body and verify agree; 36 SVGs byte-identical to the base; +49/−11 lines. The reviewers found the same two findings independently, which served as the cross-examination; the integrator reproduced both. R54-3 is Reviewer A's finding, also remarked by Reviewer B. The briefs' stale "lines at 3997a8480" was corrected for later rounds.
+
+### R54-1. Minor. The new `subgraph G.parent` report fires on sources that nest as Mermaid nests them
+
+- Where (cecadd0a4): `src/er/parser.ts:1065` with the test at `:988` (`owner.get(id) !== within` checks only G's immediate owner); the listing check at `src/agent/er-body.ts:222`; `docs/project/divergences.md:643`.
+- Claim: a relationship inside H naming G is reported ("Write its subgraph block inside H") when G's block is already inside H at a deeper level (`erDiagram\nsubgraph H\nsubgraph K\nsubgraph G\nB\nend\nend\nA ||--|| G : x\nend`), and when G's block is in a sibling K that closes before H. Mermaid 12.2.0 builds the same parents as ours in both (`makeUniq` keeps a member in the first subgraph to close), so there is no divergence; the divergences row's "Mermaid nests G in H" is wrong for the sibling case. Introduced by cecadd0a4 for relationship ends; the listing form already over-reported at the base and makes the typed body opaque. Real input: 0.
+- Evidence: integrator: the deep source gives INEFFECTIVE_CONFIG at cecadd0a4; both reviewers ran the reference (`H<- K<H G<K`).
+- Suggested change: report only when Mermaid would nest G: skip when H encloses G's owner at any depth, and when G's owner block closes before H opens; apply the same rule to the listing check; qualify the divergences row.
+- How to confirm: rows in `src/__tests__/authored-style-color-admission.test.ts`: the deep and earlier-sibling sources give `[]`, the existing G-after-H row still reports. Both new rows fail at cecadd0a4.
+
+Response:
+
+### R54-2. Minor. A subgraph or entity named `accTitle` or `accDescr` is written bare at a relationship end: Mermaid rejects it or our reader reads an accessibility line
+
+- Where (cecadd0a4): `src/agent/er-body.ts:380-382` (`renderErSubgraphId`) and entity ends through the same predicate, `erNameNeedsQuotes` at `src/er/parser.ts:339-343`; our reader's rule `src/shared/accessibility-directives.ts:35-36`.
+- Claim: `erDiagram\n"accTitle" ||--|| C : x\nsubgraph "accTitle"\nA\nend` is written `accTitle ||--|| C : x`; our reader then reads the line as the accessibility title, so verify reports CONTENT_DROPPED_ON_ROUNDTRIP and every typed edit is refused. At the right-hand end (`C ||--|| accTitle : y`) Mermaid's case-insensitive lexer reads `accTitle :` as an accessibility statement and rejects the written output, with verify silent (also for an entity-only source). Already present at 012d9dba2; R52-1's class not fully closed.
+- Evidence: integrator: written `  accTitle ||--|| C : x`; both reviewers ran the reference.
+- Suggested change: `erNameNeedsQuotes` (or `isErKeywordName`) also matches `/^acc(?:Title|Descr)$/i`; one site serves headers, relationship ends and declarations.
+- How to confirm: `accTitle` and `accDescr` in the `test.each` ids of `src/__tests__/agent-er.test.ts` ("a relationship end naming subgraph … is written quoted"), at both ends: the end is quoted and the output re-parses to the same relations and subgraphs. Fails at cecadd0a4.
+
+Response:
+
+### R54-3. Minor. The enclosing-subgraph exemption is not "no nesting" in Mermaid: Mermaid builds a parent cycle it cannot lay out, and verify says nothing
+
+- Where (cecadd0a4): `src/er/parser.ts:1065` (`encloses(...) ? undefined`); `src/__tests__/authored-style-color-admission.test.ts:202-203` and its comment; no divergences row.
+- Claim: a relationship inside H naming H or an ancestor P of H puts that subgraph into H's members in Mermaid, which gives H the parent H, or P and H each other; Mermaid's dagre renderer calls graphlib `setParent`, which throws on a cycle. Ours draws a sensible reading, silently, and the new test asserts `[]` as "no nesting". Already silent at 012d9dba2; cecadd0a4 makes it a deliberate exemption.
+- Evidence: Reviewer A replayed Mermaid's model through its graphlib `setParent` ("Setting H as parent of H would create a cycle"); not an end-to-end render. Reviewer B saw the same cycle in the model; a jsdom render of the self case hung.
+- Suggested change: keep our drawing; report the enclosing case (UNSUPPORTED_SYNTAX: Mermaid nests the subgraph inside itself and cannot lay it out); record it in the divergences row; correct the test comment.
+- How to confirm: verify on `erDiagram\nsubgraph H\nA ||--|| H : x\nend` and on the ancestor case names the subgraph; R54-1's rows stay `[]`.
+
+Response:
