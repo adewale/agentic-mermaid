@@ -9,6 +9,7 @@ import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
 import { MAX_OCCLUSION_OPERATIONS } from '../../../scene/direct-paint-emission.ts'
 import { connector } from '../../../scene/marks.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
+import { chargeComparisons } from '../../../shared/ink-index.ts'
 import { rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import { formatSvgNumber, formatSvgNumericAttribute } from '../../../shared/svg-number.ts'
 import type { Point } from '../../../types.ts'
@@ -349,7 +350,7 @@ export function classMarkerMinimums(placement: ClassPlacement, ledger: ClassWork
       if (!hasMarker) continue
       const stopped = {}
       try {
-        ports.sort((a, b) => { if (!work()) throw stopped; return a.along - b.along })
+        chargeComparisons(ports, (a, b) => a.along - b.along, () => { if (!work()) throw stopped })
       } catch (error) {
         if (error === stopped) return new Map()
         throw error

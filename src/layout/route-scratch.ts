@@ -6,6 +6,14 @@ const CAP = 1 << 20
 const columns: Column[] = []
 let retained = 0
 let top = -1
+// Columns an interrupted frame wrote are cleared as its own exit would.
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => {
+  const held = top
+  return () => {
+    while (top > Math.max(0, held)) columns[--top]!.fill(0)
+    top = held
+  }
+})
 
 /** Nested synchronous layouts start above their parent's live columns.
  * Clear only the range this frame wrote, including on exceptional exit. */

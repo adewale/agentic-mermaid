@@ -33,13 +33,13 @@ const AT_LIMIT: Record<keyof typeof SCENE_VALIDATION_LIMITS, Sources & { divided
   maxPoints: { under: fan(57), over: fan(58), divided: { under: fan(6), over: fan(7) }, refusal: 'scene points' },
   // A caption counts twice: as its own text and as its connector's label.
   maxTextBytes: { under: captioned(52), over: captioned(58), divided: { under: captioned(1, 6), over: captioned(1, 7) }, refusal: 'scene text bytes',
-    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted', verify: 'accepted', both: 'accepted' } } },
+    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted' } } },
   // A label is written twice, so its node's group passes the limit on one
   // serialization before any single mark does.
   maxSerializationBytesPerNode: { under: labelled(485_000), over: labelled(500_000), divided: { under: labelled(4850), over: labelled(5000) }, refusal: 'oversized SVG serialization' },
   // At true size the final SVG limit refuses first between these two.
   maxAggregateSerializationBytes: { under: fan(24, 'x'.repeat(2000)), over: fan(24, 'x'.repeat(5000)), divided: { under: fan(4, 'x'.repeat(1000)), over: fan(4, 'x'.repeat(2000)) }, refusal: 'scene serialized bytes',
-    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted', verify: 'accepted', both: 'accepted' } } },
+    otherwise: { over: { 'strict safety': 'accepted', sketch: 'accepted' } } },
   maxFinalSvgBytes: { under: linked(390_000), over: linked(400_000), divided: { under: linked(3700), over: linked(3900) }, refusal: 'final SVG limit',
     otherwise: { under: { sketch: 'final SVG limit' } } },
   maxExtent: { under: `flowchart LR\nA["${'M'.repeat(80_000)}"]`, over: `flowchart LR\nA["${'M'.repeat(90_000)}"]`,
@@ -55,9 +55,8 @@ const AT_LIMIT: Record<keyof typeof SCENE_VALIDATION_LIMITS, Sources & { divided
 const ROOT = `${import.meta.dir}/../..`
 
 /** What each surface answers to a limit's two sources, in a process of its
- * own: the unit run's Scene cross-checks would replace the current pipeline's
- * direct drawing, and a changed limit must not reach other tests. */
-async function answers({ under, over }: Sources, svgOnly: boolean, divide?: string): Promise<Record<'current' | 'basalt' | 'under', Record<string, string>>> {
+ * own: the unit run's Scene cross-checks would replace the direct drawing, and a changed limit must not reach other tests. */
+async function answers({ under, over }: Sources, svgOnly: boolean, divide?: string, assertions = '0'): Promise<Record<'scene' | 'basalt' | 'under', Record<string, string>>> {
   const child = Bun.spawn([process.execPath, '-e', `
     const { divide, divisor, svgOnly, under, over } = JSON.parse(await Bun.stdin.text())
     if (divide) {
@@ -68,7 +67,8 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
     const { renderMermaidSVG, renderResolvedScene } = await import('./src/index.ts')
     const { layoutMermaid, parseRegisteredMermaid, renderMermaidPNG, verifyMermaid } = await import('./src/agent/index.ts')
     const { renderAndVerifyMermaid } = await import('./src/agent/verify.ts')
-    const { selectBasaltGraphKit } = await import('./src/render-options-snapshot.ts')
+    const { runSourceTool } = await import('./src/mcp/source-tools.ts')
+    const { withSceneDrawing } = await import('./src/__tests__/helpers/scene-drawing.ts')
     const surfaces = svgOnly ? { svg: source => renderMermaidSVG(source) } : {
       svg: source => renderMermaidSVG(source),
       layout: source => { const parsed = parseRegisteredMermaid(source); if (!parsed.ok) throw new Error(parsed.error[0].message); layoutMermaid(parsed.value) },
@@ -79,6 +79,10 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
       scene: source => renderResolvedScene(source),
       verify: source => { const { ok, warnings } = verifyMermaid(source), failed = warnings.find(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR'); if (failed || !ok) throw new Error(failed?.reason ?? 'not ok') },
       both: source => renderAndVerifyMermaid(source).svg,
+      // An agent's step: what verify keeps answers the call that follows it.
+      'verify, svg': source => { verifyMermaid(source); return renderMermaidSVG(source) },
+      'verify, layout': source => { verifyMermaid(source); return surfaces.layout(source) },
+      preview: source => { const result = runSourceTool('preview', { source }); if (!result.ok) throw new Error(JSON.stringify(result)) },
     }
     const answer = (surface, source) => {
       try { surfaces[surface](source); return 'accepted' } catch (error) {
@@ -89,36 +93,48 @@ async function answers({ under, over }: Sources, svgOnly: boolean, divide?: stri
       }
     }
     const every = source => Object.fromEntries(Object.keys(surfaces).map(surface => [surface, answer(surface, source)]))
-    selectBasaltGraphKit('current')
-    const current = every(over)
-    selectBasaltGraphKit('kit')
-    const basalt = every(over)
+    const scene = withSceneDrawing(() => every(over)), basalt = every(over)
     delete surfaces.png
-    console.log(JSON.stringify({ current, basalt, under: every(under) }))
-  `], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' }, stdin: Buffer.from(JSON.stringify({ divide, divisor: DIVISOR, svgOnly, under, over })), stdout: 'pipe', stderr: 'pipe' })
+    console.log(JSON.stringify({ scene, basalt, under: every(under) }))
+  `], { cwd: ROOT, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: assertions }, stdin: Buffer.from(JSON.stringify({ divide, divisor: DIVISOR, svgOnly, under, over })), stdout: 'pipe', stderr: 'pipe' })
   const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
   if (await child.exited !== 0) throw new Error(stderr)
   return JSON.parse(stdout)
 }
 
-describe('every surface gives the expected answer on both pipelines at each Scene work limit', () => {
+/** Each surface's answer, named by the limit it met. */
+const named = (messages: Record<string, string>) => Object.fromEntries(Object.entries(messages).map(([surface, message]) => [surface, REFUSALS.find(refusal => message.includes(refusal)) ?? message]))
+
+describe('every surface gives the expected answer with both drawings at each Scene work limit', () => {
   test.each(Object.keys(SCENE_VALIDATION_LIMITS) as (keyof typeof SCENE_VALIDATION_LIMITS)[])('%s', async limit => {
     const sources = AT_LIMIT[limit]
     if (!sources) throw new Error(`${limit} needs a source on either side of it, or the reason none reaches it`)
     if ('unreachable' in sources) return
-    const named = (messages: Record<string, string>) => Object.fromEntries(Object.entries(messages).map(([surface, message]) => [surface, REFUSALS.find(refusal => message.includes(refusal)) ?? message]))
-    const every = (answer: Answer, otherwise?: Answers) => Object.fromEntries(['svg', 'layout', 'strict security', 'strict safety', 'sketch', 'scene', 'verify', 'both']
+    const every = (answer: Answer, otherwise?: Answers) => Object.fromEntries(['svg', 'layout', 'strict security', 'strict safety', 'sketch', 'scene', 'verify', 'both', 'verify, svg', 'verify, layout', 'preview']
       .map(surface => [surface, otherwise?.[surface] ?? answer]))
     const { divided, refusal, otherwise } = sources
 
     if (divided) {
       const svg = await answers(sources, true)
-      expect(svg.basalt).toEqual(svg.current)
+      expect(svg.basalt).toEqual(svg.scene)
       expect([named(svg.under), named(svg.basalt)]).toEqual([{ svg: 'accepted' }, { svg: refusal }])
     }
     const all = await answers(divided ?? sources, false, divided && limit)
-    expect(all.basalt).toEqual(all.current)
+    expect(all.basalt).toEqual(all.scene)
     expect(named(all.basalt)).toEqual({ ...every(refusal, otherwise?.over), png: refusal })
     expect(named(all.under)).toEqual(every('accepted', otherwise?.under))
   }, 120_000)
 })
+
+// Under the unit run's assertions switch, verify's drawing is a Scene, which
+// the byte budgets Basalt's writer charges the SVG do not charge, so verify
+// keeps nothing and the calls after it answer as uncached ones (review R61-2).
+test.each(['maxTextBytes', 'maxAggregateSerializationBytes'] as const)('under the assertions switch, the SVG and layout JSON after verify answer as uncached ones at %s', async limit => {
+  const { divided, refusal } = AT_LIMIT[limit] as { divided: Sources; refusal: Answer }
+  const all = await answers(divided, false, limit, '1')
+  for (const drawing of [named(all.scene), named(all.basalt)]) {
+    expect({ svg: drawing['verify, svg'], layout: drawing['verify, layout'] }).toEqual({ svg: drawing.svg, layout: drawing.layout })
+  }
+  // Basalt's writer refuses the source, so a kept answer would differ.
+  expect(named(all.basalt).svg).toBe(refusal)
+}, 120_000)

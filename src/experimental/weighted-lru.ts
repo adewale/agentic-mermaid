@@ -11,6 +11,8 @@ export class WeightedLru<K, V> {
     this.#entries.delete(key); this.#entries.set(key, found)
     return found.value
   }
+  /** Whether `key` is held, without making it the most recent. */
+  has(key: K): boolean { return this.#entries.has(key) }
   get size(): number { return this.#entries.size }
   delete(key: K): boolean {
     const prior = this.#entries.get(key)

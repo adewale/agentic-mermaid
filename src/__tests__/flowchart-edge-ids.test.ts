@@ -204,7 +204,7 @@ describe('flowchart edge IDs — SVG identity (X4)', () => {
 
   it('edges without authored IDs receive deterministic endpoint/occurrence identity', () => {
     const svg = renderMermaidSVG('flowchart LR\n  A --> B')
-    expect(svg).toMatch(/<polyline[^>]*data-id="edge:A-&gt;B#0"/)
+    expect(svg).toMatch(/<polyline[^>]*data-id="A-&gt;B"/)
     expect(svg).toMatch(/<polyline[^>]*data-role="edge"/)
   })
 
@@ -223,7 +223,7 @@ describe('flowchart edge IDs — SVG identity (X4)', () => {
     }))
     expect(new Set(marks.map(mark => mark.id)).size).toBe(marks.length)
     expect(marks).toContainEqual({ id, role, from: undefined, to: undefined })
-    expect(marks).toContainEqual({ id: 'edge:A-&gt;B#0', role: 'edge', from: 'A', to: 'B' })
+    expect(marks).toContainEqual({ id: 'A-&gt;B', role: 'edge', from: 'A', to: 'B' })
   })
 })
 

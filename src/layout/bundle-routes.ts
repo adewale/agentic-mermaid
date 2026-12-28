@@ -54,17 +54,6 @@ export function hasConstructedGeometryRoute(owner: object, edge: BundleSource, p
   return true
 }
 
-/** Carry ownership only through a known construction-preserving operation:
- * clipping, polyline simplification or removal of a proven tiny hitch. Late
- * rerouting and certificate reissuance deliberately cannot call this seam. */
-export function bundleRouteBeforeRewrite(edge: PositionedEdge): BundleRouteGeometry | undefined {
-  return constructedGeometryBeforeRewrite(edge, edge, edge.points)
-}
-
-export function retainBundleRouteAfterRewrite(edge: PositionedEdge, before: BundleRouteGeometry | undefined): void {
-  retainConstructedGeometryAfterRewrite(edge, edge, edge.points, before)
-}
-
 export function constructedGeometryBeforeRewrite(owner: object, edge: BundleSource, points: readonly Point[]): BundleRouteGeometry | undefined {
   return hasConstructedGeometryRoute(owner, edge, points) ? constructed.get(owner) : undefined
 }

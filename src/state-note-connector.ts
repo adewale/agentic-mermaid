@@ -1,7 +1,7 @@
 // The connector between a state diagram note and its state. Layout checks it
 // against obstacles and the renderer draws it; it lives apart from the layout
 // engine so a renderer that draws notes does not load the engine.
-import type { Point, PositionedGraph, PositionedGroup, PositionedStateNote } from './types.ts'
+import type { Point, PositionedStateNote } from './types.ts'
 
 /** How far a note's connector keeps from its state's and note's corners. */
 const NOTE_CONNECTOR_CORNER_INSET = 12
@@ -52,23 +52,6 @@ function besideConnector(note: Pick<PositionedStateNote, 'x' | 'y' | 'width' | '
   const fromY = noteY < anchor.y ? anchor.y + inset : anchor.y + anchor.height - inset
   const midX = (fromX + toX) / 2
   return [{ x: fromX, y: fromY }, { x: midX, y: fromY }, { x: midX, y: noteY }, { x: toX, y: noteY }]
-}
-
-/**
- * The connector to draw for a placed note, or none when no clear seat was
- * found and it would run through another state, an unrelated frame or
- * another note: an unowned line across a card would claim a relation the
- * diagram lacks.
- */
-export function drawnStateNoteConnector(graph: Pick<PositionedGraph, 'nodes' | 'groups' | 'notes'>, note: PositionedStateNote): Point[] | undefined {
-  const frames: PositionedGroup[] = []
-  const flatten = (gs: readonly PositionedGroup[]): void => { for (const g of gs) { frames.push(g); flatten(g.children) } }
-  flatten(graph.groups)
-  const anchor = graph.nodes.find(n => n.id === note.target) ?? frames.find(g => g.id === note.target)
-  if (!anchor) return undefined
-  return drawnStateNoteLeader(note, anchor, visit => {
-    for (const box of [...graph.nodes, ...frames, ...graph.notes ?? []]) if (box !== note && box.id !== note.target) visit(box)
-  })
 }
 
 /** The existing conditional-leader predicate over actual ordered box reads.

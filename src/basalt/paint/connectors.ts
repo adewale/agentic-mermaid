@@ -24,19 +24,19 @@ export interface ConnectorSource<T> extends Pick<GraphEdgeDrawingFactory<T, numb
   connector(reference: number, recipe: GraphConnectorRecipe): T
 }
 /** One drawn edge: its row, its diagnostic id and its public id. */
-export interface ConnectorOccurrence { readonly reference: number; readonly sceneId: string; readonly publicId: string }
+export interface ConnectorOccurrence<Ref = number> { readonly reference: Ref; readonly sceneId: string; readonly publicId: string }
 
 /** Edges with a route of at least two points, in draw order. The k-th edge
- * between one ordered pair is `edge:A->B#k`; the public id is the authored
- * edge id unless a node or group already holds it (`A A@--> B`). */
-export function connectorOccurrences(references: readonly number[], metadata: (reference: number) => GraphEdgeDrawingMetadata, pointCount: (reference: number) => number, nodeAndGroupIds: ReadonlySet<string>): ConnectorOccurrence[] {
-  const seen = new Map<string, number>(), result: ConnectorOccurrence[] = []
+ * between one ordered pair is `edge:A->B#k`, its diagnostic id; its public id
+ * is the one every surface names it by (edgePublicIds; a C4 relationship's
+ * allocated id). */
+export function connectorOccurrences<Ref>(references: readonly Ref[], metadata: (reference: Ref) => Pick<GraphEdgeDrawingMetadata, 'source' | 'target'>, pointCount: (reference: Ref) => number, publicId: (reference: Ref) => string): ConnectorOccurrence<Ref>[] {
+  const seen = new Map<string, number>(), result: ConnectorOccurrence<Ref>[] = []
   for (const reference of references) {
     if (pointCount(reference) < 2) continue
     const edge = metadata(reference), pair = `${edge.source}->${edge.target}`, k = seen.get(pair) ?? 0
     seen.set(pair, k + 1)
-    const sceneId = `edge:${pair}#${k}`
-    result.push({ reference, sceneId, publicId: edge.id !== undefined && !nodeAndGroupIds.has(edge.id) ? edge.id : sceneId })
+    result.push({ reference, sceneId: `edge:${pair}#${k}`, publicId: publicId(reference) })
   }
   return result
 }

@@ -146,6 +146,21 @@ test('implicit lane identities cannot collide with authored nodes and unsupporte
   expect(serializeMermaid(parsed.value).trimEnd()).toBe(unsafe)
 })
 
+// The renderers read source that parses only with its XML references decoded
+// as decoded (divergences.md, "Flowchart entity references in the render
+// path"); the typed parse keeps it as written instead of refusing it.
+test.each([
+  ['swimlane-beta LR\n  subgraph ops [Ops]\n    a[A]\n  end\n  classDef attention fill"&amp;\\:#fff2cc,stroke:#d6a500,color:#111;\n  class a attention;', 'swimlane'],
+  ['flowchart LR\n  a[A] --&gt; b', 'flowchart'],
+] as const)('source the renderer reads only decoded is kept as written, not refused: %j', (input, family) => {
+  expect(renderMermaidSVG(input)).toContain('<svg')
+  const parsed = parseRegisteredMermaid(input)
+  expect(parsed.ok && parsed.value.body).toEqual({ kind: 'opaque', family, source: input })
+  const warnings = verifyMermaid(input).warnings
+  expect(warnings.filter(warning => warning.code === 'RENDER_FAILED')).toEqual([])
+  expect(warnings.some(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toBe(true)
+})
+
 // Probe (no real diagram in the corpus has a node outside a lane): a start
 // event written before the first lane leads the pool in its untitled lane, an
 // end event written after the lanes joins it, and verify names both.
@@ -160,6 +175,19 @@ test('nodes outside every lane are drawn in an untitled lane where they are writ
   // Written after every lane, the untitled lane closes the pool; a diagram with no lanes is not reported.
   expect(swimlanePartitions(parseSwimlane('swimlane-beta TD\nsubgraph Team\nA[Owned]\nend\nA --> B[Loose]')).map(lane => lane.label)).toEqual(['Team', ''])
   expect(verifyMermaid('swimlane-beta LR\nA --> B').warnings.filter(warning => warning.code === 'NODE_OUTSIDE_LANE')).toEqual([])
+})
+
+// Mermaid's Swimlane is its Flowchart parser under another header, so verify
+// reports what Flowchart's rules find Mermaid rejecting; quoted text it reads.
+test.each([
+  ['swimlane-beta LR\n  subgraph L\n    a[x (y)]\n  end', ['flowchart_label_delimiter@3']],
+  ['swimlane-beta LR\n  subgraph L (x)\n    a\n  end', ['flowchart_subgraph_title@2']],
+  ['swimlane-beta LR\n  subgraph L\n    a', ['flowchart_unclosed_subgraph@2']],
+  ['swimlane-beta LR\n  subgraph L\n    a\n  end\n  end', ['flowchart_stray_end@5']],
+  ['swimlane-beta LR\n  subgraph L\n    a["x (y)"]\n  end', []],
+] as Array<[string, string[]]>)('verify reports Swimlane source Mermaid rejects: %s', (source, reported) => {
+  expect(renderMermaidSVG(source)).toContain('<svg')
+  expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
 })
 
 // mermaid#7822 wrote the unreleased preview's bare `swimlane` header for a
@@ -889,6 +917,25 @@ B return@-->|please reconsider the rejected submission| ${endpoint}`
     expect(layout.groups.find(group => group.id === 'Detail')).toMatchObject({ parentId: 'L', members: ['A'] })
     expect(renderMermaidSVG(input, { padding: 0, layoutSafety: 'strict' })).toContain('data-id="approval"')
   }
+})
+
+// An edge between a lane and a task or group it holds is the lane router's:
+// it draws from the task's border to the lane's own frame (R49-1).
+test.each(['r --> c', 'c --> r', 'inner --> c', 'c --> inner'])('a Swimlane edge between a lane and what it holds draws: %s', edge => {
+  const input = `swimlane-beta LR\n  subgraph c[C]\n    r[R]\n    subgraph inner[I]\n      q[Q]\n    end\n  end\n  subgraph d[D]\n    t[T]\n  end\n  ${edge}`
+  expect(verifyMermaid(input).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')).toEqual([])
+  const parsed = parseRegisteredMermaid(input)
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
+  const layout = layoutMermaid(parsed.value)
+  const [from, to] = edge.split(' --> ') as [string, string]
+  expect(layout.edges.map(routed => [routed.from, routed.to])).toEqual([[from, to]])
+  const box = (id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+  const onBorder = ([x, y]: readonly [number, number], { x: left, y: top, w, h }: { x: number; y: number; w: number; h: number }) =>
+    x >= left - 0.5 && x <= left + w + 0.5 && y >= top - 0.5 && y <= top + h + 0.5 && Math.min(Math.abs(x - left), Math.abs(x - left - w), Math.abs(y - top), Math.abs(y - top - h)) <= 0.5
+  const path = layout.edges[0]!.path
+  expect(onBorder(path[0]!, box(from))).toBe(true)
+  expect(onBorder(path.at(-1)!, box(to))).toBe(true)
+  expect(renderMermaidSVG(input, { layoutSafety: 'strict' })).toContain(`data-from="${from}" data-to="${to}"`)
 })
 
 test('captions still find seats where hand-offs share a port with occurrence channels', () => {

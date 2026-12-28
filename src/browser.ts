@@ -15,7 +15,7 @@ import {
   validateSerializableRenderOptions,
 } from './render-contract.ts'
 import { verifyNoExternalRefs } from './output-security.ts'
-import { verifyMermaid } from './agent/verify.ts'
+import { libraryVerifyMermaid as verifyMermaid } from './agent/verify.ts'
 import { WARNING_SEVERITY, WARNING_TIER } from './agent/types.ts'
 import {
   renderMermaidASCII,

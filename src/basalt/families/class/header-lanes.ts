@@ -11,6 +11,7 @@ import { LayoutCertificationError } from '../../../layout/certification-error.ts
 import { simplifyOrthogonal } from '../../../layout/orthogonal-polyline.ts'
 import { extendTerminalRuns } from '../../../layout/terminal-clearance.ts'
 import { projectRoundedConnectorPath } from '../../../scene/rounded-connector-path.ts'
+import { chargeComparisons } from '../../../shared/ink-index.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
@@ -114,7 +115,7 @@ function indexPieces(pieces: readonly Piece[], routes: readonly Route[], tick: C
       cornerHalfX = Math.max(cornerHalfX, (p.box.right - p.box.x) / 2); cornerHalfY = Math.max(cornerHalfY, (p.box.bottom - p.box.y) / 2)
     }
   }
-  for (const entries of [horizontal, vertical, horizontalEnds, verticalEnds, cornersX, cornersY]) entries.sort((a, b) => { tick(); return a.key - b.key || a.piece.owner - b.piece.owner || a.piece.segment - b.piece.segment })
+  for (const entries of [horizontal, vertical, horizontalEnds, verticalEnds, cornersX, cornersY]) chargeComparisons(entries, (a, b) => a.key - b.key || a.piece.owner - b.piece.owner || a.piece.segment - b.piece.segment, tick)
   return { horizontal, vertical, horizontalEnds, verticalEnds, cornersX, cornersY, cornerHalfX, cornerHalfY }
 }
 /** The context for the current carriers: unchanged owners keep their sorted
@@ -233,7 +234,8 @@ function* detourCandidates(header: Rectangle, a0: Point, b0: Point, owner: numbe
     const low = vertical ? piece.box.y : piece.box.x, high = vertical ? piece.box.bottom : piece.box.right, left = vertical ? piece.box.x : piece.box.y, right = vertical ? piece.box.right : piece.box.bottom
     add(lo + c.half - low); add(high + c.half - hi); add(bases.find(v => v.side === 'low')!.lane + c.half - left); add(right + c.half - bases.find(v => v.side === 'high')!.lane)
   }
-  const ordered = [...offsets].sort((x, y) => { tick(); return x - y })
+  const ordered = [...offsets]
+  chargeComparisons(ordered, (x, y) => x - y, tick)
   for (const offset of ordered) for (const base of bases) {
     tick()
     const low = written(lo - offset), high = written(hi + offset), lane = written(base.lane + (base.side === 'low' ? -offset : offset))
@@ -372,7 +374,8 @@ export function repairHeaderRoutes(p: ClassPlacement, work: ClassWork): Set<numb
       slack = Math.min(slack, lo - Math.min(a[main], b[main]), Math.max(a[main], b[main]) - hi)
     }
     return { ri, slack }
-  }).sort((a, b) => { pay(); return a.slack - b.slack || a.ri - b.ri })
+  })
+  chargeComparisons(order, (a, b) => a.slack - b.slack || a.ri - b.ri, pay)
   for (const { ri } of order) {
     pay()
     const rel = relationships[ri]!, clearance = classRelationshipTerminalClearance(rel, style)

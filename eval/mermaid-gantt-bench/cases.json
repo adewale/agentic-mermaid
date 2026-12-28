@@ -217,7 +217,7 @@
     "notes": "inclusiveEndDates affects explicit END DATES only (+1 day); durations are untouched." },
   { "id": "db-todaymarker-style", "origin": "mermaid/ganttDb.spec.ts", "upstream": "should style today marker",
     "source": "gantt\ntodayMarker stoke:stroke-width:5px,stroke:#00f,opacity:0.5",
-    "expect": { "kind": "parse", "todayMarkerStyle": "stoke:stroke-width:5px,stroke:#00f,opacity:0.5" },
+    "expect": { "kind": "parse", "todayMarkerStyle": { "applied": [["stroke", "#00f"], ["opacity", "0.5"]], "ignored": ["stoke"] } },
     "notes": "The 'stoke' typo is upstream's own fixture text, vendored faithfully." },
   { "id": "db-ridiculous-year", "origin": "mermaid/ganttDb.spec.ts", "upstream": "should reject dates with ridiculous years",
     "source": "gantt\ndateFormat YYYYMMDD\ntest1 :id1,202304,1d",

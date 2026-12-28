@@ -110,11 +110,11 @@ function prepareColdRouteCandidates<Produced extends ProducedRouteGeometry>(prod
     })
     return result
   }
-  return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options(), policy.reuse), preferNext,
+  return { candidates: policy.recipes.map(recipe => ({ strategy: recipe.strategy, produce: () => producer.produce(recipe.options()), preferNext,
     detoured: handle => handle.titleBandRepairs > 0,
     ...(Object.hasOwn(recipe, 'qualityAlternative') ? { qualityAlternative: recipe.qualityAlternative } : {}),
   })), complete: (selected, authority, receipt, compare) => improveGraphCandidateOrder<Produced>(producer.graph, producer.options, selected, {
-    receipt, produce: options => producer.produce(options, policy.reuse), preferNext,
+    receipt, produce: options => producer.produce(options), preferNext,
     certify: candidate => certifyLayoutCandidateValue(authority, candidate), nonRegressing: compare,
     retain: selection => retainLayoutSelection(authority, selection),
   }) }

@@ -1,6 +1,6 @@
 // Basalt's one graph writer (src/basalt/svg/graph-document.ts), from the
 // public path and from finished layouts with a seeded value: its bytes and
-// receipts against the original pipeline's, its records against its own bytes,
+// receipts against the Scene drawing's, its records against its own bytes,
 // and what it refuses.
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { describe, expect, test } from 'bun:test'
@@ -39,7 +39,7 @@ function finished(source: string, options: RenderOptions = {}, seed?: (state: Ro
 const finish = (output: WrittenGraphDocument) => withCertificationAsked('refuse', () => withWrittenGraphSvgPaint(output, undefined, (paint, secure) => ({ ...secure(), paint: paint! })))
 
 // Every mark the writer draws, under the presentation options that change its
-// bytes. The original pipeline is the oracle: same SVG, same receipt.
+// bytes. The Scene drawing is the oracle: same SVG, same receipt.
 const SOURCES: Record<string, string> = {
   'an empty graph': 'flowchart TD',
   'a title alone': '---\ntitle: Empty state title\n---\nstateDiagram-v2',

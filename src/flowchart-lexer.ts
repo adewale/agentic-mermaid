@@ -394,6 +394,27 @@ export function scanFlowchart(text: string): FlowchartScan {
   return lex(text, 0, false, false)
 }
 
+/** Whether the `%%` at `at` starts a trailing comment: outside every region
+ * of `scan`, not a `%%{` directive, and not part of the node id before it. */
+function startsComment(text: string, at: number, scan: FlowchartScan): boolean {
+  const before = text[at - 1]
+  if (text[at + 2] === '{' || (before !== undefined && (NODE_STRING_CHAR_RE.test(before) || before === '-' || before === ':'))) return false
+  return !scan.regions.some(region => region.start < at && at < region.end)
+}
+
+/** A statement's scan in which the first `"` in a shape's text is text when
+ * the shape stays open to the statement's end, as the line coalescer and
+ * Flowchart's node reader read it (`A["x]@{ … }` and `A[x"]@{ … }` are a
+ * shape and a metadata block). For AgentFlow, which classifies metadata
+ * before Flowchart reads the statement; `parseMermaid` keeps
+ * `scanFlowchart`'s separators. */
+export function scanFlowchartOpenLabelQuoteAsText(text: string): FlowchartScan {
+  const scan = lex(text, 0, false, false)
+  const shape = scan.regions.findIndex(region => region.parent === -1 && region.kind === 'shape' && !region.closed)
+  const quote = shape < 0 ? undefined : scan.regions.find(region => region.kind === 'string' && region.parent === shape)
+  return quote ? lex(text, 0, false, false, quote.start) : scan
+}
+
 /** The region that opens at `at` (a `"`, `|`, `[`, `(`, `{` or `>`), lexed
  * only as far as it extends; undefined when nothing opens there. */
 export function flowchartRegionAt(text: string, at: number): FlowchartRegion | undefined {
@@ -624,6 +645,9 @@ export interface FlowchartLineGroup {
   /** An accTitle/accDescr directive, which source normalization reads: no
    * flowchart statement. */
   directive?: true
+  /** AgentFlow: each trailing comment cut from one of the group's lines
+   * (coalesceAgentflowLines), by 0-based line index, without its `%%`. */
+  comments?: Array<{ line: number; text: string }>
 }
 
 /** The 0-based line and column a group's `offset` came from. An offset in
@@ -650,7 +674,7 @@ const MAX_CONTINUED_REGIONS = 5
 /** A statement whose text no link or label continues onto another line, and
  * which a link on the line before does not take in (upstream lexes `end`,
  * `subgraph`, … there as keywords, not as a node). */
-const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle|click|href|accTitle|accDescr)(?![\w-])|direction\s)/
+const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle|click|href)(?![\w-])|direction\s|acc(?:Title\s*:|Descr\s*[:{]))/
 
 /**
  * Join physical lines into the statements upstream's lexer reads, for which
@@ -678,6 +702,37 @@ const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle
  * render path decodes joins lines as the authored entity does.
  */
 export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineGroup[] {
+  return coalesceLines(lines, false)
+}
+
+/**
+ * AgentFlow's statement groups: Flowchart's (coalesceFlowchartLines), except
+ * that a `%%` outside every string, bracket and block, not followed by `{`
+ * and not continuing a node id, comments out the rest of its physical line,
+ * as AgentFlow's lexer reads it after any statement. Each cut comment is
+ * recorded on its group. The cut is made as each line is read, so a quote or
+ * bracket in a comment opens nothing on the lines after it.
+ *
+ * Two cases differ from Mermaid, whose node ids are ASCII and which lexes a
+ * run of digits as a number: after a digit-only id (`a --> 12%% note`) or a
+ * non-ASCII letter (`a --> é%% note`) Mermaid starts a comment, where this
+ * reads the `%%` into the id and the statement is refused. Left as is.
+ */
+export function coalesceAgentflowLines(lines: readonly string[]): FlowchartLineGroup[] {
+  return coalesceLines(lines, true)
+}
+
+function coalesceLines(source: readonly string[], trailingComments: boolean): FlowchartLineGroup[] {
+  // The caller's lines are never written: the first edit (a cut comment, a
+  // closer's group ending at its `}`) copies them.
+  let lines = source
+  let copy: string[] | undefined
+  const write = (index: number, text: string): void => {
+    copy ??= [...source]
+    copy[index] = text
+    lines = copy
+  }
+  const cut = new Map<number, string>()
   const out: FlowchartLineGroup[] = []
   const scanLine = (text: string): FlowchartScan => lex(text, 0, false, true)
   let group: FlowchartLineGroup | undefined
@@ -734,13 +789,16 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
   // one `accDescr {` is unclosed, no later line holds a `}`: a later opener
   // is not scanned to the end again.
   let unclosedDescription = false
-  const directiveEnd = (index: number): number | undefined => {
+  const directiveAt = (index: number) => {
     const line = lines[index]!
     if (!/^\s*acc(?:Title|Descr)/i.test(line) || (unclosedDescription && /^\s*accDescr\s*:?\s*\{[^}]*$/i.test(line))) return undefined
     const directive = parseAccessibilityDirective(lines, index)
     if (directive === undefined) unclosedDescription = true
-    return directive?.endIndex
+    return directive
   }
+  // The line holding a statement after an `accDescr {…}` closer, read as a
+  // line of its own (no directive), with the block blanked out.
+  let suffixLine: number | undefined
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index]!
     const trimmed = raw.trim()
@@ -760,15 +818,29 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
       out.push({ text: raw, line: index })
       continue
     }
-    const directive = inRegion ? undefined : directiveEnd(index)
+    const found = inRegion || index === suffixLine ? undefined : directiveAt(index)
+    const directive = found?.endIndex
     if (directive !== undefined) {
-      group = { text: raw, line: index, directive: true }
+      // Source normalization hands the parser a statement after an
+      // `accDescr {…}` closer as a line of its own, so the block's group ends
+      // at its closer and the statement is read as any other line, from the
+      // closer's column; a comment alone there is a comment line, in every
+      // reader. The block holds no `}`, so the first one on its last line is
+      // its closer.
+      const closer = found!.suffixComment !== undefined || (trailingComments && found!.suffixLine !== undefined) ? lines[directive]!.indexOf('}') + 1 : undefined
+      const last = lines[directive]!
+      if (closer !== undefined) write(directive, last.slice(0, closer))
+      group = { text: lines[index]!, line: index, directive: true }
       out.push(group)
       for (let at = index + 1; at <= directive; at++) {
         ;(group.joined ??= []).push({ at: group.text.length + 1, line: at, col: 0 })
         group.text += `\n${lines[at]!}`
       }
-      index = directive
+      if (closer !== undefined) {
+        write(directive, `${' '.repeat(closer)}${last.slice(closer)}`)
+        suffixLine = directive
+      }
+      index = closer === undefined ? directive : directive - 1
       scanned = ''
       scan = scanLine(scanned)
       keyword = true
@@ -797,6 +869,21 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
     }
     const leading = leadingLabelString(lineScan)
     if (leading !== undefined && !labelStringClosesFrom(index + 1)) lineScan = lex(text, 0, false, true, leading)
+    if (trailingComments) {
+      // This line's text starts where `text` holds it; a comment in it is
+      // read with the state the earlier lines left the lexer in.
+      const metadataLine = inRegion && open[0] === 'metadata'
+      const from = text.length - (metadataLine ? raw.length : trimmed.length)
+      let comment = text.indexOf('%%', from)
+      while (comment >= 0 && !startsComment(text, comment, lineScan)) comment = text.indexOf('%%', comment + 2)
+      if (comment >= 0) {
+        const kept = comment - from + (metadataLine ? 0 : raw.length - raw.trimStart().length)
+        cut.set(index, raw.slice(kept + 2).trim())
+        write(index, raw.slice(0, kept).trimEnd())
+        index--
+        continue
+      }
+    }
     if (joint === undefined) {
       group = { text: raw, line: index }
       out.push(group)
@@ -815,28 +902,15 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
     scanned = text
     scan = lineScan
   }
-  return out
-}
-
-/**
- * For each of `lines`, the last line of the statement that starts there, as
- * the parser joins them (coalesceFlowchartLines). The parser reads the lines
- * trimmed, without blank and `%%` lines, so this does too; such a line between
- * a statement's first and last line is inside it.
- */
-export function flowchartStatementEnds(lines: readonly string[]): number[] {
-  const ends = lines.map((_, index) => index)
-  const read: number[] = []
-  const texts: string[] = []
-  lines.forEach((line, index) => {
-    const text = line.trim()
-    if (text && !text.startsWith('%%')) { read.push(index); texts.push(text) }
-  })
-  for (const group of coalesceFlowchartLines(texts)) {
-    const last = group.joined?.at(-1)?.line
-    if (last !== undefined) ends[read[group.line]!] = read[last]!
+  // A statement after an `accDescr {…}` closer shares the block's last line;
+  // its comment is its own group's, the last to hold the line.
+  for (const group of cut.size ? out.toReversed() : []) for (const line of [group.line, ...(group.joined ?? []).map(joined => joined.line)]) {
+    const text = cut.get(line)
+    if (text === undefined) continue
+    ;(group.comments ??= []).push({ line, text })
+    cut.delete(line)
   }
-  return ends
+  return out
 }
 
 /** The offset of a string left open at the end of `scan` where its shape

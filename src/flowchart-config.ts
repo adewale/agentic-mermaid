@@ -24,12 +24,12 @@ import { authoredNodeFontFamily } from './shared/authored-font.ts'
 // ============================================================================
 
 import type { MermaidFrontmatterMap } from './mermaid-source.ts'
-import { getFrontmatterScalar } from './mermaid-source.ts'
 import type { MermaidGraph, RenderOptions } from './types.ts'
 import type { InternalStyleFace } from './scene/style-registry.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { preparePixelText } from './shared/prepared-text.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
+import { configValue, positive, positiveSpacing, type ConfigValueRule } from './shared/config-value-rules.ts'
 
 /** Upstream's default `flowchart.wrappingWidth` (applies to markdown-string
  *  labels even when the key is absent — upstream parity). */
@@ -45,9 +45,10 @@ export function resolveFlowchartRenderOptions(
   options: RenderOptions,
 ): RenderOptions {
   if (!frontmatter) return options
-  const nodeSpacing = configNumber(frontmatter, 'nodeSpacing')
-  const rankSpacing = configNumber(frontmatter, 'rankSpacing')
-  const wrappingWidth = configNumber(frontmatter, 'wrappingWidth')
+  const section = frontmatter.flowchart
+  const nodeSpacing = configValue<number>(FLOWCHART_VALUE_RULES, section, 'nodeSpacing')
+  const rankSpacing = configValue<number>(FLOWCHART_VALUE_RULES, section, 'rankSpacing')
+  const wrappingWidth = configValue<number>(FLOWCHART_VALUE_RULES, section, 'wrappingWidth')
   if (nodeSpacing === undefined && rankSpacing === undefined && wrappingWidth === undefined) return options
   return {
     ...options,
@@ -57,11 +58,9 @@ export function resolveFlowchartRenderOptions(
   }
 }
 
-/** Read a finite positive number from the `flowchart` config section. */
-function configNumber(frontmatter: MermaidFrontmatterMap, key: string): number | undefined {
-  const value = getFrontmatterScalar<number>(frontmatter, ['flowchart', key])
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
-}
+/** The `flowchart` keys the renderer reads, and the values it admits; its
+ * diagnostics read the same table. */
+export const FLOWCHART_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = { nodeSpacing: positiveSpacing, rankSpacing: positiveSpacing, wrappingWidth: positive }
 
 /**
  * Prepare measured-width node labels before layout sizing, so ELK and the

@@ -1,59 +1,70 @@
-// Basalt cold-path time and memory against the current pipeline's public render, in this checkout.
-//   bun eval/basalt/probe/cold.mjs check [quick|corpus]     both paths, then compare (one command)
-//   bun eval/basalt/probe/cold.mjs <public|basalt> <fixtures|quick|corpus> > out.json
-//   bun eval/basalt/probe/cold.mjs compare <public.json> <basalt.json>
+// G7: the head's public render of Flowchart and State against the pinned
+// reference's (decision 87), time and memory.
+//   bun eval/basalt/probe/cold.mjs check [quick|corpus]     both trees, then compare (one command)
+//   bun eval/basalt/probe/cold.mjs <reference|head> <fixtures|quick|corpus> > out.json
+//   bun eval/basalt/probe/cold.mjs compare <reference.json> <head.json>
 //   bun eval/basalt/probe/cold.mjs paired <cold|warm> [quick|corpus]   time only, see below
 //   bun eval/basalt/probe/cold.mjs paired-both <run1.json> <run2.json>  G7(a)'s two-run count
 //   bun eval/basalt/probe/cold.mjs heap [renders] [text-spans]   retained heap, see below; exits 1 on a failure
-// `basalt` is the synchronous public SVG API under the internal native scope. The ELK
-// and position caches are off so repeated renders time the work. Fixtures get a
+// Run with env -u BUN_OPTIONS (normal heap mode, see below).
+// `head` is this checkout's synchronous public SVG API as it ships. `reference`
+// is the same call in the reference checkout (eval/basalt/reference.ts, the
+// revision decision 78 pins) on its 'current' selection: the old Flowchart and
+// State layout and painter, which this head deletes (decision 71). Each tree is
+// imported from its own root, so the two module graphs are separate; the
+// diagrams and this harness come from this checkout. The ELK and position
+// caches are off so repeated renders time the work. Fixtures get a
 // never-seen label per call; real Flow/State diagrams take the minimum of three
 // renders after one untimed render. `quick` is the five slowest real diagrams of
 // 22 December plus every tenth real Flow/State diagram. Memory is the process's
 // peak RSS while rendering and its heap after a full collection at the end.
 // One machine, one runtime: compare ratios from the same run, not absolute times.
 //
-// `paired` times both paths in one process, interleaved per input as public,
-// Basalt, public again and Basalt again, in a seeded random order each round,
-// so drift and machine load fall on both. Each path runs half the renders and
+// `paired` times both trees in one process, interleaved per input as reference,
+// head, reference again and head again, in a seeded random order each round,
+// so drift and machine load fall on both. Each tree runs half the renders and
 // follows each arm equally often: a render is faster after a render of the
 // same path (warm processor and allocator state), so a fixed rotation with two
-// public arms timed the first public arm mostly after the second and Basalt
-// always after public, and read small diagrams up to 20% slower on Basalt.
-// The second timing of each path is a self-against-self control measured in
-// the same run. Over inputs it reports the geometric-mean Basalt / public
-// ratio with a 95% bootstrap interval, the same for public / public again (the
+// reference arms timed the first reference arm mostly after the second and the
+// head always after the reference, and read small diagrams up to 20% slower on the head.
+// The second timing of each tree is a self-against-self control measured in
+// the same run. Over inputs it reports the geometric-mean head / reference
+// ratio with a 95% bootstrap interval, the same for reference / reference again (the
 // A/A control), the A/A band, the inputs slower than that band (G7's second
-// clause) and `selfFlags`, the self-against-self ratios (public again / public,
-// Basalt again / Basalt) beyond the same band. `warm` leaves every cache on and
+// clause) and `selfFlags`, the self-against-self ratios (reference again / reference,
+// head again / head) beyond the same band. `warm` leaves every cache on and
 // times repeated renders of the same source, as G7(b) and Trident do, in wall
-// time: 15 untimed calls per path, then 20 rounds of four; per input, the
-// ratio of the arms' medians. Warm Basalt uses the actual public request and
-// existing drawing/finished cache. The untimed call verifies native selection;
-// ineligible fallbacks are failures.
+// time: 15 untimed calls per tree, then 20 rounds of four; per input, the
+// ratio of the arms' medians. Before timing, one untimed render of each arm
+// checks that it ran its own tree (each tree's render-stage observer sees only
+// its own code) and that the reference drew with its old pipeline.
 // `cold` (G7(a), decision 27) turns the ELK and position caches off and times
 // new renders in this thread's CPU time, so a render the scheduler preempts on
 // a loaded machine is not charged the ticks it waited. After one untimed
-// render per path, rounds are sized so each arm totals about 100 ms (at least
+// render per tree, rounds are sized so each arm totals about 100 ms (at least
 // 5 rounds); per input, the median over rounds of each round's ratio, so a
 // phase of the machine or of JIT warm-up falls on both arms of a round. Wall
 // time is measured alongside, summarised the same way under `wall`, and is not
 // the gate. CPU spent on other threads (concurrent GC, JIT) is not in the gate;
-// `otherThreadsShare` gives its share of process CPU while each path rendered.
+// `otherThreadsShare` gives its share of process CPU while each tree rendered.
 // A diagram counts against G7(a) when it is slower than the band in two runs:
-// `paired-both` intersects two runs' outputs, for Basalt / public and for the
+// `paired-both` intersects two runs' outputs, for head / reference and for the
 // self-against-self ratios, which must count none.
-// Memory is not measured here because both paths share the process: use `check`.
+// Memory is not measured here because both trees share the process: use `check`.
 //
 // `heap` (decision 35) renders one large real diagram `renders` times (default
-// 600), each with a fresh `idPrefix` and one label changed, so a store keyed
+// 1,500, the least), each with a fresh `idPrefix` and one label changed, so a store keyed
 // by prefix, source or text grows: the old pipeline (`public`) and the
 // shipped default (`basalt`) at once, a process each, every cache at its
 // shipped default. The diagram is a Flowchart, whose old pipeline is deleted
 // here (decisions 71 and 78), so `public` runs in the reference checkout
-// (eval/basalt/reference.ts) on its own cold.mjs. From render 300, when the output cache's 256 entries are
-// full, it reads the heap after four full collections every 10 renders and
-// fits a line: KB kept per render. It fails when Basalt's slope is over 5 KB a
+// (eval/basalt/reference.ts) on its own cold.mjs. It reads the heap after four
+// full collections every 10 renders and fits a line to the samples from render
+// 900 on, 600 renders of plateau (decision 82; the owner's gate change): KB
+// kept per render. The output cache's 256 entries are full by render 256, but
+// both pipelines still climb about 0.7 to 1.1 KB a render to render 900 and
+// are flat after it (2,400-render runs, 26 December), so an earlier start fit
+// the settling, not what a render keeps. It fails when Basalt's slope is over 5 KB a
 // render above public's. Measured (README "Memory over a long process"): 13
 // clean runs read -1.0 to +1.5 KB; keeping each render's tape reads +11, its
 // SVG +35, one written document per source +748. While the cache fills it
@@ -95,6 +106,36 @@ async function cpuClocks() {
   const read = id => { symbols.clock_gettime(id, at); return Number(spec[0]) * 1e3 + Number(spec[1]) / 1e6 }
   return { thread: () => read(3), process: () => read(2) }
 }
+// The trees G7 compares, each loaded from its own root: `render` is its public
+// renderMermaidSVG, `observe` its own render-stage observer. Set the cache
+// variables first: both trees read them at module load.
+const TREES = ['reference', 'head']
+async function loadTrees(names) {
+  const { referenceRoot } = await import('../reference.ts')
+  const trees = {}
+  for (const name of names) {
+    const root = name === 'reference' ? referenceRoot() : ROOT
+    const pipelines = await pipelinesOf(root, false)
+    // The reference's old pipeline is its 'current' selection; the head ships one.
+    pipelines.select(name === 'reference' ? 'current' : 'default')
+    const { renderMermaidSVG } = await import(resolve(root, 'src/index.ts'))
+    const { withRenderStageObserver } = await import(resolve(root, 'src/render-stages.ts'))
+    const revision = Bun.spawnSync(['git', 'rev-parse', '--short=9', 'HEAD'], { cwd: root }).stdout.toString().trim()
+    trees[name] = { name, root, revision, pipelines, render: source => renderMermaidSVG(source), observe: withRenderStageObserver }
+  }
+  return trees
+}
+// Fail unless `tree` drew `run`, untimed: only its own stage observer sees the
+// render (a tree's observer never sees the other's code). The reference must
+// also draw with its old pipeline, not with the Basalt it had already.
+function assertTree(trees, tree, label, run) {
+  const seen = new Set()
+  let observed = run
+  for (const { name, observe } of Object.values(trees)) { const inner = observed; observed = () => observe(() => seen.add(name), inner) }
+  observed()
+  if (seen.size !== 1 || !seen.has(tree.name)) throw Error(`${label} ran ${seen.size ? `the ${[...seen].join(' and ')} tree` : 'neither tree'}, not the ${tree.name} tree (${tree.root})`)
+  if (tree.name === 'reference') assertArm(tree.pipelines, label, 'current', run)
+}
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const compare = (a, b) => {
   const ids = Object.keys(a.out).filter(id => typeof a.out[id].ms === 'number' && typeof b.out[id]?.ms === 'number')
@@ -119,11 +160,11 @@ if (path === 'check') {
     if (child.exitCode !== 0) throw Error(`${which} run exited ${child.exitCode}`)
     return JSON.parse(child.stdout.toString().trim().split('\n').pop())
   }
-  console.log(JSON.stringify(compare(run('public'), run('basalt')), null, 1))
+  console.log(JSON.stringify(compare(run('reference'), run('head')), null, 1))
   process.exit(0)
 }
 if (path === 'paired-both') {
-  // G7(a)'s count: inputs beyond their own run's band in both runs, for Basalt / public
+  // G7(a)'s count: inputs beyond their own run's band in both runs, for head / reference
   // and for the self-against-self ratios (decision 32: a self-comparison voids the
   // runs only when it is beyond the band in both). Each input flagged in both runs is
   // timed again with 100 interleaved rounds per arm and counts only if it is still
@@ -134,8 +175,8 @@ if (path === 'paired-both') {
   const runs = [read(mode), read(third)]
   const beyond = (run, key) => new Set(run.rows.filter(r => r[key] > run.aaBand).map(r => r.id))
   const both = key => { const [x, y] = runs.map(run => beyond(run, key)); return [...x].filter(id => y.has(id)) }
-  const slower = both('ratio'), self = { public: both('aa'), basalt: both('bb') }
-  const flagged = [...new Set([...slower, ...self.public, ...self.basalt])]
+  const slower = both('ratio'), self = { reference: both('aa'), head: both('bb') }
+  const flagged = [...new Set([...slower, ...self.reference, ...self.head])]
   const band = Math.min(...runs.map(run => run.aaBand)), confirmRounds = 100, gate = 1.15
   let confirm
   if (flagged.length && runs.every(run => run.measure === 'thread-cpu')) {
@@ -148,24 +189,24 @@ if (path === 'paired-both') {
     confirm = {
       rounds: confirmRounds, band,
       rows: rows.map(r => ({ id: r.id, ratio: +r.ratio.toFixed(3), aa: +r.aa.toFixed(3), bb: +r.bb.toFixed(3) })),
-      slower: still(slower, 'ratio'), self: { public: still(self.public, 'aa'), basalt: still(self.basalt, 'bb') },
+      slower: still(slower, 'ratio'), self: { reference: still(self.reference, 'aa'), head: still(self.head, 'bb') },
       gate, slowerThanGate: slower.filter(id => (rows.find(r => r.id === id)?.ratio ?? Infinity) > gate),
     }
   }
   console.log(JSON.stringify({
     measure: runs.map(run => run.measure ?? 'wall'), timeRatio: runs.map(run => run.timeRatio), interval95: runs.map(run => run.interval95), aaBand: runs.map(run => run.aaBand),
-    slowerInBoth: slower.length, selfFlagsInBoth: self.public.length + self.basalt.length,
+    slowerInBoth: slower.length, selfFlagsInBoth: self.reference.length + self.head.length,
     slower: slower.map(id => ({ id, ratio: runs.map(run => +run.rows.find(r => r.id === id).ratio.toFixed(2)) })), self,
-    ...(confirm ? { confirm, slowerConfirmed: confirm.slower.length, slowerThanGate: confirm.slowerThanGate.length, selfFlagsConfirmed: confirm.self.public.length + confirm.self.basalt.length } : {}),
+    ...(confirm ? { confirm, slowerConfirmed: confirm.slower.length, slowerThanGate: confirm.slowerThanGate.length, selfFlagsConfirmed: confirm.self.reference.length + confirm.self.head.length } : {}),
   }, null, 1))
   process.exit(0)
 }
 // Heap samples start after this many renders and come this often; the limit
 // on Basalt's slope above public's is in KB per render (header comment).
-const HEAP_WARM_UP = 300, HEAP_STEP = 10, HEAP_LIMIT_KB = 5
-if (path === 'heap' && ['public', 'basalt'].includes(third)) {
-  // One arm, in its own process: the current pipeline, or the shipped default.
-  // The reference checkout runs `public`; this head has no old pipeline for it.
+const HEAP_WARM_UP = 900, HEAP_PLATEAU = 600, HEAP_STEP = 10, HEAP_LIMIT_KB = 5
+if (path === 'heap' && third === 'basalt') {
+  // This checkout's arm, in its own process. The reference checkout runs
+  // `public`, on its own copy of this file.
   const { heapStats } = await import('bun:jsc')
   const { LARGE_DIAGRAM, optionCells } = await import('../option-matrix.ts')
   const { realDiagrams } = await import('../../quality/real-diagrams.ts')
@@ -175,9 +216,8 @@ if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   const label = source.match(/\["([^"]+)"\]/)
   if (!label) throw Error(`${LARGE_DIAGRAM} has no quoted label to vary`)
   const render = at => renderMermaidSVG(source.replace(label[0], `["${label[1]} ${at}"]`), cell.options(at))
-  pipelines.select(third === 'public' ? 'current' : 'default')
   // Two arms on one pipeline would always agree.
-  assertArm(pipelines, `${third} ${LARGE_DIAGRAM}`, third === 'public' ? 'current' : 'basalt', () => render(0))
+  assertArm(pipelines, `${third} ${LARGE_DIAGRAM}`, 'basalt', () => render(0))
   const last = Number(mode), heap = []
   for (let at = 1; at <= last; at++) {
     render(at)
@@ -189,19 +229,21 @@ if (path === 'heap' && ['public', 'basalt'].includes(third)) {
   process.exit(0)
 }
 if (path === 'heap') {
-  const last = Number(mode ?? 600), env = { ...process.env }
+  const last = Number(mode ?? HEAP_WARM_UP + HEAP_PLATEAU), env = { ...process.env }
   // Both arms run the shipped defaults, whatever the caller's shell sets.
   delete env.AGENTIC_MERMAID_ELK_CACHE
   delete env.AGENTIC_MERMAID_EXPERIMENTS
   if (third) env.AGENTIC_MERMAID_EXPERIMENTS = third
-  if (!Number.isInteger(last) || last < HEAP_WARM_UP + 200 || ![undefined, 'text-spans'].includes(third)) { console.error(`Usage: cold.mjs heap [renders, at least ${HEAP_WARM_UP + 200}] [text-spans]`); process.exit(2) }
+  if (!Number.isInteger(last) || last < HEAP_WARM_UP + HEAP_PLATEAU || ![undefined, 'text-spans'].includes(third)) { console.error(`Usage: cold.mjs heap [renders, at least ${HEAP_WARM_UP + HEAP_PLATEAU}] [text-spans]`); process.exit(2) }
   const { referenceRoot } = await import('../reference.ts')
   const script = { public: resolve(referenceRoot(), 'eval/basalt/probe/cold.mjs'), basalt: import.meta.path }
   const arm = async which => {
     const child = Bun.spawn([process.execPath, script[which], 'heap', String(last), which], { stdout: 'pipe', stderr: 'inherit', env })
     const out = await new Response(child.stdout).text()
     if (await child.exited !== 0) throw Error(`heap ${which} run exited ${child.exitCode}`)
-    const { id, heap } = JSON.parse(out), n = heap.length
+    // The reference's own cold.mjs samples from its own, earlier start: fit
+    // both arms from this one.
+    const read = JSON.parse(out), id = read.id, heap = read.heap.filter(([at]) => at >= HEAP_WARM_UP), n = heap.length
     // Least squares over (render, KB).
     const meanAt = heap.reduce((sum, [at]) => sum + at, 0) / n, meanKb = heap.reduce((sum, [, kb]) => sum + kb, 0) / n
     const slope = heap.reduce((sum, [at, kb]) => sum + (at - meanAt) * (kb - meanKb), 0) / heap.reduce((sum, [at]) => sum + (at - meanAt) ** 2, 0)
@@ -220,27 +262,7 @@ if (path === 'paired') {
     process.exit(2)
   }
   if (mode === 'cold') { process.env.AGENTIC_MERMAID_ELK_CACHE = '0'; process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans' }
-  const { renderMermaidSVG } = await import('../../../src/index.ts')
-  const { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-  const { stagedGraphicalRenderer, withStagedGraphicalRenderer } = await import('../../../src/render-options-snapshot.ts')
-  const pipelines = await pipelinesOf(ROOT, false)
-  // The public arm is the current pipeline: Basalt is the default for
-  // Flowchart and State since the cutover (Basalt plan decision 26).
-  pipelines.select('current')
-  const basalt = source => withBasaltPublicSvg(() => renderMermaidSVG(source))
-  // Verify actual native selection outside the timed arms; equal output alone
-  // could otherwise measure an ineligible request's legacy fallback.
-  const selectedBasalt = source => withBasaltPublicSvg(() => {
-    const selected = stagedGraphicalRenderer()
-    let native = false
-    const svg = withStagedGraphicalRenderer((request, diagnostics) => {
-      const output = selected(request, diagnostics)
-      native = output !== undefined
-      return output
-    }, () => renderMermaidSVG(source))
-    if (!native) throw new Error('Internal native staging did not select this public request')
-    return svg
-  })
+  const trees = await loadTrees(TREES), reference = trees.reference.render, head = trees.head.render
   const measure = mode === 'cold' ? 'thread-cpu' : 'wall'
   const clock = mode === 'cold' ? await cpuClocks() : undefined
   const [untimed, minimumRounds] = mode === 'cold' ? [1, 5] : [15, 20]
@@ -260,40 +282,37 @@ if (path === 'paired') {
   const ratioOf = (t, k, over, under) => clock
     ? median(t[under].map((sample, round) => t[over][round][k] / sample[k]))
     : median(t[over].map(s => s[k])) / median(t[under].map(s => s[k]))
-  for (const { id, source } of diagrams.slice(0, 1)) {
-    assertArm(pipelines, `public ${id}`, 'current', () => renderMermaidSVG(source))
-    withBasaltPublicSvg(() => assertArm(pipelines, `basalt ${id}`, 'basalt', () => renderMermaidSVG(source)))
-  }
-  // The first diagrams would otherwise be timed while the process is still compiling both paths.
-  if (clock) for (const diagram of diagrams.slice(0, 10)) for (let i = 0; i < 3; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
-  const rows = [], errors = {}, cpu = { public: [0, 0], basalt: [0, 0] }
+  for (const { id, source } of diagrams.slice(0, 1)) for (const tree of Object.values(trees)) assertTree(trees, tree, `${tree.name} ${id}`, () => tree.render(source))
+  // The first diagrams would otherwise be timed while the process is still compiling both trees.
+  if (clock) for (const diagram of diagrams.slice(0, 10)) for (let i = 0; i < 3; i++) { reference(diagram.source); head(diagram.source) }
+  const rows = [], errors = {}, cpu = { reference: [0, 0], head: [0, 0] }
   // Seeded, so a run's arm order is reproducible.
   let order = 0x9e3779b9
   const shuffle = () => ((order = (Math.imul(order, 1103515245) + 12345) >>> 0) / 4294967296)
   for (const diagram of diagrams) {
     try {
-      const a = renderMermaidSVG(diagram.source), b = selectedBasalt(diagram.source)
-      for (let i = 1; i < untimed; i++) { renderMermaidSVG(diagram.source); basalt(diagram.source) }
-      // About 100 ms per arm (decision 27), from one more untimed render of each path.
+      const a = reference(diagram.source), b = head(diagram.source)
+      for (let i = 1; i < untimed; i++) { reference(diagram.source); head(diagram.source) }
+      // About 100 ms per arm (decision 27), from one more untimed render of each tree.
       const rounds = fixedRounds ?? (clock
-        ? Math.min(1000, Math.max(minimumRounds, Math.ceil(200 / (time(renderMermaidSVG, diagram.source)[0] + time(basalt, diagram.source)[0]))))
+        ? Math.min(1000, Math.max(minimumRounds, Math.ceil(200 / (time(reference, diagram.source)[0] + time(head, diagram.source)[0]))))
         : minimumRounds)
       const t = { a: [], b: [], aa: [], bb: [] }
-      const arms = [['a', renderMermaidSVG], ['b', basalt], ['aa', renderMermaidSVG], ['bb', basalt]]
+      const arms = [['a', reference], ['b', head], ['aa', reference], ['bb', head]]
       for (let round = 0; round < rounds; round++) {
         const order = [0, 1, 2, 3]
         for (let i = 3; i > 0; i--) { const j = Math.floor(shuffle() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
         for (const k of order) { const [arm, render] = arms[k]; t[arm].push(time(render, diagram.source)) }
       }
       const at = k => ({
-        publicMs: median(t.a.map(s => s[k])), basaltMs: median(t.b.map(s => s[k])),
+        referenceMs: median(t.a.map(s => s[k])), headMs: median(t.b.map(s => s[k])),
         ratio: ratioOf(t, k, 'b', 'a'), aa: ratioOf(t, k, 'aa', 'a'), bb: ratioOf(t, k, 'bb', 'b'),
       })
       const [gate, wall] = [at(0), at(1)]
-      if (clock) for (const [path, arm] of [['public', 'a'], ['public', 'aa'], ['basalt', 'b'], ['basalt', 'bb']]) for (const s of t[arm]) { cpu[path][0] += s[0]; cpu[path][1] += s[2] }
+      if (clock) for (const [path, arm] of [['reference', 'a'], ['reference', 'aa'], ['head', 'b'], ['head', 'bb']]) for (const s of t[arm]) { cpu[path][0] += s[0]; cpu[path][1] += s[2] }
       rows.push({
-        id: diagram.id, rounds, ...gate, publicMs: +gate.publicMs.toFixed(4), basaltMs: +gate.basaltMs.toFixed(4), same: a === b,
-        ...(clock ? { wall: { ...wall, publicMs: +wall.publicMs.toFixed(3), basaltMs: +wall.basaltMs.toFixed(3) } } : {}),
+        id: diagram.id, rounds, ...gate, referenceMs: +gate.referenceMs.toFixed(4), headMs: +gate.headMs.toFixed(4), same: a === b,
+        ...(clock ? { wall: { ...wall, referenceMs: +wall.referenceMs.toFixed(3), headMs: +wall.headMs.toFixed(3) } } : {}),
       })
     } catch (error) { errors[diagram.id] = String(error?.message ?? error).slice(0, 120) }
   }
@@ -309,7 +328,7 @@ if (path === 'paired') {
   }
   const summary = of => {
     const r = rows.map(of)
-    // The A/A band is the 95th percentile of |log(public again / public)| over inputs.
+    // The A/A band is the 95th percentile of |log(reference again / reference)| over inputs.
     const spread = r.map(x => Math.abs(Math.log(x.aa))).sort((x, y) => x - y)
     const band = Math.exp(spread[Math.min(spread.length - 1, Math.floor(spread.length * 0.95))] ?? 0)
     const slower = rows.filter(row => of(row).ratio > band).sort((x, y) => of(y).ratio - of(x).ratio)
@@ -317,36 +336,32 @@ if (path === 'paired') {
       timeRatio: +geo(r.map(x => x.ratio)).toFixed(3), interval95: interval(r.map(x => x.ratio)),
       aaRatio: +geo(r.map(x => x.aa)).toFixed(3), aaInterval95: interval(r.map(x => x.aa)), aaBand: +band.toFixed(3),
       slowerThanBand: slower.length, fasterThanBand: r.filter(x => x.ratio < 1 / band).length,
-      // Public against itself sits beyond the band on about 2.5% of inputs by the
+      // The reference against itself sits beyond the band on about 2.5% of inputs by the
       // band's definition; one run's count is therefore not zero. See `paired-both`.
       selfFlags: r.filter(x => x.aa > band).length + r.filter(x => x.bb > band).length,
-      worst: slower.slice(0, 8).map(row => ({ id: row.id, ratio: +of(row).ratio.toFixed(2), publicMs: of(row).publicMs, basaltMs: of(row).basaltMs })),
+      worst: slower.slice(0, 8).map(row => ({ id: row.id, ratio: +of(row).ratio.toFixed(2), referenceMs: of(row).referenceMs, headMs: of(row).headMs })),
     }
   }
   const share = ([own, all]) => +(1 - own / all).toFixed(3)
   console.log(JSON.stringify({
-    boundary: 'staged synchronous public SVG API', measure, rows, mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
+    boundary: 'synchronous public SVG API, head against reference', trees: Object.fromEntries(TREES.map(name => [name, trees[name].revision])), measure, rows, mode, set: third ?? 'quick', inputs: rows.length, failures: Object.keys(errors).length, errors,
     identicalOutput: rows.filter(r => r.same).length,
     ...summary(r => r),
-    ...(clock ? { otherThreadsShare: { public: share(cpu.public), basalt: share(cpu.basalt) }, wall: summary(r => r.wall) } : {}),
+    ...(clock ? { otherThreadsShare: { reference: share(cpu.reference), head: share(cpu.head) }, wall: summary(r => r.wall) } : {}),
     runSeconds: +(performance.now() / 1000).toFixed(1),
   }, null, 1))
   process.exit(0)
 }
-if (!['public', 'basalt'].includes(path) || !['fixtures', 'quick', 'corpus'].includes(mode)) {
-  console.error('Usage: cold.mjs check [quick|corpus] | cold.mjs <public|basalt> <fixtures|quick|corpus> | cold.mjs compare <a.json> <b.json>')
+if (!TREES.includes(path) || !['fixtures', 'quick', 'corpus'].includes(mode)) {
+  console.error('Usage: cold.mjs check [quick|corpus] | cold.mjs <reference|head> <fixtures|quick|corpus> | cold.mjs compare <a.json> <b.json>')
   process.exit(2)
 }
 // Read at module load by src/elk-instance.ts and src/experimental-performance.ts.
 process.env.AGENTIC_MERMAID_ELK_CACHE = '0'
 process.env.AGENTIC_MERMAID_EXPERIMENTS = 'text-spans'
-const { renderMermaidSVG } = await import('../../../src/index.ts')
-// `public` is the current pipeline (Basalt is the default since the cutover).
-const pipelines = await pipelinesOf(ROOT, false), { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-pipelines.select('current')
-const within = path === 'public' ? run => run() : withBasaltPublicSvg
-const render = source => within(() => renderMermaidSVG(source))
-within(() => assertArm(pipelines, path, path === 'public' ? 'current' : 'basalt', () => renderMermaidSVG('flowchart LR\n  A --> B')))
+// One tree per process, so its memory is its own.
+const trees = await loadTrees([path]), tree = trees[path], render = tree.render
+assertTree(trees, tree, path, () => render('flowchart LR\n  A --> B'))
 const out = {}
 let peakRss = 0
 const record = (id, run) => {

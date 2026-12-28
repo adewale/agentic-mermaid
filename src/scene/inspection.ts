@@ -9,10 +9,14 @@ import type { Rectangle } from '../shared/rectangle.ts'
 import type { PaintPathRingSegments } from './paint-certification.ts'
 import type { SketchPaintEvidence, SketchPaintLeaf } from './sketch-evidence.ts'
 import { conditionalPaint } from './paint-viewport.ts'
+import { hasDomSvgIdentityRole, inlineLabelDataId } from './identity.ts'
 
 export interface ScenePaintPrimitive {
   readonly key: string
   readonly id: string
+  /** The data-id the written SVG names this primitive by, when that is not
+   * `id`: an authored edge's own id, say. Findings report it. */
+  readonly name?: string
   readonly role: SceneRole
   readonly kind: SceneNode['kind']
   readonly owner: SceneOwner
@@ -29,6 +33,33 @@ export interface ScenePaintPrimitive {
     readonly displayed: string
     readonly measurement: 'prepared' | 'fallback' | 'unavailable'
     readonly fontFamily?: string
+  }
+}
+
+/** `name` for a primitive whose written data-id differs from its mark id:
+ * the writers put its identity's id there when that role carries one. */
+export function writtenName(node: { readonly id: string; readonly identity?: { readonly id: string; readonly role: SceneRole } }): { readonly name?: string } {
+  return node.identity && node.identity.id !== node.id && hasDomSvgIdentityRole(node.identity.role) ? { name: node.identity.id } : UNNAMED
+}
+const UNNAMED: { readonly name?: string } = Object.freeze({})
+
+/** The name a finding gives each primitive id: the data-id the written SVG
+ * names it by, when that names it alone. Where the SVG gives two primitives
+ * one data-id, both keep their mark ids, which tell them apart. */
+export function paintFindingNames(inspection: Pick<ScenePaintGeometryInspection, 'primitives'>): (id: string) => string {
+  let names: Map<string, string> | undefined
+  return id => {
+    if (!names) {
+      const holders = new Map<string, Set<string>>()
+      for (const { id, name } of inspection.primitives) {
+        const shown = name ?? id, ids = holders.get(shown)
+        if (ids) ids.add(id)
+        else holders.set(shown, new Set([id]))
+      }
+      names = new Map()
+      for (const { id, name } of inspection.primitives) if (name !== undefined && holders.get(name)!.size === 1) names.set(id, name)
+    }
+    return names.get(id) ?? id
   }
 }
 
@@ -437,7 +468,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
     const matrix = directPaintOccurrenceMatrix(parent, () => node.transform)
     const status = hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured'
     const primitive: ScenePaintGeometry = {
-      key, id: node.id, kind: node.kind, role: node.role,
+      key, id: node.id, ...writtenName(node), kind: node.kind, role: node.role,
       // Direct-drawing ancestry holds this module's own owner snapshots; any
       // other owner is reduced to its id and role.
       owner: direct && ancestors.includes(owner) ? owner : ownerSnapshot(owner),
@@ -462,7 +493,7 @@ function createPaintRecorder(header: PaintInspectionHeader, retainText?: TextDet
       if (label.visual?.kind !== 'inline') return
       const { hidden, bounds, measured } = inlineLabelPaintBounds(label, matrix, groupOpacity)
       const inline: ScenePaintGeometry = {
-        key: `${key}.label.${labelIndex}`, id: label.id ?? `${node.id}:label:${labelIndex}`, kind: 'text', role: 'label',
+        key: `${key}.label.${labelIndex}`, id: label.id ?? `${node.id}:label:${labelIndex}`, ...(label.id === undefined ? { name: inlineLabelDataId(node.id, labelIndex) } : {}), kind: 'text', role: 'label',
         owner: primitive.owner, ancestors: primitive.ancestors, order: primitives.length,
         coverage: hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured',
         ...(primitive.visibility ? { visibility: primitive.visibility } : {}),

@@ -1,4 +1,4 @@
-import { createPaintOccurrenceRecorder, retainTurnedPaintOutline, type PaintInspectionHeader, type ScenePaintGeometry } from '../../scene/inspection.ts'
+import { createPaintOccurrenceRecorder, retainTurnedPaintOutline, writtenName, type PaintInspectionHeader, type ScenePaintGeometry } from '../../scene/inspection.ts'
 import type { SceneOwner } from '../../scene/ir.ts'
 import type { Mark } from './graph-document.ts'
 
@@ -14,7 +14,7 @@ export function createReadPaintRecorder(header: PaintInspectionHeader) {
       const owner = node.owner ?? ancestors.at(-1) ?? node.identity ?? node
       const source = node.reads, matrix = node.matrix ?? IDENTITY
       const primitive: ScenePaintGeometry = {
-        key, id: node.id, role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors,
+        key, id: node.id, ...writtenName(node), role: node.role, kind: node.kind, owner: { id: owner.id, role: owner.role }, ancestors,
         coverage: node.hidden ? 'non-painting' : measured ? 'measured' : 'unmeasured',
         bounds: measured ? node.bounds : undefined,
         reason: !node.hidden && !measured ? 'missing-paint-geometry' : undefined,

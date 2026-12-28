@@ -88,7 +88,7 @@ test('an opaque later cover still fails the marker on an emitted zero-length cur
   const { output, paint, receipt } = withCurve([{ x: 50.12345678901234, y: 10000.123456789012 }, { x: 50.12345678901234, y: 10000.123456789014 }, { x: 50.12345678901234, y: 10000.123456789016 }],
     () => renderOnBasalt('flowchart LR\nA[Start] --> B[Stop]\nC[Later unrelated cover]', { embedFontImport: false }), 'C')
   expect(receipt.layoutCertification?.status).toBe('failed')
-  expect(paint.issues).toContainEqual({ code: 'MARKER_OCCLUDED', id: 'edge:A->B#0', by: 'node-shape:C', message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' })
+  expect(paint.issues).toContainEqual({ code: 'MARKER_OCCLUDED', id: 'A->B', by: 'node-shape:C', message: 'Endpoint marker is fully covered by later opaque artwork with no owned repaint' })
   expect(paint.issues.filter(issue => ['LABEL_CONTAINMENT', 'TEXT_OCCLUDED', 'CONNECTOR_CARD_CROSSING', 'MARKER_OCCLUDED'].includes(issue.code))).toHaveLength(1)
   expect(output.paint!.gaps).toEqual([])
 })

@@ -13,6 +13,7 @@
 // ============================================================================
 
 import type { PositionedDiagram } from '../types.ts'
+import type { GanttTodayMarkerStyle } from './today-marker.ts'
 
 /** Integer milliseconds since the Unix epoch, UTC. */
 export type EpochMs = number
@@ -89,8 +90,8 @@ export interface GanttModel {
   includes: GanttCalendarToken[]
   weekendStart: GanttWeekendStart
   weekStart: GanttWeekday
-  /** Parsed `todayMarker` directive. `off` disables the marker even with a clock. */
-  todayMarker?: { off: boolean; style?: string }
+  /** Parsed `todayMarker` directive, its style admitted. `off` disables the marker even with a clock. */
+  todayMarker?: { off: boolean; style?: GanttTodayMarkerStyle }
   sections: GanttModelSection[]
   /** Flat task list in source order; sections index into it. */
   tasks: GanttModelTask[]
@@ -302,8 +303,8 @@ export interface GanttLayoutResult extends PositionedDiagram {
   excludedBands: GanttExcludedBand[]
   topAxis: boolean
   todayX?: number
-  /** Admitted `todayMarker` style payload; applied only when the marker draws. */
-  todayMarkerStyle?: string
+  /** The admitted `todayMarker` style; applied only when the marker draws. */
+  todayMarkerStyle?: GanttTodayMarkerStyle
   timeMin: EpochMs
   timeMax: EpochMs
   dateOnly: boolean

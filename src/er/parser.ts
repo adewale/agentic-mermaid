@@ -1,3 +1,4 @@
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { assertErDiagramWork } from '../shared/family-work-limits.ts'
 import { locateSyntaxError, MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
@@ -6,6 +7,7 @@ import type { Direction } from '../types.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
+import { reportNoEffect, reportUnappliedStyle } from '../shared/authored-style-paint.ts'
 import { parseStyleProps } from '../shared/style-props.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
@@ -333,12 +335,13 @@ export function isErKeywordName(id: string): boolean {
 }
 
 /** Whether a name must be written quoted for Mermaid to read it back as one
- * name: a keyword name, or one that starts with a number, which Mermaid's
- * lexer takes first (`2px` reads as `2` and `px`). */
+ * name: a keyword name, one that starts with a number, which Mermaid's lexer
+ * takes first (`2px` reads as `2` and `px`), or one that a following `:`, `{`
+ * or word turns into an accessibility line. */
 export function erNameNeedsQuotes(id: string): boolean {
   // `1` becomes ONLY_ONE when whitespace (including a newline) separates it
   // from another name. Quote it independently of the next emitted statement.
-  return id === '1' || isErKeywordName(id) || (/^\d/.test(id) && !/^\d+(?:\.\d+)?$/.test(id))
+  return id === '1' || /^acc(?:Title|Descr)$/i.test(id) || isErKeywordName(id) || (/^\d/.test(id) && !/^\d+(?:\.\d+)?$/.test(id))
 }
 
 /** Offset of the `}` that ends an attribute block in `text`, or -1: the
@@ -840,6 +843,15 @@ export function erStyleStatementLines(lines: readonly string[]): ReadonlySet<num
   return result
 }
 
+/** What the reader makes of each line, in the entity body or outside one
+ * (FamilyOperations.statements). */
+export function erStatements(lines: readonly string[]): FamilyStatement[] {
+  return findErStatements(lines).map(({ syntax, line, start, endLine }) => ({ line, column: start, endLine,
+    // An attribute may run on to the next line, and would take its words;
+    // only one a quoted comment carries there is a statement of this line.
+    own: syntax.kind !== 'unknown' && (syntax.kind !== 'attribute' || endLine === line || erOpenQuoteAt(lines[line]!) >= 0) }))
+}
+
 /** The lossless ER grammar view. Scope and creation are decided here, before
  * either consumer projects statements into its own model. */
 export function readErStatements(lines: readonly string[], report?: (what: string, portable: string, line: number) => void): {
@@ -861,7 +873,7 @@ export function readErStatements(lines: readonly string[], report?: (what: strin
   }
   const endedAt = new Map<number, number>()
   const statements: ErSourceStatement[] = []
-  const fold = createErCreationFold()
+  const fold = createErCreationFold(found.flatMap(({ syntax }) => syntax.kind === 'group-open' ? [syntax.id] : []))
   let entityId: string | undefined
   for (const [index, { syntax, line, endLine, end: lastColumn }] of found.entries()) {
     const column = endedAt.get(line) ?? 0
@@ -965,12 +977,30 @@ export function parseErDiagram(lines: string[]): ErDiagram {
   }
   // Subgraph labels and scoped directions; nesting and members come from the fold.
   const groupById = new Map<string, Omit<ErDiagram['groups'][number], 'entityIds'>>()
+  const groupIds = new Set(source.placement.groups.map(group => group.id)), closed = new Set<string>()
+  const classNamesByGroup = new Map<string, string[]>(), groupStyles = new Map<string, Record<string, string>>()
+  const classGroup = (id: string, classNames: string[]): void => {
+    if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
+    else reportUnappliedStyle(`class ${id}`, id, groupIds.has(id) ? 'closed subgraph' : 'entity')
+  }
+  // The subgraphs a declaration gave attributes, each reported once.
+  const attributed = new Set<string>()
+  // A declaration or relationship end that names a subgraph.
+  const nameGroup = ({ id, className, alias }: ParsedErEntityReference): void => {
+    if (className) classGroup(id, className.split(' '))
+    if (alias !== undefined) reportNoEffect(`subgraph ${id}.alias`, `${id} names a subgraph, so the alias written on it is not drawn. Write its title on the subgraph line.`)
+  }
   for (const entry of source.statements) {
     const statement = entry.syntax
     switch (statement.kind) {
       case 'unknown':
         throw new MermaidSyntaxError(`ER_UNSUPPORTED_STATEMENT: line ${entry.line + 2}: ${entry.raw.trim()}`, { diagramType: 'er', line: entry.line + 2, column: entry.column + entry.raw.search(/\S/) + 1 })
       case 'attribute':
+        if (groupIds.has(entry.entityId!)) {
+          if (!attributed.has(entry.entityId!)) reportNoEffect(`subgraph ${entry.entityId}.attributes`, `${entry.entityId} names a subgraph, which has no attributes, so those written on it are not drawn. Put them on an entity with a name of its own.`)
+          attributed.add(entry.entityId!)
+          break
+        }
         entityMap.get(entry.entityId!)!.attributes.push(statement.attribute)
         if (parserObservationActive('er')) observeParserMutation('er', 'addAttribute', { entityId: entry.entityId, attribute: statement.attribute }, { line: entry.line + 2, unit: 'normalized' })
         break
@@ -986,6 +1016,7 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         if (parserObservationActive('er')) observeParserMutation('er', 'upsertGroup', groupById.get(statement.id), { line: entry.line + 2, unit: 'normalized' })
         break
       case 'end':
+        closed.add(entry.groupId!)
         break
       case 'class-def':
         for (const name of statement.names) {
@@ -995,22 +1026,30 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         break
       case 'class':
         for (const id of statement.ids) {
-          // Mermaid only applies `class` to entities that already exist.
+          // Mermaid only applies `class` to subgraphs already closed and
+          // entities that already exist.
           if (entityMap.has(id)) {
             recordErClassNames(classNamesByEntity, id, statement.classNames)
             if (parserObservationActive('er')) observeParserMutation('er', 'appendEntityClasses', { id, classNames: classNamesByEntity.get(id) }, { line: entry.line + 2, unit: 'normalized' })
-          }
+          } else classGroup(id, statement.classNames)
         }
         break
       case 'style':
         for (const id of statement.ids) {
+          if (groupIds.has(id)) {
+            // As for `class`, Mermaid styles only a subgraph already closed.
+            if (closed.has(id)) groupStyles.set(id, { ...groupStyles.get(id), ...statement.props })
+            else reportUnappliedStyle(`style ${id}`, id, 'closed subgraph')
+            continue
+          }
           const entity = ensureEntity(entityMap, id)
           entity.inlineStyle = { ...entity.inlineStyle, ...statement.props }
           if (parserObservationActive('er')) observeParserMutation('er', 'setEntityStyle', { id, props: entity.inlineStyle }, { line: entry.line + 2, unit: 'normalized' })
         }
         break
       case 'block-open':
-        declare(statement.reference)
+        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference)
+        else declare(statement.reference)
         break
       case 'relation': {
         try { diagram.relationships.push(relationshipFrom(statement.relation, entry.raw)) }
@@ -1022,17 +1061,23 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         // Group endpoints retain group identity instead of minting phantom entities.
         for (const end of [statement.relation.entity1, statement.relation.entity2]) {
           if (entry.relationEntityIds!.includes(end.id)) ensureStyledEntity(end.id, end.className)
+          else nameGroup(end)
         }
         break
       }
       case 'entity':
         // Bare entities are emitted by the typed serializer.
-        declare(statement.reference)
+        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference)
+        else declare(statement.reference)
         break
     }
   }
 
   const placement = source.placement
+  // A subgraph Mermaid would nest in itself is reported by the source checks.
+  for (const [id, { parent, cycle }] of placement.nestedByName) {
+    if (!cycle) reportNoEffect(`subgraph ${id}.parent`, `${id} names a subgraph written elsewhere, which stays there: naming it inside ${parent} does not nest it. Write its subgraph block inside ${parent}.`)
+  }
   for (const [id, names] of classNamesByEntity) {
     entityMap.get(id)!.className = names.join(' ')
     if (parserObservationActive('er')) observeParserMutation('er', 'resolveEntityClasses', { id, className: entityMap.get(id)!.className })
@@ -1047,6 +1092,8 @@ export function parseErDiagram(lines: string[]): ErDiagram {
   diagram.groups = placement.groups.map(group => {
     const resolved = {
       ...groupById.get(group.id)!,
+      ...(classNamesByGroup.has(group.id) ? { className: classNamesByGroup.get(group.id)!.join(' ') } : {}),
+      ...(groupStyles.has(group.id) ? { inlineStyle: groupStyles.get(group.id)! } : {}),
       ...(group.parentId !== undefined ? { parentId: group.parentId } : {}),
       entityIds: group.entityIds,
     }

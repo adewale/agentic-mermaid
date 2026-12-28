@@ -10,7 +10,7 @@ import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
 import { drawableAuthoredCssPaint } from '../shared/css-color.ts'
 import { tryParseCssColor } from '../shared/color-math.ts'
 import '../basalt/graph-kit.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
+import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withRenderStageObserver } from '../render-stages.ts'
 
 const INVALID = [
@@ -80,20 +80,214 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     }
   })
 
-  test('unused declarations cannot hide invalid colors from render or verify', () => {
+  // Owner decision 89: a value that applies to nothing drawn cannot change the
+  // drawing, so it is drawn, exactly as without its directive, and reported.
+  const CHART = 'quadrantChart\nA: [0.3, 0.6]', REQUIREMENT = 'requirementDiagram\nrequirement r {\nid: 1\ntext: t\n}', TREEMAP = 'treemap-beta\n"a"\n  "b": 10'
+  const UNUSED: [base: string, directive: string, field: string][] = [
+    ['flowchart TD\n  A --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['flowchart TD\n  A --> B', 'classDef unused fill:url(#a)', 'classDef unused.fill'],
+    ['flowchart TD\n  A --> B', 'classDef unused stroke-width:2e6px', 'classDef unused.stroke-width'],
+    ['flowchart TD\n  A --> B', 'classDef unused stroke-width:zqx', 'classDef unused.stroke-width'],
+    ['flowchart TD\n  A --> B', 'linkStyle 99 stroke:notacolor', 'linkStyle 99.stroke'],
+    ['flowchart TD\n  A', 'linkStyle default stroke:notacolor', 'linkStyle default.stroke'],
+    ['stateDiagram-v2\n  A --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['stateDiagram-v2\n  A --> B', 'style Z fill:notacolor', 'style Z.fill'],
+    ['swimlane-beta\nsubgraph L\nA --> B\nend', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['agentflow-beta\nA[a] --> B[b]', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['classDiagram\n  class A', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['erDiagram\n  A ||--o{ B : has', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['stateDiagram-v2\n  [*] --> [*]', 'classDef default fill:notacolor', 'classDef default.fill'],
+    ['stateDiagram-v2\n  state f <<fork>>\n  [*] --> f', 'style f fill:notacolor', 'style f.fill'],
+    ['flowchart TD\n  G[Box]\n  subgraph G\n  end', 'classDef default fill:notacolor', 'classDef default.fill'],
+    ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    [REQUIREMENT, 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    [REQUIREMENT, 'classDef unused font-weight:zqx', 'classDef unused.font-weight'],
+    ['block-beta\nA B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    ['block-beta\nspace', 'classDef default font-size:-5px', 'classDef default.font-size'],
+    [TREEMAP, 'classDef unused fill:notacolor', 'classDef unused.fill'],
+    [CHART, 'classDef unused color: notacolor', 'classDef unused.color'],
+    [CHART, 'classDef unused radius: wide', 'classDef unused.radius'],
+    ['C4Context\nPerson(a, "A")', 'AddElementTag("x", $bgColor="notacolor")', 'C4 c4-tag-x.fill'],
+  ]
+  test('a value that applies to nothing drawn is drawn past and reported by verify', () => {
+    for (const [base, directive, field] of UNUSED) {
+      const source = `${base}\n${directive}`
+      expect(renderMermaidSVG(source), source).toBe(renderMermaidSVG(base))
+      expect(renderMermaidASCII(source), source).toBe(renderMermaidASCII(base))
+      const { ok, warnings } = verifyMermaid(source)
+      expect(ok, source).toBe(true)
+      const reported = [{ code: 'INEFFECTIVE_CONFIG' as const, field, message: expect.stringContaining('applies to nothing drawn') }]
+      expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual(reported)
+      // A parse with a comment is written back to source, which reads it again.
+      const parsed = parseRegisteredMermaid(`${source}\n%% note\n`)
+      if (!parsed.ok) throw new Error(source)
+      expect(verifyMermaid(parsed.value).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual(reported)
+    }
+  })
+
+  // One rule read both ways: verify names an unused value exactly when the
+  // family refuses it once something drawn uses the class.
+  test.each<[string, string, string]>([
+    ['flowchart', 'flowchart TD\nA --> B', 'class A hot'],
+    ['flowchart edge', 'flowchart TD\nA e1@--> B', 'class e1 hot'],
+    ['swimlane', 'swimlane-beta\nsubgraph L\nA --> B\nend', 'class A hot'],
+    ['agentflow', 'agentflow-beta\nA[a] --> B[b]', 'class A hot'],
+    ['state', 'stateDiagram-v2\nA --> B', 'class A hot'],
+    ['class', 'classDiagram\nclass A', 'cssClass "A" hot'],
+    ['er', 'erDiagram\nA ||--o{ B : has', 'class A hot'],
+    ['usecase', 'usecase-beta\nactor A\nactor B\nA --> B', 'class A hot'],
+    ['requirement', REQUIREMENT, 'class r hot'],
+    ['block', 'block-beta\nA B', 'class A hot'],
+    ['treemap', TREEMAP, ''],
+  ])('verify warns of an unused value only where %s refuses it in use', (family, base, use) => {
+    const expected: string[] = [], reported: string[] = []
+    for (const [property, values] of Object.entries({
+      fill: ['notacolor', '#f96'], stroke: ['notacolor', 'none'], color: ['notacolor', 'none'],
+      'stroke-width': ['zqx', '-5px', '2e6px', '3px'], 'stroke-dasharray': ['abc', '4 4'],
+      'font-size': ['-5px', 'big', '20px'], 'font-weight': ['heavy', 'bolder', '0', 'bold'],
+    })) for (const value of values) {
+      const classDef = `classDef hot ${property}:${value}`, unused = `${base}\n${classDef}`
+      let refused = false
+      try { renderMermaidSVG(family === 'treemap' ? `${base}:::hot\n${classDef}` : `${unused}\n${use}`) } catch { refused = true }
+      if (refused) expected.push(classDef)
+      expect(renderMermaidSVG(unused), unused).toBe(renderMermaidSVG(base))
+      if (verifyMermaid(unused).warnings.some(warning => warning.code === 'INEFFECTIVE_CONFIG' && warning.field === `classDef hot.${property}`)) reported.push(classDef)
+    }
+    expect(reported).toEqual(expected)
+    expect(expected.length).toBeGreaterThan(3)
+  })
+
+  // As in Mermaid, each of these after the subgraph's `end` styles it, and no
+  // name of a subgraph draws a second box.
+  test.each<[name: string, lines: string]>([
+    ['class', 'subgraph G\nA ||--o{ B : has\nend\nclass G hot'],
+    ['style', 'subgraph G\nA ||--o{ B : has\nend\nstyle G fill:#ff0000,stroke:#0000ff,stroke-width:4px'],
+    ['classed declaration', 'subgraph G\nA ||--o{ B : has\nend\nG:::hot'],
+    ['relationship above it', 'G ||--|| C : has\nsubgraph G\nA ||--o{ B : has\nend\nclass G hot'],
+    ['classed relationship end', 'subgraph G\nA ||--o{ B : has\nend\nG:::hot ||--|| C : has'],
+  ])('ER %s naming a subgraph paints its frame', (_name, lines) => {
+    // `default` styles entities alone, and a style must not leak onto one.
+    const source = `erDiagram\n${lines}\nclassDef hot fill:#ff0000,stroke:#0000ff,stroke-width:4px\nclassDef default stroke:#123456`
+    const svg = renderMermaidSVG(source), frame = svg.slice(svg.indexOf('data-id="G"'))
+    expect(svg.split('data-id="G"')).toHaveLength(2)
+    expect(frame.split('\n')[1]).toMatch(/fill="#ff0000".*stroke="#0000ff".*stroke-width="4"/)
+    expect(svg.split('#ff0000')).toHaveLength(2)
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(renderMermaidSVG(serializeMermaid(parsed.value))).toBe(svg)
+  })
+
+  // Mermaid gives a subgraph no attributes, alias or parent by name, or drops
+  // them; verify reports each, and the source is kept whole.
+  test.each([
+    ['G {\nstring a\nint b\n}', 'subgraph G.attributes'],
+    ['G["Other"]', 'subgraph G.alias'],
+    ['subgraph H\nG\nend', 'subgraph G.parent'],
+  ])('ER %s naming a subgraph reports what it cannot draw', (lines, field) => {
+    for (const source of [`erDiagram\nsubgraph G\nA\nend\n${lines}`, `erDiagram\n${lines}\nsubgraph G\nA\nend`]) {
+      expect(renderMermaidSVG(source).split('data-id="G"')).toHaveLength(2)
+      const { ok, warnings } = verifyMermaid(source)
+      expect(ok).toBe(true)
+      expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG')).toEqual([expect.objectContaining({ field })])
+      const parsed = parseRegisteredMermaid(source)
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+      expect(serializeMermaid(parsed.value).trim()).toBe(source)
+    }
+  })
+
+  test('an ER relationship inside one subgraph does not nest another, and verify says so', () => {
+    const source = 'erDiagram\nsubgraph H\nA ||--|| G : x\nG ||--|| A : y\nend\nsubgraph G\nB\nend'
+    expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'subgraph G.parent' })])
+  })
+
+  // The first subgraph to close keeps an id, in Mermaid as here.
+  test.each([
+    ['deeper in the same one', 'subgraph H\nsubgraph K\nsubgraph G\nB\nend\nend\nA ||--|| G : x\nend'],
+    ['in a sibling closed earlier', 'subgraph K\nsubgraph G\nB\nend\nend\nsubgraph H\nA ||--|| G : x\nend'],
+  ])('verify is silent on an ER relationship to a subgraph %s', (_, lines) => {
+    expect(verifyMermaid(`erDiagram\n${lines}`).warnings).toEqual([])
+    expect(verifyMermaid(`erDiagram\n${lines.replace(' ||--|| G : x', '\nG')}`).warnings).toEqual([])
+  })
+
+  // Mermaid nests each of these subgraphs inside itself and never finishes the
+  // layout. Ours draws them where their blocks are.
+  test.each([
+    ['its own', 'subgraph H\nA ||--|| H : x\nend', [['H', 3]]],
+    ['the one around it', 'subgraph P\nsubgraph H\nA ||--|| P : x\nP ||--|| A : y\nend\nend', [['P', 4]]],
+    ['each other', 'subgraph H\nA ||--|| G : x\nend\nsubgraph G\nB ||--|| H : x\nend', [['G', 3], ['H', 6]]],
+    ['its own, listed', 'subgraph H\nA ||--|| B : x\nH\nend', [['H', 4]]],
+  ] as const)('verify reports ER subgraphs that name %s', (_, lines, expected) => {
+    const { ok, warnings } = verifyMermaid(`erDiagram\n${lines}`)
+    expect(ok).toBe(true)
+    expect(warnings.filter(warning => !('syntax' in warning && warning.syntax === 'er_opaque'))).toEqual(expected.map(([id, line]) =>
+      expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'er_subgraph_cycle', line, message: expect.stringContaining(`subgraph ${id} `) })))
+  })
+
+  test('an authored stroke-width of 0 leaves an ER card and frame without a border', () => {
+    const svg = renderMermaidSVG('erDiagram\nsubgraph G\nA\nend\nclassDef thin stroke-width:0\nclass G,A thin')
+    const widths = svg.split('\n').filter(line => /data-id="(er-group:G:outline|entity-rect:A)"/.test(line)).map(line => /stroke-width="([^"]*)"/.exec(line)?.[1])
+    expect(widths).toEqual(['0', '0'])
+  })
+
+  // These lines leave the typed body, so a rewrite drops them; verify says so.
+  test.each<[name: string, source: string, reported: object]>([
+    ['Requirement style', `${REQUIREMENT}\nstyle Z fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z' }],
+    // Mermaid stops at the first unknown name, so r is lost with it.
+    ['Requirement style list', `${REQUIREMENT}\nstyle Z,r fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z,r' }],
+    ['Requirement style above its card', `requirementDiagram\nstyle r fill:#ff0000\nrequirement r {\nid: 1\n}`, { code: 'INEFFECTIVE_CONFIG', field: 'style r' }],
+    ['Requirement class', `${REQUIREMENT}\nclassDef hot fill:#ff0000\nclass r,Z hot`, { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
+    ['Requirement class suffix', `${REQUIREMENT}\nclassDef hot fill:#ff0000\nZ:::hot`, { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
+    ['ER class', 'erDiagram\nA ||--o{ B : has\nclassDef hot fill:#ff0000\nclass A,Z hot', { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
+    ['ER class above its entity', 'erDiagram\nclass A hot\nA ||--o{ B : has\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class A' }],
+    // As in Mermaid, a class reaches a subgraph only once it has closed.
+    ['ER class inside its subgraph', 'erDiagram\nsubgraph G\nclass G hot\nA\nend\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class G', message: expect.stringContaining('no closed subgraph') }],
+    ['ER style inside its subgraph', 'erDiagram\nsubgraph G\nstyle G fill:#ff0000\nA\nend', { code: 'INEFFECTIVE_CONFIG', field: 'style G', message: expect.stringContaining('no closed subgraph') }],
+    ['ER style above its subgraph', 'erDiagram\nstyle G fill:#ff0000\nsubgraph G\nA\nend', { code: 'INEFFECTIVE_CONFIG', field: 'style G', message: expect.stringContaining('no closed subgraph') }],
+    ['Swimlane linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5, message: expect.stringContaining('linkStyle 9 names no link') }],
+    ['Swimlane linkStyle curve', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 9 interpolate basis', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index' }],
+    ['Agentflow linkStyle', 'agentflow-beta\nA[a] --> B[b]\nlinkStyle 1 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', line: 3, message: expect.stringContaining('linkStyle 1 names no link') }],
+    // An opaque body, and an index that names a later link.
+    ['Swimlane markdown linkStyle', 'swimlane-beta\nsubgraph L\nA["`**x**`"] --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5 }],
+    ['Swimlane early linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 1 stroke:#ff0000\nB --> A', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', line: 5, message: expect.stringContaining('comes before the link') }],
+    ['Agentflow early linkStyle', 'agentflow-beta\nflow F\nA[a] --> B[b]\nlinkStyle 0,1 stroke:#ff0000\nB --> A\nend', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', line: 4, message: expect.stringContaining('comes before the link') }],
+  ])('verify reports a %s line that reaches nothing above it', (_name, source, reported) => {
+    const { ok, warnings } = verifyMermaid(source)
+    expect(ok).toBe(true)
+    // An opaque body is reported for its own syntax too.
+    expect(warnings.filter(warning => !('syntax' in warning) || warning.syntax !== 'flowchart_markdown_string')).toEqual([expect.objectContaining(reported)])
+  })
+
+  test('the same value is refused once anything drawn uses it', () => {
     for (const [source, named] of [
-      ['flowchart TD\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
       ['flowchart TD\n  A --> B\n  style Z fill:notacolor', 'style Z: fill "notacolor"'],
-      ['flowchart TD\n  A --> B\n  linkStyle 99 stroke:notacolor', 'linkStyle 99: stroke "notacolor"'],
-      ['stateDiagram-v2\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['classDiagram\n  class A\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['erDiagram\n  A ||--o{ B : has\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
+      ['flowchart TD\n  subgraph G\n  A\n  end\n  classDef hot fill:notacolor\n  class G hot', 'classDef hot: fill "notacolor"'],
+      ['erDiagram\nsubgraph G\nA\nend\nclassDef hot fill:notacolor\nclass G hot', 'classDef hot: fill "notacolor"'],
+      ['erDiagram\nsubgraph G\nA\nend\nstyle G fill:notacolor', 'style G: fill "notacolor"'],
+      ['flowchart TD\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['stateDiagram-v2\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['agentflow-beta\nA[a] --> B[b]\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['flowchart TD\n  A e1@--> B\n  classDef hot stroke:notacolor\n  class e1 hot', 'classDef hot: stroke "notacolor"'],
+      ['flowchart TD\n  A --> B\n  linkStyle default stroke:notacolor', 'linkStyle default: stroke "notacolor"'],
+      ['classDiagram\n  class A\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['erDiagram\n  A ||--o{ B : has\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['usecase-beta\nactor A\nactor B\nA --> B\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      ['usecase-beta\nactor A\nactor B\nA --> B\nclassDef hot fill:notacolor\nclass A hot', 'classDef hot: fill "notacolor"'],
+      [`${REQUIREMENT}\nclassDef default fill:notacolor`, 'classDef default: fill "notacolor"'],
+      ['block-beta\nA space\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],
+      [`${TREEMAP}:::hot\nclassDef hot fill:notacolor`, 'classDef hot: fill "notacolor"'],
+      [`${CHART}\nB:::hot: [0.1, 0.2]\nclassDef hot color: notacolor`, 'quadrant classDef hot: color "notacolor"'],
+      ['C4Context\nAddElementTag("x", $bgColor="notacolor")\nPerson(a, "A")\nSHOW_LEGEND()', 'C4 c4-tag-x: fill "notacolor"'],
+      ['C4Context\nAddElementTag("x", $bgColor="notacolor", $fontColor="#00ff00")\nPerson(a, "A", $tags="x")\nUpdateElementStyle(a, $bgColor="#ff0000")', 'C4 c4-tag-x: fill "notacolor"'],
+      ['C4Context\nAddElementTag("x", $bgColor="notacolor")\nAddElementTag("y", $bgColor="#ff0000")\nPerson(a, "A", $tags="x+y")', 'C4 c4-tag-x: fill "notacolor"'],
+      ['C4Context\nAddRelTag("x", $lineColor="notacolor", $textColor="#00ff00")\nPerson(a, "A")\nPerson(b, "B")\nRel(a, b, "r", $tags="x")\nUpdateRelStyle(a, b, $lineColor="#ff0000")', 'C4 c4-tag-x: stroke "notacolor"'],
     ] as const) {
       expect(() => renderMermaidSVG(source), source).toThrow(named)
       expect(() => renderMermaidASCII(source, { useAscii: true }), source).toThrow(named)
-      const result = verifyMermaid(source)
-      expect(result.ok, source).toBe(false)
-      expect(result.warnings.some(warning => warning.code === 'RENDER_FAILED' && warning.reason?.includes(named)), source).toBe(true)
+      const { ok, warnings } = verifyMermaid(source)
+      expect(ok, source).toBe(false)
+      expect(warnings.some(warning => warning.code === 'RENDER_FAILED' && warning.reason?.includes(named)), source).toBe(true)
+      expect(warnings.some(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toBe(false)
     }
   })
 
@@ -134,21 +328,13 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ])
   })
 
-  test('async browser SVG refuses invalid paint in every affected family', async () => {
+  test('async browser SVG refuses invalid paint, and draws past unused paint, in every affected family', async () => {
     for (const { directive, make } of SOURCES) {
       const source = make('notacolor')
       const named = `${directive}: ${directive.startsWith('linkStyle') ? 'stroke' : 'fill'} "notacolor" is not a CSS color`
       await expect(renderMermaidSVGAsync(source), source).rejects.toThrow(named)
     }
-    for (const [source, named] of [
-      ['flowchart TD\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['flowchart TD\n  A --> B\n  linkStyle 99 stroke:notacolor', 'linkStyle 99: stroke "notacolor"'],
-      ['stateDiagram-v2\n  A --> B\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['classDiagram\n  class A\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-      ['erDiagram\n  A ||--o{ B : has\n  classDef unused fill:notacolor', 'classDef unused: fill "notacolor"'],
-    ] as const) {
-      await expect(renderMermaidSVGAsync(source), source).rejects.toThrow(named)
-    }
+    for (const [base, directive] of UNUSED) expect(await renderMermaidSVGAsync(`${base}\n${directive}`), directive).toBe(await renderMermaidSVGAsync(base))
   })
 
   test('typed style mutations refuse the same unknown and malformed colors at build time', () => {
@@ -226,8 +412,7 @@ describe('authored style color admission (#303, source/typed slice)', () => {
 
 // Review R8-1: node outlines, edge hit strokes and the viewport all read an
 // authored width, so one past the Scene extent is refused by directive where
-// the style is checked, on the default path and on the current pipeline
-// (AM_TEST_BACKEND=current), instead of crashing (1.7e308px) or drawing (2e6px).
+// the style is checked, instead of crashing (1.7e308px) or drawing (2e6px).
 describe('authored stroke width bound (R8-1)', () => {
   const WIDTH_SOURCES = [
     { directive: 'style A', make: (value: string) => `flowchart LR\n  A --> B\n  style A stroke-width:${value}` },
@@ -260,7 +445,8 @@ describe('authored stroke width bound (R8-1)', () => {
 // name, P in the grammar; `=` draws as if the property were not written, and D
 // draws it. T departs: main's untyped RangeError is typed here. So does Venn's
 // bare `stroke-width:3px`, which main read as `3 px` and refused; it draws as
-// `stroke-width:"3px"` does (docs/project/divergences.md).
+// `stroke-width:"3px"` does (docs/project/divergences.md), and the Gantt today
+// marker, where main dropped `-5px`, `calc(…)` and `!important` (decision 92).
 describe('an authored value that cannot be drawn is refused as on main', () => {
   const VALUES = ['zqx', '-5px', '41em', '50%', '5 5zqx', 'url(#zq)', 'var(--zq)', 'calc(1px + 2px)', '3PX', '3.', '3px !important', '3px', '1.5', 'none', 'bold', '0.5', '4 4']
   const FLOW = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': '========DDDDD==DD' }
@@ -270,7 +456,7 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
   const REQUIREMENT = { 'stroke-width': 'RRRPRRDRRPPDPRRPR', 'stroke-dasharray': 'RRRPRRRRRPPRPDRPD', 'font-size': '=TDPD===DPPDP==PD', 'font-weight': 'WWWPWWWWWPPWPWDPW' }
   const VENN = { 'stroke-width': 'RRRPRPPPRPPDDRRDR', 'fill-opacity': 'RRRPRPPPRPPRRRRDR' }
   const NONE = { 'stroke-width': '=================' }
-  const TODAY = { 'stroke-width': 'R=RRRRD=RR=DDRRDR', 'stroke-dasharray': 'R=RRRRR=RR=RDDRDD', opacity: 'R=RRRRD=RR=RRRRDR' }
+  const TODAY = { 'stroke-width': 'RRRRRRDRRRRDDRRDR', 'stroke-dasharray': 'RRRRRRRRRRRRDDRDD', opacity: 'RRRRRRDRRRRRRRRDR' }
   const ROWS: [string, Record<string, string>, (paint: string) => string][] = [
     ['flowchart style', FLOW, paint => `flowchart TD\nA[Box] --> B\nstyle A ${paint}`],
     ['flowchart classDef', FLOW, paint => `flowchart TD\nA[Box]:::c --> B\nclassDef c ${paint}`],
@@ -302,31 +488,37 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
       return message.includes('font-weight must be') ? 'W' : code === undefined || code === 'syntax' || code === 'PARSE_FAILED' ? `P ${message}` : `${code}: ${message}`
     }
   }
-  const onEverySelection = (source: string): string => {
-    const selected = basaltGraphKitSelection()
-    try {
-      const [current, ...basalt] = (['current', 'kit'] as const).map(selection => { selectBasaltGraphKit(selection); return answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })) })
-      for (const other of basalt) expect(other, source).toBe(current!)
-      return current!
-    } finally { selectBasaltGraphKit(selected) }
+  const onBothDrawings = (source: string): string => {
+    const render = () => answer(() => renderMermaidSVG(source, { ganttToday: '2024-01-02' })), scene = withSceneDrawing(render)
+    expect(render(), source).toBe(scene)
+    return scene
   }
 
   test.each(ROWS)('%s', (family, properties, make) => {
-    const without = onEverySelection(make('fill:#f96'))
+    const without = onBothDrawings(make('fill:#f96'))
     expect(without).toStartWith('<svg')
     for (const [property, main] of Object.entries(properties)) {
       const drawn = VALUES.map(value => {
-        const source = make(`fill:#f96,${property}:${value}`), svg = onEverySelection(source)
+        const source = make(`fill:#f96,${property}:${value}`), svg = onBothDrawings(source)
         const letter = svg === without ? '=' : svg.startsWith('<svg') ? 'D' : svg[0]!
-        // Verify draws no today line, so it cannot refuse one, here or on main.
-        if (family !== 'gantt todayMarker') {
-          const { ok, warnings } = verifyMermaid(source)
-          expect(ok, source).toBe(letter === '=' || letter === 'D')
-          if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
-        }
+        const { ok, warnings } = verifyMermaid(source)
+        expect(ok, source).toBe(letter === '=' || letter === 'D')
+        if (!ok) expect(warnings, source).toContainEqual(expect.objectContaining({ code: 'RENDER_FAILED', origin: 'source' }))
         return letter
       }).join('')
       expect(drawn, `${family} ${property}`).toBe(main.replaceAll('T', 'R'))
+    }
+  })
+
+  test.each<[string, (style: string) => string]>([
+    ['block style', style => `block-beta\nA B\nstyle A ${style}`],
+    ['block classDef', style => `block-beta\nA B\nclassDef c ${style}\nclass A c`],
+    ['requirement style', style => `requirementDiagram\nrequirement r {\nid: 1\n}\nstyle r ${style}`],
+    ['requirement classDef', style => `requirementDiagram\nrequirement r {\nid: 1\n}\nclassDef c ${style}\nclass r c`],
+  ])('a text size or weight that cannot be measured is refused where it is read, in every output: %s', (_name, make) => {
+    for (const style of ['font-size:-5px', 'font-weight:zqx', 'font-weight:0']) {
+      const named = new RegExp(`(?:style A|style r|classDef c): ${style.split(':')[0]} `)
+      for (const render of [renderMermaidSVG, renderMermaidASCII]) expect(() => render(make(style)), make(style)).toThrow(named)
     }
   })
 
@@ -343,15 +535,11 @@ describe('an authored value that cannot be drawn is refused as on main', () => {
     ['swimlane', width => `swimlane-beta\nsubgraph L\nA\nend\nA --> B\nstyle B stroke-width:${width}`],
     ['agentflow', width => `agentflow-beta\nA[a] --> B[b]\nstyle B stroke-width:${width}`],
   ])('a width only the positioned path can draw costs one layout: %s', (_name, make) => {
-    const selected = basaltGraphKitSelection()
     const passes = (width: string) => {
       const counts = { elk: 0, drawing: 0 }
-      withRenderStageObserver(({ stage }) => { if (stage === 'elk' || stage === 'drawing') counts[stage]++ }, () => renderMermaidSVG(`${make(width)}\n%% ${basaltGraphKitSelection()}`))
+      withRenderStageObserver(({ stage }) => { if (stage === 'elk' || stage === 'drawing') counts[stage]++ }, () => renderMermaidSVG(`${make(width)}`))
       return counts
     }
-    try {
-      selectBasaltGraphKit('kit')
-      expect(passes('var(--w)')).toEqual(passes('3px'))
-    } finally { selectBasaltGraphKit(selected) }
+    expect(passes('var(--w)')).toEqual(passes('3px'))
   })
 })

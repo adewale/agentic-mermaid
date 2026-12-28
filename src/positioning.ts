@@ -13,8 +13,9 @@ import type { FamilyLayoutContext } from './agent/family-registry.ts'
 import type { FamilyId } from './agent/types.ts'
 import { assessRenderedLayoutHardViolations } from './family-rubric.ts'
 import { LayoutCertificationError } from './layout/certification-error.ts'
+import { AuthoredGeometryError } from './layout/authored-geometry-error.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
-import { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
+import { authoredCause, finalFamilyReceipt, finalFamilyRefuses, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 export { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 import { retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from './layout/backend.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
@@ -24,6 +25,7 @@ import { withTextMeasurementExecution, textMeasurementCacheIdentity } from './te
 import type { PositionedDiagram } from './types.ts'
 import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
+import { observeWork } from './performance-observations.ts'
 
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
@@ -131,13 +133,21 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
     const staged = stagedGraphLayout()?.(request, source)
     // A fresh result is the seam's own wrapper: its uncertified receipt must
     // never be written onto a descriptor-owned object.
+    const authored = descriptor.authoredExtent
+    let context: FamilyLayoutContext | undefined
     const result = staged?.result ?? { ...normalizeFamilyLayoutResult(
       withGraphLayoutDecisionObserver(decision => {
         produced.push(decision)
         retainRequestGraphLayoutDecision(request, decision, role)
       }, () => {
-        const context = effectiveFamilyLayoutContext(request, source)
-        return drawing ? drawing(context) : descriptor.layout!(context)
+        const laid = context = effectiveFamilyLayoutContext(request, source)
+        try { return drawing ? drawing(laid) : descriptor.layout!(laid) } catch (error) {
+          // A refusal the family's layout throws is the author's when the
+          // layout with the authored extent at its defaults draws.
+          if (!authored?.refusals?.some(refusal => error instanceof refusal)) throw error
+          const fields = authoredCause(authored.fields(laid), atDefaults => (authored.layoutAtDefaults(laid, atDefaults), true))
+          throw fields.length ? new AuthoredGeometryError(fields, error as Error) : error
+        }
       }),
     ) }
     for (const decision of produced) retainGraphLayoutDecision(result, decision)
@@ -151,9 +161,14 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       // Report layout safety draws drawable failures with an uncertified
       // receipt (merged with the graph candidate loop's); strict refuses.
       withFinalFamilyCheck(strategy, () => {
-        const view = descriptor.projectPositioned!({ positioned: result.positioned, options: projectionOptions })
-        const violations = assessRenderedLayoutHardViolations({ ...view, kind: familyId })
-        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned))
+        const assess = (laid: FamilyLayoutResult) => {
+          const view = descriptor.projectPositioned!({ positioned: laid.positioned, options: projectionOptions })
+          return { view, violations: assessRenderedLayoutHardViolations({ ...view, kind: familyId }) }
+        }
+        const { view, violations } = assess(result)
+        const laid = context
+        const cause = authored && laid && (() => authoredCause(authored.fields(laid), fields => !finalFamilyRefuses(request, assess(normalizeFamilyLayoutResult(authored.layoutAtDefaults(laid, fields))).violations)))
+        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned), cause)
         if (uncertified) result.uncertifiedLayout = uncertified
         else delete result.uncertifiedLayout
       })
@@ -163,9 +178,24 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
   return withRequestLayoutOptimization(request, position)
 }
 
+let layingOut: ResolvedRenderRequest | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = layingOut; return () => { layingOut = held } })
+
 /** The existing isolated request allowance. Internal phases may still share
- * their actual enclosing allowance; new graphical requests use this scope. */
+ * their actual enclosing allowance; new graphical requests use this scope.
+ * Every layout of a request runs inside it, so it counts the request's
+ * layouts: one unit when a request starts laying out, none for a producer
+ * nested in that same layout. */
 export function withRequestLayoutOptimization<T>(request: ResolvedRenderRequest, run: () => T): T {
   const optimization = layoutOptimization(Boolean(request.renderOptions.graphLayout?.quality || request.renderOptions.graphLayout?.viewport))
-  return optimization ? optimization.withLayoutOptimizationBudget(request, request.renderOptions.graphLayout, run, true) : run()
+  const scoped = () => optimization ? optimization.withLayoutOptimizationBudget(request, request.renderOptions.graphLayout, run, true) : run()
+  if (layingOut === request) return scoped()
+  observeWork('request-layout', 1)
+  const previous = layingOut
+  layingOut = request
+  try {
+    return scoped()
+  } finally {
+    layingOut = previous
+  }
 }

@@ -294,8 +294,8 @@ function paintExtrema(header: PaintInspectionHeader, parts: readonly Fragment[])
  * this writer that leaves the public output failing the full security walk,
  * the document envelope or an XML parser (renderer-security.test.ts), or any
  * output or refusal that differs from full validation on the real corpus. */
-export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true): Required<DirectDrawing>
-export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean): DirectDrawing
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style?: StyleSpec, owned?: boolean, certified?: true, crossChecks?: boolean): Required<DirectDrawing>
+export function drawDirect(producer: DrawingProducer, context: RenderContext<PositionedDiagram>, family: string, style: StyleSpec | undefined, owned: boolean, certified: boolean, crossChecks?: boolean): DirectDrawing
 export function drawDirect(
   producer: DrawingProducer,
   context: RenderContext<PositionedDiagram>,
@@ -303,6 +303,7 @@ export function drawDirect(
   style?: StyleSpec,
   owned = false,
   certified = true,
+  crossChecks = false,
 ): DirectDrawing {
   const header = drawingHeaderFields(family, context.positioned.width, context.positioned.height, context.colors, context.resolved.renderOptions.transparent ?? false)
   const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, owned)
@@ -313,8 +314,9 @@ export function drawDirect(
   // producer. Borrowed producers may inspect even an unused group's .svg.
   const privateGroups = owned && !external
   // That producer's drawing is trusted as written (owner decision 17): only
-  // its paints and work limits are checked. A borrowed producer is still validated in full.
-  const validator = createDirectSceneValidator(header, { trusted: privateGroups })
+  // its paints and work limits are checked. A borrowed producer is still
+  // validated in full, and so is any drawing verify asks to cross-check.
+  const validator = createDirectSceneValidator(header, { trusted: privateGroups, crossChecks })
   const ownedFragments = new WeakSet<object>()
   // A fragment goes back to the producer that drew it. Built-in producers are
   // trusted; an extension or borrowed producer gets a frozen fragment so it

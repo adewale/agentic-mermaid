@@ -19,7 +19,7 @@ test('actual crossing candidate survives a later producer failure without reprod
   withProducer(fixture('frankenmermaid-14'), producer => {
     // The candidate the public layout selects for this source.
     const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost), recipe = policy.recipes.find(recipe => recipe.strategy === 'without-corank')!
-    const { facts, authority } = createRouteCandidateRead(producer), first = producer.produce(recipe.options(), policy.reuse), calls: string[] = []
+    const { facts, authority } = createRouteCandidateRead(producer), first = producer.produce(recipe.options()), calls: string[] = []
     const routes = first.state.edges.map((_, at) => first.state.sourceReferences(at).points)
     const selected = certifyLayoutCandidateValues(authority, [
       { strategy: 'actual-crossing', produce: () => { calls.push('first'); return first } },

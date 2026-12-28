@@ -7,6 +7,7 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../re
 export type CertificationAsk = 'refuse' | 'report'
 
 let asked: CertificationAsk | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = asked; return () => { asked = held } })
 
 /** Internal and synchronous: renders inside compute their certificates. A
  * library caller asks with the public `certify: true` option (plan decision

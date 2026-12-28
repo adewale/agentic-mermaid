@@ -15,7 +15,6 @@ import { layoutFlowchartLaneGeometry } from '../../swimlane/flowchart-lanes.ts'
 import { withTextMeasurementExecution } from '../../text-measurement-profile.ts'
 import type { RenderOptions, MermaidGraph } from '../../types.ts'
 import type { FamilyLayoutContext } from '../../agent/family-registry.ts'
-import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
 import type { RouteStorage } from './route/model.ts'
 import type { ParallelTracks } from '../../layout/rank-reservations.ts'
 import type { ProducedRouteGeometry } from './production.ts'
@@ -34,10 +33,10 @@ export interface RouteGraphProducer<Request extends ScopeRequest = ResolvedRende
   readonly request: Request
   /** Options come from the real source strategy policy. Selection, quality
    * alternatives and the final title phase are not performed here. */
-  produce(options?: RouteProductionOptions, reuse?: LayerReuse): RouteProduction<Request>
+  produce(options?: RouteProductionOptions): RouteProduction<Request>
   /** One candidate placed and its direct routes extracted, before any
    * routing stage runs. */
-  place(options: RouteProductionOptions, reuse?: LayerReuse): { readonly routes: RouteStorage; readonly tracks?: ParallelTracks }
+  place(options: RouteProductionOptions): { readonly routes: RouteStorage; readonly tracks?: ParallelTracks }
 }
 
 function unsupported(): never { throw new TypeError('Cold direct production requires the original ordinary ELK Flowchart/State path without viewport/swimlane layout') }

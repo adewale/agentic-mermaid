@@ -2,6 +2,7 @@ import type { MermaidRuntimeConfig, StateRuntimeConfig } from '../mermaid-source
 import type { ConfigDiagnostic, RenderOptions } from '../types.ts'
 import { FLOWCHART_STYLE_DEFAULTS, type RenderStyleDefaults } from '../styles.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
+import { configValue, positiveSpacing, spacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
 /** State config fields with a faithful equivalent in this renderer. */
 export const STATE_WIRED_CONFIG_FIELDS = [
@@ -33,7 +34,12 @@ const KNOWN_FIELDS = new Set<string>(STATE_CONFIG_FIELDS)
 const WIRED_FIELDS = new Set<string>(STATE_WIRED_CONFIG_FIELDS)
 const LEGACY_FIELDS = new Set<string>(STATE_LEGACY_CONFIG_FIELDS)
 const NOOP_FIELDS = new Set<string>(STATE_NOOP_CONFIG_FIELDS)
-const POSITIVE_FIELDS = new Set(['fontSize', 'compositTitleSize', 'forkWidth', 'forkHeight'])
+/** The values each wired field admits, read by the resolver and the
+ * diagnostics alike: sizes and gaps no larger than a Scene can hold. */
+export const STATE_VALUE_RULES: Readonly<Record<(typeof STATE_WIRED_CONFIG_FIELDS)[number], ConfigValueRule>> = {
+  compositTitleSize: positiveSpacing, dividerMargin: spacing, fontSize: positiveSpacing, forkHeight: positiveSpacing, forkWidth: positiveSpacing,
+  nodeSpacing: spacing, noteMargin: spacing, padding: spacing, radius: spacing, rankSpacing: spacing,
+}
 
 export interface ResolvedStateVisualConfig {
   forkWidth: number
@@ -48,10 +54,8 @@ export interface StateRenderOptions extends RenderOptions {
   stateVisual?: ResolvedStateVisualConfig
 }
 
-const positive = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
-const nonNegative = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+const wired = (config: StateRuntimeConfig, field: (typeof STATE_WIRED_CONFIG_FIELDS)[number]): number | undefined =>
+  configValue<number>(STATE_VALUE_RULES, config, field)
 
 function sections(configs: unknown[]): Record<string, unknown>[] {
   return configs.filter((config): config is Record<string, unknown> =>
@@ -103,12 +107,11 @@ export function stateConfigDiagnostics(configs: unknown[], includeUnknown = fals
       continue
     }
     if (WIRED_FIELDS.has(field)) {
-      const requiresPositive = POSITIVE_FIELDS.has(field)
-      const valid = requiresPositive ? positive(value) !== undefined : nonNegative(value) !== undefined
-      if (!valid) diagnostics.push({
+      const rule = STATE_VALUE_RULES[field as keyof typeof STATE_VALUE_RULES]
+      if (!rule.valid(value)) diagnostics.push({
         code: 'INEFFECTIVE_CONFIG',
         field: `state.${field}`,
-        message: `State config field "state.${field}" must be a ${requiresPositive ? 'positive' : 'non-negative'} finite number; the supplied value was ignored.`,
+        message: `State config field "state.${field}" must be ${rule.expected}; the supplied value was ignored.`,
       })
     }
   }
@@ -132,12 +135,12 @@ export function resolveStateRenderOptions(
     ...stateSection(sourceConfig),
     ...stateSection(options.mermaidConfig),
   }
-  const nodeSpacing = nonNegative(config.nodeSpacing)
-  const rankSpacing = nonNegative(config.rankSpacing)
-  const nodePadding = nonNegative(config.padding)
-  const radius = nonNegative(config.radius)
-  const fontSize = positive(config.fontSize)
-  const compositeTitleSize = positive(config.compositTitleSize)
+  const nodeSpacing = wired(config, 'nodeSpacing')
+  const rankSpacing = wired(config, 'rankSpacing')
+  const nodePadding = wired(config, 'padding')
+  const radius = wired(config, 'radius')
+  const fontSize = wired(config, 'fontSize')
+  const compositeTitleSize = wired(config, 'compositTitleSize')
 
   const styleDefaults: RenderStyleDefaults = {
     ...FLOWCHART_STYLE_DEFAULTS,
@@ -154,10 +157,10 @@ export function resolveStateRenderOptions(
     ...(effectiveNodeSpacing === undefined ? {} : { nodeSpacing: effectiveNodeSpacing }),
     ...(effectiveLayerSpacing === undefined ? {} : { layerSpacing: effectiveLayerSpacing }),
     stateVisual: {
-      forkWidth: positive(config.forkWidth) ?? 70,
-      forkHeight: positive(config.forkHeight) ?? 10,
-      noteMargin: nonNegative(config.noteMargin) ?? 18,
-      dividerMargin: nonNegative(config.dividerMargin) ?? 0,
+      forkWidth: wired(config, 'forkWidth') ?? 70,
+      forkHeight: wired(config, 'forkHeight') ?? 10,
+      noteMargin: wired(config, 'noteMargin') ?? 18,
+      dividerMargin: wired(config, 'dividerMargin') ?? 0,
       styleDefaults,
     },
   }

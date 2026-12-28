@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { parseRegisteredMermaid as parseMermaid } from '../agent/parse.ts'
 import { serializeMermaid } from '../agent/serialize.ts'
 import { attachSourceMapSpans, mapObservedSource, recordAuthoredSourceMapSpans } from '../agent/source-map-spans.ts'
@@ -956,7 +957,7 @@ test('exact span categories including empty maps retain authority while absent c
   const exactLabels = new Map<string, SourceSpan>()
   const metadata: NonNullable<SourceMapSpans['metadata']> = new Map()
   recordAuthoredSourceMapSpans(map, { nodes: exactNodes, labels: exactLabels, metadata })
-  attachSourceMapSpans(map, source, source, sourcePreservationSpans(source, 'flowchart LR'), 'flowchart')
+  attachSourceMapSpans(map, source, source, sourcePreservationSpans(source, 'flowchart LR'), coalesceFlowchartLines)
   expect(map.spans!.nodes).toBe(exactNodes)
   expect([...map.spans!.nodes].map(([id, span]) => [id, textAt(source, span)])).toEqual([['A', 'A[Login]'], ['B', 'B[Done]']])
   expect(map.spans!.labels).toBe(exactLabels)
@@ -1052,6 +1053,21 @@ test.each([
   expect(textAt(source, span)).toBe(statement.replaceAll('\n', '\r\n'))
   expect(span?.start).toEqual({ offset: source.indexOf(statement.split('\n')[0]!), line: 5, col: 1 })
   expect(serializeMermaid(parsed.value)).toContain('First')
+})
+
+// Whitespace ending the closer's line moves nothing: the statement after
+// `}` keeps its own column.
+test.each([
+  ['venn-beta\n  accDescr { m } set A   \n  set B', 'nodes', 'A', 'set A'],
+  ['venn-beta\n  accDescr {\n m } set A   \n  set B', 'nodes', 'A', 'set A'],
+  ['kanban\n  accDescr { m } todo[Todo]   \n    t1[Task]', 'groups', 'todo', 'todo[Todo]   '],
+  ['kanban\n  accDescr { m }   todo[Todo]\n    t1[Task]', 'groups', 'todo', 'todo[Todo]'],
+] as const)('a statement after an accDescr closer keeps its column: %j', (source, category, id, text) => {
+  const parsed = parseMermaid(source)
+  if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted typed source')
+  const span = parsed.value.source.spans![category].get(id)
+  expect(textAt(source, span)).toBe(text)
+  expect(span?.start.offset).toBe(source.indexOf(text.trimEnd()))
 })
 
 test.each([

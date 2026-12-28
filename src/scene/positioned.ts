@@ -10,11 +10,11 @@ import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { admitFamilyScene } from './admission.ts'
-import { sceneAssertionsEnabled } from './assertions.ts'
+import { drawsCheckedScene, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
 import { certifyDirectPaint, MAX_ISSUES, type PaintLayoutCertification } from './paint-certification.ts'
-import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
+import { inspectScenePaintGeometry, inspectSketchedScenePaintGeometry, paintFindingNames, unmeasuredPaintText, type ScenePaintGeometryInspection } from './inspection.ts'
 import { sketchEvidenceRendererOf, type SketchRender } from './sketch-evidence.ts'
 import type { StyleBackendContext } from './backend.ts'
 import { observeCache, observeFallback } from '../performance-observations.ts'
@@ -72,11 +72,18 @@ function lowerPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayo
 }
 
 /** The direct producer a request draws a positioned artifact with, or why it
- * takes the Scene adapter instead. Strong evidence and alternate backends
- * deliberately retain the extension-facing Scene adapter. */
+ * takes the Scene adapter instead. Strong evidence (strict layout safety, the
+ * assertions switch) and alternate backends deliberately retain the
+ * extension-facing Scene adapter. Verify's own request draws here what the
+ * same request unmarked draws here, so where that request draws directly,
+ * verify's drawing is charged every budget it is and is kept for it, and is
+ * cross-checked as it is drawn (plan decision 95). Under strict or the switch
+ * both lower a Scene, which those byte budgets do not charge while Basalt's
+ * Flowchart and State writer, serving the ordinary SVG under the switch,
+ * does; so verify keeps nothing there (review R61-2). */
 function positionedDirectProducer(request: ResolvedRenderRequest, layout: FamilyLayoutResult) {
   const plan = resolvedRenderExecutionPlanOf(request)
-  let bypass = sceneAssertionsEnabled(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
+  let bypass = drawsCheckedScene(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
       : !(plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default') ? 'unsupported-mode' : undefined
   if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
@@ -87,11 +94,11 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
 }
 
 /** Draw a positioned artifact directly, keeping nothing; `certified`, with
- * its certificate records. */
+ * its certificate records; cross-checked in full for verify's request. */
 function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }, certified: boolean): DirectDrawing {
   const colors = graphicalOutputColors(request)
   return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified))
+    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified, sceneAssertionsEnabled(request)))
 }
 
 /** Direct crisp work has no Scene document/group tree: the drawing, kept per
@@ -132,11 +139,11 @@ function withGeometryCertification(certification: PaintLayoutCertification, layo
 export function withUnmeasuredText(certification: PaintLayoutCertification, inspection: ScenePaintGeometryInspection): PaintLayoutCertification {
   const texts = unmeasuredPaintText(inspection)
   if (!texts.length || certification.status === 'failed' || certification.issues.length >= MAX_ISSUES) return certification
-  const first = texts[0]!
-  const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => text.id).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
+  const first = texts[0]!, named = paintFindingNames(inspection)
+  const others = texts.length > 1 ? ` (and ${texts.length - 1} more text${texts.length > 2 ? 's' : ''}: ${texts.slice(1, 4).map(text => named(text.id)).join(', ')}${texts.length > 4 ? ', ...' : ''})` : ''
   const chars = [...first.text], quoted = chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : first.text
   const message = `Text "${quoted}" is drawn without a fitted advance and ${first.reason}${others}; its occupied band is only an estimate`
-  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: first.id, message }] }
+  return { ...certification, status: 'unverified', issues: [...certification.issues, { code: 'OUTPUT_SCOPE', id: named(first.id), message }] }
 }
 
 /** Draw the layout once, as its certificate would, so the drawing's

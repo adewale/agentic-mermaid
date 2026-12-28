@@ -1,40 +1,14 @@
-import type { Point, PortSide, PositionedEdge, PositionedNode, RouteBlocker, RouteClass, RouteInvariant } from '../types.ts'
+import type { Point, PortSide, PositionedEdge, RouteBlocker, RouteClass, RouteInvariant } from '../types.ts'
 import { shapeRoutingProfile, type ShapeRoutingInput } from '../shape-outline.ts'
 import type { Rectangle } from '../shared/rectangle.ts'
-import { labelRectangle } from '../shared/edge-label-geometry.ts'
-import { EPS, CLEARANCE, shapePorts, invalidEndpointApproaches, isStraightenable, type Axis, axisPoint, simplifyPolyline, attachSpan, anchorMain, type LaneContext, type LabelMetricsStyle, setRoutePoints, facingSide } from './route-geometry.ts'
-import { directLaneBlockers, findLabelSlot, countRouteCrossings, hasDirectLaneBlocker, routeAddsCrossings, routeEntersNodeBox, routePairContact, sharedTrunkConflict } from './route-lanes.ts'
-import { laneMarkerBlocker } from './route-marker-clearance.ts'
+import { EPS, CLEARANCE, shapePorts, isStraightenable, type Axis, axisPoint, simplifyPolyline, attachSpan, anchorMain, type LabelMetricsStyle, facingSide } from './route-geometry.ts'
+import { findLabelSlot, routeEntersNodeBox } from './route-lanes.ts'
 import { paintedStrokeExtent } from '../scene/bounds.ts'
 import { formatSvgNumericAttribute } from '../shared/svg-number.ts'
 import { STROKE_WIDTHS } from '../styles.ts'
 import { ARRIVAL_SLOT_PITCH, MIN_ARRIVAL_SLOT_PITCH } from './terminal-assignment.ts'
 import { measurePairContact } from '../shared/edge-crossings.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
-import { clearanceBoxes, routeClearanceFindings } from '../route-clearance.ts'
-
-/**
- * ELK's feedbackEdges routing can wrap a loop around the source's forward
- * side before reaching its outer channel — an excursion that parks the
- * loop's drop column in the corridor a forward sibling must cross. When
- * the source's facet can reach the channel directly (a single proven
- * perpendicular hop, or an on-boundary anchor when the source spans the
- * channel), cut the excursion: the loop exits toward its channel
- * immediately. Only existing channel geometry is reused, so every kept
- * segment was already proven by ELK; the one NEW segment is lane-proved.
- */
-export function tightenOuterFeedback(edge: PositionedEdge, ctx: LaneContext, nodeMap: ReadonlyMap<string, PositionedNode>): boolean {
-  return tightenOuterFeedbackGeometry({ get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get axis() { return ctx.axis }, get style() { return ctx.style },
-    id: node => node.id, shape: node => node, node: id => nodeMap.get(id), edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    hopBlockers(edge, coordinate, lo, hi, axis) { const probe: PositionedEdge = { ...edge, points: [], label: undefined }; return directLaneBlockers(probe, coordinate, lo, hi, ctx, axis) },
-    sharedTrunk: edge => Boolean(sharedTrunkConflict(edge, ctx.edges, ctx.style)), pill: edge => labelRectangle(edge, ctx.style),
-    crossings: (edge, points) => countRouteCrossings(points, edge, ctx), addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx),
-    invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
-    markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
-    findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
-  }, edge)
-}
 
 /** Actual scalar/handle authority consumed by the outer-feedback controller.
  * Required callbacks retain the source's copy, paint and publication boundaries. */
@@ -296,34 +270,6 @@ const SIDE_LANE_GAP = 12
 /** A side lane replaces a feedback route only when it is at most this
  * fraction of the produced length, so near-equal routes keep ELK's. */
 const SIDE_LANE_SAVING = 0.75
-
-/**
- * A feedback route that circles the far side of the drawing, or leaves
- * against the flow and doubles back through it, while both endpoints face a
- * free side the same way: leave the source and enter the target through
- * those sides, joined by a lane just clear of every node and frame the run
- * passes (wide enough for the caption). Either side may serve; the shorter
- * clear one wins. Taken only when it is markedly shorter than the produced
- * route and every new segment is lane-proved, and when it adds no crossing,
- * no contact or shared run with another route, no end beside another end,
- * and keeps marker and caption room. A lane never leaves or enters a frame:
- * groups holding one endpoint only keep the produced route.
- */
-export function shortenFeedbackRoute(edge: PositionedEdge, source: PositionedNode, target: PositionedNode, ctx: LaneContext): boolean {
-  let boxes: ReturnType<typeof clearanceBoxes> | undefined
-  return shortenFeedbackRouteGeometry({ get nodes() { return ctx.nodes }, get edges() { return ctx.edges }, get axis() { return ctx.axis }, get style() { return ctx.style }, get groups() { return ctx.groups ?? [] },
-    children: group => group.children, group: group => group, obstacle: value => value,
-    id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points,
-    pill: edge => labelRectangle(edge, ctx.style), unlabelled: edge => ({ ...edge, points: [], label: undefined }),
-    blocked: (edge, coordinate, lo, hi, axis, carriesLabel) => hasDirectLaneBlocker(edge, coordinate, lo, hi, ctx, axis, carriesLabel),
-    clearanceWorse(edge, points) { boxes ??= clearanceBoxes({ nodes: ctx.nodes, groups: [...ctx.groups ?? []] }); return routeClearanceFindings([{ ...edge, points }], boxes).length > routeClearanceFindings([edge], boxes).length },
-    invalidApproaches: (edge, points, source, target) => invalidEndpointApproaches({ ...edge, points }, source, target),
-    addsCrossings: (edge, points) => routeAddsCrossings(points, edge, ctx), markerBlocker: (edge, points) => laneMarkerBlocker(ctx, edge, points),
-    pairContact: (edge, points, other) => routePairContact(points, edge, other),
-    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel: (edge, position) => { edge.labelPosition = position },
-    findLabelSlot: (edge, start, end) => findLabelSlot(edge, start, end, ctx),
-  }, edge, source, target)
-}
 
 export interface ShortenFeedbackAccess<Node, Edge, Group, Probe = Edge> extends Pick<TightenFeedbackAccess<Node, Edge>,
   'nodes' | 'edges' | 'axis' | 'style' | 'id' | 'shape' | 'edge' | 'points' | 'pill' | 'invalidApproaches' | 'addsCrossings' | 'markerBlocker' | 'setPoints' | 'setLabel' | 'findLabelSlot'> {

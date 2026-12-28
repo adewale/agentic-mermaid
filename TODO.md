@@ -46,35 +46,33 @@ route-contract extraction preserves the existing pipeline manifest and order.
 
 - [ ] **PERF-2 — Basalt: one end-to-end rendering pipeline for every family**
   (`todo`, owner approved the plan's direction 2026-12-21). The
-  [plan](docs/project/basalt-backend-plan.md) states the contract, the Trident
-  baseline procedure against Mermaid 12 and 13, Pele, Beautiful Mermaid and
-  Zombie Mermaid, the gates and the sub-agent lanes. Implementation started:
-  exact geometry/identity storage, transactional rollback, a provisional spatial
-  index, the measured-text table and the real-input oracle are in place. The
-  rectangle/prepared-text leaves, complete packet backend documents and a bounded
-  graph document writer with classic diamonds, source-compatible unconnected
-  viewport finishing, and an observer-free constructor for empty/flat unconnected
-  plain/rounded requests are in place. Direct graph placement and the complete
-  nineteen-stage ordinary route pipeline match the observed reference corpus.
-  Ordinary final output and warm Swimlane have qualified slices; cold Swimlane,
-  complete paint/budget qualification, family gates, performance, remaining ports
-  and all cutovers remain unfinished.
-  [Progress and resume instructions](docs/project/basalt-progress.md)
-  record landed evidence; lane `STATUS.md` files record work in progress.
-  Owner decisions: no tracking issue on this one occasion, so this entry is
-  the record; the parallel-agent limit is raised to six writers for the
-  family waves of this work only; parity with Mermaid 13 is the ideal and
-  accumulated smaller improvements are acceptable, so each cutover must be
-  faster than what it replaces; Phase A must reproduce today's geometry
-  exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
-  the isolated Basalt collector is pinned and reviewed. Node, browser and terminal
-  observations are retained with A/A noise; full baseline/correctness qualification
-  remains open. The exact original archive's partial Fidelity view review is
-  admitted, and a fresh functional collection is retained with its failures,
-  unsupported operations and adapter gaps.
-  Work lands on `basalt-backend`;
-  each family still on the old path is listed under "Open transitions" from
-  its first cutover until the old path is deleted.
+  [plan](docs/project/basalt-backend-plan.md) states the contract, gates and
+  owner decisions; [progress](docs/project/basalt-progress.md) records landed
+  evidence and where to resume. Work lands on `basalt-backend`, which is not
+  merged into `main`.
+  - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
+    Use Case, Agentflow, Swimlane and ER. Stage A1 (Flowchart and State)
+    passes G1, G7 and G8 and memory on the branch; G5/G6 (Trident correctness
+    and Fidelity) remain.
+  - Held (decisions 74, 86, 97): the 22 families whose layout is not graph
+    layout (Sequence, ZenUML, Gantt, Timeline, Journey, Git graph, Pie, XY
+    chart, Quadrant, Radar, Sankey, Treemap, Mindmap, TreeView, Kanban,
+    Packet, Ishikawa, Venn, Wardley, Cynefin, Event modeling, Railroad):
+    their cost is in the stages every family pays, not layout. Requirement,
+    the one held family laid out by ELK, is being ported and switches only if
+    measured faster (decision 97).
+  - Each family on the old path stays under "Open transitions" until the old
+    path is deleted.
+  - Owner decisions: no tracking issue on this one occasion, so this entry is
+    the record; the parallel-agent limit is raised to six writers for the
+    family waves of this work only; parity with Mermaid 13 is the ideal and
+    accumulated smaller improvements are acceptable, so each cutover must be
+    faster than what it replaces; Phase A must reproduce today's geometry
+    exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
+    the isolated Basalt collector is pinned and reviewed. The exact original
+    archive's partial Fidelity view review is admitted, and a fresh functional
+    collection is retained with its failures, unsupported operations and
+    adapter gaps.
 
 - [ ] **DEC-6 — Decide the hosted `execute` boundary from usage evidence**
   (`owner-decision`, [#204](https://github.com/adewale/agentic-mermaid/issues/204)).
@@ -378,42 +376,17 @@ gone from code and current docs. Dated documents may keep old words.
   contract (`basalt/swimlane/access.ts`) has one implementation. Specialize
   the controller to Basalt's slab and drop the contract.
 
-- [ ] **TRANS-20 — ER charges work its layout no longer does** (`todo`). The
-  work ledger still counts checks that Basalt's ER layout skips, so that every
-  diagram refused at the 400,000 limit stays refused at the same point: the
-  frame checks of a diagram without frames and the reused contact pass
-  (`contactWork`, `extractErLayout`), the reused glyph and shaft ink
-  (`glyphWork`, `inkWork`, `finishErGeometry`), all in
-  `src/basalt/families/er/route.ts`, and the self-relationship scan in
-  `src/basalt/families/er/frames.ts`. Decision 11 deletes such charges at the
-  family's cutover. Deleting them changes which diagrams reach the limit, so
-  the owner reviews that difference first; then delete them with the numbers
-  `repairErFrameRoutes` and `settleErRoutes` return only to be charged.
+- [ ] **TRANS-18 — The reference checkout for the pipeline Basalt replaced**
+  (`todo`). Basalt is the only layout and drawing of the ten graph-kit
+  families here. G1a, G1b and the heap gate still compare Flowchart and State
+  with the pipeline it replaced, which only a reference checkout at 5ba757a3d
+  has (`eval/basalt/reference.ts`), and `eval/basalt/pipelines.ts` and
+  `scripts/build/browser-lazy-report.ts` still read an older checkout's
+  graph-kit switch and its private layout scope (`withStagedGraphLayout`,
+  `pipelines.ts` only). Remove all of it when the gates stop using that
+  checkout.
 
-- [ ] **TRANS-18 — Private Basalt scopes beside the graph-kit switch**
-  (`todo`). The graph-kit switch (`basaltGraphKit` in
-  `render-options-snapshot.ts`) defaults to `'kit'` since the graph-kit
-  cutover: every entry that draws or positions a diagram installs Basalt for
-  all ten graph-kit families (`src/basalt/graph-kit.ts`, or a family's
-  `install.ts` in the lazy entry). None of the ten has another layout.
-  `'current'` selects the drawing through the Scene in place of the staged
-  writers, for comparisons (`AM_TEST_BACKEND=current`).
-  `AM_TEST_BACKEND=basalt` and the gates' `basalt` pipeline select what ships
-  since ER, the last family, cut over: the unit-basalt job repeats the default
-  run and can go.
-  The earlier private scopes remain:
-  `withBasaltPublicSvg`, `withBasaltAsyncPublicSvg`, `withBasaltGraphLayout`,
-  the per-family staging predicates and their hook-identity checks. When
-  the current graph-kit path is deleted (W4.6),
-  delete the scopes and the switch with them, and point the tests that open a
-  scope at the default path.
-
-  Flowchart and State have no current pipeline since decision 71: the old
-  layout (`layout-engine.ts`, the pass manifest and the passes only it ran)
-  and the old graph painter are deleted, and `'current'` lays them out with
-  Basalt too (decisions 71 and 78). Their G1a, G1b and heap-gate baseline is
-  rendered by a reference checkout at 5ba757a3d (`eval/basalt/reference.ts`),
-  and G7 times that checkout's build as the second copy. Two tests mark Basalt
+  Two tests mark Basalt
   defects the public render had already drawn at 5ba757a3d as `failing`:
   `property-edge-distinctness` (mermaid-ascii-56 LR and RL, strict
   high-contrast: a caption 24.1px off its lane) and `flowchart-v11-shapes`

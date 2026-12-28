@@ -12,13 +12,15 @@ import type {
   XYChartSeries,
   XYChartTheme,
 } from './types.ts'
-import { parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { ACCESSIBILITY_LINE, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { splitCssColorList } from '../shared/css-color.ts'
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { quotedTextEnds, statementText, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
+import { configValue } from '../shared/config-value-rules.ts'
+import { XYCHART_VALUE_RULES, XY_AXIS_IGNORED_KEYS, XY_AXIS_VALUE_RULES, xyChartFallbackValue } from './config.ts'
 
 // ============================================================================
 // XY Chart parser
@@ -529,24 +531,22 @@ function pushValue(values: string[], rawValue: string): void {
 export function resolveXYChartConfig(frontmatter: MermaidFrontmatterMap): XYChartConfig {
   const configRoot = getFrontmatterMap(frontmatter, ['config']) ?? frontmatter
   const root = getFrontmatterMap(frontmatter, ['config', 'xyChart']) ?? getFrontmatterMap(frontmatter, ['xyChart']) ?? {}
-  const chartOrientation = getString(root, ['chartOrientation'])
+  const value = <T>(section: MermaidFrontmatterMap, key: string): T | undefined => configValue<T>(XYCHART_VALUE_RULES, section, key)
   const config: XYChartConfig = {
-    width: getPositiveNumber(root, ['width']),
-    height: getPositiveNumber(root, ['height']),
-    useMaxWidth: getBoolean(root, ['useMaxWidth']) ?? getBoolean(configRoot, ['useMaxWidth']),
-    useWidth: getPositiveNumber(root, ['useWidth']) ?? getPositiveNumber(configRoot, ['useWidth']),
-    titleFontSize: getPositiveNumber(root, ['titleFontSize']),
-    titlePadding: getNonNegativeNumber(root, ['titlePadding']),
-    chartOrientation: chartOrientation === 'horizontal' || chartOrientation === 'vertical'
-      ? chartOrientation
-      : undefined,
-    plotReservedSpacePercent: getPositiveNumber(root, ['plotReservedSpacePercent']),
-    showDataLabel: getBoolean(root, ['showDataLabel']),
-    showDataLabelOutsideBar: getBoolean(root, ['showDataLabelOutsideBar']),
-    showTitle: getBoolean(root, ['showTitle']),
-    showLegend: getBoolean(root, ['showLegend']),
-    legendFontSize: getPositiveNumber(root, ['legendFontSize']),
-    legendPadding: getNonNegativeNumber(root, ['legendPadding']),
+    width: value(root, 'width'),
+    height: value(root, 'height'),
+    useMaxWidth: xyChartFallbackValue(root, configRoot, 'useMaxWidth'),
+    useWidth: xyChartFallbackValue(root, configRoot, 'useWidth'),
+    titleFontSize: value(root, 'titleFontSize'),
+    titlePadding: value(root, 'titlePadding'),
+    chartOrientation: value(root, 'chartOrientation'),
+    plotReservedSpacePercent: value(root, 'plotReservedSpacePercent'),
+    showDataLabel: value(root, 'showDataLabel'),
+    showDataLabelOutsideBar: value(root, 'showDataLabelOutsideBar'),
+    showTitle: value(root, 'showTitle'),
+    showLegend: value(root, 'showLegend'),
+    legendFontSize: value(root, 'legendFontSize'),
+    legendPadding: value(root, 'legendPadding'),
     xAxis: resolveAxisConfig(root, 'xAxis'),
     yAxis: resolveAxisConfig(root, 'yAxis'),
   }
@@ -577,50 +577,14 @@ export function resolveXYChartTheme(frontmatter: MermaidFrontmatterMap): XYChart
   return theme
 }
 
+// The table's keys, less those the drawing does not read, are the axis fields.
+const XY_AXIS_KEYS = Object.keys(XY_AXIS_VALUE_RULES).filter(key => !XY_AXIS_IGNORED_KEYS.has(key)) as Array<keyof XYAxisRenderConfig>
+
 function resolveAxisConfig(root: MermaidFrontmatterMap, key: 'xAxis' | 'yAxis'): XYAxisRenderConfig | undefined {
   const axisRoot = getFrontmatterMap(root, [key])
   if (!axisRoot) return undefined
-  const showLabel = getBoolean(axisRoot, ['showLabel'])
-  const labelFontSize = getPositiveNumber(axisRoot, ['labelFontSize'])
-  const labelPadding = getNonNegativeNumber(axisRoot, ['labelPadding'])
-  const showTitle = getBoolean(axisRoot, ['showTitle'])
-  const titleFontSize = getPositiveNumber(axisRoot, ['titleFontSize'])
-  const titlePadding = getNonNegativeNumber(axisRoot, ['titlePadding'])
-  const showTick = getBoolean(axisRoot, ['showTick'])
-  const tickLength = getNonNegativeNumber(axisRoot, ['tickLength'])
-  const tickWidth = getPositiveNumber(axisRoot, ['tickWidth'])
-  const showAxisLine = getBoolean(axisRoot, ['showAxisLine'])
-  const axisLineWidth = getPositiveNumber(axisRoot, ['axisLineWidth'])
-
-  if (
-    showLabel === undefined &&
-    labelFontSize === undefined &&
-    labelPadding === undefined &&
-    showTitle === undefined &&
-    titleFontSize === undefined &&
-    titlePadding === undefined &&
-    showTick === undefined &&
-    tickLength === undefined &&
-    tickWidth === undefined &&
-    showAxisLine === undefined &&
-    axisLineWidth === undefined
-  ) {
-    return undefined
-  }
-
-  return {
-    showLabel,
-    labelFontSize,
-    labelPadding,
-    showTitle,
-    titleFontSize,
-    titlePadding,
-    showTick,
-    tickLength,
-    tickWidth,
-    showAxisLine,
-    axisLineWidth,
-  }
+  const axis = Object.fromEntries(XY_AXIS_KEYS.map(field => [field, configValue(XY_AXIS_VALUE_RULES, axisRoot, field)])) as XYAxisRenderConfig
+  return XY_AXIS_KEYS.some(field => axis[field] !== undefined) ? axis : undefined
 }
 
 function parsePalette(value: string | undefined): string[] | undefined {
@@ -640,21 +604,6 @@ function getPalette(root: MermaidFrontmatterMap, path: readonly string[]): strin
   }
 
   return parsePalette(getString(root, path))
-}
-
-function getBoolean(root: MermaidFrontmatterMap, path: readonly string[]): boolean | undefined {
-  const value = getFrontmatterScalar<boolean>(root, path)
-  return typeof value === 'boolean' ? value : undefined
-}
-
-function getPositiveNumber(root: MermaidFrontmatterMap, path: readonly string[]): number | undefined {
-  const value = getFrontmatterScalar<number>(root, path)
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
-}
-
-function getNonNegativeNumber(root: MermaidFrontmatterMap, path: readonly string[]): number | undefined {
-  const value = getFrontmatterScalar<number>(root, path)
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
 function getString(root: MermaidFrontmatterMap, path: readonly string[]): string | undefined {
@@ -737,7 +686,7 @@ function expandXYChartStatements(lines: string[], strict: boolean, starts?: numb
 
     // Mermaid's XYChart grammar ends a statement at a `%%` comment; only
     // accessibility text reads it as text.
-    const accessibility = /^acc(?:Title|Descr)\b/i.test(line)
+    const accessibility = ACCESSIBILITY_LINE.test(line)
     if (!accessibility) {
       // A double-quoted string runs to its closing quote across line breaks,
       // which it keeps.

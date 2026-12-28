@@ -40,6 +40,7 @@ import { styleSpecJsonSchema } from './scene/style-spec.ts'
 import { cssColorSpellings, isRecognizableCssColor, safeCssColor, safeCssPaint } from './shared/css-color.ts'
 import { xmlUncarriableCodePoint } from './shared/text-controls.ts'
 import { safeCssFontFamily } from './shared/css-font.ts'
+import { SCENE_MAX_EXTENT } from './shared/scene-extent.ts'
 import {
   assertJsonConfigAdmission,
   isForbiddenJsonConfigKey,
@@ -125,6 +126,10 @@ const numberSchema = (
 })
 const nonNegativeNumberSchema = (description: string, defaultValue?: number): JsonSchemaNode =>
   numberSchema(description, defaultValue, { minimum: 0 })
+/** Padding and spacing: no larger than a Scene can hold (SCENE_MAX_EXTENT). */
+const spacingSchema = (description: string, defaultValue?: number): JsonSchemaNode =>
+  numberSchema(description, defaultValue, { minimum: 0, maximum: SCENE_MAX_EXTENT })
+const SPACING_EXPECTATION = `be a non-negative finite number no greater than ${SCENE_MAX_EXTENT}`
 const positiveNumberSchema = (description: string, defaultValue?: number): JsonSchemaNode =>
   numberSchema(description, defaultValue, { exclusiveMinimum: 0 })
 const fontWeightSchema = (description: string): JsonSchemaNode =>
@@ -282,9 +287,9 @@ export const SHARED_RENDER_OPTION_FIELD_DESCRIPTORS = deepFreeze({
   border: { typeScript: 'string', description: 'Node and group border color.', defaultLabel: 'derived', validationExpectation: 'be a safe non-fetching CSS paint', schema: paintSchema('Node and group border color.'), terminal: 'consumed' },
   font: { typeScript: 'string', description: 'CSS font family or stack.', defaultLabel: '`Inter`', validationExpectation: 'be a safe non-fetching CSS font family or stack', schema: fontFamilySchema('CSS font family or stack.', 'Inter'), terminal: 'projected', terminalNote: 'the host terminal owns the font face' },
   style: { typeScript: 'StyleInput | StyleInput[]', description: 'Registered Style/Palette name, inline StyleSpec, or left-to-right stack.', defaultLabel: '`crisp`', validationExpectation: 'be a registered Style name or StyleSpec, or an array of them', schema: STYLE_OPTION_SCHEMA, terminal: 'consumed' },
-  padding: { typeScript: 'number', description: 'Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', defaultLabel: '`40`', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', 40), terminal: 'not-applicable', terminalNote: 'terminal output uses paddingX, paddingY, and boxBorderPadding', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'c4', 'requirement', 'block', 'packet', 'kanban', 'eventmodeling', 'usecase', 'wardley', 'cynefin', 'swimlane', 'agentflow'] },
-  nodeSpacing: { typeScript: 'number', description: 'Horizontal spacing between sibling nodes.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.nodeSpacing}\`)`, validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Horizontal spacing between sibling nodes.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'eventmodeling', 'swimlane'] },
-  layerSpacing: { typeScript: 'number', description: 'Vertical spacing between graph layers.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.layerSpacing}\`)`, validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Vertical spacing between graph layers.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'requirement', 'usecase', 'agentflow'] },
+  padding: { typeScript: 'number', description: 'Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', defaultLabel: '`40`', validationExpectation: SPACING_EXPECTATION, schema: spacingSchema('Canvas padding in SVG user units. Layout keeps at least the 8-unit paint margin, so smaller values draw as 8.', 40), terminal: 'not-applicable', terminalNote: 'terminal output uses paddingX, paddingY, and boxBorderPadding', applicableBuiltinFamilies: ['flowchart', 'state', 'architecture', 'c4', 'requirement', 'block', 'packet', 'kanban', 'eventmodeling', 'usecase', 'wardley', 'cynefin', 'swimlane', 'agentflow'] },
+  nodeSpacing: { typeScript: 'number', description: 'Horizontal spacing between sibling nodes.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.nodeSpacing}\`)`, validationExpectation: SPACING_EXPECTATION, schema: spacingSchema('Horizontal spacing between sibling nodes.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'eventmodeling', 'swimlane'] },
+  layerSpacing: { typeScript: 'number', description: 'Vertical spacing between graph layers.', defaultLabel: `family default (Flowchart and State: \`${DEFAULTS.layerSpacing}\`)`, validationExpectation: SPACING_EXPECTATION, schema: spacingSchema('Vertical spacing between graph layers.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [...GRAPH_LAYOUT_OPTION_FAMILIES, 'requirement', 'usecase', 'agentflow'] },
   wrappingWidth: { typeScript: 'number', description: 'Flowchart measured-label wrapping budget in pixels.', defaultLabel: 'unset', validationExpectation: 'be a positive finite number', schema: positiveNumberSchema('Flowchart measured-label wrapping budget in pixels.'), terminal: 'not-applicable', terminalNote: 'terminal output uses maxWidth or targetWidth', applicableBuiltinFamilies: ['flowchart'] },
   componentSpacing: { typeScript: 'number', description: 'Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it.', defaultLabel: 'extension-defined', validationExpectation: 'be a non-negative finite number', schema: nonNegativeNumberSchema('Spacing between disconnected graph components for compatible extension families; no built-in family currently consumes it.'), terminal: 'not-applicable', terminalNote: 'terminal layout has a cell-grid spacing contract', applicableBuiltinFamilies: [] },
   transparent: { typeScript: 'boolean', description: 'Omit the painted SVG canvas background.', defaultLabel: '`false`', validationExpectation: 'be a boolean', schema: booleanSchema('Omit the painted SVG canvas background.', false), terminal: 'projected', terminalNote: 'terminal output has no painted canvas background' },
@@ -702,7 +707,7 @@ export interface InternalRenderExecutionPlan {
   readonly executionDecision?: RenderExecutionDecision
   readonly textMeasurement?: TextMeasurementExecution
   /** Internal async selection; undefined keeps the synchronous scope API. */
-  readonly stagedGraphicalRenderer: StagedGraphicalRenderer | null | undefined
+  readonly stagedGraphicalRenderer: StagedGraphicalRenderer | undefined
 }
 
 /** Structured preflight failure for hosts that need more than an error string. */
@@ -1265,54 +1270,72 @@ interface ReceiptTotals { readonly chars: number; readonly nodes: number; readon
 
 function receiptFieldTotals(...records: readonly Readonly<Record<string, unknown>>[]): ReceiptTotals {
   const totals = { chars: 0, nodes: 0, values: 0 }
-  const fields = (record: Readonly<Record<string, unknown>>): void => {
-    for (const [key, child] of Object.entries(record)) {
-      totals.chars += key.length
-      if (child !== undefined) visit(child)
-    }
-  }
-  const visit = (value: unknown): void => {
-    if (value !== null && typeof value === 'object') {
-      const admitted = ADMITTED_FAMILY_DATA.get(value)
-      if (admitted) {
-        totals.chars += admitted.chars
-        totals.nodes += admitted.nodes
-        totals.values += admitted.values
-        return
-      }
-      totals.values++
-      totals.nodes++
-      if (Array.isArray(value)) for (const item of value) visit(item)
-      else fields(value as Record<string, unknown>)
-      return
-    }
-    totals.values++
-    if (typeof value === 'string') totals.chars += value.length
-  }
-  for (const record of records) fields(record)
+  for (const record of records) chargeReceiptFields(record, totals)
   return totals
 }
 
-/** Charge a whole receipt: its fields and the record that holds them. Totals
- * that could cross a bound admit the receipt itself instead, so the error
- * keeps the walk's exact type and path. */
-function admitReceiptTotals(fields: ReceiptTotals, receipt: () => object, sourceCharacters: number): void {
-  if (fields.chars <= FAMILY_DATA_MAX_CHARS && fields.nodes < FAMILY_DATA_MAX_NODES
-    && fields.values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes) return
-  admitWholeReceipt(() => admitRenderContractDigestInput(receipt()), sourceCharacters)
+function chargeReceiptFields(record: Readonly<Record<string, unknown>>, totals: { chars: number; nodes: number; values: number }): void {
+  for (const key of Object.keys(record)) chargeReceiptField(key, record[key], totals)
+}
+
+/** One field of a receipt record: its key, then its value unless undefined.
+ * An admitted value (a cached decision) charges its recorded totals. */
+function chargeReceiptField(key: string, value: unknown, totals: { chars: number; nodes: number; values: number }): void {
+  totals.chars += key.length
+  if (value !== undefined) chargeReceiptValue(value, totals)
+}
+
+function chargeReceiptValue(value: unknown, totals: { chars: number; nodes: number; values: number }): void {
+  if (value !== null && typeof value === 'object') {
+    const admitted = ADMITTED_FAMILY_DATA.get(value)
+    if (admitted) {
+      totals.chars += admitted.chars
+      totals.nodes += admitted.nodes
+      totals.values += admitted.values
+      return
+    }
+    totals.values++
+    totals.nodes++
+    if (Array.isArray(value)) for (const item of value) chargeReceiptValue(item, totals)
+    else chargeReceiptFields(value as Record<string, unknown>, totals)
+    return
+  }
+  totals.values++
+  if (typeof value === 'string') totals.chars += value.length
+}
+
+/** Whether a receipt whose fields charge these totals stays inside every
+ * bound with the record that holds them. When it might not, the caller admits
+ * the receipt itself, so the error keeps the walk's exact type and path. */
+function receiptTotalsFit(chars: number, nodes: number, values: number): boolean {
+  return chars <= FAMILY_DATA_MAX_CHARS && nodes < FAMILY_DATA_MAX_NODES && values < JSON_CONFIG_ADMISSION_LIMITS.maxNodes
+}
+
+function admitWholeReceipt(receipt: object, sourceCharacters: number): void {
+  try {
+    admitRenderContractDigestInput(receipt)
+  } catch (error) {
+    throw receiptAdmissionError(error, sourceCharacters)
+  }
+}
+
+/** The output options, admitted as the last field of the full receipt whose
+ * other fields charged `seed`: the `{ outputOptions }` record stands for the
+ * whole receipt, which `whole` gives for the captured record. */
+function admitOutputOptionsField(outputOptions: unknown, seed: ReceiptTotals, whole: (field: { readonly outputOptions?: unknown }) => object, sourceCharacters: number): unknown {
+  try {
+    return (admitRenderContractDigestInput({ outputOptions }, seed, whole as (snapshot: unknown) => unknown) as { readonly outputOptions?: unknown }).outputOptions
+  } catch (error) {
+    throw receiptAdmissionError(error, sourceCharacters)
+  }
 }
 
 /** A capture that overflows the character budget is a source too large for
  * this host. Node, depth and value errors name the data that crossed them. */
-function admitWholeReceipt<T>(admit: () => T, sourceCharacters: number): T {
-  try {
-    return admit()
-  } catch (error) {
-    if (error instanceof TypeError && /-character aggregate limit/.test(error.message)) {
-      throw new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
-    }
-    throw error
-  }
+function receiptAdmissionError(error: unknown, sourceCharacters: number): unknown {
+  return error instanceof TypeError && /-character aggregate limit/.test(error.message)
+    ? new DiagramWorkLimitError('sourceCharacters', sourceCharacters, true)
+    : error
 }
 
 function lazyDigest(receipt: () => object): () => string {
@@ -1906,7 +1929,7 @@ function resolveExecutionPlan(
   explicitMermaidConfig?: NonNullable<RenderOptions['mermaidConfig']>,
   onConfigDiagnostic?: NonNullable<RenderOptions['onConfigDiagnostic']>,
   fontMetrics?: RenderOptions['fontMetrics'],
-  stagedRenderer?: StagedGraphicalRenderer | null,
+  stagedRenderer?: StagedGraphicalRenderer,
   certify?: true,
 ): InternalRenderExecutionPlan {
   let mode: InternalRenderExecutionPlan['mode']
@@ -2150,7 +2173,7 @@ export function resolveRenderRequestForExecution(
   output: RenderOutput = 'svg',
   outputOptions?: unknown,
   resolutionOptions: RenderExecutionResolutionOptions = {},
-  stagedRenderer?: StagedGraphicalRenderer | null,
+  stagedRenderer?: StagedGraphicalRenderer,
 ): ResolvedRenderRequest {
   const admitted = admitRenderOptionsInput(options)
   const admittedOptions = admitted.serializable as RenderOptions
@@ -2245,44 +2268,51 @@ export function resolveRenderRequestForExecution(
   const sourceCharacters = source.originalText.length + source.text.length
   const textMeasurement = executionPlan.textMeasurement?.identity
   const sharedCapabilities = sharedCapabilityDecisionOf(capabilityDecision)
-  const requestFields = {
+  const requestFields: Record<string, unknown> = {
     version: RENDER_CONTRACT_VERSION,
     authoredSource: source.originalText,
     source: source.text,
-    ...(textMeasurement ? { textMeasurement } : {}),
   }
-  const contextTotals = resolvedContext.receiptTotals
+  if (textMeasurement) requestFields.textMeasurement = textMeasurement
   const sharedRequestReceipt = () => ({
     ...requestFields,
     ...resolvedContext.receiptFields,
     capabilities: sharedCapabilities,
   })
-  const outputFields = { output, capabilities: capabilityDecision }
-  const fullRequestReceipt = (outputOptions?: unknown) => ({
+  const fullRequestReceipt = (field?: { readonly outputOptions?: unknown }) => ({
     ...sharedRequestReceipt(),
-    ...outputFields,
-    outputOptions,
+    output,
+    capabilities: capabilityDecision,
+    outputOptions: field?.outputOptions,
   })
-  const plus = (...parts: ReceiptTotals[]): ReceiptTotals => ({
-    chars: parts.reduce((sum, part) => sum + part.chars, 0),
-    nodes: parts.reduce((sum, part) => sum + part.nodes, 0),
-    values: parts.reduce((sum, part) => sum + part.values, 0),
-  })
-  admitReceiptTotals(plus(contextTotals, receiptFieldTotals(requestFields, { capabilities: sharedCapabilities })), sharedRequestReceipt, sourceCharacters)
-  const internalTotals = plus(contextTotals, receiptFieldTotals(requestFields, outputFields))
-  admitReceiptTotals(internalTotals, fullRequestReceipt, sourceCharacters)
-  // The `{ outputOptions }` record stands for the whole receipt: its key and
-  // value are charged after every internal field, as in the receipt.
-  const admittedOutputOptions = (admitWholeReceipt(
-    () => admitRenderContractDigestInput({ outputOptions }, internalTotals, snapshot => fullRequestReceipt((snapshot as { outputOptions?: unknown }).outputOptions)),
-    sourceCharacters,
-  ) as { readonly outputOptions?: unknown }).outputOptions
+  // One record charges the receipt's internal fields: the appearance
+  // context's share as measured when it was resolved, this request's own
+  // fields, then the fields each receipt adds. The capability decisions are
+  // admitted snapshots, so they charge their recorded totals. Receipts are
+  // built only where a bound could be crossed.
+  const contextTotals = resolvedContext.receiptTotals
+  const internalTotals = { chars: contextTotals.chars, nodes: contextTotals.nodes, values: contextTotals.values }
+  chargeReceiptFields(requestFields, internalTotals)
+  const { chars, nodes, values } = internalTotals
+  chargeReceiptField('capabilities', sharedCapabilities, internalTotals)
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
+    admitWholeReceipt(sharedRequestReceipt(), sourceCharacters)
+  }
+  internalTotals.chars = chars
+  internalTotals.nodes = nodes
+  internalTotals.values = values
+  chargeReceiptField('output', output, internalTotals)
+  chargeReceiptField('capabilities', capabilityDecision, internalTotals)
+  if (!receiptTotalsFit(internalTotals.chars, internalTotals.nodes, internalTotals.values)) {
+    admitWholeReceipt(fullRequestReceipt(), sourceCharacters)
+  }
+  const admittedOutputOptions = admitOutputOptionsField(outputOptions, internalTotals, fullRequestReceipt, sourceCharacters)
   // The shared receipt deliberately excludes the output-specific resolution:
   // callers use its digest to prove that SVG, PNG, terminal and layout
   // transports received the same source and appearance request. The full
   // request receipt restores the exact output negotiation decision.
   const sharedRequestDigest = lazyDigest(sharedRequestReceipt)
-  const requestDigest = lazyDigest(() => fullRequestReceipt(admittedOutputOptions))
+  const requestDigest = lazyDigest(() => fullRequestReceipt({ outputOptions: admittedOutputOptions }))
   const request: ResolvedRenderRequest = Object.freeze({
     version: RENDER_CONTRACT_VERSION,
     output,

@@ -135,7 +135,7 @@ test('the installed-compatible symbol observes actual output, Scene and direct-d
   expect(child.status).toBe(0)
   expect(child.stderr).toBe('')
   const { events, lookups } = JSON.parse(child.stdout) as { events: PerformanceObservation[]; lookups: string[][] }
-  expect(lookups).toEqual([['miss'], ['hit'], [], ['hit']])
+  expect(lookups).toEqual([['miss', 'store'], ['hit'], [], ['hit']])
   for (const owner of ['graphical-output', 'direct-drawing', 'positioned-scene'] as const) {
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'miss' })
     expect(events).toContainEqual({ version: 1, kind: 'cache', owner, outcome: 'hit' })

@@ -64,6 +64,7 @@ import {
   withPngRasterizer,
 } from '../png-contract.ts'
 import { finalizePngRasterSvg, renderPngGraphicalProjection } from '../png-graphical.ts'
+import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { RESOURCE_MANIFEST } from '../font-manifest.ts'
 import { NodeResourceResolver } from '../node-resource-resolver.ts'
 import { verifyRegisteredEmbeddedFontResources } from './embedded-font-resources.ts'
@@ -572,8 +573,9 @@ function fallbackMaskerCode(): string {
   return maskerCode
 }
 
-/** Prepared fallback entries, or null for a caller file that cannot be masked. */
-const fallbackEntries = new Map<string, CacheEntry | null>()
+/** Prepared fallback entries, or null for a caller file that cannot be masked.
+ * One dropped here is found again on disk, or the file is read again. */
+const fallbackEntries = new WeightedLru<string, CacheEntry | null>(256, 1024 * 1024)
 
 /**
  * A directory holding the fallback copy of a font file: a copy whose faces
@@ -649,8 +651,7 @@ function fallbackEntry({ file, earlier, earlierCallerFiles, source }: FallbackFi
     },
     [[file, version], ...earlierCallerFiles],
   )
-  if (entry !== undefined) fallbackEntries.set(key, entry)
-  else if (unmaskable) fallbackEntries.set(key, null)
+  if (entry !== undefined || unmaskable) fallbackEntries.set(key, entry ?? null, key.length * 2 + 1024)
   return entry
 }
 

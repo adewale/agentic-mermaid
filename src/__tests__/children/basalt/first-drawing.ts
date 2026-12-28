@@ -1,9 +1,9 @@
 import { createMermaidRenderer } from '../../../index.ts'
-import { withBasaltPublicSvg } from '../../../basalt/graph/public-staging.ts'
+import { withSceneDrawing } from '../../helpers/scene-drawing.ts'
 import { installBackendConformanceKit } from '../../../scene/backend.ts'
 import type { ProfileTextMeasurementInput } from '../../../text-measurement-profile.ts'
 
-// argv: 'source' or 'basalt', the drawing path.
+// argv: 'scene' or 'basalt', the drawing path.
 installBackendConformanceKit(() => { throw new Error('a render ran built-in backend conformance') })
 const source = '---\ntitle: Actual custom title\n---\nflowchart LR\nA[Long authored label alpha] -->|current caption| B[Long authored label beta]'
 const queries: ProfileTextMeasurementInput[] = []
@@ -12,7 +12,7 @@ const basalt = process.argv[2] === 'basalt', host = createMermaidRenderer({ text
 const setup = queries.splice(0), rows = []
 for (const input of [source, source, `${source}\n%% actual comment`]) {
   const render = () => host.renderMermaidSVG(input, { embedFontImport: false })
-  rows.push({ svg: basalt ? withBasaltPublicSvg(render) : render(), queries: queries.splice(0) })
+  rows.push({ svg: basalt ? render() : withSceneDrawing(render), queries: queries.splice(0) })
 }
 // The direct writer, the Scene path and the sketch backends draw first here too.
 for (const options of [{}, { layoutSafety: 'strict' }, { style: 'hand-drawn' }, { style: 'excalidraw' }] as const) {

@@ -79,6 +79,15 @@ function changesReading(source: string, changes: readonly MermaidCleanupChange[]
   return readingOf(rewritten, htmlBody) !== before
 }
 
+/** Each accessibility line whose colon source normalization wrote in. */
+export function accessibilityColonWarnings(cleanup: MermaidCleanup, family: string): LayoutWarning[] {
+  const ignored = family === 'class' || family === 'wardley'
+  return cleanup.changes.filter(change => change.reason === 'grammar-accessibility' && change.originalStart === change.originalEnd).map(({ line }) => ({
+    code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_missing_colon', line,
+    message: `accTitle or accDescr without its colon is read as the accessible title or description. Mermaid needs the colon, and ${ignored ? 'ignores this line' : 'rejects this line or reads other content from it'}; write accTitle: or accDescr: before the text.`,
+  }))
+}
+
 /** Cleanup is universal source syntax. Report its rewrites that change what is
  * read once per authored line, independently of the family's grammar. Entity
  * protection, transport XML decoding and newline normalization are ordinary

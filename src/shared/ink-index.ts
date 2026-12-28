@@ -7,20 +7,29 @@ import type { Rectangle } from './rectangle.ts'
 
 export interface InkTree<T> { bounds: Rectangle; leaves?: readonly T[]; left?: InkTree<T>; right?: InkTree<T> }
 
-/** Stable comparison and merge work must have the same ledger in every host. */
-export function chargeInkSort<T>(items: T[], compare: (a: T, b: T) => number, charge: (count?: number) => void): void {
-  let ordered = 1
-  for (; ordered < items.length; ordered++) { charge(); if (compare(items[ordered - 1]!, items[ordered]!) > 0) break }
-  if (ordered >= items.length) return
-  charge(items.length)
-  const middle = Math.floor(items.length / 2), left = items.slice(0, middle), right = items.slice(middle)
-  chargeInkSort(left, compare, charge); chargeInkSort(right, compare, charge)
-  let a = 0, b = 0
-  for (let i = 0; i < items.length; i++) {
-    charge()
-    let takeLeft = a < left.length && b === right.length
-    if (a < left.length && b < right.length) { charge(); takeLeft = !(compare(left[a]!, right[b]!) > 0) }
-    items[i] = takeLeft ? left[a++]! : right[b++]!
+/** Stable in-place sort for a ledger that counts comparisons. How often
+ * `Array.sort` calls its comparator changes once the engine compiles it, so a
+ * comparator must never charge. Merges the runs already in order, which costs
+ * about what the engine's own sort does. */
+export function chargeComparisons<T>(items: T[], compare: (a: T, b: T) => number, charge: () => void): void {
+  const after = (a: T, b: T): boolean => { charge(); return compare(a, b) > 0 }
+  let ends: number[] = []
+  for (let start = 0, end = 1; start < items.length; start = end++) {
+    if (end < items.length) {
+      const falling = after(items[start]!, items[end++]!)
+      while (end < items.length && after(items[end - 1]!, items[end]!) === falling) end++
+      if (falling) for (let a = start, b = end - 1; a < b; a++, b--) [items[a], items[b]] = [items[b]!, items[a]!]
+    }
+    ends.push(end)
+  }
+  while (ends.length > 1) {
+    const from = items.slice(), merged: number[] = []
+    for (let run = 0, start = 0; run < ends.length; run += 2) {
+      const middle = ends[run]!, end = ends[run + 1] ?? middle
+      for (let a = start, b = middle; start < end; start++) items[start] = a < middle && (b >= end || !after(from[a]!, from[b]!)) ? from[a++]! : from[b++]!
+      merged.push(end)
+    }
+    ends = merged
   }
 }
 
@@ -41,7 +50,7 @@ export function buildInkTree<T>(items: T[], bounds: (item: T) => Rectangle, char
     // A child keeps its parent's order while the immutable bounds use the
     // same axis and tie rule; no comparison scan or sort is needed again.
     if (axis !== sortedAxis) {
-      if (charge) chargeInkSort(rows, compare, charge)
+      if (charge) chargeComparisons(rows, compare, charge)
       else rows.sort(compare)
     }
     const middle = Math.floor(rows.length / 2)

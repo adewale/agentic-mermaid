@@ -31,7 +31,7 @@ export const TERMINAL_ROUTE_REFINE_LIMIT = 1_000_000
 /** Extra cells card routing may add to every corridor before it stops widening. */
 export const TERMINAL_ROUTE_CHANNEL_LIMIT = 256
 
-export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner-composition' | 'route-search' | 'route-channel'
+export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner-composition' | 'route-search' | 'route-channel' | 'canvas' | 'cells'
 
 /** Terminal drawing exhausted one of its work ceilings. The ceilings bound the
  * size of the cell projection a diagram needs, so exhausting one is a property
@@ -46,4 +46,51 @@ export class TerminalWorkLimitError extends RangeError {
     this.limit = limit
     this.name = 'TerminalWorkLimitError'
   }
+}
+
+/** Cells a terminal canvas may hold, line breaks included: the output text
+ * certification reads (`maxOutputCodeUnits`). What drawing allocates is
+ * bounded by TERMINAL_MAX_CELL_WRITES; a sparse canvas costs little (a real
+ * diagram's 1.4 million-cell grid at padding 12 draws in under 600 MB). */
+export const TERMINAL_MAX_CANVAS_CELLS = TERMINAL_CERTIFICATION_LIMITS.maxOutputCodeUnits
+
+/** Refuse a terminal canvas of `width` x `height` cells, measured before its
+ * cells are drawn, so a canvas whose text could not be emitted is refused
+ * before any work is spent on it. */
+export function assertTerminalCanvas(width: number, height: number): void {
+  if (!((width + 1) * height <= TERMINAL_MAX_CANVAS_CELLS)) throw new TerminalWorkLimitError('canvas', TERMINAL_MAX_CANVAS_CELLS)
+}
+
+/** Cells one terminal render may place, summed over every document it draws:
+ * each candidate canvas of a routing retry, the fallback grid, width searches,
+ * box and label documents, copies and layers. Each placed cell is an
+ * allocation the render holds until the engine collects it, which under a
+ * bounded address space it may not do before the next large allocation, so
+ * the sum, not the largest canvas, is what memory follows. A cell costs more
+ * where more of the render is alive beside it: under a 3 GB address space a
+ * flowchart of nested subgraphs ran out from 2.6 million placed cells (a real
+ * diagram at padding 144 to 160, a nested one at 128), a chain-heavy one
+ * from 3.8 million. Every shape tried drew or was refused at this bound,
+ * holding at most 950 MB. The release benchmark's 300-node tree places 1.87
+ * million; real diagrams, at padding up to 12, a width bound or ASCII, far
+ * fewer. */
+export const TERMINAL_MAX_CELL_WRITES = 2_000_000
+
+let cellWrites: { count: number } | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = cellWrites; return () => { cellWrites = held } })
+
+/** Run one terminal render against its own TERMINAL_MAX_CELL_WRITES. Every
+ * render opens a new budget, so none charges another's: not a render it
+ * runs inside, nor one a host timeout ended before it could close its own. */
+export function withTerminalCellBudget<T>(run: () => T): T {
+  const enclosing = cellWrites, budget = { count: 0 }
+  cellWrites = budget
+  try { return run() } finally { if (cellWrites === budget) cellWrites = enclosing }
+}
+
+/** Charge `count` placed cells to the running render's budget, if any. */
+export function chargeTerminalCells(count: number): void {
+  if (!cellWrites) return
+  cellWrites.count += count
+  if (cellWrites.count > TERMINAL_MAX_CELL_WRITES) throw new TerminalWorkLimitError('cells', TERMINAL_MAX_CELL_WRITES)
 }

@@ -1,12 +1,10 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { type BasaltGraphKitSelection, basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import { useTestChildren } from './helpers/test-child.ts'
 
 // Basalt serves the ten graph-kit families in every shipped entry (Basalt plan
 // decision 41), and nothing else can lay them out. Each entry runs in its own
-// process, so a family it does not install fails here, whichever suite
-// selection (AM_TEST_BACKEND) runs.
+// process, so a family it does not install fails here.
 const run = useTestChildren(60_000), root = join(import.meta.dir, '..', '..'), children = join(import.meta.dir, 'children', 'basalt')
 
 for (const entry of ['index', 'svg', 'ascii', 'agent', 'agent-core', 'png-wasm', 'mcp', 'preview worker', 'lazy']) test(`${entry}: installs what every graph-kit request needs`, async () => {
@@ -23,10 +21,3 @@ test('CLI: installs what layout with certificates and strict SVG need', async ()
     expect(child.stdout).toContain('go')
   }
 }, 60_000)
-
-test('the graph-kit switch refuses a name it does not have and keeps its selection', () => {
-  const selected = basaltGraphKitSelection()
-  // A selection that existed before the kit cut over.
-  expect(() => selectBasaltGraphKit('flowchart-state' as BasaltGraphKitSelection)).toThrow(`'current' or 'kit', got: "flowchart-state"`)
-  expect(basaltGraphKitSelection()).toBe(selected)
-})

@@ -110,7 +110,7 @@ correctness oracle for route-contract families.
 
 This project has **two** distinct layout engines:
 
-1. **ELK-based engine** (`src/layout-engine.ts`) — wraps Eclipse Layout Kernel's
+1. **ELK-based engine** (Basalt, `src/basalt/graph/`) — wraps Eclipse Layout Kernel's
    *layered* (Sugiyama) algorithm to produce pixel coordinates for **SVG/PNG**.
    The placement is a configured third-party black box; the bespoke part is the
    post-processing (layer snapping, edge bundling, margin routing, shape

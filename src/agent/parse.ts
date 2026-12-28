@@ -1,3 +1,4 @@
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // ============================================================================
 // parseRegisteredMermaid: source → ParsedDiagram (multi-error).
@@ -8,9 +9,9 @@ import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // than silently dropping the unrecognized construct.
 // ============================================================================
 
+import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
 import { MermaidFrontmatterError, normalizeMermaidSource, preservedMermaidFamilySource, stripMermaidInitDirectives } from '../mermaid-source.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
-import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { stripStateComment } from '../state/comment.ts'
 import { stripMindmapComment } from '../mindmap/parser.ts'
 import { classCommentStart, readClassStatements, type ClassStatementNode } from '../class/parser.ts'
@@ -43,7 +44,7 @@ import type {
 import { ok, err } from './types.ts'
 import { assertJsonConfigAdmission, JsonConfigAdmissionError } from '../shared/json-config-admission.ts'
 import { isBuiltinFamilyId, type FamilyDescriptor } from './family-registry.ts'
-import { attachSourceMapSpans, recordSourceCleanup, type SourceSpanGrammar } from './source-map-spans.ts'
+import { attachSourceMapSpans, recordSourceCleanup, type StatementGroups } from './source-map-spans.ts'
 
 // Re-exports for callers/tests that used the previous in-tree parser homes.
 export { parseSequenceBody } from './sequence-body.ts'
@@ -209,6 +210,10 @@ function indentedCanonicalText(body: string): string {
 
 /** Descriptor-dispatched parser with a forward-compatible extension envelope. */
 export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, ParseError[]> {
+  return withRequestLocalCaches(() => parseRegistered(source))
+}
+
+function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   const errors: ParseError[] = []
   let capturedDetection: ReturnType<typeof classifyMermaidFamilyDescriptorFromFirstLine> | undefined
   const captureFamily = (firstLine: string): FamilyDescriptor | null => {
@@ -261,7 +266,7 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
   // this exact published body.
   // The envelope remains the single owner of init configuration layers.
   const canonicalSource = capturedFamily?.canonicalSource === 'preserved'
-    ? stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary))
+    ? withAccessibilityColonsIn(stripMermaidInitDirectives(familyLine.source.slice(familyLineBoundary)), capturedFamily)
     : capturedFamily && INDENTED_GRAMMARS.has(capturedFamily.id)
     ? indentedCanonicalText(authoredEnvelope.body)
     : authoredEnvelope.text
@@ -272,9 +277,9 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
     familyLineBoundary,
     capturedFamily,
   )
-  const tracedSourceMap = (map: SourceMap, grammar?: SourceSpanGrammar): SourceMap => {
+  const tracedSourceMap = (map: SourceMap, statementGroups?: StatementGroups): SourceMap => {
     if (authoredEnvelope.cleanup) recordSourceCleanup(map, authoredEnvelope.cleanup)
-    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, grammar)
+    return attachSourceMapSpans(map, canonicalSource, source, documentSpans, statementGroups)
   }
   // Opaque and extension bodies own the exact authored bytes AFTER the leading
   // wrapper. The wrapper is retained separately in meta.wrapperSource, so
@@ -433,7 +438,7 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
       if (!(error instanceof MermaidSyntaxError)) throw error
       body = { kind: 'opaque', family: kind, source: opaqueSource }
     }
-    const sourceMap = tracedSourceMap(built ?? emptySourceMap(), plugin.sourceMapGrammar ?? 'generic')
+    const sourceMap = tracedSourceMap(built ?? emptySourceMap(), plugin.statementGroups)
     let diagram: ValidDiagram = { kind, meta, body, source: sourceMap, canonicalSource }
     if ([meta.accessibility.title, meta.accessibility.descr].some(text => text?.includes('%%{'))) {
       try { serializeMermaid(diagram) } catch (error) {
@@ -441,7 +446,7 @@ export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, Pa
         diagram = { ...diagram, body: { kind: 'opaque', family: kind, source: opaqueSource } }
       }
     }
-    markDroppedComments(diagram, source, plugin.statementEnds)
+    markDroppedComments(diagram, source, plugin.statementEnds, plugin.statementGroups)
     retainBodyComments(diagram, source)
     publishParsedRenderModel(diagram, plugin, normalized.familyBody, opaqueSource, source)
     return ok(diagram)
@@ -468,10 +473,9 @@ function attachUniversalAccessibility(body: import('./types.ts').DiagramBody, me
 
 /** Identify comments that canonical serialization does not already own. Counts
  * distinguish repeated comments and quoted text never counts as a comment. */
-function markDroppedComments(diagram: ValidDiagram, authoredSource: string, statementEnds?: (lines: readonly string[]) => readonly number[]): void {
+function markDroppedComments(diagram: ValidDiagram, authoredSource: string, statementEnds?: (lines: readonly string[]) => readonly number[], statementGroups?: StatementGroups): void {
   if (!authoredSource.includes('%%') || diagram.kind === 'sequence' || diagram.kind === 'c4' || diagram.body.kind === 'opaque') return
 
-  const flowchartGrammar = diagram.kind === 'flowchart' || diagram.kind === 'agentflow' || diagram.kind === 'swimlane'
   const commentsIn = (source: string, normalized: Pick<ValidDiagramMeta, 'comments' | 'wrapperSource'>): SourceComment[] => {
     // Directives configure the diagram; they are not comment casualties. Mask
     // their bytes while retaining physical lines for the owning grammar.
@@ -481,10 +485,13 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
     // Graph dialects reuse the same production lexer. A percent-prefixed
     // physical line inside a coalesced label or metadata block is payload,
     // while a standalone comment group owns its whole physical line.
-    if (flowchartGrammar) {
-      const actual = new Set(coalesceFlowchartLines(withoutDirectives.split(/\r\n?|\n/))
-        .filter(group => !group.directive && group.text.trimStart().startsWith('%%')).map(group => group.line + 1))
-      return normalized.comments.filter(comment => actual.has(comment.line))
+    if (statementGroups) {
+      // A reader that cuts trailing comments (AgentFlow's) records them on
+      // their groups; they count as the full-line ones do.
+      const groups = statementGroups(withoutDirectives.split(/\r\n?|\n/))
+      const actual = new Set(groups.filter(group => !group.directive && group.text.trimStart().startsWith('%%')).map(group => group.line + 1))
+      const trailing = groups.flatMap(group => (group.comments ?? []).map(comment => ({ line: comment.line + 1, text: comment.text })))
+      return [...normalized.comments.filter(comment => actual.has(comment.line)), ...trailing].sort((a, b) => a.line - b.line)
     }
     const comments = [...normalized.comments]
     const knownLines = new Set(comments.map(comment => comment.line))
@@ -567,7 +574,7 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
     return comments.sort((a, b) => a.line - b.line)
   }
   const comments = commentsIn(authoredSource, diagram.meta)
-  if (flowchartGrammar) diagram.meta.comments = comments
+  if (statementGroups) diagram.meta.comments = comments
   if (!comments.length) return
   const serialized = serializeMermaid(diagram)
   const owned = new Map<string, number>()

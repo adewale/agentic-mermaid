@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { layoutMermaidWithReceipt, parseRegisteredMermaid } from '../agent/core.ts'
+import { layoutMermaidWithReceipt, parseRegisteredMermaid, renderMermaidASCIIWithMeta } from '../agent/core.ts'
 import { DefaultBackend, getFamily, verifyMermaid } from '../agent/index.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import { renderMermaidSVGWithReceipt } from '../index.ts'
@@ -10,6 +10,7 @@ import { withRenderStageObserver } from '../render-stages.ts'
 import { countPolylineCrossings } from '../shared/edge-crossings.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import type { PositionedDiagram } from '../types.ts'
+import type { PaintCertificationIssue } from '../scene/paint-certification.ts'
 
 const forests = {
   usecase: 'usecase-beta\ndirection LR\nA("Root")\nB("Approve")\nC("Review")\nD("Archive")\nA --> B\nA --> C\nC --> D',
@@ -82,6 +83,8 @@ test.each([
 describe.each([
   ['swimlane', 'swimlane-beta LR\nsubgraph One[First **lane**]\nA[Alpha **bold**]\nend\nsubgraph Two[Second lane]\nB(Beta)\nend\nA -->|sent *it*| B\nstyle A fill:#0f0\nstyle One fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
   ['agentflow', 'agentflow-beta LR\nflow team[Team]\nA[Alpha **bold**] -->|sent *it*| B[Beta]\nend\nC@{ shape: task, label: "One <b>two</b>" }\nstyle A fill:#0f0\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['flowchart', 'flowchart LR\naccTitle: Named\nsubgraph S[Group **one**]\nA[Alpha **bold**] -->|sent *it*| B(Beta)\nend\nB --> C{Choice}\nstyle A fill:#0f0\nstyle S fill:#eee\nlinkStyle 0 stroke:#00f', ['nodes', 'edges', 'groups', 'title']],
+  ['state', 'stateDiagram-v2\nstate Outer {\n[*] --> A\nA --> B : go *now*\n}\nnote right of A : A **note**\nstyle A fill:#0f0', ['nodes', 'edges', 'groups', 'notes', 'title']],
   ['class', 'classDiagram\naccTitle: Named\nnamespace Zoo {\nclass Animal["An **animal**"] {\n+name: String\n+eat(food) bool\n}\n}\nAnimal "1" <|-- "0..*" Dog : is a\nnote for Dog "Loud"\nstyle Dog fill:#0f0', ['classes', 'relationships', 'notes', 'namespaces', 'title', 'accessibilityTitle']],
 ] as const)('a host draws the %s layout its published hook returned', (id, body, parts) => {
   type Fields = Record<string, unknown>
@@ -103,8 +106,9 @@ describe.each([
       expect(() => draw({ ...view, [part]: Array.isArray(value) ? [...value] : undefined }), part).toThrow(GraphLayoutNotRetainedError)
     }
   })
-  // Test assertions freeze every value of an Agentflow view.
-  if (id !== 'agentflow') test('and none with a drawn value edited in place', () => {
+  // Test assertions freeze every value of an Agentflow, Flowchart or State view.
+  const editable = id === 'swimlane' || id === 'class'
+  if (editable) test('and none with a drawn value edited in place', () => {
     const paths: string[][] = []
     const visit = (value: unknown, path: string[]): void => {
       if (typeof value !== 'object' || value === null) return
@@ -125,7 +129,7 @@ describe.each([
   })
   // Each value reads as it was the first time and edited after that, so no
   // comparison can notice; the drawing must not read the host's objects.
-  if (id !== 'agentflow') test('and never an edit that hides from the comparison', () => {
+  if (editable) test('and never an edit that hides from the comparison', () => {
     const hide = (value: Fields): Fields => {
       for (const [key, child] of Object.entries(value)) if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) value[key] = hide(child as Fields)
       const read = new Set<PropertyKey>()
@@ -142,14 +146,61 @@ describe.each([
   })
 })
 
-// `node-shape:A` is an authored node here, and also the id made for A's outline.
-test.each(['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'agentflow-beta LR\nnode-shape:A --> A'])('a part whose made id an author took has one name in every drawing and in verify: %s', body => {
+// `node-shape:A` is an authored node or edge here, and also the id made for
+// A's outline; `group-rect:S` is likewise the id made for S's rectangle.
+test.each([
+  ['swimlane-beta LR\nsubgraph L[Lane]\nnode-shape:A --> A\nend', 'node-shape:A(part)'],
+  ['agentflow-beta LR\nnode-shape:A --> A', 'node-shape:A(part)'],
+  ['flowchart LR\nnode-shape:A --> A', 'node-shape:A(part)'],
+  ['flowchart LR\nA node-shape:A@--> B', 'node-shape:A(part)'],
+  ['flowchart LR\nsubgraph S\ngroup-rect:S --> B\nend', 'group-rect:S(part)'],
+])('a part whose made id an author took has one name in every drawing and in verify: %s', (body, part) => {
   for (const options of [{}, { layoutSafety: 'strict' }, { style: 'hand-drawn' }] as const) {
     const ids = [...renderMermaidSVGWithReceipt(body, options).svg.matchAll(/ data-id="([^"]*)"/g)].map(match => match[1]!)
-    expect(ids).toContain('node-shape:A(part)')
-    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids, JSON.stringify(options)).toContain(part)
+    expect(new Set(ids).size, JSON.stringify(options)).toBe(ids.length)
   }
+  if (!body.includes('node-shape:A --> A')) return
   // A's thick outline covers the arrowhead of the edge that reaches it.
   const covered = verifyMermaid(`${body}\nstyle A stroke-width:300px`).warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? [warning.targets] : [])
-  expect(covered).toEqual([['edge:node-shape:A->A#0', 'node-shape:A(part)']])
+  expect(covered).toEqual([['node-shape:A(part)', 'node-shape:A->A']])
+})
+
+// Every surface names an edge alike (edgePublicIds): by the author's id,
+// unless a node or group has it; else by its endpoints `A->B`; else by its
+// occurrence `A->B#k` among edges A to B in source order. B's thick outline
+// covers each arrowhead that reaches it, so the certificate names those too.
+test.each<{ source: string; names: string[] }>([
+  { source: 'flowchart LR\nA e1@--> B', names: ['e1'] },
+  { source: 'flowchart LR\nA --> B', names: ['A->B'] },
+  { source: 'flowchart LR\nA --> B\nA e2@--> B\nA --> B', names: ['A->B', 'e2', 'A->B#2'] },
+  { source: 'flowchart LR\nA e1@--> B\nA e2@--> B', names: ['e1', 'e2'] },
+  { source: 'flowchart LR\nB --> B\nB --> B', names: ['B->B', 'B->B#1'] },
+  // Ids spelled like made ones: a part's, another edge's, an occurrence's.
+  { source: 'flowchart LR\nA node-shape:A@--> B', names: ['node-shape:A'] },
+  { source: 'flowchart LR\nA --> B\nA edge:A@--> B', names: ['A->B', 'edge:A'] },
+  { source: 'flowchart LR\nA --> B#1\nA --> B\nA --> B', names: ['A->B#1#0', 'A->B', 'A->B#1'] },
+  { source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] },
+  // Node A keeps the id A, so the link is named by its endpoints.
+  { source: 'flowchart LR\nA A@--> B', names: ['A->B'] },
+  { source: 'stateDiagram-v2\nA --> B\nA --> B\nB --> B', names: ['A->B', 'A->B#1', 'B->B'] },
+])('every surface names an edge alike: $source', ({ source: body, names }) => {
+  const source = body.startsWith('flowchart') ? `${body}\nstyle B stroke-width:300px` : body
+  const covered = body.startsWith('flowchart') ? names.filter((_, at) => [...body.matchAll(/^\S+ \S*-->? ?(\S+)$/gm)][at]?.[1] === 'B') : []
+  // A hand-drawn arrowhead's ink is not proved covered, only overlapped.
+  for (const [options, code] of [[{}, 'MARKER_OCCLUDED'], [{ style: 'hand-drawn' }, 'POTENTIAL_OCCLUSION']] as const) {
+    const { svg, receipt } = withCertificationAsked('report', () => renderMermaidSVGWithReceipt(source, options))
+    expect([...svg.matchAll(/ data-id="([^"]*)" data-role="edge"/g)].map(match => match[1]!.replaceAll('&gt;', '>'))).toEqual(names)
+    const issues = receipt.layoutCertification!.issues as readonly PaintCertificationIssue[]
+    for (const id of issues.flatMap(issue => [issue.id, issue.by])) if (id?.includes('->')) expect(names).toContain(id)
+    if (body.startsWith('flowchart')) expect(issues.filter(issue => issue.code === code && issue.by === 'node-shape:B' && names.includes(issue.id!)).map(issue => issue.id)).toEqual(covered)
+  }
+  const warnings = verifyMermaid(source).warnings
+  const occluded = warnings.flatMap(warning => warning.code === 'LAYOUT_UNCERTIFIED' && warning.violation === 'MARKER_OCCLUDED' ? warning.targets ?? [] : [])
+  expect(occluded).toEqual(covered.length ? [...covered, 'node-shape:B'].sort() : [])
+  for (const warning of warnings) if (warning.code === 'DUPLICATE_EDGE') expect(names).toContain(warning.edge)
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error('unparsed')
+  expect(layoutMermaidWithReceipt(parsed.value).layout.edges.map(edge => edge.id)).toEqual(names)
+  expect(renderMermaidASCIIWithMeta(source).regions.filter(region => region.kind === 'edge').map(region => region.id).sort()).toEqual([...names].sort())
 })

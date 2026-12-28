@@ -1,6 +1,6 @@
 // G1a (plan §6, decision 25): the invariant gate over the real graph-kit
 // diagrams and one-step variants of each, run per pipeline by the kit oracle
-// (`bun eval/basalt/kit-oracle.ts --g1a`).
+// (`bun eval/basalt/kit-oracle.ts`).
 //
 // For every source (the real diagram, the diagram with one added edge between
 // two existing nodes, the diagram with one added isolated node) and every

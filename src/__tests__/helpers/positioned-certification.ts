@@ -10,7 +10,7 @@ import { layoutOptimization } from '../../layout/optimization-context.ts'
 import { withinLayoutPreferenceBudget } from '../../layout/route-geometry.ts'
 import { graphGroupHeader, routeEntersOrLeavesGroup } from '../../graph-group-header.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
-import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from '../../shared/edge-selectors.ts'
 import { rectangleFromBox } from '../../shared/frame-containment.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { MermaidGraph, PositionedGraph, PositionedGroup } from '../../types.ts'
@@ -24,7 +24,7 @@ function positionedFinalRead(positioned: PositionedGraph, style: ResolvedRenderS
     children: group => group.children, membership: group => group.nodeIds, retainMembership(group, members) { group.nodeIds = members },
     concurrency: group => group.concurrencyRegion, sideHeader: group => group.sideHeader, header: group => graphGroupHeader(group, style),
     edge: edge => edge, edgeBlock: edge => edge.labelBlock, points: edge => edge.points, label: edge => edge.labelPosition,
-    labelFrame: edge => labelRectangle(edge, style), warnings() { const ids = positionedEdgeWarningIds(positioned.edges); return edge => ids.get(edge)! },
+    labelFrame: edge => labelRectangle(edge, style), warnings() { const ids = positionedGraphEdgePublicIds(positioned); return edge => ids.get(edge)! },
     noteId: note => note.id, noteBox: note => note, width: () => positioned.width, height: () => positioned.height, title: () => positioned.title,
   }
 }

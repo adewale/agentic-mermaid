@@ -1,12 +1,9 @@
 // CPU-profile workload and summary for Agentic Mermaid's SVG render.
-//   bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture|real:<id>] [renders] [public|basalt]
-// Every arm runs with the ELK and position caches off, so arms do the same work.
-// `basalt` is the staged public API (what G7 measures, paint certification included).
+//   bun --cpu-prof --cpu-prof-dir=<dir> eval/basalt/probe/profile.mjs run [fixture|real:<id>] [renders]
+// It renders through the public SVG API with the ELK and output caches off.
 // `real:<id>` profiles one real diagram by its realDiagrams() id, e.g. real:fixture/pele-100.mmd.
 //   bun eval/basalt/probe/profile.mjs summary <file.cpuprofile> [rows]
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { assertArm, pipelinesOf } from '../pipelines.ts'
 import { fixtures } from './fixtures.mjs'
 
 const [mode, first, second] = process.argv.slice(2)
@@ -18,16 +15,8 @@ if (mode === 'run') {
     ? (await (await import('../../quality/real-diagrams.ts')).realDiagrams()).find(diagram => diagram.id === name.slice(5))?.source
     : fixtures[name]
   if (!template) throw Error(`Unknown input; choose real:<id> or one of ${Object.keys(fixtures).join(', ')}`)
-  const path = process.argv[5] ?? 'public'
   const { renderMermaidSVG } = await import('../../../src/index.ts')
-  // `public` is the current pipeline (Basalt is the default since the cutover).
-  const pipelines = await pipelinesOf(resolve(import.meta.dir, '../../..'), false), { withBasaltPublicSvg } = await import('../../../src/basalt/graph/public-staging.ts')
-  pipelines.select('current')
-  if (path !== 'public' && path !== 'basalt') throw Error('Unknown arm; choose public or basalt')
-  const within = path === 'basalt' ? withBasaltPublicSvg : run => run()
-  within(() => assertArm(pipelines, path, path === 'basalt' ? 'basalt' : 'current', () => renderMermaidSVG(template.replace('@@', 'arm'))))
-  const render = source => within(() => renderMermaidSVG(source))
-  for (let i = 0; i < Number(second ?? 60); i++) render(template.replace('@@', `p${i}`))
+  for (let i = 0; i < Number(second ?? 60); i++) renderMermaidSVG(template.replace('@@', `p${i}`))
 } else if (mode === 'summary' && first) {
   const profile = JSON.parse(readFileSync(first, 'utf8'))
   const frames = new Map(profile.nodes.map(node => [node.id, node.callFrame]))
@@ -50,6 +39,6 @@ if (mode === 'run') {
   print('self time by function', byFunction)
   print('self time by file', byFile)
 } else {
-  console.error('Usage: profile.mjs run [fixture] [renders] [public|basalt] | profile.mjs summary <file.cpuprofile> [rows]')
+  console.error('Usage: profile.mjs run [fixture|real:<id>] [renders] | profile.mjs summary <file.cpuprofile> [rows]')
   process.exit(2)
 }
