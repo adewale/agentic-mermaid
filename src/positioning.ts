@@ -14,7 +14,7 @@ import type { FamilyId } from './agent/types.ts'
 import { assessRenderedLayoutHardViolations } from './family-rubric.ts'
 import { LayoutCertificationError } from './layout/certification-error.ts'
 import type { UncertifiedLayoutReceipt } from './layout/uncertified-layout.ts'
-import { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
+import { authoredCause, finalFamilyReceipt, finalFamilyRefuses, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 export { finalFamilyReceipt, withFinalFamilyCheck } from './layout/final-family-policy.ts'
 import { retainGraphLayoutDecision, withGraphLayoutDecisionObserver, type GraphLayoutDecision } from './layout/backend.ts'
 import { layoutOptimization } from './layout/optimization-context.ts'
@@ -152,9 +152,14 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
       // Report layout safety draws drawable failures with an uncertified
       // receipt (merged with the graph candidate loop's); strict refuses.
       withFinalFamilyCheck(strategy, () => {
-        const view = descriptor.projectPositioned!({ positioned: result.positioned, options: projectionOptions })
-        const violations = assessRenderedLayoutHardViolations({ ...view, kind: familyId })
-        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned), result.authoredExtent)
+        const assess = (laid: FamilyLayoutResult) => {
+          const view = descriptor.projectPositioned!({ positioned: laid.positioned, options: projectionOptions })
+          return { view, violations: assessRenderedLayoutHardViolations({ ...view, kind: familyId }) }
+        }
+        const { view, violations } = assess(result)
+        const authored = result.authoredExtent
+        const cause = authored && (() => authoredCause(authored.fields, fields => !finalFamilyRefuses(request, assess(authored.atDefaults(fields)).violations)))
+        const uncertified = finalFamilyReceipt(request, strategy, violations, () => retainedProjections.set(result, view), () => graphUncertifiedReceipt(result.positioned), cause)
         if (uncertified) result.uncertifiedLayout = uncertified
         else delete result.uncertifiedLayout
       })

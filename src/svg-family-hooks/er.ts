@@ -5,9 +5,9 @@ import { projectErPositioned } from '../positioned-views/er.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 import { sceneLowering } from '../scene/drawing.ts'
-import { ER_METRICS } from '../basalt/families/er/model.ts'
 import { ErRouteGeometryError } from '../er/errors.ts'
 import { AuthoredGeometryError } from '../layout/authored-geometry-error.ts'
+import { authoredCause } from '../layout/final-family-policy.ts'
 import { configSpacing } from '../shared/config-spacing.ts'
 
 /** The ER SVG hooks: one definition for the complete renderer
@@ -21,11 +21,15 @@ export const ER_SVG_HOOKS = {
     try {
       return layoutResult(basaltLayout<PositionedErDiagram>('er', ctx))
     } catch (error) {
-      // Ranks the author set closer than ER's own gap can leave a relationship
-      // no corridor between its entities' frames.
+      // A blocked corridor is the authored rank gap's only when ER's own gap
+      // draws the same diagram; this path already refuses, and its drawing
+      // is never replaced.
       const gap = ctx.renderOptions.layerSpacing
-      if (!(error instanceof ErRouteGeometryError) || gap === undefined || gap >= ER_METRICS.layerSpacing) throw error
-      throw new AuthoredGeometryError([configSpacing(ctx.source.frontmatter, 'er', 'rankSpacing') === gap ? 'er.rankSpacing' : 'layerSpacing'], error)
+      if (!(error instanceof ErRouteGeometryError) || gap === undefined) throw error
+      const field = configSpacing(ctx.source.frontmatter, 'er', 'rankSpacing') === gap ? 'er.rankSpacing' : 'layerSpacing'
+      const { layerSpacing: _, ...renderOptions } = ctx.renderOptions
+      if (!authoredCause([field], () => (basaltLayout<PositionedErDiagram>('er', { ...ctx, renderOptions }), true)).length) throw error
+      throw new AuthoredGeometryError([field], error)
     }
   },
   projectPositioned: positionedView(projectErPositioned),

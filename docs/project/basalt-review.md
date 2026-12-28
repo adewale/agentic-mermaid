@@ -4960,7 +4960,27 @@ Both reviewers found sound: SVG and ASCII byte-identical to a812e3cb0 over 1,082
 - Suggested change: attribute only on evidence of cause: on the failure path, lay out once more with the named fields at their defaults and blame config only if that passes, otherwise rethrow the original error; at minimum name only the overflowing axis's field when below its default, drop `chartWidth`/`chartHeight` and per-point radii from Quadrant's attribution, and keep ER as INTERNAL_ERROR unless the default gap draws (see R58-3).
 - How to confirm: rows in `config-diagnostic-parity.test.ts`: the Quadrant source with `chartWidth: 2000` and the XYChart source with `height: 1000` report what they report without the key; the ER source at `rankSpacing: 89` reports no `origin: 'config'`. All fail at a44582a39; the existing `rankSpacing: 20`, `width: 12`, `height: 12` rows keep passing.
 
-Response:
+Response: fixed (introduced by af560c294). A config field is blamed only on
+evidence that it caused the refusal. A family that sizes its drawing from
+config (XYChart `width`/`height`, Quadrant `chartWidth`/`chartHeight`/
+`pointRadius`, when set) returns those fields with a way to lay the same
+diagram out again with some of them at their defaults. On an off-canvas-only
+final refusal, `authoredCause` lays it out with each field at its default, then
+all of them together, and names the fields whose defaults draw. When none does,
+the original refusal (INTERNAL_ERROR) stands. ER does the same for a blocked
+corridor: it names `er.rankSpacing` (or `layerSpacing`) only when ER's default
+gap draws the diagram. The R56-3 condition "below 90" is gone, and R58-3's
+reciprocal pair stays INTERNAL_ERROR at any gap. This is not a retry: the
+extra layouts (at most one per named field, plus one) run only on a render
+that already refuses, they are only evidence, and what is drawn or refused
+never changes. Two fields set when only one caused it name that one (`width:
+12` on the titled chart names only `xyChart.width`). Red → green: the
+`config-diagnostic-parity` rows Quadrant `chartWidth: 2000` and
+`pointRadius: 5` on `P: [1, 1] radius: 30`, XYChart `height: 1000` and
+`width: 700` with a long x-axis title, and ER `rankSpacing: 89` on the R58-3
+source report what they report without the key. All five fail at af560c294.
+The `rankSpacing: 20`, `pointRadius: 150`, `width: 12` and `height: 12` rows
+still pass. `src/svg-family-hooks/er.ts` is the only ER file touched.
 
 ### R58-2. Important. The canvas bound is per canvas, but the flowchart ASCII fallback keeps two canvases alive: an admitted `boxBorderPadding` still aborts
 

@@ -13,6 +13,7 @@ import {
 import { lowerXYChartScene } from '../xychart/renderer.ts'
 import { withAccessibilityObject } from '../shared/accessibility-directives.ts'
 import { familyParserLines } from '../shared/parser-source.ts'
+import { withoutKeys } from '../shared/config-value-rules.ts'
 
 /** The xychart SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
@@ -35,14 +36,15 @@ export const XYCHART_SVG_HOOKS = {
   layout: ctx => {
     const familyConfig = ctx.familyConfig as { config: ReturnType<typeof resolveXYChartConfig> } | undefined
     const familyAppearance = ctx.familyAppearance as { theme: ReturnType<typeof resolveXYChartTheme> } | undefined
-    const chart = applyResolvedXYChartConfig(
+    const config = familyConfig?.config ?? resolveXYChartConfig({})
+    const layout = (resolved: typeof config) => layoutResult(layoutXYChart(applyResolvedXYChartConfig(
       withFrontmatterTitle(withAccessibilityObject(parseXYChart(familyParserLines(ctx.source)), ctx.source.accessibility), ctx.source.frontmatter),
-      familyConfig?.config ?? resolveXYChartConfig({}),
+      resolved,
       familyAppearance?.theme ?? resolveXYChartTheme({}),
-    )
+    ), ctx.renderOptions, ctx.styleFace), { injectAccessibility: false })
     // The canvas is the configured width and height; it does not grow.
-    const authoredExtent = (['width', 'height'] as const).filter(key => familyConfig?.config[key] !== undefined).map(key => `xyChart.${key}`)
-    return layoutResult(layoutXYChart(chart, ctx.renderOptions, ctx.styleFace), { injectAccessibility: false, ...(authoredExtent.length ? { authoredExtent } : {}) })
+    const fields = (['width', 'height'] as const).filter(key => config[key] !== undefined).map(key => `xyChart.${key}`)
+    return { ...layout(config), ...(fields.length ? { authoredExtent: { fields, atDefaults: (unset: readonly string[]) => layout(withoutKeys(config, unset, 'xyChart.')) } } : {}) }
   },
   projectPositioned: positionedView(projectXyChartPositioned),
   lowerScene: scene(lowerXYChartScene),

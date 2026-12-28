@@ -63,9 +63,13 @@ export interface FamilyLayoutResult<TPositioned extends PositionedDiagram = Posi
   uncertifiedLayout?: import('../layout/uncertified-layout.ts').UncertifiedLayoutReceipt
   /** Authored config fields that fixed this drawing's extent, which does not
    * grow to fit its content (a chart's canvas size, a mark size the canvas
-   * keeps no room for). Content the final check finds off the canvas is then
-   * refused as theirs. */
-  authoredExtent?: readonly string[]
+   * keeps no room for), and this drawing laid out again with some of them at
+   * their defaults. Content the final check finds off the canvas is refused as
+   * theirs only when that layout passes (`authoredCause`). */
+  authoredExtent?: {
+    readonly fields: readonly string[]
+    readonly atDefaults: (fields: readonly string[]) => FamilyLayoutResult
+  }
 }
 
 /** Inputs available to a descriptor's one request-boundary normalizer. Public

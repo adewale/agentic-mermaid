@@ -141,6 +141,23 @@ describe('family config diagnostics have one schema-owned contract', () => {
     expect((thrown as Error).message).toContain(field)
   })
 
+  // A set field is blamed only when its default draws (R58-1): these refuse
+  // at default settings too, and report what they report without the key.
+  const refusals = (source: string) => verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR').map(warning => [warning.code, 'origin' in warning ? warning.origin : undefined])
+  const cornerPoint = 'quadrantChart\n  title P\n  x-axis Low --> High\n  y-axis Low --> High\n  P: [1, 1] radius: 30'
+  const longAxisTitle = `xychart-beta\n  title "Revenue"\n  x-axis "${'A long x-axis title '.repeat(5).trim()}" [Q1, Q2, Q3]\n  y-axis "USD" 0 --> 100\n  bar [45, 62, 80]`
+  const reciprocal = 'erDiagram\n  PERSON ||--|| CAR : "is"\n  CAR }o--|| PERSON : "of"\n  DRIVER |o--o| PERSON : "to"'
+  test.each([
+    ['quadrantChart.chartWidth', 2000, cornerPoint],
+    ['quadrantChart.pointRadius', 5, cornerPoint],
+    ['xyChart.height', 1000, longAxisTitle],
+    ['xyChart.width', 700, longAxisTitle],
+    ['er.rankSpacing', 89, reciprocal],
+  ] as const)('a refusal its default shares is not blamed on the field: %s %d', (field, value, body) => {
+    const [section, key] = field.split('.') as [string, string]
+    expect(refusals(configured(section, key, value, body))).toEqual(refusals(body))
+  })
+
   test('a State font size that grows the pseudo-states draws (R56-3)', () => {
     const source = configured('state', 'fontSize', 100, 'stateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> [*]')
     expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')).toEqual([])

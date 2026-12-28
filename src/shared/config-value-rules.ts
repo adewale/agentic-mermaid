@@ -78,3 +78,9 @@ export const clampedNumber = (expected: string, read: (value: unknown) => number
     return number === undefined || (number >= minimum && number <= maximum) ? undefined : Math.min(maximum, Math.max(minimum, number))
   },
 })
+
+/** `config` with the keys of `fields` (qualified `prefix` + key) unset, so its
+ * reader draws their defaults. */
+export function withoutKeys<T extends object>(config: T, fields: readonly string[], prefix: string): T {
+  return Object.fromEntries(Object.entries(config).filter(([key]) => !fields.includes(`${prefix}${key}`))) as T
+}

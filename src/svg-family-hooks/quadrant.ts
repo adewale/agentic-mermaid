@@ -6,6 +6,7 @@ import { resolveQuadrantVisualConfig } from '../quadrant/config.ts'
 import { layoutQuadrantChart } from '../quadrant/layout.ts'
 import { parseQuadrantChart, quadrantStatementEnds } from '../quadrant/parser.ts'
 import { familyParserLines } from '../shared/parser-source.ts'
+import { withoutKeys } from '../shared/config-value-rules.ts'
 import { lowerQuadrantScene } from '../quadrant/renderer.ts'
 import { withAccessibilityObject } from '../shared/accessibility-directives.ts'
 
@@ -19,15 +20,16 @@ export const QUADRANT_SVG_HOOKS = {
   }),
   layout: ctx => {
     const visual = (ctx.familyConfig as { visual?: ReturnType<typeof resolveQuadrantVisualConfig> } | undefined)?.visual ?? resolveQuadrantVisualConfig()
-    // The canvas keeps no room for a point past the plot, and a configured
-    // chart size does not grow.
-    const authoredExtent = (['chartWidth', 'chartHeight', 'pointRadius'] as const).filter(key => visual[key] !== undefined).map(key => `quadrantChart.${key}`)
-    return layoutResult(layoutQuadrantChart(
+    const layout = (resolved: typeof visual) => layoutResult(layoutQuadrantChart(
       withFrontmatterTitle(withAccessibilityObject(parseQuadrantChart(familyParserLines(ctx.source)), ctx.source.accessibility), ctx.source.frontmatter),
       ctx.renderOptions,
-      visual,
+      resolved,
       ctx.styleFace,
-    ), authoredExtent.length ? { authoredExtent } : {})
+    ))
+    // The canvas keeps no room for a point past the plot, and a configured
+    // chart size does not grow.
+    const fields = (['chartWidth', 'chartHeight', 'pointRadius'] as const).filter(key => visual[key] !== undefined).map(key => `quadrantChart.${key}`)
+    return { ...layout(visual), ...(fields.length ? { authoredExtent: { fields, atDefaults: (unset: readonly string[]) => layout(withoutKeys(visual, unset, 'quadrantChart.')) } } : {}) }
   },
   projectPositioned: positionedView(projectQuadrantPositioned),
   lowerScene: scene(lowerQuadrantScene),
