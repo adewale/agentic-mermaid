@@ -4674,7 +4674,7 @@ Both reviewers found sound: edge names agree across SVG data-id, layout JSON, AS
 - Suggested change: in `edgeSelectorIndices`, set every full occurrence selector `A->B#k` first, then each alias `A->B` only where unset, then authored ids as now. A copy with this order gave 0 duplicates and 0 misresolutions over 20,000 and 50,000 random graphs. It changes which edge `remove_edge "A->B#1"` reaches on this source (edge 2, the one the surfaces name); state that and pin it.
 - How to confirm: the row `{ source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] }` in the "every surface names an edge alike" table of `src/__tests__/builtin-family-layout-backends.test.ts` (it checks layout JSON and ASCII regions too), and a property of `edgePublicIds` at its owner over node names containing `#k`: names unique and `edgeSelectorIndices(edges).get(name) === index`. Both fail at b8004293c.
 
-Response:
+Response: fixed on basalt/edge-names in f2a39f666 (introduced for SVG and ASCII by 81821e139, as stated; the layout JSON duplicate and the misresolving selector were on the base). `edgeSelectorIndices` sets every occurrence selector first, then each alias only where its spelling is free, then authored ids. On `A -->|first| B`, `A -->|second| B`, `A -->|to B#1| B#1`, `remove_edge "A->B#1"` removed the edge to `B#1` before and removes the second A->B edge now; `A->B#1#0` removes the edge to `B#1` (pinned in `edge-selector-contract.test.ts`). The suggested table row and a property of `edgePublicIds` (names unique, each selecting its own edge, over node names ending in `#k`, with the reduced graph as an example) fail at d03147683 (81821e139 merged with ac5f8a790; b8004293c is not on the remote) and pass after. Real input: 0.
 
 ### R53-2. Minor. One public edge name is recomputed by 14 consumers with six spellings of the held-id set
 
@@ -4684,7 +4684,7 @@ Response:
 - Suggested change: compute once per graph (Basalt: a `publicId` on the edge presentation row read by the three Basalt sites; elsewhere `graphEdgePublicIds(graph)` / `positionedGraphEdgePublicIds(positioned)` deriving the held set); make `held` required or private; correct the comment.
 - How to confirm: no call site builds a held set; the name table passes unchanged.
 
-Response:
+Response: fixed on basalt/edge-names in 4d1e94ddf. `graphEdgePublicIds(graph)` and `positionedGraphEdgePublicIds(positioned)` derive the held ids; `edgePublicIds` takes node and group ids with no default. Basalt computes the names once per graph in the route model and holds each on the edge's presentation row as `publicId`, read by candidate reads, contract lanes and the SVG writer; Swimlane supplies it on its drawing rows. No call site builds a held set; the production.ts comment is corrected. SVG, certificate, layout JSON, ASCII text and regions, and verify are byte-identical to f2a39f666 on the 656 real diagrams.
 
 ### R53-3. Minor. `graphEdgeOccurrences` duplicates `connectorOccurrences`, documents the replaced rule, and its held check is unreachable for C4
 
@@ -4694,7 +4694,7 @@ Response:
 - Suggested change: make `connectorOccurrences` generic over the reference type and call it from C4 with `publicId: edge => edge.id!`; delete `graphEdgeOccurrences` and `c4BoxIds`.
 - How to confirm: `graphEdgeOccurrences` gone; C4 SVG digest unchanged.
 
-Response:
+Response: fixed on basalt/edge-names in 0099e0cd5. `connectorOccurrences` is generic over the reference type; C4 passes each relationship's allocated id; `graphEdgeOccurrences` and `c4BoxIds` are deleted. C4 SVGs are unchanged (the corpus digest is unchanged by R53-2..5, ea5180c20df5db26, and no C4 real diagram is among the changed SVGs).
 
 ### R53-4. Minor. The design doc still describes the deleted LayerReuse tables
 
@@ -4703,7 +4703,7 @@ Response:
 - Suggested change: delete the bullet, or say candidates share no layering or slot work (decision 88).
 - How to confirm: `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
-Response:
+Response: fixed on basalt/layer-reuse. The bullet now says candidates share no layering or slot work, each attempt ordering its own ranks and planning its own slots (decision 88); `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
 ### R53-5. Minor. An unnamed inline label's data-id is spelled by both the writer and the paint recorder
 
@@ -4712,7 +4712,7 @@ Response:
 - Suggested change: one exported helper (for example `inlineLabelDataId(ownerId, index)`) used at both sites.
 - How to confirm: the two literals are gone; the paint-certification row for an unnamed inline label passes.
 
-Response:
+Response: fixed on basalt/edge-names in fe9cffdf5. `inlineLabelDataId(ownerId, index)` in `src/scene/identity.ts` is called by the SVG writer and the paint inspection; the two literals are gone and the unnamed-inline-label paint-certification test passes unchanged.
 
 ## Round 54 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover cecadd0a4 (R52-1 and R52-5 fixes), against basalt-backend 012d9dba2
 
@@ -5362,5 +5362,49 @@ Response:
 - Evidence: both reviewers.
 - Suggested change: one owner: `parseAccessibilityDirective` returns a comment suffix separately from a statement suffix, so every family reader treats it as a comment by construction (Kanban then needs no special case).
 - How to confirm: a Kanban row: the source renders, writes as the own-line comment, no `COMMENT_DROPPED`. Fails at d19da57dc.
+
+Response:
+
+## Round 66 (pre-merge for basalt/kit-cutover, and the scheduled round) — 2026-12-28: candidate 5cc77688d = basalt-backend a41e487ba + basalt/kit-cutover 822cc52f9 (integrator's local merge); scope: kit-cutover 2166abebf and 880ead16b (`git diff 4943c5661 822cc52f9` less the backend merge), and on basalt-backend the R63 fixes (`git diff ea4ffdb96 b098da40e`) with the resolutions in 0158b15b0, f39c4c7d0 and 822cc52f9
+
+Both reviewers found sound: verify no longer throws on Sequence or Journey hostile text (22 throws at 4943c5661 fixed, none new; a `hostileTextArb` fuzz over every family across verify, describe and the typed body leaves only R66-3); the request-local Class reading (keyed by text and hook, cleared at the outermost request; output identical with the cache disabled and to the cacheless 4943c5661); the `statements` hook (17 Sequence packed and `endColumn` edge cases, Class, C4, Block: nothing lost, moved or duplicated apart from R66-2); no leak through the unused-style sink in fragment parses; the per-render terminal budget (no terminal render nests in another; resetting at the end of `executeInSandbox` cannot drop state a later step needs; only `execute` runs in-process); the 2,000,000-cell child-process test; `paintNodeBox` ownership in Flowchart, State, Swimlane, subgraph and special shapes in both glyph sets; every descriptor hook key set at the candidate is a superset of both parents'; `src/basalt` unchanged at 24,253 lines. Four findings proposed, all survived cross-examination and the integrator's check; four logged.
+
+### R66-1. Important. The sandbox resets two named globals after a timeout, not request scope: a timed-out verify leaves certification asked for the rest of the process
+
+- Where (5cc77688d): `src/mcp/sandbox.ts:66-77` (`resetRequestScopedState` calls only `resetTerminalCellBudget` and `resetRequestLocalCaches`); `src/shared/certification-ask.ts:9-22` (`let asked`, restored only in `finally`); consumers `src/shared/graphical-output.ts:44-46`, `src/ascii/index.ts:399`, `src/agent/family-layouts.ts:150,174`.
+- Claim: R63-1's Response says `executeInSandbox` closes request-scoped module state, but it lists two of at least ten module scopes kept the same way (a module `let` restored in `finally`, which the vm watchdog skips). When an `execute` times out inside `mermaid.verifyMermaid` (run under `withCertificationAsked('refuse')`), `asked` stays `'refuse'`, and since `withCertificationAsked` keeps `'refuse'` over a previous `'refuse'` it never clears: every later host render and `execute` computes certificates and refuses a drawing whose paint proof fails, which drew before the timeout, until restart. Also seen stale: `keeping` (`src/output-cache.ts:69-77`) and `active` (`src/layout/optimization-budget.ts:36-41`); by reading: parser observation `active`, `scoped` in `src/render-options-snapshot.ts:142-146`, render stages, deferred projection `loweringDepth`. Present before R63 (`asked` unchanged at ea4ffdb96); the R63-1 fix did not close the class it claims. Real input: 0 (all 179 layout-compare fixtures draw under a stale `'refuse'`); stale certificates cost nothing measurable; a stale optimization budget changed no SVG or receipt on 80 fixtures.
+- Evidence: Reviewer B, 3 of 3 runs, `review/b/stale2.ts` under `ulimit -v 3000000`: the 70-node `stroke-width:120px` source from `output-cache.test.ts:355` draws on the host and through `execute`; one `executeInSandbox('mermaid.verifyMermaid(<900-edge tree>).ok', { timeoutMs: 1200 })` gives `EXECUTE_TIMEOUT`; the same render then throws `PaintLayoutCertificationError` on the host and in a later `execute`. Reviewer A reproduced it and read `currentCertificationAsk() === 'refuse'` after the timeout; terminal output still works.
+- Suggested change: request scope owns its reset: one registry beside `RequestLocalMap` in `src/shared/request-local.ts` (for example `onRequestReset(fn)`) that every module-level request scope registers with (certification ask, verify keeping, optimization budget, parser observation, staged-renderer scope, render stages, deferred projection depth, terminal cell budget), and `executeInSandbox` calls that one reset. The root alternative is to run `execute` in the supervised renderer process like the other layout tools, so a timeout ends the state with the process.
+- How to confirm: in `src/__tests__/agent-mcp.test.ts`, one `execute` of `mermaid.verifyMermaid(<900-edge tree>)` at `timeoutMs: 1200` gives `EXECUTE_TIMEOUT`, then an `execute` of `mermaid.renderMermaidSVG(<the 70-node source>)` gives `ok: true`. Fails at 5cc77688d.
+
+Response:
+
+### R66-2. Important. A refusing statement reader makes every colonless `accTitle`/`accDescr` line a directive, so an ER diagram silently loses an entity or a relationship
+
+- Where (5cc77688d): `src/shared/accessibility-colon.ts:36` (`readOr(() => family.statements!(lines, ends), [])` reads a refusal as "no statements") and `:79` (`own: here.length > 0 && …`); trigger `src/er/parser.ts:848` (`erStatements` → `findErStatements` refuses a control-character entity in an attribute comment) asked on raw text from `src/mermaid-source.ts:683` (`grammarAccessibilityEdits`), which the render accepts after global cleanup.
+- Claim: one unrelated refused line turns every colonless accessibility line in the source into the directive, including a line inside a multi-line quoted ER comment, and a colon is written into the text the renderer reads: the render draws a different diagram. At kit-cutover 4943c5661 a refusal left every line as the family's; 880ead16b reintroduced the loss. basalt-backend a41e487ba (without `accessibility-colon.ts`) gives the same lost output, so the merge does not make the backend worse, but the kit-cutover fix of this class is undone. Lost content, an invariant break; real input 0.
+- Evidence: both reviewers: `erDiagram\nA {\n  string x "first\naccTitle y"\n}\nB {\n  int n "tab&#9;here"\n}` draws A with its comment and B at 4943c5661; at 5cc77688d the SVG title is `y"`, B is gone, A gains an attribute `here"`, and verify reports UNSUPPORTED_SYNTAX at lines 4 and 7. `…"c&#9;d"\n}\naccTitle ||--o{ B : has` loses the relationship, which becomes the title. Disabling the reading cache changes nothing.
+- Suggested change: a refusal is not "no statements": `readOr(..., null)` (cached too), and `colonlessAccessibilityLines` returns `found: []` on a refusal, so the family's own parse reports it, as at 4943c5661. Reviewer A applied this (about six lines) in a scratch copy: 10,980 accessibility-mix sources across Sequence, Class, C4, ER, Block, Flowchart, State, Kanban, Mindmap, Journey and Gantt match 4943c5661 apart from the 24 intended Journey verify fixes.
+- How to confirm: a row at the colon-writing boundary beside the `accTitle Sales` ER rows: the source above draws entity B and has no `<title>`. Fails at 5cc77688d.
+
+Response:
+
+### R66-3. Minor. Describing a Block diagram as JSON or a tree throws on a label entity, including a source that renders
+
+- Where (5cc77688d): `src/agent/stable-family-source-hooks.ts:48` → `blockDisplayText` (`src/block/text.ts:12`, `src/mermaid-entity-display.ts:51`).
+- Claim: `block\nA["&#1;"]` renders, verifies clean and parses, but `describeMermaidSource(src, { format: 'json' })` and `describeMermaidTree` throw "Block label entity must display printable text"; `block\nA["#1;"]` and `block\n  A\naccTitle #1;` (render refused) throw MermaidSyntaxError there too. Block is the only family whose describe throws under the hostile-text fuzz. Present at a41e487ba (the call dates from ff61af10f); the same class as the describe throw the lane is folding in. Real input 0.
+- Evidence: both reviewers.
+- Suggested change: describe never throws on text a reader refuses: use the stored authored label, or read it as `readOr` does for verify, at the Block tree projection.
+- How to confirm: `block\nA["&#1;"]` and `block\nA["#1;"]` in a describe-total check (the validator fuzz examples): they return JSON. Throw at 5cc77688d.
+
+Response:
+
+### R66-4. Minor. ER: verify reports RENDER_FAILED for an attribute comment the default render draws
+
+- Where (5cc77688d): ER attribute comments holding `&#1;`, `&#27;` and similar: global cleanup decodes them to a control character before ER's entity check; verify's scene validation refuses it ("text: contains a control character"); the default writer draws `?`; `layoutSafety: 'strict'` refuses.
+- Claim: `erDiagram\nA {\n  string x "c&#1;d"\n}` draws `c?d` with `renderMermaidSVG`, while `verifyMermaid` gives `ok: false` with RENDER_FAILED: our surfaces disagree, against the "render succeeds ⇒ no render-failure finding" property 2166abebf extended (its ER template reaches relation labels, not attribute comments). Present at a41e487ba and 4943c5661. Real input 0.
+- Evidence: both reviewers, at three revisions.
+- Suggested change: one judgement for control characters in ER text: the attribute-comment reader refuses the decoded control character as it does `#1;`, so render and verify agree.
+- How to confirm: the source in `VERIFY_EXAMPLES.er` in `src/__tests__/property-validator-surface-fuzz.test.ts`. Fails at 5cc77688d.
 
 Response:

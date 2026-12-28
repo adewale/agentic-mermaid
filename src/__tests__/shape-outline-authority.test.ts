@@ -410,7 +410,7 @@ describe('canonical shape outline authority', () => {
     positioned.edges[0]!.points[positioned.edges[0]!.points.length - 1] = { x: target.x, y: target.y }
     expect(auditRouteContracts(positioned, source)).toContainEqual({
       code: 'ROUTE_SHAPE_MISANCHOR',
-      edge: 'A->B#0',
+      edge: 'A->B',
       node: 'B',
     })
   })

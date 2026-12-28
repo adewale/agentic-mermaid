@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 18:40 UTC, by the integrator (owner's
+Updated 28 December 2026, about 19:35 UTC, by the integrator (owner's
 session). Decisions 1-95 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -97,6 +97,12 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 28 December, 19:35: `basalt/layer-reuse` `04e693985` with `basalt/edge-names`
+    `aada19786` (round 53 and its fixes; pushed by the construct lane on the owner's yes in its
+    session): every surface names a graph edge by one public name computed once per graph, and
+    the cross-candidate LayerReuse is deleted (decision 88). `FROZEN` is `ea5180c20df5db26`
+    (edge `data-id` spellings only, as round 53 reviewed). Lane check on the merge: digest,
+    heap (Basalt keeps 1.5 KB a render less than public) and 232 test files (10,725) pass.
   - Merged 28 December, 18:40: `basalt/engine-errors-2` `b098da40e` (rounds 56, 58, 60, 63 and
     their fixes): one terminal budget of 2,000,000 placed cells per render, charged for every
     document a render draws and scoped per render (the MCP sandbox resets request-scoped state

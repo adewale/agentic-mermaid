@@ -15,7 +15,7 @@ import { translateGraphOriginGeometry } from '../../layout/route-geometry.ts'
 import { labelRectangle } from '../../shared/edge-label-geometry.ts'
 import { graphGroupHeaderFromBlock, routeEntersOrLeavesGroup } from '../../graph-group-header.ts'
 import { layoutHeaderRouteFindings } from '../../layout/final-geometry-read.ts'
-import { positionedEdgeWarningIds } from '../../shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from '../../shared/edge-selectors.ts'
 import type { UncertifiedLayoutReceipt } from '../../layout/uncertified-layout.ts'
 import type { RouteDrawingInputs } from '../graph/route/model.ts'
 import { transferConstructedBundleRoute } from '../../layout/bundle-routes.ts'
@@ -214,8 +214,8 @@ class SwimlaneGeometry {
     }
   }
   #finish(read: SwimlaneFinalRead<Node, Group, Edge>, style: ResolvedRenderStyle, safety: SwimlaneOptions['layoutSafety']): SwimlaneGeometry {
-    const { width, height, nodes, groups, edges, title, fields, uncertified } = assembleSwimlaneFinal(read, safety, ({ groups, edges }) => {
-      const warnings = positionedEdgeWarningIds(edges)
+    const { width, height, nodes, groups, edges, title, fields, uncertified } = assembleSwimlaneFinal(read, safety, ({ nodes, groups, edges }) => {
+      const warnings = positionedGraphEdgePublicIds({ nodes, groups, edges })
       return layoutHeaderRouteFindings<Node, Edge, Group, never>({ groups, edges, warnings: () => edge => warnings.get(edge)!, concurrency: group => group.concurrencyRegion,
         header: group => this.#header(group), groupWidth: group => this.frame(group).width, groupId: group => group.id, edge: edge => edge, points: edge => this.points(edge), sideHeader: group => group.sideHeader,
         entersOrLeaves: (group, start, end) => routeEntersOrLeavesGroup(this.frame(group), start, end), children: group => group.children,
@@ -277,9 +277,10 @@ class SwimlaneGeometry {
       return at
     }
     for (const value of final.groups) this.#groupRoots.push(group(value))
-    const edges = final.edges.map(presentation => {
-      const row = this.#edge(presentation)
-      return { owner: row.owner!, from: row.from!, to: row.to!, path: row.path!, label: row.label, labelPositionPresent: row.labelPresent, presentation, labelBlock: presentation.labelBlock }
+    const publicIds = positionedGraphEdgePublicIds(final)
+    const edges = final.edges.map(edge => {
+      const row = this.#edge(edge), presentation = { ...edge, publicId: publicIds.get(edge)! }
+      return { owner: row.owner!, from: row.from!, to: row.to!, path: row.path!, label: row.label, labelPositionPresent: row.labelPresent, presentation, labelBlock: edge.labelBlock }
     })
     this.#drawing = { geometry, identities: this.identities, nodes, groups, edges, notes: [],
       point: at => this.point(at),

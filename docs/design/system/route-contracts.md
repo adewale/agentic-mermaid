@@ -935,12 +935,10 @@ replaced the old layout's `LAYOUT_PIPELINE` manifest (decision 78).
   rechecks the seated axes before considering other ports, since centring one
   lane can consume its neighbour's clearance. Mixed ranks and unsupported or
   failed plans use the general passes.
-* **Alternatives within one layout.** The layered backend can reuse complete
-  ordered rank assignments in unchanged scopes (including compound children)
-  and deterministic, unsplit slot plans in equal routing gaps. Bounded tables
-  hold indices and slot numbers only. Each attempt binds its own nodes and
-  emits its own routes. The tables expire with the candidate search. This
-  does not provide incremental layout across document edits.
+* **Alternatives within one layout.** Candidates share no layering or slot
+  work: each attempt orders its own ranks, plans its own slots, binds its own
+  nodes and emits its own routes (decision 88). This does not provide
+  incremental layout across document edits.
 * **Intermediate scores.** Terminal orders are compared on private route
   copies before publishing the winner. Pass budgets retain crossing totals
   for unchanged routes and count touched pairs before and after sparse edits.

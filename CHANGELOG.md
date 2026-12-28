@@ -9,6 +9,25 @@ read **Breaking changes** before upgrading.
 
 ### Breaking changes
 
+- **A Flowchart, State, Swimlane or Agentflow edge without an author's id has
+  one name everywhere.** The SVG `data-id`, paint certificate findings,
+  `verifyMermaid` warnings and ASCII/Unicode regions now name it as layout JSON
+  and the edit operations always did: `A->B` for the first edge from `A` to
+  `B`, then `A->B#1`, `A->B#2`. An authored id (`A e1@--> B`) is kept unless a
+  node or subgraph has it, or an earlier edge has it. Before, the SVG and
+  certificate said `edge:A->B#0`, ASCII said `edge#3:A->B` (counted over all
+  edges), Swimlane ASCII said `A->B#3`, and `verifyMermaid` said `A->B#0`.
+  Over the 656 real diagrams, layout JSON and the drawn ASCII text are
+  unchanged; 174 SVGs and their certificate digests, and the ASCII region ids
+  (and bundle names built from them) of the same 174, change only in these
+  names; 21 `verifyMermaid` results
+  change only `A->B#0` to `A->B`. Architecture edges keep their ids.
+  A node id may end in `#<digits>`: beside `A --> B`, `A --> B` and
+  `A --> B#1`, the name `A->B#1` now selects the second A->B edge in every
+  edit operation and layout hint, as every surface names it, and the edge to
+  `B#1` is `A->B#1#0`. Before, `A->B#1` selected the edge to `B#1`, the SVG
+  wrote that name twice and the ASCII render threw.
+
 - **Default CLI and MCP render output no longer carries a layout certificate.**
   A render computes its paint or terminal certificate only when a caller
   asks, so `am render --json` (every format, ASCII and Unicode included,
@@ -823,6 +842,17 @@ read **Breaking changes** before upgrading.
   class's other members and namespace; a member without a colon or `;` is
   still written like its sibling lines. 4 real diagrams in the quality corpus
   were affected.
+
+- **A paint certificate names what it found by the drawing's own names.** Its
+  issues, and the `LAYOUT_UNCERTIFIED` targets `verifyMermaid` reads from them,
+  named an edge the author gave an id (`A e1@--> B`) by an internal id
+  (`edge:A->B#0`), where the SVG, layout and ASCII all say `e1`; a C4
+  relationship and an inline connector label read the same way. Each is now
+  named by the `data-id` the certified SVG writes for it. Where two parts
+  would share one `data-id`, they keep the internal ids that tell them apart.
+  One real diagram's certificate changes: the hand-drawn C4 example on the
+  official C4 page, whose three relationship issues now say `c4-rel-1` to
+  `c4-rel-3`.
 
 - **An ER diagram keeps its layout when it is rendered again in the same
   process.** Moving a finished ER drawing could also move a connection point
