@@ -1516,7 +1516,9 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
 })
 
 test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
-  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
+  // Source cannot give a card a subgraph's id, so the layout below does: the
+  // certificate must not take that card for the route's own end.
+  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nY\nend\np ||--|| q : contains'
   const family = getFamily('er')!
   const throughCard = (positioned: PositionedErDiagram) => {
     const card = positioned.entities.find(entity => entity.id === 'q')!, points = positioned.relationships[0]!.points
@@ -1540,6 +1542,7 @@ test('final ER certification rejects a group route corrupted through a same-name
   const installed = basaltFamily<PositionedErDiagram>('er')
   installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
     const positioned = installed.layout(context)
+    positioned.entities.find(entity => entity.id === 'Y')!.id = 'q'
     positioned.relationships[0]!.points = throughCard(positioned)
     return positioned
   } })

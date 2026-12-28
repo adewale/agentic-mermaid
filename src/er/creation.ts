@@ -9,8 +9,9 @@
 //   - the first statement that names an entity creates it: a declaration
 //     (bare, aliased, or with attributes) or either end of a relation, first
 //     end first. Here, unlike upstream, a `style` line creates one too;
-//   - a relation end that names a subgraph opened before it is that
-//     subgraph's boundary, not an entity;
+//   - an id any `subgraph` header opens is that subgraph wherever it is
+//     written, never an entity: a relation end is its boundary, and a
+//     declaration or `style` line creates and places nothing;
 //   - the first alias an entity is given is its alias (erDb.addEntity);
 //   - each subgraph lists what its own body names (declarations, both ends of
 //     each relation, and each nested subgraph's id), and the first subgraph
@@ -47,10 +48,10 @@ export interface ErCreationFold {
   close(): void
   /** The innermost open subgraph, if any. */
   readonly innermost: string | undefined
-  /** A declaration names an entity, perhaps with an alias. */
+  /** A declaration names an entity, perhaps with an alias, or a subgraph. */
   declare(id: string, alias?: string): void
-  /** A relation end names an entity, or the boundary of a subgraph opened
-   * before it; true when it is an entity. */
+  /** A relation end names an entity, or the boundary of a subgraph; true when
+   * it is an entity. */
   relationEnd(id: string, alias?: string): boolean
   /** A `style` line names an entity: it creates it and places nothing. */
   style(id: string): void
@@ -60,7 +61,9 @@ export interface ErCreationFold {
   finish(): ErPlacement
 }
 
-export function createErCreationFold(): ErCreationFold {
+/** `subgraphs` are the ids of every subgraph the source opens. */
+export function createErCreationFold(subgraphs: Iterable<string>): ErCreationFold {
+  const subgraphIds = new Set(subgraphs)
   const order: string[] = []
   const created = new Set<string>()
   const alias = new Map<string, string>()
@@ -70,9 +73,10 @@ export function createErCreationFold(): ErCreationFold {
   const kept = new Map<string, string[]>()
   const membership = createSubgraphMembership()
   const create = (id: string): void => {
-    if (!created.has(id)) { created.add(id); order.push(id) }
+    if (!subgraphIds.has(id) && !created.has(id)) { created.add(id); order.push(id) }
   }
   const name = (id: string, given?: string): void => {
+    if (subgraphIds.has(id)) return
     create(id)
     if (given !== undefined && !alias.has(id)) alias.set(id, given)
     stack.at(-1)?.names.push(id)
@@ -95,9 +99,8 @@ export function createErCreationFold(): ErCreationFold {
     },
     declare: name,
     relationEnd(id, given) {
-      if (openedIds.has(id)) return false
       name(id, given)
-      return true
+      return !subgraphIds.has(id)
     },
     style: create,
     created: id => created.has(id),

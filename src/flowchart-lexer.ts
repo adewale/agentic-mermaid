@@ -394,6 +394,19 @@ export function scanFlowchart(text: string): FlowchartScan {
   return lex(text, 0, false, false)
 }
 
+/** A statement's scan in which the first `"` in a shape's text is text when
+ * the shape stays open to the statement's end, as the line coalescer and
+ * Flowchart's node reader read it (`A["x]@{ … }` and `A[x"]@{ … }` are a
+ * shape and a metadata block). For AgentFlow, which classifies metadata
+ * before Flowchart reads the statement; `parseMermaid` keeps
+ * `scanFlowchart`'s separators. */
+export function scanFlowchartOpenLabelQuoteAsText(text: string): FlowchartScan {
+  const scan = lex(text, 0, false, false)
+  const shape = scan.regions.findIndex(region => region.parent === -1 && region.kind === 'shape' && !region.closed)
+  const quote = shape < 0 ? undefined : scan.regions.find(region => region.kind === 'string' && region.parent === shape)
+  return quote ? lex(text, 0, false, false, quote.start) : scan
+}
+
 /** The region that opens at `at` (a `"`, `|`, `[`, `(`, `{` or `>`), lexed
  * only as far as it extends; undefined when nothing opens there. */
 export function flowchartRegionAt(text: string, at: number): FlowchartRegion | undefined {

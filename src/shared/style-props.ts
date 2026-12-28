@@ -121,12 +121,17 @@ const GRAPH_LINES: readonly DrawnLineProperty[] = ['stroke-width']
 interface StyledGroup { id: string; children: readonly StyledGroup[] }
 const hasGroup = (groups: readonly StyledGroup[], id: string): boolean => groups.some(group => group.id === id || hasGroup(group.children, id))
 
+interface ClassLikeStyled { id: string; className?: string; inlineStyle?: Readonly<Record<string, string>> }
+
 export function checkAllClassLikeAuthoredStyles(
   classDefs: ReadonlyMap<string, Readonly<Record<string, string>>>,
-  nodes: readonly { id: string; className?: string; inlineStyle?: Readonly<Record<string, string>> }[],
+  nodes: readonly ClassLikeStyled[],
+  /** Frames, which take a class or `style` but never `default`. */
+  groups: readonly ClassLikeStyled[] = [],
 ): void {
-  for (const [name, style] of classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => name === 'default' ? nodes.length > 0 : nodes.some(node => graphClassNames(node.className).includes(name)), ['stroke-dasharray'])
-  for (const node of nodes) checkedAuthoredStyle(node.inlineStyle, `style ${node.id}`)
+  const styled = [...nodes, ...groups]
+  for (const [name, style] of classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => name === 'default' && nodes.length > 0 || styled.some(item => graphClassNames(item.className).includes(name)), ['stroke-dasharray'])
+  for (const item of styled) checkedAuthoredStyle(item.inlineStyle, `style ${item.id}`)
 }
 
 export type MutableStyleParseResult =

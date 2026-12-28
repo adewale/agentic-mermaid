@@ -30,18 +30,18 @@ export function writeGrammarText(value: string, reserved = '', keyword?: RegExp,
   return written
 }
 
-export function readGrammarAccessibility(value: { title?: string; descr?: string }): { title?: string; descr?: string } {
+export function readGrammarAccessibility(value: { title?: string; descr?: string }, additionalEscapes = ''): { title?: string; descr?: string } {
   return {
-    ...(value.title !== undefined ? { title: readGrammarText(value.title) } : {}),
-    ...(value.descr !== undefined ? { descr: readGrammarText(value.descr) } : {}),
+    ...(value.title !== undefined ? { title: readGrammarText(value.title, additionalEscapes) } : {}),
+    ...(value.descr !== undefined ? { descr: readGrammarText(value.descr, additionalEscapes) } : {}),
   }
 }
 
-export function readAuthoredGrammarAccessibility(value: { title?: string; descr?: string }): { title?: string; descr?: string } {
+export function readAuthoredGrammarAccessibility(value: { title?: string; descr?: string }, additionalEscapes = ''): { title?: string; descr?: string } {
   return readGrammarAccessibility({
     ...(value.title !== undefined ? { title: readGrammarAuthoredText(value.title) } : {}),
     ...(value.descr !== undefined ? { descr: readGrammarAuthoredText(value.descr) } : {}),
-  })
+  }, additionalEscapes)
 }
 
 export function grammarAccessibilityFields(value: { accessibilityTitle?: string; accessibilityDescription?: string }) {

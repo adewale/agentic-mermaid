@@ -4381,7 +4381,13 @@ Decision 94(2) (Use Case takes `classDef default`) and 94(4) (the silent style-l
 - Suggested change: in ER `class` and `style`, look up groups before entities; record the class or style on the group and project it to the group's inline style, as Flowchart subgraphs do; never mint an entity for a group id.
 - How to confirm: rows at the ER reader/verify boundary: with `subgraph G ... end` plus `class G hot` or `style G fill:#ff0000`, the SVG has exactly one `data-id="G"`, the group carries the paint, and `verify` reports nothing for the line; both rows fail at 31777f648.
 
-Response:
+Response: fixed. A `class`, `style` or classed relationship end naming a
+subgraph styles its frame: fill, border and title colour, and the border's
+width in routing and captions. No `style` line creates an entity for a
+subgraph's id. The typed body, writer and terminal report follow, and a class
+inside its own subgraph is reported, since Mermaid applies one only after
+`end`. Left as they are: a declaration (`G`, `G:::hot`, `G { … }`), or a
+relationship written above the subgraph, still draws an entity with that id.
 
 ### R47-2. Minor. The Swimlane and Agentflow `linkStyle` check is a partial copy of Flowchart's rule: it misses opaque Swimlane bodies and a `linkStyle` written before its link
 
@@ -4391,7 +4397,10 @@ Response:
 - Suggested change: one source-order rule: export `linkStyleIndexWarnings`, call it for Swimlane (opaque and typed) on `swimlaneFlowchartSource`, give it a link-counting reader parameter for Agentflow (its source is not Flowchart text), and delete `linkStylePastEndWarnings`; warnings carry a line as Flowchart's do.
 - How to confirm: rows in the new table of `src/__tests__/authored-style-color-admission.test.ts` for the opaque Swimlane source and the two "before its link" sources, expecting `UNSUPPORTED_SYNTAX`; all three fail at 31777f648.
 
-Response:
+Response: fixed. One source-order rule, `linkStyleIndexWarnings`, serves
+Flowchart, Swimlane (typed and opaque) and Agentflow, whose links it
+counts through a reader argument. `linkStylePastEndWarnings` is gone, and the
+new warnings name their line.
 
 ## Round 48 (pre-merge, decision 93(1)) — 2026-12-28: basalt/invariant-breaks 46a6ca2af, against basalt-backend 5ee88b8dc
 
@@ -4405,7 +4414,7 @@ Decision 94(5): the invariant breaks `reader-diff` found on generated input. Bot
 - Suggested change: read the block through `readAgentflowMetadata` wherever Flowchart's node reader finds it, and delete the rebuild loop. Not by changing `scanFlowchart` globally: cross-examination showed `parseMermaid` takes its `;` separators from it (`flowchartStatementSpans`, `:597`), so ending an unclosed string at `]` would re-read `A["x]; B[y]` as two statements, and a later closing quote (`A["x] --> B\nC --> D"]`) is one label in ours and in Mermaid. Scope it to AgentFlow (locate the block where Flowchart's node reader stops), or refuse the statement with a syntax error ("unclosed quote before AgentFlow metadata") rather than drop keys.
 - How to confirm: rows in the new `test.each` of `src/__tests__/agentflow.test.ts`: `ok["Acc]@{ shape: tool, instruction: "x" }` gives role `tool` and metadata `{shape: 'tool', instruction: 'x'}` before and after `serializeMermaid` (or a named refusal); `ok["Acc]@{ img: "...", w: 60, h: 40 }` keeps `w` and `h`. Both fail at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. The AgentFlow reader now scans each statement with `scanFlowchartOpenLabelQuoteAsText` (`src/flowchart-lexer.ts`): where a shape stays open to the statement's end, the first `"` in its text is text, as the line coalescer and Flowchart's node reader read it, so `ok["Acc]@{ … }` and `ok[Acc"]@{ … }` are a shape and a metadata block that goes through `readAgentflowMetadata` whole. The rebuild loop is deleted. Where a shape is still open before a `@{` after that reading (`ok["<br>("Clean?"]@{ … }`, which Mermaid rejects), the statement is refused as "Unclosed quote before AgentFlow metadata" (new row in the refusal table). `scanFlowchart`, and so `parseMermaid`'s separators, are unchanged; only AgentFlow calls the new scan. `shape: tool, instruction: "x"` gives role `tool` and both keys after either shape, `img`, `w`, `h` all stay, and `label` stays in the metadata, before and after `serializeMermaid`; the four new rows of the `test.each` fail at 46a6ca2af.
 
 ### R48-2. Important. Treeview: a box-drawing character in a multi-line `accDescr` still writes output Mermaid rejects
 
@@ -4415,7 +4424,7 @@ Response:
 - Suggested change: escape `TREEVIEW_BOX_CHARACTERS` in the accessibility description too, and decode them on TreeView's accessibility read path so the text round-trips.
 - How to confirm: in the round-trip test of `src/__tests__/treeview.test.ts`, `accessibilityDescription: 'a\n├ b'` round-trips through our reader and `upstream.publicAccepts` is true; the upstream check fails at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. The writer escapes the box-drawing characters in the accessibility title and description too, and they are decoded wherever TreeView accessibility text is read: the parser and the typed parse hook (`readTreeviewAccessibility`), and the render path's accessibility read in `src/mermaid-source.ts`, so the SVG `<desc>` shows `├` rather than `#9500;`. The set lives once, in `src/treeview/box-characters.ts`. `accessibilityDescription: 'a\n├ b'` round-trips through our reader, `upstream.publicAccepts` is true and the `<desc>` holds `a\n├ b`; the row fails at 46a6ca2af (upstream rejects the written block).
 
 ### R48-3. Important. AgentFlow `flow` headers with a trailing `%%` comment are refused, though Mermaid 12.2.0 draws them
 
@@ -4425,7 +4434,7 @@ Response:
 - Suggested change: drop a top-level `%%...` comment (outside quotes and brackets) from the header's rest before building the subgraph; keep the syntax error for rests that still read as a whole title.
 - How to confirm: `flow f["ok"] %% note\na --> b\nend` gives one subgraph `f`, label `ok`, holding `a` and `b`; move the `%% note` row of the new refusal table to an accepted-source test. Fails at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. A `flow` header loses its first `%%` outside label text and brackets before it becomes a subgraph, so `flow f["ok"] %% note`, `flow f[ok] %% note`, `flow f %% note` and `flow f["a %% b"] %% note` are flow `f` holding `a` and `b`. The comment is dropped from the header's line before lines are joined too, so a quote in it (`flow f["ok"] %% "x`, found by reader-diff) does not carry the header on to the next line (new `test.each`, all five rows fail at 46a6ca2af). The `%% note` row left the refusal table; `flow f[Designer] :::c`, which Mermaid rejects, is still refused at the header. Other AgentFlow statements still refuse a trailing `%%` (Mermaid's AgentFlow accepts them); that is outside this finding and was reported in the 94(5) report.
 
 ### R48-4. Minor. Mindmap: the fix grows a second statement joiner for Markdown Strings instead of deleting it; the two disagree, and a `%%` line still opens a string
 
@@ -4435,7 +4444,7 @@ Response:
 - Suggested change: delete `MARKDOWN_RECT_OPENING` and the pre-join; let `statementClose` own Markdown Strings for all shapes.
 - How to confirm: rows in the shape-spanning table of `mindmap-gitgraph-grammar.test.ts` for the rect `%% c` case (same label as the round form, comment gone) and the `%% a["`x` case (root with children b, c); both fail at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. `MARKDOWN_RECT_OPENING` and the rect pre-join are deleted; `statementClose` owns Markdown Strings in every shape. `a["`x⏎%% c⏎y`"]` reads `x⏎y`, as `a("`x⏎%% c⏎y`")` and Mermaid do, and `%% a["`x` is a comment, so root has children b and c (new rows in the shape-spanning table; both fail at 46a6ca2af, the round-shape control passes there). The 15 real Mindmap diagrams are unchanged. The indentation side effect is the one the "Text that runs across lines" row in `docs/project/divergences.md` already states for Mindmap shape text, so the row needs no change.
 
 ## Round 49 — 2026-12-28: 453480f26 (local merge, never pushed, of basalt/agent-step 56376c43f with basalt-backend ace07f7b9), against 3997a8480
 
@@ -4493,7 +4502,7 @@ Both reviewers found sound: on the 656 real diagrams, against basalt-backend 1fd
 - Suggested change: once AgentFlow has removed every block it classified, a node `parseMermaid` still gives v11 metadata (`authoredShape`, `semanticShape`, `icon`, `image`, `imageFrame`, `iconForm`) is the statement's syntax error, whatever the lexer did; word the refusal to cover an unclosed bracket too.
 - How to confirm: rows in `src/__tests__/agentflow.test.ts` for the `"a ] b"` and `--> d["y]` sources: kept `{shape, instruction}` through `serializeMermaid`, or refused; never `ok: true` with `ok` outside `r`. Both fail at 512e2fea1.
 
-Response:
+Response: fixed on basalt/invariant-breaks. Flowchart's reader reports the node and edge ids it read a `@{…}` block for (`flowchartMetadataTargets`, recorded where `applyNodeMetadata` and the edge-metadata path apply a block). AgentFlow removes every block it classified before handing Flowchart the topology, so any id in that report read a block AgentFlow took for label text, and the statement is refused as "Unclosed quote or bracket before AgentFlow metadata", whatever the lexer did and whichever keys the block holds. This replaces both the six-field check of 289e406ef and the pre-parse refusal of a shape left open before a `@{`, which it covers. The two R50-1 sources and `ok["Acc]@{ label: "Y", instruction: "a ] b" }` (the gap stated at 289e406ef, which kept `label` and lost `instruction`) are refusal rows of the strict-input table, which also asserts that `applyOps` `set_direction` is refused for every row; the first two fail at 512e2fea1, the third at 289e406ef.
 
 ### R50-2. Important. The AgentFlow header comment rule cuts a multi-line label line that starts with `flow`
 
@@ -4503,7 +4512,7 @@ Response:
 - Suggested change: strip only a line that starts a statement: coalesce first, take each group's first line when it matches `FLOW_HEADER`, strip its comment, then join; never touch a line continuing an open string, bracket or block.
 - How to confirm: an accepted-source row for the source above, giving node `a` with that label and no RENDER_FAILED; fails at 512e2fea1, the five header rows still pass.
 
-Response:
+Response: fixed on basalt/invariant-breaks (introduced by 512e2fea1, as stated). The source is coalesced first; a group whose first line is a `flow` header with a comment outside label text and brackets has that line's comment dropped, and the lines are coalesced again, until no such header is left. A line that continues an open string, bracket or block is never touched. The statement-level strip of a header's comment is unchanged. `agentflow-beta\n  a["Plan the\n  flow %% of work"] --> b` draws `a` with the label `Plan the\nflow %% of work` (new accepted-source test, fails at 512e2fea1); the five header rows still pass.
 
 ### R50-3. Important. An ER declaration naming a subgraph still draws a second element with its id, and `G:::hot` now means two things
 
@@ -4513,7 +4522,12 @@ Response:
 - Suggested change: decide "this id is a subgraph" once, as relationship ends already are; a declaration naming a subgraph creates no entity, its `:::` goes to the group once closed. What happens to attributes on such a declaration (`G { string a }`, which Mermaid drops) is with the owner; until answered, report them, do not draw a second card.
 - How to confirm: rows in the `ER %s naming a subgraph paints its frame` table for `G:::hot` after `end` and `G { string a }`: exactly one `data-id="G"` and the frame painted; both fail at 3bfbbd788.
 
-Response:
+Response: fixed. The creation fold takes the ids of every subgraph the source
+opens, so a declaration, relationship end or `style` line naming one, above or
+below its block, creates no entity. Its `:::` goes to the subgraph once closed.
+`verify` reports attributes, an alias, or nesting by name (`G` inside another
+subgraph) as INEFFECTIVE_CONFIG, and the typed body keeps that source whole. A
+typed edit cannot give an entity a subgraph's id.
 
 ### R50-4. Minor. ER `style` applies to a subgraph wherever it is written, `class` only after `end`; Mermaid applies neither before `end`
 
@@ -4523,7 +4537,8 @@ Response:
 - Suggested change: one rule for both lines: either report both before `end` (as `class` is), or apply both anywhere with a warning and a `divergences.md` row; fix the test comment.
 - How to confirm: `style G` and `class G` inside `subgraph G` give the same verify code and the same frame paint.
 
-Response:
+Response: fixed. Both lines style a subgraph only after its `end`, and `verify`
+reports either one written earlier. The test comment now says so.
 
 ### R50-5. Minor. ER frame and card border width are derived twice and disagree on `stroke-width:0`
 
@@ -4533,7 +4548,8 @@ Response:
 - Suggested change: one helper for card and frame (`>= 0`, as Mermaid draws 0), computed once per element; check G1 on the real corpus (cards change only for authored `stroke-width:0`).
 - How to confirm: the source above gives both elements width 0.
 
-Response:
+Response: fixed. `erBorderWidth` serves cards and frames and takes an authored 0;
+the model holds each frame's paint, computed once. No real diagram changes.
 
 ## Round 51 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2b7b2add4 (R49-1, R49-2, R49-4 fixes), against basalt-backend 77702c72f
 
@@ -4588,3 +4604,143 @@ Response: fixed on basalt/engine-errors-2 (introduced by 53c99f2de). Architectur
 - How to confirm: an AgentFlow row giving exactly one INEFFECTIVE_CONFIG with field `flowchart.rankSpacing`; fails at 2b7b2add4.
 
 Response: fixed on basalt/engine-errors-2 (introduced by 53c99f2de). `FLOWCHART_VALUE_RULES` (`src/flowchart-config.ts`) is read by `resolveFlowchartRenderOptions`, by Flowchart's diagnostics, and by `flowchartSectionDiagnostics` (`src/flowchart/config-diagnostics.ts`), which Swimlane and AgentFlow, the families that read the `flowchart` section without owning it, both use; Swimlane's own loop is deleted. The AgentFlow row (`flowchart.rankSpacing: 2e6`, exactly one INEFFECTIVE_CONFIG with that field) fails at 2b7b2add4 (no warning), passes here.
+
+## Round 52 (scheduled) — 2026-12-28: the four unreviewed fix commits in basalt-backend fd0819852 (6a7195a88, fa8c51ace, 289e406ef, d97383997), against c3eb55fe4
+
+Both reviewers found sound: no AgentFlow source drawn correctly before is now refused (244 sources plus about 1,400 generated `@{` combinations; every new refusal had lost metadata at 512e2fea1); SVG byte-identical over 157 AgentFlow and 116 ER sources; `flowchartMetadataTargets` changes no Flowchart output and retains nothing across renders; ER renderer, ASCII, typed body, writer and verify agree for subgraph ids above, below and inside their blocks, quoted and bare, `G:::hot`, `style`/`class` inside, aliases and attributes; typed edits draw no duplicate data-id; one `erBorderWidth`; deterministic over 42 warm and cold renders. Eight findings proposed, merged into five; all survived cross-examination with corrections noted, and the integrator reproduced R52-1, R52-2 and R52-3. Dropped: the two parallel ER readers (design only; no disagreement found).
+
+### R52-1. Important. The ER writer writes a relationship end that names a subgraph without quotes: Mermaid rejects or misreads the output
+
+- Where (fd0819852): `src/agent/er-body.ts:469-470` (`pushRelation` writes the raw `relation.from`/`relation.to` when the end is not an entity); the subgraph header at `:570` quotes the same id.
+- Claim: `erDiagram\n"end" ||--|| C : x\nsubgraph "end"\nA\nend` is written `end ||--|| C : x`, which Mermaid 12.2.0 rejects (parse error, got 'END'); verify is silent and typed edits succeed, so `applyOps` writes Mermaid that Mermaid cannot read (same for `"1"`). `"Billing domain"` is written bare and read back as two entities; verify reports CONTENT_DROPPED_ON_ROUNDTRIP for that one. Divergences rows 642 and 711 say the relationship is written as authored and the id quoted. Present at c3eb55fe4 for relationships below the block; 6a7195a88 extended it to relationships above.
+- Evidence: integrator at fd0819852: written `erDiagram\n  end ||--|| C : x\n  subgraph "end"…`, verify `[]`; both reviewers ran the reference.
+- Suggested change: one quoting helper for a subgraph id, used by the subgraph header and by every relation end that is not an entity.
+- How to confirm: rows in `src/__tests__/agent-er.test.ts` for ids `Billing domain`, `end` and `1`, relation above and below the block: the written relation end is quoted and the output re-parses to the same relations and subgraphs. Fails at fd0819852.
+
+Response:
+
+### R52-2. Important. AgentFlow metadata after a `:::class` goes to a phantom node
+
+- Where (fd0819852): `src/agentflow/parser.ts:66-77` (`metadataDeclaration`; the id pattern at `:72` includes `:`, and the shape lookup at `:68` misses a shape followed by `:::c`).
+- Claim: Mermaid 12.2.0 draws `A:::c@{ shape: tool } --> B` as one node A with class `c` and the tool role; ours attaches the block to `A:::c`, draws a third node `A:::c` and leaves A without its role (`A["x"]:::c@{…}` draws a node `:::c`). The writer emits `A:::c[A:::c]`; verify reports only CONTENT_DROPPED_ON_ROUNDTRIP. AgentFlow removes the block itself, so the R50-1 refusal cannot see it. Already present at c3eb55fe4.
+- Evidence: integrator at fd0819852: data-ids `A | B | A:::c`; both reviewers ran the reference.
+- Suggested change: drop a trailing class shorthand before locating the shape and id (`consumeClassShorthandPrefix`, already imported, or the shared `flowchartNodeIdLength`), so the target is `A` and the topology keeps `A:::c` for Flowchart to apply the class.
+- How to confirm: accepted-source rows in `src/__tests__/agentflow.test.ts`: `A:::c@{ shape: tool } --> B` has exactly nodes {A, B}, A has the tool role and class `c`; the `A["x"]:::c@{…}` variant draws one node A. Fail at fd0819852.
+
+Response:
+
+### R52-3. Minor. The R50-1 refusal reports the wrong source line, through a side channel the reader does not need
+
+- Where (fd0819852): `src/parser.ts:297-311` (module WeakMap, `recordMetadataTarget`, export `flowchartMetadataTargets`), written at `:314` and `:1697`; read at `src/agentflow/parser.ts:316-322` (`grammar.findIndex(line => line.includes('@') && line.includes(id))`).
+- Claim: the reader knows where it read each block but records only the id; AgentFlow guesses the row by substring search, so any earlier line with an `@` and the id as a substring takes the error. Verify, CLI and MCP point at an unrelated line. Introduced by 289e406ef and d97383997.
+- Evidence: integrator: `agentflow-beta\n  ab e1@--> cd\n  a["Acc]@{ label: "Y", instruction: "x ] y" }` is refused at line 2 (the harmless edge); both reviewers.
+- Suggested change: have Flowchart's internal parse take an option that refuses an unclassified `@{` block where it reads it, on both the node and the edge-metadata paths (`applyNodeMetadata`, `applyFlowchartEdgeMetadata`), throwing `MermaidSyntaxError` at its row and column; AgentFlow passes it and `locateTopologyError` maps the position. Delete the WeakMap, `recordMetadataTarget`, the export and the search.
+- How to confirm: the source above is refused at line 3 (and the reviewer's four-line variant at line 4); the R50-1 rows and an unclassified edge-id block are still refused. Fails at fd0819852.
+
+Response:
+
+### R52-4. Minor. AgentFlow reads `%%` as a comment only after a `flow` header, in two places with a re-scan loop; Mermaid reads it after any statement
+
+- Where (fd0819852): `src/agentflow/parser.ts:87-95` (`flowchartGroupsWithoutHeaderComments`, re-coalescing the whole source after each stripped header) called at `:212`, and the per-statement strip at `:222`; `docs/project/divergences.md:665`.
+- Claim: Mermaid's AgentFlow lexer treats `%%` not followed by `{` as a comment anywhere outside strings (`agentflow.jison:225`). Ours refuses `agentflow-beta\n  x --> y %% note\n  a --> b` ("Invalid flowchart statement"), and refuses header comments that follow `;` or end a multi-line header whose comment holds a bracket (`flow F["Review\n  loop"] %% see [notes`, `a --> b; flow F %% see (notes`) with "AgentFlow container is missing end"; all draw in Mermaid. The divergences row says reading the rest of the line as a comment is what every other family does, which is false for AgentFlow. The loop is quadratic (1,000 commented headers: 2.6 s against 0.09 s at 512e2fea1). The general gap was already present; the two sites and the loop came in 512e2fea1 and 289e406ef. Real input: no AgentFlow fixture, upstream doc or spec string uses a trailing comment.
+- Evidence: both reviewers ran the reference and ours.
+- Suggested change: one strip inside the coalescer's per-line step, for AgentFlow, while it still carries its string and bracket state across lines: cut a top-level `%%` (not followed by `{`) to the end of the physical line. Delete `flowchartGroupsWithoutHeaderComments` and the strip at `:222`; correct the divergences row.
+- How to confirm: the three sources above draw as Mermaid does; the five header rows and the R50-2 row still pass; `x["a %% b"]` keeps its label.
+
+Response:
+
+### R52-5. Minor. An ER relationship end inside one subgraph that names another subgraph does not nest it, silently, with no divergence row
+
+- Where (fd0819852): `src/er/creation.ts:79` (`if (subgraphIds.has(id)) return` before the open subgraph's `names.push(id)` at `:82`).
+- Claim: Mermaid 12.2.0 nests G in H for `subgraph H / A ||--|| G : x / end` with G's block elsewhere; ours leaves G at the top level, verify says nothing, and the typed body stays typed. A bare `G` listed inside H is reported (INEFFECTIVE_CONFIG `subgraph G.parent`, body opaque), so only the relationship case is silent. Flowchart has the same reading and records it (divergences.md row 686: a link endpoint does not move a subgraph); ER has no row. Partly introduced: at c3eb55fe4 G was drawn as a second card.
+- Evidence: both reviewers ran the reference.
+- Suggested change: record the ER reading beside Flowchart's row 686 and report the relationship case as the listing case is, or nest both; the first keeps one rule across families.
+- How to confirm: verify on the source above names `subgraph G.parent`, and divergences.md has the ER row.
+
+Response:
+
+## Round 53 (pre-merge, decision 93(1)) — 2026-12-28: basalt/edge-names 81821e139 and basalt/layer-reuse d2645a279, merged onto basalt-backend 012d9dba2 (candidate b8004293c, integrator's local merge)
+
+Both reviewers found sound: edge names agree across SVG data-id, layout JSON, ASCII/Unicode regions and verify on every input probed without `#` in node names (authored ids held by a node, nested or empty subgraph, swimlane lane; `style`/`class`/`click`/`@{` targets; State `[*]`, composites, notes, forks; reciprocal, parallel and self-loop edges; 300 random renders); certificate names agree with the SVG; data-ids are escaped; no existing edge selector stops resolving; no edge naming merged since 586bd1d4e was missed. The LayerReuse deletion leaves no code behind and changes no output: normalized SVG equal to 012d9dba2 on 761 real-diagram renders under balanced, strict and hand-drawn, and 959 chain renders exercising the fast path. Over the 656 real diagrams 174 SVGs differ from 012d9dba2, only in ids and the root class hash (integrator). Net −19 non-test src lines. Five findings proposed, all survived cross-examination and the integrator reproduced R53-1; Reviewer B withdrew its "no duplicate data-id is reachable".
+
+### R53-1. Important. A node id ending in `#<digits>` gives two edges the same public name: duplicate SVG data-id, and ASCII/Unicode throws
+
+- Where (b8004293c): `src/shared/edge-selectors.ts:19-31` (`edgeSelectorIndices`: a later edge's `#0`-stripped alias overwrites an earlier edge's full occurrence selector) and `:41-48` (`edgePublicIds`' final `A->B#k` fallback, `:46`, is not checked); consumers `src/ascii/converter.ts:112`, `src/ascii/swimlane.ts:281`, `src/basalt/svg/route-graph-source.ts:114`; the throw at `src/ascii/terminal-document.ts:339`.
+- Claim: `flowchart LR\nA --> B\nA --> B\nA --> B#1` names edges 2 and 3 both `A->B#1` (`B#1` is a valid Mermaid node id). SVG writes two `data-id="A-&gt;B#1"`; `renderMermaidASCII` throws "Inconsistent terminal element A->B#1: to" and the meta form returns empty text; the certificate falls back to mark ids; the name verify's DUPLICATE_EDGE reports for edge 2 selects edge 3 in edit operations. Same in Swimlane, AgentFlow and State. The branch's table row uses the one order where the overwrite is harmless. Introduced by 81821e139 for SVG and ASCII (the base wrote unique `edge:` ids); the layout JSON duplicate and the misresolving selector were already present. Real input: 0 (no parsed real diagram has a node id ending in `#<digits>`); an invariant break.
+- Evidence: integrator at b8004293c: data-ids `A->B | A->B#1 | A->B#1`, ASCII throws; both reviewers; pure-function fuzz of 20,000 edge lists: 312 duplicates, 340 misresolutions.
+- Suggested change: in `edgeSelectorIndices`, set every full occurrence selector `A->B#k` first, then each alias `A->B` only where unset, then authored ids as now. A copy with this order gave 0 duplicates and 0 misresolutions over 20,000 and 50,000 random graphs. It changes which edge `remove_edge "A->B#1"` reaches on this source (edge 2, the one the surfaces name); state that and pin it.
+- How to confirm: the row `{ source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] }` in the "every surface names an edge alike" table of `src/__tests__/builtin-family-layout-backends.test.ts` (it checks layout JSON and ASCII regions too), and a property of `edgePublicIds` at its owner over node names containing `#k`: names unique and `edgeSelectorIndices(edges).get(name) === index`. Both fail at b8004293c.
+
+Response:
+
+### R53-2. Minor. One public edge name is recomputed by 14 consumers with six spellings of the held-id set
+
+- Where (b8004293c): the rule at `src/shared/edge-selectors.ts:40-58`, `:63-72`; held sets `graphHeldIds`, `positionedHeldIds`, the `reserved` loop in `src/agent/layout-to-rendered.ts:104-108`, and three inline `new Set([...nodes, ...groups])` in `src/basalt/graph/candidate-read.ts:43`, `src/basalt/graph/route/contract-lanes.ts:134`, `src/basalt/svg/route-graph-source.ts:114`; unused default `NONE_HELD`; stale comment `src/basalt/graph/production.ts:102-103`.
+- Claim: the name depends only on the admitted graph, yet each consumer rebuilds it (Basalt per candidate and per lane read, as well as at paint); agreement is held by a test table, not by the data. No disagreement was found, so this is design. The production.ts comment says public ids "retain authored edge.id" and are allocated in extraction order; neither holds after 81821e139. Computing once would not by itself fix R53-1.
+- Evidence: both reviewers; edge-selector work is about 0.5% of a flowchart-50 profile (no speed claim).
+- Suggested change: compute once per graph (Basalt: a `publicId` on the edge presentation row read by the three Basalt sites; elsewhere `graphEdgePublicIds(graph)` / `positionedGraphEdgePublicIds(positioned)` deriving the held set); make `held` required or private; correct the comment.
+- How to confirm: no call site builds a held set; the name table passes unchanged.
+
+Response:
+
+### R53-3. Minor. `graphEdgeOccurrences` duplicates `connectorOccurrences`, documents the replaced rule, and its held check is unreachable for C4
+
+- Where (b8004293c): `src/graph-edge-drawing.ts:14-29`; `src/basalt/families/c4/paint.ts:131` and `c4BoxIds` at `:237-243`; `src/basalt/paint/connectors.ts:29-41`.
+- Claim: 81821e139 rewrote `connectorOccurrences` and left its twin, now used only by C4, describing the old `edge:A->B#k` rule. C4 relationship ids come from `allocate('c4-rel-N', …)` (`src/c4/parser.ts:609`), which avoids element and boundary ids, so the held check, the fallback and `c4BoxIds` do no work from parsed source (a hand-built positioned layout was not tested).
+- Evidence: both reviewers (`Person(c4-rel-1)` plus a Rel gives `c4-rel-1#1`).
+- Suggested change: make `connectorOccurrences` generic over the reference type and call it from C4 with `publicId: edge => edge.id!`; delete `graphEdgeOccurrences` and `c4BoxIds`.
+- How to confirm: `graphEdgeOccurrences` gone; C4 SVG digest unchanged.
+
+Response:
+
+### R53-4. Minor. The design doc still describes the deleted LayerReuse tables
+
+- Where (b8004293c): `docs/design/system/route-contracts.md:938-943`.
+- Claim: it says the layered backend can reuse ordered rank assignments and slot plans in bounded tables; d2645a279 deleted them. The transition is finished only when the old form is gone from current docs.
+- Suggested change: delete the bullet, or say candidates share no layering or slot work (decision 88).
+- How to confirm: `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
+
+Response:
+
+### R53-5. Minor. An unnamed inline label's data-id is spelled by both the writer and the paint recorder
+
+- Where (b8004293c): `src/scene/svg-writer.ts:218` and `src/scene/inspection.ts:496` (both `${node.id}-label-${i + 1}`).
+- Claim: ae69373ca names certificate findings by the written data-id by restating the writer's formula; the indices agree today, but an edit to either drifts the certificate from the SVG, the failure ae69373ca fixes.
+- Suggested change: one exported helper (for example `inlineLabelDataId(ownerId, index)`) used at both sites.
+- How to confirm: the two literals are gone; the paint-certification row for an unnamed inline label passes.
+
+Response:
+
+## Round 54 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover cecadd0a4 (R52-1 and R52-5 fixes), against basalt-backend 012d9dba2
+
+Both reviewers found sound: one helper writes a subgraph id in its header and at relationship ends, and 29 ids (`end`, `END`, digits, cardinality words, keywords, punctuation, unicode) read back as the same subgraph in ours and Mermaid 12.2.0, above and below the block; `class`/`style` on a subgraph stay guarded; the new report fires once per subgraph where Mermaid nests G in H (G at top level before or after H, in a sibling closing after H, in an ancestor of H); typed body and verify agree; 36 SVGs byte-identical to the base; +49/−11 lines. The reviewers found the same two findings independently, which served as the cross-examination; the integrator reproduced both. R54-3 is Reviewer A's finding, also remarked by Reviewer B. The briefs' stale "lines at 3997a8480" was corrected for later rounds.
+
+### R54-1. Minor. The new `subgraph G.parent` report fires on sources that nest as Mermaid nests them
+
+- Where (cecadd0a4): `src/er/parser.ts:1065` with the test at `:988` (`owner.get(id) !== within` checks only G's immediate owner); the listing check at `src/agent/er-body.ts:222`; `docs/project/divergences.md:643`.
+- Claim: a relationship inside H naming G is reported ("Write its subgraph block inside H") when G's block is already inside H at a deeper level (`erDiagram\nsubgraph H\nsubgraph K\nsubgraph G\nB\nend\nend\nA ||--|| G : x\nend`), and when G's block is in a sibling K that closes before H. Mermaid 12.2.0 builds the same parents as ours in both (`makeUniq` keeps a member in the first subgraph to close), so there is no divergence; the divergences row's "Mermaid nests G in H" is wrong for the sibling case. Introduced by cecadd0a4 for relationship ends; the listing form already over-reported at the base and makes the typed body opaque. Real input: 0.
+- Evidence: integrator: the deep source gives INEFFECTIVE_CONFIG at cecadd0a4; both reviewers ran the reference (`H<- K<H G<K`).
+- Suggested change: report only when Mermaid would nest G: skip when H encloses G's owner at any depth, and when G's owner block closes before H opens; apply the same rule to the listing check; qualify the divergences row.
+- How to confirm: rows in `src/__tests__/authored-style-color-admission.test.ts`: the deep and earlier-sibling sources give `[]`, the existing G-after-H row still reports. Both new rows fail at cecadd0a4.
+
+Response:
+
+### R54-2. Minor. A subgraph or entity named `accTitle` or `accDescr` is written bare at a relationship end: Mermaid rejects it or our reader reads an accessibility line
+
+- Where (cecadd0a4): `src/agent/er-body.ts:380-382` (`renderErSubgraphId`) and entity ends through the same predicate, `erNameNeedsQuotes` at `src/er/parser.ts:339-343`; our reader's rule `src/shared/accessibility-directives.ts:35-36`.
+- Claim: `erDiagram\n"accTitle" ||--|| C : x\nsubgraph "accTitle"\nA\nend` is written `accTitle ||--|| C : x`; our reader then reads the line as the accessibility title, so verify reports CONTENT_DROPPED_ON_ROUNDTRIP and every typed edit is refused. At the right-hand end (`C ||--|| accTitle : y`) Mermaid's case-insensitive lexer reads `accTitle :` as an accessibility statement and rejects the written output, with verify silent (also for an entity-only source). Already present at 012d9dba2; R52-1's class not fully closed.
+- Evidence: integrator: written `  accTitle ||--|| C : x`; both reviewers ran the reference.
+- Suggested change: `erNameNeedsQuotes` (or `isErKeywordName`) also matches `/^acc(?:Title|Descr)$/i`; one site serves headers, relationship ends and declarations.
+- How to confirm: `accTitle` and `accDescr` in the `test.each` ids of `src/__tests__/agent-er.test.ts` ("a relationship end naming subgraph … is written quoted"), at both ends: the end is quoted and the output re-parses to the same relations and subgraphs. Fails at cecadd0a4.
+
+Response:
+
+### R54-3. Minor. The enclosing-subgraph exemption is not "no nesting" in Mermaid: Mermaid builds a parent cycle it cannot lay out, and verify says nothing
+
+- Where (cecadd0a4): `src/er/parser.ts:1065` (`encloses(...) ? undefined`); `src/__tests__/authored-style-color-admission.test.ts:202-203` and its comment; no divergences row.
+- Claim: a relationship inside H naming H or an ancestor P of H puts that subgraph into H's members in Mermaid, which gives H the parent H, or P and H each other; Mermaid's dagre renderer calls graphlib `setParent`, which throws on a cycle. Ours draws a sensible reading, silently, and the new test asserts `[]` as "no nesting". Already silent at 012d9dba2; cecadd0a4 makes it a deliberate exemption.
+- Evidence: Reviewer A replayed Mermaid's model through its graphlib `setParent` ("Setting H as parent of H would create a cycle"); not an end-to-end render. Reviewer B saw the same cycle in the model; a jsdom render of the self case hung.
+- Suggested change: keep our drawing; report the enclosing case (UNSUPPORTED_SYNTAX: Mermaid nests the subgraph inside itself and cannot lay it out); record it in the divergences row; correct the test comment.
+- How to confirm: verify on `erDiagram\nsubgraph H\nA ||--|| H : x\nend` and on the ancestor case names the subgraph; R54-1's rows stay `[]`.
+
+Response:
