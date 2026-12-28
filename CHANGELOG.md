@@ -382,6 +382,10 @@ read **Breaking changes** before upgrading.
   alias or a parent given to it that way, which are not drawn, and such a source
   is kept as written instead of being open to typed edits.
 
+- **A rewrite quotes an ER subgraph's name in relationships.** It wrote
+  `"end" ||--|| C` as `end ||--|| C`, which Mermaid rejects, and
+  `"Billing domain"` as two names.
+
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
   ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a

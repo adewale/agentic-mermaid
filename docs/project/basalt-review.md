@@ -4617,7 +4617,8 @@ Both reviewers found sound: no AgentFlow source drawn correctly before is now re
 - Suggested change: one quoting helper for a subgraph id, used by the subgraph header and by every relation end that is not an entity.
 - How to confirm: rows in `src/__tests__/agent-er.test.ts` for ids `Billing domain`, `end` and `1`, relation above and below the block: the written relation end is quoted and the output re-parses to the same relations and subgraphs. Fails at fd0819852.
 
-Response:
+Response: fixed. `renderErSubgraphId` writes a subgraph's id in its header and
+at every relationship end that is not an entity.
 
 ### R52-2. Important. AgentFlow metadata after a `:::class` goes to a phantom node
 

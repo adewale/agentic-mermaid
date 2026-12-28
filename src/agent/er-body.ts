@@ -215,7 +215,8 @@ function readErBody(lines: string[]): ErBody | null {
     if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
   }
   /** A declaration or relationship end that names a subgraph. False where the
-   * body has no place for it all: an alias, or nesting by name (`within`). */
+   * body has no place for it all: an alias, or a declaration that names it
+   * inside another subgraph (`within`). A relationship there is kept as is. */
   const nameGroup = ({ id, className, alias }: { id: string; className?: string; alias?: string }, within?: string): boolean => {
     if (className) classGroup(id, className.split(' '))
     return alias === undefined && (within === undefined || within === id || source.placement.owner.get(id) === within)
@@ -374,6 +375,12 @@ function renderErEntityReference(entity: ErEntity): string {
   return entity.label === undefined ? renderedId : `${renderedId}[${writeErName(entity.label, entity.labelContent)}]`
 }
 
+/** A subgraph's id, in its header or a relation end: quoted where Mermaid
+ * cannot read it bare, as an entity name is. */
+function renderErSubgraphId(id: string): string {
+  return parseErEntityId(id) !== null && !/^\d/.test(id) && !erNameNeedsQuotes(id) ? id : `"${id}"`
+}
+
 /** A trailing `style` line re-creates an entity by itself only when there is
  * nothing else (attributes, an alias, a subgraph) to declare. */
 function styleCreatesErEntity(entity: ErEntity): boolean {
@@ -466,8 +473,8 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     // Mermaid reads an alias only on a declaration, never on a relation end.
     const from = entityById.get(relation.from)
     const to = entityById.get(relation.to)
-    const fromRef = from ? renderErEntityReference({ ...from, label: undefined }) : relation.from
-    const toRef = to ? renderErEntityReference({ ...to, label: undefined }) : relation.to
+    const fromRef = from ? renderErEntityReference({ ...from, label: undefined }) : renderErSubgraphId(relation.from)
+    const toRef = to ? renderErEntityReference({ ...to, label: undefined }) : renderErSubgraphId(relation.to)
     lines.push(`  ${fromRef} ${left}${link}${right} ${toRef} : ${writeErRelationLabel(label, relation.labelContent)}`)
   }
 
@@ -566,9 +573,7 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
         declareBefore(firstCreatedWithin(index))
         const group = groupById.get(statement.id)
         if (group) {
-          // Quoted where Mermaid cannot read it bare, as an entity name is.
-          const id = parseErEntityId(group.id) !== null && !/^\d/.test(group.id) && !erNameNeedsQuotes(group.id) ? group.id : `"${group.id}"`
-          lines.push(`  subgraph ${id}${group.label !== decodeErText(group.id) ? ` [${writeErTitle(group.label, group.labelContent)}]` : ''}`)
+          lines.push(`  subgraph ${renderErSubgraphId(group.id)}${group.label !== decodeErText(group.id) ? ` [${writeErTitle(group.label, group.labelContent)}]` : ''}`)
           fold.open(statement.id)
         }
         openGroups.push(statement.id)
