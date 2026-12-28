@@ -820,7 +820,8 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // and a positive cost must separate every state from its predecessors.
   const spaced = (values: number[]) => values.every((v, at) => at === 0 || v - values[at - 1]! > EPS * 64)
   const recoverable = multiple && !guided && minRun === 0 && table && fresh === 1 && request.charge && request.costLimit === undefined
-    && Number.isSafeInteger(bendCost) && bendCost > 0 && !request.lineCosts && offChannel >= 0
+    && startHeading < 0 && endHeading < 0
+    && Number.isSafeInteger(bendCost) && bendCost > 0 && !request.lineCosts && Number.isFinite(offChannel) && offChannel >= 0
     && Number.isSafeInteger(request.crossings?.cost ?? 0) && (request.crossings?.cost ?? 0) >= 0
     && spaced(xs) && spaced(ys)
     && sources.every((s, i) => Number.isSafeInteger(s.cost) && s.i >= 0 && s.j >= 0 && !sources.some((other, j) => j < i && s.i === other.i && s.j === other.j && s.d === other.d))
@@ -831,7 +832,7 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     scratch.startPass(states)
     const best = scratch.best, marked = scratch.bestGeneration, pass = scratch.passGeneration
     let last = -1, destination = -1, firstId = Infinity
-    let cutoff = Infinity
+    let cutoff = Infinity, uncertain = false
     for (const source of sources) {
       const { i, j, d, cost } = source
       const id = (i * rows + j) * 4 + d
@@ -858,9 +859,14 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
         // too. Finish this narrow frontier to charge exactly those remaining
         // steps. Replay on the cutoff itself or a tied nonterminal, reusing
         // the charged edges (the C4 work cap also governs later face trials).
+        // A near tie can be treated differently depending on insertion
+        // order. Keep the original pass for those and for costs at which
+        // 64 floating-point rounding units can reach the tie tolerance.
+        if (uncertain || cutoff * Number.EPSILON * 64 >= EPS) return replay()
         if (rank > cutoff + BOUND_SLACK + EPS * 64) break
         if (rank >= cutoff + BOUND_SLACK - EPS * 64) return replay()
-        if (scost > cutoff + EPS) continue
+        if (scost > cutoff + EPS * 64) continue
+        if (scost > cutoff + EPS / 64 || scost < cutoff - EPS / 64 && scost >= cutoff - EPS * 64) return replay()
       }
       if (final) {
         pick(slot, cell * 4 + sd, scratch.previous[slot]!)
@@ -893,12 +899,17 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
         if (crossed < 0) continue
         const cost = scost + length + (d === sd ? 0 : bendCost) + crossed
         const id = (ni * rows + nj) * 4 + d
-        if (marked[id] === pass && best[id]! <= cost + EPS) continue
+        if (marked[id] === pass) {
+          const delta = Math.abs(best[id]! - cost)
+          if (delta > EPS / 64 && delta < EPS * 64) uncertain = true
+          if (best[id]! <= cost + EPS) continue
+        }
         marked[id] = pass; best[id] = cost
         scratch.push(scratch.add(ni, nj, d, 0, cost, 0, slot, 0), cost + lowerBound(ni, nj, d, 0))
       }
     }
-    return last < 0 ? undefined : recover(last, destination) ?? replay()
+    if (last < 0) return undefined
+    return uncertain || cutoff * Number.EPSILON * 64 >= EPS ? replay() : recover(last, destination) ?? replay()
   }
   // An unguided search returns the route cost order finds, but cost order
   // alone spreads over every state cheaper than that route. A guided pass
