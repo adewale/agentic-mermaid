@@ -4924,3 +4924,27 @@ Response:
 - How to confirm: a parity row where section `useWidth: -5` plus top-level `2e6` also reports `useWidth`; fails at a44582a39.
 
 Response:
+
+## Round 59 (pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 d6bb01910 (R57 fixes) merged onto basalt-backend 319437204 (candidate 5bf499c98, integrator's local merge); scope `git diff ef2b53ade d6bb01910`
+
+Both reviewers found sound: Flowchart and Swimlane unchanged over 2,052 sources (SVG, body, comments, span and location maps, written text, verify) and by construction; nothing the base drew is refused or loses a comment except below; directive suffixes `} flow F %% c`, `} end %% c`, `} global %% c`, `} %% c`, CRLF, `}` or `accDescr {` inside the comment, a `%%{…}%%` after `}`, and consecutive blocks keep their comments; a kept comment cannot become a directive on re-read; apart from the suffix cut below, every reader of AgentFlow statements takes one coalescer; the R57-2 rows verify as stated; `src/basalt` unchanged. Three findings proposed, merged into two; R59-1 was found by both reviewers independently and reproduced by the integrator. Outside this change, not counted: for `a["x] --> b` the source map has no span for `edge#0` or node `b` (Flowchart at the base too; nothing lost).
+
+### R59-1. Important. The R57-1 fix adds a second comment cut after an `accDescr {…}` closer, and it reads an unclosed leading label quote differently, so the comment is still lost silently
+
+- Where (5bf499c98): `src/flowchart-lexer.ts:815-827` (the new suffix block scans with a fresh `scanLine(suffix)`); the ordinary cut at `:843-861` first applies `leadingLabelString` / `labelStringClosesFrom`.
+- Claim: `agentflow-beta\n  accDescr {\n  multi\n  } a["x] --> b %% c\n  c --> d` (also `accDescr { m } a["x] --> b %% c`, and a node-only `} a["x] %% c`): the parser reads the suffix as its own line and cuts `%% c`; comment accounting, the source map, verify and statement ends read it through the suffix block, which sees `%%` inside an open string; the writer drops `%% c` and verify returns `[]`. The same statement on its own line keeps the comment. Present in the candidate relative to the base (which kept the source opaque); real input 0; an invariant break (lost content, surfaces disagree). Mermaid rejects the unclosed quote, so per CLAUDE.md the reading stays generous but the comment must not vanish.
+- Evidence: both reviewers (fuzz of random suffixes disagrees within a few hundred cases, every disagreement with an unclosed leading `"`); integrator reproduced.
+- Suggested change: one cut helper (scan with the leading-label rule, find the first `%%` `startsComment` accepts, cut and record) used by both paths; or end the directive group at the closer and let the main loop read the suffix as an ordinary statement from the closer's column, which is the parser's own view. Reviewer A's minimal patch (the leading-label re-lex in the suffix branch) kept 330 AgentFlow corpus variants identical and agreed with the ordinary cut on 80,000 fuzz suffixes.
+- How to confirm: a writer-boundary row `agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d` whose `meta.comments` holds `c` and whose written text contains `%% c`; fails at 5bf499c98.
+
+Response:
+
+### R59-2. Minor (design). The statement reader can still be omitted or mismatched: optional parameters default to Flowchart's, and `statementEnds` is set separately from `statementGroups`
+
+- Where (5bf499c98): `src/agent/flowchart-unsupported.ts:421`, `src/agent/flowchart-body.ts:158, 182` (reader parameter defaults to `coalesceFlowchartLines`); `src/svg-family-hooks/agentflow.ts:10` (`statementEnds` declared separately); `src/agent/family-registry.ts:1869-1870` (validates only that both are functions).
+- Claim: no live AgentFlow caller uses a default today (every defaulting caller is Flowchart-only), but a future AgentFlow caller that omits the reader compiles and silently gets Flowchart's, which is how R57-2 happened; a mismatched `statementGroups`/`statementEnds` pair would be accepted. Introduced (the defaults); the separate `statementEnds` was present.
+- Evidence: both reviewers (code reading of every call site).
+- Suggested change: make the reader parameter required on `flowchartStatements`, `buildFlowchartSourceMap` and `flowchartSourceSegments` (Flowchart and Swimlane pass `coalesceFlowchartLines` explicitly); compute `statementEnds` from `statementGroups` so there is one field.
+- How to confirm: typecheck with the defaults removed lists every caller; afterwards `coalesceAgentflowLines` is named only on the descriptor and in the parser.
+
+Response:
