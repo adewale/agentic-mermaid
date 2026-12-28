@@ -21,8 +21,10 @@ const uncached = <T>(run: () => T): T => withPerformanceExperiments(PERFORMANCE_
  * request whose Scene must be cross-checked, so here only a strict request
  * asks for that. The output cache is off. */
 function directly<T>(run: () => T): T {
-  const crossChecks = spyOn(assertions, 'sceneAssertionsEnabled').mockImplementation(request => request?.renderOptions.layoutSafety === 'strict')
-  try { return uncached(run) } finally { crossChecks.mockRestore() }
+  const strict = (request?: ResolvedRenderRequest) => request?.renderOptions.layoutSafety === 'strict'
+  const crossChecks = spyOn(assertions, 'sceneAssertionsEnabled').mockImplementation(strict)
+  const ordinary = spyOn(assertions, 'ordinarySceneAssertionsEnabled').mockImplementation(strict)
+  try { return uncached(run) } finally { crossChecks.mockRestore(); ordinary.mockRestore() }
 }
 
 /** Public renders, on Basalt's staged writer where it serves them. They ask for certification (plan
