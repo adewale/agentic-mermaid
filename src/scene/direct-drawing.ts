@@ -1,6 +1,6 @@
 import { pageRectFor } from './backend.ts'
 import type { StyleSpec } from './style-registry.ts'
-import { drawingHeaderFields, type DrawingDocument, type DrawingFactory, type DrawingProducer } from './drawing.ts'
+import { childIndent, type ChildIndent, drawingHeaderFields, type DrawingDocument, type DrawingFactory, type DrawingProducer } from './drawing.ts'
 import type { PositionedDiagram, RenderContext } from '../types.ts'
 import type { SceneDoc, SceneNode } from './ir.ts'
 import * as marks from './marks.ts'
@@ -451,4 +451,146 @@ export function drawDirect(
   const { paint, extrema } = inspectPaint(paintHeader, parts, emission.observe, drawn)
   emission.finish(paint, paintHeader)
   return { svg, header: paintHeader, preparedText, paint, extrema, written: privateGroups }
+}
+
+/**
+ * Owned C4 and Architecture, normal SVG only. These producers emit every
+ * mark exactly once in paint order and open every group before its children.
+ * Keep the validation and geometry kernels of drawDirect but retain only
+ * open shells and SVG chunks. No emitted leaf, ancestry list or fragment
+ * graph survives until the end of the document. A request for proof or a
+ * cross-check still uses drawDirect's independently accounted occurrences.
+ */
+export function drawOrdered(
+  producer: DrawingProducer,
+  context: RenderContext<PositionedDiagram>,
+  family: 'architecture' | 'c4',
+  style?: StyleSpec,
+): DirectDrawing {
+  const { width, height } = context.positioned
+  const header = drawingHeaderFields(family, width, height, context.colors, context.resolved.renderOptions.transparent ?? false)
+  const validator = createDirectSceneValidator(header, { trusted: true })
+  const emission = createDirectPaintEmission(MAX_OCCLUSION_OPERATIONS, true)
+  const colours = drawingColours(context.colors)
+  let painted = header, prepared = true, count = 0, characters = 0
+  let x0 = 0, y0 = 0, x1 = width, y1 = height
+  const extend = (b: { x: number; y: number; right: number; bottom: number }): void => {
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom)
+  }
+  interface Frame {
+    shell: Extract<SceneNode, { kind: 'group' }>
+    indent: ChildIndent
+    pad: string
+    child: number
+    first: number
+    start: number
+    matrix: ReturnType<typeof transformMatrix> | undefined
+    conditional: boolean
+    opacity: number
+    context?: ReturnType<typeof directPaintGroupContext>
+  }
+  const groups: Frame[] = [], chunks: string[] = []
+  const add = (text: string) => {
+    chunks.push(text)
+    characters += text.length
+  }
+  const prefix = (nested: boolean): string => {
+    const frame = groups.at(-1)
+    if (frame) {
+      add(frame.shell.join)
+      const pad = childIndent(frame.indent, frame.child++, nested) ? frame.pad + '  ' : frame.pad
+      if (pad) add(pad)
+      return pad
+    }
+    if (count > 0) add('\n')
+    count++
+    return ''
+  }
+  const leaf = (node: LeafNode): void => {
+    const svg = validator.node(node, 0, node.kind === 'document' ? undefined : writeMarkSvg(node, colours.seal()))
+    if (node.kind === 'document') {
+      if (groups.length) throw new Error('Grouped document markup cannot be streamed')
+      prepared &&= !/<\s*text/i.test(svg)
+      prefix(false)
+      const index = chunks.length
+      add('')
+      colours.markup(svg, value => { chunks[index] = value; characters += value.length })
+    } else {
+      prepared &&= node.kind !== 'text' || node.measurement === 'prepared' && node.block !== undefined
+      add(indentAfterBreaks(svg, prefix(false)))
+    }
+    const group = groups.at(-1)?.context, opacity = group?.groupOpacity ?? 1
+    if (!conditionalPaint(node, group?.conditional === true, opacity)) {
+      directLeafPaintEnvelope(painted, node, group?.parentMatrix, opacity, extend)
+    }
+  }
+  // These private records live for a single call to leaf. Run the actual
+  // mark constructors' field programs without publishing a reusable Scene
+  // node or granting one a serialization identity. A null prototype makes
+  // all keys plain data, including fields copied by the text program.
+  const factory: DrawingFactory<void> = {
+    shape(fields) {
+      const shape: Extract<LeafNode, { kind: 'shape' }> & Record<PropertyKey, unknown> = Object.create(null)
+      marks.visitShapeMarkFields(marks.writtenShapeFields(fields), (key, value) => { shape[key] = value })
+      leaf(shape)
+    },
+    text(fields) {
+      const text: Extract<LeafNode, { kind: 'text' }> & Record<PropertyKey, unknown> = Object.create(null)
+      marks.visitTextMarkFields(fields, (key, value) => { text[key] = value })
+      leaf(text)
+    },
+    connector: fields => leaf(marks.connector(marks.writtenConnectorFields(fields))),
+    documentOpen(fields, svg) {
+      painted = emission.header({ family, width: fields.width, height: fields.height, colors: fields.colors, transparent: fields.transparent }, svg, fields.maxWidth)
+      x1 = painted.width; y1 = painted.height
+      leaf(marks.documentOpen(fields, svg))
+    },
+    definitions: (fields, svg) => leaf(marks.definitions(fields, svg)),
+    documentContent: (fields, svg) => leaf(marks.documentContent(fields, svg)),
+    documentText: fields => leaf(marks.documentText(fields)),
+    documentClose: () => leaf(marks.documentClose()),
+    group() { throw new Error('Unordered group in ordered paint program') },
+    pathArtwork() { throw new Error('Unordered artwork in ordered paint program') },
+    orderedGroups: {
+      begin(fields, indent) {
+        const shell = marks.group({ ...fields, children: [] })
+        if (shell.join !== '\n') throw new Error('Ordered groups require newline-separated children')
+        const open = lateMarkup(colours, shell.open)
+        const pad = prefix(true), start = characters - pad.length
+        const frame: Frame = {
+          shell, indent, pad, start, first: chunks.length - (pad ? 1 : 0), child: 0,
+          matrix: emission.group(shell, shell), conditional: shell.visibility === 'conditional',
+          opacity: sceneGroupOpacity(shell.paint?.opacity),
+        }
+        groups.push(frame)
+        frame.context = directPaintGroupContext(groups)
+        validator.depth(groups.length)
+        prepared &&= !/<\s*text/i.test(shell.open + shell.close)
+        add(indentAfterBreaks(open, pad))
+      },
+      end() {
+        const frame = groups.pop()!
+        const { shell, pad } = frame
+        validator.node(shell)
+        add(shell.join)
+        if (pad) add(pad)
+        add(indentAfterBreaks(shell.close, pad))
+        // Exact byte counts are necessary only near the limit. Exclude
+        // indentation added by ancestors, as for a normal group fragment.
+        if ((characters - frame.start) * 3 > SCENE_VALIDATION_LIMITS.maxSerializationBytesPerNode) {
+          const body = chunks.slice(frame.first).join('')
+          validator.serialization(pad ? body.slice(pad.length).replaceAll('\n' + pad, '\n') : body)
+        }
+      },
+    },
+  }
+  const document = withDeferredTerminalProjections(() => producer(factory, context))
+  if (groups.length || count !== document.parts.length) throw new Error('Incomplete ordered drawing')
+  const result = validator.finish()
+  if (!result.valid) throw sceneAdmissionError(result.diagnostics, true)
+  const backdrop = lateMarkup(colours, pageRectFor(document, { seed: 0, ...(style ? { style } : {}) }))
+  if (backdrop) chunks[0] += '\n' + backdrop
+  const svg = chunks.join('')
+  assertFinalSvgByteBudget(svg, 'direct drawing output')
+  return { svg, header: painted, extrema: { x0, y0, x1, y1 }, preparedText: prepared, written: true }
 }

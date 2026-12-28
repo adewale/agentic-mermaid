@@ -263,9 +263,32 @@ export interface GraphConnectorRecipe {
   readonly stroke?: Readonly<{ color: string; width: string; dash?: string }>
   readonly markers?: Readonly<{ start?: MarkerDescriptor; end?: MarkerDescriptor }>
 }
+export type OrderedGroupFields = Omit<Parameters<typeof marks.group>[0], 'children'>
+export type ChildIndent = 'all' | 'leaves' | 'first'
+export function childIndent(mode: ChildIndent, index: number, nested: boolean): number {
+  return (mode === 'first' ? index === 0 : mode !== 'leaves' || !nested) ? 2 : 0
+}
+
+/** One paint program, two group consumers. The ordinary Scene adapter retains
+ * each child and its indentation. An ordered writer has already written the
+ * child when add is called, so retains nothing. */
+export function beginPaintGroup<T>(factory: DrawingFactory<T>, fields: OrderedGroupFields, mode: ChildIndent = 'all') {
+  const ordered = factory.orderedGroups
+  if (ordered) {
+    ordered.begin(fields, mode)
+    return { add(_node: T, _nested = false) {}, end: ordered.end }
+  }
+  const children: { node: T; indent: number }[] = []
+  return {
+    add(node: T, nested = false) { children.push({ node, indent: childIndent(mode, children.length, nested) }) },
+    end: () => factory.group({ ...fields, children }),
+  }
+}
+
 export type DrawingFactory<T> = {
   [K in 'shape' | 'text' | 'connector' | 'documentOpen' | 'documentContent' | 'documentText' | 'definitions' | 'documentClose']: (...args: Parameters<typeof marks[K]>) => T
 } & {
+  orderedGroups?: { begin(fields: OrderedGroupFields, mode: ChildIndent): void; end(): T }
   commonDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphDocumentOpen?(recipe: CommonDocumentRecipe): T
   graphSubgraphGroup?(recipe: GraphSubgraphGroupRecipe<T>, source?: GraphGroupFieldProgram): T

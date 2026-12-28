@@ -2,7 +2,8 @@ import { isOwnedFamily } from '../experimental/owned-family.ts'
 import { finalizeOwnedScene } from './owned-data.ts'
 import { isBuiltinDefaultBackend } from './backend.ts'
 import { directDrawingOf, isOriginalSceneLowering } from './drawing.ts'
-import { drawDirect, type DirectDrawing } from './direct-drawing.ts'
+import { nativeEnabled, observeNative } from '../basalt/native-options.ts'
+import { drawDirect, drawOrdered, type DirectDrawing } from './direct-drawing.ts'
 import type { FamilyLayoutResult } from '../agent/families.ts'
 import type { ResolvedRenderRequest } from '../render-contract.ts'
 import { resolvedFamilyRenderContextOf, resolvedRenderExecutionPlanOf } from '../render-contract.ts'
@@ -97,8 +98,20 @@ function positionedDirectProducer(request: ResolvedRenderRequest, layout: Family
  * its certificate records; cross-checked in full for verify's request. */
 function drawPositionedDirect(request: ResolvedRenderRequest, layout: FamilyLayoutResult, { producer, plan }: { producer: NonNullable<ReturnType<typeof directDrawingOf>>; plan: ReturnType<typeof resolvedRenderExecutionPlanOf> }, certified: boolean): DirectDrawing {
   const colors = graphicalOutputColors(request)
-  return withTextMeasurementExecution(plan.textMeasurement, () => drawDirect(producer,
-    { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }, plan.family.id, request.appearance.styled ? request.appearance.style : undefined, isOwnedFamily(plan.family), certified, sceneAssertionsEnabled(request)))
+  return withTextMeasurementExecution(plan.textMeasurement, () => {
+    const context = { positioned: layout.positioned, colors, resolved: resolvedFamilyRenderContextOf(request) }
+    const family = plan.family.id, style = request.appearance.styled ? request.appearance.style : undefined
+    const owned = isOwnedFamily(plan.family), crossChecks = sceneAssertionsEnabled(request)
+    if ((family === 'architecture' || family === 'c4') && owned && nativeEnabled('writer')) {
+      if (!certified && !crossChecks) {
+        const drawing = drawOrdered(producer, context, family, style)
+        observeNative('writer', 'used')
+        return drawing
+      }
+      observeNative('writer', 'fallback')
+    }
+    return drawDirect(producer, context, family, style, owned, certified, crossChecks)
+  })
 }
 
 /** Direct crisp work has no Scene document/group tree: the drawing, kept per

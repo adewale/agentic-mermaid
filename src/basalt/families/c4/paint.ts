@@ -1,4 +1,4 @@
-import type { DrawingFactory, DrawingDocument } from '../../../scene/drawing.ts'
+import { beginPaintGroup, type DrawingFactory, type DrawingDocument } from '../../../scene/drawing.ts'
 import type { RenderContext, PositionedNode, PositionedGroup, PositionedEdge } from '../../../types.ts'
 import type { PositionedC4Diagram } from './layout.ts'
 import type { C4Boundary, C4Element } from '../../../c4/types.ts'
@@ -53,7 +53,8 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     const { x, y, width, height } = node, appearance = c4Appearance(item, config), renderedShape = effectiveC4Shape(item)
     const fill = appearance.fill ?? style.nodeFillColor ?? 'var(--_node-fill)', stroke = appearance.stroke ?? style.nodeBorderColor ?? 'var(--_node-stroke)', color = cardInk(fill, appearance.fill, appearance.text), lineWidth = String(style.nodeLineWidth)
     const paint: MarkPaint = { fill, stroke, strokeWidth: lineWidth, ...(appearance.dashed ? { strokeDasharray: C4_ELEMENT_DASH } : {}) }
-    const children: Array<{ node: T; indent: number }> = [], add = (mark: T) => children.push({ node: mark, indent: 2 })
+    const shell = beginPaintGroup(marks, { id: id(item.id, 'card'), role: 'node', open: `<g class="node c4-${item.kind}" ${metadata(item)}>`, close: '</g>', channels: { category: `${item.external ? 'external-' : ''}${item.kind}`, ...(item.tags.length ? { status: item.tags.join(',') } : {}) } })
+    const add = shell.add
     // The 8px caps match the cylinder ports in routing.ts.
     if (renderedShape === 'database') add(marks.shape({ id: id(item.id, 'surface'), role: 'node', ...c4Cylinder(x, y, width, height, 8, paint, { fill, stroke, strokeWidth: '1' }) }))
     else {
@@ -70,13 +71,14 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     const block = node.labelBlock!, cx = x + width / 2, cy = y + height / 2 + (renderedShape === 'person' ? 19 : renderedShape === 'database' ? 4 : 0)
     // The block is measured in the appearance's font; the writer draws that face.
     add(marks.text({ id: id(item.id, 'text'), role: 'label', text: block.text, block, x: cx, y: cy, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'middle', paint: { fill: color } }))
-    return marks.group({ id: id(item.id, 'card'), role: 'node', open: `<g class="node c4-${item.kind}" ${metadata(item)}>`, close: '</g>', children, channels: { category: `${item.external ? 'external-' : ''}${item.kind}`, ...(item.tags.length ? { status: item.tags.join(',') } : {}) } })
+    return shell.end()
   }
   const byBoundary = new Map(body.boundaries.map(item => [item.id, item]))
   const frame = (group: PositionedGroup): T => {
     const item = byBoundary.get(group.id)!, appearance = c4Appearance(item, config), { x, y, width, height } = group
     const stroke = appearance.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)', fill = appearance.fill ?? style.groupFillColor ?? 'var(--_group-fill)', headerFill = appearance.fill ?? style.groupHeaderFillColor ?? 'var(--_group-hdr)', color = appearance.text ?? resolveInlineNodeTextColor(appearance.fill ? { fill: appearance.fill } : undefined, style.groupTextColor ?? toneOnFill('var(--_text-sec)', headerFill, ctx.colors)), headerHeight = group.headerHeight ?? 36
-    const children: Array<{ node: T; indent: number }> = [], add = (mark: T) => children.push({ node: mark, indent: 2 })
+    const shell = beginPaintGroup(marks, { id: id(item.id, 'frame'), role: 'group', open: `<g class="cluster c4-boundary" ${metadata(item)}>`, close: '</g>', channels: { category: item.kind } })
+    const add = shell.add
     const dash = item.style.lineStyle === 'solid' ? undefined : item.style.lineStyle === 'dotted' ? '1 3' : item.style.lineStyle === 'dashed' ? '5 3' : item.kind === 'deployment' ? undefined : '6 4'
     add(shape(item.id, 'boundary-frame', { kind: 'rect', x, y, width, height, rx: style.groupCornerRadius, ry: style.groupCornerRadius }, { fill, stroke, strokeWidth: String(style.groupLineWidth), ...(dash ? { strokeDasharray: dash } : {}) }, true))
     const band = topRoundedRectPath(x, y, width, headerHeight, style.groupCornerRadius)
@@ -86,7 +88,7 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
     // The block is measured in the appearance's font, else the group font; the writer draws that face.
     add(marks.text({ id: id(item.id, 'boundary-text'), role: 'group-header', text: block.text, block, x: cx, y: cy, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor, paint: { fill: color } }))
     for (const child of group.children) add(frame(child))
-    return marks.group({ id: id(item.id, 'frame'), role: 'group', open: `<g class="cluster c4-boundary" ${metadata(item)}>`, close: '</g>', children, channels: { category: item.kind } })
+    return shell.end()
   }
   // A relationship keeps the routed connector's typed fields and takes C4's
   // dash, identity, relationship kind and inspection metadata. A connector
@@ -129,23 +131,25 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
   if (positioned.title) parts.push(marks.text(diagramTitleFields(positioned.title, style)))
   parts.push(...positioned.groups.map(frame))
   for (const { reference: edge, sceneId, publicId } of graphEdgeOccurrences(positioned.edges, edge => edge, edge => edge.points.length, c4BoxIds(positioned))) parts.push(connector(relationshipFields(edge, style, sceneId, publicId, markerResources)))
-  const labels = positioned.edges.flatMap(edge => {
-    if (!edge.label || !edge.labelBlock || !edge.labelPosition) return []
+  for (const edge of positioned.edges) {
+    if (!edge.label || !edge.labelBlock || !edge.labelPosition) continue
     const item = relationshipById.get(edge.id!)!, block = edge.labelBlock, { x, y } = edge.labelPosition, color = item.style.textColor ?? item.style.fontColor ?? style.edgeTextColor ?? 'var(--_text-sec)'
     const halo = c4LabelBox(edge)!, haloGeometry = { kind: 'rect', ...halo, rx: 3, ry: 3 } as const, haloPaint = { fill: 'var(--bg)', stroke: 'var(--_inner-stroke)', strokeWidth: '1' }
-    return [marks.group({ id: id(item.id, 'relationship-label'), role: 'edge-label', open: `<g class="edge-label" data-id="${escapeAttr(id(item.id, 'label'))}" data-role="edge-label" data-edge-id="${escapeAttr(item.id)}" data-from="${escapeAttr(item.source)}" data-to="${escapeAttr(item.target)}">`, close: '</g>', children: [
-      { indent: 2, node: marks.shape({ id: id(item.id, 'label-halo'), role: 'chrome', geometry: haloGeometry, paint: haloPaint }) },
-      { indent: 2, node: marks.text({ id: id(item.id, 'label-text'), role: 'label', text: block.text, block, x, y, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'middle', paint: { fill: color }, pageFill: item.style.textColor ?? item.style.fontColor ?? toneOnFill('var(--_text-sec)', 'var(--bg)', ctx.colors) }) },
-    ] })]
-  })
-  parts.push(...labels, ...positioned.nodes.map(node => card(body.elements.find(item => item.id === node.id)!, node)))
+    const shell = beginPaintGroup(marks, { id: id(item.id, 'relationship-label'), role: 'edge-label', open: `<g class="edge-label" data-id="${escapeAttr(id(item.id, 'label'))}" data-role="edge-label" data-edge-id="${escapeAttr(item.id)}" data-from="${escapeAttr(item.source)}" data-to="${escapeAttr(item.target)}">`, close: '</g>' })
+    shell.add(marks.shape({ id: id(item.id, 'label-halo'), role: 'chrome', geometry: haloGeometry, paint: haloPaint }))
+    shell.add(marks.text({ id: id(item.id, 'label-text'), role: 'label', text: block.text, block, x, y, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'middle', paint: { fill: color }, pageFill: item.style.textColor ?? item.style.fontColor ?? toneOnFill('var(--_text-sec)', 'var(--bg)', ctx.colors) }))
+    parts.push(shell.end())
+  }
+  const cards = new Map(body.elements.map(item => [item.id, item]))
+  for (const node of positioned.nodes) parts.push(card(cards.get(node.id)!, node))
   if (positioned.legend) {
-    const legend = positioned.legend, children: Array<{ node: T; indent: number }> = []
+    const legend = positioned.legend
+    const shell = beginPaintGroup(marks, { id: id('legend', 'container'), role: 'legend', open: '<g class="c4-legend">', close: '</g>' })
     const legendStyle = resolveRoleStyle(ctx.resolved.styleFace, 'legend', {}, { includeFallback: false })
     const textColor = legendStyle?.textColor ?? 'var(--_text)'
     const headingBlock = legend.heading, headingX = legend.x + 12, headingY = legend.y + 8 + headingBlock.height / 2
     const heading = marks.text({ id: id('legend', 'heading'), role: 'legend', text: headingBlock.text, block: headingBlock, x: headingX, y: headingY, fontSize: headingBlock.fontSize, fontWeight: headingBlock.fontWeight, letterSpacing: headingBlock.letterSpacing, anchor: 'start', paint: { fill: textColor } })
-    children.push({ node: heading, indent: 2 })
+    shell.add(heading)
     let y = legend.y + 20 + headingBlock.height
     for (const entry of legend.entries) {
       const { block } = entry, x = legend.x + 38, cy = y + block.height / 2
@@ -157,9 +161,9 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
       const dash = entry.kind === 'relationship' ? c4RelationshipDash(entry.style.lineStyle) : c4ElementDashed(entry.style, entry.external) ? C4_ELEMENT_DASH : undefined
       const paint = { fill, stroke: color, strokeWidth: lineWidth, ...(dash ? { strokeDasharray: dash } : {}) }
       const sx = legend.x + 10, sw = 18, sh = block.height
-      const swatch = (feature: string, geometry: Geometry, swatchPaint: MarkPaint = paint) => children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', geometry, paint: swatchPaint }) })
+      const swatch = (feature: string, geometry: Geometry, swatchPaint: MarkPaint = paint) => shell.add(marks.shape({ id: id(entry.id, feature), role: 'legend', geometry, paint: swatchPaint }))
       if (entry.kind === 'relationship') swatch('legend-swatch', { kind: 'line', x1: sx, y1: cy, x2: sx + sw, y2: cy })
-      else if (entry.shape === 'database') children.push({ indent: 2, node: marks.shape({ id: id(entry.id, 'legend-swatch'), role: 'legend', ...c4Cylinder(sx, y, sw, sh, Math.min(3, sh / 4), paint, { fill, stroke: color, strokeWidth: lineWidth }) }) })
+      else if (entry.shape === 'database') shell.add(marks.shape({ id: id(entry.id, 'legend-swatch'), role: 'legend', ...c4Cylinder(sx, y, sw, sh, Math.min(3, sh / 4), paint, { fill, stroke: color, strokeWidth: lineWidth }) }))
       else {
         swatch('legend-swatch', { kind: 'rect', x: sx, y, width: sw, height: sh })
         if (entry.shape === 'queue') for (const [index, px] of [sx + 3, sx + 15].entries()) swatch(`legend-end:${index}`, { kind: 'line', x1: px, y1: y, x2: px, y2: y + sh }, { stroke: color, strokeWidth: lineWidth })
@@ -168,16 +172,16 @@ export function drawC4OnBasalt<T>(marks: DrawingFactory<T>, ctx: RenderContext<P
           const scale = (sh * 0.7) / 33, figure = personFigure(sx + sw / 2, y + sh * 0.15 + 7 * scale, scale)
           const ink = cardInk(fill, entry.style.bgColor, entry.style.fontColor ?? entry.style.textColor)
           const figurePaint = { fill: ink, stroke: ink, strokeWidth: String(Math.min(1, Math.round(scale * 200) / 100)) }
-          for (const [feature, piece] of [['legend-head', figure.head], ['legend-shoulders', figure.shoulders]] as const) children.push({ indent: 2, node: marks.shape({ id: id(entry.id, feature), role: 'legend', ...piece, paint: figurePaint }) })
+          for (const [feature, piece] of [['legend-head', figure.head], ['legend-shoulders', figure.shoulders]] as const) shell.add(marks.shape({ id: id(entry.id, feature), role: 'legend', ...piece, paint: figurePaint }))
         }
       }
       // Legend labels sit on the page; node/tag font colors describe the
       // colored card, while the legend role owns its own text ink.
       const ink = textColor
-      children.push({ indent: 2, node: marks.text({ id: id(entry.id, 'legend-text'), role: 'legend', text: block.text, block, x, y: cy, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'start', paint: { fill: ink } }) })
+      shell.add(marks.text({ id: id(entry.id, 'legend-text'), role: 'legend', text: block.text, block, x, y: cy, fontSize: block.fontSize, fontWeight: block.fontWeight, letterSpacing: block.letterSpacing, anchor: 'start', paint: { fill: ink } }))
       y += block.height + 10
     }
-    parts.push(marks.group({ id: id('legend', 'container'), role: 'legend', open: '<g class="c4-legend">', close: '</g>', children }))
+    parts.push(shell.end())
   }
   parts.push(marks.documentClose())
   return { family: 'c4', width: positioned.width, height: positioned.height, colors: ctx.colors, transparent, parts }

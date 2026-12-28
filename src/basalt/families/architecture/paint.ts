@@ -1,4 +1,4 @@
-import { sceneLowering, type DrawingFactory, type DrawingDocument } from '../../../scene/drawing.ts'
+import { beginPaintGroup, sceneLowering, type DrawingFactory, type DrawingDocument } from '../../../scene/drawing.ts'
 import type {
   PositionedArchitectureDiagram,
   PositionedArchitectureEdge,
@@ -173,90 +173,70 @@ function architecturePaints(visual: ArchitectureVisualConfig, colors: DiagramCol
 type ArchitecturePaints = ReturnType<typeof architecturePaints>
 
 function lowerGroup<T>(marks: DrawingFactory<T>, group: PositionedArchitectureGroup, visual: ArchitectureVisualConfig, paints: ArchitecturePaints): T {
-  const children: Array<{ node: T; indent: number }> = []
   const open =
     `<g class="architecture-group" data-id="${escapeAttr(group.id)}" data-label="${escapeDisplayAttr(group.label)}">`
 
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `group-frame:${group.id}`,
-      role: 'group',
-      geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: visual.groupCornerRadius, ry: visual.groupCornerRadius },
-      paint: { fill: paints.groupFill, stroke: 'none' },
-      attributes: { className: 'architecture-group-frame' },
-    }),
-  })
+  const shell = beginPaintGroup(marks, {
+    id: `group:${group.id}`, role: 'group', open, close: '</g>',
+  }, 'leaves')
+  shell.add(marks.shape({
+    id: `group-frame:${group.id}`,
+    role: 'group',
+    geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: visual.groupCornerRadius, ry: visual.groupCornerRadius },
+    paint: { fill: paints.groupFill, stroke: 'none' },
+    attributes: { className: 'architecture-group-frame' },
+  }))
 
   const bandPath = topRoundedRectPath(group.x, group.y, group.width, group.headerHeight ?? visual.groupHeaderHeight, visual.groupCornerRadius)
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `group-band:${group.id}`,
-      role: 'group-header',
-      geometry: { kind: 'path', d: bandPath },
-      paint: { fill: paints.groupBand, stroke: 'none' },
-      attributes: { className: 'architecture-group-band' },
-    }),
-  })
+  shell.add(marks.shape({
+    id: `group-band:${group.id}`,
+    role: 'group-header',
+    geometry: { kind: 'path', d: bandPath },
+    paint: { fill: paints.groupBand, stroke: 'none' },
+    attributes: { className: 'architecture-group-band' },
+  }))
 
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `group-outline:${group.id}`,
-      role: 'group',
-      geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: visual.groupCornerRadius, ry: visual.groupCornerRadius },
-      paint: { fill: 'none', stroke: paints.groupStroke, strokeWidth: String(visual.groupLineWidth) },
-      attributes: { className: 'architecture-group-outline' },
-    }),
-  })
+  shell.add(marks.shape({
+    id: `group-outline:${group.id}`,
+    role: 'group',
+    geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: visual.groupCornerRadius, ry: visual.groupCornerRadius },
+    paint: { fill: 'none', stroke: paints.groupStroke, strokeWidth: String(visual.groupLineWidth) },
+    attributes: { className: 'architecture-group-outline' },
+  }))
 
   if (group.icon) {
     // The string renderer indented only the first line of the multi-line icon
     // chunk (`parts.push(`  ${renderIcon(...)}`)`), so the two-space prefix is
     // baked into the raw crisp instead of using the group's indent machinery
     // (which indents every line).
-    children.push({
-      indent: 0,
-      node: renderIcon(marks, group.x + 10, group.y + 6, visual.iconSize, group.icon, true, `icon:${group.id}`, { id: group.id, role: 'group' }, paints.ink, group.iconFallbackBlock),
-    })
+    shell.add(renderIcon(marks, group.x + 10, group.y + 6, visual.iconSize, group.icon, true, `icon:${group.id}`, { id: group.id, role: 'group' }, paints.ink, group.iconFallbackBlock), true)
   }
 
   const block = group.labelBlock ?? preparePixelText(group.label, { display: 'formatted', transform: visual.groupTextTransform, fontSize: visual.groupFontSize, fontWeight: visual.groupFontWeight, letterSpacing: visual.groupLetterSpacing, fontFamily: visual.groupFont })
   const labelText = block.text
   const labelX = group.x + (group.icon ? ARCHITECTURE_GROUP_ICON_TITLE_OFFSET : visual.groupLabelPaddingX)
   const labelY = group.y + (group.headerHeight ?? visual.groupHeaderHeight) / 2
-  children.push({
-    indent: 2,
-    node: marks.text({
-      id: `group-label:${group.id}`,
-      role: 'label',
-      text: labelText,
-      x: labelX,
-      y: labelY,
-      fontSize: visual.groupFontSize,
-      block,
-      anchor: 'start',
-      paint: { fill: paints.groupLabel },
-      attributes: { className: 'architecture-group-label' },
-    }),
-  })
+  shell.add(marks.text({
+    id: `group-label:${group.id}`,
+    role: 'label',
+    text: labelText,
+    x: labelX,
+    y: labelY,
+    fontSize: visual.groupFontSize,
+    block,
+    anchor: 'start',
+    paint: { fill: paints.groupLabel },
+    attributes: { className: 'architecture-group-label' },
+  }))
 
   for (const child of group.children) {
-    children.push({ indent: 0, node: lowerGroup(marks, child, visual, paints) })
+    shell.add(lowerGroup(marks, child, visual, paints), true)
   }
 
-  return marks.group({
-    id: `group:${group.id}`,
-    role: 'group',
-    open,
-    close: '</g>',
-    children,
-  })
+  return shell.end()
 }
 
 function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectureService, visual: ArchitectureVisualConfig, paints: ArchitecturePaints): T {
-  const children: Array<{ node: T; indent: number }> = []
   const hasIcon = Boolean(service.icon)
   const textIconBlock = service.iconText === undefined ? undefined : service.iconTextBlock ?? preparePixelText(service.iconText, { display: 'literal', fontSize: visual.serviceFontSize, fontWeight: 700 })
   const iconX = service.x + visual.servicePaddingX
@@ -270,78 +250,69 @@ function lowerService<T>(marks: DrawingFactory<T>, service: PositionedArchitectu
   const open =
     `<g class="architecture-service" data-id="${escapeAttr(service.id)}" data-label="${escapeDisplayAttr(service.label)}">`
 
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `service-card:${service.id}`,
-      role: 'service',
-      geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
-      paint: { fill: paints.serviceFill, stroke: 'none' },
-      attributes: { className: 'architecture-service-card' },
-    }),
-  })
+  const shell = beginPaintGroup(marks, {
+    id: `service:${service.id}`, role: 'service', open, close: '</g>',
+  }, 'leaves')
+  shell.add(marks.shape({
+    id: `service-card:${service.id}`,
+    role: 'service',
+    geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
+    paint: { fill: paints.serviceFill, stroke: 'none' },
+    attributes: { className: 'architecture-service-card' },
+  }))
 
-  children.push({
-    indent: 2,
-    node: marks.shape({
-      id: `service-outline:${service.id}`,
-      role: 'service',
-      geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
-      paint: { fill: 'none', stroke: paints.serviceStroke, strokeWidth: String(visual.serviceLineWidth) },
-      attributes: { className: 'architecture-service-outline' },
-    }),
-  })
+  shell.add(marks.shape({
+    id: `service-outline:${service.id}`,
+    role: 'service',
+    geometry: { kind: 'rect', x: service.x, y: service.y, width: service.width, height: service.height, rx: visual.serviceCornerRadius, ry: visual.serviceCornerRadius },
+    paint: { fill: 'none', stroke: paints.serviceStroke, strokeWidth: String(visual.serviceLineWidth) },
+    attributes: { className: 'architecture-service-outline' },
+  }))
 
   if (service.icon) {
     // Same first-line-only indent as group icons (see lowerGroup).
-    children.push({
-      indent: 0,
-      node: renderIcon(marks, iconX, iconY, visual.serviceIconSize, service.icon, false, `icon:${service.id}`, { id: service.id, role: 'service' }, paints.ink, service.iconFallbackBlock),
-    })
+    shell.add(renderIcon(marks, iconX, iconY, visual.serviceIconSize, service.icon, false, `icon:${service.id}`, { id: service.id, role: 'service' }, paints.ink, service.iconFallbackBlock), true)
   }
 
   if (textIconBlock) {
     const block = textIconBlock
-    children.push({ indent: 2, node: marks.text({
+    shell.add(marks.text({
       id: `icon-text:${service.id}`, role: 'icon', text: block.text, block,
       x: iconX, y: service.y + service.height / 2, anchor: 'start',
       fontSize: visual.serviceFontSize, fontWeight: 700,
       paint: { fill: paints.serviceLabel }, attributes: { className: 'architecture-icon-text' },
-    }) })
+    }))
   }
 
   const labelY = service.labelPosition?.y ?? service.y + service.height / 2
   const block = service.labelBlock ?? preparePixelText(service.label, { display: 'formatted', transform: visual.serviceTextTransform, fontSize: visual.serviceFontSize, fontWeight: visual.serviceFontWeight, letterSpacing: visual.serviceLetterSpacing })
   const labelText = block.text
-  children.push({
-    indent: 2,
-    node: marks.text({
-      id: `service-label:${service.id}`,
-      role: 'label',
-      text: labelText,
-      x: labelX,
-      y: labelY,
-      fontSize: visual.serviceFontSize,
-      block,
-      anchor: 'start',
-      paint: { fill: paints.serviceLabel },
-      attributes: { className: 'architecture-service-label' },
-    }),
-  })
+  shell.add(marks.text({
+    id: `service-label:${service.id}`,
+    role: 'label',
+    text: labelText,
+    x: labelX,
+    y: labelY,
+    fontSize: visual.serviceFontSize,
+    block,
+    anchor: 'start',
+    paint: { fill: paints.serviceLabel },
+    attributes: { className: 'architecture-service-label' },
+  }))
 
-  return marks.group({
-    id: `service:${service.id}`,
-    role: 'service',
-    open,
-    close: '</g>',
-    children,
-  })
+  return shell.end()
 }
 
 function lowerJunction<T>(marks: DrawingFactory<T>, junction: PositionedArchitectureJunction, visual: ArchitectureVisualConfig, paints: ArchitecturePaints): T {
   const cx = junction.x + junction.width / 2
   const cy = junction.y + junction.height / 2
 
+  const shell = beginPaintGroup(marks, {
+    id: `junction:${junction.id}`,
+    role: 'junction',
+    open: `<g class="architecture-junction" data-id="${escapeAttr(junction.id)}">`,
+    close: '</g>',
+  })
   const ring = marks.shape({
     id: `junction-ring:${junction.id}`,
     role: 'junction',
@@ -356,16 +327,9 @@ function lowerJunction<T>(marks: DrawingFactory<T>, junction: PositionedArchitec
     paint: { fill: `color-mix(in srgb, ${paints.ink} 24%, var(--bg))`, stroke: paints.ink, strokeWidth: '0.75' },
     attributes: { className: 'architecture-junction-core' },
   })
-  return marks.group({
-    id: `junction:${junction.id}`,
-    role: 'junction',
-    open: `<g class="architecture-junction" data-id="${escapeAttr(junction.id)}">`,
-    close: '</g>',
-    children: [
-      { indent: 2, node: ring },
-      { indent: 2, node: core },
-    ],
-  })
+  shell.add(ring)
+  shell.add(core)
+  return shell.end()
 }
 
 function lowerEdge<T>(marks: DrawingFactory<T>, edge: PositionedArchitectureEdge, visual: ArchitectureVisualConfig, paints: ArchitecturePaints, sceneId: string): T {
@@ -464,9 +428,12 @@ function renderIcon<T>(marks: DrawingFactory<T>, x: number, y: number, size: num
     ? ` data-icon-source="${resolved.source}" data-icon-license="${resolved.license}"`
     : ''
   const stroke: MarkPaint = { fill: 'none', stroke: ink, strokeWidth: '1.25', strokeLinecap: 'round', strokeLinejoin: 'round' }
-  const children: T[] = []
+  const shell = beginPaintGroup(marks, { id, role: 'icon', owner,
+    open: `  <g class="architecture-icon" data-icon="${escapeAttr(icon)}"${metadata}>`, close: '</g>',
+  }, 'first')
+  let index = 0
   const add = (geometry: Geometry, className = 'architecture-icon-mark', paint = stroke, transform?: SceneTransform): void => {
-    children.push(marks.shape({ id: semanticChildId(id, 'part', children.length), role: 'icon', owner, geometry, paint,
+    shell.add(marks.shape({ id: semanticChildId(id, 'part', index++), role: 'icon', owner, geometry, paint,
       ...(transform ? { transform } : {}),
       attributes: { className },
     }))
@@ -511,14 +478,11 @@ function renderIcon<T>(marks: DrawingFactory<T>, x: number, y: number, size: num
     default: {
       const glyph = fallbackIconGlyph(icon), fontSize = Math.max(10, size * 0.56)
       const block = fallbackBlock
-      children.push(marks.text({ id: semanticChildId(id, 'fallback'), role: 'icon', owner, text: glyph, block,
+      shell.add(marks.text({ id: semanticChildId(id, 'fallback'), role: 'icon', owner, text: glyph, block,
         x: cx, y: cy, fontSize, fontWeight: 700, anchor: 'middle', paint: { fill: ink },
         attributes: { className: 'architecture-icon-glyph architecture-icon-fallback', data: { fallback: 'true' } },
       }))
     }
   }
-  return marks.group({ id, role: 'icon', owner,
-    open: `  <g class="architecture-icon" data-icon="${escapeAttr(icon)}"${metadata}>`, close: '</g>',
-    children: children.map((node, index) => ({ node, indent: index === 0 ? 2 : 0 })),
-  })
+  return shell.end()
 }
