@@ -6,8 +6,8 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 27 December 2026, about 21:00 UTC, by the integrator (owner's
-session). Decisions 1-93 (plan §10) set the rules; the performance programme
+Updated 28 December 2026, about 14:50 UTC, by the integrator (owner's
+session). Decisions 1-95 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -72,42 +72,37 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   0.98 [0.98, 1.03] (no lead over Main there); same requests and bytes as `e0e69a34a`, so
   the State gain is the earlier ELK fetch. No family clearly slower than `e0e69a34a`.
 - **In progress.**
-  - Merged 28 December: `basalt/kit-cutover` `ad008e98a` (R52-1, R52-5, R54-1 to R54-3): ER
-    subgraph ids are written quoted at every position, `accTitle`/`accDescr` included; the
-    nesting report compares our subgraph parents with the ones Mermaid 12.2.0 computes, and
-    a parent cycle Mermaid cannot lay out is reported. 0 real diagrams change. Its last two
-    fix commits merged on the integrator's check and enter the next scheduled review round.
-  - Merged 28 December: `basalt/invariant-breaks` `d97383997` (decision 94(5)): the
-    reader-diff invariant breaks fixed at their readers and writers (Treeview writer, Mindmap
-    joiner, AgentFlow metadata and `flow` headers, decoded-only Flowchart/Swimlane typed
-    parse); 0 real diagrams change. The 86 unwarned Mermaid rejections are counted by cause
-    (28 would be warned if Swimlane and AgentFlow ran Flowchart's rules: owner question).
-  - Merged 28 December: `basalt/kit-cutover` `fa8c51ace` (decision 94(2), (4)): Use Case
-    takes `classDef default`; unapplied Requirement, ER, Swimlane and Agentflow style lines
-    are reported; ER subgraph `class`, `style` and `:::` style the frame, one data-id per
-    subgraph. FROZEN is `a9c006d1974af67d` (one real diagram, usecase.md#17). Open: the
-    owner's question on attributes of a declaration naming a subgraph (reported, not drawn).
-  - Merged 28 December: `basalt/agent-step` `56376c43f` (decision 92(1), (9)); see the
-    integration record. Next: decision 94(8), profile the agent step that reads both
-    receipts; R49-3 (six key-term rows that cannot fail) to fix on the backend.
-  - Construct lane: `edge-names` (edge ids only) and `layer-reuse`; pushes need
-    the owner's yes in that lane's session.
-  - Timing machine: browser page open on the current backend (State's early ELK).
-  - Owner question: `eval/basalt/ci/reader-diff.ts` (merged; decision 93(2)) finds,
-    on generated mutations only (0 real diagrams), writer output Mermaid rejects
-    (Treeview, 6), a Mindmap markdown label written back as text our reader refuses,
-    an Agentflow round trip that changes the diagram, a Swimlane `classDef` the
-    renderer draws and the typed parse refuses, 86 Mermaid rejections drawn without
-    a warning across 17 families, and Block reading a trailing `%%` as a comment where
-    Mermaid reads two blocks.
-  - Decision 94 (28 December): obvious answers chosen by the integrator. Merged: 94(6),
-    Basalt's invariant failures throw `BasaltInvariantError`, attributed to the engine
-    (`verify` reports `INTERNAL_ERROR`); 0 real diagrams change. In progress: 94(2) and (4)
-    on `basalt/kit-cutover` (Use Case `classDef default`, silent style-line losses), 94(5)
-    on `basalt/invariant-breaks`; 94(3) withdrawn (premise wrong); 94(7) in the perf check.
-  - Owner questions: `classDef default` in State (Mermaid rejects it there) and
-    Use Case; whether the today-marker's one checker should refuse `calc(...)`,
-    `-5px` and quoted values (against 92(13)); the silent style-line losses below.
+  - Merged 28 December, earlier: `basalt/kit-cutover` `ad008e98a` and `fa8c51ace` (ER
+    subgraph ids quoted everywhere; nesting reported against Mermaid's parents; Use Case
+    `classDef default`; unapplied style lines reported; ER subgraph styles draw on the frame;
+    FROZEN `a9c006d1974af67d`); `basalt/invariant-breaks` `d97383997` (reader-diff invariant
+    breaks fixed at their readers and writers); `basalt/agent-step` `56376c43f` (see the
+    integration record); decision 94(6) (`BasaltInvariantError`, `verify` reports
+    `INTERNAL_ERROR`).
+  - Merged 28 December, later: decision 95(6) (`verify` warns an unquoted ER name
+    `accTitle`/`accDescr`); decision 95(4) for Swimlane (Mermaid 12.2.0 rejections warned
+    with `UNSUPPORTED_SYNTAX`, and Flowchart's `end` rule, unwarned rejections 177 to 13 on
+    generated input, 0 real diagrams change); `basalt/agentflow-r52` through `2e7e8ff78`
+    (R57 and R59: the comment after an `accDescr {…}` closer is kept by construction, the
+    reader parameter is required, `statementEnds` is computed from `statementGroups`).
+    0 real diagrams change.
+  - Review rounds 56 to 62 run today. Open: R58-3 (small ER diagrams refused at default,
+    present before Basalt; ER lane next), R60-1 and R60-2 (`basalt/engine-errors-2`: an
+    admitted `boxBorderPadding` still aborts because the cell bound counts one candidate
+    canvas; fix in progress), R61-1 to R61-3 (`basalt/verify-once`: test gap, the
+    assertions switch, predicates; fix in progress), round 62 (`basalt/kit-cutover`
+    accTitle revision, running).
+  - Decision 95(2), `verify` draws once: `basalt/verify-once` `09c5102a9`; verify alone 0.87
+    to 0.89 of its base, level with keeping off; verify's certificate is now the ordinary
+    drawing's (operations and viewport spelling differ). Waiting on R61 fixes, the timing
+    machine's twinned confirmation and CI machine 2's call-order sets.
+  - Next for the readers lane: the AgentFlow part of decision 95(4).
+  - Construct lane: `edge-names` and `layer-reuse` done (digest `ea5180c20df5db26`); pushes
+    need the owner's yes in that lane's session.
+  - Perf check 14:23 on `d1fb69511`: G7(a) 0.648 [0.637, 0.659], 0 of 217 beyond the band;
+    G8 passes (Flowchart +66.7 KB, State +70.7 KB gzip over `9dd3e47`, median family
+    -5.0 KB); heap after GC 59.5 MB against 61.4 MB. Receipts step 1.12 [1.08, 1.18] of Main
+    on `1fd0f9af2` (CI machine 2), the gap decision 95(2) addresses.
 - **Known, not fixed** (no real diagram affected unless said). Style lines for
   undeclared targets are dropped on parse and write-back without a warning by
   Requirement (`style`, `class`), ER (`class`), Swimlane and Agentflow (`linkStyle`
