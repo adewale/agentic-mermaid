@@ -54,13 +54,13 @@ route-contract extraction preserves the existing pipeline manifest and order.
     Use Case, Agentflow, Swimlane and ER. Stage A1 (Flowchart and State)
     passes G1, G7 and G8 and memory on the branch; G5/G6 (Trident correctness
     and Fidelity) remain.
-  - Held (decisions 74, 86, 97): the 22 families whose layout is not graph
-    layout (Sequence, ZenUML, Gantt, Timeline, Journey, Git graph, Pie, XY
+  - Held (decisions 74, 86, 97): Requirement and the 22 families whose
+    layout is not graph layout (Sequence, ZenUML, Gantt, Timeline, Journey, Git graph, Pie, XY
     chart, Quadrant, Radar, Sankey, Treemap, Mindmap, TreeView, Kanban,
     Packet, Ishikawa, Venn, Wardley, Cynefin, Event modeling, Railroad):
     their cost is in the stages every family pays, not layout. Requirement,
-    the one held family laid out by ELK, is being ported and switches only if
-    measured faster (decision 97).
+    the one held family laid out by ELK, stays too: a port keeping today's
+    geometry could save at most about 4% of a render (decision 97).
   - Each family on the old path stays under "Open transitions" until the old
     path is deleted.
   - Owner decisions: no tracking issue on this one occasion, so this entry is

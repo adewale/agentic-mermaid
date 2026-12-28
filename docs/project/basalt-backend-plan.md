@@ -2705,7 +2705,12 @@ certification costing a real step. The deferred findings that are not invariant 
 (Flowchart `end.x`/`end%%`, Flowchart and Swimlane quote pairing, Swimlane `end%% c`, Journey
 `taskFontSize`, `mermaid-ascii-56`, ER packing) stay deferred under the real-input rule. G5/G6
 run on the timing machine; the real-usage harness times every MCP step. Merging `basalt-backend`
-into `main` is the owner's call.
+into `main` is the owner's call. Outcome of (1), 28 December: no switch. Over the 9 real
+diagrams layout is 40.5% of a cold render (layered kernel 75% of the ELK stage, its JSON
+boundary 17%); a port that keeps today's geometry still runs the kernel, measures the text and
+draws the same thing, so it could remove at most the JSON boundary, about 4% of a render, below
+the twin harness's resolution, and ER's identical-output port measured 1.03 at cutover. So
+none of the 23 held families would be faster on Basalt (programme log row 23).
 
 ## 11. Sources
 
