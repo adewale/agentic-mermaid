@@ -334,12 +334,13 @@ export function isErKeywordName(id: string): boolean {
 }
 
 /** Whether a name must be written quoted for Mermaid to read it back as one
- * name: a keyword name, or one that starts with a number, which Mermaid's
- * lexer takes first (`2px` reads as `2` and `px`). */
+ * name: a keyword name, one that starts with a number, which Mermaid's lexer
+ * takes first (`2px` reads as `2` and `px`), or one that a following `:`, `{`
+ * or word turns into an accessibility line. */
 export function erNameNeedsQuotes(id: string): boolean {
   // `1` becomes ONLY_ONE when whitespace (including a newline) separates it
   // from another name. Quote it independently of the next emitted statement.
-  return id === '1' || isErKeywordName(id) || (/^\d/.test(id) && !/^\d+(?:\.\d+)?$/.test(id))
+  return id === '1' || /^acc(?:Title|Descr)$/i.test(id) || isErKeywordName(id) || (/^\d/.test(id) && !/^\d+(?:\.\d+)?$/.test(id))
 }
 
 /** Offset of the `}` that ends an attribute block in `text`, or -1: the
@@ -974,12 +975,10 @@ export function parseErDiagram(lines: string[]): ErDiagram {
   }
   // The subgraphs a declaration gave attributes, each reported once.
   const attributed = new Set<string>()
-  // A declaration or relationship end that names a subgraph. `within` is the
-  // subgraph around a declaration, which Mermaid would nest this one in.
-  const nameGroup = ({ id, className, alias }: ParsedErEntityReference, within?: string): void => {
+  // A declaration or relationship end that names a subgraph.
+  const nameGroup = ({ id, className, alias }: ParsedErEntityReference): void => {
     if (className) classGroup(id, className.split(' '))
     if (alias !== undefined) reportNoEffect(`subgraph ${id}.alias`, `${id} names a subgraph, so the alias written on it is not drawn. Write its title on the subgraph line.`)
-    if (within !== undefined && within !== id && source.placement.owner.get(id) !== within) reportNoEffect(`subgraph ${id}.parent`, `${id} names a subgraph written elsewhere, which stays there: naming it inside ${within} does not nest it. Write its subgraph block inside ${within}.`)
   }
   for (const entry of source.statements) {
     const statement = entry.syntax
@@ -1039,7 +1038,7 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         }
         break
       case 'block-open':
-        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference, entry.groupId)
+        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference)
         else declare(statement.reference)
         break
       case 'relation': {
@@ -1058,13 +1057,17 @@ export function parseErDiagram(lines: string[]): ErDiagram {
       }
       case 'entity':
         // Bare entities are emitted by the typed serializer.
-        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference, entry.groupId)
+        if (groupIds.has(statement.reference.id)) nameGroup(statement.reference)
         else declare(statement.reference)
         break
     }
   }
 
   const placement = source.placement
+  // A subgraph Mermaid would nest in itself is reported by the source checks.
+  for (const [id, { parent, cycle }] of placement.nestedByName) {
+    if (!cycle) reportNoEffect(`subgraph ${id}.parent`, `${id} names a subgraph written elsewhere, which stays there: naming it inside ${parent} does not nest it. Write its subgraph block inside ${parent}.`)
+  }
   for (const [id, names] of classNamesByEntity) {
     entityMap.get(id)!.className = names.join(' ')
     if (parserObservationActive('er')) observeParserMutation('er', 'resolveEntityClasses', { id, className: entityMap.get(id)!.className })

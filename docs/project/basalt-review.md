@@ -4617,7 +4617,8 @@ Both reviewers found sound: no AgentFlow source drawn correctly before is now re
 - Suggested change: one quoting helper for a subgraph id, used by the subgraph header and by every relation end that is not an entity.
 - How to confirm: rows in `src/__tests__/agent-er.test.ts` for ids `Billing domain`, `end` and `1`, relation above and below the block: the written relation end is quoted and the output re-parses to the same relations and subgraphs. Fails at fd0819852.
 
-Response:
+Response: fixed. `renderErSubgraphId` writes a subgraph's id in its header and
+at every relationship end that is not an entity.
 
 ### R52-2. Important. AgentFlow metadata after a `:::class` goes to a phantom node
 
@@ -4657,7 +4658,9 @@ Response:
 - Suggested change: record the ER reading beside Flowchart's row 686 and report the relationship case as the listing case is, or nest both; the first keeps one rule across families.
 - How to confirm: verify on the source above names `subgraph G.parent`, and divergences.md has the ER row.
 
-Response:
+Response: fixed. `verify` reports the relationship as it does the listing
+(`subgraph G.parent`), G stays where its block is, and divergences.md has the ER
+row. A relationship to a subgraph around the line is not reported.
 
 ## Round 53 (pre-merge, decision 93(1)) — 2026-12-28: basalt/edge-names 81821e139 and basalt/layer-reuse d2645a279, merged onto basalt-backend 012d9dba2 (candidate b8004293c, integrator's local merge)
 
@@ -4723,7 +4726,9 @@ Both reviewers found sound: one helper writes a subgraph id in its header and at
 - Suggested change: report only when Mermaid would nest G: skip when H encloses G's owner at any depth, and when G's owner block closes before H opens; apply the same rule to the listing check; qualify the divergences row.
 - How to confirm: rows in `src/__tests__/authored-style-color-admission.test.ts`: the deep and earlier-sibling sources give `[]`, the existing G-after-H row still reports. Both new rows fail at cecadd0a4.
 
-Response:
+Response: fixed. The creation fold also keeps Mermaid's own membership of
+subgraphs, names included, so the report and the listing check fire exactly when
+Mermaid's parent differs from ours. The divergences row says so.
 
 ### R54-2. Minor. A subgraph or entity named `accTitle` or `accDescr` is written bare at a relationship end: Mermaid rejects it or our reader reads an accessibility line
 
@@ -4733,7 +4738,8 @@ Response:
 - Suggested change: `erNameNeedsQuotes` (or `isErKeywordName`) also matches `/^acc(?:Title|Descr)$/i`; one site serves headers, relationship ends and declarations.
 - How to confirm: `accTitle` and `accDescr` in the `test.each` ids of `src/__tests__/agent-er.test.ts` ("a relationship end naming subgraph … is written quoted"), at both ends: the end is quoted and the output re-parses to the same relations and subgraphs. Fails at cecadd0a4.
 
-Response:
+Response: fixed. `erNameNeedsQuotes` covers both names in any case, for subgraph
+headers, relationship ends and declarations.
 
 ### R54-3. Minor. The enclosing-subgraph exemption is not "no nesting" in Mermaid: Mermaid builds a parent cycle it cannot lay out, and verify says nothing
 
@@ -4743,4 +4749,7 @@ Response:
 - Suggested change: keep our drawing; report the enclosing case (UNSUPPORTED_SYNTAX: Mermaid nests the subgraph inside itself and cannot lay it out); record it in the divergences row; correct the test comment.
 - How to confirm: verify on `erDiagram\nsubgraph H\nA ||--|| H : x\nend` and on the ancestor case names the subgraph; R54-1's rows stay `[]`.
 
-Response:
+Response: fixed. `verify` reports every subgraph Mermaid would nest in itself
+(`er_subgraph_cycle`), two subgraphs that name each other included; the drawing
+is unchanged. In a browser, Mermaid 12.2.0 gave no result in 15 s for each. The
+divergences row and the test comment say so.
