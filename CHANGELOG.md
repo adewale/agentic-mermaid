@@ -402,7 +402,8 @@ read **Breaking changes** before upgrading.
 
 - **`verify` reports a Sequence or Journey source it cannot read.** It threw on a
   code for a control character, such as `#1;`, on a line the drawing refuses or
-  does not use.
+  does not use. Describe and the diagram facts threw on such text in Sequence, ER
+  and Block too, and now give it as written.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
