@@ -361,10 +361,11 @@ function graphicalRequestKey(request: ResolvedRenderRequest, staged: StagedGraph
  * resolved inputs, so a request with other inputs never reads the entry. The
  * drawing is the one the ordinary pipeline writes (the staged writer and the
  * Scene drawing agree, and Scene checks and an asked certificate change no
- * byte). Its certificate is not kept: verify's records the work and viewport
- * of its own positioned path, which for most families differ from an
- * ordinary render's, so a later receipt reads its own, as it would after an
- * uncached render. An entry already kept, which may hold a certificate, stays.
+ * byte). Its certificate is not kept: verify's counts the work of its own
+ * positioned path (`checks.operations`), which for the families Basalt's
+ * writer draws differs from an ordinary render's, so a later receipt reads
+ * its own, as it would after an uncached render. An entry already kept,
+ * which may hold a certificate, stays.
  */
 export function retainVerifiedSvg(request: ResolvedRenderRequest, rendered: ResolvedGraphicalExecution, securityDiagnostics: OutputSecurityDiagnostic[]): void {
   if (!verifyKeeping().svg) return

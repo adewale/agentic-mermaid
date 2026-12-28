@@ -4628,7 +4628,7 @@ at every relationship end that is not an entity.
 - Suggested change: drop a trailing class shorthand before locating the shape and id (`consumeClassShorthandPrefix`, already imported, or the shared `flowchartNodeIdLength`), so the target is `A` and the topology keeps `A:::c` for Flowchart to apply the class.
 - How to confirm: accepted-source rows in `src/__tests__/agentflow.test.ts`: `A:::c@{ shape: tool } --> B` has exactly nodes {A, B}, A has the tool role and class `c`; the `A["x"]:::c@{…}` variant draws one node A. Fail at fd0819852.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `metadataDeclaration` drops a trailing class shorthand (`:::name`, read with `consumeClassShorthandPrefix`, top level only) before it locates the shape and id, so the block belongs to `A` and the topology keeps `A:::c` for Flowchart to apply the class. `A:::c@{ shape: tool } --> B` and `A["x"]:::c@{ shape: tool } --> B` draw exactly nodes A and B, A with the tool role and class `c`, before and after `serializeMermaid` (new `test.each`, both rows fail at 012d9dba2).
 
 ### R52-3. Minor. The R50-1 refusal reports the wrong source line, through a side channel the reader does not need
 
@@ -4638,7 +4638,7 @@ Response:
 - Suggested change: have Flowchart's internal parse take an option that refuses an unclassified `@{` block where it reads it, on both the node and the edge-metadata paths (`applyNodeMetadata`, `applyFlowchartEdgeMetadata`), throwing `MermaidSyntaxError` at its row and column; AgentFlow passes it and `locateTopologyError` maps the position. Delete the WeakMap, `recordMetadataTarget`, the export and the search.
 - How to confirm: the source above is refused at line 3 (and the reviewer's four-line variant at line 4); the R50-1 rows and an unclassified edge-id block are still refused. Fails at fd0819852.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `parseMermaid` takes an internal `FlowchartParseOptions` with `unreadMetadata`; Flowchart's reader throws it as a `MermaidSyntaxError` where it reads a `@{…}` block, on the node paths (`consumeMetadataNode`, `consumeNodeMetadataSuffix`) and the edge-metadata path, so the statement's location is set there and `locateTopologyError` maps it. AgentFlow passes it. The WeakMap, `recordMetadataTarget`, `flowchartMetadataTargets` and the `findIndex` search are deleted. The source above is refused at line 3 and the four-line variant at line 4 (new `test.each`, both fail at 012d9dba2); the R50-1 refusal rows still pass. I found no AgentFlow source that reaches Flowchart's edge-metadata path unclassified (AgentFlow classifies `e1@{…}`, `e1 @{…}` and `e1@ {…}`), so the edge path is held at `parseMermaid` with the option (a new test, fails at 012d9dba2, where the option does not exist).
 
 ### R52-4. Minor. AgentFlow reads `%%` as a comment only after a `flow` header, in two places with a re-scan loop; Mermaid reads it after any statement
 
@@ -4648,7 +4648,7 @@ Response:
 - Suggested change: one strip inside the coalescer's per-line step, for AgentFlow, while it still carries its string and bracket state across lines: cut a top-level `%%` (not followed by `{`) to the end of the physical line. Delete `flowchartGroupsWithoutHeaderComments` and the strip at `:222`; correct the divergences row.
 - How to confirm: the three sources above draw as Mermaid does; the five header rows and the R50-2 row still pass; `x["a %% b"]` keeps its label.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `coalesceFlowchartLines` takes `trailingComments`; in its per-line step, with the string and bracket state earlier lines left, it cuts a `%%` that is not followed by `{`, lies outside every region and does not continue a node id to the end of the physical line, then reads the line again. Mermaid reads `b%%x` and `logs%%` as ids (its node-string characters include `%`), so a `%%` right after an id character stays in the id; reader-diff found `fix -.- logs%%`, which Mermaid draws as a node `logs%%`. AgentFlow passes it; `flowchartGroupsWithoutHeaderComments`, `withoutTrailingComment`, `FLOW_HEADER` and the per-statement strip are deleted. `x --> y %% note`, `flow F["Review⏎  loop"] %% see [notes` and `a --> b; flow F %% see (notes` draw as Mermaid 12.2.0 does (new `test.each`, all three fail at 012d9dba2); the five header rows, the R50-2 row `x["a %% b"]` (label `a %% b`) and `a --> b%%x` (target `b%%x`) pass. 1,000 commented headers parse in 97 ms against 1,497 ms at 012d9dba2. The Block `%%` row in `docs/project/divergences.md` now says ours reads it as Mermaid's AgentFlow lexer does, and that Mermaid's Flowchart rejects a `%%` there.
 
 ### R52-5. Minor. An ER relationship end inside one subgraph that names another subgraph does not nest it, silently, with no divergence row
 
@@ -4766,7 +4766,7 @@ Both reviewers found sound: the Flowchart parse option keeps no state, is passed
 - Suggested change: make the cut part of AgentFlow's statement reading, not a flag each caller remembers: the coalescer records each comment it cuts on its group; AgentFlow's statement ends coalesce with the cut (an `agentflowStatementEnds`, used in `src/svg-family-hooks/agentflow.ts`); `markDroppedComments` coalesces AgentFlow with the cut and counts the recorded trailing comments, so the writer keeps them or verify reports COMMENT_DROPPED as for other families.
 - How to confirm: rows in `src/__tests__/agentflow.test.ts`: (a) renders with title `T`; (b) the written output keeps `%% keep` or verify reports COMMENT_DROPPED naming line 3; (c) the output keeps `note one` or verify reports COMMENT_DROPPED naming line 2. All fail at 869138af5.
 
-Response:
+Response: fixed; the writer keeps the comments. The `trailingComments` option is gone: `coalesceAgentflowLines` is AgentFlow's statement reading (Flowchart's, with the cut), and it records each comment it cuts on its group (`FlowchartLineGroup.comments`). Every AgentFlow reader of statements uses it: the parser, `agentflowStatementEnds` (`src/svg-family-hooks/agentflow.ts`, which finds `accTitle`/`accDescr`), `markDroppedComments`, and AgentFlow's source map (the `agentflow` source-map grammar and `buildFlowchartSourceMap`'s `flow` segments), whose edge spans place a comment. `markDroppedComments` counts the recorded comments with the full-line ones, so `retainBodyComments`, now run for AgentFlow as for Flowchart, anchors each to its statement and the writer puts it on a line of its own after that statement; an edit moves it as a Flowchart comment moves (`rebaseBodyComments` now covers AgentFlow edges: a rename keeps it after its edge, a removed edge leaves it at the end). Kept rather than reported: the comment is the author's, and a line of its own is a comment in Mermaid's Flowchart and AgentFlow both (the Block row of divergences.md does the same). (a) renders with title `T`; (b) is written `a[x] --> b`, `%% see (notes`, `%% keep`, `c --> d`; (c) `a --> b`, `%% note one`, `c --> d`; verify `[]` for all three. Rows: `a trailing comment is kept by the writer` in `src/__tests__/agentflow.test.ts`; all three fail at 869138af5, and (a) fails with the parser's cut alone (statement ends reverted).
 
 ### R55-2. Important. The R52-2 class strip moves a block onto the node before a `--x` link
 
@@ -4776,7 +4776,7 @@ Response:
 - Suggested change: strip the class only when no link starts between the `:::` and the block (`!scan.links.some(link => link.start >= classAt && link.start < end)`); with it, 0 of the 448 differ.
 - How to confirm: rows in the R52-2 `test.each` of `src/__tests__/agentflow.test.ts`: `A:::c--xB@{ shape: tool }` and `A["x"]:::c--xB@{ shape: tool }` give nodes {A, B}, B the tool role, A class `c` and the task role, before and after `serializeMermaid`. Both fail at 869138af5.
 
-Response:
+Response: fixed as suggested: the class is stripped only when no link starts between the `:::` and the block. The two rows join the R52-2 `test.each` (now naming the node that takes the block): A label, class `c`, task role; B the tool role, before and after `serializeMermaid`. Both fail at 869138af5. `A:::c---xB@{…}` and `A:::c-d--xB@{…}` give B the tool role too.
 
 ### R55-3. Minor. After a digit-only id or a non-ASCII letter, Mermaid starts a comment at `%%` and ours refuses
 
@@ -4785,7 +4785,7 @@ Response:
 - Suggested change: no code (CLAUDE.md, real input); name the two cases in the R52-4 Response or the comment at `coalesceFlowchartLines`.
 - How to confirm: the note names both cases.
 
-Response:
+Response: no code. The comment at `coalesceAgentflowLines` names both cases: after a digit-only id (`a --> 12%% note`) or a non-ASCII letter (`a --> é%% note`) Mermaid starts a comment, where ours reads the `%%` into the id and refuses the statement.
 
 ## Round 56 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2aff87336 (R51-1 to R51-5 fixes) merged onto basalt-backend c47401cd8 (candidate 0098ea7bd, integrator's local merge)
 
@@ -4917,7 +4917,7 @@ Both reviewers found sound: AgentFlow reader-diff (316 and 216 sources, Mermaid 
 - Suggested change: cut and record a directive group's text after `}` (`parseAccessibilityDirective(...).suffixLine`) the same way, and count those recorded comments in `markDroppedComments`.
 - How to confirm: the row `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d` with `['note one']` in `a trailing comment is kept by the writer` (`src/__tests__/agentflow.test.ts`) fails at f3fc88491.
 
-Response:
+Response: fixed as suggested. `coalesceAgentflowLines` cuts a comment in the statement after an `accDescr {…}` closer (the block holds no `}`, so the first on its last line closes it) and records it on the directive group; `markDroppedComments` counts every group's recorded comments, directive groups included. The row `accDescr {⏎multi⏎} a --> b %% note one⏎c --> d` in `a trailing comment is kept by the writer` fails at f3fc88491 and passes: the writer keeps `%% note one` after `a --> b`.
 
 ### R57-2. Important. verify's AgentFlow `linkStyle` check still reads statements the Flowchart way: it warns on a working `linkStyle` and misses a rejected one
 
@@ -4928,7 +4928,7 @@ Response:
 - Suggested change: minimal, a coalescer parameter on `flowchartStatements` with `coalesceAgentflowLines` passed from `agentflow-body.ts`; structural, the AgentFlow family carries its one statement reader on its descriptor and every reader takes it from there, so the kind and keyword tests go.
 - How to confirm: verify rows: the first source gets no `agentflow_link_style_index`; the second reports it at line 3. Both fail at f3fc88491.
 
-Response:
+Response: fixed structurally. A family's statement reader is one descriptor field, `statementGroups` (it replaces `sourceMapGrammar` and its `'flowchart'`/`'agentflow'` names and validator): Flowchart and Swimlane carry `coalesceFlowchartLines`, AgentFlow `coalesceAgentflowLines`. Source-map spans and `markDroppedComments` take the reader from the descriptor (the `diagram.kind` test is gone); `buildFlowchartSourceMap` and `flowchartStatements` take it as a parameter, which AgentFlow's descriptor hooks pass (the `groupKeyword === 'flow'` test is gone), so verify's `linkStyle` check reads AgentFlow's statements; the parser and `agentflowStatementEnds` use the same function. Rows by reader: parser and statement ends (`a trailing comment is kept by the writer`, the `accTitle` row), comment accounting (the same rows), source map (the rename assertion there, which needs the edge span), verify (`verify reads linkStyle indexes against AgentFlow statements`: the first source gets no warning, the second `agentflow_link_style_index` at line 3). Both verify rows fail at f3fc88491. Kind tests left: `retainBodyComments` and `rebaseBodyComments` test the body kind to find graph spans and edges, not to read statements.
 
 ### R57-3. Minor. Sources the base refused now draw without a warning where Mermaid rejects them
 
@@ -4937,7 +4937,7 @@ Response:
 - Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
 - How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
 
-Response:
+Response: deferred to the decision 95(4) AgentFlow rules, which are built from AgentFlow's grammar on `coalesceAgentflowLines` with 0 warnings on sources Mermaid accepts; the three forms are among the causes those rules count.
 
 ### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
 
@@ -4946,7 +4946,7 @@ Response:
 - Suggested change: anchor an inline comment to the last statement on the line ending before `%%` (`findLast` by span end).
 - How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
 
-Response:
+Response: recorded, not fixed: placement only, no content lost, real input 0, and the structural change does not touch it (`retainBodyComments` still takes the first statement covering the line).
 
 ## Round 58 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 af560c294 (R56-1 to R56-5 fixes) merged onto basalt-backend a812e3cb0 (candidate a44582a39, integrator's local merge); scope `git diff 3efd05f5b af560c294`
 
@@ -5061,7 +5061,7 @@ Both reviewers found sound: Flowchart and Swimlane unchanged over 2,052 sources 
 - Suggested change: one cut helper (scan with the leading-label rule, find the first `%%` `startsComment` accepts, cut and record) used by both paths; or end the directive group at the closer and let the main loop read the suffix as an ordinary statement from the closer's column, which is the parser's own view. Reviewer A's minimal patch (the leading-label re-lex in the suffix branch) kept 330 AgentFlow corpus variants identical and agreed with the ordinary cut on 80,000 fuzz suffixes.
 - How to confirm: a writer-boundary row `agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d` whose `meta.comments` holds `c` and whose written text contains `%% c`; fails at 5bf499c98.
 
-Response:
+Response: fixed by construction, the preferred way. AgentFlow's directive group ends at the `accDescr {…}` closer, and the main loop reads the statement after it as a line of its own from the closer's column (the block blanked to spaces, so columns stay the authored ones). That is the line source normalization hands the parser. The second cut is gone; the one cut applies the leading-label rule there as on any line. A comment alone after the closer (`} %% c`) is recorded by the reader, since source normalization records only comment lines. Flowchart's groups are unchanged. Introduced by the R57-1 fix. Rows in `a trailing comment is kept by the writer`: `accDescr { m } a["x] --> b %% c` keeps `c` through parse, write, re-read and rename, and fails at 6477a521c. `accDescr { m } %% c` keeps `c`; it passes at the base and guards the comment-only case, which the first version of this fix lost. Property `a statement after an accDescr closer reads as on a line of its own` (fast-check, 2,000 runs, with both reviewers' counterexamples as examples) fails at 6477a521c: after `accDescr { m } ` or a three-line block, the groups and cut comments match those of the same text on its own line. The reviewer's fuzz (80,000 suffixes) and scratch fuzzes found no difference: about 530,000 suffixes at the reader, and 15,000 sources end to end (comments read, comments written, COMMENT_DROPPED). Left as is: a suffix that begins with a link starts a statement, where the parser joins it to the line before the block; this changes grouping only, not comments, and has 0 real occurrences.
 
 ### R59-2. Minor (design). The statement reader can still be omitted or mismatched: optional parameters default to Flowchart's, and `statementEnds` is set separately from `statementGroups`
 
@@ -5071,7 +5071,7 @@ Response:
 - Suggested change: make the reader parameter required on `flowchartStatements`, `buildFlowchartSourceMap` and `flowchartSourceSegments` (Flowchart and Swimlane pass `coalesceFlowchartLines` explicitly); compute `statementEnds` from `statementGroups` so there is one field.
 - How to confirm: typecheck with the defaults removed lists every caller; afterwards `coalesceAgentflowLines` is named only on the descriptor and in the parser.
 
-Response:
+Response: fixed. The reader parameter is now required on `flowchartStatements`, `buildFlowchartSourceMap` (with `groupKeyword`) and `flowchartSourceSegments`. Typecheck listed 8 Flowchart and Swimlane callers, which now pass `coalesceFlowchartLines`; `flowchartLinkStyleWarnings` takes its statements instead of a default. Flowchart, Swimlane and AgentFlow each declare one field, `statementGroups`, on their SVG hooks. Those hooks are the half that both the agent descriptor and the browser's SVG-only descriptor take, because source normalization reads statement ends in the browser too. `statementEnds` is computed from `statementGroups` (`statementEndsOf`, in `shared/accessibility-directives.ts`) wherever a descriptor is built (`freezeDescriptor`, `createBrowserFamilyDescriptor`), so a family with a reader cannot carry a different `statementEnds`. `flowchartStatementEnds` and `agentflowStatementEnds` are gone. `coalesceAgentflowLines` is named on the descriptor (the SVG hooks), in the parser, and in AgentFlow's agent hooks (`agentflow-body.ts`), which pass it to the now-required parameter for the source map and verify's `linkStyle` rule. The agent hooks cannot read the SVG hooks' field: importing that module would load the render half into the agent chunks, and `buildSourceMap` receives no descriptor. No new row: behaviour is unchanged (digest, real corpus, reader-diff).
 
 ## Round 60 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 803e94292 (R58-1, R58-2, R58-4 fixes) merged onto basalt-backend 306add5f4 (candidate c2ad5bdd0, integrator's local merge); also the Swimlane part of decision 95(4), merged at a812e3cb0 without a round
 
@@ -5153,3 +5153,83 @@ also checked against ER's own gap (no real diagram reaches it). A
 behaviour-preserving refactor, so no failing-base test: the R58-1 parity rows
 pass unchanged, and SVG/ASCII digest a9c006d1974af67d and verify payloads
 b76727f822ae8065 on the 656 real diagrams are unchanged.
+
+## Round 61 (pre-merge, decision 93(1)) — 2026-12-28: basalt/verify-once 09c5102a9 (decision 95(2), verify draws once) merged onto basalt-backend df207dfbc (candidate 5b8a77232, integrator's local merge); scope `git diff c47401cd8 09c5102a9`
+
+Both reviewers found sound: over the 656 real diagrams, 344 corpus sources, family examples and adversarial cases (and 825 example × look × option cells) with default, transparent, custom colours, strict, certify and hand-drawn options, every refusal agrees between a cold SVG and verify, and the SVG read after verify and `renderAndVerifyMermaid`'s SVG are byte-identical to an uncached render; at `maxTextBytes`/100 and `maxAggregateSerializationBytes`/100 and /1000, verify and the SVG flip at the same size to the character on Flowchart, State, Swimlane and AgentFlow sources (ids, labels, CJK, `<br/>`, markdown, entities, notes, subgraph titles, accTitle/accDescr, colours, shadow, interactive, idPrefix); a verify-first process and a cold process agree on 528 cells; verify draws once; no verify code, ok value or certificate status changed, only certificate content as the commit states; of the checks now Scene-only, the final output security gate still runs `applyOutputSecurityPolicy` on the bytes emitted, the role ledger is bookkeeping with no effect on output, and neither reviewer could build a drawing the old verify refused and the new one passes; strict, sketch, external-family and ER-over-capacity requests take the same Scene path for verify and the ordinary request; Scene validation is 3.9% of verify's self time; `src/basalt` untouched. Three findings, all survived cross-examination.
+
+### R61-1. Important. No test protects verify's new production path: reverting this change's own guard fails no test but breaks verify on 65 real diagrams
+
+- Where (5b8a77232): `src/scene/scene-validation-core.ts:1021` (the `!state.direct` guard); `src/__tests__/children/basalt/self-identity.ts:62` (runs `verifyMermaid` and discards the result); `src/__tests__/fc-seed.preload.ts:22` (the unit preload switches Scene assertions on, so in-process verify takes the Scene path).
+- Claim: verify now draws directly with crossChecks for every family with a direct producer, a combination this change introduced; removing only the `!state.direct` term makes verify report INTERNAL_ERROR ("a part drawn as several elements must be inside a semantic group") where the SVG renders on 65 of the 656 real diagrams and 40 of 825 example cases, yet the 14 test files that switch assertions off all pass. A regression of the contract's named disproof (verify refuses what render draws) would ship green. Introduced (the path is new); related to R16-2.
+- Evidence: both reviewers (the integrator did not rerun the 14 files; one reviewer's `bun test` could not load fast-check in its worktree).
+- Suggested change: `self-identity.ts` records `error: true` when verify reports RENDER_FAILED or INTERNAL_ERROR, so `pipeline-self-identity.test.ts` (which asserts no row has an error) enforces "verify agrees with render" on the production path; make sure its inputs include a Flowchart shape drawn as several elements (`procs`, `docs`, `cyl`).
+- How to confirm: with the guard reverted, the amended test fails (6 of its 20 sample diagrams and `fixture/mermaid-examples-state-order.mmd` fail verify); it passes on the candidate.
+
+Response: fixed. `children/basalt/self-identity.ts` records a `verify` row, an error when verify reports `RENDER_FAILED` or `INTERNAL_ERROR` (its code and reason in the step), so `pipeline-self-identity.test.ts`, which runs with the switch off and asserts no row has an error, holds verify to the SVG on the production path; its inputs add a Flowchart with `procs`, `docs` and `cyl` shapes. With only the `!state.direct` term removed, both pipelines fail (the official State, C4 and AgentFlow samples, the new Flowchart input and `fixture/mermaid-examples-state-order.mmd` in every option cell report `INTERNAL_ERROR`); with it, both pass.
+
+### R61-2. Minor. With `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, verify passes and keeps a Flowchart SVG that the ordinary SVG refuses at a byte budget
+
+- Where (5b8a77232): `src/agent/verify.ts:447-453` (`keepVerifiedOutputs` skips keeping only for strict); `src/graphical-staging-policy.ts:20` (Basalt's Flowchart/State writer steps aside for `sceneChecksRequested`, not for the switch; Swimlane and AgentFlow do step aside); comments at `src/scene/assertions.ts:42-46` and `src/scene/positioned.ts:74-80`.
+- Claim: under the switch, verify's drawing is a Scene without the text-bytes and aggregate-serialization budgets while the ordinary Flowchart SVG is Basalt's budgeted writer; with `maxTextBytes`/100 and 8 labels of 2,600 characters, the uncached SVG refuses "scene text bytes", verify returns `ok: true`, and a later `renderMermaidSVG` returns the kept 54,950-byte SVG. Reachable only with the switch (every unit-test process sets it). Present at the base (the deleted second drawing also skipped the check under the switch); the new comments state wrongly that under the switch the ordinary request lowers a Scene.
+- Evidence: both reviewers.
+- Suggested change: `keepVerifiedOutputs` keeps nothing when `ordinarySceneAssertionsEnabled(request)`, and the switch's documentation says verify's verdict can differ from Basalt's writer at byte budgets under it; correct the comments. (Making Flowchart and State step aside under the switch would also close the verdict, but would move unit tests further from how the package draws, R16-2.)
+- How to confirm: a child-process case with the switch at `'1'` on the divided-budget source: `verifyMermaid(over)` then `renderMermaidSVG(over)` refuses with "scene text bytes", like the uncached SVG.
+
+Response: fixed as suggested. `keepVerifiedOutputs` keeps nothing when the request draws a checked Scene (`drawsCheckedScene`: strict or the switch); `scene/assertions.ts` documents at the switch that under it verify's verdict can differ from Basalt's writer at the two byte budgets, and its comment and `positionedDirectProducer`'s no longer say the ordinary request lowers a Scene under the switch. Flowchart and State do not step aside. New `scene-work-limits` cases run the divided `maxTextBytes` and `maxAggregateSerializationBytes` sources in a child with the switch at `'1'`: on both drawings, `verify` then SVG and `verify` then layout JSON answer as the uncached SVG and layout do (Basalt's SVG refuses); without the change both fail (`verify, svg` accepted). The in-process tests of what verify keeps (`output-cache.test.ts`'s agent-step and key-term tests) now stub the switch off, so they test keeping as the package runs rather than pass with nothing kept.
+
+### R61-3. Minor (design). verify's mark now has one job, but the staging rule, three predicates and two comments still say verify needs a lowered Scene
+
+- Where (5b8a77232): `src/scene/assertions.ts:31-48` (`sceneAssertionsEnabled`, `sceneChecksRequested`, `ordinarySceneAssertionsEnabled`); `src/graphical-staging-policy.ts:13-21`; `src/graphical-render.ts:364-366` (`retainVerifiedSvg` comment says verify's certificate differs in viewport); `src/__tests__/helpers/basalt-public.ts:23-27` (stubs two predicates for one fact).
+- Claim: verify, `renderAndVerifyMermaid` and the certificate re-render draw on the positioned path and never reach `graphicalStagingEligible`, so its verify half is dead (never reached over 825 cases, 656 real diagrams and 316 tests); its strict half is live and needed. The viewport half of the `retainVerifiedSvg` comment is now false (only `operations` differs). Dead branch present; the false reasons introduced.
+- Suggested change: staging tests `layoutSafety === 'strict'` directly (plus the switch, per R61-2's resolution); delete `sceneChecksRequested`; rename `ordinarySceneAssertionsEnabled` for what it decides; correct the comments; the helper stubs one predicate.
+- How to confirm: typecheck; outputs unchanged on the same probes; the helper needs one `spyOn`.
+
+Response: fixed. Staging tests `layoutSafety === 'strict'` directly (R61-2 keeps the switch out of it); `sceneChecksRequested` is deleted; `ordinarySceneAssertionsEnabled` is `drawsCheckedScene`; the switch is read through one exported `sceneAssertionsSwitch`, which `sceneAssertionsEnabled` and `drawsCheckedScene` call, so the Basalt helper stubs that one predicate; the staging and `retainVerifiedSvg` comments are corrected (only `checks.operations` differs). Typecheck clean; corpus digest `a9c006d1974af67d`; verify payloads on the 656 real diagrams equal 09c5102a9's.
+
+## Round 62 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover 7312e750b (decision 95(6) follow-up: an accessibility directive only with its colon; a colonless line read as the directive with UNSUPPORTED_SYNTAX unless it is a statement of the family; mid-line accessibility names warned) merged onto basalt-backend d1fb69511 (candidate 090004634, integrator's local merge); scope `git diff 836b20134 7312e750b -- src docs CHANGELOG.md`
+
+Both reviewers found sound: writing the colon in never moves warning lines, offsets or other text (LF, CRLF, CR, frontmatter, single- and multi-line `%%{init}%%`, tabs, entities); source-preserving edits keep the authored colonless line byte for byte; every public entry loads the family registry, so a direct parser's result does not depend on import order; colonless lines that are statements stay content and match Mermaid 12.2.0 (Class relations with cardinalities, `..>`, ER relationships with word cardinalities, `accTitle Sales` in State and ER, Gantt tasks, Sequence arrows without a space); multi-line quoted labels in 14 families are unaffected; no false mid-line warning over about 60 probes Mermaid accepts; the class and requirement body skip, the divergences rows (but for R62-2) and the changed or removed tests (journey-parser and packed Sequence are now covered on the public path); `withAccessibilityColons` costs about 0.4% of a flowchart-50 parse; `src/basalt` untouched. Six findings proposed, two merged (the ER parts of both reviewers'), all survived cross-examination and the integrator's check; four logged.
+
+### R62-1. Important. Sequence's packed rule writes a colon into message, alias and comment text, because it splits at every `;`
+
+- Where (090004634): `src/shared/accessibility-colon.ts:73` (`PACKED_COLONLESS`), used at `:88` for Sequence, reaching every reader through `grammarAccessibilityEdits` (`src/mermaid-source.ts:678-694`); Sequence's own splitter is `scanStatementLines` (`src/sequence/statements.ts:42ff`).
+- Claim: the regex treats any `;` as a statement break, where Sequence does not break at the `;` of a `#…;` entity, in a `%%` line, or after a non-entity `#`; normalization writes `:` into the author's text, every surface agrees on the corrupted text, and verify adds a false `accessibility_missing_colon`. Mermaid accepts each source and reads it unchanged. Introduced by 898e71bab (the base kept each byte for byte); 0 real occurrences; garbled content.
+- Evidence: both reviewers, and the integrator's check: `sequenceDiagram\nA->>B: a #59; accTitle x` draws `a ; accTitle: x` and writes `A->>B: a #59; accTitle: x`. Also `hi #quot; accTitle x #quot;`, `participant A as Sales #59; accDescr Team` (alias drawn with the colon), `%% TODO; accTitle later` and `A->>B: hi #see note; accTitle x` (comment or trailing text rewritten, false warning).
+- Suggested change: find packed statements with Sequence's own splitter (`scanSequenceStatementLines`), test each statement's raw text, place the colon at its column; delete `PACKED_COLONLESS` (see R62-2 for the general form).
+- How to confirm: rows for `sequenceDiagram\nA->>B: a #59; accTitle x` and `sequenceDiagram\n%% TODO; accTitle later\nA->>B: hi`: no warnings, drawn text without the colon, serializer keeps `#59; accTitle x` and `%% TODO; accTitle later`. They fail at 7312e750b.
+
+Response:
+
+### R62-2. Important. The per-family statement table is a second copy of twenty grammars, narrower than our readers and Mermaid, so ER relationships and attributes, Sequence messages and Class members Mermaid accepts become the title
+
+- Where (090004634): `src/shared/accessibility-colon.ts` `STATEMENT` (Sequence `:23`, ER `:26`, Block `:31`/`:37`), `ER_ATTRIBUTE` `:64` with `NAME` `:11`, `CARDINALITY` `:13`, the Class body opener `:68`; compare the ER reader's `ER_ATTRIBUTE_WORD_RE` and `isErKeyList` (`src/er/parser.ts:436-441`).
+- Claim: the change's contract is that a colonless line stays content where it is a statement of the family, and an attribute-shaped line stays an attribute. The module decides that with hand-written patterns that miss shapes Mermaid 12.2.0 and our own readers accept; each such line gets a colon, is read as the title, the content disappears from the drawing, typed body and written source, and verify adds `accessibility_missing_colon`. The loss was present at the base (every colonless line was the title); this change set out to fix the class and leaves these gaps; the warning is new.
+- Evidence (both reviewers; integrator's check on the first three):
+  - ER relationships (a whole relationship lost; drawn empty): `accTitle u--o| B : x`, `accTitle 1+--0+ B : x`, `accTitle many(0)--1 B : x`. Our reader draws the same lines with another name.
+  - ER entity attributes: `accTitle Sales(10)`, `Sales[]`, `*Sales`, `Sales pk` (keys are case-insensitive), `` `Sales total` ``, `Sales,Region`, `accDescr items[]`.
+  - Sequence actor names with spaces: `accTitle Sales->>B: hi`, `accTitle Sales -->> B: hi` (message lost; the first reports EMPTY_DIAGRAM).
+  - Class body opened mid-line: `class A { +a\n  accTitle kept\n}` (member lost).
+  - Block: `accTitle A[/"x"/]`, `accTitle blockArrowId<["x"]>(right)`, `accTitle block:g\n x\nend` (EMPTY_DIAGRAM or RENDER_FAILED, as at the base: our Block reader does not read these lines either).
+- Suggested change (both reviewers agree on the shape): no second grammar. A family's descriptor answers "is this one of my statements" from its own reader, over its own statement split (which also closes R62-1), beside `statementEnds`; ER uses its reader's attribute word, key list and cardinalities; Class uses the reader's body state; Sequence its actor/arrow rule. Block stays as at the base until its reader reads these shapes (record it, do not widen the table).
+- How to confirm: the lines above in the "draws … and gives it no other meaning" table: each draws its relationship, attribute, message or member, with no warning; Block's rows as a recorded known gap.
+
+Response:
+
+### R62-3. Minor. C4: a quoted string continuing onto a line that starts `accDescr `/`accTitle ` is read twice, and the new warning hides `c4_opaque` and says Mermaid rejects it
+
+- Where (090004634): `src/shared/accessibility-colon.ts` (no C4 entry; normalization gets no C4 statement ends); `src/c4/parser.ts:463` (rewrites `statement.raw`).
+- Claim: `C4Context\nPerson(a, "Alice", "one\naccDescr is short")` (Mermaid: accepted, no description) draws the label with `one accDescr is short` and also emits `<desc>is short")</desc>`; likewise `Rel(a, b, "uses\naccTitle Later and more")`, and with the colon written. The double reading was present at the base; new: `accessibility_missing_colon` replaces `c4_opaque` (verify adds the opaque warning only when no other UNSUPPORTED_SYNTAX is present).
+- Suggested change: C4 supplies statement ends (its quoted-argument spans) through the existing `statementEnds` mechanism, so continuation lines are never read as directives, with or without the colon.
+- How to confirm: a "nothing to report" row for the source above: no `<desc>`, warnings `[]` (or `c4_opaque` only, if the body stays opaque).
+
+Response:
+
+### R62-4. Minor. The mid-line warning uses ER's word boundary for Flowchart, Swimlane, AgentFlow, Class and Quadrant
+
+- Where (090004634): `src/shared/accessibility-colon.ts:115` (lookbehind `(?<![^\x00-\x7F]|[\w\-*.])` in `midlineAccessibilityWords`).
+- Claim: Flowchart's lexer ends a word at a digit or a non-ASCII letter, so Mermaid rejects `A --> 1accTitle:::c`, `A --> éaccTitle:::c`, `A --> 日accTitle:::c`, `éaccTitle:::c --> B`, `A --> éaccDescr{x}` and `classDiagram\n  B -- éaccTitle : go`; verify is silent on all. Three are rewritten into forms Mermaid accepts; `A --> éaccDescr{x}` is written back unchanged, output Mermaid cannot read. Introduced (new code). Controls `xaccTitle:::c` and `-accTitle:::c` are accepted and unwarned.
+- Suggested change: each family's word boundary (for Flowchart, Class and Quadrant only an ASCII letter, `_`, `-` or `.` continues the word); ER keeps its own.
+- How to confirm: `flowchart TD\nA --> éaccDescr{x}`, `flowchart TD\nA --> 1accTitle:::hot` and `classDiagram\nB -- éaccTitle : go` in the "is drawn and reported" table.
+
+Response:

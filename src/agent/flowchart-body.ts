@@ -155,8 +155,8 @@ function readsOnlyDecoded(source: string): boolean {
 
 // ---- SourceMap --------------------------------------------------------------
 
-function flowchartSourceSegments(lines: readonly string[]): SourceStatementSegment[] {
-  return coalesceFlowchartLines(lines).flatMap(group =>
+function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[]): SourceStatementSegment[] {
+  return coalesce(lines).flatMap(group =>
     flowchartStatementSpans(group.text).map(segment => {
       const scan = scanFlowchart(segment.text)
       const regionsByStart = new Map<number, FlowchartRegion>()
@@ -179,12 +179,12 @@ function flowchartSourceSegments(lines: readonly string[]): SourceStatementSegme
     }))
 }
 
-export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow' = 'subgraph'): SourceMap {
+export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow', statementGroups: (lines: readonly string[]) => FlowchartLineGroup[]): SourceMap {
   const map: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
   const lines = canonicalSource.split(/\r?\n/)
   // Statements as the parser reads them: a label, string or link may run on
   // across lines. Each location is placed on the line its text came from.
-  const sourceSegments = flowchartSourceSegments(lines).slice(1).filter(segment => groupKeyword !== 'flow' || !/^\s*(?:flow(?=\s|@|$)|global\s*$)/.test(segment.text))
+  const sourceSegments = flowchartSourceSegments(lines, statementGroups).slice(1).filter(segment => groupKeyword !== 'flow' || !/^\s*(?:flow(?=\s|@|$)|global\s*$)/.test(segment.text))
   if (groupKeyword === 'flow') for (const segment of sourceSegments) {
     const prefix = /^\s*connector\s+/.exec(segment.text)
     if (prefix) Object.assign(segment, { nodePrefixEnd: prefix[0].length })
@@ -839,7 +839,7 @@ function renameFlowchartSource(source: string, op: Extract<FlowchartMutationOp, 
   if (before.some(graph => graph.classAssignments.has(op.from) || graph.nodeStyles.has(op.from) || graph.nodes.get(op.from)?.href !== undefined || findSubgraph(graph, op.from) || findSubgraph(graph, op.to))) return refuse()
   const payload = preservedMermaidFamilySource(normalizeMermaidSource(source), 'authored')
   if (payload.text.includes('\r')) return refuse()
-  const segments = flowchartSourceSegments(payload.text.split('\n')), starts = sourceLineStarts(payload.text)
+  const segments = flowchartSourceSegments(payload.text.split('\n'), coalesceFlowchartLines), starts = sourceLineStarts(payload.text)
   if (segments.some(segment => /^(?:class|style|click|href)\b/i.test(segment.text))) return refuse()
   const edits = new Map<number, SourceEdit>()
   for (const segment of segments) {

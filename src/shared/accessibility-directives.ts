@@ -152,6 +152,31 @@ export function statementEndAt(statementEnds: readonly number[] | undefined, ind
   return end > index ? Math.min(end, lineCount - 1) : index
 }
 
+/** A family's statement reader (`FamilyOperations.statementGroups`): the
+ * groups of lines it reads as one statement, by the 0-based index of each
+ * group's first line and of each line joined on. */
+export type StatementGroupReader = (lines: readonly string[]) => ReadonlyArray<{ line: number; joined?: ReadonlyArray<{ line: number }> }>
+
+/** A family's statementEnds, computed from its statement reader. The reader
+ * is given the lines trimmed, without blank and `%%` lines, as a parser reads
+ * them; such a line between a statement's first and last line is inside it. */
+export function statementEndsOf(statementGroups: StatementGroupReader): (lines: readonly string[]) => number[] {
+  return lines => {
+    const ends = lines.map((_, index) => index)
+    const read: number[] = []
+    const texts: string[] = []
+    lines.forEach((line, index) => {
+      const text = line.trim()
+      if (text && !text.startsWith('%%')) { read.push(index); texts.push(text) }
+    })
+    for (const group of statementGroups(texts)) {
+      const last = group.joined?.at(-1)?.line
+      if (last !== undefined) ends[read[group.line]!] = read[last]!
+    }
+    return ends
+  }
+}
+
 /** Apply the common strict-family policy without duplicating parser guards. */
 export function requireClosedAccessibility(scan: AccessibilityScan): void {
   if (scan.unclosedIndex !== undefined) throw new Error('Unclosed accDescr block')

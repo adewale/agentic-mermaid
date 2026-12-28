@@ -5,6 +5,9 @@
 //
 //   bun self-identity.ts <pipeline> <order> <inputs.json>     [{ source, options }]
 //
+// In the `verify` order a row records whether verify reported a render
+// failure.
+//
 // Pipelines: as shipped (`default`), or every SVG drawn through the Scene
 // (`scene`). Orders: `svg` (cold, then warm), `layout`, `verify` and `png`
 // (that call first, then SVG twice), `other` (the other pipeline's SVG first),
@@ -45,7 +48,7 @@ function scribble(value: unknown, seen = new Set<object>()): void {
   }
 }
 
-const rows: Array<{ source: number; step: string; output: 'svg' | 'layout'; hash: string; error: boolean }> = []
+const rows: Array<{ source: number; step: string; output: 'svg' | 'layout' | 'verify'; hash: string; error: boolean }> = []
 const inputs = JSON.parse(readFileSync(file, 'utf8')) as Array<{ source: string; options: RenderOptions }>
 for (const [index, { source, options }] of inputs.entries()) {
   const svg = (step: string) => {
@@ -59,7 +62,13 @@ for (const [index, { source, options }] of inputs.entries()) {
     return result.value
   }
   if (order === 'layout') layout('layout first')
-  else if (order === 'verify') on(() => outcome(() => verifyMermaid(source, { renderOptions: options })))
+  else if (order === 'verify') {
+    // Verify draws what the SVG draws, so it refuses only what the SVG
+    // refuses: every input renders, so it must report no render failure.
+    const result = on(() => outcome(() => verifyMermaid(source, { renderOptions: options })))
+    const failed = result.value?.warnings.find(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')
+    rows.push({ source: index, step: failed ? `${failed.code}: ${'reason' in failed ? failed.reason : ''}` : 'verify', output: 'verify', hash: '', error: result.value === undefined || failed !== undefined })
+  }
   else if (order === 'png') on(() => outcome(() => renderMermaidPNG(source, options)))
   else if (order === 'other') other(() => outcome(() => renderMermaidSVGWithReceipt(source, options)))
   if (order !== 'writes') { svg('first SVG'); svg('second SVG'); continue }

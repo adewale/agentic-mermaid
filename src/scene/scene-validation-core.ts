@@ -1016,8 +1016,10 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
       // The writer puts a part's identity on the first of its elements; a part
       // drawn as several elements needs a semantic group around it, or its other
-      // elements resolve to no owner through their nearest `data-id`.
-      if (state.crossChecks && !state.external && !enclosing && record(value.identity) && typeof value.role === 'string'
+      // elements resolve to no owner through their nearest `data-id`. A direct
+      // drawing submits a mark before the group around it, so only a Scene,
+      // which nests its marks, is checked for it.
+      if (state.crossChecks && !state.external && !state.direct && !enclosing && record(value.identity) && typeof value.role === 'string'
         && hasDomSvgIdentityRole(value.role as SceneRole) && record(value.geometry) && value.geometry.kind === 'compound'
         && Array.isArray(value.geometry.children) && value.geometry.children.length > 1) {
         add(state.diagnostics, 'SCENE_FIDELITY', `${path}.geometry`, 'a part drawn as several elements must be inside a semantic group')
