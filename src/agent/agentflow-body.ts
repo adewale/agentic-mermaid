@@ -151,7 +151,6 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     return renderAgentflow(body)
   },
   verify: body => body.kind === 'agentflow' ? agentflowShapeWarnings(body) : [],
-  statementGroups: coalesceAgentflowLines,
   buildSourceMap: (body, source) => {
     const map = body.kind === 'agentflow'
       ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source, 'flow', coalesceAgentflowLines)
@@ -162,7 +161,7 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     })
     return map
   },
-} satisfies Pick<FamilyOperations, 'canonicalSource' | 'renderSource' | 'parse' | 'serialize' | 'verify' | 'buildSourceMap' | 'statementGroups' | 'mutate' | 'extractLabels'>
+} satisfies Pick<FamilyOperations, 'canonicalSource' | 'renderSource' | 'parse' | 'serialize' | 'verify' | 'buildSourceMap' | 'mutate' | 'extractLabels'>
 
 export const AGENTFLOW_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
   mutate: (body, op) => body.kind === 'agentflow' ? mutateAgentflow(body, op as AgentflowMutationOp) : err({ code: 'INVALID_OP', message: 'AgentFlow source needs a supported parser model for typed edits' }),

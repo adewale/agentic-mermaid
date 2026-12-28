@@ -907,37 +907,6 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
   return out
 }
 
-/**
- * For each of `lines`, the last line of the statement that starts there, as
- * the parser joins them (coalesceFlowchartLines). The parser reads the lines
- * trimmed, without blank and `%%` lines, so this does too; such a line between
- * a statement's first and last line is inside it.
- */
-export function flowchartStatementEnds(lines: readonly string[]): number[] {
-  return statementEnds(lines, coalesceFlowchartLines)
-}
-
-/** flowchartStatementEnds for AgentFlow, as its parser joins lines
- * (coalesceAgentflowLines). */
-export function agentflowStatementEnds(lines: readonly string[]): number[] {
-  return statementEnds(lines, coalesceAgentflowLines)
-}
-
-function statementEnds(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[]): number[] {
-  const ends = lines.map((_, index) => index)
-  const read: number[] = []
-  const texts: string[] = []
-  lines.forEach((line, index) => {
-    const text = line.trim()
-    if (text && !text.startsWith('%%')) { read.push(index); texts.push(text) }
-  })
-  for (const group of coalesce(texts)) {
-    const last = group.joined?.at(-1)?.line
-    if (last !== undefined) ends[read[group.line]!] = read[last]!
-  }
-  return ends
-}
-
 /** The offset of a string left open at the end of `scan` where its shape
  * text begins (`A["a`), or undefined. */
 function leadingLabelString(scan: FlowchartScan): number | undefined {

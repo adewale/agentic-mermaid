@@ -155,7 +155,7 @@ function readsOnlyDecoded(source: string): boolean {
 
 // ---- SourceMap --------------------------------------------------------------
 
-function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[] = coalesceFlowchartLines): SourceStatementSegment[] {
+function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[]): SourceStatementSegment[] {
   return coalesce(lines).flatMap(group =>
     flowchartStatementSpans(group.text).map(segment => {
       const scan = scanFlowchart(segment.text)
@@ -179,7 +179,7 @@ function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: rea
     }))
 }
 
-export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow' = 'subgraph', statementGroups: (lines: readonly string[]) => FlowchartLineGroup[] = coalesceFlowchartLines): SourceMap {
+export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow', statementGroups: (lines: readonly string[]) => FlowchartLineGroup[]): SourceMap {
   const map: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
   const lines = canonicalSource.split(/\r?\n/)
   // Statements as the parser reads them: a label, string or link may run on
@@ -839,7 +839,7 @@ function renameFlowchartSource(source: string, op: Extract<FlowchartMutationOp, 
   if (before.some(graph => graph.classAssignments.has(op.from) || graph.nodeStyles.has(op.from) || graph.nodes.get(op.from)?.href !== undefined || findSubgraph(graph, op.from) || findSubgraph(graph, op.to))) return refuse()
   const payload = preservedMermaidFamilySource(normalizeMermaidSource(source), 'authored')
   if (payload.text.includes('\r')) return refuse()
-  const segments = flowchartSourceSegments(payload.text.split('\n')), starts = sourceLineStarts(payload.text)
+  const segments = flowchartSourceSegments(payload.text.split('\n'), coalesceFlowchartLines), starts = sourceLineStarts(payload.text)
   if (segments.some(segment => /^(?:class|style|click|href)\b/i.test(segment.text))) return refuse()
   const edits = new Map<number, SourceEdit>()
   for (const segment of segments) {
