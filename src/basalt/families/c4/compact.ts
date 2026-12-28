@@ -634,6 +634,33 @@ function compileLinks(items: readonly Item[], axis: Axis, drawn: readonly number
   return links
 }
 
+// Many constraints start at the same drawn coordinate. Sort just the
+// roots, then scatter each link into its coordinate's range, in generation
+// order. Equal coordinates on different roots must share a bucket: the
+// solver's bounded sweeps can observe the order of tied links.
+function orderLinks(links: Link[], drawn: readonly number[], roots: number[]): Link[] {
+  if (links.length < 128 || links.length < roots.length * 2) return links.sort((a, b) => drawn[a.from]! - drawn[b.from]!)
+  const sorted = roots.slice().sort((a, b) => drawn[a]! - drawn[b]!)
+  const bucket = new Int32Array(drawn.length)
+  const cursor = new Int32Array(roots.length)
+  let index = 0
+  for (let i = 0; i < sorted.length; i++) {
+    const root = sorted[i]!
+    if (i && drawn[root] !== drawn[sorted[i - 1]!]) index++
+    bucket[root] = index
+  }
+  for (const link of links) cursor[bucket[link.from]!]!++
+  let start = 0
+  for (let i = 0; i <= index; i++) {
+    const size = cursor[i]!
+    cursor[i] = start
+    start += size
+  }
+  const ordered = new Array<Link>(links.length)
+  for (const link of links) ordered[cursor[bucket[link.from]!]!++] = link
+  return ordered
+}
+
 /** Relax lower bounds in increasing drawing order. */
 function raiseLowerBounds(links: readonly Link[], least: Float64Array, rounds: number): boolean {
   let moved = true
@@ -710,10 +737,10 @@ function compactAxis(positioned: Drawing, rules: C4CompactionRules, axis: Axis, 
   }
   for (const order of rules.order) if (order.axis === axis && endOf(order.before) && startOf(order.after) !== undefined) { const [end, endOff] = endOf(order.before)!; need(end, endOff, startOf(order.after)!, 0, rules.gap[axis]) }
   const pointVars = edges.map(edge => edge.points.map(point => variable(point[axis])))
-  const ports = new Map<string, number>()
-  for (const edge of edges) for (const key of endFaces(edge)) ports.set(key, (ports.get(key) ?? 0) + 1)
+  const ports = new Map<string, number>(), facesByRoute = edges.map(endFaces)
+  for (const faces of facesByRoute) for (const key of faces) ports.set(key, (ports.get(key) ?? 0) + 1)
   edges.forEach((edge, route) => {
-    const vars = pointVars[route]!, points = edge.points, last = points.length - 1, faces = endFaces(edge)
+    const vars = pointVars[route]!, points = edge.points, last = points.length - 1, faces = facesByRoute[route]!
     for (let at = 0; at < last; at++) if (Math.abs(points[at]![axis] - points[at + 1]![axis]) < .5) join(vars[at]!, vars[at + 1]!)
     for (const [at, id, key] of [[0, edge.source, faces[0]!], [last, edge.target, faces[1]!]] as const) {
       const point = points[at]!, frame = frameOf.get(id), side = key.slice(key.lastIndexOf('\0') + 1) as C4Side
@@ -766,9 +793,9 @@ function compactAxis(positioned: Drawing, rules: C4CompactionRules, axis: Axis, 
   const count = parent.length, roots: number[] = [], least = new Float64Array(count)
   for (let v = 0; v < count; v++) { const root = find(v); if (root === v) roots.push(v); least[root] = Math.max(least[root]!, -offset[v]!) }
   for (const value of items) { const root = find(value.lo); least[root] = Math.max(least[root]!, -offset[value.lo]! - value.loOff) }
-  const links = compileLinks(items, axis, drawn, rules, frames.length, parent, offset, structural, roots.length)
-  if (!links) return new Set()
-  links.sort((a, b) => drawn[a.from]! - drawn[b.from]!)
+  const constraints = compileLinks(items, axis, drawn, rules, frames.length, parent, offset, structural, roots.length)
+  if (!constraints) return new Set()
+  const links = orderLinks(constraints, drawn, roots)
   const rounds = Math.min(roots.length + 1, Math.floor(C4_COMPACTION_WORK / 2 / Math.max(1, links.length)))
   if (raiseLowerBounds(links, least, rounds)) return new Set()
   // Runs and captions take the middle of their room: between the least
@@ -803,11 +830,15 @@ function compactAxis(positioned: Drawing, rules: C4CompactionRules, axis: Axis, 
   // A port or caption can only tighten a bound on a link incident to
   // its root. Keep those links in their original relaxation order.
   const incoming: Link[][] = [], outgoing: Link[][] = []
-  for (let at = 0; at < links.length; at++) {
-    const link = links[at]!
-    const before = incoming[link.to] ??= [], after = outgoing[link.from] ??= []
-    before.push(link)
-    after.push(link)
+  if (!moved) {
+    const movable = new Uint8Array(count)
+    let any = false
+    for (const root of kept.keys()) if (!fixed[root]) { movable[root] = 1; any = true }
+    for (const caption of captions) if (caption?.wanted && parent[caption.v] === caption.v) { movable[caption.v] = 1; any = true }
+    if (any) for (const link of links) {
+      if (movable[link.to]) (incoming[link.to] ??= []).push(link)
+      if (movable[link.from]) (outgoing[link.from] ??= []).push(link)
+    }
   }
   const move = (root: number, wanted: number) => {
     let lo = -Infinity, hi = Infinity
