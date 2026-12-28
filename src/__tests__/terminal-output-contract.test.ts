@@ -608,7 +608,14 @@ describe('canonical terminal output policy', () => {
     for (const value of invalid) {
       expect(() => resolveTerminalOutputPolicy(value as never), JSON.stringify(value)).toThrow(TerminalOutputPolicyError)
     }
-    expect(() => renderMermaidASCIIWithReceipt(SOURCE, { paddingX: -1 })).toThrow(/non-negative finite integer/)
+    expect(() => renderMermaidASCIIWithReceipt(SOURCE, { paddingX: -1 })).toThrow(/an integer from 0 through 256/)
+    // Padding sizes grids before any output ceiling applies; past 256 cells it
+    // is refused at admission rather than exhausting memory while drawing.
+    for (const field of ['paddingX', 'paddingY', 'boxBorderPadding'] as const) {
+      expect(resolveTerminalOutputPolicy({ [field]: 256 })[field]).toBe(256)
+      expect(() => resolveTerminalOutputPolicy({ [field]: 257 }), field).toThrow(expect.objectContaining({ code: 'INVALID_FIELD' }))
+    }
+    expect(() => renderMermaidASCIIWithReceipt('flowchart LR\nA-->B', { boxBorderPadding: 500 })).toThrow(TerminalOutputPolicyError)
     expect(() => renderMermaidASCIIWithReceipt(SOURCE, { colorMode: 'ansi1024' as never })).toThrow(/colorMode/)
 
     const symbolInput = { colorMode: 'none' } as Record<PropertyKey, unknown>

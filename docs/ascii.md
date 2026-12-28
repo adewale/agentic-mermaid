@@ -53,9 +53,9 @@ renderMermaidASCII(source, {
 | Option | Type | Default | Meaning |
 |---|---|---:|---|
 | `useAscii` | `boolean` | `false` | Use `+`, `-`, `|` instead of Unicode box drawing. |
-| `paddingX` | `number` | `5` | Horizontal spacing between boxes. |
-| `paddingY` | `number` | `5` | Vertical spacing between layers. |
-| `boxBorderPadding` | `number` | `1` | Padding inside node boxes. |
+| `paddingX` | `number` | `5` | Horizontal spacing between boxes, in cells: an integer from 0 through 256. |
+| `paddingY` | `number` | `5` | Vertical spacing between layers, in cells: an integer from 0 through 256. |
+| `boxBorderPadding` | `number` | `1` | Padding inside node boxes, in cells: an integer from 0 through 256. |
 | `colorMode` | `string` | `'auto'` | `'none'`, `'auto'`, `'ansi16'`, `'ansi256'`, `'truecolor'`, or `'html'`. |
 | `theme` | `Partial<AsciiTheme>` | — | Override terminal colors. |
 | `maxWidth` | `number` | — | Deprecated best-effort label wrapping; the canvas may exceed it. |

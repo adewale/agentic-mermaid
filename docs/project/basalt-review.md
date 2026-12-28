@@ -4557,7 +4557,7 @@ Response:
 - Suggested change: bound the three fields at admission in `resolveTerminalOutputPolicy` (a small cap, near the 256 role-style padding and `TERMINAL_ROUTE_CHANNEL_LIMIT` use) and refuse larger values with `TerminalOutputPolicyError('INVALID_FIELD')`.
 - How to confirm: `resolveTerminalOutputPolicy({ boxBorderPadding: 257 })` (and `paddingX`, `paddingY`) throws INVALID_FIELD and 256 is admitted; at 2b7b2add4 they are admitted and the 500 render aborts.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (already present). `resolveTerminalOutputPolicy` admits `paddingX`, `paddingY` and `boxBorderPadding` from 0 through `TERMINAL_MAX_PADDING` = 256 cells and refuses others with `TerminalOutputPolicyError('INVALID_FIELD')`; the option schema states the maximum. 256 is the largest padding a Style role may set (`src/scene/role-style-contract.ts`) and the corridor allowance card routing already has (`TERMINAL_ROUTE_CHANNEL_LIMIT`), and a 256-cell `boxBorderPadding` on a two-node flowchart draws 533,539 characters, inside the 2,000,000 output ceiling. No test or real diagram sets more than 5 (the 60 and 90 in tests are role-style paddings). `terminal-output-contract.test.ts` (256 admitted, 257 refused for each field, the `boxBorderPadding: 500` render refused) fails at 2b7b2add4 (257 admitted; the 500 render runs out of memory under `ulimit -v 3000000`), passes here.
 
 ### R51-3. Important. Family geometry values outside the six named readers are still unbounded: overflow is blamed on the engine, and State draws empty boxes
 
