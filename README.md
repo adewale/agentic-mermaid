@@ -13,3 +13,4 @@ Results only: no source and no harness changes. One directory per run, named by 
 - [Browser page-open rerun, 28 December 16:10 to 16:44 UTC](2026-12-28-browser-page-open-a9146058d/README.md)
 - [Terminal cell budget, 28 December 16:46 to 17:46 UTC](2026-12-28-terminal-budget-ea4ffdb96/README.md)
 - [Edge names and the LayerReuse deletion, 28 December 19:28 to 20:09 UTC](2026-12-28-edge-names-a41e487ba/README.md)
+- [Trident correctness collection, 28 December 22:11 to 22:48 UTC](2026-12-28-trident-correctness-abcce41a7/README.md)

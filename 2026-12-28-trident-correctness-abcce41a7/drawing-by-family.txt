@@ -1,0 +1,22 @@
+Identical for abcce41a7 (two collections), Main 78dc57487 (two) and 7f4f9afa2.
+architecture svg {"correct":2} terminal {"correct":2}
+block svg {"correct":3} terminal {"correct":3}
+c4 svg {"correct":3} terminal {"correct":3}
+class svg {"correct":7} terminal {"correct":7}
+er svg {"correct":10} terminal {"correct":10}
+flowchart svg {"correct":71,"renderer-failure":1} terminal {"correct":71,"renderer-failure":1}
+gantt svg {"correct":2} terminal {"correct":2}
+gitgraph svg {"unknown":1,"correct":1} terminal {"correct":2}
+journey svg {"correct":1} terminal {"correct":1}
+kanban svg {"correct":1} terminal {"correct":1}
+mindmap svg {"correct":1} terminal {"correct":1}
+packet svg {"correct":1} terminal {"correct":1}
+pie svg {"correct":4} terminal {"correct":4}
+quadrant svg {"correct":1} terminal {"correct":1}
+sequence svg {"correct":4} terminal {"correct":4}
+state svg {"correct":8} terminal {"correct":8}
+timeline svg {"correct":1} terminal {"correct":1}
+treemap svg {"correct":1} terminal {"correct":1}
+xychart svg {"correct":2} terminal {"correct":2}
+zenuml svg {"correct":1} terminal {"correct":1}
+20 families

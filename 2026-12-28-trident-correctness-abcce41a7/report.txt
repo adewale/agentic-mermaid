@@ -1,0 +1,36 @@
+TRIDENT CORRECTNESS REPORT, 28 December 22:11 to 22:48 UTC. Trident dbf2015f0 (clean, unmodified for every official number).
+Result: abcce41a7 is not below Main or 7f4f9afa2 on any count. Completions and Drawing Correctness are identical, input by input. Officially Fidelity gives no score to either build. The unofficial re-total has 3 more passes and no test worse.
+
+ARMS. abcce41a7 and Main 78dc57487, two collections each; 7f4f9afa2 from 26-27 December (completions, drawing), with its Fidelity run today for the first time. The frozen 9dd3e47 counts come from Trident's results/basalt.
+
+COMPLETIONS, of 1,342 documentation inputs: 1,334 in Node SVG, Chromium SVG, Chromium PNG and terminal, in all 3 rounds, for every arm. No timeouts. The same 8 inputs are missing every time: flowchart 285/287, gantt 30/32, journey 8/10, unrecognised header "..." 0/2; every other family is complete. Mermaid itself also rejects the 2 flowchart and 2 "..." inputs, not the 2 gantt and 2 journey ones.
+
+DRAWING CORRECTNESS, 127 cases in 20 families. The same for every arm:
+  SVG: 125 correct, 1 renderer failure (flowchart, a subgraph with no id or title, regression:68230bdf498c2525), 1 unknown (gitgraph drawing:2295dae5ca33addf, Trident could not isolate a label).
+  Terminal: 126 correct, 1 renderer failure (the same flowchart case).
+  All other families: every case correct. 16 of the 20 have 4 cases or fewer.
+  PNG: NOT AVAILABLE. Trident runs its PNG check only on projects with no SVG or terminal output, so it never covers Agentic Mermaid. The only PNG evidence is the completions above.
+
+FIDELITY, OFFICIAL: passed/failed/unsupported/blocked = 0/0/0/4,844 for abcce41a7, Main and 7f4f9afa2. The tests ran. Every result is blocked as "view not reviewed for adewale/agentic-mermaid 0.6.0 at revision ...".
+
+FIDELITY, UNOFFICIAL RE-TOTAL, not a Trident score. Decision 37's method: the same recorded tests through Trident's own classifier, in a scratch copy with only that block removed.
+  abcce41a7 3,027/137/594/1,086 (both collections identical)
+  Main 3,024/137/597/1,086 | 7f4f9afa2 3,024/137/597/1,086 | frozen 9dd3e47 3,024/137/597/1,086
+  All 7,364 test rows compared: 3 differ, all unsupported -> passed. Main, 7f4f9afa2 and frozen agree on every row.
+    block 26/0/5/9 -> 28/0/3/9: two tests with a classDef named __proto__ and constructor
+    treemap (parser package) 14/0/3/0 -> 15/0/2/0: a classDef with several style properties
+  In all three the older builds returned an opaque body, so the test could not read a model. I did not trace the commit.
+  Flowchart 901/27/91/22, state 98/4/20/2, sequence 122/3/13/107, class 318/58/21/97, er 644/5/8/2, gantt 23/0/53/4, xychart 0/0/64/14, all unchanged. Every family is in fidelity-by-family.txt.
+  Limit: this assumes Trident's reading of the 9dd3e47 parser model still fits abcce41a7. Nobody has reviewed that, so a renamed or re-encoded field could show as a false pass or failure.
+
+WHAT AN OFFICIAL SCORE NEEDS. An entry in Trident's unified/mermaid-fidelity/views/reviewed-versions.mjs for this exact pair: revision abcce41a731dd8c15effeb6f2258ae9fb240ba6e and archive SHA-256 db5abb110dc92f2150ca4276e68ad467018ca02b06c656294aaf1844e6b642ee. The step is:
+  1. Capture the parser models of both 9dd3e47 and this archive over the 1,084 corpus sources, 53 probes and 5 strict fixtures (Trident's docs/evidence/basalt-am06-view-review-2026-12-21 has the scripts).
+  2. For every difference, judge whether a field a view reads was renamed or re-encoded, and whether each "not supported" claim is still true. In the 9dd3e47 review, two such claims were false.
+  3. Fix the views where needed, record the review, commit it to Trident and rerun Fidelity (about 10 minutes).
+  I can do the captures and list the differences. Step 2's verdict and the Trident commit need the owner's go-ahead, and decision 37 says Trident is not changed for this. A review covers one archive only: a later commit needs its own entry.
+
+GATES.
+  G5: completions and Drawing Correctness meet it. Fidelity meets it only on the re-total. Decision 37 accepted that for the December cutover candidate; whether it covers abcce41a7 is the owner's call.
+  G6: NOT covered here. The plan defines it as quality:impact and track, which are not Trident. I ran neither.
+
+CONDITIONS. 4 processors, Bun 1.4.5 with BUN_OPTIONS unset, Node 24.19.0. One step at a time, except three Fidelity runs side by side (untimed; the abcce41a7 one matches its solo run row for row). No run failed. I quote no timings from this collection.
