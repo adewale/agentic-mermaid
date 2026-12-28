@@ -7,7 +7,7 @@ import { resolveRoleStyle } from '../scene/roles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { assertRequirementDiagramWork } from '../shared/family-work-limits.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
-import { spacing } from '../shared/config-value-rules.ts'
+import { boolean, configValue, numericLike, positiveSpacing, range, spacing, stringValue, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import { layoutTextRows } from '../shared/text-rows.ts'
 import { authoredFontSize, authoredFontWeight, checkedAuthoredStyle } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
@@ -16,17 +16,38 @@ import type { PositionedRequirementDiagram, RequirementBody, RequirementCard } f
 import { requirementDisplayText } from './display.ts'
 import type { RequirementStyles } from './parser.ts'
 
+/** The `requirement` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. Card metrics stop at 2000, spacing and the
+ * label width at the Scene extent. */
+export const REQUIREMENT_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  rect_fill: stringValue,
+  text_color: stringValue,
+  rect_border_color: stringValue,
+  rect_border_size: numericLike(0),
+  rect_min_width: range(1, 2000),
+  rect_min_height: range(0, 2000),
+  rect_padding: range(0, 2000),
+  line_height: range(0, 2000),
+  fontSize: range(1, 2000),
+  maxWidth: positiveSpacing,
+  nodeSpacing: spacing,
+  rankSpacing: spacing,
+  useMaxWidth: boolean,
+  look: stringValue,
+  theme: stringValue,
+}
+
 export function layoutRequirementDiagram({ body: model, styles }: { body: RequirementBody; styles: RequirementStyles }, options: RenderOptions = {}, face?: Readonly<InternalStyleFace>, config: Record<string, unknown> = {}): PositionedRequirementDiagram {
   assertRequirementDiagramWork(model)
   const relationship = resolveRoleStyle(face, 'relationship', {}, { includeFallback: false }),
     style = resolveRenderStyle(options, undefined, relationship ? { ...face, edge: { ...face?.edge, ...relationship } } : face),
     pad = options.padding ?? 32
-  const maxWidth = typeof config.maxWidth === 'number' && config.maxWidth > 0 ? config.maxWidth : 320
-  const metric = (key: string, fallback: number, minimum = 0, maximum = 2000): number => (typeof config[key] === 'number' && Number.isFinite(config[key]) && config[key] >= minimum ? Math.min(config[key] as number, maximum) : fallback)
+  const metric = (key: string, fallback: number): number => configValue<number>(REQUIREMENT_VALUE_RULES, config, key) ?? fallback
+  const maxWidth = metric('maxWidth', 320)
   const inset = metric('rect_padding', 16),
     insetX = config.rect_padding === undefined ? (face?.node?.paddingX ?? inset) : inset,
     insetY = config.rect_padding === undefined ? (face?.node?.paddingY ?? inset) : inset,
-    minWidth = metric('rect_min_width', 140, 1),
+    minWidth = metric('rect_min_width', 140),
     minHeight = metric('rect_min_height', 0),
     rowStride = metric('line_height', 0)
   const configuredStyle: Record<string, string> = {}
@@ -41,7 +62,7 @@ export function layoutRequirementDiagram({ body: model, styles }: { body: Requir
   const nodes: RequirementCard[] = [...model.requirements.map(requirement => ({ requirement, element: undefined })), ...model.elements.map(element => ({ requirement: undefined, element }))].map(({ requirement, element }) => {
     const record = requirement ?? element!,
       props = { ...configuredStyle, ...styles.get(record) }
-    const fontSize = authoredFontSize(props) ?? metric('fontSize', style.nodeLabelFontSize, 1), fontWeight = authoredFontWeight(props)
+    const fontSize = authoredFontSize(props) ?? metric('fontSize', style.nodeLabelFontSize), fontWeight = authoredFontWeight(props)
     const header = preparePixelText(`<<${requirement?.type ?? 'Element'}>>\n${requirementDisplayText(record.name)}`, { fontSize, fontWeight: fontWeight ?? style.nodeLabelFontWeight, maxWidth, transform: style.nodeTextTransform, letterSpacing: style.nodeLetterSpacing, fontFamily: options.font })
     const fields = requirement
       ? [
@@ -71,8 +92,8 @@ export function layoutRequirementDiagram({ body: model, styles }: { body: Requir
   for (const edge of model.relations) {
     if (!indices.has(edge.src) || !indices.has(edge.dst)) throw new Error(`Requirement relation ${edge.id} references an undeclared endpoint`)
   }
-  const nodeSpacing = options.nodeSpacing ?? (spacing.valid(config.nodeSpacing) ? config.nodeSpacing as number : 40),
-    layerSpacing = options.layerSpacing ?? (spacing.valid(config.rankSpacing) ? config.rankSpacing as number : 72)
+  const nodeSpacing = options.nodeSpacing ?? metric('nodeSpacing', 40),
+    layerSpacing = options.layerSpacing ?? metric('rankSpacing', 72)
   const terminalLead = model.relations.some(edge => edge.type !== 'contains') ? requirementMarkerTerminal(requirementArrow.id, style.lineWidth, 'end') + style.edgeBendRadius : 0
   const result = runElkGraphBackend(options, () => {
     // Contains owns a source marker even when no relation owns an arrowhead.

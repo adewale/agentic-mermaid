@@ -1,36 +1,76 @@
 import { describe, expect, test } from 'bun:test'
 import { explicitFamilyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import { verifyMermaid } from '../agent/index.ts'
-import { renderMermaidSVG, type ConfigDiagnostic, type RenderOptions } from '../index.ts'
+import { renderMermaidASCII, renderMermaidSVG, type ConfigDiagnostic, type RenderOptions } from '../index.ts'
 import { renderErrorOrigin } from '../agent/error-origin.ts'
 
 const tuple = (diagnostic: { code: string; field?: string; message?: string }) =>
   [diagnostic.code, diagnostic.field, diagnostic.message]
 
 describe('family config diagnostics have one schema-owned contract', () => {
-  // Spacing past what a Scene can hold (R49-2): an option is refused as
-  // config, a family config value is named and ignored, as any out-of-range
-  // value of each path is. Neither runs out of memory or blames the engine.
+  // Sizes past what a Scene can hold (R49-2, R51): an option is refused as
+  // config; a family config value is named and ignored, as any out-of-range
+  // value of each path is, and both renders draw. None runs out of memory,
+  // aborts, or blames the engine.
   const huge = 1e308
+  const lanes = 'swimlane-beta LR\n  subgraph L[Lane]\n    a[A]\n  end\n  subgraph M[Other]\n    b[B]\n  end\n  a --> b'
   test.each([
-    ['Swimlane init directive', `%%{init: {"flowchart": {"nodeSpacing": ${huge}}}}%%\nswimlane-beta LR\n  subgraph L[Lane]\n    a[A]\n  end\n  subgraph M[Other]\n    b[B]\n  end\n  a --> b`, {}, 'flowchart.nodeSpacing'],
-    ['Class frontmatter', `---\nconfig:\n  class:\n    rankSpacing: ${huge}\n---\nclassDiagram\n  A <|-- B`, {}, 'class.rankSpacing'],
-    ['State frontmatter', `---\nconfig:\n  state:\n    rankSpacing: ${huge}\n---\nstateDiagram-v2\n  A --> B`, {}, 'state.rankSpacing'],
-    ['Requirement frontmatter', `---\nconfig:\n  requirement:\n    nodeSpacing: ${huge}\n---\nrequirementDiagram\n  requirement r1 {\n    id: 1\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1`, {}, 'requirement.nodeSpacing'],
-    ['Flowchart option', 'flowchart LR\n  A --> B\n  A --> C', { nodeSpacing: huge }, undefined],
-    ['Class option', 'classDiagram\n  A <|-- B', { layerSpacing: huge }, undefined],
-    ['Swimlane option', 'swimlane-beta LR\n  subgraph L[Lane]\n    a[A]\n  end\n  subgraph M[Other]\n    b[B]\n  end\n  a --> b', { padding: huge }, undefined],
-  ] as const)('spacing past the Scene extent is a config refusal: %s', (_, source, renderOptions, field) => {
+    ['Flowchart', 'flowchart LR\n  A --> B\n  A --> C', { nodeSpacing: huge }],
+    ['Class', 'classDiagram\n  A <|-- B', { layerSpacing: huge }],
+    ['Swimlane', lanes, { padding: huge }],
+  ] as const)('a size option past the Scene extent is a config refusal: %s', (_, source, renderOptions) => {
     const failures = verifyMermaid(source, { renderOptions }).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
-    if (field) {
-      expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field })])
-      expect(renderMermaidSVG(source)).toContain('<svg')
-    } else {
-      expect(failures).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config' })])
-      let thrown: unknown
-      try { renderMermaidSVG(source, renderOptions) } catch (error) { thrown = error }
-      expect(renderErrorOrigin(thrown)).toBe('config')
-    }
+    expect(failures).toEqual([expect.objectContaining({ code: 'RENDER_FAILED', origin: 'config' })])
+    let thrown: unknown
+    try { renderMermaidSVG(source, renderOptions) } catch (error) { thrown = error }
+    expect(renderErrorOrigin(thrown)).toBe('config')
+  })
+
+  const configured = (section: string, key: string, value: number, body: string) => `---\nconfig:\n  ${section}:\n    ${key}: ${value}\n---\n${body}`
+  const state = 'stateDiagram-v2\n  [*] --> A\n  state F <<fork>>\n  A --> F\n  F --> B\n  state C {\n    x --> y\n    --\n    z --> w\n  }\n  B --> C\n  note right of A: a note'
+  const requirement = 'requirementDiagram\n  requirement r1 {\n    id: 1\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1'
+  const bodies: Record<string, string> = {
+    class: 'classDiagram\n  A <|-- B',
+    state,
+    requirement,
+    mindmap: 'mindmap\n  root((Product))\n    Research\n    Delivery',
+    kanban: 'kanban\n  todo[To do]\n    parser[Build parser]',
+    ishikawa: 'ishikawa\n  Slow release\n  Process\n    Manual checks',
+    journey: 'journey\n  title T\n  section S\n    Task: 5: Me',
+    sequence: 'sequenceDiagram\n  A->>B: hi',
+    gantt: 'gantt\n  dateFormat YYYY-MM-DD\n  section Build\n  Implement :a1, 2026-01-05, 5d',
+    quadrantChart: 'quadrantChart\n  title P\n  x-axis Low --> High\n  y-axis Low --> High\n  Quick win: [0.2, 0.8]',
+    xyChart: 'xychart-beta\n  x-axis [Q1, Q2]\n  bar [45, 62]',
+    eventmodeling: 'eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem',
+    architecture: 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R --> L:b',
+    packet: 'packet-beta\n0-15: "Source"',
+  }
+  const rows: [string, number][] = [
+    ['class.rankSpacing', huge], ['state.rankSpacing', huge], ['requirement.nodeSpacing', huge],
+    ...['padding', 'dividerMargin', 'forkWidth', 'forkHeight', 'compositTitleSize', 'fontSize'].flatMap(key => [[`state.${key}`, 1e20], [`state.${key}`, huge]] as [string, number][]),
+    ['mindmap.padding', huge], ['kanban.padding', huge], ['ishikawa.diagramPadding', huge],
+    ['journey.diagramMarginX', huge], ['journey.diagramMarginY', huge], ['journey.taskFontSize', huge],
+    ['sequence.diagramMarginX', huge], ['sequence.diagramMarginY', huge], ['sequence.width', huge],
+    ['gantt.barHeight', huge],
+    ['quadrantChart.chartWidth', huge], ['quadrantChart.chartHeight', huge], ['quadrantChart.quadrantPadding', huge], ['quadrantChart.titlePadding', huge], ['quadrantChart.pointRadius', 1e9],
+    ['xyChart.width', huge], ['xyChart.height', huge],
+    ['eventmodeling.rowHeight', huge], ['eventmodeling.padding', 2e6], ['architecture.padding', 2e6],
+    // Requirement's card metrics stop at 2000, where it used to clamp silently.
+    ['requirement.rect_padding', 5000],
+    ['packet.bitWidth', 2e6],
+  ]
+  test.each([
+    ['Swimlane init directive', `%%{init: {"flowchart": {"nodeSpacing": ${huge}}}}%%\n${lanes}`, 'flowchart.nodeSpacing'],
+    ['AgentFlow frontmatter', configured('flowchart', 'rankSpacing', 2e6, 'agentflow-beta\n  flow r[R]\n    a[A] --> b[B]\n  end'), 'flowchart.rankSpacing'],
+    ...rows.map(([field, value]) => {
+      const [section, key] = field.split('.') as [string, string]
+      return [`${field}: ${value}`, configured(section, key, value, bodies[section]!), field] as const
+    }),
+  ])('a family size past its bound is named, ignored and drawn: %s', (_, source, field) => {
+    const failures = verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
+    expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field })])
+    expect(renderMermaidSVG(source)).toContain('<svg')
+    expect(renderMermaidASCII(source).length).toBeGreaterThan(0)
   })
 
   test('source wrappers and explicit config use the same fully qualified Journey diagnostic', () => {

@@ -4,6 +4,8 @@ import type { RenderOptions, TextTransform } from '../types.ts'
 import { resolveRenderStyle } from '../styles.ts'
 import type { RenderStyleDefaults } from '../styles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
+import { numericLike, type ConfigValueRule } from '../shared/config-value-rules.ts'
+import { SCENE_MAX_EXTENT } from '../shared/scene-extent.ts'
 
 // Deterministic spacing defaults, shared with layout.ts so the
 // idealEdgeLengthMultiplier mapping and the layout fallback cannot drift.
@@ -250,7 +252,7 @@ export function resolveArchitectureVisualConfig(
   return {
     visual,
     layout: architectureLayoutMetrics(visual),
-    padding: getNonNegativeNumber(architecture, 'padding'),
+    padding: ARCHITECTURE_VALUE_RULES.padding!.valid(architecture?.padding) ? getNumber(architecture, 'padding') : undefined,
     nodeSpacing: resolveNodeSeparation(architecture),
     layerSpacing: resolveIdealEdgeLength(architecture),
   }
@@ -270,6 +272,14 @@ export function resolveArchitectureVisualConfig(
 //          INEFFECTIVE_CONFIG (the registry's architecture config.noopKeys in
 //          src/agent/families.ts), never silently swallowed.
 // ---------------------------------------------------------------------------
+
+/** The `architecture` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. Padding stops at the Scene extent; the
+ * font, icon and spacing keys are clamped to small ranges where they are read. */
+export const ARCHITECTURE_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  padding: numericLike(0, false, SCENE_MAX_EXTENT), iconSize: numericLike(0, true), fontSize: numericLike(0, true),
+  nodeSeparation: numericLike(0), idealEdgeLengthMultiplier: numericLike(0, true),
+}
 
 function resolveNodeSeparation(architecture: MermaidFrontmatterMap | undefined): number | undefined {
   const value = getNumber(architecture, 'nodeSeparation')
@@ -335,11 +345,6 @@ function getNumber(map: MermaidFrontmatterMap | undefined, key: string): number 
 function getPositiveNumber(map: MermaidFrontmatterMap | undefined, key: string): number | undefined {
   const value = getNumber(map, key)
   return value !== undefined && value > 0 ? value : undefined
-}
-
-function getNonNegativeNumber(map: MermaidFrontmatterMap | undefined, key: string): number | undefined {
-  const value = getNumber(map, key)
-  return value !== undefined && value >= 0 ? value : undefined
 }
 
 function getMap(map: MermaidFrontmatterMap | undefined, key: string): MermaidFrontmatterMap | undefined {

@@ -20,6 +20,7 @@ import type {
 import { GanttError } from './types.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { getFrontmatterMap, getFrontmatterScalar } from '../mermaid-source.ts'
+import { boolean, configValue, nonEmptyString, oneOfInsensitive, positiveSpacing, rule, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { readGanttTaskLabel } from './task-text.ts'
@@ -56,6 +57,14 @@ export function ganttDuration(raw: string): string | null {
   return `${named[1]}${GANTT_DURATION_UNIT_NAMES.find(([name]) => name.test(named[2]!))![1]}`
 }
 const TICK_INTERVAL_RE = /^([1-9][0-9]*)(millisecond|second|minute|hour|day|week|month)$/
+
+/** The `gantt` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. */
+export const GANTT_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  displayMode: oneOfInsensitive('compact'), barHeight: positiveSpacing, topAxis: boolean,
+  axisFormat: nonEmptyString,
+  tickInterval: rule('a positive Mermaid interval such as "1day" or "2week"', value => typeof value === 'string' && TICK_INTERVAL_RE.test(value)),
+}
 
 export interface ParsedTaskMeta {
   tags: GanttTaskTag[]
@@ -443,17 +452,15 @@ export function resolveGanttFrontmatterConfig(
   const ganttMode = ganttMap ? getFrontmatterScalar<string>(frontmatter, ['gantt', 'displayMode']) : undefined
   const mode = ganttMode ?? topLevelMode
   if (typeof mode === 'string' && mode.toLowerCase() === 'compact') resolved.displayMode = 'compact'
-  const barHeight = getFrontmatterScalar<number>(frontmatter, ['gantt', 'barHeight'])
-  if (typeof barHeight === 'number' && Number.isFinite(barHeight) && barHeight > 0) resolved.barHeight = barHeight
+  const barHeight = configValue<number>(GANTT_VALUE_RULES, ganttMap, 'barHeight')
+  if (barHeight !== undefined) resolved.barHeight = barHeight
   const topAxis = getFrontmatterScalar<boolean>(frontmatter, ['gantt', 'topAxis'])
   if (topAxis === true) resolved.topAxis = true
   const axisFormat = getFrontmatterScalar<string>(frontmatter, ['gantt', 'axisFormat'])
   if (typeof axisFormat === 'string') resolved.axisFormat = axisFormat
-  const tickInterval = getFrontmatterScalar<string>(frontmatter, ['gantt', 'tickInterval'])
-  if (typeof tickInterval === 'string') {
-    const tm = tickInterval.match(TICK_INTERVAL_RE)
-    if (tm) resolved.tickInterval = { count: Number(tm[1]), unit: tm[2] as GanttTickUnit }
-  }
+  const tickInterval = configValue<string>(GANTT_VALUE_RULES, ganttMap, 'tickInterval')
+  const tm = tickInterval?.match(TICK_INTERVAL_RE)
+  if (tm) resolved.tickInterval = { count: Number(tm[1]), unit: tm[2] as GanttTickUnit }
   return resolved
 }
 

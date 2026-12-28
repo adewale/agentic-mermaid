@@ -4,7 +4,7 @@ import type { MermaidRuntimeConfig } from '../mermaid-source.ts'
 import { configSection, diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
 import { boolean, rule, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import type { DiagramColors } from '../theme.ts'
-import { FLOWCHART_VALUE_RULES } from '../flowchart/config-diagnostics.ts'
+import { flowchartSectionDiagnostics } from '../flowchart/config-diagnostics.ts'
 import type { RenderOptions } from '../types.ts'
 
 const VALUE_RULES: Record<string, ConfigValueRule> = {
@@ -20,13 +20,7 @@ const VALUE_RULES: Record<string, ConfigValueRule> = {
  * `optimizeRanksByCrossings` steer Mermaid's ranker, which this renderer does
  * not use: steps follow the authored flow (docs/design/families/swimlane.md). */
 export const diagnoseSwimlaneConfig: NonNullable<FamilyOperations['configDiagnostics']> = context => {
-  const diagnostics = [...diagnoseFamilyConfig('swimlane', context, VALUE_RULES)]
-  // A Swimlane reads the `flowchart` section's spacing and wrapping width as
-  // a Flowchart does, so a value it ignores is named as there.
-  const flowchart = configSection(context.root, 'flowchart')
-  for (const [key, rule] of Object.entries(FLOWCHART_VALUE_RULES)) {
-    if (flowchart && key in flowchart && !rule.valid(flowchart[key])) diagnostics.push({ code: 'INEFFECTIVE_CONFIG', field: `flowchart.${key}`, message: `flowchart.${key} must be ${rule.expected}; the invalid value has no effect.` })
-  }
+  const diagnostics = [...diagnoseFamilyConfig('swimlane', context, VALUE_RULES), ...flowchartSectionDiagnostics(context.root)]
   const config = configSection(context.root, 'swimlane')
   if (!config) return diagnostics
   const named = (key: string, message: string): void => { diagnostics.push({ code: 'INEFFECTIVE_CONFIG', field: `swimlane.${key}`, message }) }
