@@ -1,0 +1,31 @@
+REPORT: page open has not measurably moved since 27 December. D = a9146058d (twinned), C = ca949cefb (the 27 December head, arm added by me), A = e0e69a34a, Main = 78dc57487.
+
+Each cell is time(first)/time(second), so Main/D above 1 means D is faster than Main. Geomean [95%]. D/D = twin against D. Medians in ms are D/C/A/Main.
+
+ALL 64 DIAGRAMS
+Local 143/147/142/175: C/D 0.99 [0.97, 1.02], A/D 1.00 [0.97, 1.02], Main/D 1.22 [1.18, 1.26], D/D 1.01 [0.98, 1.03]
+4G 1326/1322/1319/1358: C/D 1.00 [0.99, 1.00], A/D 1.00 [1.00, 1.01], Main/D 1.04 [1.03, 1.05], D/D 1.00 [0.99, 1.00]
+4G small (33): C/D 0.99 [0.99, 1.00], A/D 1.00 [0.99, 1.01], Main/D 1.04 [1.02, 1.05]
+4G large (31): C/D 1.00 [0.99, 1.01], A/D 1.00 [0.99, 1.02], Main/D 1.04 [1.02, 1.05]
+Main/D matches 27 December's Main/C (1.23 local, 1.04 on 4G).
+
+4G, STATE AND FLOWCHART (one diagram per row, 3 rounds)
+state/small 1408/1401/1640/1650: C/D 1.00 [0.97, 1.02], A/D 1.16 [1.14, 1.19], Main/D 1.17 [1.15, 1.17], D/D 1.01 [0.99, 1.03]
+state/large 1514/1493/1755/1736: C/D 0.99 [0.98, 1.02], A/D 1.16 [1.15, 1.22], Main/D 1.15 [1.13, 1.17], D/D 1.00 [0.99, 1.02]
+flowchart/small 1356/1381/1366/1626: C/D 1.02 [0.98, 1.06], A/D 1.01 [1.00, 1.06], Main/D 1.20 [1.19, 1.20], D/D 0.98 [0.97, 1.00]
+flowchart/large 1912/1957/1885/1954: C/D 1.02 [1.00, 1.08], A/D 0.99 [0.99, 0.99], Main/D 1.02 [0.97, 1.02], D/D 1.02 [0.99, 1.07]
+The State gain over A and Main is kept in full. flowchart/large still has no clear lead over Main. Its A/D interval is too tight to trust with 3 rounds: D's own twin is off by 2%.
+
+LOCAL, STATE AND FLOWCHART (one diagram per row, 5 rounds, wide)
+state/small: C/D 0.94 [0.81, 1.13], Main/D 1.24 [1.10, 1.25], D/D 0.97 [0.80, 1.06]
+state/large: C/D 0.95 [0.91, 0.97], Main/D 1.15 [1.04, 1.26], D/D 0.96 [0.87, 1.00]
+flowchart/small: C/D 1.09 [0.99, 1.19], Main/D 1.50 [1.46, 1.72], D/D 1.07 [1.02, 1.13]
+flowchart/large: C/D 1.05 [0.76, 1.08], Main/D 1.10 [0.80, 1.12], D/D 1.05 [0.78, 1.11]
+state/large C/D misses 1, but D's twin shows the same shift (0.96), so I read it as D's first copy running slow there, not a change since C.
+
+DOWNLOADS: same request count as C and A on all 64 diagrams. D is 0.2 to 1.2 KB larger than C compressed (median 0.4); State and Flowchart are +1.0 to +1.1 KB. That does not show in the times. Against Main, State large is 402.9 KB vs 344.7 KB, as before.
+
+BY FAMILY, 4G, small and large pooled: C/D intervals miss 1 only for requirement 0.99, venn 0.98, usecase 0.99, journey 0.98 (D slower by 1 to 2%) and ishikawa 1.02 (D faster). With this many family checks and 3 rounds I read these as noise, but a 1% change in a single family cannot be ruled out. Against A only State misses 1 (1.16). Neither local nor 4G has a family where D is clearly slower than Main.
+
+CHECKS: exit 0, 2,560 page opens, no failures, page errors, missing files or external requests. Same 64 diagrams as last time (checked against that run's record), 5 local and 3 4G rounds, seed 651, Chromium 159.0.8154.112, BUN_OPTIONS unset, nproc 4, 1-min load 0.97 at the start and 1.98 at the end, 16:10 to 16:44 UTC. Absolute local times are higher than on 27 December in every arm, C included, so compare ratios, not ms, between the two runs.
+Nothing pushed; files are in /tmp/am-timing/browser/b4-full on this machine. Idle, ready for the next job.

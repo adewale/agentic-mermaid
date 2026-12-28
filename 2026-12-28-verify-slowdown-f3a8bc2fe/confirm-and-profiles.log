@@ -1,0 +1,152 @@
+START bun tw.ts node verify 4 tw-node-verify.json  09:40:34 up  1:32,  0 user,  load average: 0.93, 1.80, 1.98
+node verify round 1 09:41:20
+node verify round 2 09:42:06
+node verify round 3 09:42:54
+node verify round 4 09:43:42
+errors {} drift {} same hash as c2A {"c2A":656,"c2B":656,"c3A":656,"c3B":656}
+exit 0 END  09:43:42 up  1:35,  0 user,  load average: 1.24, 1.58, 1.86
+START bun tw.ts node receipts 4 tw-node-receipts.json  09:43:57 up  1:35,  0 user,  load average: 0.97, 1.50, 1.83
+node receipts round 1 09:45:26
+node receipts round 2 09:46:53
+node receipts round 3 09:48:20
+node receipts round 4 09:49:48
+errors {} drift {} same hash as c2A {"c2A":656,"c2B":656,"c3A":656,"c3B":656}
+exit 0 END  09:49:48 up  1:41,  0 user,  load average: 1.57, 1.44, 1.69
+START bun tw.ts node local 4 tw-node-local.json  09:50:18 up  1:42,  0 user,  load average: 0.95, 1.30, 1.63
+node local round 1 09:51:41
+node local round 2 09:53:07
+node local round 3 09:54:40
+node local round 4 09:56:05
+errors {} drift {} same hash as c2A {"c2A":656,"c2B":656,"c3A":656,"c3B":656}
+exit 0 END  09:56:05 up  1:47,  0 user,  load average: 1.54, 1.58, 1.66
+START bun tw.ts bun verify 4 tw-bun-verify.json  09:56:35 up  1:48,  0 user,  load average: 0.93, 1.43, 1.61
+bun verify round 1 09:57:25
+bun verify round 2 09:58:13
+bun verify round 3 09:59:03
+bun verify round 4 09:59:51
+errors {} drift {} same hash as c2A {"c2A":656,"c2B":656,"c3A":656,"c3B":656}
+exit 0 END  09:59:51 up  1:51,  0 user,  load average: 2.15, 1.73, 1.69
+START bun tw.ts bun receipts 4 tw-bun-receipts.json  10:00:41 up  1:52,  0 user,  load average: 0.93, 1.46, 1.60
+bun receipts round 1 10:02:11
+bun receipts round 2 10:03:39
+bun receipts round 3 10:05:04
+bun receipts round 4 10:06:29
+errors {} drift {} same hash as c2A {"c2A":656,"c2B":656,"c3A":656,"c3B":656}
+exit 0 END  10:06:29 up  1:58,  0 user,  load average: 1.70, 1.73, 1.69
+START bun tw.ts bun local 4 tw-bun-local.json  10:07:04 up  1:58,  0 user,  load average: 0.95, 1.53, 1.62
+bun local round 1 10:08:15
+bun local round 2 10:09:27
+bun local round 3 10:10:41
+bun local round 4 10:11:59
+errors {} drift {} same hash as c2A {"c2A":656,"c2B":656,"c3A":656,"c3B":656}
+exit 0 END  10:11:59 up  2:03,  0 user,  load average: 1.82, 1.86, 1.75
+TWDONE
+START node w.mjs old.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-receipts-1.cpuprofile  10:12:39 up  2:04,  0 user,  load average: 0.93, 1.62, 1.67
+old.mjs receipts wall 24917
+exit 0 END  10:13:07 up  2:04,  0 user,  load average: 1.27, 1.65, 1.68
+START node w.mjs new.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-receipts-1.cpuprofile  10:13:22 up  2:05,  0 user,  load average: 0.99, 1.57, 1.66
+new.mjs receipts wall 19085
+exit 0 END  10:13:44 up  2:05,  0 user,  load average: 1.11, 1.55, 1.65
+START node w.mjs c2.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-receipts-1.cpuprofile  10:13:54 up  2:05,  0 user,  load average: 0.94, 1.50, 1.63
+c2.mjs receipts wall 17992
+exit 0 END  10:14:14 up  2:06,  0 user,  load average: 0.96, 1.47, 1.62
+START node w.mjs c3.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-receipts-1.cpuprofile  10:14:14 up  2:06,  0 user,  load average: 0.96, 1.47, 1.62
+c3.mjs receipts wall 19109
+exit 0 END  10:14:36 up  2:06,  0 user,  load average: 1.12, 1.47, 1.61
+START node w.mjs old.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-local-1.cpuprofile  10:14:46 up  2:06,  0 user,  load average: 0.95, 1.42, 1.60
+old.mjs local wall 21580
+exit 0 END  10:15:12 up  2:06,  0 user,  load average: 1.44, 1.50, 1.62
+START node w.mjs new.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-local-1.cpuprofile  10:15:37 up  2:07,  0 user,  load average: 0.95, 1.38, 1.57
+new.mjs local wall 18689
+exit 0 END  10:15:59 up  2:07,  0 user,  load average: 1.30, 1.43, 1.59
+START node w.mjs c2.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-local-1.cpuprofile  10:16:19 up  2:08,  0 user,  load average: 0.93, 1.34, 1.55
+c2.mjs local wall 18909
+exit 0 END  10:16:42 up  2:08,  0 user,  load average: 0.95, 1.31, 1.54
+START node w.mjs c3.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-local-1.cpuprofile  10:16:42 up  2:08,  0 user,  load average: 0.95, 1.31, 1.54
+c3.mjs local wall 19906
+exit 0 END  10:17:05 up  2:08,  0 user,  load average: 1.33, 1.37, 1.55
+START node w.mjs old.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-verify-1.cpuprofile  10:17:25 up  2:09,  0 user,  load average: 0.95, 1.28, 1.52
+old.mjs verify wall 9481
+exit 0 END  10:17:37 up  2:09,  0 user,  load average: 0.96, 1.27, 1.51
+START node w.mjs new.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-verify-1.cpuprofile  10:17:37 up  2:09,  0 user,  load average: 0.96, 1.27, 1.51
+new.mjs verify wall 10329
+exit 0 END  10:17:49 up  2:09,  0 user,  load average: 0.96, 1.26, 1.50
+START node w.mjs c2.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-verify-1.cpuprofile  10:17:49 up  2:09,  0 user,  load average: 0.96, 1.26, 1.50
+c2.mjs verify wall 9551
+exit 0 END  10:18:00 up  2:09,  0 user,  load average: 0.97, 1.25, 1.50
+START node w.mjs c3.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-verify-1.cpuprofile  10:18:00 up  2:09,  0 user,  load average: 0.97, 1.25, 1.50
+c3.mjs verify wall 10378
+exit 0 END  10:18:12 up  2:09,  0 user,  load average: 1.06, 1.26, 1.50
+START node w.mjs c3.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-receipts-2.cpuprofile  10:18:17 up  2:10,  0 user,  load average: 0.97, 1.23, 1.49
+c3.mjs receipts wall 19515
+exit 0 END  10:18:40 up  2:10,  0 user,  load average: 1.04, 1.23, 1.48
+START node w.mjs c2.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-receipts-2.cpuprofile  10:18:45 up  2:10,  0 user,  load average: 0.96, 1.21, 1.47
+c2.mjs receipts wall 18920
+exit 0 END  10:19:06 up  2:10,  0 user,  load average: 0.97, 1.20, 1.46
+START node w.mjs new.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-receipts-2.cpuprofile  10:19:06 up  2:10,  0 user,  load average: 0.97, 1.20, 1.46
+new.mjs receipts wall 19433
+exit 0 END  10:19:28 up  2:11,  0 user,  load average: 1.36, 1.28, 1.48
+START node w.mjs old.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-receipts-2.cpuprofile  10:19:48 up  2:11,  0 user,  load average: 0.97, 1.19, 1.45
+old.mjs receipts wall 24212
+exit 0 END  10:20:16 up  2:12,  0 user,  load average: 0.98, 1.17, 1.43
+START node w.mjs c3.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-local-2.cpuprofile  10:20:16 up  2:12,  0 user,  load average: 0.98, 1.17, 1.43
+c3.mjs local wall 18771
+exit 0 END  10:20:38 up  2:12,  0 user,  load average: 1.32, 1.24, 1.45
+START node w.mjs c2.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-local-2.cpuprofile  10:20:58 up  2:12,  0 user,  load average: 0.94, 1.16, 1.42
+c2.mjs local wall 17077
+exit 0 END  10:21:19 up  2:13,  0 user,  load average: 1.11, 1.18, 1.42
+START node w.mjs new.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-local-2.cpuprofile  10:21:29 up  2:13,  0 user,  load average: 0.94, 1.14, 1.41
+new.mjs local wall 18560
+exit 0 END  10:21:51 up  2:13,  0 user,  load average: 1.18, 1.18, 1.41
+START node w.mjs old.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-local-2.cpuprofile  10:22:01 up  2:13,  0 user,  load average: 1.00, 1.14, 1.40
+old.mjs local wall 21524
+exit 0 END  10:22:27 up  2:14,  0 user,  load average: 1.07, 1.15, 1.39
+START node w.mjs c3.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-verify-2.cpuprofile  10:22:32 up  2:14,  0 user,  load average: 0.98, 1.13, 1.38
+c3.mjs verify wall 10938
+exit 0 END  10:22:45 up  2:14,  0 user,  load average: 1.21, 1.17, 1.39
+START node w.mjs c2.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-verify-2.cpuprofile  10:23:00 up  2:14,  0 user,  load average: 0.94, 1.11, 1.37
+c2.mjs verify wall 9739
+exit 0 END  10:23:11 up  2:14,  0 user,  load average: 1.11, 1.14, 1.37
+START node w.mjs new.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-verify-2.cpuprofile  10:23:21 up  2:15,  0 user,  load average: 0.94, 1.10, 1.36
+new.mjs verify wall 11298
+exit 0 END  10:23:35 up  2:15,  0 user,  load average: 1.11, 1.13, 1.36
+START node w.mjs old.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-verify-2.cpuprofile  10:23:45 up  2:15,  0 user,  load average: 0.94, 1.09, 1.35
+old.mjs verify wall 10313
+exit 0 END  10:23:57 up  2:15,  0 user,  load average: 1.02, 1.11, 1.35
+START node w.mjs old.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-receipts-3.cpuprofile  10:24:02 up  2:15,  0 user,  load average: 0.94, 1.09, 1.34
+old.mjs receipts wall 26011
+exit 0 END  10:24:31 up  2:16,  0 user,  load average: 0.96, 1.08, 1.33
+START node w.mjs new.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-receipts-3.cpuprofile  10:24:31 up  2:16,  0 user,  load average: 0.96, 1.08, 1.33
+new.mjs receipts wall 20340
+exit 0 END  10:24:54 up  2:16,  0 user,  load average: 1.04, 1.09, 1.33
+START node w.mjs c2.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-receipts-3.cpuprofile  10:24:59 up  2:16,  0 user,  load average: 0.95, 1.07, 1.32
+c2.mjs receipts wall 18791
+exit 0 END  10:25:21 up  2:17,  0 user,  load average: 0.97, 1.06, 1.31
+START node w.mjs c3.mjs receipts --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-receipts-3.cpuprofile  10:25:21 up  2:17,  0 user,  load average: 0.97, 1.06, 1.31
+c3.mjs receipts wall 20058
+exit 0 END  10:25:44 up  2:17,  0 user,  load average: 1.56, 1.19, 1.35
+START node w.mjs old.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-local-3.cpuprofile  10:26:14 up  2:18,  0 user,  load average: 0.94, 1.07, 1.31
+old.mjs local wall 20969
+exit 0 END  10:26:39 up  2:18,  0 user,  load average: 1.31, 1.15, 1.32
+START node w.mjs new.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-local-3.cpuprofile  10:26:59 up  2:18,  0 user,  load average: 0.94, 1.07, 1.29
+new.mjs local wall 18402
+exit 0 END  10:27:21 up  2:19,  0 user,  load average: 1.08, 1.10, 1.30
+START node w.mjs c2.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-local-3.cpuprofile  10:27:26 up  2:19,  0 user,  load average: 1.00, 1.08, 1.29
+c2.mjs local wall 17069
+exit 0 END  10:27:46 up  2:19,  0 user,  load average: 1.25, 1.14, 1.30
+START node w.mjs c3.mjs local --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-local-3.cpuprofile  10:28:01 up  2:19,  0 user,  load average: 0.97, 1.08, 1.28
+c3.mjs local wall 18165
+exit 0 END  10:28:23 up  2:20,  0 user,  load average: 1.27, 1.14, 1.30
+START node w.mjs old.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/old-verify-3.cpuprofile  10:28:38 up  2:20,  0 user,  load average: 0.99, 1.09, 1.28
+old.mjs verify wall 8636
+exit 0 END  10:28:48 up  2:20,  0 user,  load average: 0.99, 1.08, 1.27
+START node w.mjs new.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/new-verify-3.cpuprofile  10:28:48 up  2:20,  0 user,  load average: 0.99, 1.08, 1.27
+new.mjs verify wall 9704
+exit 0 END  10:28:59 up  2:20,  0 user,  load average: 0.99, 1.08, 1.27
+START node w.mjs c2.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c2-verify-3.cpuprofile  10:28:59 up  2:20,  0 user,  load average: 0.99, 1.08, 1.27
+c2.mjs verify wall 8566
+exit 0 END  10:29:09 up  2:20,  0 user,  load average: 0.99, 1.08, 1.27
+START node w.mjs c3.mjs verify --prof /tmp/am-timing/usage/n2-rest/corpus.jsonl prof/c3-verify-3.cpuprofile  10:29:09 up  2:20,  0 user,  load average: 0.99, 1.08, 1.27
+c3.mjs verify wall 9494
+exit 0 END  10:29:21 up  2:21,  0 user,  load average: 1.14, 1.11, 1.27
+ALLDONE

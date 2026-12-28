@@ -1,0 +1,89 @@
+START bun t97f.ts node default 4 f-node-default.json  17:00:44 up  3:07,  0 user,  load average: 0.75, 1.28, 1.27
+node default round 1 17:01:48
+node default round 2 17:02:55
+node default round 3 17:04:05
+node default round 4 17:05:10
+errors {} drift {} same hash as headA {"tbaseA":20,"tbaseB":20,"theadA":20,"theadB":20}
+exit 0 END  17:05:10 up  3:11,  0 user,  load average: 1.22, 1.32, 1.28
+START bun t97f.ts node ascii 4 f-node-ascii.json  17:05:25 up  3:11,  0 user,  load average: 0.95, 1.25, 1.26
+node ascii round 1 17:06:29
+node ascii round 2 17:07:34
+node ascii round 3 17:08:41
+node ascii round 4 17:09:50
+errors {} drift {} same hash as headA {"tbaseA":20,"tbaseB":20,"theadA":20,"theadB":20}
+exit 0 END  17:09:50 up  3:16,  0 user,  load average: 1.46, 1.48, 1.37
+START bun t97f.ts bun default 4 f-bun-default.json  17:10:15 up  3:16,  0 user,  load average: 0.96, 1.36, 1.33
+bun default round 1 17:11:16
+bun default round 2 17:12:13
+bun default round 3 17:13:10
+bun default round 4 17:14:08
+errors {} drift {} same hash as headA {"tbaseA":20,"tbaseB":20,"theadA":20,"theadB":20}
+exit 0 END  17:14:08 up  3:20,  0 user,  load average: 1.57, 1.66, 1.47
+START bun t97f.ts bun ascii 4 f-bun-ascii.json  17:14:38 up  3:20,  0 user,  load average: 0.95, 1.50, 1.42
+bun ascii round 1 17:15:34
+bun ascii round 2 17:16:30
+bun ascii round 3 17:17:26
+bun ascii round 4 17:18:24
+errors {} drift {} same hash as headA {"tbaseA":20,"tbaseB":20,"theadA":20,"theadB":20}
+exit 0 END  17:18:24 up  3:24,  0 user,  load average: 1.78, 1.72, 1.53
+START bun t97b.ts node default 12 b-node-default.json  17:18:59 up  3:25,  0 user,  load average: 0.99, 1.53, 1.47
+node default round 1 17:19:29
+node default round 2 17:20:00
+node default round 3 17:20:30
+node default round 4 17:21:00
+node default round 5 17:21:29
+node default round 6 17:21:59
+node default round 7 17:22:30
+node default round 8 17:23:00
+node default round 9 17:23:29
+node default round 10 17:24:00
+node default round 11 17:24:31
+node default round 12 17:25:00
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  17:25:00 up  3:31,  0 user,  load average: 2.03, 1.94, 1.67
+START bun t97b.ts node ascii 12 b-node-ascii.json  17:25:46 up  3:32,  0 user,  load average: 0.96, 1.67, 1.59
+node ascii round 1 17:26:16
+node ascii round 2 17:26:47
+node ascii round 3 17:27:20
+node ascii round 4 17:27:52
+node ascii round 5 17:28:25
+node ascii round 6 17:28:56
+node ascii round 7 17:29:28
+node ascii round 8 17:30:01
+node ascii round 9 17:30:33
+node ascii round 10 17:31:06
+node ascii round 11 17:31:39
+node ascii round 12 17:32:11
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  17:32:11 up  3:38,  0 user,  load average: 2.28, 2.00, 1.75
+START bun t97b.ts bun default 12 b-bun-default.json  17:33:06 up  3:39,  0 user,  load average: 0.95, 1.67, 1.65
+bun default round 1 17:33:41
+bun default round 2 17:34:15
+bun default round 3 17:34:48
+bun default round 4 17:35:21
+bun default round 5 17:35:50
+bun default round 6 17:36:20
+bun default round 7 17:36:49
+bun default round 8 17:37:19
+bun default round 9 17:37:50
+bun default round 10 17:38:20
+bun default round 11 17:38:49
+bun default round 12 17:39:17
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  17:39:17 up  3:45,  0 user,  load average: 1.44, 1.53, 1.60
+START bun t97b.ts bun ascii 12 b-bun-ascii.json  17:39:47 up  3:46,  0 user,  load average: 1.00, 1.42, 1.56
+bun ascii round 1 17:40:18
+bun ascii round 2 17:40:49
+bun ascii round 3 17:41:22
+bun ascii round 4 17:41:53
+bun ascii round 5 17:42:24
+bun ascii round 6 17:42:53
+bun ascii round 7 17:43:23
+bun ascii round 8 17:43:53
+bun ascii round 9 17:44:24
+bun ascii round 10 17:44:56
+bun ascii round 11 17:45:26
+bun ascii round 12 17:45:57
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  17:45:57 up  3:52,  0 user,  load average: 1.94, 1.74, 1.66
+ALLDONE

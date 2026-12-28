@@ -1,0 +1,56 @@
+base.cnt verify 656 errors 0 {"positionResolvedFamily":656,"positionedPaintCertification":1311,"lowerPositionedScene":656,"renderPositionedMermaidSVG":655,"validateOrdinaryPositionedDrawing":655,"drawPositionedDirect":655,"drawDirect":655}
+base.cnt verify-off 656 errors 0 {"positionResolvedFamily":656,"positionedPaintCertification":1311,"lowerPositionedScene":656,"renderPositionedMermaidSVG":655}
+head.cnt verify 656 errors 0 {"positionResolvedFamily":656,"positionedPaintCertification":1311,"drawPositionedDirect":656,"drawDirect":656,"renderPositionedMermaidSVG":655}
+head.cnt verify-off 656 errors 0 {"positionResolvedFamily":656,"positionedPaintCertification":1311,"drawPositionedDirect":656,"drawDirect":656,"renderPositionedMermaidSVG":655}
+base.cnt receipts 656 errors 0 {"positionResolvedFamily":1313,"positionedPaintCertification":2369,"lowerPositionedScene":656,"renderPositionedMermaidSVG":1058,"validateOrdinaryPositionedDrawing":655,"drawPositionedDirect":1715,"drawDirect":1715}
+base.cnt receipts-off 656 errors 0 {"positionResolvedFamily":1968,"positionedPaintCertification":2369,"lowerPositionedScene":656,"renderPositionedMermaidSVG":1459,"drawPositionedDirect":2116,"drawDirect":2116}
+head.cnt receipts 656 errors 0 {"positionResolvedFamily":1313,"positionedPaintCertification":2369,"drawPositionedDirect":1716,"drawDirect":1716,"renderPositionedMermaidSVG":1058}
+head.cnt receipts-off 656 errors 0 {"positionResolvedFamily":1968,"positionedPaintCertification":2369,"drawPositionedDirect":2772,"drawDirect":2772,"renderPositionedMermaidSVG":1459}
+base.cnt local 656 errors 0 {"positionResolvedFamily":1312,"positionedPaintCertification":1967,"lowerPositionedScene":656,"renderPositionedMermaidSVG":656,"validateOrdinaryPositionedDrawing":655,"drawPositionedDirect":1312,"drawDirect":1312}
+base.cnt local-off 656 errors 0 {"positionResolvedFamily":1312,"positionedPaintCertification":1967,"lowerPositionedScene":656,"renderPositionedMermaidSVG":1057,"drawPositionedDirect":1058,"drawDirect":1058}
+head.cnt local 656 errors 0 {"positionResolvedFamily":1312,"positionedPaintCertification":1967,"drawPositionedDirect":1313,"drawDirect":1313,"renderPositionedMermaidSVG":656}
+head.cnt local-off 656 errors 0 {"positionResolvedFamily":1312,"positionedPaintCertification":1967,"drawPositionedDirect":1714,"drawDirect":1714,"renderPositionedMermaidSVG":1057}
+COUNTS
+START bun t95.ts node verify 4 v-node-verify.json  13:59:30 up 5 min,  0 user,  load average: 0.95, 0.99, 0.46
+node verify round 1 14:01:38
+node verify round 2 14:03:38
+node verify round 3 14:05:39
+node verify round 4 14:07:44
+errors {} drift {} same hash as headA {"oldA":656,"oldB":656,"baseA":656,"baseB":656,"headA":656,"headB":656,"boffA":656,"boffB":656,"hoffA":656,"hoffB":656}
+exit 0 END  14:07:44 up 14 min,  0 user,  load average: 2.20, 1.62, 1.00
+START bun t95.ts node receipts 4 v-node-receipts.json  14:08:34 up 14 min,  0 user,  load average: 0.95, 1.37, 0.94
+node receipts round 1 14:13:21
+node receipts round 2 14:18:23
+node receipts round 3 14:23:26
+node receipts round 4 14:28:16
+errors {} drift {} same hash as headA {"oldA":655,"oldB":655,"baseA":656,"baseB":656,"headA":656,"headB":656,"boffA":656,"boffB":656,"hoffA":656,"hoffB":656,"mainA":330,"mainB":330}
+exit 0 END  14:28:16 up 34 min,  0 user,  load average: 2.01, 1.66, 1.42
+START bun t95.ts node local 4 v-node-local.json  14:29:01 up 35 min,  0 user,  load average: 1.00, 1.44, 1.36
+node local round 1 14:33:04
+node local round 2 14:37:26
+node local round 3 14:41:50
+node local round 4 14:46:04
+errors {} drift {} same hash as headA {"oldA":655,"oldB":655,"baseA":656,"baseB":656,"headA":656,"headB":656,"boffA":656,"boffB":656,"hoffA":656,"hoffB":656}
+exit 0 END  14:46:04 up 52 min,  0 user,  load average: 2.10, 1.93, 1.73
+START bun t95.ts bun verify 4 v-bun-verify.json  14:46:50 up 53 min,  0 user,  load average: 0.99, 1.65, 1.65
+bun verify round 1 14:49:25
+bun verify round 2 14:52:06
+bun verify round 3 14:54:43
+bun verify round 4 14:57:17
+errors {} drift {} same hash as headA {"oldA":656,"oldB":656,"baseA":656,"baseB":656,"headA":656,"headB":656,"boffA":656,"boffB":656,"hoffA":656,"hoffB":656}
+exit 0 END  14:57:17 up  1:03,  0 user,  load average: 1.96, 2.12, 1.94
+START bun t95.ts bun receipts 4 v-bun-receipts.json  14:57:57 up  1:04,  0 user,  load average: 1.00, 1.86, 1.86
+bun receipts round 1 15:04:14
+bun receipts round 2 15:10:00
+bun receipts round 3 15:16:14
+bun receipts round 4 15:22:16
+errors {} drift {} same hash as headA {"oldA":655,"oldB":655,"baseA":656,"baseB":656,"headA":656,"headB":656,"boffA":656,"boffB":656,"hoffA":656,"hoffB":656,"mainA":330,"mainB":330}
+exit 0 END  15:22:16 up  1:28,  0 user,  load average: 1.77, 1.93, 1.99
+START bun t95.ts bun local 4 v-bun-local.json  15:22:56 up  1:29,  0 user,  load average: 0.96, 1.70, 1.90
+bun local round 1 15:27:30
+bun local round 2 15:31:54
+bun local round 3 15:36:39
+bun local round 4 15:41:09
+errors {} drift {} same hash as headA {"oldA":655,"oldB":655,"baseA":656,"baseB":656,"headA":656,"headB":656,"boffA":656,"boffB":656,"hoffA":656,"hoffB":656}
+exit 0 END  15:41:09 up  1:47,  0 user,  load average: 1.74, 1.88, 1.91
+ALLDONE

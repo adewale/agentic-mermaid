@@ -1,0 +1,40 @@
+REPORT: the terminal budget is about free. ea4ffdb96 against a9146058d is at most about 1% slower by point estimate, there is no output difference, and peak memory is not higher.
+
+Method: 656 real diagrams, renderMermaidASCII at default and with useAscii: true, both commits twinned, arm order shuffled per diagram, fresh processes per round, BUN_OPTIONS unset, Node 24.19.0 and Bun, 1-min load <=1.0 before each run, unminified source bundles. Ratios are time(ea4ffdb96)/time(a9146058d); above 1 = slower.
+
+1. THE RUN YOU ASKED FOR, 4 rounds, geomean [95%] and total
+Node default  1.002 [0.980, 1.027]   total 0.987 [0.924, 1.030]
+Node ascii    1.001 [0.984, 1.024]   total 0.999 [0.954, 1.053]
+Bun default   1.008 [0.983, 1.039]   total 0.999 [0.943, 1.071]
+Bun ascii     1.005 [0.978, 1.036]   total 1.003 [0.947, 1.055]
+Those intervals are too wide to check "within 1%", so I ran more.
+
+2. SEPARATE REPEAT, 12 rounds
+              geomean, usual interval     same, interval over per-diagram medians
+Node default  1.008 [0.988, 1.028]        1.008 [1.002, 1.015]
+Node ascii    1.004 [0.985, 1.029]        1.004 [0.997, 1.011]
+Bun default   1.003 [0.980, 1.035]        1.003 [0.999, 1.007]
+Bun ascii     1.001 [0.976, 1.029]        1.001 [0.998, 1.005]
+Totals: 0.987 [0.940, 1.041], 0.983 [0.936, 1.041], 1.000 [0.954, 1.058], 0.994 [0.952, 1.038].
+The usual interval does not narrow with more rounds (it resamples one timing per diagram), so I added the right-hand one after seeing that. By it, same-commit pairs run from 0.993 to 1.004 and all include 1.
+Reading: Node default may carry a real cost of just under 1% (upper end 1.5%); the other three are level or within 1.1%. Summed time shows no cost.
+
+3. WORST DIAGRAMS
+In the 12-round run no diagram is slower in every round. The largest median ratios among diagrams of 5 ms or more, Node default: mermaid-rs-renderer-29 30.1 to 41.9 ms (1.39), mermaid-7964-flowchart 23.8 to 33.1 (1.39), beautiful-mermaid-25 34.9 to 44.0 (1.26).
+I had already repeated 20 suspects and large diagrams 40 times per copy, and there these three read 0.949, 1.006 and 0.997 on Node default. So in a warmed process they are not slower; the jumps look like JIT or garbage-collection timing, which I did not trace. In that repeat the largest ratios were 1.09 (mermaid-3739 and stateDiagram.md#12, Node default), while copies of the same commit differed by up to 1.32.
+Largest by cells, same repeat (Node default, Node ascii, Bun default, Bun ascii): frankenmermaid-14 0.950, 0.991, 0.989, 0.957; mermaid-6337 0.983, 0.973, 1.039, 1.021.
+
+4. PEAK RSS, one process drawing all 656, median of 5 (range), MB
+              a9146058d             ea4ffdb96
+Node default  445.9 (439.8-457.2)   434.3 (426.0-437.5)
+Node ascii    449.9 (448.1-455.6)   434.7 (433.4-442.2)
+Bun default   368.8 (355.1-386.2)   365.1 (353.8-380.8)
+Bun ascii     368.3 (359.2-398.2)   368.5 (348.3-385.9)
+Node is 3% lower, ranges not overlapping; Bun level.
+
+5. OUTPUT: identical text on all 656 diagrams, both modes, both runtimes; no errors or refusals from either commit.
+
+6. HEADROOM (untimed count of cells charged, ea4ffdb96): largest 187,454 (frankenmermaid-14), then 161,805 (mermaid-6337); median 502. The limit is 3,000,000, so real diagrams at default padding use at most 6% of it. I did not try larger padding or a width bound.
+
+Scope caveat: a9146058d..ea4ffdb96 is the whole branch (69 source files outside tests, config and layout changes included), so this times the branch, not the charge in TerminalDocument.place alone. That also goes for the Node memory drop.
+Nothing pushed. Idle, ready for the next job.

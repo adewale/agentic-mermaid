@@ -1,0 +1,43 @@
+mbase validateOrdinaryPositionedDrawing 1 validateOrdinaryPositionedDrawing
+mbase drawPositionedDirect 1 drawPositionedDirect
+mbase renderPositionedMermaidSVG 1 renderPositionedMermaidSVG
+mbase positionedPaintCertification 1 positionedPaintCertification
+mbase lowerPositionedScene 1 lowerPositionedScene
+mhead validateOrdinaryPositionedDrawing 0 
+mhead drawPositionedDirect 1 drawPositionedDirect
+mhead renderPositionedMermaidSVG 1 renderPositionedMermaidSVG
+mhead positionedPaintCertification 1 positionedPaintCertification
+mhead lowerPositionedScene 1 lowerPositionedScene
+mbase.cnt verify 656 errors 0 {"positionedPaintCertification":1311,"lowerPositionedScene":656,"renderPositionedMermaidSVG":655,"validateOrdinaryPositionedDrawing":655,"drawPositionedDirect":655}
+mbase.cnt receipts 656 errors 0 {"positionedPaintCertification":2369,"lowerPositionedScene":656,"renderPositionedMermaidSVG":1058,"validateOrdinaryPositionedDrawing":655,"drawPositionedDirect":1715}
+mhead.cnt verify 656 errors 0 {"positionedPaintCertification":1311,"drawPositionedDirect":656,"renderPositionedMermaidSVG":655}
+mhead.cnt receipts 656 errors 0 {"positionedPaintCertification":2369,"drawPositionedDirect":1716,"renderPositionedMermaidSVG":1058}
+START bun t96.ts node verify 4 m-node-verify.json  15:43:12 up  1:49,  0 user,  load average: 0.94, 1.67, 1.84
+node verify round 1 15:44:06
+node verify round 2 15:45:00
+node verify round 3 15:45:57
+node verify round 4 15:46:54
+errors {} drift {} same hash as headA {"mbaseA":656,"mbaseB":656,"mheadA":656,"mheadB":656}
+exit 0 END  15:46:54 up  1:53,  0 user,  load average: 1.48, 1.57, 1.76
+START bun t96.ts node receipts 4 m-node-receipts.json  15:47:19 up  1:53,  0 user,  load average: 0.98, 1.44, 1.71
+node receipts round 1 15:49:01
+node receipts round 2 15:50:53
+node receipts round 3 15:52:42
+node receipts round 4 15:54:29
+errors {} drift {} same hash as headA {"mbaseA":656,"mbaseB":656,"mheadA":656,"mheadB":656}
+exit 0 END  15:54:29 up  2:00,  0 user,  load average: 1.49, 1.48, 1.62
+START bun t96.ts bun verify 4 m-bun-verify.json  15:54:54 up  2:01,  0 user,  load average: 0.98, 1.36, 1.58
+bun verify round 1 15:56:01
+bun verify round 2 15:57:06
+bun verify round 3 15:58:07
+bun verify round 4 15:59:07
+errors {} drift {} same hash as headA {"mbaseA":656,"mbaseB":656,"mheadA":656,"mheadB":656}
+exit 0 END  15:59:07 up  2:05,  0 user,  load average: 1.69, 1.65, 1.65
+START bun t96.ts bun receipts 4 m-bun-receipts.json  15:59:42 up  2:05,  0 user,  load average: 0.94, 1.47, 1.59
+bun receipts round 1 16:01:32
+bun receipts round 2 16:03:16
+bun receipts round 3 16:04:56
+bun receipts round 4 16:06:35
+errors {} drift {} same hash as headA {"mbaseA":656,"mbaseB":656,"mheadA":656,"mheadB":656}
+exit 0 END  16:06:35 up  2:12,  0 user,  load average: 1.66, 1.82, 1.73
+MDONE

@@ -1,0 +1,44 @@
+REPORT: verify-once does what decision 95(2) expected. The verify slowdown is gone, and receipts and local are faster than at abaefb765 as measured against 77702c72f. The merged head confirms it.
+
+Method as in the 94(8) report: 656 real diagrams, twinned, 4 rounds, BUN_OPTIONS unset, Node 24.19.0 and Bun, 1-min load <=1.0 before each run, unminified source bundles. No errors; every output is identical between base and head. Ratios are time(first)/time(second), below 1 = first is faster; geomean [95%].
+
+1. (a) 09c5102a9 / c47401cd8, keeping on
+              Node                          Bun
+verify    0.867 [0.852, 0.879]    0.850 [0.829, 0.879]
+receipts  0.920 [0.906, 0.932]    0.907 [0.886, 0.925]
+local     0.939 [0.920, 0.951]    0.909 [0.892, 0.932]
+Totals (summed time): verify 0.899 / 0.878, receipts 0.948 / 0.923, local 0.951 / 0.920.
+
+2. (b) 09c5102a9 / c47401cd8, keeping off (local patch in both)
+verify    0.988 [0.977, 1.008]    0.961 [0.935, 0.991]
+receipts  0.977 [0.963, 0.990]    0.957 [0.940, 0.980]
+local     0.969 [0.954, 0.985]    0.957 [0.937, 0.976]
+So apart from the removed second drawing, the change itself is slightly faster (Node verify: level within the interval). I did not profile why; the counts show verify no longer lowers a Scene.
+Keeping on / off at 09c5102a9, verify: 1.016 [0.996, 1.027]; 1.013 [0.986, 1.043]. Level, as you expected (c47401cd8: 1.158; 1.145).
+
+3. AGAINST 77702c72f, keeping on
+              Node 09c5102a9          Node c47401cd8   Bun 09c5102a9           Bun c47401cd8
+verify    1.003 [0.986, 1.015]    1.156    0.975 [0.951, 1.007]    1.147
+receipts  0.770 [0.762, 0.784]    0.837    0.775 [0.764, 0.798]    0.855
+local     0.854 [0.839, 0.867]    0.909    0.831 [0.816, 0.852]    0.914
+Expected about 0.80 and 0.87; both are a little better.
+
+4. RECEIPTS vs Main 78dc57487 (Node; Bun)
+09c5102a9 1.048 [1.025, 1.067]; 1.011 [0.984, 1.035]. c47401cd8 1.140 [1.117, 1.160]; 1.115 [1.086, 1.142]. 77702c72f 1.361; 1.304.
+Totals for 09c5102a9: 1.207 [1.138, 1.277]; 1.128 [1.065, 1.181]. So Bun is level with Main by geomean, Node is still about 5% slower, and by summed time both are still slower (the bigger diagrams carry it).
+
+5. MERGED HEAD, a9146058d / d1fb69511, twinned, 4 rounds rather than 1
+verify    0.865 [0.847, 0.877]    0.855 [0.833, 0.878]
+receipts  0.919 [0.900, 0.935]    0.903 [0.890, 0.928]
+Same as 09c5102a9. Caution: that range also contains parser and flowchart-lexer changes, so it is not a test of verify-once alone.
+
+6. COUNTS, keeping on, c47401cd8 to 09c5102a9 (a9146058d gives the same for verify and receipts)
+validateOrdinaryPositionedDrawing: 655 to 0 (function deleted), every step.
+lowerPositionedScene: 656 to 0, every step.
+drawPositionedDirect: verify 655 to 656, receipts 1,715 to 1,716, local 1,312 to 1,313.
+renderPositionedMermaidSVG: 655, 1,058, 656, unchanged. positionedPaintCertification: 1,311, 2,369, 1,967, unchanged.
+Note the drawPositionedDirect count barely moves: the saving is the Scene that is no longer lowered, with the one direct drawing now doing both jobs.
+Keeping off, drawPositionedDirect: verify 0 to 656, receipts 2,116 to 2,772, local 1,058 to 1,714; lowerPositionedScene 656 to 0.
+
+Caveats: same-commit pairs were level except 09c5102a9 in Node local, 1.024 [1.008, 1.041], so read Node local to about 2 points. I ran one git fetch (about 15:23 UTC) during round 1 of Bun local; the shuffled arm order spreads any effect.
+Nothing pushed; result files kept on this machine until the owner answers here. Machine idle, ready for the next job.

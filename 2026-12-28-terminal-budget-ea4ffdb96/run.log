@@ -1,0 +1,69 @@
+START bun t97.ts node default 4 a-node-default.json  16:46:01 up  2:52,  0 user,  load average: 0.78, 1.18, 1.15
+node default round 1 16:46:34
+node default round 2 16:47:08
+node default round 3 16:47:40
+node default round 4 16:48:11
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  16:48:11 up  2:54,  0 user,  load average: 1.11, 1.18, 1.16
+START bun t97.ts node ascii 4 a-node-ascii.json  16:48:21 up  2:54,  0 user,  load average: 0.94, 1.14, 1.14
+node ascii round 1 16:48:52
+node ascii round 2 16:49:21
+node ascii round 3 16:49:49
+node ascii round 4 16:50:21
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  16:50:21 up  2:56,  0 user,  load average: 1.42, 1.24, 1.18
+START bun t97.ts bun default 4 a-bun-default.json  16:50:51 up  2:57,  0 user,  load average: 0.97, 1.15, 1.15
+bun default round 1 16:51:25
+bun default round 2 16:52:01
+bun default round 3 16:52:33
+bun default round 4 16:53:07
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  16:53:08 up  2:59,  0 user,  load average: 1.54, 1.32, 1.21
+START bun t97.ts bun ascii 4 a-bun-ascii.json  16:53:38 up  2:59,  0 user,  load average: 1.00, 1.21, 1.18
+bun ascii round 1 16:54:10
+bun ascii round 2 16:54:42
+bun ascii round 3 16:55:15
+bun ascii round 4 16:55:48
+errors {} drift {} same hash as headA {"tbaseA":656,"tbaseB":656,"theadA":656,"theadB":656}
+exit 0 END  16:55:48 up  3:02,  0 user,  load average: 1.94, 1.45, 1.27
+RSS node {"b":"tbase","mode":"default","maxRssMB":454.1875}
+RSS node {"b":"thead","mode":"default","maxRssMB":425.953125}
+RSS node {"b":"tbase","mode":"ascii","maxRssMB":448.75}
+RSS node {"b":"thead","mode":"ascii","maxRssMB":434.67578125}
+RSS bun {"b":"tbase","mode":"default","maxRssMB":355.0859375}
+RSS bun {"b":"thead","mode":"default","maxRssMB":366.18359375}
+RSS bun {"b":"tbase","mode":"ascii","maxRssMB":398.15234375}
+RSS bun {"b":"thead","mode":"ascii","maxRssMB":368.53515625}
+RSS node {"b":"thead","mode":"default","maxRssMB":435.1484375}
+RSS node {"b":"tbase","mode":"default","maxRssMB":445.88671875}
+RSS node {"b":"thead","mode":"ascii","maxRssMB":442.171875}
+RSS node {"b":"tbase","mode":"ascii","maxRssMB":448.1171875}
+RSS bun {"b":"thead","mode":"default","maxRssMB":365.14453125}
+RSS bun {"b":"tbase","mode":"default","maxRssMB":368.8359375}
+RSS bun {"b":"thead","mode":"ascii","maxRssMB":385.9453125}
+RSS bun {"b":"tbase","mode":"ascii","maxRssMB":359.23046875}
+RSS node {"b":"tbase","mode":"default","maxRssMB":445.09765625}
+RSS node {"b":"thead","mode":"default","maxRssMB":437.5078125}
+RSS node {"b":"tbase","mode":"ascii","maxRssMB":449.91796875}
+RSS node {"b":"thead","mode":"ascii","maxRssMB":434.203125}
+RSS bun {"b":"tbase","mode":"default","maxRssMB":384.58984375}
+RSS bun {"b":"thead","mode":"default","maxRssMB":353.79296875}
+RSS bun {"b":"tbase","mode":"ascii","maxRssMB":368.265625}
+RSS bun {"b":"thead","mode":"ascii","maxRssMB":353.5859375}
+RSS node {"b":"thead","mode":"default","maxRssMB":430.328125}
+RSS node {"b":"tbase","mode":"default","maxRssMB":457.19140625}
+RSS node {"b":"thead","mode":"ascii","maxRssMB":437.51953125}
+RSS node {"b":"tbase","mode":"ascii","maxRssMB":455.2421875}
+RSS bun {"b":"thead","mode":"default","maxRssMB":380.83984375}
+RSS bun {"b":"tbase","mode":"default","maxRssMB":386.16796875}
+RSS bun {"b":"thead","mode":"ascii","maxRssMB":348.3203125}
+RSS bun {"b":"tbase","mode":"ascii","maxRssMB":362.40625}
+RSS node {"b":"tbase","mode":"default","maxRssMB":439.7890625}
+RSS node {"b":"thead","mode":"default","maxRssMB":434.30078125}
+RSS node {"b":"tbase","mode":"ascii","maxRssMB":455.60546875}
+RSS node {"b":"thead","mode":"ascii","maxRssMB":433.43359375}
+RSS bun {"b":"tbase","mode":"default","maxRssMB":359.19140625}
+RSS bun {"b":"thead","mode":"default","maxRssMB":357.95703125}
+RSS bun {"b":"tbase","mode":"ascii","maxRssMB":377.33203125}
+RSS bun {"b":"thead","mode":"ascii","maxRssMB":371.21484375}
+ALLDONE

@@ -8,3 +8,7 @@ Results only: no source and no harness changes. One directory per run, named by 
 - [Node real-usage benchmark rerun, 27 December 13:44 to 18:48 UTC](2026-12-27-node-usage-e0e69a34a/README.md)
 - [Browser real-usage benchmark rerun, 27 December 18:53 to 20:26 UTC](2026-12-27-browser-usage-e0e69a34a/README.md)
 - [Browser page-open rerun, 27 December 20:31 to 20:56 UTC](2026-12-27-browser-page-open-ca949cefb/README.md)
+- [What slowed verify, receipts and Code Mode local, 28 December 08:19 to 10:29 UTC](2026-12-28-verify-slowdown-f3a8bc2fe/README.md)
+- [Verify draws once, 28 December 13:55 to 16:05 UTC](2026-12-28-verify-once-09c5102a9/README.md)
+- [Browser page-open rerun, 28 December 16:10 to 16:44 UTC](2026-12-28-browser-page-open-a9146058d/README.md)
+- [Terminal cell budget, 28 December 16:46 to 17:46 UTC](2026-12-28-terminal-budget-ea4ffdb96/README.md)
