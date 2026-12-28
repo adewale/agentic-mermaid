@@ -292,14 +292,15 @@ class SearchScratch {
     const size = --this.open, last = heap[size]!, rank = ranks[size]!
     if (size === 0) return first
     let index = 0
-    for (;;) {
-      const left = index * 2 + 1, right = left + 1
-      if (left >= size) break
-      let child = left, childRank = ranks[left]!
-      if (right < size) {
-        const r = ranks[right]!
-        if (Math.abs(r - childRank) > EPS ? r < childRank : this.tieBefore(heap[right]!, heap[left]!)) { child = right; childRank = r }
-      }
+    for (let left = 1; left < size; left = index * 2 + 1) {
+      // If only the left child exists, right is size. It holds the saved
+      // last entry. Preferring right then stops here exactly as comparing
+      // that left child with last does.
+      const right = left + 1
+      const a = ranks[left]!, b = ranks[right]!
+      const next = Math.abs(b - a) > EPS ? +(b < a) : +this.tieBefore(heap[right]!, heap[left]!)
+      const child = left + next
+      const childRank = ranks[child]!
       if (Math.abs(childRank - rank) > EPS ? childRank >= rank : !this.tieBefore(heap[child]!, last)) break
       heap[index] = heap[child]!; ranks[index] = childRank
       index = child
