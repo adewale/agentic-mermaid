@@ -5,19 +5,21 @@
 // with the same request rendered with the output cache disabled, across every
 // registered family's canonical example and the axes a key could forget: the
 // requested output (SVG, terminal text, the agent layout JSON, which resolve
-// paint differently from equal options, or the library's verify, which keeps
-// the SVG and layout JSON it finished for the ordinary requests of the same
-// inputs), paint style, spacing, wrapping, font and quality options, and
-// theme, look and family config in the frontmatter (helpers/output-cache-soundness.ts).
+// paint differently from equal options, or the library's verify), paint
+// style, spacing, wrapping, font and quality options, and theme, look and
+// family config in the frontmatter (helpers/output-cache-soundness.ts).
 //
 // A listed term verify's keys could miss is checked case by case in
 // output-cache.test.ts; this property samples what that table does not list. Each
 // case is self-contained, so a printed seed and path replay.
 //
-// The unit run cross-checks every Scene, which makes every request draw
-// through the Scene; the property also runs in a process without the
-// cross-checks, where ordinary requests draw directly and verify's Scene
-// drawing answers them.
+// The two runs cover different keys. In process, the unit preload switches
+// the Scene cross-checks on, so every request draws through the Scene and
+// verify keeps nothing: that run checks the render and layout keys of
+// Scene-drawn requests. The child process runs without the cross-checks,
+// where ordinary requests draw directly and verify keeps the SVG and layout
+// JSON it finished for the requests that follow it: that run checks what
+// verify keeps.
 
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'

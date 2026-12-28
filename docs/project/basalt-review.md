@@ -5276,7 +5276,7 @@ Response: fixed as suggested. `paintNodeBox` in `draw.ts` fills a node box's bla
 - Suggested change: the header names the split (in-process: render and layout keys on Scene-drawn requests; child process: what verify keeps); optionally drop the trailing verify pair from the in-process run.
 - How to confirm: drop `padding` from the key `retainVerifiedSvg` stores under: the in-process test passes, the child-process test fails; the header says so.
 
-Response:
+Response: fixed. The header names the split: in process, under the preload's Scene cross-checks, every request draws through the Scene and verify keeps nothing, so that run checks the render and layout keys of Scene-drawn requests; the child, without them, checks what verify keeps. The in-process verify pair is kept (it still checks verify's own keys). Confirmed: with `padding` dropped from the key `retainVerifiedSvg` stores under, a direct verify-then-SVG differs from the uncached SVG; at `AM_FC_NUM_RUNS=400` the child-process test fails 2 of 2 seeds and the in-process test passes. At the pinned 40 runs neither finds it: what verify keeps reaches the follower only when the first request's padding is set and the follower's is not, about 1.4% of cases.
 
 ### R63-5. Minor. A comment alone after an AgentFlow `accDescr {…}` closer is written at the end of the diagram; Flowchart drops it silently
 
