@@ -4948,3 +4948,26 @@ Response:
 - How to confirm: typecheck with the defaults removed lists every caller; afterwards `coalesceAgentflowLines` is named only on the descriptor and in the parser.
 
 Response:
+
+## Round 60 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 803e94292 (R58-1, R58-2, R58-4 fixes) merged onto basalt-backend 306add5f4 (candidate c2ad5bdd0, integrator's local merge); also the Swimlane part of decision 95(4), merged at a812e3cb0 without a round
+
+Both reviewers found sound: XYChart draws SVG and ASCII byte-identically to the base over 926 and 3,936 config cases for every value the reader accepts, and reader and diagnostics agree on `xyChartFallbackValue`'s edge cases; `authoredCause` runs only on a render that already refuses (or in ER's catch), costs at most fields + 1 layouts, does not recurse, never replaces the drawing and does not blame a field at its default, and warm and cold renders are identical after repeated refusals; the shared ASCII budget leaves 973 real flowchart and Swimlane renders across 7 option sets unchanged; the Swimlane rules add no warning on any real Swimlane diagram or real flowchart re-headed `swimlane-beta`, with line numbers right after frontmatter, directives and comments; the `end` rule warns on no source Mermaid 12.2.0 accepts over 72 probes, removes several false unclosed-subgraph warnings, and leaves real Flowchart verify unchanged (202 real Flowchart and Swimlane diagrams); `src/basalt` untouched. Three findings proposed, merged into two; R60-1 found by both reviewers independently.
+
+### R60-1. Important. An admitted `boxBorderPadding` still aborts on the R58-2 fixture: the cell bound counts one candidate canvas, while a render holds several, and every blank box interior twice
+
+- Where (c2ad5bdd0): `src/ascii/draw.ts:2323-2331` (`drawGraph` draws a new candidate canvas on each route-closure retry); `src/ascii/grid.ts:490-494` (`assertGridCanvas` checks each grid alone); `src/render-family-hooks.ts:127-140` (the shared budget charges only the first graph's final grid); `src/ascii/draw.ts:172-176` and `:2361` (`drawBox` fills every blank interior cell, `fill` places one `TerminalCell` per cell at `src/ascii/terminal-document.ts:1735-1739`, and `node.drawing` stays live after the overlay); `src/ascii/terminal-limits.ts:56` (`TERMINAL_MAX_CANVAS_CELLS = 1_000_000`).
+- Claim: `renderMermaidASCII` of `eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd` under `ulimit -v 3000000` aborts (exit 134 or 139) or throws RangeError Out of memory at `boxBorderPadding` 135, 140, 145, 150 and 155 (repeated runs vary; 110 to 130 draw; 160 and above are refused as intended). The first graph alone is 71 to 92% of the bound and takes one retry, so two candidate canvases are live (peak RSS 1.18 to 1.28 GB without the limit); each blank interior cell costs about 200 B of heap and is held in the box document and the canvas (an 865k-cell grid holds about 1.6M cell objects). R58-2's Response ("bounds what is allocated whatever the collector does"; the gap "a lone graph within a few percent of the bound") is too narrow. Present at the base; diagram text at default options did not reproduce it.
+- Evidence: both reviewers (stack at 155: `TerminalDocument.place` ← `fill` ← `drawBox` ← `project` ← `drawGraph`'s retry ← `renderFlowchartTerminal`).
+- Suggested change: charge every canvas a render allocates (first graph, each retry candidate, the fallback) against one cumulative budget, which closes the class whatever the collector does or the per-cell cost; and stop storing blank box interiors as cells (border and label cells only; interior ownership is already recorded as one rectangle by `document.frame`), keeping only the box size on the node after the overlay, which cuts memory so fewer drawings near the bound are refused. If only one lands, the budget.
+- How to confirm: under the R58-2 test's memory limit, the fixture at `boxBorderPadding` 125 to 170 in steps of 5, three runs each, returns text or throws TerminalWorkLimitError, never RangeError or exit 134/139; fails today at 135 to 155.
+
+Response:
+
+### R60-2. Minor (design). The R58-1 attribution rule is built in two shapes, and `FamilyLayoutResult` carries a re-layout closure
+
+- Where (c2ad5bdd0): `src/agent/family-registry.ts:69-72` (`authoredExtent: { fields, atDefaults }`); `src/svg-family-hooks/xychart.ts:40-47`, `src/svg-family-hooks/quadrant.ts:23-32` (closures attached to the result); `src/positioning.ts:156-162`, `src/layout/final-family-policy.ts:21-30, 45-53` (wrapped again); `src/svg-family-hooks/er.ts:24-33` (ER applies the rule in its own catch).
+- Claim: one policy (blame a field only if the layout with it at its default passes) is written twice, a data record holds a function, and the next family with an authored extent has two patterns to copy. No wrong output; introduced by the R58-1 fix.
+- Suggested change: one optional descriptor hook (for example `layoutAtDefaults(ctx, fields)`) that `positionFamily` calls on both refusal paths (an error thrown from layout, as ER's, and an off-canvas refusal at the final check), so `FamilyLayoutResult` is plain data and ER's catch becomes a declaration.
+- How to confirm: the R58-1 parity rows pass unchanged; `FamilyLayoutResult` has no function-valued member; `er.ts` no longer calls `authoredCause`.
+
+Response:
