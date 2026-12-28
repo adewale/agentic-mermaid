@@ -4700,7 +4700,7 @@ Response: fixed on basalt/edge-names in 0099e0cd5. `connectorOccurrences` is gen
 - Suggested change: delete the bullet, or say candidates share no layering or slot work (decision 88).
 - How to confirm: `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
-Response:
+Response: fixed on basalt/layer-reuse. The bullet now says candidates share no layering or slot work, each attempt ordering its own ranks and planning its own slots (decision 88); `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
 
 ### R53-5. Minor. An unnamed inline label's data-id is spelled by both the writer and the paint recorder
 
