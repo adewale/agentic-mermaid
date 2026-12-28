@@ -253,8 +253,9 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     ['agentflow-beta LR\nflow team\na --> b', 'AgentFlow container is missing end'],
     ['agentflow-beta LR\na@{ shape: TOOL }', 'No such shape: "TOOL". AgentFlow shapes must be known lowercase names'],
     ['agentflow-beta LR\na@{ instruction: broken', 'Unclosed AgentFlow metadata block'],
-    // Flowchart reads these headers as titles naming another subgraph.
-    ['agentflow-beta LR\nflow f["ok"] %% note\na --> b\nend', 'AgentFlow cannot read the header of flow f'],
+    // Flowchart's node reader ends this shape at its `]` and keeps only the metadata keys it knows (Mermaid rejects it).
+    ['agentflow-beta LR\nok["<br>("Clean?"]@{ shape: decision, instruction: "x" }', 'Unclosed quote before AgentFlow metadata'],
+    // Flowchart reads this header as a title naming another subgraph; Mermaid rejects it.
     ['agentflow-beta LR\nflow team[Team]\n  flow f[Designer] :::c\n  a\n  end\nend', 'AgentFlow cannot read the header of flow f'],
   ] as const) {
     let failure: unknown
@@ -267,12 +268,26 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
   }
 })
 
-// The lexer leaves a shape with an unclosed quote open, so the block after it
-// reaches Flowchart's v11 reader; it is metadata all the same, and a written
-// `ok@{ shape: … }` in the flow would be an attachment.
+// Mermaid's AgentFlow lexer skips a `%%` comment after a `flow` header.
+test.each([
+  ['flow f["ok"] %% note', 'ok'], ['flow f[ok] %% note', 'ok'], ['flow f["a %% b"] %% note', 'a %% b'], ['flow f %% note', 'f'],
+  // A quote in the comment does not carry the header on to the next line.
+  ['flow f["ok"] %% "x', 'ok'],
+] as const)('a `flow` header keeps its flow before a trailing comment: %s', (header, label) => {
+  const body = parseAgentflow(`agentflow-beta LR\n${header}\na --> b\nend`)
+  expect(body.graph.subgraphs.map(group => [group.id, group.label, group.nodeIds])).toEqual([['f', label, ['a', 'b']]])
+})
+
+// A shape whose opening quote no quote closes ends at its `]`, as Flowchart's
+// node reader reads it, so the block after it is AgentFlow metadata, every key
+// of it, as after a closed shape; a written `ok@{ … }` in the flow would be an
+// attachment.
 test.each([
   ['ok["Accurate?]@{ shape: decision }', '"Accurate?', { shape: 'decision' }, 'decision'],
-  ['ok["Acc]@{ icon: "fa:user", label: "Y" }', 'Y', { icon: 'fa:user' }, 'task'],
+  ['ok["Acc]@{ icon: "fa:user", label: "Y" }', 'Y', { icon: 'fa:user', label: 'Y' }, 'task'],
+  ['ok["Acc]@{ shape: tool, instruction: "x" }', '"Acc', { shape: 'tool', instruction: 'x' }, 'tool'],
+  ['ok["Acc]@{ img: "https://example.com/a.png", w: 60, h: 40 }', '"Acc', { img: 'https://example.com/a.png', w: 60, h: 40 }, 'task'],
+  ['ok[Acc"]@{ shape: tool, instruction: "x" }', 'Acc"', { shape: 'tool', instruction: 'x' }, 'tool'],
 ] as const)('a metadata block after an open shape is metadata, as after a closed one: %s', (line, label, metadata, role) => {
   const input = `agentflow-beta\n  flow r[R]\n    c[Check]\n    ${line}\n    c --> ok\n  end`
   const body = parseAgentflow(input)

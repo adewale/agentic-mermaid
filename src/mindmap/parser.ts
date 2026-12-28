@@ -147,26 +147,12 @@ export function mindmapStatementEnds(lines: readonly string[]): number[] {
  * description, runs on across line breaks to its closing delimiter, as in
  * Mermaid's NODE lexer state.
  */
-const MARKDOWN_RECT_OPENING = /^(?!:::|::icon\()[^()[{}]*?\["`/i
-
 function* mindmapStatements(rawLines: readonly string[], from: number): Generator<{ raw: string; start: number; end: number }> {
   let joined: string | undefined
   let lineStarts: number[] | undefined
   for (let index = from; index < rawLines.length; index++) {
     const start = index
     let raw = rawLines[index]!
-    // A rect's Markdown String opens only where its description starts:
-    // elsewhere `["\`` is description text, as in Mermaid's NODE state.
-    if (MARKDOWN_RECT_OPENING.test(raw.trimStart()) && !raw.includes('`"]')) {
-      const parts = [raw]
-      let closed = false
-      while (++index < rawLines.length) {
-        parts.push(rawLines[index]!)
-        if (rawLines[index]!.includes('`"]')) { closed = true; break }
-      }
-      if (!closed) throw new MindmapParseError('Unclosed mindmap Markdown String', index + 1)
-      raw = parts.join('\n')
-    }
     // Keep each break in a shape's description or an icon, not the
     // indentation after it; a `%%` line in it is a comment, as upstream.
     if (statementClose(raw.trimStart()) === 'open') {

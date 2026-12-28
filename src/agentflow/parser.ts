@@ -1,5 +1,5 @@
 import { containsFlowchartOpaqueSyntax } from '../agent/flowchart-unsupported.ts'
-import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { parseMermaid } from '../parser.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
@@ -74,6 +74,15 @@ function metadataDeclaration(text: string, scan: FlowchartScan, before: number):
   const start = afterLink + match.index
   if (!scan.topLevel[start]) throw syntaxError('AgentFlow metadata target must be outside label text')
   return match[1]!
+}
+
+const FLOW_HEADER = /^flow(?![\p{L}\p{N}_.:-])/u
+
+/** The text up to its first `%%` outside label text and brackets. */
+function withoutTrailingComment(text: string): string {
+  const { topLevel } = scanFlowchart(text)
+  for (let at = text.indexOf('%%'); at >= 0; at = text.indexOf('%%', at + 1)) if (topLevel[at] && topLevel[at + 1]) return text.slice(0, at).trimEnd()
+  return text
 }
 
 const edgeIdPrefix = new RegExp(FLOWCHART_EDGE_ID_PREFIX_SOURCE, 'uy')
@@ -185,7 +194,9 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     authoredIds.add(id)
     return id
   }
-  const groups = coalesceFlowchartLines(source.split(/\r?\n/))
+  // Mermaid's AgentFlow lexer skips a `%%` comment after a `flow` header; a
+  // quote in it must not carry the header on to the next line.
+  const groups = coalesceFlowchartLines(source.split(/\r?\n/).map(line => (FLOW_HEADER.test(line.trimStart()) ? withoutTrailingComment(line) : line)))
   for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
     const group = groups[groupIndex]!
     // A full comment owns the rest of its physical line, including semicolons.
@@ -194,6 +205,8 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     for (const statement of flowchartStatementSpans(group.text)) {
       let text = statement.text.trim()
       if (!text || text.startsWith('%%')) continue
+      // A header written across lines ends its last line with the comment.
+      if (FLOW_HEADER.test(text)) text = withoutTrailingComment(text)
       if (parserObservationActive('agentflow')) {
         const at = flowchartGroupPosition(group, statement.start)
         observeParserStatement('agentflow', first ? 'header' : 'statement', text, { line: at.line + 1, column: at.col + 1, unit: 'physical' })
@@ -209,8 +222,14 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
         mappings.push(mapping)
         return mapping
       } : undefined
-      const scan = scanFlowchart(text)
+      const scan = scanFlowchartOpenLabelQuoteAsText(text)
       const blocks = scan.regions.filter(region => region.kind === 'metadata' && region.parent === -1)
+      // Flowchart's node reader may end a shape the scan leaves open before a
+      // `@{` and read the block as its own metadata, keeping only the keys
+      // Flowchart knows. Where the scan cannot tell, the statement is refused.
+      const open = scan.regions.find(region => region.parent === -1 && region.kind === 'shape' && !region.closed)
+      const openMetadata = open && text.indexOf('@{', open.contentStart)
+      if (openMetadata !== undefined && openMetadata >= 0) throw syntaxError('Unclosed quote before AgentFlow metadata', flowchartGroupPosition(group, statement.start + open!.start))
       let attachment = false, withoutMetadata = '', cursor = 0
       const anonymousFlow = /^flow\s*(?:@\s*\{|$)/i.test(text) ? syntheticIdentity('flow') : undefined
       for (const block of blocks) {
@@ -323,22 +342,6 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   graph.subgraphs.forEach(clearGlobals)
   const roleMap = new Map<string, AgentflowRole>()
   for (const [id, node] of graph.nodes) {
-    // A node's `@{…}` is AgentFlow metadata. After a shape the lexer leaves
-    // open (`ok["Accurate?]@{ shape: decision }`) the block reaches Flowchart,
-    // which reads it as v11 data; keep that as the metadata it is, so the node
-    // is drawn, and its declaration written, as for a classified block.
-    if (node.authoredShape !== undefined || node.icon !== undefined || node.image !== undefined) {
-      metadata.set(id, agentflowMetadata({
-        ...(node.authoredShape !== undefined ? { shape: node.authoredShape } : {}),
-        ...(node.icon !== undefined ? { icon: node.icon } : {}),
-        ...(node.image !== undefined ? { img: node.image } : {}),
-        ...(node.iconForm !== undefined ? { form: node.iconForm } : {}),
-        ...metadata.get(id),
-      }))
-      if (invalidShape(metadata.get(id)!.shape)) throw syntaxError(`No such shape: ${JSON.stringify(metadata.get(id)!.shape)}. AgentFlow shapes must be known lowercase names`)
-      for (const field of ['authoredShape', 'semanticShape', 'icon', 'image', 'imageFrame', 'iconForm'] as const) delete node[field]
-      node.shape = 'rectangle'
-    }
     const data = metadata.get(id)
     const invalidAt = invalidShapeSources?.get(id)
     if (!connectors.has(id) && invalidAt)

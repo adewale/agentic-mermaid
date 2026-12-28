@@ -82,6 +82,13 @@ README.md icon(none)`
       expect(names.ok, text).toBe(true)
       if (names.ok) expect(projectEntityMarkers(names.value[1]!)).toBe(`${label}${description ? ` ## ${description}` : ''}`)
     }
+    // The lines of an `accDescr { … }` block are content lines to Mermaid too.
+    const described = parseTreeviewDiagram(source)
+    described.accessibilityDescription = 'a\n├ b'
+    const text = renderTreeview(described)
+    expect(parseTreeviewDiagram(text)).toEqual(described)
+    expect(await upstream.publicAccepts(text), text).toBe(true)
+    expect(renderMermaidSVG(text)).toContain('>a\n├ b</desc>')
   })
 
   test('typed subtree moves preserve children and reject cycles without mutation', () => {

@@ -2,15 +2,12 @@ import { accessibilityFields, requireClosedAccessibility, scanAccessibilityDirec
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
 import { readAuthoredGrammarAccessibility, readGrammarAuthoredText, readGrammarText } from '../shared/grammar-text.ts'
 import { observeParserMutation, observeParserStatement } from '../shared/parser-observation.ts'
+import { TREEVIEW_BOX_CHARACTERS } from './box-characters.ts'
 import type { TreeviewBody, TreeviewNode } from './types.ts'
 
 export const isTreeviewHeader = (line: string): boolean => /^treeView-beta\s*(?:%%.*)?$/.test(line.trim())
-/** Mermaid's TreeView reads any of these characters on a content line, a name
- * included, as box-drawing format, where an indented line without a branch
- * prefix is an error. The writer, which indents, spells them as entities in
- * names and descriptions; the reader reads those back. */
-export const TREEVIEW_BOX_CHARACTERS = '─━│┃└┗├┣'
 const read = (text: string) => readGrammarText(readGrammarAuthoredText(text), '\r\n' + TREEVIEW_BOX_CHARACTERS)
+export const readTreeviewAccessibility = (value: { title?: string; descr?: string }) => readAuthoredGrammarAccessibility(value, TREEVIEW_BOX_CHARACTERS)
 
 /** Box-prefix normalization follows Pele's MIT implementation at 3a2f075.
  * Copyright 2026 kepano; see LICENSES/pele-MIT.txt. Labels are never stripped. */
@@ -48,7 +45,7 @@ export function parseTreeviewDiagram(input: string | readonly string[]): Treevie
   const lines = treeviewIndentLines(scanned.familyLines)
   const first = lines.findIndex(line => line.trim() && !line.trim().startsWith('%%'))
   if (!isTreeviewHeader(lines[first] ?? '')) throw new Error('TreeView source must start with treeView-beta')
-  const body: TreeviewBody = { kind: 'treeview', nodes: [], ...accessibilityFields(readAuthoredGrammarAccessibility(scanned.accessibility)) }
+  const body: TreeviewBody = { kind: 'treeview', nodes: [], ...accessibilityFields(readTreeviewAccessibility(scanned.accessibility)) }
   const stack: { indent: number; node: TreeviewNode }[] = []
   for (let i = first + 1; i < lines.length; i++) {
     const raw = lines[i]!,

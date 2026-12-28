@@ -639,22 +639,33 @@ read **Breaking changes** before upgrading.
   - TreeView: a name or description holding a box-drawing character
     (`─━│┃└┗├┣`) put Mermaid 12.2.0's reader in box-drawing format, where the
     writer's indented lines are an error ("Unexpected indentation without
-    box-drawing characters"). The writer now spells those characters as
-    entity codes, which our reader reads back as the characters.
+    box-drawing characters"), and so did one on a line of an
+    `accDescr { … }` block. The writer now spells those characters as entity
+    codes there, which our reader, and the drawing's accessible description,
+    read back as the characters.
   - Mindmap: a quote and a backtick open a Markdown String only where a
-    rect's text starts, as in Mermaid. Elsewhere, as in a cloud whose text
-    is ``["`x`"`` (``id(["`x`"]``), they are text, so such a node, and the
-    writer's spelling of it, is no longer refused as an unclosed Markdown
-    String.
+    shape's text starts, as in Mermaid. Elsewhere, as in a cloud whose text
+    is ``["`x`"`` (``id(["`x`"]``), or in a `%%` comment line, they are
+    text, so such a source, and the writer's spelling of it, is no longer
+    refused as an unclosed Markdown String. A `%%` line inside a rect's
+    Markdown String is now a comment, as in every other shape and in Mermaid,
+    and the rect's continuation lines lose their indentation, as other
+    shapes' do.
   - AgentFlow: a `@{…}` block after a shape with an unclosed quote
-    (`ok["Accurate?]@{ shape: decision }`) is read as the node's metadata, as
-    after a closed shape. It was read as a Flowchart shape, so the writer put
+    (`ok["Accurate?]@{ shape: decision }`, `ok[Accurate?"]@{ … }`) is read as the node's metadata,
+    every key of it, as after a closed shape. It was read as a Flowchart
+    shape, which kept only the shape Flowchart knows, so a `tool` was drawn
+    as a task and keys such as `instruction` were lost, and the writer put
     `ok@{ shape: decision, … }` in the flow, which reads back as metadata on
-    a different node: it left its flow and lost its shape.
-  - AgentFlow: a `flow` header Flowchart reads as a whole title
-    (`flow f["ok"] %% note`, `flow f[Designer] :::c`) is refused with a
-    syntax error at the header, instead of a `TypeError` that `verify`
-    reported as `INTERNAL_ERROR`.
+    a different node: it left its flow and lost its shape. Where a shape
+    stays open before a `@{` in another way (`ok["<br>("Clean?"]@{ … }`,
+    which Mermaid rejects), the statement is refused as "Unclosed quote
+    before AgentFlow metadata" rather than read with keys lost.
+  - AgentFlow: a `%%` comment after a `flow` header is a comment, as in
+    Mermaid (`flow f["ok"] %% note` is flow `f` titled `ok`); it was a
+    `TypeError` that `verify` reported as `INTERNAL_ERROR`. A header
+    Flowchart reads as a whole title (`flow f[Designer] :::c`, which Mermaid
+    rejects too) is refused with a syntax error at the header.
   - Flowchart and Swimlane: source that parses only with its XML references
     decoded, such as `A --&gt; B` or a `classDef` holding `&amp;`, is drawn
     decoded, as before; the typed parse now keeps it as preserved source,

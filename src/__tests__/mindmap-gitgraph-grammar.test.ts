@@ -52,6 +52,10 @@ describe('Mindmap grammar, round-trip, and branch geometry', () => {
         // A Markdown String opens only at a description's start; elsewhere `["\`` is text.
         ['mindmap\n  idI am a cloud(["``"]', { id: 'idI am a cloud', label: '["``"', shape: 'cloud' }],
         ['mindmap\n  root\n    a(["`x\n    y`"]\n    b', { id: 'root', children: [{ id: 'a', label: '["`x\ny`"', shape: 'cloud' }, { id: 'b' }] }],
+        // A `%%` line inside a Markdown String is a comment in every shape, and a comment opens none.
+        ['mindmap\n  root\n    a["`x\n%% c\ny`"]', { id: 'root', children: [{ id: 'a', label: 'x\ny', shape: 'rect' }] }],
+        ['mindmap\n  root\n    a("`x\n%% c\ny`")', { id: 'root', children: [{ id: 'a', label: 'x\ny', shape: 'rounded' }] }],
+        ['mindmap\n  root\n    %% a["`x\n    b\n    c', { id: 'root', children: [{ id: 'b' }, { id: 'c' }] }],
         // The word `mindmap` is the keyword only on its own: here it is text.
         ['mindmap\n  mindmapper\n    [mindmap child]', { id: 'mindmapper', children: [{ id: 'mindmap child', label: 'mindmap child', shape: 'rect' }] }],
       ] as const) {
