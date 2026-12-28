@@ -1,5 +1,5 @@
 import type { FamilyOperations } from '../agent/families.ts'
-import { boolean, nonNegative, positive, stringValue, numericLike } from '../shared/config-value-rules.ts'
+import { boolean, nonNegative, positive, spacing, stringValue, numericLike } from '../shared/config-value-rules.ts'
 import { diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
 
 export const diagnoseRequirementConfig: NonNullable<FamilyOperations['configDiagnostics']> = context =>
@@ -14,8 +14,8 @@ export const diagnoseRequirementConfig: NonNullable<FamilyOperations['configDiag
     line_height: nonNegative,
     fontSize: positive,
     maxWidth: positive,
-    nodeSpacing: nonNegative,
-    rankSpacing: nonNegative,
+    nodeSpacing: spacing,
+    rankSpacing: spacing,
     useMaxWidth: boolean,
     look: stringValue,
     theme: stringValue,

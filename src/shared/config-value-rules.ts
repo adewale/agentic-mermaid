@@ -1,4 +1,5 @@
 import { safeCssFontFamily } from './css-font.ts'
+import { SCENE_MAX_EXTENT } from './scene-extent.ts'
 export interface ConfigValueRule { expected: string; valid: (value: unknown) => boolean }
 export const rule = (expected: string, valid: ConfigValueRule['valid']): ConfigValueRule => ({ expected, valid })
 export const positive = rule('a finite positive number', value => typeof value === 'number' && Number.isFinite(value) && value > 0)
@@ -36,3 +37,6 @@ export const numericLike = (minimum: number, exclusive = false): ConfigValueRule
     return Number.isFinite(parsed) && (exclusive ? parsed > minimum : parsed >= minimum)
   },
 )
+/** A spacing value no larger than a Scene can hold. */
+export const spacing = boundedNonNegative(SCENE_MAX_EXTENT)
+export const positiveSpacing = boundedPositive(SCENE_MAX_EXTENT)

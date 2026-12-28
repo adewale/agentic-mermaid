@@ -40,12 +40,13 @@ import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 import { createBoundedUtf8ByteCounter } from '../shared/utf8-counter.ts'
 import { DiagramWorkLimitError, type DrawnSceneResource } from '../shared/diagram-limits.ts'
 import { xmlCarriableText } from '../shared/text-controls.ts'
+import { SCENE_MAX_EXTENT } from '../shared/scene-extent.ts'
 import { canonicalizeSceneNodeSerialization, sceneNodeSerialization } from './serialization.ts'
 import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 
 export const SCENE_VALIDATION_VERSION = 2 as const
 export const SCENE_VALIDATION_LIMITS = Object.freeze({
-  maxExtent: 1_000_000,
+  maxExtent: SCENE_MAX_EXTENT,
   maxNodes: 100_000,
   maxDepth: 64,
   maxTextLength: 1_000_000,

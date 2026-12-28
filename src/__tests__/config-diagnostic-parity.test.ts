@@ -2,11 +2,37 @@ import { describe, expect, test } from 'bun:test'
 import { explicitFamilyConfigDiagnostics } from '../shared/family-config-diagnostics.ts'
 import { verifyMermaid } from '../agent/index.ts'
 import { renderMermaidSVG, type ConfigDiagnostic, type RenderOptions } from '../index.ts'
+import { renderErrorOrigin } from '../agent/error-origin.ts'
 
 const tuple = (diagnostic: { code: string; field?: string; message?: string }) =>
   [diagnostic.code, diagnostic.field, diagnostic.message]
 
 describe('family config diagnostics have one schema-owned contract', () => {
+  // Spacing past what a Scene can hold (R49-2): an option is refused as
+  // config, a family config value is named and ignored, as any out-of-range
+  // value of each path is. Neither runs out of memory or blames the engine.
+  const huge = 1e308
+  test.each([
+    ['Swimlane init directive', `%%{init: {"flowchart": {"nodeSpacing": ${huge}}}}%%\nswimlane-beta LR\n  subgraph L[Lane]\n    a[A]\n  end\n  subgraph M[Other]\n    b[B]\n  end\n  a --> b`, {}, 'flowchart.nodeSpacing'],
+    ['Class frontmatter', `---\nconfig:\n  class:\n    rankSpacing: ${huge}\n---\nclassDiagram\n  A <|-- B`, {}, 'class.rankSpacing'],
+    ['State frontmatter', `---\nconfig:\n  state:\n    rankSpacing: ${huge}\n---\nstateDiagram-v2\n  A --> B`, {}, 'state.rankSpacing'],
+    ['Requirement frontmatter', `---\nconfig:\n  requirement:\n    nodeSpacing: ${huge}\n---\nrequirementDiagram\n  requirement r1 {\n    id: 1\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1`, {}, 'requirement.nodeSpacing'],
+    ['Flowchart option', 'flowchart LR\n  A --> B\n  A --> C', { nodeSpacing: huge }, undefined],
+    ['Class option', 'classDiagram\n  A <|-- B', { layerSpacing: huge }, undefined],
+    ['Swimlane option', 'swimlane-beta LR\n  subgraph L[Lane]\n    a[A]\n  end\n  subgraph M[Other]\n    b[B]\n  end\n  a --> b', { padding: huge }, undefined],
+  ] as const)('spacing past the Scene extent is a config refusal: %s', (_, source, renderOptions, field) => {
+    const failures = verifyMermaid(source, { renderOptions }).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
+    if (field) {
+      expect(failures.map(warning => [warning.code, warning.field])).toEqual([['INEFFECTIVE_CONFIG', field]])
+      expect(renderMermaidSVG(source)).toContain('<svg')
+    } else {
+      expect(failures.map(warning => warning.code)).toEqual(['RENDER_FAILED'])
+      let thrown: unknown
+      try { renderMermaidSVG(source, renderOptions) } catch (error) { thrown = error }
+      expect(renderErrorOrigin(thrown)).toBe('config')
+    }
+  })
+
   test('source wrappers and explicit config use the same fully qualified Journey diagnostic', () => {
     const source = `---\nconfig:\n  journey:\n    boxMargin: 10\n---\njourney\n  Task: 3: Me`
     const sourceDiagnostics = verifyMermaid(source).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG').map(tuple)

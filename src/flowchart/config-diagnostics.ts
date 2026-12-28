@@ -1,8 +1,9 @@
 import type { FamilyOperations } from '../agent/families.ts'
 import { diagnoseFamilyConfig } from '../shared/family-config-diagnostics.ts'
-import { positive, type ConfigValueRule } from '../shared/config-value-rules.ts'
+import { positive, positiveSpacing, type ConfigValueRule } from '../shared/config-value-rules.ts'
 
-const VALUE_RULES: Record<string, ConfigValueRule> = { nodeSpacing: positive, rankSpacing: positive, wrappingWidth: positive }
+/** The `flowchart` keys the renderer reads (resolveFlowchartRenderOptions). */
+export const FLOWCHART_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = { nodeSpacing: positiveSpacing, rankSpacing: positiveSpacing, wrappingWidth: positive }
 
 export const diagnoseFlowchartConfig: NonNullable<FamilyOperations['configDiagnostics']> = context =>
-  diagnoseFamilyConfig('flowchart', context, VALUE_RULES)
+  diagnoseFamilyConfig('flowchart', context, FLOWCHART_VALUE_RULES)

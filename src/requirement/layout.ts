@@ -7,6 +7,7 @@ import { resolveRoleStyle } from '../scene/roles.ts'
 import type { InternalStyleFace } from '../scene/style-registry.ts'
 import { assertRequirementDiagramWork } from '../shared/family-work-limits.ts'
 import { preparePixelText } from '../shared/prepared-text.ts'
+import { spacing } from '../shared/config-value-rules.ts'
 import { layoutTextRows } from '../shared/text-rows.ts'
 import { authoredFontSize, authoredFontWeight, checkedAuthoredStyle } from '../shared/style-props.ts'
 import { diagramTitleBand, positionDiagramTitle, resolveRenderStyle } from '../styles.ts'
@@ -70,8 +71,8 @@ export function layoutRequirementDiagram({ body: model, styles }: { body: Requir
   for (const edge of model.relations) {
     if (!indices.has(edge.src) || !indices.has(edge.dst)) throw new Error(`Requirement relation ${edge.id} references an undeclared endpoint`)
   }
-  const nodeSpacing = options.nodeSpacing ?? metric('nodeSpacing', 40, 0, Infinity),
-    layerSpacing = options.layerSpacing ?? metric('rankSpacing', 72, 0, Infinity)
+  const nodeSpacing = options.nodeSpacing ?? (spacing.valid(config.nodeSpacing) ? config.nodeSpacing as number : 40),
+    layerSpacing = options.layerSpacing ?? (spacing.valid(config.rankSpacing) ? config.rankSpacing as number : 72)
   const terminalLead = model.relations.some(edge => edge.type !== 'contains') ? requirementMarkerTerminal(requirementArrow.id, style.lineWidth, 'end') + style.edgeBendRadius : 0
   const result = runElkGraphBackend(options, () => {
     // Contains owns a source marker even when no relation owns an arrowhead.

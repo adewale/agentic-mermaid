@@ -30,6 +30,7 @@ import type { InternalStyleFace } from './scene/style-registry.ts'
 import { resolveRenderStyle } from './styles.ts'
 import { preparePixelText } from './shared/prepared-text.ts'
 import { resolveLabelContent } from './shared/display-text.ts'
+import { positive, positiveSpacing, type ConfigValueRule } from './shared/config-value-rules.ts'
 
 /** Upstream's default `flowchart.wrappingWidth` (applies to markdown-string
  *  labels even when the key is absent — upstream parity). */
@@ -45,9 +46,9 @@ export function resolveFlowchartRenderOptions(
   options: RenderOptions,
 ): RenderOptions {
   if (!frontmatter) return options
-  const nodeSpacing = configNumber(frontmatter, 'nodeSpacing')
-  const rankSpacing = configNumber(frontmatter, 'rankSpacing')
-  const wrappingWidth = configNumber(frontmatter, 'wrappingWidth')
+  const nodeSpacing = configNumber(frontmatter, 'nodeSpacing', positiveSpacing)
+  const rankSpacing = configNumber(frontmatter, 'rankSpacing', positiveSpacing)
+  const wrappingWidth = configNumber(frontmatter, 'wrappingWidth', positive)
   if (nodeSpacing === undefined && rankSpacing === undefined && wrappingWidth === undefined) return options
   return {
     ...options,
@@ -57,10 +58,10 @@ export function resolveFlowchartRenderOptions(
   }
 }
 
-/** Read a finite positive number from the `flowchart` config section. */
-function configNumber(frontmatter: MermaidFrontmatterMap, key: string): number | undefined {
+/** Read a number from the `flowchart` config section that its rule admits. */
+function configNumber(frontmatter: MermaidFrontmatterMap, key: string, rule: ConfigValueRule): number | undefined {
   const value = getFrontmatterScalar<number>(frontmatter, ['flowchart', key])
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+  return rule.valid(value) ? value as number : undefined
 }
 
 /**

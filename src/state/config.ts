@@ -2,6 +2,7 @@ import type { MermaidRuntimeConfig, StateRuntimeConfig } from '../mermaid-source
 import type { ConfigDiagnostic, RenderOptions } from '../types.ts'
 import { FLOWCHART_STYLE_DEFAULTS, type RenderStyleDefaults } from '../styles.ts'
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
+import { SCENE_MAX_EXTENT } from '../shared/scene-extent.ts'
 
 /** State config fields with a faithful equivalent in this renderer. */
 export const STATE_WIRED_CONFIG_FIELDS = [
@@ -34,6 +35,8 @@ const WIRED_FIELDS = new Set<string>(STATE_WIRED_CONFIG_FIELDS)
 const LEGACY_FIELDS = new Set<string>(STATE_LEGACY_CONFIG_FIELDS)
 const NOOP_FIELDS = new Set<string>(STATE_NOOP_CONFIG_FIELDS)
 const POSITIVE_FIELDS = new Set(['fontSize', 'compositTitleSize', 'forkWidth', 'forkHeight'])
+/** Spacing no larger than a Scene can hold (SCENE_MAX_EXTENT). */
+const SPACING_FIELDS = new Set(['nodeSpacing', 'rankSpacing'])
 
 export interface ResolvedStateVisualConfig {
   forkWidth: number
@@ -52,6 +55,10 @@ const positive = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 const nonNegative = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+const spacing = (value: unknown): number | undefined => {
+  const admitted = nonNegative(value)
+  return admitted !== undefined && admitted <= SCENE_MAX_EXTENT ? admitted : undefined
+}
 
 function sections(configs: unknown[]): Record<string, unknown>[] {
   return configs.filter((config): config is Record<string, unknown> =>
@@ -103,12 +110,12 @@ export function stateConfigDiagnostics(configs: unknown[], includeUnknown = fals
       continue
     }
     if (WIRED_FIELDS.has(field)) {
-      const requiresPositive = POSITIVE_FIELDS.has(field)
-      const valid = requiresPositive ? positive(value) !== undefined : nonNegative(value) !== undefined
+      const requiresPositive = POSITIVE_FIELDS.has(field), isSpacing = SPACING_FIELDS.has(field)
+      const valid = (requiresPositive ? positive : isSpacing ? spacing : nonNegative)(value) !== undefined
       if (!valid) diagnostics.push({
         code: 'INEFFECTIVE_CONFIG',
         field: `state.${field}`,
-        message: `State config field "state.${field}" must be a ${requiresPositive ? 'positive' : 'non-negative'} finite number; the supplied value was ignored.`,
+        message: `State config field "state.${field}" must be a ${requiresPositive ? 'positive' : 'non-negative'} finite number${isSpacing ? ` no greater than ${SCENE_MAX_EXTENT}` : ''}; the supplied value was ignored.`,
       })
     }
   }
@@ -132,8 +139,8 @@ export function resolveStateRenderOptions(
     ...stateSection(sourceConfig),
     ...stateSection(options.mermaidConfig),
   }
-  const nodeSpacing = nonNegative(config.nodeSpacing)
-  const rankSpacing = nonNegative(config.rankSpacing)
+  const nodeSpacing = spacing(config.nodeSpacing)
+  const rankSpacing = spacing(config.rankSpacing)
   const nodePadding = nonNegative(config.padding)
   const radius = nonNegative(config.radius)
   const fontSize = positive(config.fontSize)

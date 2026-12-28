@@ -65,7 +65,7 @@ export interface DirectPlacement {
 
 /** Only actual emitted non-finite kernel geometry is a degradable result.
  * Other slab/topology/ownership failures retain their original error kind. */
-export class NonFiniteDirectPlacementError extends BasaltInvariantError {
+export class NonFiniteDirectPlacementError extends Error {
   constructor() { super('ELK returned non-finite layout geometry'); this.name = 'NonFiniteDirectPlacementError' }
 }
 
