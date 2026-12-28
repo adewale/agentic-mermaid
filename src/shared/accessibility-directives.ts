@@ -21,8 +21,6 @@ export interface ParsedAccessibilityDirective {
   /** A family statement authored after the closing brace on the same line,
    * at the line's indent. */
   suffixLine?: string
-  /** The physical column the statement after the closing brace starts at. */
-  suffixColumn?: number
   /** A `%%` comment authored alone after the closing brace (from its `%%`):
    * a comment line there in every family, never a statement. */
   suffixComment?: string
@@ -34,10 +32,6 @@ export interface AccessibilityScan {
   familyLines: string[]
   /** The index in the scanned lines of each family line. */
   familyOrigins: number[]
-  /** For a family line holding a statement after a closing brace, by its
-   * index: how far right of its column in the family line each character
-   * stands in the physical line. */
-  familyShifts?: Map<number, number>
   /** First unterminated accDescr block, retained in `familyLines`. */
   unclosedIndex?: number
 }
@@ -103,7 +97,7 @@ export function parseAccessibilityDirective(
         value: parts.join('\n').trim(),
         endIndex: index,
         ...(/^%%(?!\{)/.test(suffix) ? { suffixComment: suffix }
-          : suffix ? { suffixLine: indent + after.trimStart(), suffixColumn: physical.length - after.trimStart().length } : {}),
+          : suffix ? { suffixLine: indent + after.trimStart() } : {}),
       }
     }
     return undefined
@@ -130,7 +124,6 @@ export function scanAccessibilityDirectives(lines: readonly string[], statementE
   const accessibility: MermaidAccessibility = {}
   const familyLines: string[] = []
   const familyOrigins: number[] = []
-  let familyShifts: Map<number, number> | undefined
   let unclosedIndex: number | undefined
 
   for (let index = 0; index < lines.length; index++) {
@@ -155,7 +148,6 @@ export function scanAccessibilityDirectives(lines: readonly string[], statementE
     // a comment line.
     const suffix = directive.suffixLine ?? (directive.suffixComment && (lines[directive.endIndex]!.match(/^\s*/)?.[0] ?? '') + directive.suffixComment)
     if (suffix) {
-      if (directive.suffixColumn !== undefined) (familyShifts ??= new Map()).set(familyLines.length, directive.suffixColumn - (suffix.length - suffix.trimStart().length))
       familyLines.push(suffix)
       familyOrigins.push(directive.endIndex)
     }
@@ -166,7 +158,6 @@ export function scanAccessibilityDirectives(lines: readonly string[], statementE
     accessibility,
     familyLines,
     familyOrigins,
-    ...(familyShifts ? { familyShifts } : {}),
     ...(unclosedIndex !== undefined ? { unclosedIndex } : {}),
   }
 }

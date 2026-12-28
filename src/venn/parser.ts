@@ -72,11 +72,10 @@ export function parseVennDiagram(input: string | readonly string[]): VennBody {
   let familyIndex = 0, columns: number[] | undefined
   const grammarLines = lines.map((line, origin) => {
     if (scanned.familyOrigins[familyIndex] !== origin) return observed ? ' '.repeat(line.length) : ''
-    const shift = scanned.familyShifts?.get(familyIndex)
     const familyLine = scanned.familyLines[familyIndex++]!
     // Keep suffix indentation semantic; translate its origin rather than
     // padding removed metadata into an INDENT_TEXT token.
-    if (observed && familyLine !== line) (columns ??= [])[origin] = shift ?? line.length - familyLine.length
+    if (observed && familyLine !== line) (columns ??= [])[origin] = line.length - familyLine.length
     return familyLine
   })
   let physical: Parameters<typeof parseVenn>[2]

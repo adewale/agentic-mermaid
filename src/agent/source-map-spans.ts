@@ -488,8 +488,10 @@ function mapStatementSpans(locations: Map<string, SourceLocation>, lineStarts: r
   return result
 }
 
-/** Add exact authored spans without changing the legacy canonical locations. */
-export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups): SourceMap {
+/** Add exact authored spans without changing the legacy canonical locations.
+ * Lines are matched on the authored text and columns read on `readable`, the
+ * same text with accessibility directives blanked as the builders read it. */
+export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: string, authoredSource: string, preserved: PreservedSourceSpans, statementGroups?: StatementGroups, readable?: { canonical: string; authored: string }): SourceMap {
   authoredSourceBySourceMap.set(sourceMap, authoredSource)
   const authored = authoredSourceMapSpans.get(sourceMap)
   const lineStarts = sourceLineStarts(authoredSource)
@@ -497,9 +499,11 @@ export function attachSourceMapSpans(sourceMap: SourceMap, canonicalSource: stri
   const canonicalLines = physicalLines(canonicalSource)
   // A flowchart statement read across lines is analysed across them.
   const statementLines = statementGroups ? flowchartStatementLines(canonicalLines, lines, authoredSource, statementGroups) : new Map<number, PhysicalLine>()
+  const columns = readable ? new Map([...lines].map(([at, line]) => [at, { start: line.start, text: readable.authored.slice(line.start, line.start + line.text.length) }])) : lines
+  const canonicalColumns = readable ? physicalLines(readable.canonical) : canonicalLines
   const positionOf = (location: SourceLocation): AuthoredPosition | undefined => {
-    const authoredLine = lines.get(location.line)
-    const canonicalLine = canonicalLines[location.line - 1]
+    const authoredLine = columns.get(location.line)
+    const canonicalLine = canonicalColumns[location.line - 1]
     if (!authoredLine || !canonicalLine) return undefined
     const relative = Math.max(0, location.col - 1 - indentationWidth(canonicalLine.text))
     const at = Math.min(authoredLine.text.length, indentationWidth(authoredLine.text) + relative)

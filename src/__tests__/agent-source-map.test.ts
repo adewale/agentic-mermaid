@@ -1055,13 +1055,17 @@ test.each([
   expect(serializeMermaid(parsed.value)).toContain('First')
 })
 
-// Whitespace ending the closer's line moves nothing: the statement after
-// `}` keeps its own column.
+// A statement after an `accDescr {…}` closer starts at its own column in
+// every family, whatever ends the closer's line.
 test.each([
   ['venn-beta\n  accDescr { m } set A   \n  set B', 'nodes', 'A', 'set A'],
   ['venn-beta\n  accDescr {\n m } set A   \n  set B', 'nodes', 'A', 'set A'],
   ['kanban\n  accDescr { m } todo[Todo]   \n    t1[Task]', 'groups', 'todo', 'todo[Todo]   '],
   ['kanban\n  accDescr { m }   todo[Todo]\n    t1[Task]', 'groups', 'todo', 'todo[Todo]'],
+  ['classDiagram\n  accDescr {\n  long text } class A\n  A <|-- B', 'nodes', 'A', 'class A'],
+  ['treeView-beta\n  accDescr { m } root\n    child', 'nodes', 'treeview-0', 'root'],
+  ['gantt\n  dateFormat YYYY-MM-DD\n  accDescr {\n  long text } section S\n  t1 :a1, 2024-01-01, 1d', 'groups', 'section-0', 'section S'],
+  ['requirementDiagram\n  accDescr { m } requirement req_x {\n  id: 1\n  }', 'labels', 'node:req_x', 'req_x'],
 ] as const)('a statement after an accDescr closer keeps its column: %j', (source, category, id, text) => {
   const parsed = parseMermaid(source)
   if (!parsed.ok || parsed.value.body.kind === 'opaque') throw Error('Expected admitted typed source')

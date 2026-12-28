@@ -201,7 +201,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     const lexerSource = authored.replace(/^[^\r\n]*/, 'requirementDiagram')
     // The payload view has normalized CRLF once. Every remaining CR is a
     // separate authored break, including a retained CR immediately before LF.
-    const payloadRows = lexerSource.split(/[\r\n]/), positions = [0]
+    const positions = [0]
     for (let i = 0; i < lexerSource.length; i++) if (lexerSource[i] === '\r' || lexerSource[i] === '\n') positions.push(i + 1)
     const mappingRows = maskAccessibilityDirectivesForSourceMap(lexerSource).split(/[\r\n]/)
     const candidates = new Map<string, { rows: number[]; next: number }>()
@@ -212,7 +212,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
     }
     const canonicalRows = new Map<number, number>()
     let cursor = 0
-    for (let row = 0; row < payloadRows.length; row++) {
+    for (let row = 0; row < mappingRows.length; row++) {
       const wanted = mappingRows[row]!.trim()
       if (!wanted) continue
       const entry = candidates.get(wanted)
@@ -228,7 +228,7 @@ function sourceMap(body: StableBody, source: string, origin?: FamilySourceMapCon
       const raw = at(offset, positions), canonical = canonicalRows.get(raw.line)
       if (canonical === undefined) return raw
       const indent = (text: string) => text.length - text.trimStart().length
-      return { line: canonical, col: raw.col - indent(payloadRows[raw.line - 1]!) + indent(lines[canonical - 1]!) }
+      return { line: canonical, col: raw.col - indent(mappingRows[raw.line - 1]!) + indent(lines[canonical - 1]!) }
     }
     const labelEnds = new Map<string, SourceLocation>()
     const tokenLabel = (key: string, index: number): void => {
