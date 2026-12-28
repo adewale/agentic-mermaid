@@ -891,6 +891,25 @@ B return@-->|please reconsider the rejected submission| ${endpoint}`
   }
 })
 
+// An edge between a lane and a task or group it holds is the lane router's:
+// it draws from the task's border to the lane's own frame (R49-1).
+test.each(['r --> c', 'c --> r', 'inner --> c', 'c --> inner'])('a Swimlane edge between a lane and what it holds draws: %s', edge => {
+  const input = `swimlane-beta LR\n  subgraph c[C]\n    r[R]\n    subgraph inner[I]\n      q[Q]\n    end\n  end\n  subgraph d[D]\n    t[T]\n  end\n  ${edge}`
+  expect(verifyMermaid(input).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR')).toEqual([])
+  const parsed = parseRegisteredMermaid(input)
+  if (!parsed.ok) throw new Error('expected typed Swimlane')
+  const layout = layoutMermaid(parsed.value)
+  const [from, to] = edge.split(' --> ') as [string, string]
+  expect(layout.edges.map(routed => [routed.from, routed.to])).toEqual([[from, to]])
+  const box = (id: string) => layout.nodes.find(node => node.id === id) ?? layout.groups.find(group => group.id === id)!
+  const onBorder = ([x, y]: readonly [number, number], { x: left, y: top, w, h }: { x: number; y: number; w: number; h: number }) =>
+    x >= left - 0.5 && x <= left + w + 0.5 && y >= top - 0.5 && y <= top + h + 0.5 && Math.min(Math.abs(x - left), Math.abs(x - left - w), Math.abs(y - top), Math.abs(y - top - h)) <= 0.5
+  const path = layout.edges[0]!.path
+  expect(onBorder(path[0]!, box(from))).toBe(true)
+  expect(onBorder(path.at(-1)!, box(to))).toBe(true)
+  expect(renderMermaidSVG(input, { layoutSafety: 'strict' })).toContain(`data-from="${from}" data-to="${to}"`)
+})
+
 test('captions still find seats where hand-offs share a port with occurrence channels', () => {
   // A labelled hand-off arrives at the port another one leaves from, beside
   // self-loops: routes that keep off each other too strictly leave the

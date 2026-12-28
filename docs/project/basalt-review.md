@@ -4449,7 +4449,7 @@ Holds agent-step's R46-2 and R46-3 fixes (verify keeps outputs only for strict s
 - Suggested change: at `lanes.ts:64`, keep an edge out of the lane's local input when either endpoint is that lane's id, so the lane router (whose `ports()` resolves lane endpoints) takes it. In a scratch copy this draws `r --> c` with `verify` clean, and changes only sources that threw before.
 - How to confirm: a Swimlane table row: `verify` of the source above reports no RENDER_FAILED or INTERNAL_ERROR and the SVG has an edge between `r` and lane `c`; fails at 453480f26.
 
-Response:
+Response: fixed on basalt/engine-errors-2 (the refusal predates 581b1944d; 581b1944d made it an engine error). `layoutSwimlaneGeometry` keeps an edge out of its lane's local placement input when either endpoint is that lane's id, so the lane router, which resolves lane endpoints, draws it. A `swimlane.test.ts` row (`r --> c`, `c --> r`, `inner --> c`, `c --> inner`) checks that `verify` reports no RENDER_FAILED or INTERNAL_ERROR, that the one layout edge runs from the task's (or group's) border to the lane's frame, and that the strict SVG carries the edge: 4 of 4 fail at 77702c72f ("Referenced shape does not exist: c"), pass here. Digest and real-diagram `verify` payloads unchanged.
 
 ### R49-2. Important. Spacing has no upper bound: author-written spacing exhausts memory on Swimlane, and the overflow error is now blamed on the engine
 
