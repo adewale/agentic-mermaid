@@ -1,5 +1,3 @@
-import { registerRequestScope } from '../shared/request-local.ts'
-
 export const TERMINAL_CERTIFICATION_LIMITS = Object.freeze({ maxOperations: 1_000_000, maxOutputCodeUnits: 2_000_000, maxIssues: 64 })
 
 /** Cells shared by more owners than this (a bus, or a text its members share)
@@ -79,7 +77,7 @@ export function assertTerminalCanvas(width: number, height: number): void {
 export const TERMINAL_MAX_CELL_WRITES = 2_000_000
 
 let cellWrites: { count: number } | undefined
-registerRequestScope(() => cellWrites, held => { cellWrites = held })
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = cellWrites; return () => { cellWrites = held } })
 
 /** Run one terminal render against its own TERMINAL_MAX_CELL_WRITES. Every
  * render opens a new budget, so none charges another's: not a render it

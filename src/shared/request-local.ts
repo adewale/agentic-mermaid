@@ -26,25 +26,28 @@ export function withRequestLocalCaches<T>(run: () => T): T {
 // A module-level request scope (an ask, an observer, a budget, a depth) is
 // set when a request enters it and put back in a `finally`. A host that ends
 // a call by timeout (Code Mode's `execute`) skips the `finally` of every scope
-// it interrupts, so each scope registers here how to read and put back what
-// it holds, and that host puts every scope back as the call found it.
-interface RequestScope { read(): unknown; restore(value: unknown): void; readonly initial: unknown }
-const scopes: RequestScope[] = []
+// it interrupts, so each scope's module, as it loads, adds to a list on
+// `globalThis` a function that captures what the scope holds and returns how
+// to put it back, and that host puts every scope back as the call found it.
+// Each module adds itself with one line rather than an import of this one,
+// so the browser's first download, which holds some of those modules, does
+// not also hold this registry. The list is shared, as the performance
+// observer is, by every copy of the library loaded in one realm.
+const REQUEST_SCOPES = Symbol.for('agentic-mermaid.request-scopes.v1')
+const scopeHost = globalThis as unknown as Record<symbol, (() => () => void)[] | undefined>
 
-/** Register a module-level request scope, as its module loads: `read`
- * returns what it holds, `restore` puts back a value `read` returned. */
-export function registerRequestScope<T>(read: () => T, restore: (value: T) => void): void {
-  scopes.push({ read, restore: restore as (value: unknown) => void, initial: read() })
-}
-
-/** Every request scope as it is now. The function returned puts each back,
- * and a scope registered since back to what it held as it loaded. */
+/** Every request scope as it is now. The function returned puts each back.
+ * A module loads only by a static import or an awaited `import()`, never
+ * within a synchronous call, so no scope registers between the two. */
 export function captureRequestScopes(): () => void {
-  const held = scopes.map(scope => scope.read())
-  return () => scopes.forEach((scope, index) => scope.restore(index < held.length ? held[index] : scope.initial))
+  const restores = (scopeHost[REQUEST_SCOPES] ?? []).map(capture => capture())
+  return () => { for (const restore of restores) restore() }
 }
 
-registerRequestScope(() => depth, held => {
-  depth = held
-  if (depth === 0) for (const map of maps) map.clear()
+;(scopeHost[REQUEST_SCOPES] ??= []).push(() => {
+  const held = depth
+  return () => {
+    depth = held
+    if (depth === 0) for (const map of maps) map.clear()
+  }
 })

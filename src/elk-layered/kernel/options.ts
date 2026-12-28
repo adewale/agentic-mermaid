@@ -7,7 +7,6 @@
  *******************************************************************************/
 import { resolveOptionId } from './option-ids.ts'
 import { objectMember, primitiveString, readMember } from './json.ts'
-import { registerRequestScope } from '../../shared/request-local.ts'
 
 export interface Insets { top: number; right: number; bottom: number; left: number }
 export type Options = Map<string, string | null | (string | null)[]>
@@ -49,7 +48,7 @@ function parseDecimal(value: string): number | undefined { return decimal.test(v
 // each distinct text is parsed once per value type; the parsed values live
 // only for that layout, so authored texts never accumulate across renders.
 let parsedTexts: { decimal: Map<string, number | undefined>; integer: Map<string, number | undefined>; padding: Map<string, Insets | undefined> } | undefined
-registerRequestScope(() => parsedTexts, held => { parsedTexts = held })
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = parsedTexts; return () => { parsedTexts = held } })
 /** Parse option values once per text for the duration of one layout. */
 export function withParsedOptionValues<T>(run: () => T): T {
   if (parsedTexts) return run()

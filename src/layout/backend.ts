@@ -3,7 +3,6 @@ import { immutableDecision } from './decision-evidence.ts'
 export { graphLayoutDecisionsOf, retainGraphLayoutDecision, transferGraphLayoutDecisions } from './decision-evidence.ts'
 
 import type { Direction, GraphLayoutOptions, RenderOptions } from '../types.ts'
-import { registerRequestScope } from '../shared/request-local.ts'
 
 export { measureRenderStage, type RenderStage, type RenderStageSample, withRenderStageObserver } from '../render-stages.ts'
 export { DeferredDependencyError, LayoutCertificationError, type LayoutCertificationAttempt } from './certification-error.ts'
@@ -33,7 +32,7 @@ export class GraphLayoutUnsupportedError extends Error {
 }
 
 let observer: ((decision: GraphLayoutDecision) => void) | undefined
-registerRequestScope(() => observer, held => { observer = held })
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = observer; return () => { observer = held } })
 
 export function withGraphLayoutDecisionObserver<T>(observe: (decision: GraphLayoutDecision) => void, run: () => T): T {
   const previous = observer

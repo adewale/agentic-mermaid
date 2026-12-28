@@ -26,7 +26,6 @@ import type { PositionedDiagram } from './types.ts'
 import { effectiveFamilyLayoutContext } from './layout/family-layout-context.ts'
 import { stagedGraphLayout } from './basalt/scene/selection.ts'
 import { observeWork } from './performance-observations.ts'
-import { registerRequestScope } from './shared/request-local.ts'
 
 // A certification and its consumers use one projection of the same final
 // artifact. Keep this internal evidence outside descriptor-owned return data.
@@ -180,7 +179,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
 }
 
 let layingOut: ResolvedRenderRequest | undefined
-registerRequestScope(() => layingOut, held => { layingOut = held })
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = layingOut; return () => { layingOut = held } })
 
 /** The existing isolated request allowance. Internal phases may still share
  * their actual enclosing allowance; new graphical requests use this scope.

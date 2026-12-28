@@ -1,5 +1,3 @@
-import { registerRequestScope } from '../shared/request-local.ts'
-
 // Temporary numeric columns only. Nothing held by an edge, a certificate or
 // a caller's index may be allocated here. Each slot has its own buffer, so a
 // larger layout can grow one column without copying the other live columns.
@@ -9,9 +7,12 @@ const columns: Column[] = []
 let retained = 0
 let top = -1
 // Columns an interrupted frame wrote are cleared as its own exit would.
-registerRequestScope(() => top, held => {
-  while (top > Math.max(0, held)) columns[--top]!.fill(0)
-  top = held
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => {
+  const held = top
+  return () => {
+    while (top > Math.max(0, held)) columns[--top]!.fill(0)
+    top = held
+  }
 })
 
 /** Nested synchronous layouts start above their parent's live columns.

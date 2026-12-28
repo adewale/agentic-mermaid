@@ -27,7 +27,6 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from './ren
 import { sceneAssertionsEnabled } from './scene/assertions.ts'
 import { isBuiltInBackend } from './scene/backend.ts'
 import type { PaintLayoutCertification } from './scene/paint-certification.ts'
-import { registerRequestScope } from './shared/request-local.ts'
 
 /** The layout evidence a finished output's receipt reports, as the request
  * that laid it out recorded it. */
@@ -68,7 +67,7 @@ export interface VerifyKeeping { readonly svg: boolean; readonly layout: boolean
 
 const KEEP_NOTHING: VerifyKeeping = Object.freeze({ svg: false, layout: false })
 let keeping: VerifyKeeping | undefined
-registerRequestScope(() => keeping, held => { keeping = held })
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = keeping; return () => { keeping = held } })
 
 /** Run `run` with verify keeping the outputs a following call of the
  * surface opening the scope reads. Outside every scope verify keeps nothing:

@@ -37,7 +37,6 @@ import type {
   ExtensionProvenance,
   ExtensionRegistration,
 } from '../shared/extension-identity.ts'
-import { registerRequestScope } from '../shared/request-local.ts'
 
 export interface StyleBackendContext {
   /** User-supplied deterministic re-roll seed (RenderOptions.seed). */
@@ -195,7 +194,7 @@ let selectionSnapshot: readonly BackendDescriptor[] | undefined
  * outside that executable window so a callback cannot install/uninstall a
  * sibling backend or observe a half-committed candidate. */
 let backendConformanceCandidate: string | null = null
-registerRequestScope(() => backendConformanceCandidate, held => { backendConformanceCandidate = held })
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = backendConformanceCandidate; return () => { backendConformanceCandidate = held } })
 
 /** Runs the executable conformance kit: at registration for a host backend, and
  * for a built-in only when a descriptor's `conformance` is read. The test suite
