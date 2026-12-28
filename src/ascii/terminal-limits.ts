@@ -76,12 +76,20 @@ export const TERMINAL_MAX_CELL_WRITES = 3_000_000
 
 let cellWrites: { count: number } | undefined
 
-/** Run one terminal render against TERMINAL_MAX_CELL_WRITES. A render inside
- * another shares its budget. */
+/** Run one terminal render against its own TERMINAL_MAX_CELL_WRITES. Every
+ * render opens a new budget, so none charges another's: not a render it
+ * runs inside, nor one a host timeout ended before it could close its own
+ * (resetTerminalCellBudget). */
 export function withTerminalCellBudget<T>(run: () => T): T {
-  if (cellWrites) return run()
-  cellWrites = { count: 0 }
-  try { return run() } finally { cellWrites = undefined }
+  const enclosing = cellWrites, budget = { count: 0 }
+  cellWrites = budget
+  try { return run() } finally { if (cellWrites === budget) cellWrites = enclosing }
+}
+
+/** Close every open budget: a host that ends a call by timeout (Code Mode's
+ * `execute`) skips the `finally` of renders it interrupts. */
+export function resetTerminalCellBudget(): void {
+  cellWrites = undefined
 }
 
 /** Charge `count` placed cells to the running render's budget, if any. */
