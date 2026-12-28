@@ -92,9 +92,9 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
   const base = production.options
   return { graph, options: base, style,
     /** One candidate's nodes and groups as the routing stages would leave them. */
-    placed(candidateOptions: RouteProductionOptions, reuse?: LayerReuse): RouteStorage {
+    placed(candidateOptions: RouteProductionOptions, reuse?: LayerReuse, stop?: 'placement' | 'boxes'): RouteStorage {
       const { routes, contraction } = this.place(candidateOptions, reuse)
-      runRoutePlacementStages(routes)
+      runRoutePlacementStages(routes, stop)
       if (contraction) routes.publishJunctionExpansion()
       return routes
     },

@@ -52,17 +52,17 @@ export function withFamilyPlacement<T>(graph: MermaidGraph, options: RouteProduc
 }
 
 /** Placement for a family that routes every edge itself and certifies that
- * drawing (Swimlane; owner decision 65): the first candidate that can be
+ * drawing (Swimlane and simple Architecture graphs): the first candidate that can be
  * placed and whose groups are wide enough for their titles, else the first
  * that can be placed. No route is drawn or judged here. */
-export function withUnroutedPlacement<T>(graph: MermaidGraph, options: RouteProductionOptions, use: (placement: UnroutedPlacement) => T): T {
+export function withUnroutedPlacement<T>(graph: MermaidGraph, options: RouteProductionOptions, use: (placement: UnroutedPlacement) => T, stop: 'placement' | 'boxes' = 'placement'): T {
   assertMermaidGraphWork(graph)
   return withUnroutedPlacements(graph, options, producer => {
     const policy = graphCandidatePolicy(producer.graph, producer.options, producer.style, producer.options.layoutCost)
     let first: RouteStorage | undefined, state: RouteStorage | undefined, failure: unknown
     for (const recipe of policy.recipes) {
       let candidate: RouteStorage
-      try { candidate = producer.placed(recipe.options(), policy.reuse) }
+      try { candidate = producer.placed(recipe.options(), policy.reuse, stop) }
       catch (error) {
         if (error instanceof LayoutPassContractError || error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError) throw error
         failure ??= error

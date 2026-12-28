@@ -72,7 +72,7 @@ export function runRouteStateNoteStage(state: RouteStorage) {
 /** Stages 2 to 9 after extractDirectRoutes: every stage that sizes or moves a
  * node or group against another, with the route stages those read. Later
  * stages draw and check routes, and move at most the whole drawing. */
-export function runRoutePlacementStages(state: RouteStorage): void {
+export function runRoutePlacementStages(state: RouteStorage, stop: 'placement' | 'boxes' = 'placement'): void {
   // A stage gated on a feature writes nothing without it: the edge stages
   // need an edge to route, peer sizing, barycentre centring and fan-out
   // emission a node with two edges at one end, and rank distance an edge
@@ -88,6 +88,9 @@ export function runRoutePlacementStages(state: RouteStorage): void {
   observeRouteStage('centerPeerBarycenters', state, fans)
   if (rankDistance) honorRouteRanks(state)
   observeRouteStage('honorLinkRankDistance', state, rankDistance)
+  // All changes to relative box positions are complete. Families with
+  // their own port assignment need no temporary bundles or shape clipping.
+  if (stop === 'boxes') return
   // A bundle requires two edges with the same source or target.
   if (fans) bundleRoutePaths(state)
   observeRouteStage('bundleEdgePaths', state, fans)

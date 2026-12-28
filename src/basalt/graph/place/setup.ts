@@ -338,13 +338,15 @@ function graphTerminalDemands(style: ResolvedRenderStyle, graph: MermaidGraph): 
   return { hook, corridor }
 }
 
-function hasDirectedCycle(edges: readonly Pick<MermaidEdge, 'source' | 'target'>[]): boolean {
+export function hasDirectedCycle(edges: readonly Pick<MermaidEdge, 'source' | 'target'>[]): boolean {
   const indegree = new Map<string, number>(), outgoing = new Map<string, string[]>()
   for (const { source, target } of edges) {
     if (source === target) return true
     indegree.set(source, indegree.get(source) ?? 0)
     indegree.set(target, (indegree.get(target) ?? 0) + 1)
-    outgoing.set(source, [...outgoing.get(source) ?? [], target])
+    const next = outgoing.get(source)
+    if (next) next.push(target)
+    else outgoing.set(source, [target])
   }
   const ready = [...indegree].filter(([, count]) => count === 0).map(([id]) => id)
   let removed = 0

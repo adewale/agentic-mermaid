@@ -27,6 +27,22 @@ function placeArchitecture(source: string, mutate: (graph: ReturnType<typeof arc
 }
 
 describe('Architecture placement-only ownership', () => {
+  test('preserves the original arrow margin on a cycle with two return paths', () => {
+    const source = `architecture-beta
+service s0(server)[service 0]
+service s1(server)[service 1]
+service s2(server)[service 2]
+service s3(server)[service 3]
+service s4(server)[service 4]
+s1:L --> B:s2
+s3:R --> T:s0
+s2:T --> R:s0
+s1:B --> T:s3
+s0:L --> R:s1`
+    // Stopping at the boxes alone leaves an extra 4.375 px on the right.
+    expect(renderMermaidSVGWithReceipt(source).svg).toContain('viewBox="0 0 617.234375 280"')
+  })
+
   test('returns only placement and preserves family-owned junction sizing', () => {
     const { graph, original, place } = placeArchitecture('architecture-beta\njunction j\nservice b(server)[B]\nj:R-->L:b')
     const { placed, nodes } = place({ nodeSizes: new Map([['j', { width: 92, height: 92 }]]) })
