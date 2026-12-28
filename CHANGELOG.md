@@ -734,7 +734,10 @@ read **Breaking changes** before upgrading.
     no longer hides an `accTitle`/`accDescr` line after it (one after
     `a --> b %% see [notes` was refused), and the writer keeps each such
     comment, on a line of its own after its statement, also through edits:
-    it was dropped without a warning.
+    it was dropped without a warning. A comment after an `accDescr {…}`
+    closer's statement is kept too, and `verify` counts the links before a
+    `linkStyle` in the statements AgentFlow reads, so a quote or bracket in a
+    comment no longer warns on a working index or hides one past the links.
   - Flowchart and Swimlane: source that parses only with its XML references
     decoded, such as `A --&gt; B` or a `classDef` holding `&amp;`, is drawn
     decoded, as before; the typed parse now keeps it as preserved source,

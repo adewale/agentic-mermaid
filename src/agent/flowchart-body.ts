@@ -23,7 +23,6 @@ import { parseMutableStyleProps, unsafeStylePaintError } from '../shared/style-p
 import { unknownOpMessage } from './mutation-ops.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import {
-  coalesceAgentflowLines,
   coalesceFlowchartLines,
   FLOWCHART_LINK_SOURCE,
   type FlowchartLineGroup,
@@ -180,13 +179,12 @@ function flowchartSourceSegments(lines: readonly string[], coalesce: (lines: rea
     }))
 }
 
-export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow' = 'subgraph'): SourceMap {
+export function buildFlowchartSourceMap(body: FlowchartBody, canonicalSource: string, groupKeyword: 'subgraph' | 'flow' = 'subgraph', statementGroups: (lines: readonly string[]) => FlowchartLineGroup[] = coalesceFlowchartLines): SourceMap {
   const map: SourceMap = { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
   const lines = canonicalSource.split(/\r?\n/)
   // Statements as the parser reads them: a label, string or link may run on
   // across lines. Each location is placed on the line its text came from.
-  // `flow` groups are AgentFlow's, which reads its trailing comments.
-  const sourceSegments = flowchartSourceSegments(lines, groupKeyword === 'flow' ? coalesceAgentflowLines : coalesceFlowchartLines).slice(1).filter(segment => groupKeyword !== 'flow' || !/^\s*(?:flow(?=\s|@|$)|global\s*$)/.test(segment.text))
+  const sourceSegments = flowchartSourceSegments(lines, statementGroups).slice(1).filter(segment => groupKeyword !== 'flow' || !/^\s*(?:flow(?=\s|@|$)|global\s*$)/.test(segment.text))
   if (groupKeyword === 'flow') for (const segment of sourceSegments) {
     const prefix = /^\s*connector\s+/.exec(segment.text)
     if (prefix) Object.assign(segment, { nodePrefixEnd: prefix[0].length })

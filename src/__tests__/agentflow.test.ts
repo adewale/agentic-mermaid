@@ -315,6 +315,7 @@ test.each([
   ['agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d', ['see [notes']],
   ['agentflow-beta\n  a["x"] --> b %% see (notes\n  %% keep\n  c --> d', ['see (notes', 'keep']],
   ['agentflow-beta\n  a --> b %% note one\n  c --> d', ['note one']],
+  ['agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d', ['note one']],
 ] as Array<[string, string[]]>)('a trailing comment is kept by the writer: %s', (source, comments) => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(source)
@@ -329,6 +330,15 @@ test.each([
   if (!renamed.ok) throw new Error(renamed.error.message)
   const edge = source.includes('a["x"]') ? 'z[x] --> b' : 'z --> b'
   expect(serializeMermaid(renamed.value)).toContain(`${edge}\n%% ${comments[0]}\n`)
+})
+
+// verify counts the links before a `linkStyle` in the statements AgentFlow
+// reads, so a quote or bracket in a comment opens nothing.
+test.each([
+  ['agentflow-beta\n  a --> b %% x "\n  c --> e["x"]\n  linkStyle 1 stroke:red', []],
+  ['agentflow-beta\n  a --> b %% see [notes\n  linkStyle 1 stroke:red', ['agentflow_link_style_index@3']],
+] as Array<[string, string[]]>)('verify reads linkStyle indexes against AgentFlow statements: %s', (source, reported) => {
+  expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
 })
 
 // A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.

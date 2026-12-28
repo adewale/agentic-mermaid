@@ -4851,7 +4851,7 @@ Both reviewers found sound: AgentFlow reader-diff (316 and 216 sources, Mermaid 
 - Suggested change: cut and record a directive group's text after `}` (`parseAccessibilityDirective(...).suffixLine`) the same way, and count those recorded comments in `markDroppedComments`.
 - How to confirm: the row `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d` with `['note one']` in `a trailing comment is kept by the writer` (`src/__tests__/agentflow.test.ts`) fails at f3fc88491.
 
-Response:
+Response: fixed as suggested. `coalesceAgentflowLines` cuts a comment in the statement after an `accDescr {…}` closer (the block holds no `}`, so the first on its last line closes it) and records it on the directive group; `markDroppedComments` counts every group's recorded comments, directive groups included. The row `accDescr {⏎multi⏎} a --> b %% note one⏎c --> d` in `a trailing comment is kept by the writer` fails at f3fc88491 and passes: the writer keeps `%% note one` after `a --> b`.
 
 ### R57-2. Important. verify's AgentFlow `linkStyle` check still reads statements the Flowchart way: it warns on a working `linkStyle` and misses a rejected one
 
@@ -4862,7 +4862,7 @@ Response:
 - Suggested change: minimal, a coalescer parameter on `flowchartStatements` with `coalesceAgentflowLines` passed from `agentflow-body.ts`; structural, the AgentFlow family carries its one statement reader on its descriptor and every reader takes it from there, so the kind and keyword tests go.
 - How to confirm: verify rows: the first source gets no `agentflow_link_style_index`; the second reports it at line 3. Both fail at f3fc88491.
 
-Response:
+Response: fixed structurally. A family's statement reader is one descriptor field, `statementGroups` (it replaces `sourceMapGrammar` and its `'flowchart'`/`'agentflow'` names and validator): Flowchart and Swimlane carry `coalesceFlowchartLines`, AgentFlow `coalesceAgentflowLines`. Source-map spans and `markDroppedComments` take the reader from the descriptor (the `diagram.kind` test is gone); `buildFlowchartSourceMap` and `flowchartStatements` take it as a parameter, which AgentFlow's descriptor hooks pass (the `groupKeyword === 'flow'` test is gone), so verify's `linkStyle` check reads AgentFlow's statements; the parser and `agentflowStatementEnds` use the same function. Rows by reader: parser and statement ends (`a trailing comment is kept by the writer`, the `accTitle` row), comment accounting (the same rows), source map (the rename assertion there, which needs the edge span), verify (`verify reads linkStyle indexes against AgentFlow statements`: the first source gets no warning, the second `agentflow_link_style_index` at line 3). Both verify rows fail at f3fc88491. Kind tests left: `retainBodyComments` and `rebaseBodyComments` test the body kind to find graph spans and edges, not to read statements.
 
 ### R57-3. Minor. Sources the base refused now draw without a warning where Mermaid rejects them
 
@@ -4871,7 +4871,7 @@ Response:
 - Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
 - How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
 
-Response:
+Response: deferred to the decision 95(4) AgentFlow rules, which are built from AgentFlow's grammar on `coalesceAgentflowLines` with 0 warnings on sources Mermaid accepts; the three forms are among the causes those rules count.
 
 ### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
 
@@ -4880,4 +4880,4 @@ Response:
 - Suggested change: anchor an inline comment to the last statement on the line ending before `%%` (`findLast` by span end).
 - How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
 
-Response:
+Response: recorded, not fixed: placement only, no content lost, real input 0, and the structural change does not touch it (`retainBodyComments` still takes the first statement covering the line).

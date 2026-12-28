@@ -1,3 +1,4 @@
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { RAILROAD_SOURCE_HOOKS } from './railroad-body.ts'
 import { CYNEFIN_SOURCE_HOOKS } from './cynefin-body.ts'
 import { VENN_SOURCE_HOOKS } from './venn-body.ts'
@@ -141,7 +142,7 @@ function flowchartFamilyHooks(): Pick<FamilyOperations, 'parse' | 'buildSourceMa
 }
 
 export const FLOWCHART_SOURCE_HOOKS = {
-  sourceMapGrammar: 'flowchart',
+  statementGroups: coalesceFlowchartLines,
   renderSource: () => 'canonical',
   extractLabels: extractFlowchartLabels,
   .../* @__PURE__ */ flowchartFamilyHooks(),

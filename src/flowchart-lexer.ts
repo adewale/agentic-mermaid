@@ -781,12 +781,12 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
   // one `accDescr {` is unclosed, no later line holds a `}`: a later opener
   // is not scanned to the end again.
   let unclosedDescription = false
-  const directiveEnd = (index: number): number | undefined => {
+  const directiveAt = (index: number) => {
     const line = lines[index]!
     if (!/^\s*acc(?:Title|Descr)/i.test(line) || (unclosedDescription && /^\s*accDescr\s*:?\s*\{[^}]*$/i.test(line))) return undefined
     const directive = parseAccessibilityDirective(lines, index)
     if (directive === undefined) unclosedDescription = true
-    return directive?.endIndex
+    return directive
   }
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index]!
@@ -807,9 +807,23 @@ function coalesceLines(source: readonly string[], trailingComments: boolean): Fl
       out.push({ text: raw, line: index })
       continue
     }
-    const directive = inRegion ? undefined : directiveEnd(index)
+    const found = inRegion ? undefined : directiveAt(index)
+    const directive = found?.endIndex
     if (directive !== undefined) {
-      group = { text: raw, line: index, directive: true }
+      // A statement after an `accDescr {…}` closer is read as any other, so
+      // a comment after it is cut and recorded the same way. The block
+      // holds no `}`, so the first one on its last line is its closer.
+      if (trailingComments && found!.suffixLine !== undefined) {
+        const last = lines[directive]!, closer = last.indexOf('}') + 1
+        const suffix = last.slice(closer), suffixScan = scanLine(suffix)
+        let comment = suffix.indexOf('%%')
+        while (comment >= 0 && !startsComment(suffix, comment, suffixScan)) comment = suffix.indexOf('%%', comment + 2)
+        if (comment >= 0) {
+          cut.set(directive, suffix.slice(comment + 2).trim())
+          ;(lines as string[])[directive] = `${last.slice(0, closer)}${suffix.slice(0, comment)}`.trimEnd()
+        }
+      }
+      group = { text: lines[index]!, line: index, directive: true }
       out.push(group)
       for (let at = index + 1; at <= directive; at++) {
         ;(group.joined ??= []).push({ at: group.text.length + 1, line: at, col: 0 })

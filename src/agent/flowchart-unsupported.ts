@@ -3,7 +3,7 @@ import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
-import { coalesceFlowchartLines, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
 import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
@@ -408,7 +408,7 @@ function malformedFlowchartStatement(statement: string): { syntax: string; messa
   return null
 }
 
-export function flowchartStatements(source: string): FlowchartStatement[] {
+export function flowchartStatements(source: string, statementGroups: (lines: readonly string[]) => FlowchartLineGroup[] = coalesceFlowchartLines): FlowchartStatement[] {
   const statements: FlowchartStatement[] = []
   // A `id@{ ... }` metadata block, a label or a link may span lines (the
   // form Mermaid's docs use for metadata). Join it into ONE statement anchored
@@ -419,7 +419,7 @@ export function flowchartStatements(source: string): FlowchartStatement[] {
   // statement after `;` on it (`flowchart TD;A["x`) may run on.
   // An accTitle/accDescr directive is no flowchart statement; one written
   // after a block's `}` on its line is.
-  for (const { text: raw, line, directive, joined } of coalesceFlowchartLines(source.split(/\r?\n/))) {
+  for (const { text: raw, line, directive, joined } of statementGroups(source.split(/\r?\n/))) {
     if (directive) {
       const suffix = parseAccessibilityDirective(raw.split('\n'), 0)?.suffixLine ?? ''
       for (const text of splitFlowchartStatements(suffix)) statements.push({ text, line: (joined?.at(-1)?.line ?? line) + 1 })
