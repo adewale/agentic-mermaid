@@ -4478,7 +4478,7 @@ Response:
 - Suggested change: give each row a source and per-row follower options that change the cold answer (a long label for `wrappingWidth`, `mergeEdges: false` on a fan-in, `seed` under hand-drawn); drop `componentSpacing`; assert in each row that the cold answer with the term differs from the cold answer without it.
 - How to confirm: delete `wrappingWidth` or `seed` from `renderOptions` in `resolvedRequestKey` (`src/positioning.ts:110`) in a scratch copy: the current table passes, the revised one fails.
 
-Response:
+Response: fixed on basalt/key-terms. Each row of `keyTerms` now names its source and, where needed, follower options under which the term changes the cold answer, and asserts that the cold SVG and layout JSON with the term differ from those without it: a long label for `wrappingWidth`, a fan-in with `mergeEdges: false` (true is the default), `seed` with hand-drawn on both requests. `layerSpacing` keeps its Flowchart row only (it changes nothing on Event Modeling's example); `componentSpacing` (no built-in consumer) and `graphLayout.quality` (its one value is the default) are dropped, as no source can make them change an answer. With `wrappingWidth` deleted from `renderOptions` in `resolvedRequestKey` (scratch copy), the two `wrappingWidth` rows fail (both pipelines); with `seed` deleted, the four `seed` rows fail (Flowchart and Event Modeling, both pipelines); the old table passes under both mutations.
 
 ### R49-4. Minor. The engine-error sweep relabelled re-checks plan §4.5 says to delete
 
