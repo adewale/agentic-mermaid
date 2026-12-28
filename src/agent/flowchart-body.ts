@@ -18,6 +18,7 @@
 import { parseMermaid as parseFlowchartLegacy } from '../parser.ts'
 import { MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
+import { cleanupMermaidSource } from '../shared/mermaid-cleanup.ts'
 import { parseMutableStyleProps, unsafeStylePaintError } from '../shared/style-props.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
@@ -138,8 +139,18 @@ export function parseFlowchartBody(canonicalSource: string, opaqueSource = canon
     return ok({ kind: 'flowchart', graph })
   } catch (e) {
     if (e instanceof DiagramWorkLimitError && e.resource === 'sourceCharacters') throw e
+    // Source that reads only with its XML references decoded (`A --&gt; B`)
+    // the renderers read decoded, as a page hands it to Mermaid
+    // (parseFlowchartRenderSource). Keep it as written, as the renderers draw it.
+    if (readsOnlyDecoded(canonicalSource)) return ok({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
     return err([{ code: 'PARSE_FAILED', message: e instanceof Error ? e.message : String(e), ...(e instanceof MermaidSyntaxError ? { line: e.line, column: e.column, diagramType: e.diagramType } : {}) }])
   }
+}
+
+function readsOnlyDecoded(source: string): boolean {
+  const decoded = cleanupMermaidSource(source).text
+  if (decoded === source) return false
+  try { parseFlowchartLegacy(decoded); return true } catch { return false }
 }
 
 // ---- SourceMap --------------------------------------------------------------

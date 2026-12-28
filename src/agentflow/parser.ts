@@ -1,7 +1,7 @@
 import { containsFlowchartOpaqueSyntax } from '../agent/flowchart-unsupported.ts'
-import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
-import { parseMermaid } from '../parser.ts'
+import { flowchartMetadataTargets, parseMermaid } from '../parser.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
 import { consumeClassShorthandPrefix } from '../shared/mermaid-identifiers.ts'
 import { freezeDisplayPlan, prepareDisplayText } from '../shared/display-text.ts'
@@ -74,6 +74,30 @@ function metadataDeclaration(text: string, scan: FlowchartScan, before: number):
   const start = afterLink + match.index
   if (!scan.topLevel[start]) throw syntaxError('AgentFlow metadata target must be outside label text')
   return match[1]!
+}
+
+const FLOW_HEADER = /^flow(?![\p{L}\p{N}_.:-])/u
+
+const UNREAD_METADATA = 'Unclosed quote or bracket before AgentFlow metadata'
+
+/** The source's statement groups, with the `%%` comment after a `flow`
+ * header dropped from the line that starts the header: Mermaid's AgentFlow
+ * lexer skips it, and a quote in it must not carry the header on to the next
+ * line. A line that continues an open string, bracket or block is text. */
+function flowchartGroupsWithoutHeaderComments(lines: string[]): FlowchartLineGroup[] {
+  for (;;) {
+    const groups = coalesceFlowchartLines(lines)
+    const header = groups.find(group => FLOW_HEADER.test(lines[group.line]!.trimStart()) && withoutTrailingComment(lines[group.line]!) !== lines[group.line])
+    if (!header) return groups
+    lines[header.line] = withoutTrailingComment(lines[header.line]!)
+  }
+}
+
+/** The text up to its first `%%` outside label text and brackets. */
+function withoutTrailingComment(text: string): string {
+  const { topLevel } = scanFlowchart(text)
+  for (let at = text.indexOf('%%'); at >= 0; at = text.indexOf('%%', at + 1)) if (topLevel[at] && topLevel[at + 1]) return text.slice(0, at).trimEnd()
+  return text
 }
 
 const edgeIdPrefix = new RegExp(FLOWCHART_EDGE_ID_PREFIX_SOURCE, 'uy')
@@ -166,6 +190,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   const origins: number[] = []
   const append = (text: string, group: number, start: number): void => { grammar.push(text); origins.push(group, start) }
   const declaredParents = new Map<string, string | undefined>()
+  const flowHeaders = new Map<string, { line: number; col: number }>()
   const openScope = (id: string, global: boolean): void => {
     if (!declaredParents.has(id)) declaredParents.set(id, frames.at(-1)?.id)
     frames.push({ global, id, ...(!global && collectMappings ? { mapping: mappings.length } : {}) })
@@ -184,7 +209,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     authoredIds.add(id)
     return id
   }
-  const groups = coalesceFlowchartLines(source.split(/\r?\n/))
+  const groups = flowchartGroupsWithoutHeaderComments(source.split(/\r?\n/))
   for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
     const group = groups[groupIndex]!
     // A full comment owns the rest of its physical line, including semicolons.
@@ -193,6 +218,8 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     for (const statement of flowchartStatementSpans(group.text)) {
       let text = statement.text.trim()
       if (!text || text.startsWith('%%')) continue
+      // A header written across lines ends its last line with the comment.
+      if (FLOW_HEADER.test(text)) text = withoutTrailingComment(text)
       if (parserObservationActive('agentflow')) {
         const at = flowchartGroupPosition(group, statement.start)
         observeParserStatement('agentflow', first ? 'header' : 'statement', text, { line: at.line + 1, column: at.col + 1, unit: 'physical' })
@@ -208,7 +235,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
         mappings.push(mapping)
         return mapping
       } : undefined
-      const scan = scanFlowchart(text)
+      const scan = scanFlowchartOpenLabelQuoteAsText(text)
       const blocks = scan.regions.filter(region => region.kind === 'metadata' && region.parent === -1)
       let attachment = false, withoutMetadata = '', cursor = 0
       const anonymousFlow = /^flow\s*(?:@\s*\{|$)/i.test(text) ? syntheticIdentity('flow') : undefined
@@ -253,7 +280,10 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
         append('end', groupIndex, statement.start); continue
       }
       const flow = text.match(/^flow\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
-      if (flow) { openScope(flow[1]!, false); map?.(flow[1]!, 'flow'); append(`subgraph ${flow[1]}${flow[2]}`, groupIndex, statement.start); continue }
+      if (flow) {
+        if (!declaredParents.has(flow[1]!)) flowHeaders.set(flow[1]!, flowchartGroupPosition(group, statement.start))
+        openScope(flow[1]!, false); map?.(flow[1]!, 'flow'); append(`subgraph ${flow[1]}${flow[2]}`, groupIndex, statement.start); continue
+      }
       if (/^(?:subgraph|global|flow)\b/i.test(text)) throw syntaxError('Unsupported AgentFlow container declaration')
       const connector = text.match(/^connector\s+([\p{L}\p{N}_.:-]+)(.*)$/u)
       if (connector) { connectors.add(connector[1]!); globals.add(connector[1]!); map?.(connector[1]!, 'connector'); text = `${connector[1]}${connector[2]}` }
@@ -283,6 +313,14 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
     if (error instanceof MermaidSyntaxError) locateTopologyError(error, grammar, origins, groups)
     throw error
   }
+  // Every block AgentFlow classified is gone from the topology, so a block
+  // Flowchart's reader still finds is one AgentFlow took for label text;
+  // Flowchart would keep only the keys it knows.
+  for (const id of flowchartMetadataTargets(graph)) {
+    const row = grammar.findIndex(line => line.includes('@') && line.includes(id))
+    const group = row < 0 ? undefined : groups[origins[row * 2]!]
+    throw syntaxError(UNREAD_METADATA, group && flowchartGroupPosition(group, origins[row * 2 + 1]!))
+  }
   const allGroups = new Map<string, MermaidSubgraph>()
   const collect = (group: MermaidSubgraph): void => { allGroups.set(group.id, group); group.children.forEach(collect) }
   graph.subgraphs.forEach(collect)
@@ -291,7 +329,10 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   for (const group of allGroups.values()) group.children = []
   graph.subgraphs = []
   for (const [id, parentId] of declaredParents) {
-    const group = allGroups.get(id)!
+    const group = allGroups.get(id)
+    // Flowchart reads the rest of a `flow` header as its subgraph's label; a
+    // rest it reads as a whole title instead names another subgraph.
+    if (!group) throw syntaxError(`AgentFlow cannot read the header of flow ${id}`, flowHeaders.get(id))
     if (parentId === undefined) graph.subgraphs.push(group)
     else allGroups.get(parentId)!.children.push(group)
     if (parserObservationActive('agentflow')) observeParserMutation('agentflow', 'attach-flow', { id, parent: parentId })

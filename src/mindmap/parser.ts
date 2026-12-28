@@ -153,16 +153,6 @@ function* mindmapStatements(rawLines: readonly string[], from: number): Generato
   for (let index = from; index < rawLines.length; index++) {
     const start = index
     let raw = rawLines[index]!
-    if (raw.includes('["`') && !raw.includes('`"]')) {
-      const parts = [raw]
-      let closed = false
-      while (++index < rawLines.length) {
-        parts.push(rawLines[index]!)
-        if (rawLines[index]!.includes('`"]')) { closed = true; break }
-      }
-      if (!closed) throw new MindmapParseError('Unclosed mindmap Markdown String', index + 1)
-      raw = parts.join('\n')
-    }
     // Keep each break in a shape's description or an icon, not the
     // indentation after it; a `%%` line in it is a comment, as upstream.
     if (statementClose(raw.trimStart()) === 'open') {

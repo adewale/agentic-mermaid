@@ -4414,7 +4414,7 @@ Decision 94(5): the invariant breaks `reader-diff` found on generated input. Bot
 - Suggested change: read the block through `readAgentflowMetadata` wherever Flowchart's node reader finds it, and delete the rebuild loop. Not by changing `scanFlowchart` globally: cross-examination showed `parseMermaid` takes its `;` separators from it (`flowchartStatementSpans`, `:597`), so ending an unclosed string at `]` would re-read `A["x]; B[y]` as two statements, and a later closing quote (`A["x] --> B\nC --> D"]`) is one label in ours and in Mermaid. Scope it to AgentFlow (locate the block where Flowchart's node reader stops), or refuse the statement with a syntax error ("unclosed quote before AgentFlow metadata") rather than drop keys.
 - How to confirm: rows in the new `test.each` of `src/__tests__/agentflow.test.ts`: `ok["Acc]@{ shape: tool, instruction: "x" }` gives role `tool` and metadata `{shape: 'tool', instruction: 'x'}` before and after `serializeMermaid` (or a named refusal); `ok["Acc]@{ img: "...", w: 60, h: 40 }` keeps `w` and `h`. Both fail at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. The AgentFlow reader now scans each statement with `scanFlowchartOpenLabelQuoteAsText` (`src/flowchart-lexer.ts`): where a shape stays open to the statement's end, the first `"` in its text is text, as the line coalescer and Flowchart's node reader read it, so `ok["Acc]@{ … }` and `ok[Acc"]@{ … }` are a shape and a metadata block that goes through `readAgentflowMetadata` whole. The rebuild loop is deleted. Where a shape is still open before a `@{` after that reading (`ok["<br>("Clean?"]@{ … }`, which Mermaid rejects), the statement is refused as "Unclosed quote before AgentFlow metadata" (new row in the refusal table). `scanFlowchart`, and so `parseMermaid`'s separators, are unchanged; only AgentFlow calls the new scan. `shape: tool, instruction: "x"` gives role `tool` and both keys after either shape, `img`, `w`, `h` all stay, and `label` stays in the metadata, before and after `serializeMermaid`; the four new rows of the `test.each` fail at 46a6ca2af.
 
 ### R48-2. Important. Treeview: a box-drawing character in a multi-line `accDescr` still writes output Mermaid rejects
 
@@ -4424,7 +4424,7 @@ Response:
 - Suggested change: escape `TREEVIEW_BOX_CHARACTERS` in the accessibility description too, and decode them on TreeView's accessibility read path so the text round-trips.
 - How to confirm: in the round-trip test of `src/__tests__/treeview.test.ts`, `accessibilityDescription: 'a\n├ b'` round-trips through our reader and `upstream.publicAccepts` is true; the upstream check fails at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. The writer escapes the box-drawing characters in the accessibility title and description too, and they are decoded wherever TreeView accessibility text is read: the parser and the typed parse hook (`readTreeviewAccessibility`), and the render path's accessibility read in `src/mermaid-source.ts`, so the SVG `<desc>` shows `├` rather than `#9500;`. The set lives once, in `src/treeview/box-characters.ts`. `accessibilityDescription: 'a\n├ b'` round-trips through our reader, `upstream.publicAccepts` is true and the `<desc>` holds `a\n├ b`; the row fails at 46a6ca2af (upstream rejects the written block).
 
 ### R48-3. Important. AgentFlow `flow` headers with a trailing `%%` comment are refused, though Mermaid 12.2.0 draws them
 
@@ -4434,7 +4434,7 @@ Response:
 - Suggested change: drop a top-level `%%...` comment (outside quotes and brackets) from the header's rest before building the subgraph; keep the syntax error for rests that still read as a whole title.
 - How to confirm: `flow f["ok"] %% note\na --> b\nend` gives one subgraph `f`, label `ok`, holding `a` and `b`; move the `%% note` row of the new refusal table to an accepted-source test. Fails at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. A `flow` header loses its first `%%` outside label text and brackets before it becomes a subgraph, so `flow f["ok"] %% note`, `flow f[ok] %% note`, `flow f %% note` and `flow f["a %% b"] %% note` are flow `f` holding `a` and `b`. The comment is dropped from the header's line before lines are joined too, so a quote in it (`flow f["ok"] %% "x`, found by reader-diff) does not carry the header on to the next line (new `test.each`, all five rows fail at 46a6ca2af). The `%% note` row left the refusal table; `flow f[Designer] :::c`, which Mermaid rejects, is still refused at the header. Other AgentFlow statements still refuse a trailing `%%` (Mermaid's AgentFlow accepts them); that is outside this finding and was reported in the 94(5) report.
 
 ### R48-4. Minor. Mindmap: the fix grows a second statement joiner for Markdown Strings instead of deleting it; the two disagree, and a `%%` line still opens a string
 
@@ -4444,7 +4444,7 @@ Response:
 - Suggested change: delete `MARKDOWN_RECT_OPENING` and the pre-join; let `statementClose` own Markdown Strings for all shapes.
 - How to confirm: rows in the shape-spanning table of `mindmap-gitgraph-grammar.test.ts` for the rect `%% c` case (same label as the round form, comment gone) and the `%% a["`x` case (root with children b, c); both fail at 46a6ca2af.
 
-Response:
+Response: fixed on basalt/invariant-breaks. `MARKDOWN_RECT_OPENING` and the rect pre-join are deleted; `statementClose` owns Markdown Strings in every shape. `a["`x⏎%% c⏎y`"]` reads `x⏎y`, as `a("`x⏎%% c⏎y`")` and Mermaid do, and `%% a["`x` is a comment, so root has children b and c (new rows in the shape-spanning table; both fail at 46a6ca2af, the round-shape control passes there). The 15 real Mindmap diagrams are unchanged. The indentation side effect is the one the "Text that runs across lines" row in `docs/project/divergences.md` already states for Mindmap shape text, so the row needs no change.
 
 ## Round 49 — 2026-12-28: 453480f26 (local merge, never pushed, of basalt/agent-step 56376c43f with basalt-backend ace07f7b9), against 3997a8480
 
@@ -4502,7 +4502,7 @@ Both reviewers found sound: on the 656 real diagrams, against basalt-backend 1fd
 - Suggested change: once AgentFlow has removed every block it classified, a node `parseMermaid` still gives v11 metadata (`authoredShape`, `semanticShape`, `icon`, `image`, `imageFrame`, `iconForm`) is the statement's syntax error, whatever the lexer did; word the refusal to cover an unclosed bracket too.
 - How to confirm: rows in `src/__tests__/agentflow.test.ts` for the `"a ] b"` and `--> d["y]` sources: kept `{shape, instruction}` through `serializeMermaid`, or refused; never `ok: true` with `ok` outside `r`. Both fail at 512e2fea1.
 
-Response:
+Response: fixed on basalt/invariant-breaks. Flowchart's reader reports the node and edge ids it read a `@{…}` block for (`flowchartMetadataTargets`, recorded where `applyNodeMetadata` and the edge-metadata path apply a block). AgentFlow removes every block it classified before handing Flowchart the topology, so any id in that report read a block AgentFlow took for label text, and the statement is refused as "Unclosed quote or bracket before AgentFlow metadata", whatever the lexer did and whichever keys the block holds. This replaces both the six-field check of 289e406ef and the pre-parse refusal of a shape left open before a `@{`, which it covers. The two R50-1 sources and `ok["Acc]@{ label: "Y", instruction: "a ] b" }` (the gap stated at 289e406ef, which kept `label` and lost `instruction`) are refusal rows of the strict-input table, which also asserts that `applyOps` `set_direction` is refused for every row; the first two fail at 512e2fea1, the third at 289e406ef.
 
 ### R50-2. Important. The AgentFlow header comment rule cuts a multi-line label line that starts with `flow`
 
@@ -4512,7 +4512,7 @@ Response:
 - Suggested change: strip only a line that starts a statement: coalesce first, take each group's first line when it matches `FLOW_HEADER`, strip its comment, then join; never touch a line continuing an open string, bracket or block.
 - How to confirm: an accepted-source row for the source above, giving node `a` with that label and no RENDER_FAILED; fails at 512e2fea1, the five header rows still pass.
 
-Response:
+Response: fixed on basalt/invariant-breaks (introduced by 512e2fea1, as stated). The source is coalesced first; a group whose first line is a `flow` header with a comment outside label text and brackets has that line's comment dropped, and the lines are coalesced again, until no such header is left. A line that continues an open string, bracket or block is never touched. The statement-level strip of a header's comment is unchanged. `agentflow-beta\n  a["Plan the\n  flow %% of work"] --> b` draws `a` with the label `Plan the\nflow %% of work` (new accepted-source test, fails at 512e2fea1); the five header rows still pass.
 
 ### R50-3. Important. An ER declaration naming a subgraph still draws a second element with its id, and `G:::hot` now means two things
 
