@@ -7,7 +7,7 @@ integration decisions and evidence; it is not a second backlog.
 ## Resume here
 
 Updated 28 December 2026, about 22:00 UTC, by the integrator (owner's
-session). Decisions 1-95 (plan §10) set the rules; the performance programme
+session). Decisions 1-96 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
@@ -97,14 +97,14 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
-  - Merged 28 December, 22:00: `basalt/request-scope` `82daae2c1` (rounds 66 and 67): request scope
+  - Merged 28 December, about 21:45: `basalt/request-scope` `82daae2c1` (rounds 66 and 67): request scope
     owns its reset. Every module-level request scope registers itself on a globalThis list (no
     import edge; the first browser download stays at 6 requests, about +70 B gzip), and Code
     Mode's `execute` restores every scope on exit, including scopes whose module loads during the
     call (the Node package's lazily required kernels). After a timed-out `execute` inside verify,
     later renders draw as before (integrator reran the reviewers' probe). Full suite on the lane
     head: 21,561 pass. Digest unchanged.
-  - Merged 28 December, 21:55: `basalt/family-rejections` `4860e2482` (rounds 65 and 67 and their
+  - Merged 28 December, about 21:40: `basalt/family-rejections` `4860e2482` (rounds 65 and 67 and their
     fixes): AgentFlow verify reports source Mermaid 12.2.0 rejects (95(4)) through a port of its
     jison `text` lexer, with no verdict where Mermaid's lexer leaves statement level (link text,
     strings, whole-line `direction`); 0 false warnings over the real AgentFlow diagrams, 2,678
