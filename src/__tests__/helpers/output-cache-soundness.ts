@@ -53,11 +53,16 @@ function request(source: string, value: Variant): { text: string; options: Rende
 
 /** Every cached answer in a generated request sequence equals the uncached
  * answer to the same request; throws fast-check's counterexample if not. */
-export function assertOutputCacheSoundness(parameters: Pick<fc.Parameters<unknown>, 'seed' | 'numRuns'>): void {
+export function assertOutputCacheSoundness(parameters: Pick<fc.Parameters<unknown>, 'seed' | 'numRuns' | 'path' | 'endOnFailure'>): void {
   if (examples.length === 0) throw new Error('no family has an example')
+  // Each case's sources carry a line of their own, so no case reads what an
+  // earlier one (or an earlier shrink) left in the cache: a counterexample
+  // fails on its own and replays.
+  let cases = 0
   fc.assert(fc.property(fc.constantFrom(...examples), requests, (example, sequence) => {
+    const nonce = `\n%% case ${++cases}`
     for (const value of sequence) {
-      const { text, options } = request(example.source, value)
+      const { text: authored, options } = request(example.source, value), text = authored + nonce
       const outcome = (cache: boolean) => {
         try {
           return withPerformanceExperiments(cache ? ['text-spans', 'output-cache'] : ['text-spans'],

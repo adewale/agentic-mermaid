@@ -151,6 +151,27 @@ test("an agent's step answers as uncached calls do, lays the source out as often
   }
 }, 180_000)
 
+// Verify keeps what it finished under the key of its own request. A term
+// that changes the drawing or layout but is missing from that key lets a
+// following request that differs in it alone read verify's output: here
+// verify asks with one term set and the SVG and layout JSON follow without it,
+// each against a cold answer. A graph family and a family of its own layout.
+const keyTerms: Record<string, RenderOptions> = {
+  padding: { padding: 48 }, nodeSpacing: { nodeSpacing: 70 }, layerSpacing: { layerSpacing: 90 }, componentSpacing: { componentSpacing: 60 },
+  wrappingWidth: { wrappingWidth: 80 }, font: { font: 'Georgia' }, fontMetrics: { fontMetrics: 'bundled-inter' }, style: { style: 'hand-drawn' },
+  'graphLayout.quality': { graphLayout: { quality: 'balanced' } }, mergeEdges: { mergeEdges: true }, colors: { bg: '#101010', fg: '#fafafa', accent: '#ff0000' },
+  transparent: { transparent: true }, shadow: { shadow: true }, compact: { compact: true }, idPrefix: { idPrefix: 'k' }, seed: { seed: 7 },
+}
+test('what verify kept under one key term does not answer a request without it', () => {
+  for (const id of ['flowchart', 'eventmodeling']) for (const [term, options] of Object.entries(keyTerms)) for (const name of Object.keys(pipelines)) {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% key term ${term} ${name}`, label = `${term}: ${id} on ${name}`
+    const answers = () => ({ svg: renderMermaidSVGWithReceipt(unique).svg, layout: json(layoutMermaidWithReceipt(unique).layout) })
+    const cold = pipeline(() => withCache(false, answers))
+    const warm = pipeline(() => withCache(true, () => { verifyMermaid(unique, { renderOptions: options }); return answers() }))
+    expect({ label, ...warm }).toEqual({ label, ...cold })
+  }
+}, 120_000)
+
 /** Try to write every array and record reachable from a receipt. */
 function scribble(value: unknown, seen = new Set<object>()): void {
   if (value === null || typeof value !== 'object' || seen.has(value)) return

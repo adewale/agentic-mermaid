@@ -10,6 +10,10 @@
 // inputs), paint style, spacing, wrapping, font and quality options, and
 // theme, look and family config in the frontmatter (helpers/output-cache-soundness.ts).
 //
+// A listed term verify's keys could miss is checked case by case in
+// output-cache.test.ts; this property samples what that table does not list. Each
+// case is self-contained, so a printed seed and path replay.
+//
 // The unit run cross-checks every Scene, which makes every request draw
 // through the Scene; the property also runs in a process without the
 // cross-checks, where ordinary requests draw directly and verify's Scene
