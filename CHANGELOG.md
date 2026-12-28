@@ -370,6 +370,11 @@ read **Breaking changes** before upgrading.
   `ER_ROUTE_WORK_LIMIT`, draws. A diagram that is still too large can name a
   different limit. No drawing changes.
 
+- **`classDef default` styles Use Case diagrams.** It was ignored there. As in
+  Mermaid, it styles every actor, use case, JSON record, note, boundary and
+  link, under the element's own classes and `style`. A value in it that cannot
+  be drawn is now refused.
+
 - **`classDef default` styles every node in Flowchart, Swimlane, Agentflow and
   State.** It was ignored there unless a node was given the class `default`.
   As in Mermaid, a node's own classes and `style` override it, and subgraphs,
