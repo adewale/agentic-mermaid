@@ -4401,3 +4401,47 @@ Response: fixed. One source-order rule, `linkStyleIndexWarnings`, serves
 Flowchart, Swimlane (typed and opaque) and Agentflow, whose links it
 counts through a reader argument. `linkStylePastEndWarnings` is gone, and the
 new warnings name their line.
+
+## Round 48 (pre-merge, decision 93(1)) — 2026-12-28: basalt/invariant-breaks 46a6ca2af, against basalt-backend 5ee88b8dc
+
+Decision 94(5): the invariant breaks `reader-diff` found on generated input. Both reviewers found sound: 0 of 656 real diagrams change (SVG, ASCII, verify codes, serializer); classic AgentFlow shapes are untouched; the Treeview name and description encoding round-trips through our reader and upstream; (d) agrees with the renderer's decoded fallback and loses no editing. Six findings proposed, merged into four; all survived cross-examination and the integrator's check. Each fix is incomplete for its own failure class or refuses source Mermaid 12.2.0 accepts; none occurs in a real diagram.
+
+### R48-1. Important. AgentFlow metadata after an unclosed shape is rebuilt from the fields Flowchart's reader kept, so every other key is still silently lost
+
+- Where (46a6ca2af): `src/agentflow/parser.ts:326-342` (the rebuild from `authoredShape`, `icon`, `image`, `iconForm`). Cause: `scanFlowchart` (`src/flowchart-lexer.ts:393`) keeps the unclosed string and shape open to the statement's end (the quote inside the block closes the label string), so the AgentFlow lexer finds no top-level metadata region, while `parseMermaid` closes the label at `]` and reads the block as Flowchart v11 data.
+- Claim: AgentFlow role shapes Flowchart lacks (`tool`, `refdoc`, ...) make the node a `task`; `instruction`, `model`, the image frame (`w`, `h`, `pos`) and `labelType: markdown` are dropped; `verify` reports nothing and the writer drops them for good. Mermaid rejects the unclosed quote, so this is our generous read losing part of what the author wrote.
+- Evidence: in `agentflow-beta\n  flow r[R]\n    c[Check]\n    <line>\n    c --> ok\n  end`, `ok["Acc]@{ shape: tool, instruction: "x" }` draws a task with no warning (integrator's run); `ok["Acc]@{ shape: decision, instruction: "do it" }` keeps only `{shape: "decision"}` and is written without `instruction`; `ok["Acc]@{ img: ..., w: 60, h: 40, pos: "b" }` keeps only `img` (both reviewers). Already present at 5ee88b8dc; the fix closes only part of the class.
+- Suggested change: read the block through `readAgentflowMetadata` wherever Flowchart's node reader finds it, and delete the rebuild loop. Not by changing `scanFlowchart` globally: cross-examination showed `parseMermaid` takes its `;` separators from it (`flowchartStatementSpans`, `:597`), so ending an unclosed string at `]` would re-read `A["x]; B[y]` as two statements, and a later closing quote (`A["x] --> B\nC --> D"]`) is one label in ours and in Mermaid. Scope it to AgentFlow (locate the block where Flowchart's node reader stops), or refuse the statement with a syntax error ("unclosed quote before AgentFlow metadata") rather than drop keys.
+- How to confirm: rows in the new `test.each` of `src/__tests__/agentflow.test.ts`: `ok["Acc]@{ shape: tool, instruction: "x" }` gives role `tool` and metadata `{shape: 'tool', instruction: 'x'}` before and after `serializeMermaid` (or a named refusal); `ok["Acc]@{ img: "...", w: 60, h: 40 }` keeps `w` and `h`. Both fail at 46a6ca2af.
+
+Response:
+
+### R48-2. Important. Treeview: a box-drawing character in a multi-line `accDescr` still writes output Mermaid rejects
+
+- Where (46a6ca2af): `src/agent/treeview-body.ts:24-27` (the accessibility description written with `writeGrammarText(..., ':;,%{}')`, no box-character escapes), `src/agent/accessibility-envelope.ts:78-80`, the reader `src/treeview/parser.ts:51`.
+- Claim: Mermaid's `preprocessBoxDrawing` skips only lines starting `title`, `accTitle` or `accDescr`; the inner lines of an `accDescr { ... }` block are content lines, so a box character there switches it to box-drawing format and our indented node lines fail. Same class as fix (a).
+- Evidence: `set_accessibility_description` with `'Layout of src\n├── a.ts is the entry'` returns ok and serializes to a block upstream rejects ("Unexpected indentation without box-drawing characters"); single-line `accDescr:` and `accTitle:` read fine (both reviewers). Upstream reads `#9472;` inside the block and its final `decodeEntities` shows `─` in `<desc>` (cross-examination, from the code). Already present at 5ee88b8dc.
+- Suggested change: escape `TREEVIEW_BOX_CHARACTERS` in the accessibility description too, and decode them on TreeView's accessibility read path so the text round-trips.
+- How to confirm: in the round-trip test of `src/__tests__/treeview.test.ts`, `accessibilityDescription: 'a\n├ b'` round-trips through our reader and `upstream.publicAccepts` is true; the upstream check fails at 46a6ca2af.
+
+Response:
+
+### R48-3. Important. AgentFlow `flow` headers with a trailing `%%` comment are refused, though Mermaid 12.2.0 draws them
+
+- Where (46a6ca2af): `src/agentflow/parser.ts:256-259` (the header's rest goes to `subgraph` with the comment in it) and `:301` (the new refusal).
+- Claim: Mermaid's AgentFlow lexer skips inline `%%` comments (`agentflow.jison` 225/304), so `flow f %% note`, `flow f[ok] %% note` and `flow f["ok"] %% note` are flow `f`. The change turned the base's TypeError into a syntax error instead of reading the comment as a comment (rules 2 and 3: the meaning is clear and Mermaid accepts it). The `flow f[Designer] :::c` case is rejected by Mermaid too, so its refusal is consistent.
+- Evidence: upstream gives `[["f",""]]`, `[["f","ok"]]`, `[["f","ok"]]`; ours throws "AgentFlow cannot read the header of flow f" for all three (both reviewers; integrator's run for the quoted form); `verify` gives RENDER_FAILED (INTERNAL_ERROR at base). The crash was present at base; the refusal is introduced.
+- Suggested change: drop a top-level `%%...` comment (outside quotes and brackets) from the header's rest before building the subgraph; keep the syntax error for rests that still read as a whole title.
+- How to confirm: `flow f["ok"] %% note\na --> b\nend` gives one subgraph `f`, label `ok`, holding `a` and `b`; move the `%% note` row of the new refusal table to an accepted-source test. Fails at 46a6ca2af.
+
+Response:
+
+### R48-4. Minor. Mindmap: the fix grows a second statement joiner for Markdown Strings instead of deleting it; the two disagree, and a `%%` line still opens a string
+
+- Where (46a6ca2af): `src/mindmap/parser.ts:150` (`MARKDOWN_RECT_OPENING`) and `:160-168` (the rect-only pre-join); the other joiner is `statementClose` and `scanNodeFrame` (`:172`, `:260-269`), which already opens a Markdown String at any shape's description.
+- Claim: the rect pre-join keeps a `%%` line inside a string as label text and keeps indentation; `statementClose` drops `%%` lines and trims. The pre-join also opens a string on a whole-line `%%` comment, so source Mermaid accepts is refused.
+- Evidence: `a["`x⏎%% c⏎y`"]` draws `%% c` as label text while `a("`x⏎%% c⏎y`")` drops it (Mermaid drops it in both); `mindmap\n  root\n    %% a["`x\n    b\n    c` gives "Unclosed mindmap Markdown String" (integrator's run) where Mermaid reads root with children b and c. Both already present at 5ee88b8dc. With the pre-join deleted (scratch copy), both new (b) cases read as expected, the `%%` cases match Mermaid, and the 15 real mindmaps give identical SVG, ASCII and serializer output; the one side effect is that a multi-line rect Markdown String's continuation indentation is trimmed, as for every other shape and the "Text that runs across lines" divergence row.
+- Suggested change: delete `MARKDOWN_RECT_OPENING` and the pre-join; let `statementClose` own Markdown Strings for all shapes.
+- How to confirm: rows in the shape-spanning table of `mindmap-gitgraph-grammar.test.ts` for the rect `%% c` case (same label as the round form, comment gone) and the `%% a["`x` case (root with children b, c); both fail at 46a6ca2af.
+
+Response:
