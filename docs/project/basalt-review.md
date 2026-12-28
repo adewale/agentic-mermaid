@@ -5085,7 +5085,49 @@ Both reviewers found sound: XYChart draws SVG and ASCII byte-identically to the 
 - Suggested change: charge every canvas a render allocates (first graph, each retry candidate, the fallback) against one cumulative budget, which closes the class whatever the collector does or the per-cell cost; and stop storing blank box interiors as cells (border and label cells only; interior ownership is already recorded as one rectangle by `document.frame`), keeping only the box size on the node after the overlay, which cuts memory so fewer drawings near the bound are refused. If only one lands, the budget.
 - How to confirm: under the R58-2 test's memory limit, the fixture at `boxBorderPadding` 125 to 170 in steps of 5, three runs each, returns text or throws TerminalWorkLimitError, never RangeError or exit 134/139; fails today at 135 to 155.
 
-Response:
+Response: fixed, both parts (already present; R58-2's shared canvas
+budget was too narrow, as found). (a) One budget per terminal render:
+`TERMINAL_MAX_CELL_WRITES` = 3,000,000 cells placed, charged where
+`TerminalDocument.place` allocates a cell, for every document the render
+draws (each retry candidate, the fallback grid, width searches, box and
+label documents, copies and layers), scoped once at `executeTerminalRender`;
+it refuses with `TerminalWorkLimitError` (`cells`). It counts placed cells
+rather than canvas area because cells are what is held: a sparse canvas holds
+few (mermaid-6337 at `boxBorderPadding` 12 spans 1.4 million cells, places
+far fewer, and was wrongly refused by the 1,000,000-cell area bound), and
+copies and layers hold cells no canvas area counts. The per-canvas area
+check stays, at the certified output's 2,000,000 code units, so a canvas
+whose text could not be emitted is refused before drawing; R58-2's
+`canvasCells` sharing is removed, since the budget covers the fallback.
+(b) A box's blank interior is placed once, on the canvas (`paintNodeBox`);
+the box document keeps only the label's rows, whose blank cells the label's
+text block binds, and after the overlay the node keeps only the box's size.
+A box-heavy render now places and holds about half as many cells (a six-box
+chain at 192: 1.80 to 0.91 million cells, peak 742 to 420 MB). The bound is
+measured with both parts in: under `ulimit -v 3000000` drawing first failed
+at 3.8 million placed cells (the fixture's retries at 150; 110 and 130
+sometimes draw at 4.0 and 5.5 million), and at 3 million every shape tried
+draws or refuses, peak at most 800 MB. Confirm step: the fixture at 125 to
+170 in steps of 5, three runs each, plus 90, 95 and 100, all exit 0 with
+text (90) or TerminalWorkLimitError (`cells` from 95); 6-, 10-, 16- and
+20-box chains at 128 to 256, a 30- and 40-leaf fan and 420- to 450-node
+trees, three runs each, likewise. Refused now that drew at 803e94292 (given
+unlimited memory): fixture paddings 95 to 156 (62 paddings; 135 to 155
+aborted under the limit). Drawn now that were refused: the six-box chain at
+256 and other canvases between 1 and 2 million cells, and mermaid-6337 at
+padding 12. Every family example at padding 256 (each padding option) draws.
+Real diagrams: final canvases are cell-identical (glyph, kind, role, colour,
+owners, text blocks, strokes, diagnostics) to 803e94292 for 657 diagrams
+(656 plus the fixture) under default, maxWidth 40, targetWidth 80, useAscii,
+each padding at 4, 8 and 12 and all three at 12 (with and without ASCII),
+except mermaid-6337 at `boxBorderPadding` 12, which 803e94292 refused; the
+only errors are the pre-existing width errors (25 at maxWidth 40, 101 at
+targetWidth 80); the release tree-300 places 1.87 million. Red → green: the
+contract test (fixture at 100 refused as `cells`; six-box chain at 256 and
+6337 at 12 draw) fails at 803e94292, fails with (b) reverted (the chain
+places 3.19 million) and fails with the budget's charge removed (the fixture
+draws); the R56-1 refusal test moves to an eight-box chain, still past the
+area check.
 
 ### R60-2. Minor (design). The R58-1 attribution rule is built in two shapes, and `FamilyLayoutResult` carries a re-layout closure
 

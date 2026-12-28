@@ -36,6 +36,7 @@ import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import { visualWidth } from './width.ts'
 import { graphemes } from '../shared/graphemes.ts'
 import { wrapText } from './wrap.ts'
+import { withTerminalCellBudget } from './terminal-limits.ts'
 import { displayText } from '../multiline-utils.ts'
 import { positionResolvedFamily, retainRequestGraphLayoutDecision } from '../positioning.ts'
 import type { SceneDoc } from '../scene/ir.ts'
@@ -201,14 +202,14 @@ export function executeTerminalRender(
   preparedInput: PreparedRenderInput,
   options: AsciiRenderOptions,
 ): { rendered: RenderedAscii; model: TerminalInputModel } {
-  return withRequestLocalCaches(() => {
+  return withRequestLocalCaches(() => withTerminalCellBudget(() => {
     try {
       return renderWithinWidth(preparedInput, options, true)
     } catch (error) {
       if (!(error instanceof AsciiWidthError)) throw error
       throw verifiedWidthError(preparedInput, options, error)
     }
-  })
+  }))
 }
 
 /** Re-renders a width error may spend finding a width that fits. On the real

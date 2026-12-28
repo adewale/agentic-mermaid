@@ -86,13 +86,15 @@ route relation by relation within the ceiling, so it draws as a bus at once,
 without that search first. C4 and swimlane diagrams draw no buses: their
 placement wraps or spreads a block's sides so that its relations leave through
 different card faces, which one bus cannot join.
-A flowchart-style graph's and a Packet diagram's canvas is measured before any
-box is drawn (`canvas`): one of more than 1,000,000 cells, which drawing would
-need about a gigabyte for, is refused at once. The largest real diagram's
-canvas is about a quarter of that. A flowchart whose grid cannot route every
-link tries a second grid while the first is still held; the two share the
-bound, and when the second does not fit in what the first left, the first
-drawing stands with its collisions reported.
+A render places at most 3,000,000 cells in all (`cells`), counting every
+candidate canvas of a routing retry, the fallback grid, width searches, copies
+and layers, since each placed cell is held until the engine collects it:
+drawing ran out of a 3 GB address space from about 3.8 million. A box's blank
+interior is placed once, on the canvas. A 300-node tree places 1.9 million;
+real diagrams, at padding up to 12, far fewer. A flowchart-style graph's and a
+Packet diagram's canvas is also measured before any box is drawn (`canvas`):
+one of more than 2,000,000 cells, whose text could not be certified, is
+refused at once.
 A render that would exceed one throws
 `TerminalWorkLimitError` with code `TERMINAL_WORK_LIMIT`, naming the exhausted
 `resource`, instead of drawing a partial diagram; CLI and MCP report it as

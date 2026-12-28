@@ -647,27 +647,33 @@ describe('canonical terminal output policy', () => {
   })
 })
 
-test('an admitted padding whose graph canvas would exhaust memory is refused before any box is drawn', () => {
-  // Each box is drawn cell by cell, so memory follows the canvas: these grids
-  // pass option admission but are refused as source work instead of aborting.
-  const chain = `flowchart LR\n${Array.from({ length: 5 }, (_, i) => `  N${i} --> N${i + 1}`).join('\n')}`
+test('an admitted padding whose graph canvas could not be emitted is refused before any box is drawn', () => {
+  // These grids pass option admission but span more cells than certified
+  // output holds, so they are refused as source work before drawing.
+  const chain = `flowchart LR\n${Array.from({ length: 7 }, (_, i) => `  N${i} --> N${i + 1}`).join('\n')}`
   const fan = `flowchart LR\n${Array.from({ length: 30 }, (_, i) => `  H --> N${i}`).join('\n')}`
   expect(() => renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 })).toThrow(TerminalWorkLimitError)
   expect(() => renderMermaidASCIIWithReceipt(fan, { boxBorderPadding: 100 })).toThrow(TerminalWorkLimitError)
   expect(renderMermaidASCIIWithReceipt('flowchart LR\n  A[Alpha]', { boxBorderPadding: 256 }).text.split('\n').length).toBe(515)
 })
 
-test('a flowchart whose first grid cannot route every link draws its fallback within the same canvas bound', async () => {
-  // Both grids are alive while the declaration-order fallback draws: each fit
-  // the bound alone at padding 110 (about 550k and 960k cells), and together
-  // they exhausted memory. The fallback gets what the first grid left; where
-  // it does not fit, the first drawing stands with its collisions reported.
-  const source = await Bun.file(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd', import.meta.url)).text()
-  const collisions = (boxBorderPadding: number) => {
-    Bun.gc(true)
-    const { receipt } = renderMermaidASCIIWithReceipt(source, { boxBorderPadding })
-    return (receipt.diagnostics ?? []).filter(diagnostic => diagnostic.code === 'TERMINAL_GEOMETRY_COLLISION').length
-  }
-  expect(collisions(80)).toBe(0)
-  expect(collisions(110)).toBeGreaterThan(0)
+test('a render is bounded by the cells it places, retries and fallback grids included, not by its canvas', async () => {
+  // Every placed cell is held until the engine collects it, which under a
+  // bounded address space it may not do before the next large allocation.
+  // The stress fixture's grid at padding 100 fits the canvas bound, and its
+  // routing retries and fallback grid together place more than the render's
+  // cells. A six-box chain at padding 256 fits because each box's blank
+  // interior is placed once, and a real diagram's sparse 1.4 million-cell
+  // grid at padding 12 places far fewer cells than it spans.
+  const fixture = (name: string) => Bun.file(new URL(`../../eval/layout-compare/fixtures/${name}.mmd`, import.meta.url)).text()
+  let refusal: unknown
+  Bun.gc(true)
+  try { renderMermaidASCIIWithReceipt(await fixture('cyclic-labelled-9-chains'), { boxBorderPadding: 100 }) } catch (error) { refusal = error }
+  expect(refusal).toBeInstanceOf(TerminalWorkLimitError)
+  expect((refusal as TerminalWorkLimitError).resource).toBe('cells')
+  Bun.gc(true)
+  const chain = `flowchart LR\n${Array.from({ length: 5 }, (_, index) => `  N${index} --> N${index + 1}`).join('\n')}`
+  expect(renderMermaidASCIIWithReceipt(chain, { boxBorderPadding: 256 }).text.length).toBeGreaterThan(1_500_000)
+  Bun.gc(true)
+  expect(renderMermaidASCIIWithReceipt(await fixture('mermaid-6337'), { boxBorderPadding: 12 }).text.length).toBeGreaterThan(1_000_000)
 })

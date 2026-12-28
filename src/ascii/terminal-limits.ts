@@ -31,7 +31,7 @@ export const TERMINAL_ROUTE_REFINE_LIMIT = 1_000_000
 /** Extra cells card routing may add to every corridor before it stops widening. */
 export const TERMINAL_ROUTE_CHANNEL_LIMIT = 256
 
-export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner-composition' | 'route-search' | 'route-channel' | 'canvas'
+export type TerminalWorkResource = 'stroke-provenance' | 'path-witness' | 'owner-composition' | 'route-search' | 'route-channel' | 'canvas' | 'cells'
 
 /** Terminal drawing exhausted one of its work ceilings. The ceilings bound the
  * size of the cell projection a diagram needs, so exhausting one is a property
@@ -48,16 +48,45 @@ export class TerminalWorkLimitError extends RangeError {
   }
 }
 
-/** Cells a terminal canvas may hold, line breaks included. A painted cell
- * costs about 950 bytes while it is drawn (a six-box chain of 2353 x 387 cells
- * peaks at 815 MB), and under a 3 GB address space drawing aborts between 1.1
- * and 1.4 million painted cells; Architecture's projection keeps the same
- * million-cell bound. */
-export const TERMINAL_MAX_CANVAS_CELLS = 1_000_000
+/** Cells a terminal canvas may hold, line breaks included: the output text
+ * certification reads (`maxOutputCodeUnits`). What drawing allocates is
+ * bounded by TERMINAL_MAX_CELL_WRITES; a sparse canvas costs little (a real
+ * diagram's 1.4 million-cell grid at padding 12 draws in under 600 MB). */
+export const TERMINAL_MAX_CANVAS_CELLS = TERMINAL_CERTIFICATION_LIMITS.maxOutputCodeUnits
 
 /** Refuse a terminal canvas of `width` x `height` cells, measured before its
- * cells are drawn: drawing it first would exhaust memory before any other
- * check runs. `limit` is what the render's canvases have left of the bound. */
-export function assertTerminalCanvas(width: number, height: number, limit = TERMINAL_MAX_CANVAS_CELLS): void {
-  if (!((width + 1) * height <= limit)) throw new TerminalWorkLimitError('canvas', limit)
+ * cells are drawn, so a canvas whose text could not be emitted is refused
+ * before any work is spent on it. */
+export function assertTerminalCanvas(width: number, height: number): void {
+  if (!((width + 1) * height <= TERMINAL_MAX_CANVAS_CELLS)) throw new TerminalWorkLimitError('canvas', TERMINAL_MAX_CANVAS_CELLS)
+}
+
+/** Cells one terminal render may place, summed over every document it draws:
+ * each candidate canvas of a routing retry, the fallback grid, width searches,
+ * box and label documents, copies and layers. Each placed cell is an
+ * allocation the render holds until the engine collects it, which under a
+ * bounded address space it may not do before the next large allocation, so
+ * the sum, not the largest canvas, is what memory follows. Under a 3 GB
+ * address space drawing failed from 3.8 million placed cells (the stress
+ * fixture's retries at padding 150) and drew at this bound in every shape
+ * tried, at most 800 MB; the release benchmark's 300-node tree places 1.9
+ * million, and real diagrams, at padding up to 12, a width bound or ASCII,
+ * far fewer. */
+export const TERMINAL_MAX_CELL_WRITES = 3_000_000
+
+let cellWrites: { count: number } | undefined
+
+/** Run one terminal render against TERMINAL_MAX_CELL_WRITES. A render inside
+ * another shares its budget. */
+export function withTerminalCellBudget<T>(run: () => T): T {
+  if (cellWrites) return run()
+  cellWrites = { count: 0 }
+  try { return run() } finally { cellWrites = undefined }
+}
+
+/** Charge `count` placed cells to the running render's budget, if any. */
+export function chargeTerminalCells(count: number): void {
+  if (!cellWrites) return
+  cellWrites.count += count
+  if (cellWrites.count > TERMINAL_MAX_CELL_WRITES) throw new TerminalWorkLimitError('cells', TERMINAL_MAX_CELL_WRITES)
 }
