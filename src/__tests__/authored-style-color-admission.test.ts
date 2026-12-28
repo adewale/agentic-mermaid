@@ -196,6 +196,12 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     }
   })
 
+  test('an authored stroke-width of 0 leaves an ER card and frame without a border', () => {
+    const svg = renderMermaidSVG('erDiagram\nsubgraph G\nA\nend\nclassDef thin stroke-width:0\nclass G,A thin')
+    const widths = svg.split('\n').filter(line => /data-id="(er-group:G:outline|entity-rect:A)"/.test(line)).map(line => /stroke-width="([^"]*)"/.exec(line)?.[1])
+    expect(widths).toEqual(['0', '0'])
+  })
+
   // These lines leave the typed body, so a rewrite drops them; verify says so.
   test.each<[name: string, source: string, reported: object]>([
     ['Requirement style', `${REQUIREMENT}\nstyle Z fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z' }],

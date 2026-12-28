@@ -3,6 +3,12 @@
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import type { ErBox } from './positioned.ts'
 
+/** The border width of a card or frame: the authored `stroke-width`, 0
+ * included, or else its own. */
+export const erBorderWidth = (paint: Readonly<Record<string, string>> | undefined, own: number): number => {
+  const width = Number.parseFloat(paint?.['stroke-width'] ?? '')
+  return width >= 0 ? width : own
+}
 /** A card's outline with its border. */
 export const erCardInk = (box: ErBox, borderWidth: number): Rectangle => {
   const half = borderWidth / 2

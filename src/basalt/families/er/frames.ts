@@ -4,13 +4,12 @@
  * browser build loads it on demand (frames.lazy.ts). */
 import { erCardinalityEnvelope, erCardinalityInk, erLabelPillInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
 import { ErRouteGeometryError } from '../../../er/errors.ts'
-import type { ErDiagram, PositionedErGroup } from '../../../er/types.ts'
+import type { ErDiagram } from '../../../er/types.ts'
 import { calculatePathMidpoint } from '../../../layout/geometry.ts'
 import { simplifyPolyline } from '../../../route-contracts.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
 import { resolveLabelContent } from '../../../shared/display-text.ts'
-import { graphClassNames } from '../../../shared/graph-classes.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, rectangleFromSize, type Rectangle } from '../../../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
@@ -18,7 +17,7 @@ import type { Direction, Point } from '../../../types.ts'
 import { type ErReach, erSelfLoopReach } from './arches.ts'
 import { entityBox, erExteriorRoute, ER_DIRECT_SPAN, erPreferredLabelBounds, erSelfLoop, type Framed, groupBox, rectBoundaryToward, subjectBox } from './geometry.ts'
 import { erCharge, erRelationshipBlock, erRelationshipStyle } from './labels.ts'
-import { ER_METRICS as M } from './model.ts'
+import { ER_METRICS as M, type ErModel } from './model.ts'
 import { erGroupBlock } from './place.ts'
 import { addGroup, addRelationship, boxAt, type ErBox, type ErLayout, moveBox, placeBox, routeOf, setCanvas, setRouteOf } from './positioned.ts'
 
@@ -35,21 +34,11 @@ export interface ErFrames {
   entry(entity1: string, entity2: string): Point[] | undefined
 }
 
-/** A frame's authored paint, its classes under its `style`, and its border's
- * width. As in Mermaid, `classDef default` styles cards alone. */
-function erGroupPaint(diagram: ErDiagram, group: ErDiagram['groups'][number]): Pick<PositionedErGroup, 'inlineStyle' | 'borderWidth'> {
-  const inlineStyle: Record<string, string> = {}
-  for (const name of graphClassNames(group.className)) Object.assign(inlineStyle, diagram.classDefs.get(name))
-  Object.assign(inlineStyle, group.inlineStyle)
-  const width = Number.parseFloat(inlineStyle['stroke-width'] ?? '')
-  return { ...(Object.keys(inlineStyle).length > 0 ? { inlineStyle } : {}), borderWidth: width >= 0 ? width : 1.5 }
-}
-
-function erGroupFace(diagram: ErDiagram, group: ErDiagram['groups'][number], style: ResolvedRenderStyle) {
+function erGroupFace({ style, framePaint }: ErModel, group: ErDiagram['groups'][number]) {
   const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
   return {
     id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}),
-    headerHeight: style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight, ...erGroupPaint(diagram, group),
+    headerHeight: style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight, ...framePaint.get(group.id)!,
   }
 }
 
@@ -57,7 +46,7 @@ function erGroupFace(diagram: ErDiagram, group: ErDiagram['groups'][number], sty
 export function deriveErFrames(layout: ErLayout, solveRoutes: ReadonlyMap<number, number>, original: (id: string) => ErBox | undefined, blocks: readonly PixelTextBlock[], work: ErGeometryWork): ErFrames {
   const { diagram, style, styleFace } = layout.model
   const interior = erInteriorCorridors(diagram, blocks)
-  const framePadding = erFrameInkPadding(diagram, blocks, style, styleFace, work)
+  const framePadding = erFrameInkPadding(layout.model, blocks, work)
   applyErGroupDirections(layout, blocks, work)
   // Frames and sibling packing hold each card's self-relationship arches.
   let loopReach: ReadonlyMap<string, ErReach> = new Map()
@@ -155,9 +144,8 @@ function applyErGroupDirections(layout: ErLayout, relationshipBlocks: readonly P
 /** A child glyph can face any side selected by the producer. Reserve its
  * actual maximum reach plus the enclosing frame stroke, with the old 20px
  * padding as a floor. Group ownership never exempts that foreign frame ink. */
-function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, number> {
+function erFrameInkPadding({ diagram, style, styleFace, framePaint }: ErModel, captions: readonly PixelTextBlock[], work: ErGeometryWork): Map<string, number> {
   const parents = new Map([...diagram.entities.map(entity => [entity.id, entity.groupId] as const), ...diagram.groups.map(group => [group.id, group.parentId] as const)])
-  const borders = new Map(diagram.groups.map(group => [group.id, erGroupPaint(diagram, group).borderWidth]))
   const padding = new Map<string, number>()
   erCharge(work, parents.size)
   for (const [index, rel] of diagram.relationships.entries()) {
@@ -168,7 +156,7 @@ function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock
       for (const [ancestor, child] of [[rel.entity1, rel.entity2], [rel.entity2, rel.entity1]]) {
         for (let parent = parents.get(child!), depth = 0; parent !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; parent = parents.get(parent), depth++) {
           erCharge(work)
-          if (parent === ancestor) { padding.set(parent, Math.max(padding.get(parent) ?? 20, corridor + borders.get(parent)!)); break }
+          if (parent === ancestor) { padding.set(parent, Math.max(padding.get(parent) ?? 20, corridor + framePaint.get(parent)!.borderWidth)); break }
         }
       }
     }
@@ -183,7 +171,7 @@ function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock
       // router's virtual endpoint, inflated obstacle, and one-pixel middle
       // clearance. Reserve those exact authorities before deriving the frame.
       const roleWidth = erRelationshipStyle(rel, styleFace)?.lineWidth ?? style.lineWidth
-      const guide = bound.right + 2 * radius + 2 * roleWidth + 3 * (style.lineWidth + .25) + 2 + borders.get(parent)! / 2
+      const guide = bound.right + 2 * radius + 2 * roleWidth + 3 * (style.lineWidth + .25) + 2 + framePaint.get(parent)!.borderWidth / 2
       padding.set(parent, Math.max(padding.get(parent) ?? 20, guide))
     }
   }
@@ -200,7 +188,7 @@ function deriveErGroups(layout: ErLayout, bottomPadding: ReadonlyMap<string, num
       ...made.slice(k + 1).filter(child => child.group.parentId === group.id).map(child => child.box),
     ]
     const pad = framePadding.get(group.id) ?? 20
-    const face = erGroupFace(diagram, group, style), { labelBlock, headerHeight } = face
+    const face = erGroupFace(layout.model, group), { labelBlock, headerHeight } = face
     const minX = members.length ? Math.min(...members.map(member => member.x)) - pad : M.padding
     const minY = members.length ? Math.min(...members.map(member => member.y)) - pad - headerHeight : M.padding
     const maxX = Math.max(minX + labelBlock.width + 20, members.length ? Math.max(...members.map(member => member.x + member.width)) + pad : minX + 140)
@@ -538,13 +526,13 @@ export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork, settl
   const { diagram, style, styleFace } = layout.model
   const blocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, blocks)
-  const framePadding = erFrameInkPadding(diagram, blocks, style, styleFace, work)
+  const framePadding = erFrameInkPadding(layout.model, blocks, work)
   const horizontal = (diagram.direction ?? 'LR') === 'LR' || (diagram.direction ?? 'LR') === 'RL'
   const reverse = diagram.direction === 'RL' || diagram.direction === 'BT'
   const topLevel = diagram.groups.filter(group => !group.parentId)
   const ordered = reverse ? [...topLevel].reverse() : topLevel
   const place = (group: ErDiagram['groups'][number], x: number, y: number): ErBox => {
-    const face = erGroupFace(diagram, group, style), { labelBlock, headerHeight } = face
+    const face = erGroupFace(layout.model, group), { labelBlock, headerHeight } = face
     const row = layout.groupBoxes[addGroup(layout, face, { x, y, width: Math.max(160, labelBlock.width + 20), height: Math.max(100, headerHeight + 20) })]!
     const pad = framePadding.get(group.id) ?? 20
     let cursorX = x + pad

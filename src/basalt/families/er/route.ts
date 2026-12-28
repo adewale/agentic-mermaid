@@ -23,7 +23,7 @@ import { erSelfLoopArches } from './arches.ts'
 import { detourErRoute } from './detours.ts'
 import { deriveErFrames } from './frames.ts'
 import { entityBox, erExteriorRoute, erPreferredLabelBounds, erSelfLoop, erSimpleRoute, groupBox, subjectBox } from './geometry.ts'
-import { erCardInk, erFrameInk } from './ink.ts'
+import { erBorderWidth, erCardInk, erFrameInk } from './ink.ts'
 import { type ErCaptionScene, erCaptionInk, erCharge, erRelationshipBlock, erRelationshipStyle, placeRelationshipLabels } from './labels.ts'
 import { ER_METRICS as M } from './model.ts'
 import { erGroupBlock, type EntitySizeMap, type ErKernelPlacement, pathPoints } from './place.ts'
@@ -168,7 +168,6 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
       for (const name of entity.className?.split(/[ \t]+/) ?? []) Object.assign(classStyle, diagram.classDefs.get(name))
       const inlineStyle = Object.keys(classStyle).length > 0 || entity.inlineStyle
         ? { ...classStyle, ...entity.inlineStyle } : undefined
-      const strokeWidth = Number.parseFloat(inlineStyle?.['stroke-width'] ?? '')
       solved.set(entity.id, child.box)
       const measured = entitySizes.get(entity.id)!
       addEntity(layout, {
@@ -180,7 +179,7 @@ export function extractErLayout(layout: ErLayout, solve: ErKernelPlacement, enti
         rowHeight: M.rowHeight,
         ...(entity.className ? { className: entity.className } : {}),
         ...(inlineStyle ? { inlineStyle } : {}),
-        borderWidth: Number.isFinite(strokeWidth) && strokeWidth > 0 ? strokeWidth : style.nodeLineWidth,
+        borderWidth: erBorderWidth(inlineStyle, style.nodeLineWidth),
         ...(entity.groupId ? { groupId: entity.groupId } : {}),
         ...measured.text,
       }, boxAt(layout, child.box))

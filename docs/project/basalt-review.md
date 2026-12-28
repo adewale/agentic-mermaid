@@ -4548,4 +4548,5 @@ reports either one written earlier. The test comment now says so.
 - Suggested change: one helper for card and frame (`>= 0`, as Mermaid draws 0), computed once per element; check G1 on the real corpus (cards change only for authored `stroke-width:0`).
 - How to confirm: the source above gives both elements width 0.
 
-Response:
+Response: fixed. `erBorderWidth` serves cards and frames and takes an authored 0;
+the model holds each frame's paint, computed once. No real diagram changes.
