@@ -4971,3 +4971,36 @@ Response:
 - How to confirm: the R58-1 parity rows pass unchanged; `FamilyLayoutResult` has no function-valued member; `er.ts` no longer calls `authoredCause`.
 
 Response:
+
+## Round 61 (pre-merge, decision 93(1)) — 2026-12-28: basalt/verify-once 09c5102a9 (decision 95(2), verify draws once) merged onto basalt-backend df207dfbc (candidate 5b8a77232, integrator's local merge); scope `git diff c47401cd8 09c5102a9`
+
+Both reviewers found sound: over the 656 real diagrams, 344 corpus sources, family examples and adversarial cases (and 825 example × look × option cells) with default, transparent, custom colours, strict, certify and hand-drawn options, every refusal agrees between a cold SVG and verify, and the SVG read after verify and `renderAndVerifyMermaid`'s SVG are byte-identical to an uncached render; at `maxTextBytes`/100 and `maxAggregateSerializationBytes`/100 and /1000, verify and the SVG flip at the same size to the character on Flowchart, State, Swimlane and AgentFlow sources (ids, labels, CJK, `<br/>`, markdown, entities, notes, subgraph titles, accTitle/accDescr, colours, shadow, interactive, idPrefix); a verify-first process and a cold process agree on 528 cells; verify draws once; no verify code, ok value or certificate status changed, only certificate content as the commit states; of the checks now Scene-only, the final output security gate still runs `applyOutputSecurityPolicy` on the bytes emitted, the role ledger is bookkeeping with no effect on output, and neither reviewer could build a drawing the old verify refused and the new one passes; strict, sketch, external-family and ER-over-capacity requests take the same Scene path for verify and the ordinary request; Scene validation is 3.9% of verify's self time; `src/basalt` untouched. Three findings, all survived cross-examination.
+
+### R61-1. Important. No test protects verify's new production path: reverting this change's own guard fails no test but breaks verify on 65 real diagrams
+
+- Where (5b8a77232): `src/scene/scene-validation-core.ts:1021` (the `!state.direct` guard); `src/__tests__/children/basalt/self-identity.ts:62` (runs `verifyMermaid` and discards the result); `src/__tests__/fc-seed.preload.ts:22` (the unit preload switches Scene assertions on, so in-process verify takes the Scene path).
+- Claim: verify now draws directly with crossChecks for every family with a direct producer, a combination this change introduced; removing only the `!state.direct` term makes verify report INTERNAL_ERROR ("a part drawn as several elements must be inside a semantic group") where the SVG renders on 65 of the 656 real diagrams and 40 of 825 example cases, yet the 14 test files that switch assertions off all pass. A regression of the contract's named disproof (verify refuses what render draws) would ship green. Introduced (the path is new); related to R16-2.
+- Evidence: both reviewers (the integrator did not rerun the 14 files; one reviewer's `bun test` could not load fast-check in its worktree).
+- Suggested change: `self-identity.ts` records `error: true` when verify reports RENDER_FAILED or INTERNAL_ERROR, so `pipeline-self-identity.test.ts` (which asserts no row has an error) enforces "verify agrees with render" on the production path; make sure its inputs include a Flowchart shape drawn as several elements (`procs`, `docs`, `cyl`).
+- How to confirm: with the guard reverted, the amended test fails (6 of its 20 sample diagrams and `fixture/mermaid-examples-state-order.mmd` fail verify); it passes on the candidate.
+
+Response:
+
+### R61-2. Minor. With `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, verify passes and keeps a Flowchart SVG that the ordinary SVG refuses at a byte budget
+
+- Where (5b8a77232): `src/agent/verify.ts:447-453` (`keepVerifiedOutputs` skips keeping only for strict); `src/graphical-staging-policy.ts:20` (Basalt's Flowchart/State writer steps aside for `sceneChecksRequested`, not for the switch; Swimlane and AgentFlow do step aside); comments at `src/scene/assertions.ts:42-46` and `src/scene/positioned.ts:74-80`.
+- Claim: under the switch, verify's drawing is a Scene without the text-bytes and aggregate-serialization budgets while the ordinary Flowchart SVG is Basalt's budgeted writer; with `maxTextBytes`/100 and 8 labels of 2,600 characters, the uncached SVG refuses "scene text bytes", verify returns `ok: true`, and a later `renderMermaidSVG` returns the kept 54,950-byte SVG. Reachable only with the switch (every unit-test process sets it). Present at the base (the deleted second drawing also skipped the check under the switch); the new comments state wrongly that under the switch the ordinary request lowers a Scene.
+- Evidence: both reviewers.
+- Suggested change: `keepVerifiedOutputs` keeps nothing when `ordinarySceneAssertionsEnabled(request)`, and the switch's documentation says verify's verdict can differ from Basalt's writer at byte budgets under it; correct the comments. (Making Flowchart and State step aside under the switch would also close the verdict, but would move unit tests further from how the package draws, R16-2.)
+- How to confirm: a child-process case with the switch at `'1'` on the divided-budget source: `verifyMermaid(over)` then `renderMermaidSVG(over)` refuses with "scene text bytes", like the uncached SVG.
+
+Response:
+
+### R61-3. Minor (design). verify's mark now has one job, but the staging rule, three predicates and two comments still say verify needs a lowered Scene
+
+- Where (5b8a77232): `src/scene/assertions.ts:31-48` (`sceneAssertionsEnabled`, `sceneChecksRequested`, `ordinarySceneAssertionsEnabled`); `src/graphical-staging-policy.ts:13-21`; `src/graphical-render.ts:364-366` (`retainVerifiedSvg` comment says verify's certificate differs in viewport); `src/__tests__/helpers/basalt-public.ts:23-27` (stubs two predicates for one fact).
+- Claim: verify, `renderAndVerifyMermaid` and the certificate re-render draw on the positioned path and never reach `graphicalStagingEligible`, so its verify half is dead (never reached over 825 cases, 656 real diagrams and 316 tests); its strict half is live and needed. The viewport half of the `retainVerifiedSvg` comment is now false (only `operations` differs). Dead branch present; the false reasons introduced.
+- Suggested change: staging tests `layoutSafety === 'strict'` directly (plus the switch, per R61-2's resolution); delete `sceneChecksRequested`; rename `ordinarySceneAssertionsEnabled` for what it decides; correct the comments; the helper stubs one predicate.
+- How to confirm: typecheck; outputs unchanged on the same probes; the helper needs one `spyOn`.
+
+Response:
