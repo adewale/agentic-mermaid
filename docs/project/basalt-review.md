@@ -5105,3 +5105,36 @@ Response:
 - How to confirm: in `a trailing comment is kept by the writer`, the AgentFlow source above writes `%% c` before `%% e` and `a --> b`; the Flowchart source keeps `%% c` in place. Both fail at ea4ffdb96.
 
 Response:
+
+## Round 64 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover 4943c5661 (R62-1..4 answered: per-family statement table replaced by family-reader hooks; class-body `accTitle:` members) merged onto basalt-backend a0102f5d7 (candidate 9d272d735, integrator's local merge); scope `git diff 7312e750b 4943c5661 -- src docs CHANGELOG.md`
+
+Both reviewers found sound: 656 real and 271 docs-corpus SVG and ASCII renders byte-identical to the base; colonless `accTitle`/`accDescr` lines in about 25 families against Mermaid 12.2.0, with no statement reader accepting a line Mermaid rejects so as to drop a title silently (State `accTitle style` cosmetic); State `accTitle Sales (2024): up` read as states, as Mermaid does; leading comments, `%%{init}%%`, frontmatter and blank lines before the header; Class `accTitle:`/`accDescr:` members beside a real title through the writer, `mutate`, `mutatePreservingSource` and member edits, `accDescr {}` in a body, namespaces and generic classes; 17 packed Sequence cases (entities, `#`, `%%`, `rect #fff;`, `accDescr {…}`); C4 nested and escaped quotes, multi-line `$tags`, unclosed strings (R62-3 cases fixed); no reader throws out of normalization; every family that had a table entry declares a reader; readers run only on lines that could be directives; mid-line word boundaries agree with Mermaid on 39 prefixes; the changed tests still protect their claims; `src/basalt` untouched. Three findings, all survived cross-examination.
+
+### R64-1. Important. Every Class parse reads the class statement tree once more, though no real Class diagram has a line for that read to serve
+
+- Where (9d272d735): `src/class/parser.ts:688-711` (`classDirectiveEnds`, which returns early only when no line holds `{`), called unconditionally at `src/class/parser.ts:126, 870, 1046` and `src/agent/class-body.ts:792, 899, 1368`; the registry contract at `src/agent/family-registry.ts:354-356` says `directiveEnds` is "read only for a source that holds one of those words".
+- Claim: for any Class source with a body, the hook runs a full `readClassStatements` whose extents only change which lines are tested as directives; with no `accTitle`/`accDescr` word no line can be a directive, so the read is pure cost. It also defeats the scope-free fast path in `classStatementEnds` (`:651-657`). Introduced by 0a95f6979.
+- Evidence: reviewer B (counting preload): `readClassStatements` calls for a 9-line class diagram with two bodies, parse 2 → 4, verify 11 → 19 (31 with `accTitle: Pets`). Over the 38 real Class diagrams (17 with `{`, 0 with an accessibility word): parse 113 calls against 79, cold render 72 against 38; `classDirectiveEnds` 2.28 ms a pass against 0.28 ms for `classStatementEnds`, about 21% of Class parse time; with the guard below, counts return to 2 and 11. Reviewer A confirmed the missing guard by reading and found no output change.
+- Suggested change: no read is made for a question the source cannot raise: `classDirectiveEnds` returns `classStatementEnds(lines)` unless some line matches `/acc(?:Title|Descr)/i` (and see R64-3: take body extents from the tree the parser already builds).
+- How to confirm: `readClassStatements` is called 2 times per `parseRegisteredMermaid` and 11 per `verifyMermaid` on the plain class diagram (4 and 19 at 9d272d735).
+
+Response:
+
+### R64-2. Minor. A caller's parser observation now receives events from the statement-reader probes: statements and nodes the diagram does not contain, at the wrong lines
+
+- Where (9d272d735): `src/shared/statement-reader.ts:8-35` (`readOr`, `readsAlone`, `readsTreeNode`), called from `src/shared/accessibility-colon.ts:37-38` during normalization (`src/mermaid-source.ts:687`); `src/c4/parser.ts:405-416` (`c4DirectiveEnds` re-runs `statements()`); module-level `active` scope at `src/shared/parser-observation.ts:32`.
+- Claim: `docs/api-advanced.md` ("Observe a built-in parser") promises the parser's actual consumed statements and builder writes. Normalization now parses made-up fragments (`flowchart\n<line>`, `kanban\ncolumn\n  <line>`, `mindmap\nroot\n  <line>`) inside the caller's scope, so the observer gets events for text not in the diagram, with fragment line numbers; C4 repeats its statement events on any diagram with an accessibility line, colon or not. Drawing, typed body and verify are unchanged; internal observers use non-normalizing parses. Introduced by 0a95f6979.
+- Evidence: both reviewers: `flowchart TD\nA --> B\naccTitle Sales` 19 events (two `add-node "accTitle"`) against 9 at 7312e750b and 9 with the colon; `kanban\n  Todo\n    a\n accTitle Sales` 15 against 5 (`add-column "column"`, `add-task "accTitle Sales"`); C4 with `accTitle: Sales` 78 against 48 (reviewer A's source: 27 against 17).
+- Suggested change: normalization-time reads run with observation suspended (one helper in `parser-observation.ts` that saves and clears `active`); with R64-3 there are no fragment parses left, but the suspension is still needed so a family's own read is not observed twice.
+- How to confirm: a `parser-observation.test.ts` row: under `withParserObservation`, the colonless Flowchart and Kanban sources give the same events as with the colon, and the C4 source gives the same count as at 7312e750b.
+
+Response:
+
+### R64-3. Minor (design). Four hooks are views of one reader result; Class answers them with three reads, and Sequence packing is still hard-coded beside its hook
+
+- Where (9d272d735): `src/agent/family-registry.ts:345-362` (`statementEnds`, `statementGroups`, `directiveEnds`, `statementSpans`, `statementReader`); Class `src/svg-family-hooks/class.ts:14-17` (a scan, a full tree read, and a per-line read); ER `src/er/parser.ts:850-858` (answers from one read); C4 `src/c4/parser.ts:407-416`; `src/mermaid-source.ts:706-708` (`sequenceDiagram` header match and a direct `splitSequenceStatementLines` call, next to `statementSpans`).
+- Claim: how far a statement runs, where each packed statement starts and whether a line is the family's own are fields of one result, the family reader's statements over the source; splitting them across hooks lets a family read its grammar several times for one question and leaves the old Sequence special case in the shared normalizer. The three hooks were introduced by 0a95f6979; the Sequence special case was already present.
+- Suggested change: one optional hook, `statements(lines) → Array<{ line, column, endLine, own }>`, computed once per source by the family's own read (Class from its statement tree, as ER does), with directive ends, packed spans and the statement test derived in `accessibility-colon.ts`; `normalizeSource` asks the descriptor for spans instead of matching `sequenceDiagram`. Together with R64-2's suspension this closes R64-2 by construction.
+- How to confirm: `src/mermaid-source.ts` has no `sequenceDiagram` match for accessibility; a Class verify with `accTitle: Pets` makes one tree read per normalization.
+
+Response:
