@@ -556,7 +556,7 @@ revision. A lane reports each as passed, failed or not run.
 | G4 determinism | Byte-identical output across repeated runs and across Bun, Node and Chromium. Each pipeline gives identical bytes and receipts with itself: repeated renders, cold and warm caches; different call orders, including layout, `verify` and PNG before SVG; and after a caller writes to returned values (decision 25). |
 | G5 peers | Trident completions, Drawing Correctness and Fidelity counts are not below the baseline candidate's. |
 | G6 quality | `quality:impact --base <baseline>` and `bun run track` show no regression on real diagrams. |
-| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). Decisions 34 and 43 amend (a): no diagram may be confirmed slower than 1.15 after re-timing, and for the eight families of decision 41 the 95% interval must include or lie below 1.00 (level is enough); Flowchart and State keep the interval wholly below 1.00. |
+| G7 speed | Measured through the public API on the family's real diagrams, both pipelines timed in one process with an A/A control in the same run (decision 13). For Flowchart and State, whose old path decision 71 deleted, the current pipeline is the pinned reference `5ba757a3d` (decision 78) loaded from its own checkout into the same process, so the ratio is head ÷ reference (decision 87). (a) New renders (caches off), in per-thread CPU time (decision 27): Basalt ÷ current pipeline below 1.00, with its 95% interval wholly below 1.00, and no real diagram slower than the run's A/A band in each of two runs, while no self-against-self ratio is beyond it in both (`cold.mjs paired cold corpus`, run twice, then `cold.mjs paired-both`). The tool times both paths twice per round in a seeded shuffled order (decision 16), with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (this thread only, nanosecond steps), and sizes rounds to about 100 ms per arm, at least 5. Per diagram it takes the median over rounds of each round's ratio; the band is the 95th percentile of \|log(public ÷ public again)\| over diagrams, so one run alone puts about 2.5% of self-against-self ratios beyond it. Wall-time figures are reported under `wall` and are not the gate. At `875038e4b` two corpus runs read 1.026 (1.018–1.035) and 1.029 (1.022–1.036), A/A 0.998 and 1.000, band 1.095 and 1.091; 10 diagrams were slower in both runs and no self-against-self ratio was beyond the band in both, so G7(a) is not met. Each run took about 3 minutes. (b) Repeat renders of the same source (caches on): no slower than the current pipeline beyond the A/A band. The ratio to Mermaid 13 is reported with every cutover and is not a condition of it. Every G7 report also gives the cost both pipelines pay, which G7 cannot see: Basalt and the current pipeline against `9dd3e47` and Mermaid 13 through the public API, and the shares of request resolution, parse and layout-input preparation (owner, 23 December 2026). Decisions 34 and 43 amend (a): no diagram may be confirmed slower than 1.15 after re-timing, and for the eight families of decision 41 the 95% interval must include or lie below 1.00 (level is enough); Flowchart and State keep the interval wholly below 1.00. |
 | G8 payload | Compressed startup and lazy payloads within the ceilings in `scripts/build/browser-lazy-budgets.json` (raised 20% by decision 16), measured on the actual request graph (`bun run check:browser-lazy`). The synchronous bundles (the ESM entries index, ascii and svg, each with the chunks it imports statically, and the browser IIFE), built from the published tsup configuration and gzipped at level 9, stay within 120% of their size at the pre-Basalt tree 9dd3e47 (`bun run check:browser-sync`; decision 16). |
 
 **Programme target** (owner decision, 21 December 2026). The ideal is Agentic
@@ -1350,8 +1350,11 @@ held families it is per-render overhead outside layout.
     - The colour caches and the normalized-source cache stay, because they
       measurably pay. Marker facts and the text caches may move to request
       scope if that measures no worse.
-    - A layout or `verify` call followed by an SVG render of the same text
-      no longer shares geometry.
+    - A layout call followed by an SVG render of the same text no longer
+      shares geometry. Amended at the agent-step merge (decision 92(1)): a
+      `verify` keeps its SVG and layout JSON in the output cache for the
+      outputs its surface's later calls read, so an agent's verify, SVG and
+      layout JSON lay the source out once.
     - G7(b) compares two output-cache hits, for every family, including
       those served by staged producers.
 22. Fix a layout crash outside Basalt (owner decision, 23 December 2026).
@@ -1436,14 +1439,13 @@ held families it is per-render overhead outside layout.
 26. How the work runs to the cutover (owner decision, 23 December 2026).
     - **Local CI.** One sub-agent acts as CI. GitHub CI is not used for this
       work. It runs the local equivalent of CI's required jobs, the full unit
-      suite and the `unit-basalt` mode included, on every integration
+      suite included (once: decision 89 removed the second mode), on every integration
       candidate, and reports new and fixed failures against the last
       `basalt-backend` baseline. A candidate is pushed only when it adds no
       failure.
     - **Lanes prove their work.** Before reporting, a lane merges the current
       `basalt-backend` and runs the lane check script. The script runs
-      typecheck, lint, the corpus digest, and every related test file in
-      both modes.
+      typecheck, lint, the corpus digest, and every related test file.
     - **Critical path first.** The cutover order is:
       1. G7(a), including the fixed per-render cost on small diagrams;
       2. measuring the combined head;
@@ -2494,6 +2496,22 @@ drawn refuses the render (with `font-size` on space blocks and ER's width fallba
 admission, the config-warning store, and cross-candidate `LayerReuse` (with the dual-candidate
 investigation).
 
+The cache design's rules 1-6, as adopted in (7) (perf log row 16; recorded here because the
+design report was not tracked):
+1. Across renders, keep only work derived from constants, theme and options, in bounded stores
+   each shown to pay on the 117 solver diagrams with twin builds. Diagram content crosses renders
+   only in the output cache.
+2. Work repeated within a render is request-scoped (`RequestLocalMap`) or held by its owning
+   object; a cache whose hits are all within one render must not outlive it.
+3. A store whose key costs about what it saves is deleted, not tuned. No new store without an
+   off-arm measurement.
+4. Prefer construction to lookup: resolve one palette record per request (colours, variables,
+   resolutions, colour phase, inked tones, markers) and pass it to the writers; keep records in
+   one LRU by palette value with coherent eviction.
+5. Constants are built lazily inside the timer (the default-shell pattern), never at import.
+6. Order independence is checked mechanically: all-off and shuffled-order digests over the looks
+   matrix.
+
 **88. LayerReuse goes; the integrator answers the clear open questions (26 December).** The
 owner approved deleting the cross-candidate `LayerReuse` (ELK layering reused between
 placement candidates): two measurements found it buys nothing (cache design: 0.981 with it
@@ -2512,6 +2530,187 @@ an edge by the id the SVG, layout JSON and ASCII use, as one small batch, since 
 disagreeing is an invariant bug; (6) the two-hourly perf check adds the repeat-render
 comparison against the reference (`cold.mjs paired warm corpus`). Left with the owner: how
 an invalid style value that applies to nothing drawn is treated.
+
+**89. The owner's yeses of 26 December, about 23:55 UTC ("Yes to all, fix pele-3 first").**
+(1) ER's compatibility work charges are deleted with the limit outcomes the ER lane listed:
+no real diagram changes; over 7,224 generated ER sizes, 62 refused at the route work limit now
+draw and 8 still-refused ones change from the label limit to the route limit (decision 87,
+item 6). (2) Planner-native route proofs: the next round fixes pele-3 (its under-title runs and
+crossings, its certification downgrade and its second render) before adoption of
+skip-with-construction comes back to the owner (decision 75). (3) The construct lane's two
+decision-88 branches (`basalt/layer-reuse`, `basalt/edge-names`) are pushed. (4) The internal
+'current' graph-kit selection and its unit mode are removed; one focused test keeps the
+agreement of Basalt's staged SVG writer and the Scene drawing over the real diagrams, since
+both stay live. (5) An authored style value Agentic Mermaid cannot use is refused in every
+output when it applies to something drawn, and drawn with a `verify` warning when it applies
+to nothing drawn (an unused `classDef`, a style for a missing node, `font-size` on a space
+block); ER's width fallback refuses as before. (6) Edges without an author's id are named one
+way across SVG, certificates, layout JSON, ASCII and `verify`.
+
+**90. The owner's yeses of 27 December, about 02:00 UTC ("Yes to all 3").** (1) Two
+typed-editing defects the real-usage benchmark found on real diagrams are fixed, each with a
+regression test at its owning boundary: an added Class member such as `+status: String` is
+written as `Name : +status: String`, which Mermaid 12.2.0 and 13 reject (the block form
+parses), and Gantt diagrams with `dateFormat HH:mm` (`gantt.md#4`, `#5`) refuse every typed
+edit. (2) Planner-native route proofs get one more round before adoption returns to the owner:
+merge batch 10 and re-qualify, then make the plan merge a fan's ends only where it can prove
+the shared trunk clear, as the house bundler does (pele-100, v13-674, mermaid-rs-renderer-29).
+(3) The construct lane's `basalt/layer-reuse` and `basalt/edge-names` are pushed (the lane
+asks the owner in its own session).
+
+**91. The owner's instruction of 27 December, about 14:00 UTC ("Fix the Mindmap reader as part
+of our strategy of correctness by construction").** Our Mindmap reader refuses the writer's own
+output for a quoted label ending in a backslash: `root((a)\)` is written `root("(a)\")`, which
+Mermaid 12.2.0 reads as a rounded node labelled `(a)\`, but our reader takes `\"` as an escape
+and never closes the quote (review round 42, R42-1). The fix gives the reader and writer one
+definition of a quoted label (Mermaid's: a quote, any characters but a quote, a quote; the writer
+already encodes a literal quote as an entity), so what the writer emits reads back by
+construction rather than by a round-trip check.
+
+**92. The owner's acceptance of 27 December, about 14:00 UTC ("I accept your recommendations"),
+of the integrator's recommendations then open.** (1) The agent-step fix (`basalt/agent-step`:
+`verify` keeps its SVG and layout in the output cache only inside a keeping scope opened by the
+library, MCP and local Code Mode surfaces) is merged once CI machine 2 qualifies it, and decision
+21's consequence is amended at that merge. (2) Caching positioned layouts for Code Mode is not
+studied again. (3) The local MCP render child no longer gives false `RENDER_MEMORY_LIMIT`
+refusals after many calls (also on Main), for example by retiring the child between calls when
+its RSS is high. (4) R38-2, option A: ER's `chargeInkSort` is deleted and comparisons alone are
+charged; 594 generated ER sizes go from refused to drawn, 373 change limit name, none go from
+drawn to refused, real diagrams unchanged. (5) G8 gains a ceiling on sequential download levels
+per family. (6) State pages, and only those, fetch ELK early. (7) Planner-native route proofs stay
+unmerged on their branch and stop. (8) Decision 87 item 7 is amended: the normalized-source store
+is kept (deleting it makes exact repeats 3.29x slower, 9.67x with their own configuration, and
+rule 3 keeps a store that pays), and the palette record is the small version, folding
+`resolvedColorsCache` into the existing palette record (palette lookups are 0.08% of default
+render time, so the full record would only simplify). (9) `am verify` verifies the source text,
+as MCP `verify` does, so the verify surfaces agree. (10) Block's reader and renderer agree on a
+`;` after the `block` header (the renderer draws a block named `;`, the typed parser drops it),
+following Mermaid 12.2.0's reading. (11) `classDef default` styles every node in Flowchart, State
+and Agentflow, as in Mermaid, once confirmed against Mermaid 12.2.0
+(`eval/layout-compare/fixtures/mermaid-6131.mmd` uses it). (12) The Gantt today-marker's three
+numeric properties are admitted by one checker (`validatePaint`) instead of the character
+sanitizer first: `stroke-width:-2`, `opacity:0.5!`, `stroke-dasharray:5 5 !` and
+`stroke-width:3px!important` become refusals, and `opacity:.5` and `stroke-width:+2` draw as in
+Mermaid. (13) Not done: families do not refuse more style values once used than they do today
+(a used `font-weight:heavy` still draws without it), and marker values the safety filter strips
+stay dropped with a warning. The construct lane's pushes still need the owner's yes in that
+lane's own session.
+
+**93. How the lanes, review and measurement work together (owner, 27 December, about
+21:00 UTC: "Do all 7 suggestions").** The integrator listed seven changes after review
+rounds 41-43 each found defects in work merged hours earlier, a lane's checks missed a
+Mindmap content loss that a generated-input differential found, a finished fix waited on
+one CI machine's serial queue, and two of the integrator's own recommendations rested on
+unchecked premises. Adopted:
+1. A lane change to how a family's source is read or written is reviewed on the lane head
+   before it merges; the scheduled round then covers what merged since.
+2. Such a lane runs `eval/basalt/ci/reader-diff.ts` (base `origin/basalt-backend`,
+   candidate its head; generated mutations of real diagrams, checked against Mermaid
+   12.2.0) before pushing and reports each invariant class with its count.
+3. A candidate merges once its correctness checks pass on the exact head offered: the
+   full unit suite and the answer-equality sets. Call-order and other timing runs follow
+   the merge as confirmation, and a timing that fails reverts it. (On 27 December the
+   agent-step candidate failed its unit suite, so it is held regardless.)
+4. The timing machine publishes its results to a results-only branch, as the perf check
+   does; a remote session's new branch still needs the owner's yes typed in that session.
+5. Before putting a recommendation to the owner, the integrator checks any Mermaid premise
+   against the pinned 12.2.0 reference and the recommendation against the open decisions,
+   and updates "Resume here" in the progress log at every merge.
+6. Rules and choices that bind a lane live in the repository (this plan, the lane rules,
+   the review log); a message names the file and commit, and the lane's report quotes the
+   commit it read.
+7. The hourly watch reads each lane's state (active, waiting for CI, done, held), so a
+   finished or waiting lane is not reported stale or dead; the expected corpus digest lives
+   once, as `FROZEN` in `eval/basalt/ci/lane-check.sh`, and a change meant to alter output
+   updates it in the same commit, naming the real diagrams that changed.
+
+**94. The open questions with obvious answers (owner, 28 December, about 03:00 UTC: "Are
+there any obvious correct answers? If so choose them").** The integrator chose those that
+follow from CLAUDE.md's rules or an earlier decision, after checking each Mermaid premise
+against the pinned 12.2.0 source (`1fb7869866dd`):
+1. `classDef default` stays in State, with the `verify` warning that Mermaid 12.2.0 rejects
+   the line there (write strictly, read generously, warn); this is the current behaviour.
+2. Use Case takes `classDef default` as Mermaid 12.2.0 does: `usecaseDb.ts` applies
+   `default` before a node's own classes.
+3. Withdrawn (premise wrong; corrected the same hour): the safety filter no longer exists.
+   6f2b51e0d removed it under 92(12), so `calc(...)`, `-5px` and quoted today-marker values
+   are refused, like `stroke-width:-2`, and 92(13)'s "stay dropped" no longer describes the
+   code. Today's behaviour (refuse, per 92(12)) stands until the owner chooses between it and
+   dropping every undrawable marker value with a warning.
+4. The silent style-line losses (Requirement `style` and `class`, ER `class`, Swimlane and
+   Agentflow `linkStyle` past the last link; 0 of 656 real diagrams) are fixed as one change:
+   silent content loss is an invariant break whatever the input.
+5. The invariant breaks `reader-diff` found on generated input are fixed as one change at
+   their owning readers and writers: Treeview writer output Mermaid rejects, the Mindmap
+   multi-line markdown label our reader refuses after writing, the Agentflow round trip that
+   changes the diagram, the Swimlane `classDef` the renderer draws and the typed parse
+   refuses, and the Agentflow renderer's TypeError on a broken `flow` header. The 86 Mermaid
+   rejections drawn without a warning are counted by cause first (no code until counted);
+   Block reading a trailing `%%` as a comment, where Mermaid reads two blocks, is recorded in
+   `docs/project/divergences.md`.
+6. Basalt's internal invariant failures throw one engine error class that the error-origin
+   rule attributes to the engine, so `verify` reports `INTERNAL_ERROR` rather than blaming
+   the source (R46-1; no real diagram or generated mutant reaches one today).
+7. The perf check re-times each diagram it flags beyond the A/A band with 40 rounds before
+   counting it (27 December: `mermaid-6337` flagged at 1.12 twice, 0.86 on 40 rounds).
+8. After agent-step merges, a lane profiles the agent step that reads both receipts (Node
+   real-usage: 0.91 of Main's speed, Architecture 0.67, State 0.76).
+Left with the owner: whether `verify` keeps its second drawing (about 10% of a `verify` on
+its own) or the Scene validator charges both byte budgets (which would refuse hand-drawn and
+strict-safety renders at the limit that draw today); the integrator's recommendation is a
+third way, `verify` reporting the refusal its ordinary drawing already finds, so `verify`
+and the render agree at no new cost. The owner's yes in the construct lane's and the timing
+machine's own sessions is still needed for their pushes.
+
+**95. The owner's yeses of 28 December, about 10:00 UTC ("Yes to the timing machine" and "Yes,
+record them and assign them").** (1) The timing machine may push later timing runs to
+`basalt-timing-results` without asking each time: results files only, that branch only, no
+force-push. (2) `verify` draws once (option C): the drawing `verify` makes is charged every
+budget the ordinary drawing is, so it is the ordinary drawing, and the second drawing added by
+`f3a8bc2fe` to decide whether verify may keep its outputs is deleted. Evidence: over the 656
+real diagrams, `verify` alone went from 1.02 to 1.15 of the pre-merge base at `f3a8bc2fe` and
+nowhere else, and is level with keeping off; the commit adds 655 ordinary drawings to `verify`,
+the both-receipts step and local Code Mode. Where the ordinary drawing would refuse, `verify`
+reports that refusal. (3) An ER declaration or relationship naming a subgraph is the subgraph,
+as Mermaid reads it; attributes on such a declaration are reported, not drawn (as merged at
+`21c793e97`). (4) Swimlane and AgentFlow report source Mermaid 12.2.0 rejects with
+`UNSUPPORTED_SYNTAX`, using each family's own Mermaid grammar, checked against the pinned
+reference, not Flowchart's rules (AgentFlow's lexer reads `%%` and `%` differently). (5)
+Byte-bounded lazy certification waits for the decision 94(8) profile; no prototype before it.
+(6) `verify` reports an ER name `accTitle` or `accDescr` written unquoted, which Mermaid
+rejects. The today-marker stays as decision 92(12) left it.
+
+**96. The scene-assertion switch keeps Basalt's writer (owner, 28 December, about 22:00 UTC:
+"Correct", to the integrator's answer on R61-2).** With the test-only switch
+`AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, Flowchart and State keep drawing through Basalt's writer.
+The switch exists to check scenes on the path that ships; the R61-2 defect (verify kept an SVG
+the writer refuses) is closed because verify keeps nothing while scenes are checked, and with
+the switch on every answer matched the base, certificates included (CI machine 2, 28 December).
+
+**97. Which held families move to Basalt, and the remaining work (owner, 28 December, about
+22:15 UTC: "Would any of these families be faster if they were on Basalt? If so make the
+switch. Finish the rest of the work and plug in your own answers whenever there's an obvious
+correct answer.").** (1) Only Requirement of the 23 held families lays out through ELK layered
+(`src/requirement/layout.ts`), the path Basalt's graph kit replaced for Class and ER; over its
+9 real diagrams, cold, layout is 40.7% of a render and ELK 24.7%. It is ported to Basalt with
+today's geometry, and switches by default only if the twinned timing interval is below 1.00
+with no diagram beyond the A/A band and payload inside the G8 ceilings; otherwise the negative
+result goes to the programme log. The other 22 have no graph layout for Basalt to replace and
+stay held under decision 74; shared-stage gains reach them anyway. (2) Integrator's answers:
+byte-bounded lazy certification (95(5)) is not prototyped: the decision 94(8) profile put the
+whole verify, receipts and Code Mode slowdown on verify keeping, which decision 95(2) removed
+(receipts 1.009 [0.96, 1.06] of Main afterwards), with certification counts unchanged, and paint
+certification is at most 0.1% of a cold Class or ER render; it returns only if a profile shows
+certification costing a real step. The deferred findings that are not invariant breaks
+(Flowchart `end.x`/`end%%`, Flowchart and Swimlane quote pairing, Swimlane `end%% c`, Journey
+`taskFontSize`, `mermaid-ascii-56`, ER packing) stay deferred under the real-input rule. G5/G6
+run on the timing machine; the real-usage harness times every MCP step. Merging `basalt-backend`
+into `main` is the owner's call. Outcome of (1), 28 December: no switch. Over the 9 real
+diagrams layout is 40.5% of a cold render (layered kernel 75% of the ELK stage, its JSON
+boundary 17%); a port that keeps today's geometry still runs the kernel, measures the text and
+draws the same thing, so it could remove at most the JSON boundary, about 4% of a render, below
+the twin harness's resolution, and ER's identical-output port measured 1.03 at cutover. So
+none of the 23 held families would be faster on Basalt (programme log row 23).
 
 ## 11. Sources
 

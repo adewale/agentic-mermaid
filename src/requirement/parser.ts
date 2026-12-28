@@ -5,8 +5,8 @@ import { RequirementDb as Database, Relationships, type RequirementDb, Requireme
 import { syntaxError } from './errors.ts'
 import { tokenize } from './lexer.ts'
 import { T, TOKEN_NAMES } from './tokens.ts'
-import type { RequirementBody } from './types.ts'
-import { checkedAuthoredStyle, parseStyleProps } from '../shared/style-props.ts'
+import type { Requirement, RequirementBody, RequirementElement } from './types.ts'
+import { checkedAuthoredTextStyle, mergeStyleProps, parseStyleProps } from '../shared/style-props.ts'
 
 // What the keyword tokens stand for, from REQUIREMENT to TRACES in token order.
 const VALUES: readonly string[] = [
@@ -37,22 +37,35 @@ function isStylePart(t: number): boolean {
 }
 export interface RequirementStyleDirective { prefix: string; styles: string[] }
 
+/** A card's admitted style: every class and `style` that applies to it, merged
+ * in the order they apply. A card nothing styles has no entry. */
+export type RequirementStyles = ReadonlyMap<Requirement | RequirementElement, Readonly<Record<string, string>>>
+
 export function parseRequirementDiagram(input: string | string[], onStyle?: (directive: RequirementStyleDirective) => void, onRequiredLineBreak?: (offset: number) => void): RequirementBody {
+  return readRequirementDiagram(input, onStyle, onRequiredLineBreak).body
+}
+
+export function readRequirementDiagram(input: string | string[], onStyle?: (directive: RequirementStyleDirective) => void, onRequiredLineBreak?: (offset: number) => void): { body: RequirementBody; styles: RequirementStyles } {
   const authored = Array.isArray(input) ? input.join('\n') : input
   const source = authored.replace(/^[^\S\r\n]*requirement[^\S\r\n]*(?=\r\n?|\n|$)/i, 'requirementDiagram')
   const headerDelta = source.length - authored.length
   const db = new Database()
   parseRequirement(source.endsWith('\n') ? source : source + '\n', db, onStyle, onRequiredLineBreak ? offset => onRequiredLineBreak(offset - headerDelta) : undefined)
-  for (const definition of db.classes.values()) checkedAuthoredStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`)
-  for (const [id, styles] of db.authoredStyles) {
-    checkedAuthoredStyle(parseStyleProps(styles.join(',')), `style ${id}`)
+  const cards = [...db.requirements.values(), ...db.elements.values()]
+  for (const definition of db.classes.values()) checkedAuthoredTextStyle(parseStyleProps(definition.styles.join(',')), `classDef ${definition.id}`, () => cards.some(card => card.classes.includes(definition.id)))
+  for (const node of cards) checkedAuthoredTextStyle(parseStyleProps((node.directStyles ?? []).join(',')), `style ${node.name}`)
+  // An unknown target stops applying the rest of its target list, so only
+  // the declarations a card holds reach the drawing.
+  for (const [id, styles] of db.authoredStyles) checkedAuthoredTextStyle(parseStyleProps(styles.join(',')), `style ${id}`, () => cards.some(card => card.name === id && card.directStyles?.join(',') === styles.join(',')))
+  // Each list was admitted above with its class or card, so a merged value was.
+  const records = new Map<string[], Record<string, string>>()
+  const record = (styles: string[]): Record<string, string> => {
+    let props = records.get(styles)
+    if (!props) records.set(styles, props = parseStyleProps(styles.join(',')))
+    return props
   }
-  // An unknown target stops applying the rest of its target list, so the
-  // effective node declarations can differ from the final authored ones.
-  for (const node of [...db.requirements.values(), ...db.elements.values()]) {
-    checkedAuthoredStyle(parseStyleProps((node.directStyles ?? []).join(',')), `style ${node.name}`)
-  }
-  return {
+  const styles = new Map([...db.applied].map(([card, lists]) => [card, mergeStyleProps(...lists.map(record))]))
+  return { styles, body: {
     kind: 'requirement',
     direction: db.direction as RequirementBody['direction'],
     requirements: [...db.requirements.values()],
@@ -62,7 +75,7 @@ export function parseRequirementDiagram(input: string | string[], onStyle?: (dir
     title: db.title,
     accessibilityTitle: db.accTitle,
     accessibilityDescription: db.accDescr,
-  }
+  } }
 }
 export function parseRequirement(src: string, db: RequirementDb, onStyle?: (directive: RequirementStyleDirective) => void, onRequiredLineBreak?: (offset: number) => void): void {
   const { types, texts, starts } = tokenize(src)

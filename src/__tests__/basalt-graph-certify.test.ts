@@ -170,7 +170,7 @@ describe('Basalt actual emitted marker cover', () => {
     const baseline = markerContext('baseline'), covered = markerContext(), base = certifyWrittenGraphPaint(write(baseline.ctx, officialMarker.source))
     expect(markerFaults(base)).toEqual([])
     const output = write(covered.ctx, officialMarker.source), checked = certifyWrittenGraphPaint(output)
-    const fault = { id: 'edge:Start->Stop#0', by: 'node-shape:Stop' }
+    const fault = { id: 'Start->Stop', by: 'node-shape:Stop' }
     expect(markerFaults(checked)).toContainEqual(fault)
     expect(checked.status).toBe('failed')
     // The marker the checker reads is the one the edge's bytes reference.
@@ -193,7 +193,7 @@ describe('Basalt actual emitted marker cover', () => {
       // A zero-length route's emitted marker orientation has no scalar
       // binding, so its marker stays unverified like the uncertain covers.
       if (name === 'curved') {
-        expect(markerFaults(checked)).toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
+        expect(markerFaults(checked)).toContainEqual({ id: 'Start->Stop', by: 'node-shape:Stop' })
         expect(checked.status).toBe('failed')
       } else {
         expect(markerFaults(checked)).toEqual([])
@@ -202,7 +202,7 @@ describe('Basalt actual emitted marker cover', () => {
     }
   })
 
-  test('owned repaint uses actual authored identity, resource and placement instead of diagnostic names or counts', () => {
+  test('a repeated authored edge id names one edge, and each arrow is judged where it is drawn', () => {
     const input = 'flowchart LR\nStart named@--> Stop\nStart named@--> Stop'
     const arrange = (last: 'same' | 'elsewhere' | 'curved') => {
       const ctx = context(input)
@@ -224,15 +224,14 @@ describe('Basalt actual emitted marker cover', () => {
       }
       return ctx
     }
-    const same = arrange('same'), checked = certifyWrittenGraphPaint(write(same, input))
-    expect(markerFaults(checked)).toContainEqual({ id: 'edge:Start->Stop#1', by: 'node-shape:Stop' })
-    expect(markerFaults(checked)).not.toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
-    expect(checked.checks.markers).toBe(1)
-    const elsewhere = arrange('elsewhere'), different = certifyWrittenGraphPaint(write(elsewhere, input))
-    expect(markerFaults(different)).toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
-    const curved = certifyWrittenGraphPaint(write(arrange('curved'), input))
-    expect(markerFaults(curved)).toContainEqual({ id: 'edge:Start->Stop#1', by: 'node-shape:Stop' })
-    expect(markerFaults(curved)).not.toContainEqual({ id: 'edge:Start->Stop#0', by: 'node-shape:Stop' })
+    // The repeated authored id names its first edge only; the second is
+    // written as Start->Stop#1, so each arrow is its own marker target and a
+    // hidden arrow is never excused as the other's repaint.
+    const same = certifyWrittenGraphPaint(write(arrange('same'), input))
+    expect(same.checks.markers).toBe(2)
+    expect(markerFaults(same)).toEqual([{ id: 'named', by: 'node-shape:Stop' }, { id: 'Start->Stop#1', by: 'node-shape:Stop' }])
+    expect(markerFaults(certifyWrittenGraphPaint(write(arrange('elsewhere'), input)))).toEqual([{ id: 'named', by: 'node-shape:Stop' }])
+    expect(markerFaults(certifyWrittenGraphPaint(write(arrange('curved'), input)))).toEqual([{ id: 'named', by: 'node-shape:Stop' }, { id: 'Start->Stop#1', by: 'node-shape:Stop' }])
   })
 })
 

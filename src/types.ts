@@ -60,6 +60,9 @@ export interface MermaidNode {
   shape: NodeShape
   /** Authored rectangle border sides: l, r, t, b; absent means all sides. */
   borders?: string
+  /** Set by the Agentflow projection on a collapsed flow, which `classDef
+   *  default` does not style. */
+  noDefaultClass?: true
   /** Authored note identity when this physical node is a floating annotation. */
   floatingNoteId?: string
   /** Mermaid v11 `@{ shape: ... }` semantic shape, normalized to the canonical
@@ -524,10 +527,12 @@ export interface PositionedGroup {
 
 export type TextTransform = 'uppercase' | 'lowercase' | 'capitalize'
 
-/** A deterministic warning for accepted configuration that cannot affect output. */
+/** A deterministic warning for accepted configuration, or an authored style
+ * that applies to nothing drawn, that cannot affect output. */
 export interface ConfigDiagnostic {
   code: 'INEFFECTIVE_CONFIG'
-  /** Fully-qualified config path, for example `state.titleTopMargin`. */
+  /** Fully-qualified config path, for example `state.titleTopMargin`, or a
+   * style directive and property, for example `classDef hot.fill`. */
   field: string
   message: string
 }

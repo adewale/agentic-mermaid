@@ -180,46 +180,6 @@ jobs:
           AM_WEBSITE_FIXTURE_ROOT: ${{ github.workspace }}
         run: bun run test -- --shard=${{ matrix.shard }} --parallel=2
 
-  unit-basalt:
-    needs: [scope, artifacts]
-    if: needs.scope.outputs.full == 'true'
-    name: Unit tests on Basalt (${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    # The unit files with every graph-kit family on Basalt. The unit job runs
-    # them on what ships, where ER is still on the current pipeline.
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/3, 2/3, 3/3]
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-          no-cache: true
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install the CJK coverage fixture
-        run: sudo apt-get update && sudo apt-get install -y fonts-wqy-zenhei
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: portable-test-artifacts
-          path: .
-      - name: Verify the transferred website fixture is usable
-        run: bun scripts/site/prepare-website-fixture.ts --reuse
-
-      - name: Run test shard
-        env:
-          AM_WEBSITE_FIXTURE_ROOT: ${{ github.workspace }}
-        run: bun run test:basalt:graph-kit -- --shard=${{ matrix.shard }} --parallel=2
-
   layout-evidence:
     name: Layout review evidence
     needs: scope
@@ -385,11 +345,10 @@ jobs:
           '
       # Decision 25 diagnostics (plan §6). The quality job gates G1a on
       # Flowchart and State; here G1a covers the other graph-kit families,
-      # and G1b classifies every byte difference between the old pipeline and
-      # this head's Basalt pipeline over the graph kit. Flowchart and State
-      # have no old pipeline since decision 71: their baseline is the
-      # reference checkout's (eval/basalt/reference.ts); the other families'
-      # is the base's current pipeline.
+      # and G1b classifies every byte difference between a baseline and this
+      # head over the graph kit: for Flowchart and State the old pipeline of
+      # the reference checkout (eval/basalt/reference.ts, decision 71), for
+      # the other families the base as it ships.
       - name: G1a on the other graph-kit families (diagnostic)
         id: g1a-kit
         continue-on-error: true
@@ -399,8 +358,8 @@ jobs:
         shell: bash # pipefail: tee must not hide a failure
         run: |
           mkdir -p "$LAYOUT_REVIEW"
-          bun eval/basalt/kit-oracle.ts --g1a --families swimlane,agentflow,usecase,class,er,c4,block,architecture | tee "$LAYOUT_REVIEW/g1a-graph-kit.txt"
-      - name: G1b base current against Basalt over the graph kit (diagnostic)
+          bun eval/basalt/kit-oracle.ts --families swimlane,agentflow,usecase,class,er,c4,block,architecture | tee "$LAYOUT_REVIEW/g1a-graph-kit.txt"
+      - name: G1b base against head over the graph kit (diagnostic)
         id: g1b-kit
         if: env.LAYOUT_BASE_ROOT != ''
         continue-on-error: true
@@ -410,12 +369,14 @@ jobs:
         shell: bash # pipefail: tee must not hide a failure
         run: |
           sets="$RUNNER_TEMP/g1b" kit=swimlane,agentflow,usecase,class,er,c4,block,architecture
-          bun eval/basalt/g1b.ts capture --out "$sets/reference" --root "$(bun eval/basalt/reference.ts)" --pipeline current --families flowchart,state
+          # Its own line, so a failed fetch stops the step with its own error.
+          ref=$(bun eval/basalt/reference.ts)
+          bun eval/basalt/g1b.ts capture --out "$sets/reference" --root "$ref" --pipeline current --families flowchart,state
           bun eval/basalt/g1b.ts capture --out "$sets/basalt-reference" --pipeline basalt --families flowchart,state
           bun eval/basalt/g1b.ts classify "$sets/reference" "$sets/basalt-reference" | tee "$LAYOUT_REVIEW/g1b-flowchart-state.txt"
-          bun eval/basalt/g1b.ts capture --out "$sets/current" --root "$LAYOUT_BASE_ROOT" --pipeline current --families "$kit"
+          bun eval/basalt/g1b.ts capture --out "$sets/base" --root "$LAYOUT_BASE_ROOT" --pipeline default --families "$kit"
           bun eval/basalt/g1b.ts capture --out "$sets/basalt" --pipeline basalt --families "$kit"
-          bun eval/basalt/g1b.ts classify "$sets/current" "$sets/basalt" | tee "$LAYOUT_REVIEW/g1b-graph-kit.txt"
+          bun eval/basalt/g1b.ts classify "$sets/base" "$sets/basalt" | tee "$LAYOUT_REVIEW/g1b-graph-kit.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -812,7 +773,7 @@ jobs:
           HEAD_SHA: ${{ steps.pr-revisions.outputs.head }}
         run: |
           git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
-          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- scripts/pr-assets/meaning-preservation-evidence.ts src/layout-engine.ts src/layout src/layout-rubric.ts src/route-contracts.ts src/shape-clipping.ts src/shape-outline.ts src/class src/pie src/journey src/gitgraph src/radar src/xychart src/sequence src/architecture src/ishikawa src/sankey src/agent/families-builtin.ts src/svg-family-hooks/flowchart.ts src/parser.ts src/state src/er src/ascii src/block src/quadrant src/gantt src/agentflow src/swimlane src/shared/prepared-text.ts; then
+          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- scripts/pr-assets/meaning-preservation-evidence.ts src/basalt src/layout src/layout-rubric.ts src/route-contracts.ts src/shape-clipping.ts src/shape-outline.ts src/class src/pie src/journey src/gitgraph src/radar src/xychart src/sequence src/architecture src/ishikawa src/sankey src/agent/families-builtin.ts src/svg-family-hooks/flowchart.ts src/parser.ts src/state src/er src/ascii src/block src/quadrant src/gantt src/agentflow src/swimlane src/shared/prepared-text.ts; then
             exit 0
           fi
           bun run scripts/pr-assets/meaning-preservation-evidence.ts "$BASE_SHA" "$HEAD_SHA" bench-report/meaning-preservation reviewed-bordered-literal-shape reviewed-terminal-note-parity reviewed-agentflow-curve-export reviewed-agentflow-collapsed-curves reviewed-swimlane-legacy-curves reviewed-rectangle-borders reviewed-link-interpolation reviewed-empty-gitgraph-tag reviewed-quadrant-clearance reviewed-wrap-conservation reviewed-grouped-fanout reviewed-gantt-year reviewed-terminal-over-note class-ordered-style-membership flowchart-repeated-style-definition class-member-classifier-suffixes native-agentflow-authored-siblings native-er-unicode-identities native-state-combining-identities compat-er-attribute-quotes compat-corpus-flowchart-94 compat-corpus-flowchart-95 compat-corpus-flowchart-96 compat-corpus-state-0 compat-corpus-state-1 compat-corpus-state-8 compat-corpus-state-14 compat-corpus-state-16 compat-corpus-state-17 compat-corpus-state-18 compat-corpus-state-19 compat-flowchart-membership compat-c4-named-label compat-state-floating-note compat-er-parent compat-sequence-wrap agent-flat-namespace agent-category-role agent-journey-visibility journey-literal-formatted-identity agent-gitgraph-rails agent-small-values compat-flowchart-block-label compat-sequence-spaced-metadata compat-class-identifiers compat-architecture-compact-edge compat-gitgraph-repeated-pick compat-ellipse compat-parallel-overlay compat-architecture-text-icon nightly-architecture-card-clearance terminal-block-protected-approaches terminal-state-distinct-contacts terminal-local-bundle terminal-local-labeled-trunk terminal-state-declaration-timing terminal-approach-envelopes flowchart-feedback-outward-contact compat-corpus-flowchart-98 native-priority-aj native-priority-an flowchart-cosmetic-circle-approach flowchart-peer-label-capacity flowchart-mixed-parallel-feedback rayner-xy-title-income-30000 rayner-xy-title-income-65673.88 rayner-xy-title-income-150000 rayner-architecture-local-pods-1-1-1 rayner-architecture-local-pods-2-2-0 architecture-alignment-components grammar-ishikawa-header grammar-sankey-repeated-header class-elk-authored-prefix class-elk-compound-collision class-elk-quoted-ancestry class-elk-empty-content class-elk-notes-only terminal-class-notes-only native-eventmodeling flowchart-curved-port-diagonal flowchart-grouped-wide-captions flowchart-thick-terminal-shaft flowchart-invisible-join flowchart-lineage-default flowchart-lineage-publication flowchart-98-publication treemap-fixed-ink-halo

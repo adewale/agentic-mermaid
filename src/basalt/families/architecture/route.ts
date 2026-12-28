@@ -13,6 +13,7 @@ import type { ArchitectureDiagram, ArchitectureEndpoint, ArchitectureService } f
 import type { ArchitectureEdgeFace, ArchitectureGroupFace, ArchitectureJunctionFace, ArchitectureRoute, ArchitectureServiceFace } from './positioned.ts'
 import { EDGE_EXIT_GAP, GROUP_EDGE_PAD, type ResolvedEndpoint, unitRectangle } from './shared.ts'
 import { OPPOSITE_SIDE } from './arrange.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 export function routeArchitectureEdge(
   edge: ArchitectureDiagram['edges'][number],
   servicesById: Map<string, ArchitectureService>,
@@ -556,7 +557,7 @@ function resolveEndpoint(
 
   const junctionBoundsEntry = junctionBounds.get(endpoint.id)
   if (!junctionBoundsEntry) {
-    throw new Error(`Unknown architecture endpoint "${endpoint.id}"`)
+    throw new BasaltInvariantError(`Unknown architecture endpoint "${endpoint.id}"`)
   }
 
   const anchor = circleAnchor(unitRectangle(junctionBoundsEntry), endpoint.side)

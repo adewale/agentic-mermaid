@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
-import { coalesceFlowchartLines, flowchartStatementEnds } from '../flowchart-lexer.ts'
+import { coalesceAgentflowLines, coalesceFlowchartLines } from '../flowchart-lexer.ts'
+import { statementEndsOf } from '../shared/accessibility-directives.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid, mutate, asFlowchart, renderMermaidASCII } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { applyOps, mutateChecked } from '../agent/core.ts'
@@ -429,6 +430,17 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
       .toEqual(['A -- x', '  A-- y --> B', 'C -- z<br>D --> E'])
   })
 
+  // The reader ends a block's group at its `}` and cuts a trailing comment
+  // without writing its caller's lines.
+  test.each([
+    ['flowchart', ['flowchart TD', '  accDescr { m } %% c', '  a --> b']],
+    ['agentflow', ['agentflow-beta', '  accDescr { m } a --> b %% c', '  c --> d']],
+  ] as const)('coalescing leaves its input unchanged: %s', (family, lines) => {
+    const input = Object.freeze([...lines])
+    ;(family === 'flowchart' ? coalesceFlowchartLines : coalesceAgentflowLines)(input)
+    expect(input).toEqual([...lines])
+  })
+
   test.each([
     [['flowchart TD', 'A["first', '', '%% skipped', '  last"]', 'B'], [0, 4, 2, 3, 4, 5]],
     [['A@{', '  shape: rect', '  label: "x"', '}', 'A --> B'], [3, 1, 2, 3, 4]],
@@ -437,7 +449,7 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     [['accDescr {', 'owned', '}', 'A --> B'], [2, 1, 2, 3]],
     [['subgraph S[unclosed', 'A --> B', 'end'], [0, 1, 2]],
   ] as const)('statement boundaries retain physical indices without materialized group output: %j', (lines, expected) => {
-    expect(flowchartStatementEnds(lines)).toEqual([...expected])
+    expect(statementEndsOf(coalesceFlowchartLines)(lines)).toEqual([...expected])
   })
 
   // Upstream nests no shape text, so a line left deeper ends where it ends;

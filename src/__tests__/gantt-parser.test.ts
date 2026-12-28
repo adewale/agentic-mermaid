@@ -107,7 +107,7 @@ describe('gantt parser — directives', () => {
     expect(m.includes).toEqual([{ kind: 'date', raw: '2024-01-13' }])
     expect(m.weekendStart).toBe('friday')
     expect(m.weekStart).toBe('monday')
-    expect(m.todayMarker).toEqual({ off: false, style: 'stroke-width:5px' })
+    expect(m.todayMarker).toEqual({ off: false, style: { applied: [['stroke-width', '5px']], ignored: [] } })
   })
 
   test('multiple excludes lines accumulate (mermaid PR #7772)', () => {

@@ -41,6 +41,7 @@ import {
 import { createErCreationFold, type ErCreationFold } from '../er/creation.ts'
 import { decodeErText, erCommentText, erTextLabel, writeErName, writeErRelationLabel, writeErTitle } from '../er/text.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { graphClassNames } from '../shared/graph-classes.ts'
 import { parseMutableStyleProps, serializeStyleProps, unsafeStylePaintError } from '../shared/style-props.ts'
 
 /** ER source ours reads where pinned Mermaid rejects it, each on its canonical
@@ -82,7 +83,7 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
   }
   for (const [index, what, portable] of quotedText) warn(header + index + 1, 'er_quoted_text', what, portable)
   if (source) {
-    const directionLines = new Set<number>()
+    const directionLines = new Set<number>(), cycles = new Set<string>()
     for (const entry of source.statements) {
       const { syntax } = entry
       if (syntax.kind === 'unknown') warnings.push({
@@ -93,7 +94,23 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
         : syntax.kind === 'relation' ? [syntax.relation.entity1, syntax.relation.entity2] : []
       for (const reference of references) {
         if (!reference.quoted && isErKeywordName(reference.id)) warn(header + entry.line + 1, 'er_keyword_name', `ER name ${reference.id} is read as a name, where Mermaid reads a keyword`, `quote it ("${reference.id}")`)
+        const nested = source.placement.nestedByName.get(reference.id)
+        if (nested?.cycle && nested.parent === entry.groupId && !cycles.has(reference.id)) {
+          cycles.add(reference.id)
+          warnings.push({
+            code: 'UNSUPPORTED_SYNTAX', syntax: 'er_subgraph_cycle', line: header + entry.line + 2,
+            message: `Naming subgraph ${reference.id} inside ${nested.parent} is read without moving it. Pinned Mermaid nests ${reference.id} inside itself there and cannot lay out a relationship beside it; write the line outside ${nested.parent}`,
+          })
+        }
       }
+      // A name or class of these words before a `:` (or `accDescr` before a `{`)
+      // starts Mermaid's accessibility statement in mid-line. Mermaid rejects
+      // that in a relation, and elsewhere drops the entity.
+      const accessibility = references.length ? /(?<![^\x00-\x7F]|[\w\-*.])acc(?:Title(?=\s*:)|Descr(?=\s*[:{]))/i.exec(entry.raw.replace(/"[^"]*"/g, '""')) : null
+      if (accessibility) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'er_keyword_name', line: header + entry.line + 2,
+        message: `ER ${accessibility[0]} is read as a name or class. Pinned Mermaid reads an accessibility statement there, so it rejects the line or drops what follows; quote a name ("${accessibility[0]}"), or rename a class.`,
+      })
       const classNames = syntax.kind === 'class' ? syntax.classNames : references.flatMap(reference => reference.className?.split(' ') ?? [])
       for (const name of classNames) if (!writableErClassName(name)) warn(header + entry.line + 1, 'er_class_name', `ER class name ${JSON.stringify(name)} has no supported lossless spelling`, 'the source and drawing are preserved, but typed editing is unavailable')
       if ((syntax.kind === 'style' || syntax.kind === 'class-def') && writeErStyleText(syntax.props) === undefined) warn(header + entry.line + 1, 'er_style_text', 'ER style text contains a property or value with no supported lossless spelling', 'the source and drawing are preserved, but typed editing is unavailable')
@@ -153,6 +170,17 @@ function erBodyWriteProblem(body: ErBody): string | undefined {
     }
     if (entity.style && writeErStyleText(entity.style) === undefined) return `ER entity ${JSON.stringify(entity.id)} has style text with no supported lossless Mermaid spelling`
   }
+  const entityIds = new Set(body.entities.map(entity => entity.id))
+  for (const group of body.groups ?? []) {
+    if (entityIds.has(group.id)) return `ER subgraph ${JSON.stringify(group.id)} and an entity share an id, which names only the subgraph`
+    for (const name of graphClassNames(group.className)) {
+      if (!writableErClassName(name)) return `ER class name ${JSON.stringify(name)} has no supported lossless Mermaid spelling`
+    }
+    // Neither line can name a subgraph by a quoted id.
+    if (group.className && !writableErClassName(group.id) || group.style && (!ER_STYLE_TEXT.test(group.id) || writeErStyleText(group.style) === undefined)) {
+      return `ER subgraph ${JSON.stringify(group.id)} has a class or style with no supported lossless Mermaid spelling`
+    }
+  }
   for (const [name, style] of Object.entries(body.classDefs ?? {})) {
     if (writeErStyleText(style) === undefined) return `ER classDef ${JSON.stringify(name)} has style text with no supported lossless Mermaid spelling`
   }
@@ -197,6 +225,18 @@ function readErBody(lines: string[]): ErBody | null {
   // Which statement creates each entity, and which subgraph keeps it.
   const source = readErStatements(lines)
   const groupById = new Map<string, ErGroup>()
+  const groupIds = new Set(source.placement.groups.map(group => group.id)), closed = new Set<string>()
+  const classNamesByGroup = new Map<string, string[]>(), groupStyles = new Map<string, Record<string, string>>()
+  const classGroup = (id: string, classNames: string[]): void => {
+    if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
+  }
+  /** A declaration or relationship end that names a subgraph. False where the
+   * body has no place for it all: an alias, or a declaration by which Mermaid
+   * would nest it in `within`. A relationship there is kept as is. */
+  const nameGroup = ({ id, className, alias }: { id: string; className?: string; alias?: string }, within?: string): boolean => {
+    if (className) classGroup(id, className.split(' '))
+    return alias === undefined && (within === undefined || source.placement.nestedByName.get(id)?.parent !== within)
+  }
   for (const entry of source.statements) {
     const statement = entry.syntax
     switch (statement.kind) {
@@ -207,7 +247,11 @@ function readErBody(lines: string[]): ErBody | null {
         if (entry.entityId !== undefined) return null
         statements.push({ kind: 'opaque-block', lines: [entry.raw] })
         break
-      case 'attribute': entityMap.get(entry.entityId!)!.attributes.push({ text: statement.text }); break
+      case 'attribute':
+        // A subgraph has no attributes; keep the source whole, not without them.
+        if (groupIds.has(entry.entityId!)) return null
+        entityMap.get(entry.entityId!)!.attributes.push({ text: statement.text })
+        break
       case 'direction': {
         const group = entry.groupId !== undefined ? groupById.get(entry.groupId) : undefined
         if (group) group.direction = statement.direction
@@ -224,6 +268,7 @@ function readErBody(lines: string[]): ErBody | null {
         break
       }
       case 'end':
+        closed.add(entry.groupId!)
         statements.push({ kind: 'group-close', id: entry.groupId! })
         break
       case 'class-def':
@@ -233,13 +278,19 @@ function readErBody(lines: string[]): ErBody | null {
         break
       case 'class':
         for (const id of statement.ids) {
-          // Upstream ignores class assignments before an entity exists.
-          if (entityMap.has(id)) recordErClassNames(classNamesByEntity, id, statement.classNames)
+          // Upstream ignores class assignments before an entity exists or a
+          // subgraph closes.
+          if (groupIds.has(id)) classGroup(id, statement.classNames)
+          else if (entityMap.has(id)) recordErClassNames(classNamesByEntity, id, statement.classNames)
         }
         break
       case 'style':
         if (statement.ids.length === 0 || Object.keys(statement.props).length === 0) return null
         for (const id of statement.ids) {
+          if (groupIds.has(id)) {
+            if (closed.has(id)) groupStyles.set(id, { ...groupStyles.get(id), ...statement.props })
+            continue
+          }
           const entity = upsert(id)
           entity.style = { ...entity.style, ...statement.props }
         }
@@ -260,6 +311,7 @@ function readErBody(lines: string[]): ErBody | null {
         })
         for (const end of [relation.entity1, relation.entity2]) {
           if (entry.relationEntityIds!.includes(end.id)) upsert(end.id, end.className)
+          else if (!nameGroup(end)) return null
         }
         statements.push({ kind: 'relation', ref: relationIndex })
         break
@@ -267,6 +319,10 @@ function readErBody(lines: string[]): ErBody | null {
       case 'block-open': {
         // Entity with attribute block. The reference may carry a display alias.
         const { reference } = statement
+        if (groupIds.has(reference.id)) {
+          if (!nameGroup(reference, entry.groupId)) return null
+          break
+        }
         upsert(reference.id, reference.className)
         declareEntityStatement(reference.id)
         break
@@ -274,6 +330,10 @@ function readErBody(lines: string[]): ErBody | null {
       case 'entity': {
         // Bare or aliased entity declaration (no attributes).
         const { reference } = statement
+        if (groupIds.has(reference.id)) {
+          if (!nameGroup(reference, entry.groupId)) return null
+          break
+        }
         upsert(reference.id, reference.className)
         declareEntityStatement(reference.id)
         break
@@ -304,6 +364,9 @@ function readErBody(lines: string[]): ErBody | null {
   for (const group of body.groups!) {
     const parentId = placement.owner.get(group.id)
     if (parentId !== undefined) group.parentId = parentId
+    const names = classNamesByGroup.get(group.id), style = groupStyles.get(group.id)
+    if (names) group.className = names.join(' ')
+    if (style) group.style = style
   }
   return erBodyWriteProblem(body) ? null : body
 }
@@ -328,6 +391,12 @@ function renderErEntityReference(entity: ErEntity): string {
   return entity.label === undefined ? renderedId : `${renderedId}[${writeErName(entity.label, entity.labelContent)}]`
 }
 
+/** A subgraph's id, in its header or a relation end: quoted where Mermaid
+ * cannot read it bare, as an entity name is. */
+function renderErSubgraphId(id: string): string {
+  return parseErEntityId(id) !== null && !/^\d/.test(id) && !erNameNeedsQuotes(id) ? id : `"${id}"`
+}
+
 /** A trailing `style` line re-creates an entity by itself only when there is
  * nothing else (attributes, an alias, a subgraph) to declare. */
 function styleCreatesErEntity(entity: ErEntity): boolean {
@@ -338,7 +407,7 @@ function styleCreatesErEntity(entity: ErEntity): boolean {
 /** The subgraph re-reading the body's statements alone gives each entity
  * they name: the shared creation fold (src/er/creation.ts) over them. */
 function statementErGroups(body: ErBody, predeclared: ReadonlySet<string>): ReadonlyMap<string, string> {
-  const fold = createErCreationFold()
+  const fold = createErCreationFold((body.groups ?? []).map(group => group.id))
   for (const statement of body.statements ?? []) {
     // A declaration moved into the prefix is omitted at its former position.
     // Its owner may therefore need a bare mention before that group closes.
@@ -367,7 +436,7 @@ function foldErStatement(fold: ErCreationFold, body: ErBody, statement: ErStatem
  */
 function insertAfterCreatingStatement(body: ErBody, id: string, statement: ErStatement): void {
   const statements = ensureErStatements(body)
-  const fold = createErCreationFold()
+  const fold = createErCreationFold((body.groups ?? []).map(group => group.id))
   const at = statements.findIndex(candidate => {
     foldErStatement(fold, body, candidate)
     return fold.created(id)
@@ -395,7 +464,7 @@ export function renderEr(body: ErBody): string {
 
 function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; order: readonly string[] } {
   const lines: string[] = ['erDiagram']
-  const fold = createErCreationFold()
+  const fold = createErCreationFold((body.groups ?? []).map(group => group.id))
   const predeclared = new Set(prefix.map(entity => entity.id))
   const entityById = new Map(body.entities.map(entity => [entity.id, entity]))
   const groupById = new Map((body.groups ?? []).map(group => [group.id, group]))
@@ -420,8 +489,8 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     // Mermaid reads an alias only on a declaration, never on a relation end.
     const from = entityById.get(relation.from)
     const to = entityById.get(relation.to)
-    const fromRef = from ? renderErEntityReference({ ...from, label: undefined }) : relation.from
-    const toRef = to ? renderErEntityReference({ ...to, label: undefined }) : relation.to
+    const fromRef = from ? renderErEntityReference({ ...from, label: undefined }) : renderErSubgraphId(relation.from)
+    const toRef = to ? renderErEntityReference({ ...to, label: undefined }) : renderErSubgraphId(relation.to)
     lines.push(`  ${fromRef} ${left}${link}${right} ${toRef} : ${writeErRelationLabel(label, relation.labelContent)}`)
   }
 
@@ -520,9 +589,7 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
         declareBefore(firstCreatedWithin(index))
         const group = groupById.get(statement.id)
         if (group) {
-          // Quoted where Mermaid cannot read it bare, as an entity name is.
-          const id = parseErEntityId(group.id) !== null && !/^\d/.test(group.id) && !erNameNeedsQuotes(group.id) ? group.id : `"${group.id}"`
-          lines.push(`  subgraph ${id}${group.label !== decodeErText(group.id) ? ` [${writeErTitle(group.label, group.labelContent)}]` : ''}`)
+          lines.push(`  subgraph ${renderErSubgraphId(group.id)}${group.label !== decodeErText(group.id) ? ` [${writeErTitle(group.label, group.labelContent)}]` : ''}`)
           fold.open(statement.id)
         }
         openGroups.push(statement.id)
@@ -566,6 +633,11 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     // line that creates one.
     for (const line of styleCreated.has(entity.id) ? [styleLine, classLine] : [classLine, styleLine]) if (line) lines.push(line)
   }
+  // A subgraph is closed by here, so its lines apply to it.
+  for (const group of body.groups ?? []) {
+    if (group.className) lines.push(`  class ${group.id} ${graphClassNames(group.className).join(',')}`)
+    if (group.style) lines.push(writeErStyleStatement(`  style ${group.id}`, group.style)!)
+  }
   return { source: lines.join('\n') + '\n', order: fold.finish().order }
 }
 
@@ -584,7 +656,7 @@ function cloneEr(body: ErBody): ErBody {
       ...(e.groupId ? { groupId: e.groupId } : {}),
     })),
     relations: body.relations.map(r => ({ ...r })),
-    ...(body.groups ? { groups: body.groups.map(group => ({ ...group })) } : {}),
+    ...(body.groups ? { groups: body.groups.map(group => ({ ...group, ...(group.style ? { style: { ...group.style } } : {}) })) } : {}),
     ...(body.direction ? { direction: body.direction } : {}),
     ...(body.classDefs ? { classDefs: Object.fromEntries(Object.entries(body.classDefs).map(([name, style]) => [name, { ...style }])) } : {}),
     ...(body.statements ? { statements: body.statements.map(statement => statement.kind === 'opaque-block' ? { ...statement, lines: [...statement.lines] } : { ...statement }) } : {}),
@@ -649,6 +721,7 @@ export function mutateEr(body: ErBody, op: ErMutationOp): Result<ErBody, Mutatio
       if (!parseErEntityReference(op.id) || op.id.includes(':::') || op.id.includes('[')) {
         return err({ code: 'INVALID_OP', message: `ER entity id "${op.id}" must be a bare identifier` })
       }
+      if (b.groups?.some(group => group.id === op.id)) return err({ code: 'DUPLICATE_ENTITY', message: `${op.id} already names a subgraph` })
       if (find(op.id)) return err({ code: 'DUPLICATE_ENTITY', message: `entity ${op.id} already exists` })
       const attributes = op.attributes ?? []
       if (attributes.some(text => !writesPortableErAttribute(text))) {
@@ -679,6 +752,7 @@ export function mutateEr(body: ErBody, op: ErMutationOp): Result<ErBody, Mutatio
       if (!parseErEntityReference(op.to) || op.to.includes(':::') || op.to.includes('[')) {
         return err({ code: 'INVALID_OP', message: `ER entity id "${op.to}" must be a bare identifier` })
       }
+      if (b.groups?.some(group => group.id === op.to)) return err({ code: 'DUPLICATE_ENTITY', message: `${op.to} already names a subgraph` })
       if (find(op.to)) return err({ code: 'DUPLICATE_ENTITY', message: `entity ${op.to} already exists` })
       if (opaqueMentions(b, op.from)) return err({ code: 'INVALID_OP', message: `Cannot rename entity ${op.from}: an opaque preserved ER segment references it` })
       e.id = op.to

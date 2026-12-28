@@ -21,11 +21,11 @@ import { resolveRenderStyle } from '../styles.ts'
 import { positionedToRenderedLayout } from '../agent/layout-to-rendered.ts'
 import { graphTextBlock } from '../graph-text.ts'
 import { assessLayout, countEdgeCrossings, hardViolations } from '../layout-rubric.ts'
-import { retainComparisonMetrics, nonRegressingAlternative } from '../layout/non-regressing-alternative.ts'
+import { retainComparisonMetrics, nonRegressingAlternativeRead } from '../layout/non-regressing-alternative.ts'
 import { withLayoutOptimizationBudget } from '../layout/optimization-budget.ts'
-import { invalidEndpointApproaches, laneContextFor, directLaneBlockers } from '../route-contracts.ts'
+import { invalidEndpointApproaches, laneContextFor } from '../route-contracts.ts'
+import { directLaneBlockers } from './helpers/positioned-route-contracts.ts'
 import type { MermaidGraph, PositionedGraph, PositionedGroup, RenderOptions } from '../types.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
 
 /** Run `render` counting Basalt candidate productions (first route stage
  * observations); `fail` throws in the chosen ones. */
@@ -178,7 +178,13 @@ describe('bounded final layout certification', () => {
     withLayoutOptimizationBudget({}, { quality: 'balanced' }, () => {
       retainComparisonMetrics(first, { ...metrics, peerBarycenterDelta: 1.0004999999 }, false)
       retainComparisonMetrics(other, { ...metrics, peerBarycenterDelta: 1.0005000001 }, false)
-      expect(nonRegressingAlternative(first, other)).toBe(false)
+      // Basalt's candidate comparison reads its own handles; this reads the
+      // positioned witness's routes, labels and size.
+      expect(nonRegressingAlternativeRead<PositionedGraph, PositionedGraph['nodes'][number] | PositionedGraph['edges'][number], PositionedGraph['edges'][number]>(first, other, {
+        edges: graph => graph.edges, style: (_graph, edge) => edge.style, points: (_graph, edge) => edge.points,
+        members: graph => [...graph.nodes, ...graph.edges], block: (_graph, member) => member.labelBlock,
+        width: graph => graph.width, height: graph => graph.height,
+      })).toBe(false)
     })
   })
 
@@ -573,7 +579,7 @@ describe('bounded final layout certification', () => {
     expect(drawn.certification).toBeUndefined()
     expect(drawn.uncertifiedLayout).toEqual({
       status: 'uncertified', strategy: 'detour', attempts: 4,
-      violations: [{ kind: 'diagonalSegments', targets: ['A->B#0'], detail: 'A->B segment 2' }],
+      violations: [{ kind: 'diagonalSegments', targets: ['A->B'], detail: 'A->B segment 2' }],
     })
     expect(drawn.nodes.find(node => node.id === 'A')!.label).toBe('A')
     // A misleading violation outranks any number of cosmetic ones.

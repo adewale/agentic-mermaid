@@ -756,7 +756,7 @@ describe('v11 shapes — attached edges', () => {
     for (const direction of ['TD', 'BT', 'LR', 'RL']) for (const nested of [false, true]) {
       const source = nested ? `flowchart ${direction}\n  subgraph S\n    A@{ shape: ${shape}, label: "A" }\n  end\n  B --> A\n  A --> A\n  A --> B` : `flowchart ${direction}\n  A@{ shape: ${shape}, label: "A" }\n  A --> A`
       const svg = renderMermaidSVG(source)
-      const points = svg.match(/points="([^"]+)"[^>]*data-id="edge:A-&gt;A#0"/)![1]!.trim().split(/\s+/).map(p => ({ x: Number(p.split(',')[0]), y: Number(p.split(',')[1]) }))
+      const points = svg.match(/points="([^"]+)"[^>]*data-id="A-&gt;A"/)![1]!.trim().split(/\s+/).map(p => ({ x: Number(p.split(',')[0]), y: Number(p.split(',')[1]) }))
       const open = svg.indexOf('data-id="A" data-label'), ink = inkOf(svg.slice(open, svg.indexOf('</g>', open)))
       const gap = (p: P) => Math.min(...ink.flatMap(line => line.slice(1).map((b, k) => distance(p, line[k]!, b))))
       const [start, end] = [gap(points[0]!), gap(points.at(-1)!)]

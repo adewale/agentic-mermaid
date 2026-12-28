@@ -1,9 +1,10 @@
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { graphLabels } from './graph-labels.ts'
 import type { FamilyOperations } from './families.ts'
 import type { AnyMutationOp, DiagramBody, FlowchartMutationOp, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, mutateFlowchart, parseFlowchartBody, renderFlowchart } from './flowchart-body.ts'
-import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings, flowchartUpstreamRejectedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { swimlaneFlowchartSource } from '../swimlane/parser.ts'
 import { swimlaneUnownedNodes } from '../swimlane/model.ts'
 import type { SwimlaneBody } from '../swimlane/types.ts'
@@ -27,18 +28,24 @@ export function mutateSwimlane(body: SwimlaneBody, op: FlowchartMutationOp): Res
   return result.ok ? ok({ kind: 'swimlane', graph: result.value.graph }) : result
 }
 
-/** Bare `swimlane` was the header of Mermaid's unreleased Swimlane preview
- * (mermaid#7791). Pinned Mermaid recognises only `swimlane-beta`, so the
- * authored header is reported on its line; canonical source writes the beta
- * header. */
+/** Swimlane source pinned Mermaid rejects. Its Swimlane is Flowchart's
+ * grammar under another header (swimlanes/swimlanesDiagram.ts reuses the
+ * Flowchart parser whole), so Flowchart's rules read it
+ * (flowchartUpstreamRejectedSyntaxWarnings), a `linkStyle` index past the
+ * links above its line named as Swimlane's. Bare `swimlane` was the header of
+ * Mermaid's unreleased Swimlane preview (mermaid#7791). Pinned Mermaid
+ * recognises only `swimlane-beta`, so the authored header is reported on its
+ * line; canonical source writes the beta header. */
 export function swimlaneUnsupportedSyntaxWarnings(canonicalSource: string, authoredLine?: (canonicalLine: number) => string | undefined): LayoutWarning[] {
   const lines = canonicalSource.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*swimlane(?:-beta)?(?=[\s;]|$)/i.test(line))
   const bare = /^\s*swimlane(?=[\s;]|$)/i
-  if (header < 0 || !bare.test(authoredLine?.(header + 1) ?? lines[header]!)) return []
+  const flowchart = flowchartUpstreamRejectedSyntaxWarnings(swimlaneFlowchartSource(canonicalSource))
+    .map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.syntax === 'flowchart_link_style_index' ? { ...warning, syntax: 'swimlane_link_style_index' } : warning)
+  if (header < 0 || !bare.test(authoredLine?.(header + 1) ?? lines[header]!)) return flowchart
   // Preserved (opaque) source keeps its authored header.
   const written = bare.test(lines[header]!) ? 'the source is preserved as written; use swimlane-beta for upstream portability' : 'canonical serialization writes swimlane-beta'
-  return [{
+  return [...flowchart, {
     code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_bare_header', line: header + 1,
     message: `The bare swimlane header is read as a Swimlane diagram. Mermaid 12.2.0 recognises only swimlane-beta and rejects this source; ${written}.`,
   }]
@@ -63,12 +70,11 @@ export const SWIMLANE_SOURCE_HOOKS = {
     if (body.kind !== 'swimlane') throw new Error(`swimlane serializer received body kind ${body.kind}`)
     return renderSwimlane(body)
   },
-  sourceMapGrammar: 'flowchart',
   buildSourceMap: (body, source) => body.kind === 'swimlane'
-    ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source)
+    ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source, 'subgraph', coalesceFlowchartLines)
     : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() },
   verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : body.kind === 'swimlane' ? swimlaneOwnershipWarnings(body) : [],
-} satisfies Pick<FamilyOperations, 'renderSource' | 'parse' | 'serialize' | 'buildSourceMap' | 'sourceMapGrammar' | 'verify' | 'mutate' | 'extractLabels'>
+} satisfies Pick<FamilyOperations, 'renderSource' | 'parse' | 'serialize' | 'buildSourceMap' | 'verify' | 'mutate' | 'extractLabels'>
 
 export const SWIMLANE_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
   mutate: (body, op: AnyMutationOp) => body.kind === 'swimlane'

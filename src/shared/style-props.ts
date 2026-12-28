@@ -1,5 +1,7 @@
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
-import { checkedAuthoredStyle, unsafeStylePaint, type StylePaint } from './authored-style-paint.ts'
+import { checkedAuthoredStyle, reportUnusedStyle, unsafeStylePaint, usableFontSize, type DrawnLineProperty, type StylePaint } from './authored-style-paint.ts'
+import type { MermaidNode } from '../types.ts'
+import { graphClassNames, takesAuthoredPaint, takesDefaultClass } from './graph-classes.ts'
 
 export { AuthoredStyleColorError, checkedAuthoredStyle, unsafeStylePaint, unsafeStylePaintError, type StylePaint } from './authored-style-paint.ts'
 
@@ -88,25 +90,48 @@ export function parseStyleDeclarations(source: string, options: { caseInsensitiv
   return props
 }
 
-/** Check every recorded directive, including an unused classDef, a style for
- * an undeclared node, or an out-of-range linkStyle. Checking only paint that
- * reaches a Scene would silently accept those authored mistakes. */
+/** Check every recorded directive: one that applies to a node, group or edge
+ * of the graph refuses a value that cannot be drawn, and any other (an unused
+ * classDef, a style for an undeclared state, an out-of-range linkStyle)
+ * reports it to verify. */
 export function checkAllGraphAuthoredStyles(graph: {
+  nodes: ReadonlyMap<string, Pick<MermaidNode, 'shape' | 'floatingNoteId' | 'noDefaultClass'>>
+  edges: readonly { id?: string }[]
+  subgraphs: readonly StyledGroup[]
+  classAssignments: ReadonlyMap<string, string>
   classDefs: ReadonlyMap<string, Readonly<Record<string, string>>>
   nodeStyles: ReadonlyMap<string, Readonly<Record<string, string>>>
   linkStyles: ReadonlyMap<number | 'default', Readonly<Record<string, string>>>
 }): void {
-  for (const [name, style] of graph.classDefs) checkedAuthoredStyle(style, `classDef ${name}`)
-  for (const [id, style] of graph.nodeStyles) checkedAuthoredStyle(style, `style ${id}`)
-  for (const [target, style] of graph.linkStyles) checkedAuthoredStyle(style, `linkStyle ${target}`)
+  // A group replaces a node of the same id, so only the group's rules apply.
+  const box = (id: string): boolean => {
+    const node = graph.nodes.get(id)
+    return node !== undefined && takesAuthoredPaint(node) || hasGroup(graph.subgraphs, id)
+  }
+  const classed = (name: string): boolean => [...graph.classAssignments].some(([id, names]) => graphClassNames(names).includes(name) && (box(id) || graph.edges.some(edge => edge.id === id)))
+    || name === 'default' && [...graph.nodes].some(([id, node]) => takesDefaultClass(node) && !hasGroup(graph.subgraphs, id))
+  for (const [name, style] of graph.classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => classed(name), GRAPH_LINES)
+  for (const [id, style] of graph.nodeStyles) checkedAuthoredStyle(style, `style ${id}`, () => box(id), GRAPH_LINES)
+  for (const [target, style] of graph.linkStyles) checkedAuthoredStyle(style, `linkStyle ${target}`, () => target === 'default' ? graph.edges.length > 0 : target < graph.edges.length, GRAPH_LINES)
 }
+
+/** A graph draws an authored stroke width and no authored dash. */
+const GRAPH_LINES: readonly DrawnLineProperty[] = ['stroke-width']
+
+interface StyledGroup { id: string; children: readonly StyledGroup[] }
+const hasGroup = (groups: readonly StyledGroup[], id: string): boolean => groups.some(group => group.id === id || hasGroup(group.children, id))
+
+interface ClassLikeStyled { id: string; className?: string; inlineStyle?: Readonly<Record<string, string>> }
 
 export function checkAllClassLikeAuthoredStyles(
   classDefs: ReadonlyMap<string, Readonly<Record<string, string>>>,
-  nodes: readonly { id: string; inlineStyle?: Readonly<Record<string, string>> }[],
+  nodes: readonly ClassLikeStyled[],
+  /** Frames, which take a class or `style` but never `default`. */
+  groups: readonly ClassLikeStyled[] = [],
 ): void {
-  for (const [name, style] of classDefs) checkedAuthoredStyle(style, `classDef ${name}`)
-  for (const node of nodes) checkedAuthoredStyle(node.inlineStyle, `style ${node.id}`)
+  const styled = [...nodes, ...groups]
+  for (const [name, style] of classDefs) checkedAuthoredStyle(style, `classDef ${name}`, () => name === 'default' && nodes.length > 0 || styled.some(item => graphClassNames(item.className).includes(name)), ['stroke-dasharray'])
+  for (const item of styled) checkedAuthoredStyle(item.inlineStyle, `style ${item.id}`)
 }
 
 export type MutableStyleParseResult =
@@ -135,10 +160,30 @@ export function serializeStyleProps(style: Record<string, string>): string {
   return Object.entries(style).map(([key, value]) => `${key}:${value}`).join(',')
 }
 
-/** The size text is measured at, or undefined where the author names none.
- *  Refused by name before the text engine sees a size it cannot use. */
-export function authoredFontSize(style: Readonly<Record<string, string>>, directive: string): number | undefined {
-  const value = style['font-size'], size = Number.parseFloat(value ?? '')
-  if (size < 0 || size === Infinity) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(value)} must be a finite positive number` }])
-  return size || undefined
+/** `checkedAuthoredStyle` for a family that measures text at an authored size
+ *  and weight: both are refused by name where the style is read, before the
+ *  text engine sees a value it cannot use. */
+export function checkedAuthoredTextStyle(style: Record<string, string>, directive: string, applies: () => boolean = () => true): Record<string, string> {
+  checkedAuthoredStyle(style, directive, applies, ['stroke-width', 'stroke-dasharray'])
+  const size = style['font-size'], weight = authoredFontWeight(style)
+  const badSize = size !== undefined && !usableFontSize(size), badWeight = weight !== undefined && !(weight >= 1 && weight <= 1000)
+  if (!badSize && !badWeight) return style
+  if (!applies()) {
+    if (badSize) reportUnusedStyle(directive, 'font-size', size)
+    if (badWeight) reportUnusedStyle(directive, 'font-weight', style['font-weight']!)
+    return style
+  }
+  if (badSize) throw new SceneValidationError([{ code: 'SCENE_PAINT', path: directive, message: `font-size ${JSON.stringify(size)} must be a finite positive number` }])
+  throw new Error(`${directive}: font-weight must be normal, bold, or a number from 1 to 1000`)
+}
+
+/** The size an admitted style measures text at, or undefined where it names none. */
+export function authoredFontSize(style: Readonly<Record<string, string>>): number | undefined {
+  return Number.parseFloat(style['font-size'] ?? '') || undefined
+}
+
+/** The weight an admitted style measures text at, or undefined where it names none. */
+export function authoredFontWeight(style: Readonly<Record<string, string>>): number | undefined {
+  const weight = style['font-weight']?.trim().toLowerCase()
+  return weight === undefined ? undefined : weight === 'normal' ? 400 : weight === 'bold' ? 700 : Number(weight)
 }

@@ -50,9 +50,13 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal?: LabelPunctuati
   }
   const allocate = generatedIds([...nodes.keys(), ...body.boundaries.map(node => node.id), ...body.relationships.map(edge => edge.id)])
   const subgraphs: MermaidSubgraph[] = body.boundaries.map(boundary => ({ id: boundary.id, label: boundary.label, labelContent: content(boundary.label, boundary.labelType), nodeIds: body.nodes.filter(node => node.parentId === boundary.id).map(node => node.id), children: [] }))
+  // As in Mermaid, `classDef default` comes before the own classes of every
+  // element. Nodes and notes take it as graph nodes do; boundaries and links,
+  // which other graphs leave out, are given the class here.
+  const defaults = body.classDefs.some(cls => cls.id === 'default') ? ['default'] : []
   for (const boundary of body.boundaries) {
     styles.set(boundary.id, checkedAuthoredStyle(styleProps(boundary.styles), `style ${boundary.id}`))
-    assignments.set(boundary.id, boundary.classes.join(' '))
+    assignments.set(boundary.id, [...defaults, ...boundary.classes].join(' '))
   }
   const edges: MermaidGraph['edges'] = body.relationships.map(edge => ({
     id: edge.id,
@@ -71,12 +75,15 @@ export function projectUsecaseGraph(body: UsecaseBody, terminal?: LabelPunctuati
   const linkStyles = new Map<number | 'default', Record<string, string>>()
   for (const [index, edge] of body.relationships.entries()) {
     linkStyles.set(index, checkedAuthoredStyle(styleProps(edge.styles), `style ${edge.id}`))
-    assignments.set(edge.id, edge.classes.join(' '))
+    assignments.set(edge.id, [...defaults, ...edge.classes].join(' '))
   }
   for (const note of body.notes) {
     if (nodes.has(note.id) || subgraphs.some(group => group.id === note.id)) throw new Error(`UseCase note identity ${note.id} collides with an authored node`)
     nodes.set(note.id, { id: note.id, label: note.label, shape: 'state-note', labelContent: content(note.label, note.labelType) })
-    edges.push({ id: allocate(`${note.id}:link`, ['note-link', note.id]), source: note.target, target: note.id, style: 'dotted', hasArrowStart: false, hasArrowEnd: false })
+    const id = allocate(`${note.id}:link`, ['note-link', note.id])
+    assignments.set(id, defaults.join(' '))
+    edges.push({ id, source: note.target, target: note.id, style: 'dotted', hasArrowStart: false, hasArrowEnd: false })
   }
-  return { direction: body.direction, nodes, edges, subgraphs, classDefs: new Map(body.classDefs.map(cls => [cls.id, checkedAuthoredStyle(styleProps(cls.styles), `classDef ${cls.id}`)])), classAssignments: assignments, nodeStyles: styles, linkStyles }
+  const styled = [...body.nodes, ...body.jsonNodes, ...body.boundaries, ...body.relationships]
+  return { direction: body.direction, nodes, edges, subgraphs, classDefs: new Map(body.classDefs.map(cls => [cls.id, checkedAuthoredStyle(styleProps(cls.styles), `classDef ${cls.id}`, () => styled.some(item => cls.id === 'default' || item.classes.includes(cls.id)))])), classAssignments: assignments, nodeStyles: styles, linkStyles }
 }

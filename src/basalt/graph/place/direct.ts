@@ -1,5 +1,5 @@
 import { directElkSolver } from '../../../elk-solver.ts'
-import type { LayerReuse, LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
+import type { LayoutGraph, LayoutLabel, LayoutNode, LayoutPort } from '../../../elk-layered/kernel/graph.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
 import type { IdentityTable } from '../../core/tables.ts'
 import { createGeometrySlab } from '../../core/slab.ts'
@@ -9,6 +9,7 @@ import type { DensePlacementTopology } from './topology.ts'
 import { singleLeafOuterSize, type PlacementOwner } from './target.ts'
 
 import type { LayoutEdgeGeometry, LayoutShapeGeometry } from '../../../elk-layered/kernel/layout.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 interface PlacementRows {
   readonly parents: readonly (number | undefined)[]
@@ -89,13 +90,13 @@ const origin: Frame = { x: 0, y: 0, snappedX: 0, snappedY: 0 }
 
 /** Build directly from dense authored topology. The solver's floating scratch
  * and emission addition order stay unchanged; only final geometry enters slab. */
-export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse, singleNodePadding?: number): DirectPlacement {
+export function placeGraph(topology: DensePlacementTopology, owners: PlacementOwners, singleNodePadding?: number): DirectPlacement {
   if (singleNodePadding !== undefined) return placeSingleNode(topology, owners, singleNodePadding)
   assertLayoutGraphWorkBy(topology.root, { children: at => topology.nodes[at]!.children, edgeCount: at => topology.nodes[at]!.edges?.length ?? 0 })
-  return directElkSolver().withParsedOptionValues(() => emitPlacement(topology, owners, reuse))
+  return directElkSolver().withParsedOptionValues(() => emitPlacement(topology, owners))
 }
 
-function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners, reuse?: LayerReuse): DirectPlacement {
+function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners): DirectPlacement {
   const root = topology.root,
     solver = directElkSolver()
   const parentHandles: Array<number | undefined> = [],
@@ -162,8 +163,7 @@ function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners
     for (const [index, child] of (row.children ?? []).entries()) node.children.push(create(child, index, node))
     return node
   }
-  const rootRow = topology.nodes[root]
-  if (!rootRow || rootRow.owner.kind !== 'root') throw new Error('Placement root is not a root handle')
+  const rootRow = topology.nodes[root]!
   const rootLabels = labels(rootRow.input.labels, root, { node: root })
   nodeLabels[root] = rootLabels.handles
   nodePorts[root] = []
@@ -183,7 +183,7 @@ function emitPlacement(topology: DensePlacementTopology, owners: PlacementOwners
     height: inputNumber(rootRow.input, 'height', true),
   })
   const scopeHandle = (scope: LayoutGraph): number => (scope.ownerNode ? scope.ownerNode.key as number : root)
-  solver.initializeGraph(graph, reuse, scope => {
+  solver.initializeGraph(graph, scope => {
     const handle = scopeHandle(scope)
     for (const at of topology.nodes[handle]!.edges ?? []) {
       const row = topology.edges[at]!,
@@ -236,7 +236,7 @@ export function placementSink(topology: DensePlacementTopology, owners: Placemen
   const frames: Frame[] = [],
     placedEdges: PlacedEdge[] = []
   const box = (value: { x: number; y: number; width: number; height: number }, frame: Frame, computed: boolean, owner: number, role: 'region' | 'node' | 'group' | 'label', portLabel = false): { at: number; frame: Frame } => {
-    if (portLabel) throw new Error('Direct placement does not yet retain unsnapped port-label geometry')
+    if (portLabel) throw new BasaltInvariantError('Direct placement does not yet retain unsnapped port-label geometry')
     const x = frame.x + value.x,
       y = frame.y + value.y,
       left = snapToLayoutGrid(x),
@@ -305,8 +305,8 @@ export function placementSink(topology: DensePlacementTopology, owners: Placemen
     })
   }
   function finish(): DirectPlacement {
-    for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new Error('Direct kernel omitted an authored node')
-    for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new Error('Direct kernel omitted an authored edge')
+    for (const at of topology.nodes.keys()) if (nodeBoxes[at] === undefined) throw new BasaltInvariantError('Direct kernel omitted an authored node')
+    for (const at of topology.edges.keys()) if (!placedEdges[at]) throw new BasaltInvariantError('Direct kernel omitted an authored edge')
     return ({
       identities: owners.identities,
       geometry: slab,
@@ -352,10 +352,9 @@ export function placeUnarranged(topology: DensePlacementTopology, owners: Placem
 
 /** Same established bypass, without resolving the deferred kernel provider. */
 function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwners, padding: number): DirectPlacement {
-  const root = topology.root, row = topology.nodes[root]!, child = row.children?.[0]
-  if (child === undefined || row.children?.length !== 1 || topology.edges.length || topology.ports.length || row.input.labels?.length || topology.nodes[child]!.children?.length) throw new Error('Direct singleton placement requires one unconnected leaf')
+  const root = topology.root, row = topology.nodes[root]!, child = row.children![0]!
   const input = topology.nodes[child]!, identity = input.owner.kind === 'node' ? nodeIdentity(owners, input.owner.id) : undefined
-  if (identity === undefined) throw new Error('Direct singleton leaf has no semantic owner')
+  if (identity === undefined) throw new BasaltInvariantError('Direct singleton leaf has no semantic owner')
   const slab = createGeometrySlab('layout-grid', owners.identities), width = fitSizeToLayoutGrid(input.input.width ?? 0), height = fitSizeToLayoutGrid(input.input.height ?? 0), outer = singleLeafOuterSize(width, height, padding)
   const append = (owner: number, role: 'region' | 'node' | 'label', x: number, y: number, width: number, height: number): number => slab.appendBox({ owner, role, x: x * 128, y: y * 128, width: width * 128, height: height * 128, right: (x + width) * 128, bottom: (y + height) * 128 })
   const rootX = row.input.x ?? 0, rootY = row.input.y ?? 0, rootLeft = snapToLayoutGrid(rootX), rootTop = snapToLayoutGrid(rootY), nodeX = rootX + padding, nodeY = rootY + padding
@@ -365,6 +364,5 @@ function placeSingleNode(topology: DensePlacementTopology, owners: PlacementOwne
   const nodes: PlacedNode[] = []
   nodes[root] = ({ id: row.input.id, owner: owners.root, box: rootBox, children: ([child]), edges: ([]), labels: ([]), ports: ([]) })
   nodes[child] = ({ id: input.input.id, owner: identity, parent: root, box: childBox, labels: (labels.map((_, i) => i)), ports: ([]) })
-  if (nodes.length !== topology.nodes.length || topology.nodes.some((_, at) => !nodes[at])) throw new Error('Direct singleton topology has unreachable nodes')
   return ({ identities: owners.identities, geometry: slab, root, nodes: (nodes), labels: (labels), ports: ([]), edges: ([]) })
 }

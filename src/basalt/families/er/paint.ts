@@ -89,7 +89,7 @@ export function drawBasaltEr<T>(
   if (diagram.title) parts.push(marks.text(diagramTitleFields(diagram.title, style)))
 
   // 0. ER subgraph frames, parent-first and behind relationships/entities.
-  for (const group of diagram.groups) parts.push(renderErGroup(marks, group, style))
+  for (const group of diagram.groups) parts.push(renderErGroup(marks, group, style, colors))
 
   // 1. Relationship lines
   const lineOccurrence = new Map<string, number>()
@@ -136,18 +136,24 @@ function relationshipPairKey(rel: PositionedErRelationship): string {
   return `${escapeRelationshipKeyPart(rel.entity1)}-${escapeRelationshipKeyPart(rel.entity2)}`
 }
 
-function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle): T {
-  const stroke = style.groupBorderColor ?? 'var(--_node-stroke)'
-  const fill = style.groupFillColor ?? 'var(--_group-fill)'
+function renderErGroup<T>(marks: DrawingFactory<T>, group: PositionedErGroup, style: ResolvedRenderStyle, colors: DiagramColors): T {
+  const paint = group.inlineStyle, stroke = paint?.stroke ?? style.groupBorderColor ?? 'var(--_node-stroke)'
+  const fill = paint?.fill ?? style.groupFillColor ?? 'var(--_group-fill)'
   const headerFill = style.groupHeaderFillColor ?? 'var(--_group-hdr)'
-  const text = style.groupTextColor ?? 'var(--_text)'
+  const text = inkOnNodeFill(paint, colors)(style.groupTextColor ?? 'var(--_text)')
+  const { x, y, width, height, headerHeight } = group, frame = { kind: 'rect' as const, x, y, width, height, rx: 6, ry: 6 }
+  const border = { stroke, strokeWidth: String(group.borderWidth), ...(paint?.['stroke-dasharray'] === undefined ? {} : { strokeDasharray: paint['stroke-dasharray'] }) }
+  // As on a Flowchart subgraph, an authored fill covers the header too, and an
+  // authored border is drawn over the header's own fill.
+  const outlined = !paint?.fill && ['stroke', 'stroke-width', 'stroke-dasharray'].some(property => paint?.[property] !== undefined)
   const block = group.labelBlock ?? erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
   return marks.group({
     id: `er-group:${group.id}`, role: 'group',
     open: `<g class="er-subgraph" data-id="${escapeAttr(group.id)}" data-label="${escapeDisplayAttr(group.label)}"${group.parentId ? ` data-parent-id="${escapeAttr(group.parentId)}"` : ''}>`,
     close: '</g>', children: [
-      { node: marks.shape({ id: `er-group:${group.id}:box`, role: 'group', geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.height, rx: 6, ry: 6 }, paint: { fill, stroke, strokeWidth: '1.5' } }), indent: 2 },
-      { node: marks.shape({ id: `er-group:${group.id}:header`, role: 'group-header', geometry: { kind: 'rect', x: group.x, y: group.y, width: group.width, height: group.headerHeight, rx: 6, ry: 6 }, paint: { fill: headerFill, stroke: 'none' } }), indent: 2 },
+      { node: marks.shape({ id: `er-group:${group.id}:box`, role: 'group', geometry: frame, paint: outlined ? { fill, stroke: 'none' } : { fill, ...border } }), indent: 2 },
+      ...(paint?.fill ? [] : [{ node: marks.shape({ id: `er-group:${group.id}:header`, role: 'group-header', geometry: { ...frame, height: headerHeight }, paint: { fill: headerFill, stroke: 'none' } }), indent: 2 }]),
+      ...(outlined ? [{ node: marks.shape({ id: `er-group:${group.id}:outline`, role: 'group', geometry: frame, paint: { fill: 'none', ...border } }), indent: 2 }] : []),
       { node: marks.text({ id: `er-group:${group.id}:label`, role: 'label', text: block.text, block, x: group.x + 10, y: group.y + group.headerHeight / 2, fontSize: block.fontSize, anchor: 'start', paint: { fill: text } }), indent: 2 },
     ],
   })
@@ -337,7 +343,7 @@ function renderAttribute<T>(
   rowNodes.push(marks.text({
     id: `${attrId}:type`,
     role: 'attribute',
-    text: attr.type, block: blocks.type,
+    text: sanitizeDisplayLines(attr.type), block: blocks.type,
     x: typeX,
     y,
     fontSize: ER_FONT.attrSize,
@@ -353,7 +359,7 @@ function renderAttribute<T>(
   rowNodes.push(marks.text({
     id: attrId,
     role: 'attribute',
-    text: attr.name, block: blocks.name,
+    text: sanitizeDisplayLines(attr.name), block: blocks.name,
     x: nameX,
     y,
     fontSize: ER_FONT.attrSize,
@@ -364,7 +370,7 @@ function renderAttribute<T>(
 
   // Comment (right-aligned in its column, as Mermaid draws it after the name)
   if (attr.comment) {
-    const comment = erCommentText(attr.comment, attr.commentContent)
+    const comment = sanitizeDisplayLines(erCommentText(attr.comment, attr.commentContent))
     rowNodes.push(marks.text({
       id: `${attrId}:comment`,
       role: 'attribute',

@@ -12,6 +12,7 @@ import { simplifyOrthogonal } from '../../../layout/orthogonal-polyline.ts'
 import { connectorMarkerPaintRegions } from '../../../scene/bounds.ts'
 import { connector } from '../../../scene/marks.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
+import { chargeComparisons } from '../../../shared/ink-index.ts'
 import { rectangleFromEdges, rectangleFromSize, rectanglesOverlap, type Rectangle } from '../../../shared/rectangle.ts'
 import { formatSvgNumber } from '../../../shared/svg-number.ts'
 import { DIAGRAM_TITLE_GAP } from '../../../styles.ts'
@@ -510,7 +511,7 @@ function repairAnnotationSeats(p: ClassPlacement, work: ClassWork): void {
         const center = centerOf(point, seat.role)
         candidates.push({ point: center, distance: (center.x - seat.center.x) ** 2 + (center.y - seat.center.y) ** 2, order: candidates.length })
       }
-      candidates.sort((a, b) => { charge(); return a.distance - b.distance || a.order - b.order })
+      chargeComparisons(candidates, (a, b) => a.distance - b.distance || a.order - b.order, charge)
       for (const { point } of candidates) {
         charge()
         if (++count > CLASS_TEXT_CANDIDATE_LIMIT) break
@@ -524,7 +525,7 @@ function repairAnnotationSeats(p: ClassPlacement, work: ClassWork): void {
         const t = dx * dx + dy * dy ? Math.max(0, Math.min(1, ((seat.center.x - a.x) * dx + (seat.center.y - a.y) * dy) / (dx * dx + dy * dy))) : 0
         segments.push({ a, b, index: i, distance: (seat.center.x - a.x - dx * t) ** 2 + (seat.center.y - a.y - dy * t) ** 2 })
       }
-      segments.sort((a, b) => { charge(); return a.distance - b.distance || a.index - b.index })
+      chargeComparisons(segments, (a, b) => a.distance - b.distance || a.index - b.index, charge)
       search: for (const { a, b } of segments) {
         charge()
         if (a.x !== b.x && a.y !== b.y) continue

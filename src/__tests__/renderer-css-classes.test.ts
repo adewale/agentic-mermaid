@@ -129,6 +129,77 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
     expect(renderMermaidSVG(source + '\nclass plain default')).toMatch(/<rect [^>]*fill="#ff00ff"[^>]*data-id="group-rect:plain"/)
   })
 
+  // Mermaid 12.2.0 puts `classDef default` under a node's own classes and
+  // `style`, wherever the line stands, and on no group. Its State grammar
+  // rejects the line; ours reads it the same way.
+  test.each<[string, string, Record<string, string>]>([
+    ['flowchart', 'flowchart TD\nsubgraph G\nA --> B:::hot\nend\nG --> C\nclassDef hot stroke:#00ff00\nstyle C fill:#0000ff', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #00ff00', 'node-shape:C': '#0000ff #112233', 'group-rect:G': '' }],
+    // The group replaces a node written with its id, before or after it.
+    ['flowchart group also written as a node', 'flowchart LR\nG[Box] --> A\nsubgraph G\nB\nend\nsubgraph H\nC\nend\nH[Box] --> A', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #112233', 'group-rect:G': '', 'group-rect:H': '' }],
+    ['swimlane lane also written as a node', 'swimlane-beta\nL[Box] --> A\nsubgraph L\nB\nend\nsubgraph M\nA\nend', { 'node-shape:A': '#ff00ff #112233', 'group-rect:L': '', 'group-rect:M': '' }],
+    ['swimlane', 'swimlane-beta\nsubgraph L\nA --> B\nend\nclass B hot\nclassDef hot stroke:#00ff00', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #00ff00', 'group-rect:L': '' }],
+    ['state', 'stateDiagram-v2\nA --> B\nstate C {\nX --> Y\n}\nB --> C\nclass B hot\nclassDef hot stroke:#00ff00', { 'node-shape:A': '#ff00ff #112233', 'node-shape:B': '#ff00ff #00ff00', 'node-shape:X': '#ff00ff #112233', 'group-rect:C': '' }],
+    ['agentflow', 'agentflow-beta\nflow G["g"]\nA[a] --> B[b]\nend\nB --> C[c]\nG@{ view: collapsed }', { 'node-shape:C': '#ff00ff #112233', 'node-shape:G': '' }],
+  ])('%s classDef default styles every node and nothing else', (_family, body, expected) => {
+    const [header, ...rest] = body.split('\n'), line = 'classDef default fill:#ff00ff,stroke:#112233'
+    for (const source of [[header, line, ...rest].join('\n'), `${body}\n${line}`]) {
+      const svg = renderMermaidSVG(source)
+      for (const [id, paint] of Object.entries(expected)) {
+        const mark = svg.split('\n').find(entry => entry.includes(`data-id="${id}"`))
+        expect(mark, id).toBeDefined()
+        if (paint) for (const [property, color] of [['fill', paint.split(' ')[0]], ['stroke', paint.split(' ')[1]]]) expect(mark, id).toContain(`${property}="${color}"`)
+        else expect(mark, id).not.toMatch(/#ff00ff|#112233/)
+      }
+    }
+  })
+
+  test('a group also written as a node keeps its own classes and style', () => {
+    const svg = renderMermaidSVG('flowchart LR\nG[Box] --> A\nsubgraph G\nB\nend\nclassDef default fill:#ff00ff,stroke:#112233\nclassDef hot fill:#00ff00\nclass G hot\nstyle G stroke:#0000ff')
+    const mark = svg.split('\n').find(entry => entry.includes('data-id="group-rect:G"'))
+    expect(mark).toContain('fill="#00ff00"')
+    expect(mark).toContain('stroke="#0000ff"')
+  })
+
+  // State start, end, fork and join markers keep their own paint in every output.
+  test.each([
+    ['classDef default', 'classDef default PAINT'],
+    ['a class', 'classDef hot PAINT\nclass f hot\nclass j hot'],
+    ['style', 'style f PAINT\nstyle j PAINT'],
+  ])('%s paints no State start, end, fork or join in SVG or terminal output', (_name, directive) => {
+    const markers = 'stateDiagram-v2\nstate f <<fork>>\nstate j <<join>>\n[*] --> f\nf --> j\nj --> [*]'
+    const source = `${markers}\n${directive.replaceAll('PAINT', 'fill:#ff00ff,stroke:#112233,color:#445566,stroke-width:7px')}`
+    // A class still names the marker for host stylesheets, which renames the root scope.
+    const drawn = (text: string) => renderMermaidSVG(text).replaceAll('class="node hot"', 'class="node"').replace(/am-[a-z0-9]+/g, 'am')
+    expect(drawn(source)).toBe(drawn(markers))
+    expect(renderMermaidASCII(source, { colorMode: 'html' })).toBe(renderMermaidASCII(markers, { colorMode: 'html' }))
+  })
+
+  test('a State choice and state take the same paint in SVG and terminal output', () => {
+    const source = 'stateDiagram-v2\nstate c <<choice>>\nA --> c\nclassDef default stroke:#112233'
+    expect(renderMermaidSVG(source).match(/stroke="#112233"[^>]*data-id="node-shape:[Ac]"/g)).toHaveLength(2)
+    const ascii = renderMermaidASCII(source, { colorMode: 'html' })
+    expect(ascii).toMatch(/#112233[^>]*>[^<]*╭/)
+    expect(ascii).toMatch(/#112233[^>]*>[^<]*◇/)
+  })
+
+  // Mermaid 12.2.0's usecaseDb puts `default` before the own classes of every
+  // actor, use case, JSON node, note, boundary and link, note links included.
+  test('Use Case classDef default styles every element under its own classes and style', () => {
+    const body = 'usecase-beta\nactor A\nactor H:::hot\nactor C\nsystemBoundary S["Sys"]\nU("Do it")\nend\nsystemBoundary T["Own"]:::hot\nV("Two")\nend\njson J@{ "k": 1 }\nA e1@--> U\nC e2@--> V\nnote for U "hello"\nclass e2 hot\nstyle C stroke:#0000ff\nclassDef hot stroke:#00ff00'
+    const [header, ...rest] = body.split('\n'), line = 'classDef default stroke:#112233'
+    const expected = { A: '#112233', H: '#00ff00', C: '#0000ff', S: '#112233', U: '#112233', T: '#00ff00', V: '#112233', J: '#112233', 'note-0': '#112233', e1: '#112233', e2: '#00ff00' }
+    for (const source of [[header, line, ...rest].join('\n'), `${body}\n${line}`]) {
+      const lines = renderMermaidSVG(source).split('\n')
+      for (const [id, stroke] of Object.entries(expected)) {
+        const at = lines.findIndex(entry => entry.includes(`data-id="${id}"`))
+        // A link carries its paint; the first shape in a box's group is its body.
+        const mark = lines[at]!.includes('<g') ? lines[at + 1] : lines[at]
+        expect(mark, id).toContain(`stroke="${stroke}"`)
+      }
+      expect(lines.find(entry => entry.includes('data-relationship="note-attachment"'))).toContain('stroke="#112233"')
+    }
+  })
+
   test('a wide authored group border fits its certified viewport and a dark header keeps readable ink', () => {
     const paint = 'flowchart TD\nsubgraph g [Panel]\nA\nend\nstyle g fill:#111111,stroke:#111111,stroke-width:96px'
     const group = graphLayout(paint).layout.positioned.groups[0]!

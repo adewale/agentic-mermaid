@@ -1,9 +1,10 @@
 import type { QuadrantChart, QuadrantAxis, QuadrantPoint } from './types.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { MermaidSyntaxError, syntaxError } from '../shared/syntax-error.ts'
-import { parsePointStyleEntries, parseClassDefTail, splitPointClassSuffix } from './point-style.ts'
+import { type ClassDefParseResult, parsePointStyleEntries, parseClassDefTail, splitPointClassSuffix } from './point-style.ts'
 import { requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { joinStatementLines, quotedTextEnds, statementText, stripTrailingComment } from '../shared/trailing-comment.ts'
+import { reportUnusedStyle } from '../shared/authored-style-paint.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
 
 // ============================================================================
@@ -219,6 +220,7 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
   const points: QuadrantPoint[] = []
   // Null prototype: `__proto__`/`constructor` are legal class names and must
   // become ordinary own keys, never prototype writes/reads.
+  const unusable: Extract<ClassDefParseResult, { ok: false }>[] = []
   const classDefs: QuadrantChart['classDefs'] = Object.create(null) as QuadrantChart['classDefs']
 
   for (let i = 0; i < lines.length; i++) {
@@ -239,6 +241,8 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
         if (parserObservationActive('quadrant')) observeParserStatement('quadrant', 'classDef', line, { line: i + 1, unit: 'normalized' })
         const parsed = parseClassDefTail(m[1]!)
         if (!parsed.ok) {
+          // Whether a point uses the class is known once every point is read.
+          if (parsed.unusable) { unusable.push(parsed); continue }
           throw new Error(`Invalid quadrant classDef: ${parsed.error}`)
         }
         classDefs[parsed.name] = parsed.style
@@ -277,6 +281,7 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
         const styleTail = m[4]!.trim()
         const parsedStyle = parsePointStyleEntries(styleTail, `quadrant point ${label}`)
         if (!parsedStyle.ok) {
+          if (parsedStyle.unusable?.refusal) throw parsedStyle.unusable.refusal
           throw new Error(
             `Unsupported quadrant point style metadata: "${styleTail}" — ${parsedStyle.error}. ` +
               'Expected comma-separated radius/color/stroke-color/stroke-width entries.',
@@ -333,6 +338,11 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
     }
   }
 
+  for (const { error, unusable: found } of unusable) {
+    if (points.some(point => point.className === found!.name)) throw found!.refusal ?? new Error(`Invalid quadrant classDef: ${error}`)
+    reportUnusedStyle(`classDef ${found!.name}`, found!.property, found!.value)
+  }
+
   return {
     title,
     ...(accessibility.title || accessibility.description ? { accessibility } : {}),
@@ -341,6 +351,7 @@ export function parseQuadrantChart(lines: string[], report?: QuadrantTextReport,
     quadrants,
     points,
     classDefs,
+    ...(unusable.length ? { unusableClassDef: true as const } : {}),
   }
 }
 

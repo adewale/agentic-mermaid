@@ -1,3 +1,4 @@
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { RAILROAD_SOURCE_HOOKS } from './railroad-body.ts'
 import { CYNEFIN_SOURCE_HOOKS } from './cynefin-body.ts'
 import { VENN_SOURCE_HOOKS } from './venn-body.ts'
@@ -6,6 +7,7 @@ import { USECASE_SOURCE_HOOKS } from './usecase-body.ts'
 import { AGENTFLOW_SOURCE_HOOKS } from './agentflow-body.ts'
 import { TREEVIEW_SOURCE_HOOKS } from './treeview-body.ts'
 import { SWIMLANE_SOURCE_HOOKS } from './swimlane-body.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 import { LocatedParserError } from '../shared/syntax-error.ts'
 import { ZENUML_SOURCE_HOOKS } from './zenuml-body.ts'
@@ -132,7 +134,7 @@ function flowchartFamilyHooks(): Pick<FamilyOperations, 'parse' | 'buildSourceMa
       if (containsFlowchartOpaqueSyntax(source.familyBody)) return ok<DiagramBody>({ kind: 'opaque', family: 'flowchart', source: opaqueSource })
       return parseFlowchartBody(source.familyBody, opaqueSource)
     },
-    buildSourceMap: (body, canonicalSource) => (body.kind === 'flowchart' ? buildFlowchartSourceMap(body as FlowchartBody, canonicalSource) : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }),
+    buildSourceMap: (body, canonicalSource) => (body.kind === 'flowchart' ? buildFlowchartSourceMap(body as FlowchartBody, canonicalSource, 'subgraph', coalesceFlowchartLines) : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }),
     serialize: body => {
       if (body.kind !== 'flowchart') throw new Error(`flowchart serializer received body kind ${body.kind}`)
       return renderFlowchart(body.graph, 'flowchart')
@@ -141,7 +143,6 @@ function flowchartFamilyHooks(): Pick<FamilyOperations, 'parse' | 'buildSourceMa
 }
 
 export const FLOWCHART_SOURCE_HOOKS = {
-  sourceMapGrammar: 'flowchart',
   renderSource: () => 'canonical',
   extractLabels: extractFlowchartLabels,
   .../* @__PURE__ */ flowchartFamilyHooks(),
@@ -836,7 +837,8 @@ function extractJourneyLabels(source: string): ExtractedLabel[] {
       if (part) out.push({ text: part, target: `line${lineIndex + 1}` })
     }
   }
-  walkJourneyLines(lines, headerIndex + 1, {
+  // The labels before a line whose text cannot be read; the render refuses it.
+  readOr(() => walkJourneyLines(lines, headerIndex + 1, {
     title: push,
     accTitle: push,
     accDescr: push,
@@ -845,7 +847,7 @@ function extractJourneyLabels(source: string): ExtractedLabel[] {
       push(text, lineIndex)
       for (const actor of actors) push(actor, lineIndex)
     },
-  })
+  }), undefined)
   return out
 }
 
@@ -935,8 +937,8 @@ function extractXyChartLabels(source: string): ExtractedLabel[] {
         }
         continue
       }
-      if ((m = raw.match(/^accTitle\s*:?\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
-      else if ((m = raw.match(/^accDescr\s*:?\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
+      if ((m = raw.match(/^accTitle\s*:\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
+      else if ((m = raw.match(/^accDescr\s*:\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
       // All quoted strings, including escaped quote/backslash pairs.
       for (const q of quotedLabelMatches(raw)) out.push({ text: q, target })
       const title = raw.match(/^title\s+(.+)$/i)

@@ -119,7 +119,8 @@ export function parseKanbanDiagram(input: readonly string[] | string, accessibil
       index = directive.endIndex
       if (!directive.suffixLine) continue
       line = directive.suffixLine
-      linePrefix = lines[index]!.length - line.length
+      // The statement keeps its physical column.
+      linePrefix = directive.suffixColumn! - (line.length - line.trimStart().length)
       text = line.trim()
     }
     const startIndex = index

@@ -26,9 +26,9 @@ import { opposingRoutePartners } from '../shared/edge-overlaps.ts'
 import { createTextMeasurementExecution, withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import type { MermaidGraph, PositionedEdge, PositionedGraph, PositionedNode } from '../types.ts'
 import type { MetricBudget, RubricMetric } from '../layout/pass.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
 import { passRollbacks } from './helpers/pass-rollbacks.ts'
-import { expectOriginalRender, onBasalt, onOriginal } from './helpers/basalt-public.ts'
+import { applyRouteContracts } from './helpers/positioned-route-contracts.ts'
+import { expectOriginalRender, onBasalt, onScene } from './helpers/basalt-public.ts'
 import { realDiagrams } from '../../eval/quality/real-diagrams.ts'
 
 // Pass-effect enforcement runs only under the test preload's assertions
@@ -96,7 +96,7 @@ describe('route-contract budget arithmetic', () => {
 describe('a pass that worsens its own metric keeps its earlier routes', () => {
   // The pass seats a loop across a line, moves the line clear of the loop, and
   // so takes the line off its port (issue #651).
-  test('the chart draws the same on both pipelines', () => {
+  test('the chart draws the same with both writers', () => {
     const source = `flowchart RL
   subgraph G [Search]
     d0{"two<br/>lines"}
@@ -115,7 +115,7 @@ describe('a pass that worsens its own metric keeps its earlier routes', () => {
 
   test('no real diagram needs it', async () => {
     const needed: unknown[] = []
-    for (const { id, source } of await realDiagrams()) for (const [pipeline, on] of [['original', onOriginal], ['basalt', onBasalt]] as const) {
+    for (const { id, source } of await realDiagrams()) for (const [pipeline, on] of [['original', onScene], ['basalt', onBasalt]] as const) {
       const { rollbacks } = passRollbacks(() => on(() => renderMermaidSVG(source)))
       if (rollbacks.length) needed.push({ id, pipeline, rollbacks })
     }
@@ -662,7 +662,7 @@ S1["same word ok"] --> D`],
     }
     const edges: PositionedEdge[] = graph.edges.map((edge, edgeIndex) => ({ ...edge, edgeIndex, points: routes[`${edge.source}>${edge.target}`]!.map(([x, y]) => ({ x, y })) }))
     expect(countOpposingRouteOverlaps(edges)).toBe(1)
-    routeContracts.applyRouteContracts({ nodes, edges, groups: [] }, graph, new Set([edges[1]!, edges[4]!]), resolveRenderStyle())
+    applyRouteContracts({ nodes, edges, groups: [] }, graph, new Set([edges[1]!, edges[4]!]), resolveRenderStyle())
     expect(countOpposingRouteOverlaps(edges)).toBe(0)
   })
 

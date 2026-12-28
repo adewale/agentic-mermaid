@@ -19,7 +19,7 @@ export function projectAgentflowGraph(body: AgentflowBody): MermaidGraph {
     if (body.metadata.get(group.id)?.view === 'collapsed') {
       group.nodeIds.forEach(id => { hidden.add(id); owner.set(id, group.id) })
       group.children.forEach(child => hide(child, group.id))
-      graph.nodes.set(group.id, { id: group.id, label: group.label, labelContent: group.labelContent, shape: 'subroutine' })
+      graph.nodes.set(group.id, { id: group.id, label: group.label, labelContent: group.labelContent, shape: 'subroutine', noDefaultClass: true })
       return []
     }
     const collapsed = group.children.filter(child => body.metadata.get(child.id)?.view === 'collapsed')

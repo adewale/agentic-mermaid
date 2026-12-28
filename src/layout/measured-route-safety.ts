@@ -2,6 +2,7 @@ import type { MeasuredRouteGraph } from './measured-graph.ts'
 import type { Point } from '../types.ts'
 import { countPolylineCrossings, crossingPoint, retainCrossingLocation, distinctCrossingLocations, CROSSING_ENDPOINT_RADIUS } from '../shared/edge-crossings.ts'
 import { formatSvgNumber, SVG_LONG_DECIMAL } from '../shared/svg-number.ts'
+import { chargeComparisons } from '../shared/ink-index.ts'
 import { rectangleFromEdges, type Rectangle } from '../shared/rectangle.ts'
 
 function sharesShaft(a: Point, b: Point, c: Point, d: Point): boolean {
@@ -491,11 +492,8 @@ function prepareOwnedNumericSeed(routes:readonly {points:Point[];style:string}[]
       ;(isVertical?verticalEnds:horizontalEnds).push({key:isVertical?a.y:a.x,piece},{key:isVertical?b.y:b.x,piece})
     }
   }
-  const stopped={},compare=(a:typeof horizontal[number],b:typeof horizontal[number])=>{
-    if(charge?.(1)===false)throw stopped
-    return a.key-b.key||a.piece.owner-b.piece.owner||a.piece.segment-b.piece.segment
-  }
-  try{for(const entries of [horizontal,vertical,horizontalEnds,verticalEnds])entries.sort(compare)}
+  const stopped={},compare=(a:typeof horizontal[number],b:typeof horizontal[number])=>a.key-b.key||a.piece.owner-b.piece.owner||a.piece.segment-b.piece.segment
+  try{for(const entries of [horizontal,vertical,horizontalEnds,verticalEnds])chargeComparisons(entries,compare,()=>{if(charge?.(1)===false)throw stopped})}
   catch(error){if(error===stopped)return undefined;throw error}
   return {routes:rows,horizontal,vertical,horizontalEnds,verticalEnds}
 }

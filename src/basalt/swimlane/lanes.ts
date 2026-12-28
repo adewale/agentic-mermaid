@@ -1,7 +1,7 @@
 import type { SwimlaneAccess, SwimlaneNodeData, SwimlaneGroupData, SwimlaneEdgeData, SwimlaneOptions } from './access.ts'
 import { SWIMLANE_ROUTING_FAILURE as ROUTING_FAILURE, type SwimlaneGapPlan } from './controller.ts'
 import { estimateNodeSize } from '../../layout/graph-measurement.ts'
-import { resolveNodeInlineStyle } from '../../color-resolver.ts'
+import { resolveGroupInlineStyle } from '../../color-resolver.ts'
 import { assertMermaidGraphWork } from '../../shared/diagram-limits.ts'
 import { graphTextBlock } from '../../graph-text.ts'
 import type { PixelTextBlock } from '../../shared/prepared-text.ts'
@@ -18,6 +18,7 @@ import { labelHaloExtension } from '../../shared/edge-label-geometry.ts'
 import type { Direction, MermaidGraph, MermaidSubgraph, Point } from '../../types.ts'
 import { swimlanePartitions } from '../../swimlane/model.ts'
 import { gridPortSides, swimlaneGrid, type LaneCell } from '../../swimlane/grid.ts'
+import { BasaltInvariantError } from '../invariant-error.ts'
 
 // The lane controller, Basalt-owned: lanes and steps from the shared grid
 // (swimlane/grid.ts), each lane's contents measured by the access's own
@@ -58,10 +59,14 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
     if (owner !== undefined) inputs[owner]!.nodes.set(id, node)
   }
   // Self-loops have no rank/order contribution. Swimlane owns their routes,
-  // so generic placement's loop-attachment capacity must not reject them.
+  // so generic placement's loop-attachment capacity must not reject them. An
+  // edge to or from the lane itself is not a shape of the lane's local graph:
+  // the lane router, which resolves lane endpoints, draws it.
   for (const edge of graph.edges) {
     const owner = owners.get(edge.source)
-    if (edge.source !== edge.target && owner !== undefined && owner === owners.get(edge.target)) inputs[owner]!.edges.push(edge)
+    if (edge.source === edge.target || owner === undefined || owner !== owners.get(edge.target)) continue
+    const lane = lanes[owner]!.id
+    if (edge.source !== lane && edge.target !== lane) inputs[owner]!.edges.push(edge)
   }
   const occurrences = new Map<string, Edge[]>()
   for (const edge of edges) {
@@ -349,7 +354,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
       write('id', item.lane.id); write('label', item.lane.label); write('labelContent', item.lane.source?.labelContent)
       write('x', x); write('y', y); write('width', horizontal ? laneLength : band.thickness + leadIn); write('height', horizontal ? band.thickness + leadIn : laneLength)
       if (headerSide) { write('headerHeight', 0); write('sideHeader', { side: headerSide, width: header }) } else write('headerHeight', header)
-      write('labelBlock', titles[lane]!); write('inlineStyle', resolveNodeInlineStyle(item.lane.id, graph))
+      write('labelBlock', titles[lane]!); write('inlineStyle', resolveGroupInlineStyle(item.lane.id, graph))
       write('nodeIds', item.lane.source?.nodeIds.filter(id => graph.nodes.has(id)) ?? [...item.lane.nodes]); write('children', children)
       write('poolLane', lane + 1 < measured.length ? { openSide: horizontal ? 'bottom' : 'right' } : {})
     }))
@@ -375,7 +380,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
   groups.forEach(collect)
   const ports = (id: string, other: string, end: 'source' | 'target'): Terminal<Node | Group> => {
     const node = byId.get(id)
-    if (!node) throw new Error(`Swimlane edge ${end} "${id}" has no node or lane`)
+    if (!node) throw new BasaltInvariantError(`Swimlane edge ${end} "${id}" has no node or lane`)
     const side = portSide(id, other, end)
     const actual = 'shape' in node ? shapeCardinalPorts(access.shape(node))[side]
       : { x: access.frame(node).x + access.frame(node).width / 2, y: access.frame(node).y + access.frame(node).height / 2 }

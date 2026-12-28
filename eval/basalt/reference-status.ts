@@ -1,6 +1,6 @@
 // The certificate status the reference checkout's old pipeline gives each
 // input: G1a's baseline for the families whose old layout is deleted here
-// (reference.ts). Run by kit-oracle.ts --g1a in a child process, so the
+// (reference.ts). Run by kit-oracle.ts in a child process, so the
 // reference's modules never share a process with this head's.
 //
 //   bun eval/basalt/reference-status.ts --root <checkout> < inputs.json > statuses.json
@@ -8,7 +8,7 @@
 // inputs.json: [{ key, source, options }]; statuses.json: { [key]: status },
 // where status is G1a's: the receipt's layoutCertification status, `none`
 // without one, `error` when the render throws. Caches off, certification asked
-// with 'refuse', the graph-kit switch at 'current', as kit-oracle's arm A.
+// with 'refuse', on the reference's current pipeline.
 import { resolve } from 'node:path'
 import type { RenderOptions } from '../../src/types.ts'
 import { certificationAskAt } from '../shared/certification-ask.ts'

@@ -7,7 +7,7 @@ import { DiagramWorkLimitError } from '../../shared/diagram-limits.ts'
 import { observeFallback } from '../../performance-observations.ts'
 import { measureRenderStage } from '../../render-stages.ts'
 import type { MermaidGraph } from '../../types.ts'
-import type { LayerReuse } from '../../elk-layered/kernel/graph.ts'
+import { BasaltInvariantError } from '../invariant-error.ts'
 import { createIdentityTable } from '../core/ids.ts'
 import { createPlacementTopology, compilePlacementTopology } from './place/topology.ts'
 import { placeLinearRanks } from './place/linear.ts'
@@ -31,7 +31,7 @@ export interface RouteGeometryProducer<Produced extends ProducedRouteGeometry = 
   readonly graph: Readonly<MermaidGraph>
   readonly options: Readonly<RouteProductionOptions>
   readonly style: RouteStorage['setup']['style']
-  produce(options?: RouteProductionOptions, reuse?: LayerReuse): Produced
+  produce(options?: RouteProductionOptions): Produced
 }
 /** Shared actual construction. Request association and final publication stay
  * with the canonical request owner, outside this geometry-only lifecycle. */
@@ -59,8 +59,8 @@ function createProductions<Request extends ResolvedRenderRequest | undefined>(gr
   recordLayoutProducer: () => void) {
   const placements = createPlacements(graph, production, style, request, recordLayoutProducer)
   return { ...placements, request,
-    produce(candidateOptions: RouteProductionOptions = placements.options, reuse?: LayerReuse) {
-      const { routes, tracks, style, contraction } = placements.place(candidateOptions, reuse)
+    produce(candidateOptions: RouteProductionOptions = placements.options) {
+      const { routes, tracks, style, contraction } = placements.place(candidateOptions)
       const routed = runRouteGraphStages(routes, tracks), canvas = appendFinalRouteCanvas(routes)
       if (contraction) (routes).publishJunctionExpansion()
       return { state: routes, canvas, titleBandRepairs: routed.titleBandRepairs, request, graph, options: candidateOptions, style }
@@ -91,16 +91,17 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
   const base = production.options
   return { graph, options: base, style,
     /** One candidate's nodes and groups as the routing stages would leave them. */
-    placed(candidateOptions: RouteProductionOptions, reuse?: LayerReuse): RouteStorage {
-      const { routes, contraction } = this.place(candidateOptions, reuse)
+    placed(candidateOptions: RouteProductionOptions): RouteStorage {
+      const { routes, contraction } = this.place(candidateOptions)
       runRoutePlacementStages(routes)
       if (contraction) routes.publishJunctionExpansion()
       return routes
     },
-    place(candidateOptions: RouteProductionOptions, reuse?: LayerReuse) {
+    place(candidateOptions: RouteProductionOptions) {
       const { identities, root } = placementIdentities(working, request?.source.originalText ?? '')
-      // Internal authored occurrence identity; public draw IDs are allocated
-      // later in actual extraction order and still retain authored edge.id.
+      // Internal authored occurrence identity. An edge's public name is not
+      // this: it is computed once per graph (graphEdgePublicIds) and held on
+      // the edge's presentation row.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
       const keptOwners = new Map<number, number>()
       contraction?.routes.forEach((route, at) => { if (typeof route === 'number') keptOwners.set(route, authoredOwners[at]!) })
@@ -112,7 +113,7 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
       }
       const initial = build({}), owners = { identities, root, edges }
       let placed: DirectPlacement | undefined, selectedDense = initial.dense
-      if (initial.input.singleNodePadding !== undefined) placed = placeGraph(initial.dense, owners, reuse, initial.input.singleNodePadding)
+      if (initial.input.singleNodePadding !== undefined) placed = placeGraph(initial.dense, owners, initial.input.singleNodePadding)
       else {
         let lastError: unknown, reason = 'exception', at = 0
         for (const overrides of graphPlacementDegradations(candidateOptions)) {
@@ -123,17 +124,17 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
             // Lower-cache hits still pay this logical producer and the
             // complete route/canvas pipeline.
             placed = measureRenderStage('elk', () => {
-              if (!reuse && at === 1 && !candidateOptions.layoutCost && !candidateOptions.layoutHints && !working.stateNotes?.length) {
+              if (at === 1 && !candidateOptions.layoutCost && !candidateOptions.layoutHints && !working.stateNotes?.length) {
                 const straight = placeLinearRanks(attempt.dense, owners)
                 if (straight) return straight
               }
-              return placeGraph(attempt.dense, owners, reuse)
+              return placeGraph(attempt.dense, owners)
             })
             selectedDense = attempt.dense
             break
           } catch (error) {
             if (error instanceof DiagramWorkLimitError || error instanceof DeferredDependencyError) throw error
-            lastError = error instanceof NonFiniteDirectPlacementError ? new Error('ELK returned non-finite layout geometry') : error
+            lastError = error
             reason = error instanceof NonFiniteDirectPlacementError ? 'non-finite-geometry' : 'exception'
           }
         }

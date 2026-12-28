@@ -41,8 +41,8 @@ matter because they change where the fix belongs.
 
 | Claim | Verdict | Evidence |
 |---|---|---|
-| "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout-engine.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
-| "layer-node snapping after ELK has already routed" | TRUE | `alignLayerNodes()` `src/layout-engine.ts` — adjusts only first/last edge points after moving nodes |
+| "edge-point orthogonalization after ELK" exists | TRUE | `orthogonalizeEdgePoints()` `src/layout/passes/orthogonalize.ts` — but it only fires for cross-hierarchy SEPARATE-mode edges |
+| "layer-node snapping after ELK has already routed" | TRUE | `alignRouteLayers()` `src/basalt/graph/route/align.ts` (over `alignLayerGeometry`) — adjusts only first/last edge points after moving nodes |
 | "shape clipping after routing" | TRUE | `src/shape-clipping.ts`; non-rectangular flowchart outlines come from the same `src/shape-outline.ts` authority as rendering and clipping runs after bundling |
 | "branch bundling after route extraction" | TRUE | `bundleEdgePaths()` (SVG) and `src/ascii/edge-bundling.ts` (ASCII); bundled paths are fully rebuilt, so they are never stale |
 | "ASCII path re-selection and label-line guessing" | TRUE | `src/ascii/edge-routing.ts`; FIFO tie-breaking already deterministic (`pathfinder.ts` `seq` field) |
@@ -668,7 +668,7 @@ PORT_EXACT too: their N/S flats take spans, their E/W ports sit at the
 TRUE side midpoints — the slant midpoint or the flag point, with the
 cross coordinate still on the node centerline so every port-lane
 mechanism composes unchanged. shapePorts is the single source of port
-truth (tightenOuterFeedback and tryVertexHook now consume it instead of
+truth (tightenOuterFeedbackGeometry and tryVertexHook now consume it instead of
 raw bbox math — byte-identical for all previously supported shapes);
 clipping uses a generic convex-polygon clipper, and the rubric carries
 exact polygon outline oracles and footprints for all five.
@@ -935,12 +935,10 @@ replaced the old layout's `LAYOUT_PIPELINE` manifest (decision 78).
   rechecks the seated axes before considering other ports, since centring one
   lane can consume its neighbour's clearance. Mixed ranks and unsupported or
   failed plans use the general passes.
-* **Alternatives within one layout.** The layered backend can reuse complete
-  ordered rank assignments in unchanged scopes (including compound children)
-  and deterministic, unsplit slot plans in equal routing gaps. Bounded tables
-  hold indices and slot numbers only. Each attempt binds its own nodes and
-  emits its own routes. The tables expire with the candidate search. This
-  does not provide incremental layout across document edits.
+* **Alternatives within one layout.** Candidates share no layering or slot
+  work: each attempt orders its own ranks, plans its own slots, binds its own
+  nodes and emits its own routes (decision 88). This does not provide
+  incremental layout across document edits.
 * **Intermediate scores.** Terminal orders are compared on private route
   copies before publishing the winner. Pass budgets retain crossing totals
   for unchanged routes and count touched pairs before and after sparse edits.

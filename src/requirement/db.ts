@@ -1,5 +1,6 @@
 import { parserObservationActive, observeParserMutation } from '../shared/parser-observation.ts'
 import { assertDiagramWorkLimit } from '../shared/diagram-limits.ts'
+import { reportUnappliedStyle } from '../shared/authored-style-paint.ts'
 // Adapted from Pele (458322a5b8abb1ae57ddf127c32017ab9fb14a92), copyright (c) 2026 kepano.
 // MIT license; see pele-license.txt in this directory.
 import { PeleError } from './errors.ts'
@@ -40,6 +41,8 @@ export class RequirementDb implements RequirementModel {
   classes = new Map<string, RequirementClass>()
   /** Authored inline declarations, including targets that drawing skips. */
   authoredStyles = new Map<string, string[]>()
+  /** The declaration lists applied to each card, in the order they apply. */
+  applied = new Map<Requirement | RequirementElement, string[][]>()
   title: string | undefined
   accTitle: string | undefined
   accDescr: string | undefined
@@ -57,6 +60,11 @@ export class RequirementDb implements RequirementModel {
       throw new PeleError('Requirement diagram applies too many style declarations.', 'limit', { type: 'requirement' })
     }
     for (const style of styles) target.push(style)
+  }
+  private apply(card: Requirement | RequirementElement, styles: string[]): void {
+    const lists = this.applied.get(card)
+    if (lists) lists.push(styles)
+    else this.applied.set(card, [styles])
   }
   setDirection(dir: string): void {
     this.direction = dir
@@ -131,10 +139,12 @@ export class RequirementDb implements RequirementModel {
       this.copy(authored, styles)
       this.authoredStyles.set(id, authored)
     }
-    for (const id of ids) {
+    for (const [at, id] of ids.entries()) {
       const node = this.node(id)
       // Mermaid stops at the first unknown id, leaving the rest of the list unstyled.
-      if (!styles || !node) return
+      if (!styles) return
+      if (!node) return reportUnappliedStyle(`style ${ids.slice(at).join(',')}`, id, 'requirement or element')
+      this.apply(node, styles)
       ;(node.directStyles ??= []).push(...styles.flatMap(s => s.split(',')))
       for (const s of styles) {
         this.copy(node.cssStyles, s.includes(',') ? s.split(',') : [s])
@@ -145,12 +155,18 @@ export class RequirementDb implements RequirementModel {
   setClass(ids: string[], classNames: string[]): void {
     for (const id of ids) {
       const node = this.node(id)
-      if (!node) continue
+      if (!node) {
+        reportUnappliedStyle(`class ${id}`, id, 'requirement or element')
+        continue
+      }
       for (const name of classNames) {
         node.classes.push(name)
         if (parserObservationActive('requirement')) observeParserMutation('requirement', 'setClass', { id, className: name })
         const styles = this.classes.get(name)?.styles
-        if (styles) this.copy(node.cssStyles, styles)
+        if (styles) {
+          this.apply(node, styles)
+          this.copy(node.cssStyles, styles)
+        }
       }
     }
   }
@@ -167,11 +183,10 @@ export class RequirementDb implements RequirementModel {
       }
       if (parserObservationActive('requirement')) observeParserMutation('requirement', 'defineClass', styleClass)
       const split = style.flatMap(s => s.split(','))
-      for (const requirement of this.requirements.values()) {
-        if (requirement.classes.includes(id)) this.copy(requirement.cssStyles, split)
-      }
-      for (const element of this.elements.values()) {
-        if (element.classes.includes(id)) this.copy(element.cssStyles, split)
+      for (const cards of [this.requirements, this.elements]) for (const card of cards.values()) {
+        if (!card.classes.includes(id)) continue
+        this.apply(card, style)
+        this.copy(card.cssStyles, split)
       }
     }
   }

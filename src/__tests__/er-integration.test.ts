@@ -2,6 +2,7 @@
  * Integration tests for ER diagrams — end-to-end parse → layout → render.
  */
 import { describe, it, expect } from 'bun:test'
+import { verifyMermaid } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
 
 describe('renderMermaidSVG – ER diagrams', () => {
@@ -382,6 +383,31 @@ describe('renderMermaidSVG – ER label positioning (multi-segment paths)', () =
         expect(dist).toBeGreaterThan(10) // at least 10px apart
       }
     }
+  })
+
+  // Every ER text draws a control character by one rule, and verify agrees.
+  it.each([
+    ['type', 'A {\n  c&#1;d n\n}'],
+    ['name', 'A {\n  int c&#127;d\n}'],
+    ['comment', 'A {\n  int n "c&#1;d"\n}'],
+    ['relationship label', 'A ||--|| B : "c&#1;d"'],
+    ['entity name', '"c&#1;d" ||--|| B : x'],
+    ['entity alias', 'A["c&#1;d"] {\n  int n\n}'],
+  ])('draws a control character in an ER %s as `?`', (_, body) => {
+    expect(renderMermaidSVG(`erDiagram\n${body}`)).toContain('>c?d<')
+    expect(verifyMermaid(`erDiagram\n${body}`).ok).toBe(true)
+  })
+
+  // Captions of lines that run side by side each need room on their own line.
+  it.each<string[]>([
+    ['PERSON ||--|| CAR : "is"', 'CAR }o--|| PERSON : "of"', 'DRIVER |o--o| PERSON : "to"'],
+    ['CAR }|--o{ PERSON : "is"', 'CAR }|--o| PERSON : "of"', 'CAR }o--|| PERSON : ""'],
+    ['CAR }|--o| PERSON : "has many"', 'CAR |o--|| PERSON : "places an order for"', 'PERSON }o--o{ CAR : ""'],
+  ])('draws neighbouring relationships %j, %j, %j', (...relationships) => {
+    const svg = renderMermaidSVG(`erDiagram\n${relationships.join('\n')}`)
+    const labels = relationships.map(line => /"(.*)"/.exec(line)![1]!).filter(Boolean)
+    const seats = labelsOnOwnPolyline(svg, new Map(labels.map(label => [label, labelPill(svg, label)])))
+    expect(seats).toEqual(Object.fromEntries(labels.map(label => [label, true])))
   })
 
   it('label background pill also sits on the polyline', () => {

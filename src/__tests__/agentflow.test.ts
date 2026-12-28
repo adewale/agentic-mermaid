@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test'
 import { decodeHTML } from 'entities'
+import fc from 'fast-check'
 import { mutateAgentflow, parseAgentflowBody } from '../agent/agentflow-body.ts'
+import { agentflowRejectedSyntaxWarnings } from '../agent/agentflow-unsupported.ts'
+import { applyOps } from '../agent/apply.ts'
 import { mutateChecked, parseRegisteredMermaid, renderMermaidASCII, serializeMermaid, verifyMermaid } from '../agent/core.ts'
 import { agentflowMetadata, parseAgentflow } from '../agentflow/parser.ts'
 import { projectAgentflowGraph } from '../agentflow/projection.ts'
@@ -9,11 +12,15 @@ import type { AgentflowBody } from '../agentflow/types.ts'
 import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
+import { coalesceAgentflowLines, type FlowchartLineGroup } from '../flowchart-lexer.ts'
 import { MermaidSyntaxError, parseAgentflowModel, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { parseMermaid } from '../parser.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { PositionedGraph } from '../types.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
+import { expectNearLinearGrowth } from './helpers/complexity.ts'
+import { fcParameters } from './helpers/fc-parameters.ts'
 import { startUpstreamMermaid } from './helpers/upstream-mermaid.ts'
 
 const source = `agentflow-beta TB
@@ -253,6 +260,14 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     ['agentflow-beta LR\nflow team\na --> b', 'AgentFlow container is missing end'],
     ['agentflow-beta LR\na@{ shape: TOOL }', 'No such shape: "TOOL". AgentFlow shapes must be known lowercase names'],
     ['agentflow-beta LR\na@{ instruction: broken', 'Unclosed AgentFlow metadata block'],
+    // Flowchart's node reader reads these blocks and keeps only the metadata keys it knows (Mermaid rejects them).
+    ['agentflow-beta LR\nok["<br>("Clean?"]@{ shape: decision, instruction: "x" }', 'Unclosed quote or bracket before AgentFlow metadata'],
+    ['agentflow-beta\n  flow r[R]\n    c[Check]\n    ok["Acc]@{ shape: decision, instruction: "a ] b" }\n    c --> ok\n  end', 'Unclosed quote or bracket before AgentFlow metadata'],
+    ['agentflow-beta\n  flow r[R]\n    c[Check]\n    ok["Acc]@{ shape: decision, instruction: "x" } --> d["y]\n    c --> ok\n  end', 'Unclosed quote or bracket before AgentFlow metadata'],
+    // A block that sets no shape, icon or image is Flowchart's metadata all the same.
+    ['agentflow-beta\n  ok["Acc]@{ label: "Y", instruction: "a ] b" }', 'Unclosed quote or bracket before AgentFlow metadata'],
+    // Flowchart reads this header as a title naming another subgraph; Mermaid rejects it.
+    ['agentflow-beta LR\nflow team[Team]\n  flow f[Designer] :::c\n  a\n  end\nend', 'AgentFlow cannot read the header of flow f'],
   ] as const) {
     let failure: unknown
     try { parseAgentflowModel(input) } catch (error) { failure = error }
@@ -261,7 +276,287 @@ test('strict AgentFlow input refusals are syntax errors while editable parsing p
     expect(parseAgentflowBody(input)).toEqual({ ok: true, value: { kind: 'opaque', family: 'agentflow', source: input } })
     const registered = parseRegisteredMermaid(input)
     expect(registered.ok && registered.value.body).toEqual({ kind: 'opaque', family: 'agentflow', source: input })
+    // A typed edit cannot rewrite what the reader refused.
+    expect(applyOps({ source: input, ops: [{ kind: 'set_direction', direction: 'LR' }], mode: 'structured' }).ok).toBe(false)
   }
+})
+
+// Mermaid's AgentFlow lexer skips a `%%` comment after a `flow` header.
+test.each([
+  ['flow f["ok"] %% note', 'ok'], ['flow f[ok] %% note', 'ok'], ['flow f["a %% b"] %% note', 'a %% b'], ['flow f %% note', 'f'],
+  // A quote in the comment does not carry the header on to the next line.
+  ['flow f["ok"] %% "x', 'ok'],
+] as const)('a `flow` header keeps its flow before a trailing comment: %s', (header, label) => {
+  const body = parseAgentflow(`agentflow-beta LR\n${header}\na --> b\nend`)
+  expect(body.graph.subgraphs.map(group => [group.id, group.label, group.nodeIds])).toEqual([['f', label, ['a', 'b']]])
+})
+
+// Only a line that starts a statement is a header: a label line that begins
+// with `flow` keeps its `%%`.
+test('a label line that begins with `flow` is label text, comment marks and all', () => {
+  const body = parseAgentflow('agentflow-beta\n  a["Plan the\n  flow %% of work"] --> b')
+  expect(body.graph.nodes.get('a')?.label).toBe('Plan the\nflow %% of work')
+  expect(body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b']])
+})
+
+// Mermaid's AgentFlow lexer reads `%%` (not `%%{`) outside strings and
+// brackets as a comment to the end of its line, after any statement; a quote
+// or bracket in the comment opens nothing.
+test.each([
+  ['agentflow-beta\n  x --> y %% note\n  a --> b', [['x', 'y'], ['a', 'b']], []],
+  ['agentflow-beta\n  flow F["Review\n  loop"] %% see [notes\n  a --> b\n  end', [['a', 'b']], [['F', 'Review\nloop', ['a', 'b']]]],
+  ['agentflow-beta\n  a --> b; flow F %% see (notes\n  c\n  end', [['a', 'b']], [['F', 'F', ['c']]]],
+] as Array<[string, string[][], Array<[string, string, string[]]>]>)('a trailing comment after any statement is a comment: %s', (source, edges, flows) => {
+  const body = parseAgentflow(source)
+  expect(body.graph.edges.map(edge => [edge.source, edge.target])).toEqual(edges)
+  expect(body.graph.subgraphs.map(group => [group.id, group.label, group.nodeIds])).toEqual(flows)
+})
+
+// The comment cut is AgentFlow's statement reading, so the statement ends
+// (an accessibility line after it) and the written output read it too: the
+// writer keeps each trailing comment, on its own line after its statement,
+// where an edit leaves it.
+test.each([
+  ['agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d', ['see [notes'], 'z[x] --> b'],
+  ['agentflow-beta\n  a["x"] --> b %% see (notes\n  %% keep\n  c --> d', ['see (notes', 'keep'], 'z[x] --> b'],
+  ['agentflow-beta\n  a --> b %% note one\n  c --> d', ['note one'], 'z --> b'],
+  ['agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d', ['note one'], 'z --> b'],
+  // After a closer the statement is read as a line of its own: an unclosed
+  // leading label quote is text there too, and a comment alone is one.
+  ['agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d', ['c'], 'z["#quot;x"] --> b'],
+  ['agentflow-beta\n  accDescr { m } %% c\n  a --> b\n  c --> d', ['c'], undefined],
+  // A comment alone after a closer is a comment line where it stands, in
+  // Flowchart too.
+  ['agentflow-beta\n  accDescr { m } %% c\n  %% e\n  a --> b\n  c --> d', ['c', 'e'], undefined],
+  ['flowchart LR\n  accDescr { m } %% c\n  %% e\n  a --> b\n  c --> d', ['c', 'e'], undefined],
+  ['flowchart LR\n  accDescr {\n  m\n  } %% c\n  %% e\n  a --> b\n  c --> d', ['c', 'e'], undefined],
+] as Array<[string, string[], string | undefined]>)('a trailing comment is kept by the writer: %s', (source, comments, renamedEdge) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(source)
+  expect(parsed.value.meta.accessibility.title).toBe(source.includes('accTitle') ? 'T' : undefined)
+  const written = serializeMermaid(parsed.value)
+  expect(written.split('\n').filter(line => line.trim().startsWith('%%')).map(line => line.trim().slice(2).trim())).toEqual(comments)
+  const reread = parseRegisteredMermaid(written)
+  if (!reread.ok || (reread.value.body.kind !== 'agentflow' && reread.value.body.kind !== 'flowchart')) throw new Error(written)
+  expect(reread.value.body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b'], ['c', 'd']])
+  expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'COMMENT_DROPPED')).toEqual([])
+  // A comment on a statement's line stays after it through an edit.
+  if (renamedEdge === undefined) return
+  const renamed = mutateChecked(parsed.value, { kind: 'rename_node', from: 'a', to: 'z' })
+  if (!renamed.ok) throw new Error(renamed.error.message)
+  expect(serializeMermaid(renamed.value)).toContain(`${renamedEdge}\n%% ${comments[0]}\n`)
+})
+
+// Source normalization hands the parser a statement after an `accDescr {…}`
+// closer as a line of its own, so AgentFlow's statement reading reads it so:
+// the same groups and the same cut comments as the text on its own line.
+test('a statement after an accDescr closer reads as on a line of its own', () => {
+  const token = fc.constantFrom('a', 'b', ' ', '-->', '--', '-.', '|', '"', '[', ']', '(', ')', '{', '}', '@{', '%%', '%%{', ';', ':', '&quot;', 'end', 'flow ')
+  // The groups after the header, with line indexes counted from the
+  // statement's line.
+  const statements = (groups: FlowchartLineGroup[], at: number) => groups.filter(group => !group.directive && group.line > 0).map(group => ({
+    text: group.text.trim(),
+    lines: [group.line, ...(group.joined ?? []).map(joined => joined.line)].map(line => line - at),
+    comments: (group.comments ?? []).map(comment => [comment.line - at, comment.text]),
+  }))
+  fc.assert(fc.property(
+    fc.array(token, { minLength: 1, maxLength: 10 }).map(tokens => tokens.join('').trim()),
+    fc.constantFrom('  c --> d', '  c"] --> d', '  d'),
+    fc.boolean(),
+    (statement, next, block) => {
+      // A comment line is a group either way (the table above keeps one after
+      // a closer), and a line that begins with a link joins the line before it.
+      if (!statement || statement.startsWith('%%')) return
+      const own = coalesceAgentflowLines(['agentflow-beta', `  ${statement}`, next])
+      if (own[0]!.joined) return
+      const closer = block ? ['  accDescr {', '  m', `  } ${statement}`] : [`  accDescr { m } ${statement}`]
+      expect(statements(coalesceAgentflowLines(['agentflow-beta', ...closer, next]), closer.length)).toEqual(statements(own, 1))
+    },
+  ), fcParameters({ numRuns: 2000, examples: [['a["x] --> b %% c', '  c --> d', false], ['a["x] %% c', '  c --> d', true]] }))
+})
+
+// A comment alone after an `accDescr {…}` closer is a comment line where it
+// stands, in AgentFlow and Flowchart alike: the writer writes the diagram as
+// it writes the same comment on a line of its own.
+test('a comment alone after an accDescr closer is written as one on its own line', () => {
+  const token = fc.constantFrom('a', ' ', '-->', '|', '"', '[', ']', '(', ')', '{', '}', '%%', '%%{', ';', ':', '&quot;', 'end', 'subgraph ')
+  const write = (source: string) => {
+    const parsed = parseRegisteredMermaid(source)
+    return parsed.ok ? parsed.value.body.kind === 'opaque' ? 'opaque' : serializeMermaid(parsed.value) : 'refused'
+  }
+  // A node-only statement names its node alone, as a comment may.
+  const edgeTail = ['  %% e', '  a --> b'], nodeTail = ['  a[A]', '  b --> a']
+  fc.assert(fc.property(
+    fc.constantFrom<string>('agentflow-beta', 'flowchart LR'),
+    fc.array(token, { maxLength: 8 }).map(tokens => `%%${tokens.join('')}`),
+    fc.boolean(),
+    fc.constantFrom(edgeTail, nodeTail),
+    (header, comment, block, tail) => {
+      const closer = block ? ['  accDescr {', '  m', '  }'] : ['  accDescr { m }']
+      const after = [...closer.slice(0, -1), `${closer.at(-1)} ${comment}`]
+      expect(write([header, ...after, ...tail].join('\n'))).toBe(write([header, ...closer, `  ${comment}`, ...tail].join('\n')))
+    },
+  ), fcParameters({ numRuns: 500, examples: [['agentflow-beta', '%% c', false, edgeTail], ['flowchart LR', '%% c', true, edgeTail], ['flowchart LR', '%% see a', false, nodeTail]] }))
+})
+
+// No comment is read as a statement: an id named in one locates nothing, and
+// the comment is written before the statement after it.
+test.each([
+  ['flowchart LR\n  accDescr { m } %% see a\n  a[A]\n  b --> a', 'flowchart LR\n  accDescr: m\n%% see a\n  a\n  b --> a[A]\n'],
+  ['agentflow-beta\n  %% see a\n  a[A] %% note\n  b --> c', 'agentflow-beta TB\n%% see a\n  a\n%% note\n  b --> c\n  a[A]\n'],
+] as const)('a node named in a comment is located at its statement: %s', (source, written) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(source)
+  expect(parsed.value.source.spans?.nodes.get('a')?.start.line).toBe(3)
+  expect(serializeMermaid(parsed.value)).toBe(written)
+})
+
+// verify counts the links before a `linkStyle` in the statements AgentFlow
+// reads, so a quote or bracket in a comment opens nothing.
+test.each([
+  ['agentflow-beta\n  a --> b %% x "\n  c --> e["x"]\n  linkStyle 1 stroke:red', []],
+  ['agentflow-beta\n  a --> b %% see [notes\n  linkStyle 1 stroke:red', ['agentflow_link_style_index@3']],
+] as Array<[string, string[]]>)('verify reads linkStyle indexes against AgentFlow statements: %s', (source, reported) => {
+  expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
+})
+
+// verify reports the first line Mermaid 12.2.0's AgentFlow grammar rejects,
+// read with that grammar: each rejected row was checked against the pinned
+// reference, and each `[]` row is source it accepts.
+test.each([
+  // A comment ours cuts where Mermaid's lexer ends no statement with one.
+  ['agentflow-beta %% c\n  a --> b', ['agentflow_header_comment@1']],
+  ['agentflow-beta TB %% c\n  a --> b', []],
+  ['agentflow-beta\n  a --> b %%%{x}\n  c --> d', ['agentflow_comment_directive@2']],
+  ['agentflow-beta\n  a --> b %%%{}\n  c --> d', []],
+  ['agentflow-beta\n  style a fill:#f00 %%%{c}\n  a --> b', []],
+  ['agentflow-beta\n  a --> %% mid\n  b', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a ==> %% mid\n  b', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a -.-> %% mid\n  b', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a --> b %% c\n  --> d', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a --> b %% mid', []],
+  ['agentflow-beta\n  a --> b %% c\n  c --> d', []],
+  // A label is one quoted string and any unquoted text after it, closed by
+  // its opener's closer; unquoted text holds no delimiter and no `%`.
+  ['agentflow-beta\n  a[x(y)] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a -->|x[y]| b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a[x "y"] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a["x""y"] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a[50% done] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a[""] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a -->|| b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a((x) --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  connector C(x)\n  a --> C', ['agentflow_label@2']],
+  ['agentflow-beta\n  flow F[[x]]\n    a\n  end', ['agentflow_label@2']],
+  // A string runs on across lines, so only its first line is reported.
+  ['agentflow-beta\n  a["x] --> b\n  c["y"]', ['agentflow_label@2']],
+  ['agentflow-beta\n  a["x" y] --> b\n  c["x(y)"] & e[x] --> f[a<b>c]', []],
+  ['agentflow-beta\n  a["x\n  y"] --> b\n  c["x" ""] -->|"x" y| d["50%"]', []],
+  ['agentflow-beta\n  flow F["x" y]\n    a\n  end', []],
+  // Mermaid's cleanup gives a tag's attributes single quotes (its own warning).
+  ['agentflow-beta\n  a[<b class="k">y</b>] --> c', ['mermaid_cleanup@2']],
+  // Mermaid's preprocessor removes `%%{a b`, here from inside the string.
+  ['agentflow-beta\n  a["x %%{y z"] --> c', []],
+  ['agentflow-beta\n  a[x(y)]; linkStyle 1 stroke:red', ['agentflow_label@2']],
+  // A `--` that is no link starts link text, to the next `-->` or `--x`
+  // across lines, and a line holding `direction LR` is one token: no verdict
+  // where Mermaid's reading leaves ours.
+  ['agentflow-beta\n  a --- b[x(y)] --> c', []],
+  ['agentflow-beta\n  a --o b[x(y)] --> c', []],
+  ['agentflow-beta\n  a --- b\n  c[x(y)] --> d', []],
+  ['agentflow-beta\n  a --> b\n  c --- d[x(y)] --x e', []],
+  ['agentflow-beta\n  a[Flow direction LR (left to right)] --> b', []],
+  // Ours refuses `b(x(y))`; no rejection is reported beside that.
+  ['agentflow-beta\n  a["Set direction TB"] --> b(x(y))', ['agentflow_opaque@undefined']],
+  ['agentflow-beta\n  a --> %% direction LR\n  b', []],
+  ['agentflow-beta\n  a ---- b[x(y)] --> c', ['agentflow_link@2']],
+  ['agentflow-beta\n  a --- b', ['agentflow_link@2']],
+  ['agentflow-beta\n  a --- b --> c\n  d[x(y)]', ['agentflow_label@3']],
+  ['agentflow-beta\n  a -- t --> b[x(y)]', ['agentflow_label@2']],
+  // A quote in link text opens a string, whose `--` is text, and which an
+  // unclosed quote runs to the end of the source.
+  ['agentflow-beta\n  a -- "x -- y" --> c', []],
+  ['agentflow-beta\n  a -- "`x -- y`" --x c', []],
+  ['agentflow-beta\n  a -- "x" --> c\n  d[x(y)] --> e', ['agentflow_label@3']],
+  ['agentflow-beta\n  a -- "x --> c\n  d[x(y)]', ['agentflow_link@2']],
+] as Array<[string, string[]]>)('verify reports AgentFlow source Mermaid rejects: %s', (source, reported) => {
+  expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
+})
+
+// Link text runs to the next `-->` or `--x` whatever lies between. Across
+// lines ours ends the statement where Mermaid's link text runs on: no verdict.
+test.each([
+  ['spaces', (size: number) => `agentflow-beta\n  a --- b${' '.repeat(size)}c --> d\n  e[x(y)]`, ['agentflow_label']],
+  ['blank lines', (size: number) => `agentflow-beta\n  a --- b${'\n'.repeat(size)}  c --> d\n  e[x(y)]`, []],
+] as const)('reading link text grows linearly across %s', (label, source, reported) => {
+  expectNearLinearGrowth(`link text across ${label}`, size => {
+    expect(agentflowRejectedSyntaxWarnings(source(size)).map(found => found.syntax)).toEqual([...reported])
+  }, 80_000)
+})
+
+// A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.
+test('`%%` inside a label or a node id is text', () => {
+  expect(parseAgentflow('agentflow-beta\n  x["a %% b"]').graph.nodes.get('x')?.label).toBe('a %% b')
+  expect(parseAgentflow('agentflow-beta\n  a --> b%%x').graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b%%x']])
+})
+
+// A class shorthand before a metadata block stays with its node: the block
+// is that node's, and the class is applied as Flowchart applies it. A link
+// after the `:::` ends the class name; the block is the next node's.
+test.each([
+  ['agentflow-beta\n  A:::c@{ shape: tool } --> B', 'A', 'A'],
+  ['agentflow-beta\n  A["x"]:::c@{ shape: tool } --> B', 'x', 'A'],
+  ['agentflow-beta\n  A:::c--xB@{ shape: tool }', 'A', 'B'],
+  ['agentflow-beta\n  A["x"]:::c--xB@{ shape: tool }', 'x', 'B'],
+] as const)('metadata after a class shorthand belongs to the node: %s', (source, label, tool) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(source)
+  for (const text of [source, serializeMermaid(parsed.value)]) {
+    const body = parseAgentflow(text)
+    expect([...body.graph.nodes.values()].map(node => [node.id, node.label])).toEqual([['A', label], ['B', 'B']])
+    expect([...body.roles]).toEqual([['A', tool === 'A' ? 'tool' : 'task'], ['B', tool === 'B' ? 'tool' : 'task']])
+    expect(body.graph.classAssignments.get('A')).toBe('c')
+  }
+})
+
+// Flowchart refuses a block AgentFlow did not read where it reads it, so the
+// refusal names that block's line, not an earlier one that holds an `@`.
+test.each([
+  ['agentflow-beta\n  ab e1@--> cd\n  a["Acc]@{ label: "Y", instruction: "x ] y" }', 3],
+  ['agentflow-beta\n  ab e1@--> cd\n  a --> abc\n  a["Acc]@{ label: "Y", instruction: "x ] y" }', 4],
+] as const)('an unread metadata block is refused at its own line: %s', (source, line) => {
+  let failure: unknown
+  try { parseAgentflow(source) } catch (error) { failure = error }
+  expect(failure).toMatchObject({ message: 'Unclosed quote or bracket before AgentFlow metadata', line })
+})
+
+test("Flowchart's reader refuses an edge-id block it was asked to leave to the dialect", () => {
+  let failure: unknown
+  try { parseMermaid('flowchart LR\n  a e1@--> b\n  e1@{ animate: true }', { unreadMetadata: 'unread' }) } catch (error) { failure = error }
+  expect(failure).toMatchObject({ message: 'unread', line: 3 })
+  expect(parseMermaid('flowchart LR\n  a e1@--> b\n  e1@{ animate: true }').edges[0]?.animate).toBe(true)
+})
+
+// A shape whose opening quote no quote closes ends at its `]`, as Flowchart's
+// node reader reads it, so the block after it is AgentFlow metadata, every key
+// of it, as after a closed shape; a written `ok@{ … }` in the flow would be an
+// attachment.
+test.each([
+  ['ok["Accurate?]@{ shape: decision }', '"Accurate?', { shape: 'decision' }, 'decision'],
+  ['ok["Acc]@{ icon: "fa:user", label: "Y" }', 'Y', { icon: 'fa:user', label: 'Y' }, 'task'],
+  ['ok["Acc]@{ shape: tool, instruction: "x" }', '"Acc', { shape: 'tool', instruction: 'x' }, 'tool'],
+  ['ok["Acc]@{ img: "https://example.com/a.png", w: 60, h: 40 }', '"Acc', { img: 'https://example.com/a.png', w: 60, h: 40 }, 'task'],
+  ['ok[Acc"]@{ shape: tool, instruction: "x" }', 'Acc"', { shape: 'tool', instruction: 'x' }, 'tool'],
+] as const)('a metadata block after an open shape is metadata, as after a closed one: %s', (line, label, metadata, role) => {
+  const input = `agentflow-beta\n  flow r[R]\n    c[Check]\n    ${line}\n    c --> ok\n  end`
+  const body = parseAgentflow(input)
+  expect(body.metadata.get('ok')).toEqual(metadata)
+  expect(body.roles.get('ok')).toBe(role)
+  expect(body.graph.nodes.get('ok')).toMatchObject({ label, shape: 'rectangle' })
+  const parsed = parseRegisteredMermaid(input)
+  if (!parsed.ok || parsed.value.body.kind !== 'agentflow') throw new Error('expected a typed AgentFlow body')
+  const written = parseAgentflow(serializeMermaid(parsed.value))
+  for (const read of [body, written]) expect([read.graph.subgraphs[0]!.nodeIds, read.graph.nodes.get('ok'), read.metadata.get('ok'), read.roles.get('ok'), read.graph.edges.length]).toEqual([['c', 'ok'], body.graph.nodes.get('ok'), metadata, role, 1])
 })
 
 test('AgentFlow metadata host nesting refusal remains distinct from authored syntax errors', () => {

@@ -1,38 +1,44 @@
 // The output cache answers a repeated graphical request with the SVG and
 // receipt a cold render of the same request on the same pipeline returns.
-// These cases hold it to that at the public entries: every pipeline (the
-// current one, Basalt's staged SVG writer and the graph-kit switch), in both
-// orders over one source, for the families whose SVG a staged producer
-// writes; a caller that writes into its receipt; PNG; and the requests the
+// These cases hold it to that at the public entries: both drawings
+// (the Scene's and Basalt's staged SVG writers'), in both orders over one
+// source, for the families whose SVG a staged producer writes; an agent's
+// verify, SVG and layout JSON of one source through the library, Code Mode
+// and MCP; a caller that writes into its receipt; PNG; and the requests the
 // cache must not answer.
 
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
-import { renderMermaidPNGWithReceipt } from '../agent/index.ts'
+import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verifyMermaid } from '../agent/index.ts'
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
-import { withBasaltPublicSvg } from '../basalt/graph/public-staging.ts'
 import '../basalt/graph-kit.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
+import * as assertions from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
-import { onOriginalPath } from './helpers/original-path.ts'
+import { withSceneDrawing } from './helpers/scene-drawing.ts'
 import { withCertificationAsked } from '../shared/certification-ask.ts'
 import { receiptWithoutCertification } from '../shared/receipt-certification.ts'
 import { PaintLayoutCertificationError } from '../scene/paint-certification.ts'
 import type { RenderOptions } from '../types.ts'
+import { createTracingMermaid } from '../mcp/facade.ts'
+import { runSourceTool } from '../mcp/source-tools.ts'
+import { HOSTED_CODE_MODE_HOST_POLICY } from '../render-host-policy.ts'
 
 const flags = (cache: boolean) => [...PERFORMANCE_EXPERIMENTS.filter(flag => flag !== 'output-cache' && performanceExperimentEnabled(flag)), ...(cache ? ['output-cache' as const] : [])]
 const withCache = <T>(cache: boolean, run: () => T): T => withPerformanceExperiments(flags(cache), run)
 
+/** Run with the unit preload's Scene assertions switch off, as the package
+ * runs: under the switch verify keeps nothing (review R61-2), so what verify
+ * keeps is tested as it is shipped. */
+function asPackaged<T>(run: () => T): T {
+  const switched = spyOn(assertions, 'sceneAssertionsSwitch').mockImplementation(() => false)
+  try { return run() } finally { switched.mockRestore() }
+}
+
 const pipelines: Record<string, <T>(run: () => T) => T> = {
-  current: run => onOriginalPath(run),
-  staged: run => onOriginalPath(() => withBasaltPublicSvg(run)),
-  kit: run => {
-    const selected = basaltGraphKitSelection()
-    selectBasaltGraphKit('kit')
-    try { return run() } finally { selectBasaltGraphKit(selected) }
-  },
+  scene: run => withSceneDrawing(run),
+  staged: run => run(),
 }
 
 /** The SVG, the receipt as plain data, and the output-cache outcomes. A
@@ -58,7 +64,7 @@ const sources = [
   { id: 'wide-glyph state', source: 'stateDiagram-v2\nstate Group {\nstate "wide 界 #35; text" as A\nstate "Tail" as B\nA --> B: first\nA --> B: second\nB --> A: return\n}\n[*] --> Group' },
 ]
 
-for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]) for (const asked of [false, true]) {
+for (const order of [['scene', 'staged'], ['staged', 'scene']]) for (const asked of [false, true]) {
   test(`every pipeline repeats the cold SVG and receipt of its own render (${order.join(', ')}${asked ? ', certificate asked' : ''})`, () => {
     for (const { id, source } of sources) {
       const unique = `${source}\n%% ${order.join(' ')}${asked ? ' asked' : ''}`
@@ -68,7 +74,7 @@ for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]
         const first = pipeline(() => withCache(true, () => render(unique, {}, asked)))
         const repeat = pipeline(() => withCache(true, () => render(unique, {}, asked)))
         const label = `${id} on ${name}`
-        expect({ label, outcomes: first.outcomes }).toEqual({ label, outcomes: ['miss'] })
+        expect({ label, outcomes: first.outcomes }).toEqual({ label, outcomes: ['miss', 'store'] })
         expect({ label, outcomes: repeat.outcomes }).toEqual({ label, outcomes: ['hit'] })
         expect({ label, svg: first.svg, receipt: first.receipt }).toEqual({ label, svg: cold.svg, receipt: cold.receipt })
         expect({ label, svg: repeat.svg, receipt: repeat.receipt }).toEqual({ label, svg: cold.svg, receipt: cold.receipt })
@@ -76,6 +82,126 @@ for (const order of [['current', 'staged', 'kit'], ['kit', 'staged', 'current']]
     }
   }, 120_000)
 }
+
+// An agent's step checks the edited source, draws it and reads its layout.
+// Verify lays the source out and draws it, and keeps what a following call on
+// the same surface reads, which is answered as uncached calls answer: output
+// and receipt, certificate included. Each call shape states how many times
+// the step lays the source out and how many cache entries it adds: verify
+// keeps nothing a following call cannot read. Staged and positioned families,
+// and Class, whose layout reads the paint backend.
+const local = createTracingMermaid(), hosted = createTracingMermaid(undefined, undefined, undefined, HOSTED_CODE_MODE_HOST_POLICY)
+const json = (value: unknown) => JSON.stringify(value)
+const codeModeStep = (sdk: typeof local) => (source: string) => {
+  const verified = sdk.verifyMermaid(source)
+  return { verify: json({ ok: verified.ok, warnings: verified.warnings, layout: verified.layout }), svg: json(sdk.renderMermaidSVGWithReceipt(source)), layout: json(sdk.layoutMermaidWithReceipt(source)) }
+}
+const mcp = (name: Parameters<typeof runSourceTool>[0], args: Record<string, unknown>) => json(runSourceTool(name, args))
+const families = ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']
+const agentSteps: { shape: string, layouts: number, entries: number, families?: string[], step: (source: string) => Record<string, unknown> }[] = [
+  // Receipts read after the step, outside the count.
+  { shape: 'library', layouts: 1, entries: 2, step: source => {
+    const verify = json(verifyMermaid(source)), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+    return { verify, svg: svg.svg, layout: json(layout.layout), receipts: () => json([svg.receipt, layout.receipt]) }
+  } },
+  // Verify's certificate records its own path's work, not a render's, and a
+  // layout's is its Scene's: the entries hold neither, and reading each
+  // certificate lays the source out again, as an uncached read does.
+  { shape: 'library, receipts read', layouts: 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // Every strict request asks for its certificate, which no kept entry
+  // holds, so verify under strict layout safety keeps nothing; the SVG keeps
+  // its own, certificate included.
+  { shape: 'library, strict', layouts: 3, entries: 1, step: source => {
+    const options: RenderOptions = { layoutSafety: 'strict' }
+    const verify = json(verifyMermaid(source, { renderOptions: options })), svg = renderMermaidSVGWithReceipt(source, options), layout = layoutMermaidWithReceipt(source, options)
+    return { verify, svg: svg.svg, layout: json(layout.layout) }
+  } },
+  // `certify` is a control option, outside the key: what verify asked with it
+  // finished answers a following request without it.
+  { shape: 'library, verify with certify', layouts: 1, entries: 2, step: source => {
+    const verify = json(verifyMermaid(source, { renderOptions: { certify: true } })), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
+    return { verify, svg: svg.svg, layout: json(layout.layout) }
+  } },
+  // Code Mode's receipt calls ask for a certificate, so they draw and lay
+  // out again: verify keeps only the SVG, which a plain render reads and an
+  // asked one replaces.
+  { shape: 'Code Mode', layouts: 3, entries: 1, step: codeModeStep(local) },
+  // Every hosted render takes the host policy and verify the caller's
+  // options: nothing verify finished is read, so it keeps nothing.
+  { shape: 'hosted Code Mode', layouts: 3, entries: 1, step: codeModeStep(hosted) },
+  { shape: 'MCP verify, render_svg', layouts: 1, entries: 1, step: source => ({ verify: mcp('verify', { source }), svg: mcp('render_svg', { source }) }) },
+  // A render with options of its own cannot read what verify kept under the
+  // hosted options alone; verify cannot know what follows it.
+  { shape: 'MCP verify, render_svg with options', layouts: 2, entries: 2, step: source => ({ verify: mcp('verify', { source }), svg: mcp('render_svg', { source, options: { padding: 30 } }) }) },
+  { shape: 'MCP preview', layouts: 1, entries: 1, step: source => ({ preview: mcp('preview', { source }) }) },
+  { shape: 'MCP preview with empty options', layouts: 1, entries: 1, step: source => ({ preview: mcp('preview', { source, options: {} }) }) },
+  { shape: 'MCP preview with options', layouts: 2, entries: 1, step: source => ({ preview: mcp('preview', { source, options: { padding: 30 } }) }) },
+  // describe, mutate and build verify what they report on; no tool reads it.
+  { shape: 'MCP describe, render_svg', layouts: 2, entries: 1, step: source => ({ describe: mcp('describe', { source }), svg: mcp('render_svg', { source }) }) },
+  { shape: 'MCP mutate', layouts: 1, entries: 0, families: ['flowchart'], step: source => ({ mutate: mcp('mutate', { source, ops: [{ kind: 'add_node', id: 'Added', label: 'Added' }] }) }) },
+  { shape: 'MCP build', layouts: 1, entries: 0, families: ['flowchart'], step: source => ({ build: mcp('build', { family: 'flowchart', ops: [{ kind: 'add_node', id: 'Built', label: source.slice(-12) }] }) }) },
+  // The library keeps what its own verify finished, not an edit's.
+  { shape: 'library applyOps', layouts: 1, entries: 0, families: ['flowchart'], step: source => ({ edit: json(applyOps({ source, ops: [{ kind: 'add_node', id: 'Added', label: 'Added' }] })) }) },
+]
+test("an agent's step answers as uncached calls do, lays the source out as often as its call shape needs and keeps only what a following call reads", () => {
+  const counted = (source: string, step: (source: string) => Record<string, unknown>) => {
+    let layouts = 0, entries = 0
+    const { receipts, ...rest } = withPerformanceObserver(event => {
+      if (event.kind === 'work' && event.owner === 'request-layout') layouts += event.units
+      if (event.kind === 'cache' && event.outcome === 'store' && !event.reason) entries++
+    }, () => step(source))
+    return { layouts, entries, ...rest, ...(typeof receipts === 'function' ? { receipts: receipts() } : {}) }
+  }
+  for (const { shape, layouts: expectedLayouts, entries: expectedEntries, step, ...row } of agentSteps) for (const id of row.families ?? families) for (const name of Object.keys(pipelines)) asPackaged(() => {
+    const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
+    const { layouts: _, entries: __, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
+    const { layouts, entries, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
+    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: expectedLayouts, entries: expectedEntries, ...cold })
+  })
+}, 180_000)
+
+// Verify keeps what it finished under the key of its own request. A term
+// that changes the drawing or layout but is missing from that key lets a
+// following request that differs in it alone read verify's output: here
+// verify asks with one term set and the SVG and layout JSON follow without it,
+// each against a cold answer. Each row's source and follower options are ones
+// whose cold answer the term changes (asserted), so a key without the term
+// fails the row: a long label for the wrapping width, a fan-in for merged
+// edges, hand-drawn requests for the seed. A graph family and a family of its
+// own layout. `graphLayout.quality` has one value, the default, and no
+// built-in family reads `componentSpacing`; neither can change an answer.
+const flowchart = example('flowchart'), eventModeling = example('eventmodeling')
+const keyTerms: Array<{ term: string; source: string; options: RenderOptions; follower?: RenderOptions }> = [
+  { term: 'padding', source: flowchart, options: { padding: 48 } },
+  { term: 'nodeSpacing', source: flowchart, options: { nodeSpacing: 70 } },
+  { term: 'layerSpacing', source: flowchart, options: { layerSpacing: 90 } },
+  { term: 'wrappingWidth', source: 'flowchart LR\n  A["A label long enough to wrap at a narrow wrapping width"] --> B', options: { wrappingWidth: 80 } },
+  { term: 'mergeEdges', source: 'flowchart LR\n  A --> D\n  B --> D\n  C --> D', options: { mergeEdges: false } },
+  ...[flowchart, eventModeling].flatMap(source => [
+    { term: 'font', source, options: { font: 'Georgia' } },
+    { term: 'fontMetrics', source, options: { fontMetrics: 'bundled-inter' } },
+    { term: 'style', source, options: { style: 'hand-drawn' } },
+    { term: 'colors', source, options: { bg: '#101010', fg: '#fafafa', accent: '#ff0000' } },
+    { term: 'transparent', source, options: { transparent: true } },
+    { term: 'shadow', source, options: { shadow: true } },
+    { term: 'compact', source, options: { compact: true } },
+    { term: 'idPrefix', source, options: { idPrefix: 'k' } },
+    { term: 'seed', source, options: { seed: 7 }, follower: { style: 'hand-drawn' } },
+  ] satisfies typeof keyTerms),
+  { term: 'padding', source: eventModeling, options: { padding: 48 } },
+  { term: 'nodeSpacing', source: eventModeling, options: { nodeSpacing: 70 } },
+]
+test('what verify kept under one key term does not answer a request without it', () => {
+  for (const { term, source, options, follower = {} } of keyTerms) for (const name of Object.keys(pipelines)) asPackaged(() => {
+    const pipeline = pipelines[name]!, unique = `${source}\n%% key term ${term} ${name}`, label = `${term}: ${source.split('\n')[0]} on ${name}`
+    const answers = (requested: RenderOptions) => ({ svg: renderMermaidSVGWithReceipt(unique, requested).svg, layout: json(layoutMermaidWithReceipt(unique, requested).layout) })
+    const cold = pipeline(() => withCache(false, () => answers(follower)))
+    const coldWithTerm = pipeline(() => withCache(false, () => answers({ ...follower, ...options })))
+    expect({ label, termChangesTheAnswer: !Bun.deepEquals(coldWithTerm, cold) }).toEqual({ label, termChangesTheAnswer: true })
+    const warm = pipeline(() => withCache(true, () => { verifyMermaid(unique, { renderOptions: { ...follower, ...options } }); return answers(follower) }))
+    expect({ label, ...warm }).toEqual({ label, ...cold })
+  })
+}, 180_000)
 
 /** Try to write every array and record reachable from a receipt. */
 function scribble(value: unknown, seen = new Set<object>()): void {
@@ -122,6 +248,19 @@ test("a receipt is the caller's own: as mutable with the cache on as off, and wr
       expect(later.outcomes).toEqual(['hit'])
       expect({ label, receipt: later.receipt }).toEqual({ label, receipt: coldJson })
     })
+  }
+})
+
+test('a layout has the shape of a cold one: no two labels share a container object', () => {
+  // A C4 legend's heading and entries share its frame, and every XYChart
+  // label the canvas; a served layout is copied as a tree, so a cold one
+  // sharing one record would differ from it in which writes reach which label.
+  for (const source of ['C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")', 'xychart-beta\ntitle "Sales"\nx-axis [jan, feb]\ny-axis "Revenue"\nbar [1, 2]']) {
+    const containers = (cache: boolean) => withCache(cache, () => (layoutMermaidWithReceipt(source).layout.labels ?? []).flatMap(label => label.container ? [label.container] : []))
+    for (const [answer, found] of [['cold', containers(false)], ['miss', containers(true)], ['hit', containers(true)]] as const) {
+      expect(found.length, `${source} ${answer}`).toBeGreaterThan(2)
+      expect(new Set(found).size, `${source} ${answer}`).toBe(found.length)
+    }
   }
 })
 

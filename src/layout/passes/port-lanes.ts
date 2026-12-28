@@ -448,7 +448,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   // shift drags its far endpoint off a node that is NOT moving (issue #62: the
   // hub slide rigidly translated the straight duplicate edges feeding the hub,
   // pulling their source endpoints off the source node's side). Anchoring the
-  // far end leaves a diagonal stub that applyRouteContracts re-anchors onto the
+  // far end leaves a diagonal stub that the route-contract stage re-anchors onto the
   // merged port lane. Staircase runs never reach the far endpoint, so the flag
   // is a no-op for them.
   // A label pill riding the shifted run follows its lane.
@@ -507,7 +507,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   // the EXACT cross-axis barycenter of those sources so the merge renders
   // mirror-symmetric. ELK's BALANCED placement leaves T ~20px off-barycenter
   // and the per-edge slide below amplifies it; centering T once, up front,
-  // removes both errors and lets applyRouteContracts merge the now-symmetric
+  // removes both errors and lets the route-contract stage merge the now-symmetric
   // incoming edges. Proof-gated by moveSafe against ONE representative
   // incoming edge (every incoming edge shares T's port lane, so clearing the
   // barycenter for one clears it for all). Hubs handled here are skipped by
@@ -517,7 +517,7 @@ export function alignPortLaneGeometry<Node, Edge, Group>(access: PortLaneAccess<
   // label pill — the same occlusion doctrine moveSafe enforces, restated for
   // a node whose ALL incident edges move with it (so incident edges impose no
   // run/hop constraints; only the new footprint does). Incoming-edge sources
-  // stay put and their lanes are re-merged by applyRouteContracts.
+  // stay put and their lanes are re-merged by the route-contract stage.
   const hubMoveSafe = (node: Node, delta: number, incidentIds: ReadonlySet<string>): boolean => {
     const nx = isHorizontal ? shape(node).x : shape(node).x + delta
     const ny = isHorizontal ? shape(node).y + delta : shape(node).y

@@ -136,7 +136,9 @@ export function placeEr(model: ErModel, sizes: EntitySizeMap, captions: readonly
     const edge: Parameters<typeof target.createEdge>[0] = { id: `e${index}`, sources: [rel.entity1], targets: [rel.entity2] }
     if (rel.label) {
       const metrics = captions[index]!
-      edge.labels = [{ text: metrics.text, width: metrics.width + 8, height: metrics.height + 6 }]
+      // A caption is drawn on its line, so its room is reserved there: beside
+      // the line, a neighbouring line could pass through the caption's seat.
+      edge.labels = [{ text: metrics.text, width: metrics.width + 8, height: metrics.height + 6, layoutOptions: { 'elk.edgeLabels.placement': 'CENTER', 'elk.edgeLabels.inline': 'true' } }]
     }
     target.addEdge(root, target.createEdge(edge, index))
   }

@@ -12,7 +12,7 @@ import { withTextMeasurementExecution, createTextMeasurementExecution } from '..
 import { hasDefaultPixelTextMeasurement } from '../shared/prepared-text.ts'
 import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { positionDiagramTitle, titleOnlyCanvas, DIAGRAM_TITLE_GAP } from '../styles.ts'
-import { drawnStateNoteConnector } from '../state-note-connector.ts'
+import { expectedNoteLeader } from './helpers/state-note-leader.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { RenderOptions, PositionedNode, PositionedGroup, PositionedEdge, PositionedStateNote } from '../types.ts'
 import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
@@ -59,7 +59,7 @@ function checkTranslated(value: ReturnType<typeof prepared>) {
   for (const [at, note] of state.notes.entries()) {
     const expected = before.notes[at]!
     expect(state.point(note.textAnchor!)).toEqual({ x: expected.x + expected.width / 2, y: expected.y + expected.height / 2 })
-    expect(note.leader === undefined ? undefined : state.pathPoints(note.leader)).toEqual(drawnStateNoteConnector(before, expected))
+    expect(note.leader === undefined ? undefined : state.pathPoints(note.leader)).toEqual(expectedNoteLeader(before, expected))
   }
   expect(state.geometry.points.owner[recipe.anchor]).toBe(recipe.owner)
   expect(state.placement.identities.entries[recipe.owner]).toEqual({ id: 'diagram-title', role: 'title' })

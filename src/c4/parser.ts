@@ -5,6 +5,8 @@ import { generatedIds } from '../shared/generated-identity.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
+import { colonlessWord, type FamilyStatement } from '../shared/statement-reader.ts'
 import { breakLineTags } from '../multiline-utils.ts'
 import { decodeXML } from 'entities'
 import { mermaidLineEnd } from '../shared/mermaid-cleanup.ts'
@@ -392,8 +394,8 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
   body.legend = {
     visible: body.directives.some(directive => directive.category === 'legend'),
     entries: [
-      ...[...elementTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['element-tag', tag]), label: style.legendText ?? tag, kind: 'element' as const, style: { ...style } })),
-      ...[...relationTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['relationship-tag', tag]), label: style.legendText ?? tag, kind: 'relationship' as const, style: { ...style } })),
+      ...[...elementTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['element-tag', tag]), label: style.legendText ?? tag, kind: 'element' as const, tag, style: { ...style } })),
+      ...[...relationTags.entries()].map(([tag, style]) => ({ id: legendIds(`c4-tag-${tag}`, ['relationship-tag', tag]), label: style.legendText ?? tag, kind: 'relationship' as const, tag, style: { ...style } })),
     ],
   }
   if (parserObservationActive('c4')) observeParserMutation('c4', 'set-legend', body.legend)
@@ -401,6 +403,14 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
 
 /** Lossless semantic reader. Unknown source is explicit and retained; strict
  * rendering calls parseC4Diagram instead, which refuses deferred semantics. */
+/** Each statement's lines: an argument list may run across several
+ * (FamilyOperations.statements). An accTitle or accDescr line is none, with its
+ * colon or without. */
+export function c4Statements(lines: readonly string[]): FamilyStatement[] {
+  return statements(lines.join('\n')).flatMap(({ kind, raw, span }) => kind === 'trivia' || kind === 'accessibility' ? []
+    : [{ line: span.line - 1, column: 0, endLine: span.line + raw.split('\n').length - 2, own: colonlessWord(raw) === undefined }])
+}
+
 export function readC4Source(input: string | readonly string[]): C4Body {
   return readC4(input, false)
 }
@@ -459,7 +469,8 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-title', body.title)
       statement.kind = 'title'; statement.signature = body.title; continue
     }
-    const accessibility = parseAccessibilityDirective(text.split(/\r\n?|\n/), 0)
+    statement.raw = withAccessibilityColonsIn(statement.raw, null)
+    const accessibility = parseAccessibilityDirective(statement.raw.trim().split(/\r\n?|\n/), 0)
     if (accessibility) {
       observeC4Statement(statement, 'accessibility')
       if (parents.length) diagnostic(body, statement.id, 'c4_nested_header_directive', 'Metadata inside a boundary is read as global. Pinned Mermaid requires it at document scope; the writer moves it after the header')

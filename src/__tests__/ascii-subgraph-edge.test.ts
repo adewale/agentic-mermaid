@@ -5,7 +5,7 @@
 // like `Start --> Pipeline` (where `Pipeline` is a subgraph) used to render a
 // separate small box labelled "Pipeline" (the phantom) that the edge connected
 // to, while the real container floated separately. The SVG/ELK path already
-// filters this via hierarchical ports (see src/layout-engine.ts); these tests
+// filters this via hierarchical ports (see src/basalt/graph/place/setup.ts); these tests
 // pin the equivalent behavior for the ASCII renderer.
 //
 // Assertions (per BUILD-14): exactly ONE occurrence of the container title; the

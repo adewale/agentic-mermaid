@@ -1,8 +1,10 @@
+import { parseMermaid } from '../parser.ts'
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { diagnoseFlowchartConfig } from '../flowchart/config-diagnostics.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { resolveFlowchartRenderOptions } from '../flowchart-config.ts'
-import { flowchartStatementEnds } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { sceneLowering } from '../scene/drawing.ts'
 import type { PositionedGraph } from '../types.ts'
 import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
@@ -15,8 +17,9 @@ import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 // INEFFECTIVE_CONFIG lint) and applies measured-width label wrapping before
 // ELK sizing so layout, renderer, and SVG see the same lines.
 export const FLOWCHART_SVG_HOOKS = {
+  statements: statementsAlone(text => parseMermaid(`flowchart\n${text}`)),
   configDiagnostics: diagnoseFlowchartConfig,
-  statementEnds: flowchartStatementEnds,
+  statementGroups: coalesceFlowchartLines,
   normalizeRequest: ctx => ({
     renderOptions: resolveFlowchartRenderOptions(ctx.source.frontmatter, ctx.renderOptions),
   }),

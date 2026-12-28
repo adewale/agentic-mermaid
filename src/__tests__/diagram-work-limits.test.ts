@@ -16,9 +16,9 @@ import { parseErDiagram } from '../er/parser.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
 import { layoutEr } from './helpers/er-layout.ts'
 import { parseArchitectureDiagram, architectureToMermaidGraph } from '../architecture/parser.ts'
-import { parseBlockDiagram } from '../block/parser.ts'
+import { parseBlockDiagram, readBlockDiagram } from '../block/parser.ts'
 import { layoutBlockOnBasalt } from '../basalt/families/block/positioned.ts'
-import { parseRequirementDiagram } from '../requirement/parser.ts'
+import { readRequirementDiagram } from '../requirement/parser.ts'
 import { layoutRequirementDiagram } from '../requirement/layout.ts'
 import { parseTreemapDiagram } from '../treemap/parser.ts'
 import { layoutTreemapDiagram } from '../treemap/layout.ts'
@@ -249,10 +249,10 @@ describe('graph work admission', () => {
   })
 
   test('built-in programmatic bodies are admitted before preparing text and count container depth without the leaf', () => {
-    const block = parseBlockDiagram('block\nA'), requirement = parseRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
+    const block = readBlockDiagram('block\nA'), requirement = readRequirementDiagram('requirementDiagram\nrequirement A {\n}'),
       treemap = parseTreemapDiagram('treemap\n"A": 1'), ishikawa = parseIshikawaDiagram('ishikawa\nEffect')
-    block.root.children = Array.from({ length: 5001 }, (_, i) => ({ id: `b${i}`, type: 'square' }))
-    requirement.relations = Array.from({ length: 5001 }, (_, i) => ({ id: `r${i}`, src: 'A', dst: 'A', type: 'traces' }))
+    block.body.root.children = Array.from({ length: 5001 }, (_, i) => ({ id: `b${i}`, type: 'square' }))
+    requirement.body.relations = Array.from({ length: 5001 }, (_, i) => ({ id: `r${i}`, src: 'A', dst: 'A', type: 'traces' }))
     treemap.nodes = Array.from({ length: 5001 }, (_, i) => ({ id: `t${i}`, label: 'Leaf', value: 1 }))
     ishikawa.nodes = Array.from({ length: 5001 }, (_, i) => ({ id: `i${i}`, label: 'Cause' }))
     const measurement = spyOn(preparedText, 'preparePixelText').mockImplementation(() => { throw new Error('measurement before admission') })

@@ -14,6 +14,9 @@ export interface CoverageFace {
   draws(codepoint: number): boolean
 }
 
+/** Coverage held as scalar ranges, without the font's bytes. */
+export interface CompactCoverageFace extends CoverageFace { readonly retainedBytes: number }
+
 interface CmapLookup {
   glyph(codepoint: number): number
   /** Inclusive scalar ranges this subtable may map; callers re-check glyph(). */
@@ -199,11 +202,11 @@ export function parseCoverageFaces(bytes: Uint8Array): CoverageFace[] {
  * Parse a font file and snapshot each face's drawable coverage as sorted
  * scalar ranges, so a host can cache coverage without retaining font bytes.
  */
-export function parseCompactCoverageFaces(bytes: Uint8Array): CoverageFace[] {
+export function parseCompactCoverageFaces(bytes: Uint8Array): CompactCoverageFace[] {
   return parseFont(bytes).map(compactCoverageFace)
 }
 
-function compactCoverageFace(face: SfntFace): CoverageFace {
+function compactCoverageFace(face: SfntFace): CompactCoverageFace {
   // Visit each candidate scalar once, in ascending order, across every
   // subtable's (possibly overlapping) declared ranges.
   const candidates = face.lookups.flatMap(lookup => [...lookup.ranges()]).sort((a, b) => a[0] - b[0])
@@ -218,8 +221,8 @@ function compactCoverageFace(face: SfntFace): CoverageFace {
     }
     next = Math.max(next, end + 1)
   }
-  const draws = drawn.lookup()
-  return { maps: mapped.equals(drawn) ? draws : mapped.lookup(), draws }
+  const draws = drawn.lookup(), shared = mapped.equals(drawn)
+  return { maps: shared ? draws : mapped.lookup(), draws, retainedBytes: drawn.byteLength + (shared ? 0 : mapped.byteLength) }
 }
 
 class RangeBuilder {
@@ -234,6 +237,9 @@ class RangeBuilder {
   equals(other: RangeBuilder): boolean {
     return this.#bounds.length === other.#bounds.length && this.#bounds.every((value, index) => value === other.#bounds[index])
   }
+
+  /** Bytes of the ranges `lookup` keeps. */
+  get byteLength(): number { return this.#bounds.length * Uint32Array.BYTES_PER_ELEMENT }
 
   lookup(): (codepoint: number) => boolean {
     const ranges = Uint32Array.from(this.#bounds)

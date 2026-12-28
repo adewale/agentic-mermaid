@@ -6,7 +6,7 @@ import { useTestChildren } from './helpers/test-child.ts'
 const run = useTestChildren(20_000), program = join(import.meta.dir, 'children', 'basalt', 'public-staging.ts')
 const options = { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0' } }
 
-for (const scenario of ['normal', 'cache-off', 'registered', 'unregistered', 'reentry', 'cost']) test(`internal public staging preserves full cold/warm receipts and host behavior (${scenario})`, async () => {
+for (const scenario of ['normal', 'cache-off', 'registered', 'unregistered', 'reentry', 'cost']) test(`the staged writer preserves the Scene drawing's full cold/warm receipts and host behavior (${scenario})`, async () => {
   const execution = scenario === 'cache-off' ? { ...options, env: { ...options.env, AGENTIC_MERMAID_EXPERIMENTS: 'text-spans' } } : options
   const original = await run(process.execPath, [program, 'source', scenario], execution)
   const staged = await run(process.execPath, [program, 'native', scenario], execution)
@@ -21,19 +21,13 @@ for (const scenario of ['normal', 'cache-off', 'registered', 'unregistered', 're
   for (let at = 0; at < native.length; at++) if (native[at].emitted === 0) expect(native[at].events).toEqual(source[at].events)
 }, 30_000)
 
-test('a throwing nested staging scope restores the enclosing selection and the default path', async () => {
-  const child = await run(process.execPath, [program, 'native', 'nested'], options)
-  expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  expect(JSON.parse(child.stdout)).toEqual({ nestedStages: true, legacyStages: 0 })
-})
-
 for (const scenario of ['bypass', 'assertions']) test(`strong Scene, sketch PNG and layout-consumer requests take Basalt's layout but not its SVG writer (${scenario})`, async () => {
   const child = await run(process.execPath, [program, 'native', scenario], { ...options, env: { ...options.env, ...(scenario === 'assertions' ? { AGENTIC_MERMAID_SCENE_ASSERTIONS: '1' } : {}) } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   expect(JSON.parse(child.stdout)).toEqual({ bypasses: 3, plainWritten: true })
 })
 
-test('with the graph kit on, a default-look PNG rasterises the SVG Basalt writes and other looks lower a Scene', async () => {
+test('a default-look PNG rasterises the SVG Basalt writes and other looks lower a Scene', async () => {
   const child = await run(process.execPath, [program, 'native', 'kit-png'], options)
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
   const written = { writer: true, scene: false, rasterisesSvg: true }, scene = { writer: false, scene: true, rasterisesSvg: true }

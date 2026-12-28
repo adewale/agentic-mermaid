@@ -1,5 +1,5 @@
-// G4 (plan §6, decision 25): each pipeline gives identical bytes and receipts
-// with itself. For a sample of real graph-kit diagrams (flowchart, state,
+// G4 (plan §6, decision 25): each pipeline (as shipped, and with every
+// SVG drawn through the Scene) gives identical bytes and receipts with itself. For a sample of real graph-kit diagrams (flowchart, state,
 // swimlane, class, er, c4, block, architecture, agentflow, usecase), every SVG
 // and receipt a pipeline returns, in a fresh process with every cache on,
 // equals its cold first render: warm, after a layout, `verify`, PNG or the
@@ -36,6 +36,9 @@ const inputs: Input[] = [
   ...sample.map(d => ({ name: d.id, source: d.source, options: {} })),
   { name: 'viewport repaired by a thick stroke', source: 'flowchart LR\n  A --> B\n  linkStyle 0 stroke-width:120px', options: {} },
   { name: 'certificate issue from an emoji label', source: 'flowchart LR\n  A[Deploy 🚀] --> B[Done]', options: {} },
+  // Shapes drawn as several elements, which verify's cross-checked direct
+  // drawing must accept as the SVG does (review R61-1).
+  { name: 'shapes drawn as several elements', source: 'flowchart LR\n  A@{ shape: procs, label: "Processes" } --> B@{ shape: docs, label: "Documents" } --> C@{ shape: cyl, label: "Store" }', options: {} },
 ]
 
 const ORDERS = ['svg', 'layout', 'verify', 'png', 'other', 'writes'] as const
@@ -51,9 +54,9 @@ const RUNS: Run[] = [
 ]
 /** Children at once: each loads the whole renderer. */
 const AT_ONCE = 6
-type Row = { source: number; step: string; output: Output; hash: string; error: boolean }
+type Row = { source: number; step: string; output: Output | 'verify'; hash: string; error: boolean }
 
-test.each(['current', 'default', 'staged'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
+test.each(['default', 'scene'])('%s pipeline: identical SVG, receipt and layout across cold and warm caches, call orders and caller writes', async pipeline => {
   const start = ({ order, inputs }: Run) => run(process.execPath, [child, pipeline, order, temp.file('inputs.json', JSON.stringify(inputs))], options)
   const results: Awaited<ReturnType<typeof run>>[] = []
   for (let at = 0; at < RUNS.length; at += AT_ONCE) results.push(...await Promise.all(RUNS.slice(at, at + AT_ONCE).map(start)))
@@ -64,11 +67,12 @@ test.each(['current', 'default', 'staged'])('%s pipeline: identical SVG, receipt
     for (const row of JSON.parse(result.stdout) as Row[]) {
       const { name } = inputs[row.source]!, key = `${row.output} ${name}`
       rows.push({ ...row, at, name })
-      if (references.includes(row.output) && !cold.has(key)) cold.set(key, row.hash)
+      if (row.output !== 'verify' && references.includes(row.output) && !cold.has(key)) cold.set(key, row.hash)
     }
   }
-  // Every input renders: equal refusals would satisfy the identity below.
+  // Every input renders (equal refusals would satisfy the identity below), and
+  // verify, which draws as the SVG does, reports no render failure for it.
   expect(rows.filter(row => row.error).map(row => `${row.name}: ${row.output} ${row.step}`)).toEqual([])
-  const differing = rows.filter(row => row.hash !== cold.get(`${row.output} ${row.name}`)).map(row => `${row.name}: ${row.output} ${row.step} (order ${RUNS[row.at]!.order})`)
+  const differing = rows.filter(row => row.output !== 'verify' && row.hash !== cold.get(`${row.output} ${row.name}`)).map(row => `${row.name}: ${row.output} ${row.step} (order ${RUNS[row.at]!.order})`)
   expect(differing).toEqual([])
 }, 120_000)

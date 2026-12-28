@@ -4,10 +4,12 @@ import { officialDiagrams } from '../../eval/quality/real-diagrams.ts'
 import { parseMermaid } from '../parser.ts'
 import { graphLayout } from './helpers/placed-routes.ts'
 import { assessLayout, hasUnexplainedRouteBends } from '../layout-rubric.ts'
-import { closeRouteContracts, findRouteHitches, hasBundleRouteExemption } from '../route-finishing.ts'
+import { findRouteHitches, findRouteHitchesGeometry, hasBundleRouteExemption } from '../route-finishing.ts'
+import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
+import { createRouteAuditLanes } from '../basalt/graph/route/contract-lanes.ts'
+import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
 import { bendCount } from '../layout/route-geometry.ts'
-import { positionedEdgeWarningIds } from '../shared/edge-selectors.ts'
-import { resolveRenderStyle } from '../styles.ts'
+import { positionedGraphEdgePublicIds } from '../shared/edge-selectors.ts'
 
 const real = officialDiagrams().find(row => row.source.trim() === 'flowchart LR\n    Start --> Stop')!
 /** Evaluation-only mutable copy of the public positioned layout. The genuine
@@ -23,19 +25,35 @@ test('an actual straight claim with an inserted real-source jog retains the old 
   if (!claim || claim.invariant !== 'straight') throw new Error('Enrolled real source did not produce its genuine straight claim')
   const [first, last] = [edge.points[0]!, edge.points.at(-1)!], a = first.x + (last.x - first.x) / 3, b = first.x + 2 * (last.x - first.x) / 3
   edge.points = [first, { x: a, y: first.y }, { x: a, y: first.y + 3 }, { x: b, y: first.y + 3 }, { x: b, y: last.y }, last]
-  const seeded = edge.points, warning = positionedEdgeWarningIds(positioned.edges).get(edge)!
+  const seeded = edge.points, warning = positionedGraphEdgePublicIds(positioned).get(edge)!
   expect(hasUnexplainedRouteBends(seeded.length - 2, claim.invariant)).toBe(true)
   const result = assessLayout(graph, positioned)
   expect(result.metrics.unexplainedBends).toBe(4)
   expect(findRouteHitches(positioned, graph)).toEqual([{ edge: warning, deviationPx: 3 }])
   expect(edge.points).toBe(seeded)
   expect(edge.routeCertificate).toBe(claim)
-  closeRouteContracts(positioned, graph, resolveRenderStyle())
-  expect(edge.points).toHaveLength(2)
-  expect(edge.routeCertificate?.invariant).toBe('straight')
-  expect(edge.routeCertificate?.bendCount).toBe(0)
-  expect(edge.routeCertificate?.straightened).toBe(true)
-  expect(findRouteHitches(positioned, graph)).toEqual([])
+  // Basalt's route closure, on the same jog inserted into its settled route
+  // just before the finishing stage, straightens it back to its claim.
+  let observed = 0
+  withRouteStageObserver((pass, state) => {
+    if (pass !== 'settleEdgeLabels') return
+    observed++
+    const frame = state.checkpoint(), row = state.edges[0]!, points = state.pathPoints(row.path)
+    try {
+      expect(row.presentation.routeCertificate?.invariant).toBe('straight')
+      const [start, end] = [points[0]!, points.at(-1)!], p = start.x + (end.x - start.x) / 3, q = start.x + 2 * (end.x - start.x) / 3
+      state.setRoute(0, [start, { x: p, y: start.y }, { x: p, y: start.y + 3 }, { x: q, y: start.y + 3 }, { x: q, y: end.y }, end])
+      expect(findRouteHitchesGeometry(createRouteAuditLanes(state)).map(hitch => hitch.deviationPx)).toEqual([3])
+      finishRouteContracts(state)
+      expect(state.pathPoints(row.path)).toHaveLength(2)
+      const closed = state.edges[0]!.presentation.routeCertificate
+      expect(closed?.invariant).toBe('straight')
+      expect(closed?.bendCount).toBe(0)
+      expect(closed?.straightened).toBe(true)
+      expect(findRouteHitchesGeometry(createRouteAuditLanes(state))).toEqual([])
+    } finally { state.rollback(frame) }
+  }, () => graphLayout(real.source))
+  expect(observed).toBe(1)
 })
 
 test('the raw hard mismatch counts collinear extra points and invisible routes while the hitch probe simplifies', () => {

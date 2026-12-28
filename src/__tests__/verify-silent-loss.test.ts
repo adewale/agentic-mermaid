@@ -122,7 +122,7 @@ describe('render-parity gate (RENDER_FAILED)', () => {
       // The authored config envelope a flowchart-like canonical body drops
       // still governs render, so verify must check it too.
       { source: '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\nclassDiagram\n  class A', origin: 'config' },
-      { source: '%%{init: {"flowchart": {"nodeSpacing": 1e9}}}%%\nflowchart LR\n  A --> B\n  A --> C', origin: 'source' },
+      { source: '%%{init: {"flowchart": {"nodeSpacing": 1000000}}}%%\nflowchart LR\n  A --> B\n  A --> C', origin: 'source' },
       // Sources the render-path parsers refuse before any layout.
       { source: '---\ntitle: [unclosed\n---\nflowchart LR\n  A --> B', origin: 'source' },
       { source: `stateDiagram-v2\n${Array.from({ length: nesting }, (_, i) => `state S${i} {\n`).join('')}X\n${'}\n'.repeat(nesting)}`, origin: 'source' },
@@ -151,7 +151,7 @@ describe('render-parity gate (RENDER_FAILED)', () => {
     ['a refused font', '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\n', `flowchart LR\n  A[${label}] --> B`, {}],
     ['a refused Architecture font', '%%{init: {"themeVariables": {"fontFamily": "x;}"}}}%%\n', `architecture-beta\n  service a(database)[${label}]`, {}],
     ['a refused Architecture render option', '', `architecture-beta\n  service a(database)[${label}]`, { bg: 'url(https://example.test/x)' }],
-    ['a layout past the canvas cap', '%%{init: {"flowchart": {"nodeSpacing": 1e9}}}%%\n', `flowchart LR\n  A --> C\n  A[${label}] --> B`, {}],
+    ['a layout past the canvas cap', '%%{init: {"flowchart": {"nodeSpacing": 1000000}}}%%\n', `flowchart LR\n  A --> C\n  A[${label}] --> B`, {}],
   ] as const)('a render that fails over %s still reports the body\'s own findings', (_case, head, body, renderOptions) => {
     const r = verifyMermaid(`${head}${body}`, { renderOptions })
     expect(r.ok).toBe(false)

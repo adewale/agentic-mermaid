@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib'
 import { decodeXML } from 'entities'
 import { BROWSER_BUILTIN_FAMILY_IDS, type BrowserBuiltinFamilyId } from '../../src/browser-lazy/generated/catalog.ts'
+import { ELK_WITH_FAMILY } from '../../src/browser-lazy/elk-with-family.ts'
+import { downloadLevels, type DownloadLoad } from './download-levels.ts'
 
 /** XML descendants partition shaping runs; they do not insert visible spaces.
  * Strip markup before decoding so authored tag-like characters remain text. */
@@ -33,10 +35,16 @@ interface TransferSize {
 interface TransferBudget extends TransferSize {
   requests: number
 }
+interface FamilyBudget extends TransferBudget {
+  /** Sequential download levels from the entry to the render being ready. */
+  levels: number
+}
 interface Budgets {
   schemaVersion: 1
+  /** The most levels YAML (frontmatter or a directive) adds to a family's. */
+  yamlLevels: number
   initial: TransferBudget
-  families: Record<BrowserBuiltinFamilyId, TransferBudget>
+  families: Record<BrowserBuiltinFamilyId, FamilyBudget>
 }
 
 // --root measures another checkout's build (the PR payload delta measures the
@@ -50,6 +58,9 @@ const META_PATH = join(ROOT, 'dist/metafile-esm.json')
 // The eight built-in families added in PR601 use measured full family closures
 // plus 5% rounded to the next 1,000 bytes and two requests of headroom. The
 // existing limits are reviewed independently when runtime contracts change.
+// Each family's `levels` ceiling is its count of sequential download levels
+// when the ceiling was set (decision 92(5)): a render that waits one more
+// round trip fails here even when its bytes and requests fit (download-levels.ts).
 const BUDGET_PATH = join(import.meta.dir, 'browser-lazy-budgets.json')
 const metafile = JSON.parse(readFileSync(META_PATH, 'utf8')) as Metafile
 const budgets = JSON.parse(readFileSync(BUDGET_PATH, 'utf8')) as Budgets
@@ -125,10 +136,6 @@ const familyOutputs = Object.fromEntries(
   ]),
 ) as Record<BrowserBuiltinFamilyId, string>
 
-if (!MEASURE_ONLY && dynamicImports.length !== BROWSER_BUILTIN_FAMILY_IDS.length + 1) {
-  throw new Error(`Async entry has ${dynamicImports.length} dynamic imports; expected one core plus ${BROWSER_BUILTIN_FAMILY_IDS.length} families`)
-}
-
 const forbiddenInputs = Object.keys(metafile.inputs).filter(path => /(?:^|\/)(?:ascii\/|png(?:-|\/|\.ts)|browser-png\.ts|scene\/backend-conformance|agent\/families-builtin\.ts|agent\/family-layouts\.ts|agent\/verify\.ts|agent\/mutate\.ts|agent\/[^/]+-body\.ts)/.test(path) || path.includes('@resvg/'))
 if (forbiddenInputs.length > 0) {
   throw new Error(`SVG-only browser graph contains forbidden capabilities:\n${forbiddenInputs.join('\n')}`)
@@ -138,6 +145,15 @@ const elkOutputs = outputNames.filter(path => Object.keys(metafile.outputs[path]
 const elkOutput = requireOne(elkOutputs, 'ELK implementation chunk')
 const elkLoaders = outputNames.filter(path => Object.keys(metafile.outputs[path]!.inputs).some(input => input.endsWith('/elk-solver.lazy.ts') || (MEASURE_ONLY && input.endsWith('/elk-constructor.lazy.ts'))))
 if (!MEASURE_ONLY && elkLoaders.length !== 1) throw new Error('ELK must have one on-demand solver provider')
+// The entry's loader fetches ELK beside the module of each family in
+// ELK_WITH_FAMILY (decision 92(6)); the metafile does not say which loader
+// holds one of the entry's dynamic imports, so the entry's own set says. A
+// measured older build counts it only while its entry holds that import.
+const entryFetchesElk = dynamicImports.includes(elkOutput)
+const elkWithFamily: ReadonlySet<BrowserBuiltinFamilyId> = entryFetchesElk ? ELK_WITH_FAMILY : new Set()
+if (!MEASURE_ONLY && dynamicImports.length !== BROWSER_BUILTIN_FAMILY_IDS.length + 1 + Number(entryFetchesElk)) {
+  throw new Error(`Async entry has ${dynamicImports.length} dynamic imports; expected one core plus ${BROWSER_BUILTIN_FAMILY_IDS.length} families${entryFetchesElk ? ' plus ELK' : ''}`)
+}
 const initialFiles = staticClosure([entry])
 const staticFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, staticClosure([entry, renderCore, familyOutputs[id]])])) as Record<BrowserBuiltinFamilyId, string[]>
 // Files every measured family downloads beyond the initial entry: growth here
@@ -180,27 +196,18 @@ const INPUT_DEMANDS: readonly RegExp[] = [
   /^src\/elk-layered\/kernel\/layout\.ts$/,
   /node_modules\/elkjs\//,
 ]
-// The graph-kit switch (Basalt plan decision 14) adds one more edge: for a
-// family it selects, the loaded family's resolveNativeGraphicalRenderer
-// fetches its Basalt entry. That edge is the family module's own dynamic
-// import, or, for a family module that names none (Flowchart, State), the
-// shared graph entry's in native-graphical.ts. For any other family neither
-// is taken. 'kit', the default, selects every graph-kit family and 'current'
-// none; a measured older checkout may default to 'flowchart-state', which
-// selects Flowchart and State.
-const SHARED_GRAPH_RESOLVER = 'src/browser-lazy/native-graphical.ts'
+// Basalt's staged writers add one more edge: the loaded family's
+// resolveNativeGraphicalRenderer fetches its Basalt entry, the family module's
+// own dynamic import (Flowchart and State import theirs statically). A
+// measured older checkout may have a switch for that edge: 'kit' takes it for
+// every graph-kit family, 'flowchart-state' for those two, 'current' for none.
 const dynamicTargets = (input: string): string[] => (metafile.inputs[input]?.imports ?? []).filter(imported => imported.kind === 'dynamic-import').map(imported => imported.path)
 const outputOfInput = new Map<string, string>()
 for (const path of outputNames) for (const input of Object.keys(metafile.outputs[path]!.inputs)) outputOfInput.set(input, path)
 for (const path of outputNames) { const entryPoint = metafile.outputs[path]!.entryPoint; if (entryPoint) outputOfInput.set(entryPoint, path) }
 const familyModules = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, metafile.outputs[familyOutputs[id]]!.entryPoint!])) as Record<BrowserBuiltinFamilyId, string>
-const switchModules = new Set([...Object.values(familyModules), SHARED_GRAPH_RESOLVER])
-function switchTargets(id: BrowserBuiltinFamilyId): string[] {
-  const own = dynamicTargets(familyModules[id])
-  if (own.length) return own
-  const shared = (metafile.inputs[familyModules[id]]?.imports ?? []).some(imported => imported.kind !== 'dynamic-import' && imported.path === SHARED_GRAPH_RESOLVER)
-  return shared ? dynamicTargets(SHARED_GRAPH_RESOLVER) : []
-}
+const switchModules = new Set(Object.values(familyModules))
+const switchTargets = (id: BrowserBuiltinFamilyId): string[] => dynamicTargets(familyModules[id])
 function outputFor(input: string): string {
   const output = outputOfInput.get(input)
   if (!output) throw new Error(`Metafile has no output for dynamic import ${input}`)
@@ -209,10 +216,11 @@ function outputFor(input: string): string {
 /** What a render from these source modules imports, and the files it fetches.
  * Follows source imports, not chunks: a chunk also holds modules that other
  * families need, and their dynamic imports are not this render's. A dynamic
- * import counts unless it is an input-conditional demand or the graph-kit
- * switch's edge; each fetched module brings its chunk's static closure. */
-function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; files: string[] } {
-  const modules = new Set<string>(), fetched = new Set(roots.map(outputFor))
+ * import counts unless it is an input-conditional demand or the staged
+ * writer's edge; each fetched module brings its chunk's static closure.
+ * `loads` are the dynamic imports it follows, for the download levels. */
+function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; files: string[]; loads: { importer: string; file: string }[] } {
+  const modules = new Set<string>(), fetched = new Set(roots.map(outputFor)), loads: { importer: string; file: string }[] = []
   const visit = (input: string) => {
     if (modules.has(input)) return
     modules.add(input)
@@ -220,12 +228,13 @@ function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; 
       if (imported.kind === 'dynamic-import') {
         if (switchModules.has(input) || INPUT_DEMANDS.some(pattern => pattern.test(imported.path))) continue
         fetched.add(outputFor(imported.path))
+        loads.push({ importer: outputFor(input), file: outputFor(imported.path) })
       }
       visit(imported.path)
     }
   }
   for (const root of roots) visit(root)
-  return { modules, files: staticClosure([...fetched]) }
+  return { modules, files: staticClosure([...fetched]), loads }
 }
 
 // A family can still demand ELK after its initial download. Preserve that
@@ -236,6 +245,19 @@ function renderGraph(roots: readonly string[]): { modules: ReadonlySet<string>; 
 const isElkSeam = (input: string) => /^src\/elk-solver(?:\.lazy)?\.ts$/.test(input) || (MEASURE_ONLY && /^src\/elk-constructor(?:\.lazy)?\.ts$/.test(input))
 if (![...outputOfInput.keys()].some(isElkSeam)) throw new Error('ELK implementation has no emitted solver seam')
 type SwitchSetting = 'current' | 'flowchart-state' | 'kit'
+/** Which families' staged edge the measured checkout takes by default. One
+ * without the switch either has only Basalt or is older than the kit. */
+async function shippedSetting(): Promise<SwitchSetting> {
+  if (!MEASURE_ONLY) return 'kit'
+  try {
+    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }
+    if (snapshot.basaltGraphKitSelection) return snapshot.basaltGraphKitSelection()
+    // A checkout before the Flowchart and State cutover had an on/off switch.
+    if (snapshot.basaltGraphKitSelected) return snapshot.basaltGraphKitSelected() ? 'kit' : 'current'
+    return existsSync(join(ROOT, 'src/basalt/graph-kit.ts')) ? 'kit' : 'current'
+  } catch { return 'current' }
+}
+const shipped = await shippedSetting()
 const switchTakes = (id: BrowserBuiltinFamilyId, setting: SwitchSetting) => setting === 'kit' || (setting === 'flowchart-state' && (id === 'flowchart' || id === 'state'))
 interface RenderPath {
   /** Static closure plus the dynamic chunks the render path takes; ELK when it imports the solver seam. */
@@ -243,33 +265,43 @@ interface RenderPath {
   /** `files` plus the complete YAML transfer: what the ceilings judge. */
   budgeted: string[]
   elk: boolean
+  /** Sequential download levels of `files` (download-levels.ts). */
+  levels: number
+  /** The same for a source with frontmatter or a directive, which demands
+   * YAML once the family and render core have arrived, before ELK. */
+  yamlLevels: number
 }
-function renderPath(id: BrowserBuiltinFamilyId, setting: SwitchSetting): RenderPath {
-  const roots = [metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...(switchTakes(id, setting) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : [])]
-  const render = renderGraph(roots)
+function renderPath(id: BrowserBuiltinFamilyId): RenderPath {
+  const staged = switchTakes(id, shipped) ? switchTargets(id).filter(target => !INPUT_DEMANDS.some(pattern => pattern.test(target))) : []
+  const render = renderGraph([metafile.outputs[entry]!.entryPoint!, metafile.outputs[renderCore]!.entryPoint!, familyModules[id], ...staged])
   const elk = [...render.modules].some(isElkSeam)
   const files = elk ? staticClosure([...render.files, elkOutput]) : render.files
-  return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk }
+  // The page imports the entry; a render imports the family and the render
+  // core together once the entry has arrived. The family module's staged edge
+  // and every other dynamic import on the path run during the render, once
+  // those have arrived. The render asks for ELK when placement first needs
+  // it, after everything else on the path has arrived (elk-solver.lazy.ts),
+  // unless the family's loader fetched it beside the family module.
+  const started = [entry, familyOutputs[id], renderCore]
+  const loads: DownloadLoad[] = [
+    { files: [entry] },
+    { files: [familyOutputs[id], renderCore], after: [entry] },
+    ...staged.map(target => ({ files: [outputFor(target)], after: started })),
+    ...render.loads.map(load => ({ files: [load.file], after: [...started, load.importer] })),
+  ]
+  const staticImports = (file: string) => metafile.outputs[file]!.imports.filter(imported => imported.kind !== 'dynamic-import').map(imported => imported.path)
+  const elkLoad = (after: readonly string[]): DownloadLoad[] => (elk ? [{ files: [elkOutput], after: elkWithFamily.has(id) ? [entry] : after }] : [])
+  const levels = downloadLevels(staticImports, [...loads, ...elkLoad(render.files)]).levels
+  const yamlLevels = downloadLevels(staticImports, [...loads, { files: yamlProviderOutputs, after: render.files }, ...elkLoad([...render.files, ...yamlProviderOutputs])]).levels
+  return { files, budgeted: staticClosure([...files, ...yamlFiles]), elk, levels, yamlLevels }
 }
-// The ceilings judge the path a default render takes: the switch setting of
-// the measured checkout. The other setting is reported beside it.
-async function graphKitSwitchSetting(): Promise<SwitchSetting> {
-  try {
-    const snapshot = await import(pathToFileURL(join(ROOT, 'src/render-options-snapshot.ts')).href) as { basaltGraphKitSelection?: () => SwitchSetting; basaltGraphKitSelected?: () => boolean }
-    // A checkout before the Flowchart and State cutover had an on/off switch.
-    return snapshot.basaltGraphKitSelection?.() ?? (snapshot.basaltGraphKitSelected?.() ? 'kit' : 'current')
-  } catch (error) {
-    if (!MEASURE_ONLY) throw error
-    return 'current'
-  }
-}
-const defaultSwitch = await graphKitSwitchSetting()
-const otherSwitch: SwitchSetting = defaultSwitch === 'kit' ? 'current' : 'kit'
-const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, defaultSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
-const otherPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id, otherSwitch)])) as Record<BrowserBuiltinFamilyId, RenderPath>
+const defaultPaths = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, renderPath(id)])) as Record<BrowserBuiltinFamilyId, RenderPath>
 const familyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].files])) as Record<BrowserBuiltinFamilyId, string[]>
 const budgetedFamilyFiles = Object.fromEntries(MEASURED_FAMILY_IDS.map(id => [id, defaultPaths[id].budgeted])) as Record<BrowserBuiltinFamilyId, string[]>
 const elkFamilies = MEASURED_FAMILY_IDS.filter(id => defaultPaths[id].elk)
+// A loader that fetches ELK for a render that never asks for it would put
+// ELK in a download its ceilings do not count.
+for (const id of elkWithFamily) if (!defaultPaths[id].elk) throw new Error(`${id}'s loader fetches ELK, which its render never asks for`)
 if (!MEASURE_ONLY) {
   if (yamlRuntimeOutputs.length !== 1) throw new Error('YAML must have one demand-loaded provider')
   if ([...yamlRuntimeOutputs, ...yamlOutputs].some(path => initialFiles.includes(path) || BROWSER_BUILTIN_FAMILY_IDS.some(id => familyFiles[id].includes(path)))) {
@@ -431,7 +463,7 @@ const report = {
   compression: 'sum of each fetched file; gzip level 9; Brotli quality 11',
   familyClosure: 'static imports plus the dynamic chunks the default render path takes, with ELK where that path reaches its solver; static excludes every dynamic import; YAML and HTML entity downloads remain explicit',
   budgetedFamilyClosure: 'familyClosure plus complete YAML transfer for frontmatter/directives',
-  graphKitSwitch: defaultSwitch,
+  levels: 'sequential download levels from the page to the render being ready: level 1 is the entry; a static import arrives one level after the first file naming it, a dynamic import one level after the files it waits for, ELK one level after the rest of the path, or beside the family module where its loader fetches it. families: no frontmatter or other input-conditional demand; budgetedFamilies: YAML demanded before ELK',
   yamlChunks: yamlProviderOutputs,
   yamlTransfer: transferSize(yamlFiles),
   familyCost: 'ELK-selected families include the sole graph solver; static excludes on-demand dependencies; YAML and HTML5 tables remain additional',
@@ -444,30 +476,24 @@ const report = {
       id,
       {
         requests: budgetedFamilyFiles[id].length,
+        levels: defaultPaths[id].yamlLevels,
         elk: defaultPaths[id].elk,
         ...transferSize(budgetedFamilyFiles[id]),
       },
     ]),
-  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
-  // Informational: the budgeted closure with the graph-kit switch set to
-  // `otherSwitch`, for the cutovers still to come.
-  switchedFamilies: {
-    graphKitSwitch: otherSwitch,
-    families: Object.fromEntries(
-      MEASURED_FAMILY_IDS.map(id => [id, { requests: otherPaths[id].budgeted.length, elk: otherPaths[id].elk, ...transferSize(otherPaths[id].budgeted) }]),
-    ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean }>,
-  },
+  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; levels: number; elk: boolean }>,
   families: Object.fromEntries(
     MEASURED_FAMILY_IDS.map(id => [
       id,
       {
         requests: familyFiles[id].length,
+        levels: defaultPaths[id].levels,
         elk: defaultPaths[id].elk,
         ...transferSize(familyFiles[id]),
         static: { requests: staticFamilyFiles[id].length, ...transferSize(staticFamilyFiles[id]) },
       },
     ]),
-  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; elk: boolean; static: TransferSize & { requests: number } }>,
+  ) as Record<BrowserBuiltinFamilyId, TransferSize & { requests: number; levels: number; elk: boolean; static: TransferSize & { requests: number } }>,
 }
 
 const problems: string[] = []
@@ -483,9 +509,15 @@ function checkBudget(label: string, actual: TransferSize & { requests: number },
 }
 if (!MEASURE_ONLY) {
   checkBudget('initial', report.initial, budgets.initial)
-  for (const id of BROWSER_BUILTIN_FAMILY_IDS) checkBudget(id, report.budgetedFamilies[id], budgets.families[id])
+  for (const id of BROWSER_BUILTIN_FAMILY_IDS) {
+    checkBudget(id, report.budgetedFamilies[id], budgets.families[id])
+    // Each level is a round trip on a slow connection, whatever the bytes.
+    const { levels } = report.families[id], yamlLevels = report.budgetedFamilies[id].levels - levels
+    if (levels > budgets.families[id].levels) problems.push(`${id} levels: ${levels} > ${budgets.families[id].levels}`)
+    if (yamlLevels > budgets.yamlLevels) problems.push(`${id} levels YAML adds: ${yamlLevels} > ${budgets.yamlLevels}`)
+  }
 }
-if (problems.length > 0) throw new Error(`Async browser size budgets exceeded:\n${problems.join('\n')}`)
+if (problems.length > 0) throw new Error(`Async browser budgets exceeded:\n${problems.join('\n')}`)
 
 if (process.argv.includes('--json')) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
 else {

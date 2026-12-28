@@ -11,6 +11,7 @@ export interface LayoutOptimizationEvidence {
 }
 interface Budget { owner: object; extra: number; primary: number; attempts: number; optional: boolean; selected: string[] }
 let active: Budget | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = active; return () => { active = held } })
 const evidence = new WeakMap<object, LayoutOptimizationEvidence>()
 // Internal ablation switch, captured once before module startup. Public
 // requests still opt in through graphLayout; normal hosts enable every feature.

@@ -20,6 +20,7 @@ import type {
 import { GanttError } from './types.ts'
 import type { MermaidFrontmatterMap } from '../mermaid-source.ts'
 import { getFrontmatterMap, getFrontmatterScalar } from '../mermaid-source.ts'
+import { boolean, configValue, nonEmptyString, oneOfInsensitive, positiveSpacing, rule, type ConfigValueRule } from '../shared/config-value-rules.ts'
 import { parseAccessibilityDirective, type ParsedAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
 import { readGanttTaskLabel } from './task-text.ts'
@@ -56,6 +57,14 @@ export function ganttDuration(raw: string): string | null {
   return `${named[1]}${GANTT_DURATION_UNIT_NAMES.find(([name]) => name.test(named[2]!))![1]}`
 }
 const TICK_INTERVAL_RE = /^([1-9][0-9]*)(millisecond|second|minute|hour|day|week|month)$/
+
+/** The `gantt` keys this renderer reads, and the values it admits; its
+ * diagnostics read the same table. */
+export const GANTT_VALUE_RULES: Readonly<Record<string, ConfigValueRule>> = {
+  displayMode: oneOfInsensitive('compact'), barHeight: positiveSpacing, topAxis: boolean,
+  axisFormat: nonEmptyString,
+  tickInterval: rule('a positive Mermaid interval such as "1day" or "2week"', value => typeof value === 'string' && TICK_INTERVAL_RE.test(value)),
+}
 
 export interface ParsedTaskMeta {
   tags: GanttTaskTag[]
@@ -148,7 +157,7 @@ const DIRECTIVE_RES = {
 // reads what follows as the next statement (a task whose label starts with
 // the `;`). A todayMarker's CSS keeps its `;`.
 const SEMICOLON_DIRECTIVE_RE = /^(?:dateFormat|axisFormat|tickInterval|excludes|includes)\s/i
-const FREE_TEXT_STATEMENT_RE = /^(?:title|section|click|todayMarker|weekday|weekend|acc(?:Title|Descr))\b/i
+const FREE_TEXT_STATEMENT_RE = /^(?:(?:title|section|click|todayMarker|weekday|weekend)\b|acc(?:Title\s*:|Descr\s*[:{]))/i
 
 /** Where `;` ends the statement on `line`, or -1. */
 function ganttSemicolonEnd(line: string): number {
@@ -191,6 +200,14 @@ export type GanttSourceStatement = GanttSyntax & {
   valueColumn?: number
   /** Follows a `;` that ended the statement before it on its line. */
   afterSemicolon?: true
+}
+
+/** Whether a line is a task with dates to schedule: `accTitle Sales: by year`
+ * has the shape of one, but neither Mermaid nor ours finds its end date. */
+export function readsGanttTask(text: string): boolean {
+  const dated = (expr: GanttStartExpr | GanttEndExpr | undefined): boolean => expr?.kind !== 'date' || /\d/.test(expr.raw)
+  return readGanttStatements([text]).every(statement => statement.kind === 'comment'
+    || (statement.kind === 'task' && dated(statement.meta.start) && dated(statement.meta.end)))
 }
 
 /** One statement authority; render and edit projections choose their own
@@ -325,6 +342,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
   if (parserObservationActive('gantt')) observeParserMutation('gantt', 'initialize', model)
   const seenIds = new Set<string>()
   let currentSection = 0
+  let todayPayload: string | undefined
 
   for (const statement of readGanttStatements(lines.slice(1))) {
     const lineNo = statement.startLine + 1
@@ -362,7 +380,7 @@ export function parseGanttModel(lines: string[]): GanttModel {
           if (parserObservationActive('gantt')) observeParserMutation('gantt', 'appendIncludes', tokens, { line: lineNo, unit: 'normalized' })
           break
         }
-        case 'todayMarker': model.todayMarker = value.toLowerCase() === 'off' ? { off: true } : { off: false, style: value }; break
+        case 'todayMarker': model.todayMarker = { off: value.toLowerCase() === 'off' }; todayPayload = model.todayMarker.off ? undefined : value; break
         case 'weekday': model.weekStart = value.toLowerCase() as GanttWeekday; break
         case 'weekend': model.weekendStart = value.toLowerCase() as 'friday' | 'saturday'; break
       }
@@ -401,8 +419,11 @@ export function parseGanttModel(lines: string[]): GanttModel {
     }
   }
 
-  // Admit authored marker paint before output or clock selection can skip it.
-  if (model.todayMarker?.style !== undefined) parseTodayMarkerStyle(model.todayMarker.style)
+  // Only the last directive styles the marker, so only its values are admitted.
+  if (todayPayload !== undefined) {
+    model.todayMarker!.style = parseTodayMarkerStyle(todayPayload)
+    if (parserObservationActive('gantt')) observeParserMutation('gantt', 'set:todayMarkerStyle', model.todayMarker!.style)
+  }
   return model
 }
 
@@ -439,17 +460,15 @@ export function resolveGanttFrontmatterConfig(
   const ganttMode = ganttMap ? getFrontmatterScalar<string>(frontmatter, ['gantt', 'displayMode']) : undefined
   const mode = ganttMode ?? topLevelMode
   if (typeof mode === 'string' && mode.toLowerCase() === 'compact') resolved.displayMode = 'compact'
-  const barHeight = getFrontmatterScalar<number>(frontmatter, ['gantt', 'barHeight'])
-  if (typeof barHeight === 'number' && Number.isFinite(barHeight) && barHeight > 0) resolved.barHeight = barHeight
+  const barHeight = configValue<number>(GANTT_VALUE_RULES, ganttMap, 'barHeight')
+  if (barHeight !== undefined) resolved.barHeight = barHeight
   const topAxis = getFrontmatterScalar<boolean>(frontmatter, ['gantt', 'topAxis'])
   if (topAxis === true) resolved.topAxis = true
   const axisFormat = getFrontmatterScalar<string>(frontmatter, ['gantt', 'axisFormat'])
   if (typeof axisFormat === 'string') resolved.axisFormat = axisFormat
-  const tickInterval = getFrontmatterScalar<string>(frontmatter, ['gantt', 'tickInterval'])
-  if (typeof tickInterval === 'string') {
-    const tm = tickInterval.match(TICK_INTERVAL_RE)
-    if (tm) resolved.tickInterval = { count: Number(tm[1]), unit: tm[2] as GanttTickUnit }
-  }
+  const tickInterval = configValue<string>(GANTT_VALUE_RULES, ganttMap, 'tickInterval')
+  const tm = tickInterval?.match(TICK_INTERVAL_RE)
+  if (tm) resolved.tickInterval = { count: Number(tm[1]), unit: tm[2] as GanttTickUnit }
   return resolved
 }
 

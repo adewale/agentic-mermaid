@@ -32,7 +32,7 @@ import { measureLabelConflicts } from './layout/label-conflicts.ts'
 import { countPolylineCrossings, measureRouteContacts } from './shared/edge-crossings.ts'
 import { graphReachability } from './layout/geometry.ts'
 import { hasConstructedBundleRoute } from './layout/bundle-routes.ts'
-import { positionedEdgeWarningIds } from './shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from './shared/edge-selectors.ts'
 import { indistinctOccurrencePairs } from './layout/route-marker-clearance.ts'
 import { pointToSegmentDistanceXY, routeBounds, routeMissesShapeBox, segmentThroughShape, segmentToSegmentDistance } from './shape-footprint-crossing.ts'
 import { clearanceBoxes, routeClearanceFindings, type InkEdge } from './route-clearance.ts'
@@ -493,7 +493,7 @@ function assessLayoutGeometry(graph: MermaidGraph, positioned: PositionedGraph, 
   return assessLayoutRead<PositionedNode, PositionedEdge>({
     get nodes() { return positioned.nodes }, get edges() { return positioned.edges },
     id: node => node.id, shape: node => node, edge: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition, claim: edge => edge.routeCertificate,
-    warnings() { const ids = positionedEdgeWarningIds(positioned.edges); return edge => ids.get(edge)! },
+    warnings() { const ids = positionedGraphEdgePublicIds(positioned); return edge => ids.get(edge)! },
     nested: () => nestedSelfLoops(positioned.edges), bundleExempt: hasBundleRouteExemption,
     approaches: (edge, source, target) => invalidEndpointApproaches(edge, source, target),
     labelRelation(edge) { const m = edge.labelBlock ?? graphTextBlock(edge.label!, style, 'edge'); return labelRouteRelation(edge, m, style)! },
@@ -723,7 +723,7 @@ export function measureRubricMetrics(
 /** Certified self-loops that nest with a sibling loop of the same card: one
  * route's bounds enclose the other's. Such a loop counts at most the two bends
  * its arc needs to come back; its further turns carry it past the captions of
- * the loops inside it (planLoopNest), so like a bundle's spokes they are the
+ * the loops inside it (planSelfLoopNest), so like a bundle's spokes they are the
  * nest's shape, not a placement's cost. A lone loop counts every bend. */
 function nestedSelfLoops(edges: readonly PositionedEdge[]): Set<PositionedEdge> {
   return nestedGeometrySelfLoops(edges, edge => edge, edge => edge.points, edge => edge.routeCertificate?.invariant)

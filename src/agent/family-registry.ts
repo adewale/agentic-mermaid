@@ -16,7 +16,7 @@ import { STABLE_FAMILY_DESCRIPTOR_SEEDS } from './stable-family-metadata.ts'
 // ============================================================================
 
 import type { DiagramKind, DiagramBody, FamilyParsedBody, ValidDiagramMeta, ParseError, SourceMap, FamilyId, ExternalFamilyId, AnyMutationOp, MutationError, LayoutWarning, VerifyOptions, Result, RenderedLayout } from './types.ts'
-import type { SourceSpanGrammar } from './source-map-spans.ts'
+import type { StatementGroups } from './source-map-spans.ts'
 import type { ConfigDiagnostic, PositionedDiagram, RenderContext, RenderOptions, ResolvedFamilyRenderContext } from '../types.ts'
 import type { DiagramColors } from '../theme.ts'
 import type { InternalStyleFace, StyleSpec } from '../scene/style-registry.ts'
@@ -30,6 +30,8 @@ import type { TerminalConnectorProjection } from '../terminal-style.ts'
 import { ExtensionCollisionError, createExtensionIdentity, parseExtensionId, requireExtensionContractCompatibility, type ExtensionIdentity } from '../shared/extension-identity.ts'
 import { UPSTREAM_MERMAID_FAMILY_INDEX } from '../upstream-family-index.ts'
 import { boundedUtf8ByteLength } from '../shared/utf8.ts'
+import { statementEndsOf } from '../shared/accessibility-directives.ts'
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 
 import { compareCodePointStrings } from '../shared/deterministic-order.ts'
 import { C4_CONFIG_KEYS, C4_NOOP_CONFIG_KEYS } from '../c4/config.ts'
@@ -61,6 +63,23 @@ export interface FamilyLayoutResult<TPositioned extends PositionedDiagram = Posi
   /** Set by the positioning seam, never by a descriptor: report layout safety
    * drew geometry that failed certification only on drawable checks. */
   uncertifiedLayout?: import('../layout/uncertified-layout.ts').UncertifiedLayoutReceipt
+}
+
+/** Authored config fields that fix a family's drawing extent, which does not
+ * grow to fit its content (a chart's canvas size, a mark size the canvas
+ * keeps no room for, a rank gap a corridor must fit). The positioning seam
+ * consults it only on a path that already refuses, never replacing the
+ * drawing: the refusal is the author's (AuthoredGeometryError) when the
+ * layout with some of the fields at their defaults passes (`authoredCause`). */
+export interface FamilyAuthoredExtent {
+  /** The fields `ctx` sets; none when every one is at its default. */
+  readonly fields: (ctx: FamilyLayoutContext) => readonly string[]
+  /** `ctx` laid out again with `fields` at their defaults. */
+  readonly layoutAtDefaults: (ctx: FamilyLayoutContext, fields: readonly string[]) => FamilyLayoutResult | PositionedDiagram
+  /** Errors the layout throws to refuse geometry these fields can cause
+   * (ER's blocked corridor); the final check's off-canvas refusal always
+   * counts. */
+  readonly refusals?: readonly (abstract new (...args: never[]) => Error)[]
 }
 
 /** Inputs available to a descriptor's one request-boundary normalizer. Public
@@ -344,8 +363,15 @@ export interface FamilyOperations {
    * there: a quoted string may run onto later lines (see quotedTextEnds).
    * Source normalization reads no line inside a statement as a universal
    * accTitle/accDescr directive. Omission: each line is its own statement.
+   * A family with `statementGroups` has this computed from it, whatever it
+   * declares here.
    */
   statementEnds?: (lines: readonly string[]) => readonly number[]
+  /** The statements on these lines, by the family's own reader (`ends` is what
+   * its `statementEnds` answers). Read only for a source that holds one of the
+   * words accTitle and accDescr, to tell a directive from the family's text:
+   * see FamilyStatement. Omission: a line without its colon is the directive. */
+  statements?: (lines: readonly string[], ends?: readonly number[]) => readonly FamilyStatement[]
   /**
    * Family-specific structured parser. The context carries one normalized
    * source envelope: `lines` is the family grammar view (header included,
@@ -360,8 +386,11 @@ export interface FamilyOperations {
    * Optional source-map builder, run after a successful parse. The frozen
    * provenance context preserves authored payloads and original source spans.
    */
-  /** Grammar owned by the map producer for multiline authored statement spans. */
-  sourceMapGrammar?: SourceSpanGrammar
+  /** The family's statement reader, for a family whose parser reads its lines
+   * with the flowchart lexer: how they join into statements (a label, block
+   * or link running on; AgentFlow's trailing comments cut). Source-map spans,
+   * comment accounting and `statementEnds` read statements with it. */
+  statementGroups?: StatementGroups
   buildSourceMap?: (body: DiagramBody, canonicalSource: string, source?: FamilySourceMapContext) => SourceMap
   /**
    * Statements pinned Mermaid reads by where they stand while ours does not.
@@ -400,6 +429,9 @@ export interface FamilyOperations {
    * family's layout receives `paintBackendId`; every other layout is
    * paint-independent. */
   layoutReadsPaintBackend?: true
+  /** Optional: the authored config fields that fix this family's extent, for
+   * refusals they cause (FamilyAuthoredExtent). */
+  authoredExtent?: FamilyAuthoredExtent
   /**
    * Optional typed projection of that same positioned artifact for layout
    * JSON, verification, route certificates, and quality metrics. This is a
@@ -1521,7 +1553,7 @@ export type BuiltinFamilyId = (typeof BUILTIN_FAMILY_DESCRIPTOR_SEEDS)[number]['
 
 const BUILTIN_COLLISION_PRIORITY = 100
 
-function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
+function completeBuiltinDescriptor(seed: BuiltinFamilyDescriptorSeed, hooks: FamilyOperations & Pick<FamilyDescriptor, 'normalizeRequest' | 'layout' | 'layoutReadsPaintBackend' | 'authoredExtent' | 'projectPositioned' | 'renderAscii' | 'lowerScene'>): FamilyDescriptor {
   const { sceneRoles, narrower: _narrower, editorDiagramType: _editorDiagramType, editorLabel: _editorLabel, editorDescription: _editorDescription, editorExampleId: _editorExampleId, editorGlyph: _editorGlyph, editorExample: _editorExample, ...descriptor } = seed
   const semanticRoles = sceneRoles.map(row => row.role)
   return freezeDescriptor({
@@ -1612,9 +1644,10 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'configDiagnostics',
   'extractLabels',
   'statementEnds',
+  'statements',
   'parse',
   'buildSourceMap',
-  'sourceMapGrammar',
+  'statementGroups',
   'existingTargets',
   'serialize',
   'mutate',
@@ -1622,6 +1655,7 @@ const FAMILY_DESCRIPTOR_FIELDS = Object.freeze([
   'verify',
   'layout',
   'layoutReadsPaintBackend',
+  'authoredExtent',
   'projectPositioned',
   'renderSvg',
   'lowerScene',
@@ -1734,6 +1768,21 @@ function snapshotExistingTargets(value: unknown): NonNullable<FamilyOperations['
   return Object.freeze({ targets: captured.targets as NonNullable<FamilyOperations['existingTargets']>['targets'], premature: captured.premature as NonNullable<FamilyOperations['existingTargets']>['premature'] })
 }
 
+function snapshotAuthoredExtent(value: unknown): FamilyAuthoredExtent {
+  const captured = captureFields(value, ['fields', 'layoutAtDefaults', 'refusals'] as const)
+  if (!captured || typeof captured.fields !== 'function' || typeof captured.layoutAtDefaults !== 'function') throw new TypeError('Family authoredExtent must hold fields and layoutAtDefaults functions')
+  if (captured.refusals !== undefined && !Array.isArray(captured.refusals)) throw new TypeError('Family authoredExtent refusals must be an array of error classes')
+  type Refusal = NonNullable<FamilyAuthoredExtent['refusals']>[number]
+  return Object.freeze({
+    fields: captured.fields as FamilyAuthoredExtent['fields'],
+    layoutAtDefaults: captured.layoutAtDefaults as FamilyAuthoredExtent['layoutAtDefaults'],
+    ...(captured.refusals === undefined ? {} : { refusals: snapshotDescriptorArray<unknown, Refusal>(captured.refusals, 'authoredExtent.refusals', item => {
+      if (typeof item !== 'function') throw new TypeError('Family authoredExtent refusals must be error classes')
+      return item as Refusal
+    }) as readonly Refusal[] }),
+  })
+}
+
 function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
   void ALL_FAMILY_DESCRIPTOR_FIELDS_CAPTURED
   const captured = captureFields(untrusted, FAMILY_DESCRIPTOR_FIELDS)
@@ -1743,6 +1792,8 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
   const defined = Object.fromEntries(Object.entries(captured).filter(([, value]) => value !== undefined))
   return Object.freeze({
     ...defined,
+    // A family with a statement reader has its statement ends from it.
+    ...(typeof captured.statementGroups === 'function' ? { statementEnds: statementEndsOf(captured.statementGroups as StatementGroups) } : {}),
     identity: snapshotFamilyIdentity(captured.identity),
     headers: snapshotDescriptorArray<string, string>(captured.headers, 'headers', item => item),
     aliases: snapshotDescriptorArray<string, string>(captured.aliases, 'aliases', item => item),
@@ -1754,6 +1805,7 @@ function freezeDescriptor(untrusted: FamilyDescriptor): FamilyDescriptor {
     capabilityEvidence: snapshotDescriptorArray<unknown, FamilyCapabilityEvidence>(captured.capabilityEvidence, 'capabilityEvidence', snapshotCapabilityCell),
     ...(captured.config === undefined ? {} : { config: snapshotFamilyConfig(captured.config) }),
     ...(captured.existingTargets === undefined ? {} : { existingTargets: snapshotExistingTargets(captured.existingTargets) }),
+    ...(captured.authoredExtent === undefined ? {} : { authoredExtent: snapshotAuthoredExtent(captured.authoredExtent) }),
     ...(captured.applicableRenderOptions === undefined
       ? {}
       : {
@@ -1863,8 +1915,8 @@ function validateDescriptor(descriptor: FamilyDescriptor, replacingId?: FamilyId
   if (descriptor.bodyMeta !== undefined && typeof descriptor.bodyMeta !== 'function') throw new TypeError(`Family ${descriptor.id} bodyMeta must be a function`)
   if (descriptor.renderSource !== undefined && typeof descriptor.renderSource !== 'function') throw new TypeError(`Family ${descriptor.id} renderSource must be a function`)
   if (descriptor.canonicalSource !== undefined && descriptor.canonicalSource !== 'preserved') throw new TypeError(`Family ${descriptor.id} canonicalSource must name the preserved source policy`)
-  if (descriptor.sourceMapGrammar !== undefined && descriptor.sourceMapGrammar !== 'generic' && descriptor.sourceMapGrammar !== 'flowchart') throw new TypeError(`Family ${descriptor.id} sourceMapGrammar must name a supported source-map grammar`)
-  if (descriptor.statementEnds !== undefined && typeof descriptor.statementEnds !== 'function') throw new TypeError(`Family ${descriptor.id} statementEnds must be a function`)
+  if (descriptor.statementGroups !== undefined && typeof descriptor.statementGroups !== 'function') throw new TypeError(`Family ${descriptor.id} statementGroups must be a function`)
+  for (const field of ['statementEnds', 'statements'] as const) if (descriptor[field] !== undefined && typeof descriptor[field] !== 'function') throw new TypeError(`Family ${descriptor.id} ${field} must be a function`)
   if (typeof descriptor.detect !== 'function') throw new Error(`Family "${descriptor.id}" must declare a detector`)
   if (!Number.isSafeInteger(descriptor.collisionPriority)) throw new Error(`Family "${descriptor.id}" must declare an integer collisionPriority`)
 

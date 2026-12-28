@@ -34,6 +34,7 @@ import { resolveRadarScale } from '../radar/scale.ts'
 import { mermaidNumber as formatNumber } from '../shared/mermaid-number.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { ACCESSIBILITY_LINE } from '../shared/accessibility-directives.ts'
 import { statementAccessibilityConflicts } from './accessibility-envelope.ts'
 
 // ---- Shared lexical shapes --------------------------------------------------
@@ -60,7 +61,7 @@ export function parseRadarBody(lines: string[]): { body: RadarBody; accessibilit
   // A line inside a quoted label is text, whatever it holds.
   const ends = radarStatementEnds(lines)
   for (let index = 0; index < lines.length; index = ends[index]! + 1) {
-    if (/^\s*acc(?:Title|Descr)\b/i.test(lines[index]!)) return null
+    if (ACCESSIBILITY_LINE.test(lines[index]!)) return null
   }
   try {
     const chart = parseRadarChart(['radar-beta', ...lines])

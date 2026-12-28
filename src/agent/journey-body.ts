@@ -23,6 +23,7 @@ import type {
 } from './types.ts'
 import { ok, err, DEFAULT_LABEL_CHAR_CAP } from './types.ts'
 import { indexedIdAllocator, labelOverflowCollector, resolveInsertIndex, setOptionalField } from './body-utils.ts'
+import { readOr } from '../shared/statement-reader.ts'
 import { encodeMermaidEntities, toEntityMarkers } from '../shared/mermaid-entities.ts'
 import { readAuthoredGrammarAccessibility, writeGrammarText } from '../shared/grammar-text.ts'
 import { prepareDisplayText, resolveLabelContent, writeDisplayText, type LabelContent } from '../shared/display-text.ts'
@@ -398,7 +399,13 @@ function journeySemantics(body: JourneyBody): unknown {
 
 // ---- Verifier (FamilyDescriptor.verify hook) --------------------------------
 
+/** Nothing to add for a source with a line Journey cannot read: the render
+ * refuses it, and verify reports that. */
 export function journeyUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
+  return readOr(() => readableJourneyWarnings(canonicalSource), [])
+}
+
+function readableJourneyWarnings(canonicalSource: string): LayoutWarning[] {
   const lines = canonicalSource.split(/\r?\n/)
   const header = lines.findIndex(line => /^\s*journey\b/i.test(line))
   if (header < 0) return []

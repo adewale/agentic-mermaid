@@ -15,6 +15,7 @@ import { decodeXML } from 'entities'
 import { mergeConfigSource, configDirective } from './shared/pinned-mermaid-config/merge.js'
 import { pinnedMermaidDiagramType } from './shared/pinned-mermaid-diagram-type.ts'
 import { scanStateComments } from './state/source-comments.ts'
+import { TREEVIEW_BOX_CHARACTERS } from './treeview/box-characters.ts'
 import { readAuthoredGrammarAccessibility, readGrammarAccessibility } from './shared/grammar-text.ts'
 import { DeferredDependencyError } from './layout/certification-error.ts'
 import { detectInstalledFamilyDescriptorFromFirstLine, detectInstalledFamilyFromFirstLine, installedFamilyStatementEnds, type RegisteredFamilyResolver } from './shared/family-router.ts'
@@ -34,6 +35,8 @@ import {
   type MermaidAccessibility,
 } from './shared/accessibility-directives.ts'
 import { splitSequenceStatementLines } from './sequence/statements.ts'
+import { colonlessAccessibilityLines, familyDirectiveEnds, packedStatementLines } from './shared/accessibility-colon.ts'
+import { sourceLineStarts } from './shared/source-spans.ts'
 import { parseDirectiveYaml, parseMermaidYaml } from './shared/mermaid-yaml.ts'
 import { syntaxError } from './shared/syntax-error.ts'
 import { authoredMermaidSlice, cleanedMermaidOffset, cleanupMermaidSource, originalMermaidOffset, type MermaidCleanup, type MermaidCleanupBias } from './shared/mermaid-cleanup.ts'
@@ -673,11 +676,21 @@ export function normalizeMermaidSource(
 }
 
 function grammarAccessibilityEdits(text: string, family: FamilyDescriptor | null): Array<{ start: number; end: number; text: string }> {
-  if (!text.includes('%% agentic-mermaid ')) return []
+  const grammar = text.includes('%% agentic-mermaid '), colonless = family !== null && /(?:^|[\n\r;])[^\S\r\n]*acc(?:Title|Descr)[^\S\r\n]+[^\s:{]/i.test(text)
+  if (!grammar && !colonless) return []
   const start = matchMermaidFrontmatter(text)?.source.length ?? 0
-  const body = text.slice(start)
-  return grammarAccessibilityTransportEdits(body, installedFamilyStatementEnds(decodeXML(mermaidFirstLine(text)), maskMermaidConfigForGrammar(body).split(/\r\n?|\n/), family))
-    .map(edit => ({ ...edit, start: start + edit.start, end: start + edit.end }))
+  const body = text.slice(start), masked = maskMermaidConfigForGrammar(body)
+  const read = colonlessAccessibilityLines(masked.split(/\r\n?|\n/), family)
+  const edits = grammar ? grammarAccessibilityTransportEdits(body, read.ends) : []
+  if (colonless) {
+    const starts = sourceLineStarts(masked)
+    for (const { line, column } of read.found) {
+      const at = starts[line]! + column
+      edits.push({ start: at, end: at, text: ':' })
+    }
+    edits.sort((a, b) => a.start - b.start)
+  }
+  return edits.map(edit => ({ ...edit, start: start + edit.start, end: start + edit.end }))
 }
 
 function normalizeSource(
@@ -690,10 +703,7 @@ function normalizeSource(
   const semanticText = view === 'render' ? cleanup.text : cleanup.lineText
   const processed = preprocessMermaidSource(semanticText, runtimeConfigToFrontmatterMap(baseConfig), family)
   const physicalLines = processed.body.split(/\r?\n/)
-  const sequence = /^sequenceDiagram\b/i.test(processed.lines[0] ?? '')
-  const accessibilityLines = sequence && /;\s*acc(?:Title|Descr)\b/i.test(processed.body)
-    ? splitSequenceStatementLines(physicalLines)
-    : physicalLines
+  const accessibilityLines = /;\s*acc(?:Title|Descr)\b/i.test(processed.body) ? packedStatementLines(family, physicalLines) : physicalLines
   const statementEnds = family?.statementEnds?.(accessibilityLines)
   const physicalStatementEnds = accessibilityLines === physicalLines ? statementEnds : family?.statementEnds?.(physicalLines)
   const canonicalLines = physicalStatementEnds?.some((end, index) => end > index)
@@ -707,10 +717,11 @@ function normalizeSource(
     ? { accessibility: {}, familyLines: physicalLines }
     : scanAccessibilityDirectives(
         accessibilityLines,
-        statementEnds,
+        familyDirectiveEnds(family, accessibilityLines, statementEnds),
         // Ordinary fields already passed global XML cleanup. Grammar JSON fields
         // own their transport references and decode them after classification.
-        view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }).title! : undefined,
+        // TreeView's writer spells box-drawing characters as entity codes.
+        view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '').title! : undefined,
       )
   const envelope = sourceEnvelopeMetadata(semanticText, accessibilityScan.accessibility, family)
   const sharesAuthoredGrammar = semanticText === cleanup.lineText
@@ -862,6 +873,7 @@ function sourceComments(text: string, frontmatter: ReturnType<typeof matchMermai
     const accessibility = index > statementEnd ? parseAccessibilityDirective(lines, index) : null
     if (accessibility === undefined) break
     if (accessibility !== null) {
+      if (accessibility.suffixComment !== undefined) comments.push({ text: accessibility.suffixComment.slice(2).trim(), line: accessibility.endIndex + 1 })
       if (accessibility.suffixLine) recordPackedSequenceComment(accessibility.suffixLine, accessibility.endIndex + 1)
       index = accessibility.endIndex
       continue

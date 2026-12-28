@@ -431,7 +431,6 @@ test('the ELK solver matches supported elkjs layouts exactly and refuses unsuppo
 })
 
 test('the agentic free-child options keep a parent\'s free children on one rank', () => {
-  const reuse = { ranks: new Map(), slots: new Map() }
   for (const [option, graph, siblings] of [
     ['agentic.layered.layering.freeChildBesideParent', freeChildren, [['G', 'G1', 'I', 'I1']]],
     ['agentic.layered.layering.freeChildBesideParent', hubLeaf, [['L', 'C']]],
@@ -441,8 +440,7 @@ test('the agentic free-child options keep a parent\'s free children on one rank'
     ['agentic.layered.compaction.lockFreeChildren', leafChain, [['B', 'C'], ['E', 'F'], ['H', 'I']]],
     ['agentic.layered.compaction.lockFreeChildren', labelled(leafChain), [['B', 'C'], ['E', 'F'], ['H', 'I']]],
   ] as const) {
-    elkLayoutSync(graph({}), reuse)
-    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' }), reuse).children ?? []).map(node => [node.id, node.y]))
+    const placed = Object.fromEntries((elkLayoutSync(graph({ [option]: 'true' })).children ?? []).map(node => [node.id, node.y]))
     for (const ids of siblings) expect(new Set(ids.map(id => placed[id])).size).toBe(1)
   }
 })

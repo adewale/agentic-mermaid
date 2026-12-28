@@ -9,6 +9,25 @@ read **Breaking changes** before upgrading.
 
 ### Breaking changes
 
+- **A Flowchart, State, Swimlane or Agentflow edge without an author's id has
+  one name everywhere.** The SVG `data-id`, paint certificate findings,
+  `verifyMermaid` warnings and ASCII/Unicode regions now name it as layout JSON
+  and the edit operations always did: `A->B` for the first edge from `A` to
+  `B`, then `A->B#1`, `A->B#2`. An authored id (`A e1@--> B`) is kept unless a
+  node or subgraph has it, or an earlier edge has it. Before, the SVG and
+  certificate said `edge:A->B#0`, ASCII said `edge#3:A->B` (counted over all
+  edges), Swimlane ASCII said `A->B#3`, and `verifyMermaid` said `A->B#0`.
+  Over the 656 real diagrams, layout JSON and the drawn ASCII text are
+  unchanged; 174 SVGs and their certificate digests, and the ASCII region ids
+  (and bundle names built from them) of the same 174, change only in these
+  names; 21 `verifyMermaid` results
+  change only `A->B#0` to `A->B`. Architecture edges keep their ids.
+  A node id may end in `#<digits>`: beside `A --> B`, `A --> B` and
+  `A --> B#1`, the name `A->B#1` now selects the second A->B edge in every
+  edit operation and layout hint, as every surface names it, and the edge to
+  `B#1` is `A->B#1#0`. Before, `A->B#1` selected the edge to `B#1`, the SVG
+  wrote that name twice and the ASCII render threw.
+
 - **Default CLI and MCP render output no longer carries a layout certificate.**
   A render computes its paint or terminal certificate only when a caller
   asks, so `am render --json` (every format, ASCII and Unicode included,
@@ -77,7 +96,8 @@ read **Breaking changes** before upgrading.
     `'native'`;
   - the upstream family index marks a header Agentic Mermaid draws with
     `agenticStatus: 'builtin'`, was `'native'`.
-- **An edited Class, Swimlane or Agentflow layout is no longer drawn.**
+- **An edited Class, Flowchart, State, Swimlane or Agentflow layout is no
+  longer drawn.**
   `lowerScene` draws only the layout its own `layout` hook returned, on that
   canvas or on one with another `width` and `height`. A copy, a layout with a
   replaced part (such as `nodes`, `edges` or `classes`), or one edited in place
@@ -355,6 +375,103 @@ read **Breaking changes** before upgrading.
 
 ### Changed
 
+- **State pages open a round trip sooner in the lazy browser entry.**
+  `renderMermaidSVGAsync` fetches the ELK layout chunk for a State diagram
+  together with the State family code instead of after it, so a State page
+  makes 4 requests in a row after the HTML instead of 5. On Chromium's 4G
+  profile (170 ms round trip) the first State diagram is in the page about
+  14% sooner. No other family downloads anything new (the shared entry grows
+  by 25 bytes compressed), and the drawing is unchanged.
+
+- **Some larger ER diagrams draw instead of reaching a work limit.** Putting
+  shapes in order now counts only its comparisons towards the limits, as
+  everywhere else, so a hub with 39 relationships, refused before with
+  `ER_ROUTE_WORK_LIMIT`, draws. A diagram that is still too large can name a
+  different limit. No drawing changes.
+
+- **ER `class` and `style` colour a subgraph.** A `class` naming a subgraph drew
+  nothing, and a `style` naming one drew a second box with the subgraph's name.
+  Both now style the subgraph's frame when written after its `end`, as in
+  Mermaid, and a rewrite keeps them; `verify` reports one written earlier.
+  `ErGroup` carries them in the new optional `className` and `style`.
+
+- **An ER subgraph's name draws one element.** Declaring an entity with a
+  subgraph's name, or relating to the subgraph above its block, drew a second
+  box. The name now always means the subgraph. `verify` reports attributes, an
+  alias or a parent given to it that way, which are not drawn, and such a source
+  is kept as written instead of being open to typed edits.
+
+- **A rewrite quotes an ER subgraph's name in relationships.** It wrote
+  `"end" ||--|| C` as `end ||--|| C`, which Mermaid rejects, and
+  `"Billing domain"` as two names; `accTitle` and `accDescr` are quoted too.
+  `verify` also reports a relationship inside one subgraph that names another
+  where Mermaid would nest it and ours does not, or cannot draw it at all, and
+  an unquoted `accTitle` or `accDescr` that Mermaid reads as an accessibility
+  line.
+
+- **`accTitle` and `accDescr` without their colon keep their content.** A line
+  such as `accTitle --> C` lost its edge in most families: ours read it as the
+  accessible title. It now draws what Mermaid draws. A line that is no statement
+  of the family, such as `accTitle Sales` in a flowchart, is still the accessible
+  title, and `verify` now says that Mermaid needs the colon
+  (`accessibility_missing_colon`). It also warns where Mermaid reads a name
+  `accTitle` or `accDescr` in mid-line as an accessibility line
+  (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
+  now; it became the diagram's title and left the class.
+
+- **`verify` reports a Sequence or Journey source it cannot read.** It threw on a
+  code for a control character, such as `#1;`, on a line the drawing refuses or
+  does not use. Describe and the diagram facts threw on such text in Sequence, ER
+  and Block too, and now give it as written.
+
+- **`verify` reports style lines that reach nothing and that a rewrite drops.**
+  These were lost without a word: a Requirement `style`, `class` or `:::`, or an
+  ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a
+  Swimlane or Agentflow `linkStyle` past the links above it, which Mermaid rejects
+  (`UNSUPPORTED_SYNTAX`). Drawings and written source do not change.
+
+- **`classDef default` styles Use Case diagrams.** It was ignored there. As in
+  Mermaid, it styles every actor, use case, JSON record, note, boundary and
+  link, under the element's own classes and `style`. A value in it that cannot
+  be drawn is now refused.
+
+- **`classDef default` styles every node in Flowchart, Swimlane, Agentflow and
+  State.** It was ignored there unless a node was given the class `default`.
+  As in Mermaid, a node's own classes and `style` override it, and subgraphs,
+  composite states and notes do not take it, nor does a subgraph whose id is
+  also written as a node. A value in it that cannot be drawn is now refused. Mermaid's State grammar rejects the line, so `verify` still
+  warns of it there (`state_class_definition_name`).
+
+- **State start, end, fork and join markers keep their own paint in terminal
+  output too.** A class or `style` coloured them there and never in SVG. A value
+  that cannot be drawn, styling only such markers, is now reported by `verify`
+  as unused instead of refused.
+
+- **A style value that cannot be drawn is refused only where it is used.** An
+  authored colour, stroke width or text style that Agentic Mermaid cannot use
+  no longer fails the render when it applies to nothing drawn: an unused
+  `classDef`, a `linkStyle` past the last link, a style for an undeclared
+  State state or Requirement card, a class only Block spaces take, or a C4 tag
+  no element, relationship or visible legend uses. The diagram draws exactly
+  as without the directive, and `verify` names it (`INEFFECTIVE_CONFIG`, field
+  `classDef hot.fill`). The same value on anything drawn is still refused.
+
+- **A Gantt `todayMarker` style is read once, whatever the date.** A
+  `stroke-dasharray`, `opacity` or `stroke-width` the today line cannot be
+  drawn with (`opacity:1.5`, `stroke-width:-2`, `stroke-width:3px!important`)
+  is now refused in every output and by `verify` (`RENDER_FAILED`, origin
+  `source`), as a bad `stroke` already was. Before, some failed only an SVG or
+  PNG whose date fell inside the chart, and others were dropped with a warning.
+  A number starting with `+` or `.` (`opacity:.5`), dropped before, is drawn.
+  `GanttModel.todayMarker.style` and the layout's `todayMarkerStyle` hold the
+  admitted declarations (`{ applied, ignored }`) instead of the source text.
+
+- **Block and Requirement read authored styles once.** A `font-size` or
+  `font-weight` that text cannot be measured at is refused where the style is
+  read, so ASCII and Unicode refuse it as SVG and PNG already did, and it is
+  refused in an applied `classDef` or `style` even where another directive
+  overrides it, as a bad colour already was.
+
 - **Rendering no longer runs the built-in backends' SVG conformance.** The
   first draw of every process used to check the built-in backend; the test
   suite and the built-package check now do it. `registerBackend` still checks
@@ -578,7 +695,195 @@ read **Breaking changes** before upgrading.
   (`useAscii`, padding, `colorMode`, `theme`, widths, `onProjectionDiagnostic`)
   are unchanged.
 
+- An agent's verify, SVG render and layout JSON of the same source lay it out
+  once again (#651). The library's `verifyMermaid` keeps the SVG and layout
+  JSON it drew in the output cache for a following `renderMermaidSVG` or
+  `layoutMermaid` with the same options; Code Mode's verify keeps the SVG, and
+  MCP `verify` and `preview` (without options, or with an empty options object)
+  keep the SVG their `render_svg` or preview render reads. Edits, `describe`,
+  `mutate` and `build` keep nothing. Verify's drawing is the one the ordinary
+  render makes, charged every host limit it is, so a source the render refuses
+  at a host limit (such as the Scene text and serialization byte budgets) fails
+  verify with that refusal (`RENDER_FAILED`), keeps nothing and is still
+  refused after verify. A strict layout
+  safety request asks for its certificate, which no kept entry holds, so
+  verify under strict keeps nothing. Outputs are byte-identical.
+
+- MCP `verify`, the verify inside `preview`, and `am verify`'s default
+  payload verify the source text, as `render_svg` and `am render` draw it,
+  instead of its parse, so every verify surface verifies the text (`am verify
+  --full` and `--markdown` already did). MCP verify does so under the hosted
+  render policy. The payloads are unchanged on all 656 real diagrams. Where
+  the renderer reads the text differently from its parse, verify now reports
+  what is drawn: its `RENDER_FAILED` reason in place of one quoting lines of
+  the re-serialized source, and its layout counts. Where the parse's
+  canonical source does not read back, a text that renders no longer fails
+  verify. A finding the parse loses is reported: a Requirement `style Z
+  fill:notacolor` naming no element warns `INEFFECTIVE_CONFIG` in `am verify`
+  as in MCP `verify`.
+
 ### Fixed
+
+- **Small ER diagrams with parallel or reciprocal relationships draw instead
+  of being refused.** The placement reserved a caption's room beside its line,
+  though the caption is drawn on it, so short labels could leave no room and the
+  render threw `ER_ROUTE_BLOCKED`. Of 30,000 random small ER diagrams 727 were
+  refused before and 5 are now. ER diagrams whose relationships form a loop can
+  move by some pixels; no real diagram changes.
+
+- **`verify` reports Swimlane source Mermaid rejects, as for Flowchart.**
+  Mermaid's Swimlane is its Flowchart parser under another header, so
+  Swimlane now takes Flowchart's `UNSUPPORTED_SYNTAX` rules (label
+  delimiters, unquoted subgraph titles, a subgraph without `end`, a stray
+  `end`, the entity `;`, and the rest); it reported only the bare header and
+  `linkStyle` indexes. Flowchart's and Swimlane's `end` rules read `end` as
+  Mermaid's lexer does, before any non-word character (`end%%`, `end.x`).
+- **A comment alone after an `accDescr {…}` closer is kept.**
+  `accDescr { m } %% note` lost `%% note` without a warning in Flowchart,
+  Swimlane, State and Mindmap, AgentFlow wrote it at the end of the
+  diagram, and Kanban refused the diagram ("Empty Kanban item"). It is now a
+  comment line at that position in every family, as the same comment on a
+  line of its own is. In Flowchart and AgentFlow a node named in a comment
+  line (`%% see a`) is no longer located there: `source.spans` points at its
+  statement, and comments are written by it.
+- **`verify` reports AgentFlow source Mermaid rejects.** AgentFlow drew
+  these with no warning; it reported only `linkStyle` indexes. Read with
+  AgentFlow's own grammar, not Flowchart's rules, `verify` now reports the
+  first line Mermaid 12.2.0 rejects (`UNSUPPORTED_SYNTAX`): a label that is
+  not one quoted string and any unquoted text after it (`a[x(y)]`,
+  `a[x "y"]`, `a[50% done]`), an empty label, a label closed by another
+  shape's closer, a flow or connector title not in square brackets, a
+  comment on a header with no direction (`agentflow-beta %% note`), one
+  written `%%%{word`, one inside a statement that continues on the next
+  line (`a --> %% note`), and a `--` that is no AgentFlow link where no
+  `-->` or `--x` follows to end the link text Mermaid reads from it
+  (`a --- b`); a `--` inside a quoted link text is text, as in Mermaid
+  (`a -- "x -- y" --> c`). Where Mermaid's reading leaves statement level
+  (link text after `---` or `--o`, a quoted string beside other link text,
+  a line holding `direction LR`) it reports nothing.
+  Drawings and written source do not change.
+- **Writers write what Mermaid and our readers read back, and two
+  generated-input failures are refusals instead of crashes.** Found by
+  `reader-diff` on mutated diagrams; no real diagram in the quality corpus
+  was affected.
+  - TreeView: a name or description holding a box-drawing character
+    (`─━│┃└┗├┣`) put Mermaid 12.2.0's reader in box-drawing format, where the
+    writer's indented lines are an error ("Unexpected indentation without
+    box-drawing characters"), and so did one on a line of an
+    `accDescr { … }` block. The writer now spells those characters as entity
+    codes there, which our reader, and the drawing's accessible description,
+    read back as the characters.
+  - Mindmap: a quote and a backtick open a Markdown String only where a
+    shape's text starts, as in Mermaid. Elsewhere, as in a cloud whose text
+    is ``["`x`"`` (``id(["`x`"]``), or in a `%%` comment line, they are
+    text, so such a source, and the writer's spelling of it, is no longer
+    refused as an unclosed Markdown String. A `%%` line inside a rect's
+    Markdown String is now a comment, as in every other shape and in Mermaid,
+    and the rect's continuation lines lose their indentation, as other
+    shapes' do.
+  - AgentFlow: a `@{…}` block after a shape with an unclosed quote
+    (`ok["Accurate?]@{ shape: decision }`, `ok[Accurate?"]@{ … }`) is read
+    as the node's metadata, every key of it, as after a closed shape. It
+    was read as a Flowchart shape, which kept only the shape Flowchart knows, so a `tool` was drawn
+    as a task and keys such as `instruction` were lost, and the writer put
+    `ok@{ shape: decision, … }` in the flow, which reads back as metadata on
+    a different node: it left its flow and lost its shape. Where Flowchart
+    would still read a block AgentFlow took for label text
+    (`ok["<br>("Clean?"]@{ … }`, or `ok["Acc]@{ … }` whose value holds a
+    `]`, both of which Mermaid rejects), whatever keys it holds, the
+    statement is refused as
+    "Unclosed quote or bracket before AgentFlow metadata", at that block's
+    line, rather than read with keys lost.
+  - AgentFlow: a `@{…}` block after a class shorthand (`A:::c@{ shape: tool }`)
+    is node `A`'s metadata, and `A` takes the class, as in Mermaid. It was
+    read as metadata of a third node named `A:::c`. After a link
+    (`A:::c--xB@{ shape: tool }`) the block is `B`'s.
+  - AgentFlow: a `%%` (not `%%{`) after any statement is a comment to the
+    end of its line, as in Mermaid (`flow f["ok"] %% note` is flow `f`
+    titled `ok`; `x --> y %% note` is the link). A `flow` header with one
+    was a `TypeError` that `verify` reported as `INTERNAL_ERROR`, and other
+    statements with one were refused. A header
+    Flowchart reads as a whole title (`flow f[Designer] :::c`, which Mermaid
+    rejects too) is refused with a syntax error at the header. The comment
+    no longer hides an `accTitle`/`accDescr` line after it (one after
+    `a --> b %% see [notes` was refused), and the writer keeps each such
+    comment, on a line of its own after its statement, also through edits:
+    it was dropped without a warning. A comment after an `accDescr {…}`
+    closer's statement is kept too, and `verify` counts the links before a
+    `linkStyle` in the statements AgentFlow reads, so a quote or bracket in a
+    comment no longer warns on a working index or hides one past the links.
+  - Flowchart and Swimlane: source that parses only with its XML references
+    decoded, such as `A --&gt; B` or a `classDef` holding `&amp;`, is drawn
+    decoded, as before; the typed parse now keeps it as preserved source,
+    with its warning, instead of refusing it, so `verify` no longer reports
+    `RENDER_FAILED` for a diagram the renderer draws.
+
+- **Mindmap reads a backslash in a quoted label as text, as Mermaid does.**
+  A quoted label ending in a backslash, such as `root("(a)\")` in any shape,
+  in a Markdown String or before a `%%` comment, was refused as invalid node
+  syntax, and that is how the writer quotes a label such as `(a)\`, so the
+  writer's own output did not read back. The reader and the writer now share
+  one definition of a quoted label, Mermaid's: a quote, any characters but a
+  quote, a quote. A quote in a label is still written as an entity. Only
+  where that reading leaves no valid statement, as in `root["a\" b"]` (which
+  Mermaid rejects), is `\"` read as a quote in the label, and `verify`
+  reports `UNSUPPORTED_SYNTAX` as before. An icon's text runs
+  to its first `)`, across lines and quotes included, so `::icon(fa ") %% note`
+  and `::icon("fa)` now read as Mermaid reads them. An inline `accTitle` or
+  `accDescr` keeps a `%%` in its value in every reader: the typed writer no
+  longer also writes the text after it as a comment line. `verify` no longer reports `UNSUPPORTED_SYNTAX` for a backtick in a
+  quoted label (`` root["a`b (c)"] ``), which Mermaid accepts. No real diagram in
+  the quality corpus was affected.
+
+- **Block's typed body keeps a `;` after the header.** Mermaid 12.2.0 reads
+  `block;` or `block-beta;` as the header and a block named `;` (and
+  `block;a b` as blocks `;a` and `b`). The renderer drew that block, but the
+  typed body, summary and serializer dropped the header line's statements:
+  `block;\n  columns 3\n  a b c d` had five blocks drawn and four typed, and
+  `block;a b` was left as preserved source. The typed reader now reads the
+  header line as the renderer does, so every surface has the same blocks. No
+  real diagram in the quality corpus was affected.
+
+- The local MCP server no longer refuses a call with `RENDER_MEMORY_LIMIT`
+  because of memory earlier calls left in its warm render subprocess. The
+  512 MiB budget covers the whole subprocess, which keeps memory between
+  calls, so back-to-back calls were refused about once per 1,000-1,300
+  (20 of 22,304 calls in verify-then-`render_svg` runs over the 656 real
+  diagrams), each of which passed on its own. When a subprocess that served
+  earlier calls exits over its budget, the call now runs again, once, in a
+  fresh subprocess within its deadline; it is refused only if that one also
+  exceeds the budget. No such refusal remains in the same run, and per-call
+  latency is unchanged within noise.
+
+- **Gantt tasks dated by time of day can be edited.** Under
+  `dateFormat HH:mm`, renaming a task such as `Initial milestone :
+  milestone, m1, 17:49, 2m`, or setting its dates, flags or id, was refused
+  with `Gantt task dates must not contain "," ":" "#" or newlines`, and so was
+  adding a task dated `18:30`. Mermaid reads a colon in task data; a date may
+  now hold one. A `,`, `#`, `;`, `%%` or line break, which end or split
+  Mermaid's task data, is still refused. 2 real diagrams in the quality
+  corpus were affected.
+
+- **A source-preserving Class member edit writes text Mermaid reads.** Adding
+  a member such as `+status: String` to a class whose members are written as
+  `Name : member` lines wrote `Name : +status: String`, which Mermaid 12.2.0
+  and 13 reject: Mermaid ends that line's text at a colon or `;`. Such a
+  member is now written in the class block reopened around it
+  (`class Name {` / `  +status: String` / `}`), which Mermaid reads with the
+  class's other members and namespace; a member without a colon or `;` is
+  still written like its sibling lines. 4 real diagrams in the quality corpus
+  were affected.
+
+- **A paint certificate names what it found by the drawing's own names.** Its
+  issues, and the `LAYOUT_UNCERTIFIED` targets `verifyMermaid` reads from them,
+  named an edge the author gave an id (`A e1@--> B`) by an internal id
+  (`edge:A->B#0`), where the SVG, layout and ASCII all say `e1`; a C4
+  relationship and an inline connector label read the same way. Each is now
+  named by the `data-id` the certified SVG writes for it. Where two parts
+  would share one `data-id`, they keep the internal ids that tell them apart.
+  One real diagram's certificate changes: the hand-drawn C4 example on the
+  official C4 page, whose three relationship issues now say `c4-rel-1` to
+  `c4-rel-3`.
 
 - **An ER diagram keeps its layout when it is rendered again in the same
   process.** Moving a finished ER drawing could also move a connection point
@@ -642,8 +947,8 @@ read **Breaking changes** before upgrading.
 - An authored stroke width past the Scene extent (1,000,000 user units) is
   refused where the style is parsed, by directive, for every pipeline. A
   `style`, `classDef` or `linkStyle` `stroke-width` on a Flowchart, State,
-  Class, ER, Block, Requirement or Treemap diagram, or a Gantt `todayMarker`
-  width, above that bound now throws a `SceneValidationError`
+  Class, ER, Block, Requirement or Treemap diagram that applies to something
+  drawn, or a Gantt `todayMarker` width, above that bound now throws a `SceneValidationError`
   (`SCENE_BOUNDS`: `style A: stroke-width "2e6px" must not exceed 1000000 user
   units`), and `verify` reports it as `RENDER_FAILED` with origin `source`.
   Before, a node width near the float limit (`style A stroke-width:1.7e308px`)

@@ -1,4 +1,5 @@
 import { enrollOwnedFamily } from '../experimental/owned-family.ts'
+import { statementEndsOf } from '../shared/accessibility-directives.ts'
 import { inheritDirectDrawing, adaptOwnedSceneLowering } from '../scene/drawing.ts'
 import type {
   FamilyDescriptor,
@@ -10,7 +11,7 @@ import type { PositionedDiagram, RenderContext } from '../types.ts'
 
 export type BrowserSvgFamilyHooks = Pick<
   FamilyDescriptor,
-  'normalizeRequest' | 'configDiagnostics' | 'statementEnds' | 'layout' | 'layoutReadsPaintBackend' | 'lowerScene'
+  'normalizeRequest' | 'configDiagnostics' | 'statementEnds' | 'statements' | 'statementGroups' | 'layout' | 'layoutReadsPaintBackend' | 'authoredExtent' | 'lowerScene'
 > & Required<Pick<FamilyDescriptor, 'projectPositioned'>>
 
 type BrowserFamilyDescriptorData = Omit<
@@ -47,6 +48,7 @@ export function createBrowserFamilyDescriptor(
   const descriptor: FamilyDescriptor = Object.freeze({
     ...data,
     ...hooks,
+    ...(hooks.statementGroups ? { statementEnds: statementEndsOf(hooks.statementGroups) } : {}),
     contractVersion: 2,
     capabilityEvidence: Object.freeze([]),
   })

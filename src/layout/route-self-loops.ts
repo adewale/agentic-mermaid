@@ -1,19 +1,17 @@
 import { resolveLabelContent } from '../shared/display-text.ts'
-import type { Point, PortSide, PositionedEdge, PositionedGroup, PositionedNode, RouteBlocker } from '../types.ts'
+import type { Point, PortSide, PositionedEdge, PositionedGroup, RouteBlocker } from '../types.ts'
 import { graphEdgeTextBlock } from '../graph-text.ts'
 import { clipEdgeToShape, seatsInsideBox } from '../shape-clipping.ts'
-import { captionBesideOffset, LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle, labelRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
-import { CLEARANCE, EPS, type LaneContext, setRoutePoints, opposite, routesCrossOrOverlap, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES } from './route-geometry.ts'
+import { captionBesideOffset, LABEL_INTERIOR_TOLERANCE, LABEL_PILL_PADDING, labelHaloExtension, labelHaloMeetsShaft, labelHaloRectangle, pillRectangle } from '../shared/edge-label-geometry.ts'
+import { CLEARANCE, EPS, type LaneContext, opposite, routesCrossOrOverlap, MAX_PREFERENCE_NODES, MAX_PREFERENCE_EDGES } from './route-geometry.ts'
 import { countPointPairCrossings } from '../shared/edge-crossing-pair.ts'
-import { measureLabelConflicts } from './label-conflicts.ts'
-import { ownsLayoutRouteInputs, routeCandidateMarkerBlocker, routeMarkerPaintRegions } from './route-marker-clearance.ts'
+import { routeCandidateMarkerBlocker, routeMarkerPaintRegions } from './route-marker-clearance.ts'
 import { shapePaintBounds, paintedStrokeExtent } from '../scene/bounds.ts'
 import type { PixelTextBlock } from '../shared/prepared-text.ts'
 import { type ShapeRoutingInput, outermostInk, pointOnRoutingBoundary, shapeOutline, shapeRoutingProfile, symbolPaintBox, endFront } from '../shape-outline.ts'
 import { shapeLabelCenter } from '../shape-label-room.ts'
 import { segmentThroughShape } from '../shape-footprint-crossing.ts'
 import { STROKE_WIDTHS, type ResolvedRenderStyle } from '../styles.ts'
-import { labelPaintInputsStable, labelShafts } from './graph-paint-support.ts'
 import { customTextMeasurementActive } from '../text-measurement-profile.ts'
 import { rectangleFromSize, type Rectangle } from '../shared/rectangle.ts'
 
@@ -27,18 +25,6 @@ export function routeMeetsSelfLoop(loop: readonly Point[], route: readonly Point
   return route.some((b, index) => {
     const a = route[index - 1]
     return !!a && Math.max(a.x, b.x) > x0 && Math.min(a.x, b.x) < x1 && Math.max(a.y, b.y) > y0 && Math.min(a.y, b.y) < y1
-  })
-}
-
-export function createSelfLoopRouter(nodeMap: ReadonlyMap<string, PositionedNode>, groupMap: ReadonlyMap<string, PositionedGroup>, ctx: Pick<LaneContext, 'nodes' | 'edges' | 'style' | 'routeChannelGeometry' | 'routeIndex'>, markerBlockers?: RouteBlocker[], reserved = new Set<PositionedEdge>()): (edge: PositionedEdge) => PortSide | null {
-  const style = ctx.style
-  const read = sourceSelfLoopRead({ nodes: ctx.nodes, edges: ctx.edges, groups: [...groupMap.values()], style, reserved })
-  return createSelfLoopGeometryRouter({ ...read, hasNode: id => nodeMap.has(id), node: id => nodeMap.get(id), namedGroup: id => groupMap.get(id),
-    nodeBlock: node => node.labelBlock, owned: () => ownsLayoutRouteInputs(ctx.edges, style),
-    shafts: () => labelShafts(ctx.edges, style),
-    conflicts: (edges, involved) => measureLabelConflicts({ nodes: ctx.nodes, edges }, style, involved).total,
-    setPoints: (edge, points: Point[]) => setRoutePoints(ctx, edge, points), setLabel(edge, point) { edge.labelPosition = point },
-    reserve(edge) { reserved.add(edge) }, markerBlocker(blocker) { markerBlockers?.push(blocker) },
   })
 }
 
@@ -72,13 +58,6 @@ export interface SelfLoopRouterRead<Node, Edge, Group> extends SelfLoopRead<Node
   setLabel(edge: Edge, point: Point): void
   reserve(edge: Edge): void
   markerBlocker(blocker: RouteBlocker): void
-}
-function sourceSelfLoopRead(nest: NestContext): SelfLoopRead<PositionedNode, PositionedEdge, PositionedGroup> {
-  const { style } = nest
-  return { ...nest, id: node => node.id, shape: node => node, group: group => group, data: edge => edge, points: edge => edge.points, label: edge => edge.labelPosition,
-    copy: (edge, changes: { points?: Point[]; labelPosition?: Point }) => ({ ...edge, ...changes }), rectangle: edge => labelRectangle(edge, style),
-    markers: edge => routeMarkerPaintRegions(edge, style), blocker: (edge, points, peers) => routeCandidateMarkerBlocker(edge, points, peers, style),
-  }
 }
 
 /** One actual source loop lifecycle; no default ownership/stability authority,
@@ -188,7 +167,7 @@ export function createSelfLoopGeometryRouter<Node, Edge, Group>(read: SelfLoopRo
     const sideOrder: PortSide[] = [preferred, opposite(preferred), ...(preferred === 'W' || preferred === 'E' ? (['N', 'S'] as const) : (['W', 'E'] as const))]
       .filter(side => side !== labelSide)
 
-    // Several loops on one card nest on one face (planLoopNest). The first
+    // Several loops on one card nest on one face (planSelfLoopNest). The first
     // of them to be routed plans and seats the whole nest; the others take
     // their planned seats when their turn comes.
     if (frame === undefined && !symbol && nodeHandle !== undefined && !nestPlanned.has(nodeId())) {
@@ -679,25 +658,7 @@ const indexOrLast = (order: readonly PortSide[], side: PortSide): number => {
   const index = order.indexOf(side)
   return index < 0 ? order.length : index
 }
-
-interface NestContext {
-  nodes: readonly PositionedNode[]
-  edges: readonly PositionedEdge[]
-  groups: readonly PositionedGroup[]
-  style: LaneContext['style']
-  reserved: ReadonlySet<PositionedEdge>
-}
 export interface SelfLoopPlan<Edge> { edge: Edge; points: readonly Point[]; labelPosition?: Point }
-
-/**
- * Plan the nest of `loops` (authored order) on `face` of `node`: as many of
- * the loops as the face seats, stacked upward, else downward. Returns the
- * planned routes and caption centres, or null when neither stacking clears
- * every other node, frame, route, marker and caption.
- */
-export function planLoopNest(node: PositionedNode, loops: readonly PositionedEdge[], face: 'W' | 'E', nest: NestContext): SelfLoopPlan<PositionedEdge>[] | null {
-  return planSelfLoopNest(node, loops, face, sourceSelfLoopRead(nest))
-}
 
 export function planSelfLoopNest<Node, Edge, Group>(node: Node, loops: readonly Edge[], face: 'W' | 'E', read: SelfLoopRead<Node, Edge, Group>): SelfLoopPlan<Edge>[] | null {
   const limit = read.shape(node).height / 2 - 2

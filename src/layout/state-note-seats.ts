@@ -341,7 +341,7 @@ export function placeStateNoteGeometry(access: StateNotePlacementAccess, graph: 
 
     // A side hemmed in by a sibling and the edges into both (an inner fork
     // branch) has no clear seat; the note then keeps the adjacent height,
-    // pushed outward, and draws no connector (drawnStateNoteConnector).
+    // pushed outward, and draws no connector (stateNoteConnector).
     const reach = anchor.height + h + noteGap * 2
     let best: { x: number; y: number; cost: number } | undefined
     // A seat costs at least its height offset, so once that alone reaches

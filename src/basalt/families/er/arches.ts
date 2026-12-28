@@ -3,10 +3,10 @@
  * lazy browser build loads them on demand (arches.lazy.ts). */
 import { erCardinalityEnvelope, erCardinalityInk, type ErGeometryWork } from '../../../er/cardinality-geometry.ts'
 import { ErRouteGeometryError } from '../../../er/errors.ts'
-import { erInkIndex } from '../../../er/ink-index.ts'
 import type { PositionedErRelationship } from '../../../er/types.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import { DIAGRAM_WORK_LIMITS } from '../../../shared/diagram-limits.ts'
+import { createInkIndex } from '../../../shared/ink-index.ts'
 import type { PixelTextBlock } from '../../../shared/prepared-text.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import type { ResolvedRenderStyle } from '../../../styles.ts'
@@ -265,13 +265,13 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
   // Fixed ink is indexed once; each entity's settled loops join it afterwards.
   const fixed = relationships.map((rel, index) => rel.entity1 === rel.entity2 && loops.has(rel.entity1) ? { shafts: [], solid: [] } : ink(index))
   // The header band and the top border are one strip here.
-  const strips = (group: ErBox, headerHeight: number): Rectangle[] => {
-    const { header, left, right, top, bottom } = erFrameInk(group, headerHeight)
+  const strips = (box: ErBox, group: ErLayout['groups'][number]): Rectangle[] => {
+    const { header, left, right, top, bottom } = erFrameInk(box, group)
     return [rectangleFromEdges(top.x, top.y, top.right, header.bottom), left, right, bottom]
   }
-  const frameInk = new Map(groups.map((group, at) => [group.id, strips(groupBox(layout, at), group.headerHeight)]))
+  const frameInk = new Map(groups.map((group, at) => [group.id, strips(groupBox(layout, at), group)]))
   const fixedSolid: Rectangle[] = [...cards.values(), ...[...frameInk.values()].flat(), ...fixed.flatMap(entry => entry.solid)]
-  const solidQuery = erInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = erInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)
+  const solidQuery = createInkIndex(fixedSolid, box => box, charge, loops.size), shaftQuery = createInkIndex(fixed.flatMap(entry => entry.shafts), box => box, charge, loops.size)
   const settledSolid: Rectangle[] = [], settledShafts: Rectangle[] = [], stale = new Set<Rectangle>()
   for (const [id, members] of loops) {
     const card = byId.get(id), box = card === undefined ? groupBox(layout, groupById.get(id)!) : entityBox(layout, card), { preferred, faces } = erArchFaces(id, box, members, relationships, routes, work)
@@ -313,7 +313,7 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
           && !(ancestors(parents.get(rel.entity1 === group.id ? rel.entity2 : rel.entity1)).includes(group.id))
           && next.x > area.x && next.x < area.right && next.y > area.y && next.y < area.bottom))) return false
         const attached = new Set(relationships.flatMap((rel, index) => rel.entity1 === group.id || rel.entity2 === group.id ? [index] : []))
-        const border = strips(frame, group.headerHeight)
+        const border = strips(frame, group)
         const foreign = [...fixed.filter((_, index) => !attached.has(index)).flatMap(entry => entry.solid), ...settledSolid]
         charge(border.length * (foreign.length + shafts.length))
         return !border.some(part => foreign.some(other => erOverlaps(part, other))) && !shafts.some(other => erOverlaps(border[0]!, other))
@@ -323,7 +323,7 @@ export function erSelfLoopArches(layout: ErLayout, blocks: readonly PixelTextBlo
           const group = groups[at]!
           for (const part of frameInk.get(group.id)!) stale.add(part)
           placeBox(layout, layout.groupBoxes[at]!, frame.x, frame.y, frame.width, frame.height)
-          frameInk.set(group.id, strips(frame, group.headerHeight))
+          frameInk.set(group.id, strips(frame, group))
           settledSolid.push(...frameInk.get(group.id)!)
         }
       }

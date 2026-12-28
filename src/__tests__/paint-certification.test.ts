@@ -24,7 +24,6 @@ import { measureQuality } from '../agent/quality.ts'
 import { replaceFamilyForTest } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { basaltFamily, installBasaltFamily } from '../basalt/families/installed.ts'
-import { basaltGraphKitSelection, selectBasaltGraphKit } from '../render-options-snapshot.ts'
 import type { PositionedArchitectureDiagram } from '../architecture/types.ts'
 import type { RenderOptions } from '../types.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
@@ -158,9 +157,8 @@ const DIRECT_DRAWING_CONTEXTS: ReadonlyArray<readonly [string, string, Record<st
 ]
 
 // Flowchart, State, Agentflow and Swimlane are drawn by Basalt's writer, which
-// makes no direct drawing, unless the run selects the current pipeline.
+// makes no direct drawing.
 test('a cold public render draws every built-in family once, with its own producer, and certifies the document context it emits', () => {
-  const current = process.env.AM_TEST_BACKEND === 'current'
   const entry = (path: string) => JSON.stringify(new URL(path, import.meta.url).href)
   const probe = paintTemp.file('direct-drawing-contexts.ts', `
     import {renderMermaidSVGWithReceipt} from ${entry('../index.ts')};
@@ -168,9 +166,8 @@ test('a cold public render draws every built-in family once, with its own produc
     import {getFamily, knownBuiltinFamilies} from ${entry('../agent/families.ts')};
     import {withPerformanceObserver} from ${entry('../performance-observations.ts')};
     import {withCertificationAsked} from ${entry('../shared/certification-ask.ts')};
-    import {selectBasaltGraphKit, stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
+    import {stagedGraphicalRenderer, withStagedGraphicalRenderer} from ${entry('../render-options-snapshot.ts')};
     let drawn = [];
-    if (${current}) selectBasaltGraphKit('current');
     const writer = stagedGraphicalRenderer();
     const recorded = (request, diagnostics) => {
       const written = writer(request, diagnostics);
@@ -183,7 +180,7 @@ test('a cold public render draws every built-in family once, with its own produc
       drawn = [];
       const observe = event => { if (event.kind === 'cache' && event.owner === 'direct-drawing') drawn.push('direct drawing ' + event.outcome) };
       const render = () => withCertificationAsked('refuse', () => renderMermaidSVGWithReceipt(source, options));
-      const svg = withPerformanceObserver(observe, () => writer ? withStagedGraphicalRenderer(recorded, render) : render()).receipt.layoutCertification;
+      const svg = withPerformanceObserver(observe, () => withStagedGraphicalRenderer(recorded, render)).receipt.layoutCertification;
       return {name, drawn, svg: proof(svg), layout: proof(withCertificationAsked('refuse', () => layoutMermaidWithReceipt(source, options)).receipt.layoutCertification)};
     })));
   `)
@@ -192,7 +189,7 @@ test('a cold public render draws every built-in family once, with its own produc
   const rows: Array<{ name: string }> = JSON.parse(new TextDecoder().decode(result.stdout))
   expect(rows.map(row => row.name)).toEqual([...knownBuiltinFamilies(), ...DIRECT_DRAWING_CONTEXTS.map(([name]) => name)])
   const passed = { status: 'passed', issues: [] }
-  const producer = (name: string) => !current && ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
+  const producer = (name: string) => ['flowchart', 'state', 'agentflow', 'swimlane'].includes(name) ? 'basalt writer' : 'direct drawing miss'
   // One list names every row whose producer or proof differs.
   expect(rows.filter(row => !Bun.deepEquals(row, { name: row.name, drawn: [producer(row.name)], svg: passed, layout: passed }))).toEqual([])
 }, 30000)
@@ -360,7 +357,7 @@ test.each([
   for (const primitive of inspectScenePrimitives(lowerPositionedFamilyScene(request, positionResolvedFamily('flowchart', request))).primitives) {
     const node = scenePrimitiveSource(primitive)
     if (node?.kind !== 'connector' || node.route.geometry.kind !== 'polyline') continue
-    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${node.id.replace(/[>]/g, '&gt;')}"`))
+    const element = result.svg.match(new RegExp(`<polyline [^>]*points="([^"]+)"[^>]*data-id="${(node.identity?.id ?? node.id).replace(/[>]/g, '&gt;')}"`))
     expect(element).not.toBeNull()
     expect(node.route.geometry.points.map(point => `${point.x},${point.y}`).join(' ')).toBe(element![1]!)
     checked++
@@ -470,16 +467,16 @@ test('public ELK thick-arrow and borderless-state markers retain clipping and ac
     expect(result.svg).toContain('refX="8"')
     expect(result.svg).not.toContain('overflow="visible"')
     if (source.startsWith('flowchart')) {
-      expect(result.svg).toContain('data-id="edge:A-&gt;B#0"')
+      expect(result.svg).toContain('data-id="A-&gt;B"')
       expect(result.svg).toContain('stroke-width="2"')
     } else {
-      expect(result.svg).toContain('data-id="edge:_start-&gt;fork_state#0"')
-      expect(result.svg).toContain('data-id="edge:State3-&gt;join_state#0"')
+      expect(result.svg).toContain('data-id="_start-&gt;fork_state"')
+      expect(result.svg).toContain('data-id="State3-&gt;join_state"')
       const join = result.svg.match(/<rect\b[^>]*data-id="node-shape:join_state"[^>]*>/)![0]
       const top = Number(join.match(/\by="([^"]+)"/)![1])
       expect(join).toContain('stroke="none"')
       for (const from of ['State2', 'State3']) {
-        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="edge:${from}-&gt;join_state#0"[^>]*>`))![0]
+        const edge = result.svg.match(new RegExp(`<polyline\\b[^>]*data-id="${from}-&gt;join_state"[^>]*>`))![0]
         const points = edge.match(/\bpoints="([^"]+)"/)![1]!.split(' ').map(point => point.split(',').map(Number))
         expect(points.at(-1)![1]).toBe(top)
         expect(points.at(-2)![0]).toBe(points.at(-1)![0]!)
@@ -728,7 +725,7 @@ test('missing preparation, opaque content and conditional output remain unverifi
 // adds the symbols it draws inside layout's reserve; a wider one stays out:
 // 60 U+2194 are wider than their node, which nothing else checks.
 const unfittedTextChild = useTestChildren(30_000)
-test('both pipelines certify text drawn without a fitted advance only when its ink was measured', async () => {
+test('both drawings certify text drawn without a fitted advance only when its ink was measured', async () => {
   const node = (label: string) => `flowchart LR\nA["${label}"] --> B[x]`
   const cases = [
     [node('↔'.repeat(60)), {}, 'node-label:A', "U+2194 '↔'"],
@@ -749,16 +746,16 @@ test('both pipelines certify text drawn without a fitted advance only when its i
   const child = await unfittedTextChild(process.execPath, [join(import.meta.dir, 'children', 'paint', 'unfitted-text-certification.ts'), JSON.stringify(cases.map(([source, options]) => [source, options]))],
     { cwd: `${import.meta.dir}/../..`, env: { ...process.env, AGENTIC_MERMAID_SCENE_ASSERTIONS: '0', AGENTIC_MERMAID_ELK_CACHE: '0' } })
   expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 0, stderr: '' })
-  const results = JSON.parse(child.stdout) as Array<Record<'current' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
+  const results = JSON.parse(child.stdout) as Array<Record<'scene' | 'basalt', { svg: string; status: string; strict: string; issues: Array<{ code: string; id?: string; message: string }> }>>
   for (const [at, [source, , id, reason]] of cases.entries()) {
-    const { current, basalt } = results[at]!
-    expect(basalt.svg, source).toBe(current.svg)
-    for (const proof of [current, basalt]) {
+    const { scene, basalt } = results[at]!
+    expect(basalt.svg, source).toBe(scene.svg)
+    for (const proof of [scene, basalt]) {
       expect(proof.status, source).toBe(id ? 'unverified' : 'passed')
       expect(proof.issues.map(issue => issue.code), source).toEqual(id ? ['OUTPUT_SCOPE'] : [])
       expect(proof.strict, source).toBe(id ? 'refused' : 'accepted')
     }
-    if (id) expect(current.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
+    if (id) expect(scene.issues[0], source).toMatchObject({ id, message: expect.stringContaining(reason) })
   }
 }, 60_000)
 
@@ -846,6 +843,18 @@ test('inline connector text participates in actual final paint order and prepare
   expect(hidden.coverage.preparedText).toBe(1)
   expect(hidden.issues).toContainEqual(expect.objectContaining({ code: 'TEXT_OCCLUDED', id: 'inline-label', by: 'cover' }))
   expect(certifyScenePaint(scene([surface(), edge])).status).toBe('passed')
+})
+
+test('a scene finding names a connector and its unnamed inline label by the data-ids the SVG writes', () => {
+  const block = preparePixelText('Read', { fontSize: 12, fontWeight: 400 })
+  const edge = marks.connector({ id: 'relationship', identity: { id: 'R' }, role: 'edge', lineStyle: 'solid', geometry: { kind: 'line', x1: 5, y1: 40, x2: 95, y2: 40 }, paint: { stroke: '#111' }, labels: [{ text: 'Read', block, anchor: { x: 20, y: 30 }, paint: { fill: '#111' }, fontSize: 12, fontWeight: 400, textAnchor: 'start', visual: { kind: 'inline' } }] })
+  const written = [...sceneNodeSerialization(edge).matchAll(/ data-id="([^"]*)"/g)].map(match => match[1])
+  expect(written).toEqual(['R', 'relationship-label-1'])
+  // The later card hides the label and lies across the line.
+  const issues = certifyScenePaint(scene([edge, surface()])).issues
+  expect(issues).toContainEqual(expect.objectContaining({ code: 'TEXT_OCCLUDED', id: 'relationship-label-1', by: 'cover' }))
+  expect(issues).toContainEqual(expect.objectContaining({ id: 'R', by: 'cover' }))
+  expect(issues.flatMap(issue => [issue.id, issue.by]).filter(id => id?.startsWith('relationship'))).toEqual(['relationship-label-1'])
 })
 
 
@@ -1519,7 +1528,9 @@ test('typed group endpoints do not exempt a same-named entity; ambiguous legacy 
 })
 
 test('final ER certification rejects a group route corrupted through a same-named sibling entity after layout', () => {
-  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nq\nend\np ||--|| q : contains'
+  // Source cannot give a card a subgraph's id, so the layout below does: the
+  // certificate must not take that card for the route's own end.
+  const source = 'erDiagram\nsubgraph p\nsubgraph q\nX\nend\nY\nend\np ||--|| q : contains'
   const family = getFamily('er')!
   const throughCard = (positioned: PositionedErDiagram) => {
     const card = positioned.entities.find(entity => entity.id === 'q')!, points = positioned.relationships[0]!.points
@@ -1543,6 +1554,7 @@ test('final ER certification rejects a group route corrupted through a same-name
   const installed = basaltFamily<PositionedErDiagram>('er')
   installBasaltFamily<PositionedErDiagram>('er', { ...installed, layout(context) {
     const positioned = installed.layout(context)
+    positioned.entities.find(entity => entity.id === 'Y')!.id = 'q'
     positioned.relationships[0]!.points = throughCard(positioned)
     return positioned
   } })

@@ -3,7 +3,7 @@ import { createMermaidRenderer, renderMermaidSVGWithReceipt } from '../index.ts'
 import * as storage from '../basalt/swimlane/storage.ts'
 import { rectangleFromSize } from '../shared/rectangle.ts'
 import type { RenderOptions } from '../types.ts'
-import { onBasalt, onOriginal } from './helpers/basalt-public.ts'
+import { onBasalt, onScene } from './helpers/basalt-public.ts'
 
 const source = '---\ntitle: Actual SDK lane title\nconfig:\n  layout: swimlane\n---\nflowchart LR\nsubgraph One[First lane]\nA[Alpha]\nend\nsubgraph Two[Second lane]\nB[Beta]\nend\nA handoff@-->|caption| B'
 const options: RenderOptions = { embedFontImport: false, padding: 13.125 }
@@ -34,5 +34,5 @@ test('a failed lane title measurement reaches the caller unchanged', () => {
     if (value.text === 'Actual failed lane title') throw failure
     return value.text.length * 8.125
   } }
-  for (const on of [onOriginal, onBasalt]) expect(() => on(() => createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVG(input, options))).toThrow(failure)
+  for (const on of [onScene, onBasalt]) expect(() => on(() => createMermaidRenderer({ textMeasurement: profile }).renderMermaidSVG(input, options))).toThrow(failure)
 })

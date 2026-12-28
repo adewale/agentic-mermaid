@@ -13,7 +13,7 @@ export async function renderLoadedFamilySvg(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
-  selection: CapturedGraphicalSelection | null = captureGraphicalSelection(),
+  selection: CapturedGraphicalSelection = captureGraphicalSelection(),
   nativeResolver?: FamilyStagedGraphicalResolver,
 ): Promise<string> {
   return (await renderLoadedFamilySvgWithReceipt(source, options, family, selection, nativeResolver)).svg
@@ -23,22 +23,22 @@ export async function renderLoadedFamilySvg(
  * lazy stand-in uses. An unlisted name is an error, not a download. */
 const AWAITED_DEPENDENCIES: ReadonlySet<string> = new Set([
   'ELK', 'YAML', 'Agentic layout', 'Forest layout', 'Bundled Inter metrics', 'Layout optimization', 'Authored parser positions',
-  'State comments', 'Indexed crossings', 'Swimlane layout', 'Graph layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours',
+  'State comments', 'Indexed crossings', 'Swimlane layout', 'ER subgraph frames', 'ER self-relationships', 'ER route detours',
 ])
 
 export async function renderLoadedFamilySvgWithReceipt(
   source: string,
   options: RenderOptions,
   family: FamilyDescriptor,
-  selection: CapturedGraphicalSelection | null = captureGraphicalSelection(),
+  selection: CapturedGraphicalSelection = captureGraphicalSelection(),
   nativeResolver?: FamilyStagedGraphicalResolver,
 ): Promise<GraphicalSvgArtifact> {
   options = captureRenderOptions(options)
   if (capturedRenderBackend(options) !== 'default') await import('../scene/builtin-backends.ts')
   installLoadedFamilyDescriptor(family)
-  const resolveAsync = selection?.resolveAsync
-  let renderer = selection?.render ?? null, acquired = false
-  const stagedRenderer: StagedGraphicalRenderer | null = resolveAsync ? forwardingStagedRenderer(() => renderer) : renderer
+  const { resolveAsync } = selection
+  let renderer = selection.render, acquired = false
+  const stagedRenderer: StagedGraphicalRenderer | undefined = resolveAsync ? forwardingStagedRenderer(() => renderer) : renderer
   let request: ResolvedRenderRequest | undefined
   const loaded = new Map<string, () => Promise<void>>()
   for (;;) {

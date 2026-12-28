@@ -2,7 +2,7 @@
  * block, and the caption seats chosen clear of cards, frames, cardinality ink
  * and other captions. Moved from src/er/label-layout.ts; the request's work
  * ledger (ErWork) is shared with routing. */
-import { erInkIndex } from '../../../er/ink-index.ts'
+import { chargeComparisons, createInkIndex } from '../../../shared/ink-index.ts'
 import { rectangleFromEdges, type Rectangle } from '../../../shared/rectangle.ts'
 import { ErLabelWorkLimitError, ErRouteWorkLimitError } from '../../../er/errors.ts'
 import type { PositionedErRelationship } from '../../../er/types.ts'
@@ -48,11 +48,11 @@ export interface ErCaptionScene {
 export type ErCaptionFields = Pick<PositionedErRelationship, 'label' | 'labelContent' | 'labelBlock' | 'identifying' | 'cardinality1' | 'cardinality2'>
 
 /** Card and frame ink as the caption search avoids it. */
-export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; borderWidth: number }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>): Rectangle[] {
+export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; borderWidth: number }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number; borderWidth: number }>): Rectangle[] {
   const ink: Rectangle[] = []
   for (const entity of entities) ink.push(erCardInk(entity, entity.borderWidth))
   for (const group of groups) {
-    const { header, left, right, top, bottom } = erFrameInk(group, group.headerHeight)
+    const { header, left, right, top, bottom } = erFrameInk(group, group)
     ink.push(header, left, right, top, bottom)
   }
   return ink
@@ -129,7 +129,7 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
       return { owner: ownerIndex, box: rectangleFromEdges(Math.min(a.x, b.x) - padding, Math.min(a.y, b.y) - padding, Math.max(a.x, b.x) + padding, Math.max(a.y, b.y) + padding) }
     })
   })
-  const fixedQuery = erInkIndex([
+  const fixedQuery = createInkIndex([
     ...entityBoxes.map(box => ({ box, owner: undefined as number | undefined })),
     ...endpointBoxes.map(box => ({ box, owner: undefined as number | undefined })),
     ...shafts,
@@ -213,7 +213,7 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
           if (Math.min(fixed + halfCross, crossHi) - Math.max(fixed - halfCross, crossLo) <= .5) continue
           forbidden.push([(vertical ? obstacle.y : obstacle.x) - halfMain + .5, (vertical ? obstacle.bottom : obstacle.right) + halfMain - .5])
         }
-        forbidden.sort((a, b) => { charge(); return a[0] - b[0] || a[1] - b[1] })
+        chargeComparisons(forbidden, (a, b) => a[0] - b[0] || a[1] - b[1], charge)
         const start = vertical ? a.y : a.x, sign = Math.sign((vertical ? b.y : b.x) - start)
         const preferred = start + sign * (total / 2 - walked)
         const consider = (from: number, to: number) => {
@@ -247,7 +247,7 @@ export function placeRelationshipLabels(scene: ErCaptionScene, style: ResolvedRe
       charge(placed.length)
       const prefix = placed.slice()
       indexedCount = placed.length
-      placedQuery = erInkIndex(prefix, box => box, charge, labelled - indexedCount)
+      placedQuery = createInkIndex(prefix, box => box, charge, labelled - indexedCount)
       nextPrefix *= 2
     }
     out.set(index, chosen)

@@ -40,12 +40,13 @@ import { boundedUtf8ByteLength } from '../shared/utf8.ts'
 import { createBoundedUtf8ByteCounter } from '../shared/utf8-counter.ts'
 import { DiagramWorkLimitError, type DrawnSceneResource } from '../shared/diagram-limits.ts'
 import { xmlCarriableText } from '../shared/text-controls.ts'
+import { SCENE_MAX_EXTENT } from '../shared/scene-extent.ts'
 import { canonicalizeSceneNodeSerialization, sceneNodeSerialization } from './serialization.ts'
 import { MARK_CLASS_TOKENS, MARK_DATA_KEY, WRITER_OWNED_DATA_KEYS } from './svg-writer.ts'
 
 export const SCENE_VALIDATION_VERSION = 2 as const
 export const SCENE_VALIDATION_LIMITS = Object.freeze({
-  maxExtent: 1_000_000,
+  maxExtent: SCENE_MAX_EXTENT,
   maxNodes: 100_000,
   maxDepth: 64,
   maxTextLength: 1_000_000,
@@ -363,7 +364,7 @@ function numericCss(
   }
 }
 
-function validatePaint(
+export function validatePaint(
   value: unknown,
   path: string,
   diagnostics: MutableDiagnostic[],
@@ -1015,8 +1016,10 @@ function validateNode(value: unknown, path: string, state: ValidationState, dept
       }
       // The writer puts a part's identity on the first of its elements; a part
       // drawn as several elements needs a semantic group around it, or its other
-      // elements resolve to no owner through their nearest `data-id`.
-      if (state.crossChecks && !state.external && !enclosing && record(value.identity) && typeof value.role === 'string'
+      // elements resolve to no owner through their nearest `data-id`. A direct
+      // drawing submits a mark before the group around it, so only a Scene,
+      // which nests its marks, is checked for it.
+      if (state.crossChecks && !state.external && !state.direct && !enclosing && record(value.identity) && typeof value.role === 'string'
         && hasDomSvgIdentityRole(value.role as SceneRole) && record(value.geometry) && value.geometry.kind === 'compound'
         && Array.isArray(value.geometry.children) && value.geometry.children.length > 1) {
         add(state.diagnostics, 'SCENE_FIDELITY', `${path}.geometry`, 'a part drawn as several elements must be inside a semantic group')

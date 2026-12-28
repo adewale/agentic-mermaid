@@ -1,5 +1,5 @@
 // The fixed option matrix of the Basalt gates (plan §10, decision 35), and the
-// sample of real diagrams it runs over. G1a (kit-oracle.ts --g1a), G1b
+// sample of real diagrams it runs over. G1a (kit-oracle.ts), G1b
 // (g1b.ts), G4 (src/__tests__/pipeline-self-identity.test.ts) and the memory
 // check (probe/cold.mjs heap) all read it from here.
 //
@@ -51,7 +51,7 @@ const SAMPLE = [
   'official/architecture:architecture.md#4',
   'official/agentflow:agentflow.md#2',
   'official/usecase:usecase.md#14',
-  // Drawn by the current pipeline whichever is selected.
+  // Families outside the graph kit.
   'official/sequence:sequenceDiagram.md#0',
   'official/mindmap:mindmap.md#14', // an emoji label
 ]

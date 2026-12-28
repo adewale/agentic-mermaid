@@ -1,8 +1,11 @@
+import { coalesceAgentflowLines } from '../flowchart-lexer.ts'
 import { graphLabels } from './graph-labels.ts'
 import type { FamilyOperations } from './families.ts'
 import type { DiagramBody, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, edgeSourceMapKey, mutateFlowchart } from './flowchart-body.ts'
+import { flowchartStatements, linkStyleIndexWarnings, flowchartAccessibilityNameWarnings } from './flowchart-unsupported.ts'
+import { agentflowRejectedSyntaxWarnings } from './agentflow-unsupported.ts'
 import { parseAgentflow, agentflowMetadata, agentflowRole, agentflowShapeRole } from '../agentflow/parser.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
 import type { AgentflowBody, AgentflowMutationOp } from '../agentflow/types.ts'
@@ -126,6 +129,21 @@ function agentflowShapeWarnings(body: AgentflowBody): LayoutWarning[] {
   return warnings
 }
 
+/** A colonless `accTitle`/`accDescr` line Mermaid reads as a statement, the
+ * first line Mermaid's AgentFlow grammar rejects (agentflow-unsupported.ts,
+ * which leaves accessibility lines alone), and each `linkStyle` index past the links
+ * above its line, one warning per line. A flow or global block still open
+ * there has no `end` to read, and no block changes how many links there are,
+ * so the count leaves blocks out. */
+export function agentflowUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
+  const statements = flowchartStatements(canonicalSource.replace(/^\s*agentflow-beta\b/i, 'flowchart'), coalesceAgentflowLines)
+  const rejected = agentflowRejectedSyntaxWarnings(canonicalSource)
+  const lines = new Set(rejected.map(found => found.line))
+  return [...flowchartAccessibilityNameWarnings(statements, 'agentflow_accessibility_name'), ...rejected, ...linkStyleIndexWarnings(statements, before =>
+    parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')
+    .filter(found => !("line" in found && found.line !== undefined && lines.has(found.line)))]
+}
+
 export const AGENTFLOW_SOURCE_HOOKS = {
   canonicalSource: 'preserved',
   renderSource: () => 'canonical',
@@ -140,10 +158,9 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     return renderAgentflow(body)
   },
   verify: body => body.kind === 'agentflow' ? agentflowShapeWarnings(body) : [],
-  sourceMapGrammar: 'flowchart',
   buildSourceMap: (body, source) => {
     const map = body.kind === 'agentflow'
-      ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source, 'flow')
+      ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source, 'flow', coalesceAgentflowLines)
       : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() }
     if (body.kind === 'agentflow') body.graph.edges.forEach((edge, index) => {
       const location = map.edges.get(edgeSourceMapKey(index, edge))
@@ -151,7 +168,7 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     })
     return map
   },
-} satisfies Pick<FamilyOperations, 'canonicalSource' | 'renderSource' | 'parse' | 'serialize' | 'verify' | 'buildSourceMap' | 'sourceMapGrammar' | 'mutate' | 'extractLabels'>
+} satisfies Pick<FamilyOperations, 'canonicalSource' | 'renderSource' | 'parse' | 'serialize' | 'verify' | 'buildSourceMap' | 'mutate' | 'extractLabels'>
 
 export const AGENTFLOW_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
   mutate: (body, op) => body.kind === 'agentflow' ? mutateAgentflow(body, op as AgentflowMutationOp) : err({ code: 'INVALID_OP', message: 'AgentFlow source needs a supported parser model for typed edits' }),
