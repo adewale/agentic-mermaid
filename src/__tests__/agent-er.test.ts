@@ -296,7 +296,7 @@ describe('ER — mutate', () => {
 })
 
 describe('ER — round-trip', () => {
-  test.each(['Billing domain', 'end', '1'])('a relationship end naming subgraph "%s" is written quoted', id => {
+  test.each(['Billing domain', 'end', '1', 'accTitle', 'accDescr'])('a relationship end naming subgraph "%s" is written quoted', id => {
     const relation = `"${id}" ||--|| C : x\nC ||--|| "${id}" : y`, block = `subgraph "${id}"\nA\nend`
     for (const source of [`erDiagram\n${relation}\n${block}`, `erDiagram\n${block}\n${relation}`]) {
       const written = serializeMermaid(parse(source))

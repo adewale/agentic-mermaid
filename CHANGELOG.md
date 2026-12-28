@@ -384,7 +384,7 @@ read **Breaking changes** before upgrading.
 
 - **A rewrite quotes an ER subgraph's name in relationships.** It wrote
   `"end" ||--|| C` as `end ||--|| C`, which Mermaid rejects, and
-  `"Billing domain"` as two names.
+  `"Billing domain"` as two names; `accTitle` and `accDescr` are quoted too.
   `verify` also reports a relationship inside one subgraph that names another
   where Mermaid would nest it and ours does not, or cannot draw it at all.
 

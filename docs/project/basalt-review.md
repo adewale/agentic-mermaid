@@ -4738,7 +4738,8 @@ Mermaid's parent differs from ours. The divergences row says so.
 - Suggested change: `erNameNeedsQuotes` (or `isErKeywordName`) also matches `/^acc(?:Title|Descr)$/i`; one site serves headers, relationship ends and declarations.
 - How to confirm: `accTitle` and `accDescr` in the `test.each` ids of `src/__tests__/agent-er.test.ts` ("a relationship end naming subgraph … is written quoted"), at both ends: the end is quoted and the output re-parses to the same relations and subgraphs. Fails at cecadd0a4.
 
-Response:
+Response: fixed. `erNameNeedsQuotes` covers both names in any case, for subgraph
+headers, relationship ends and declarations.
 
 ### R54-3. Minor. The enclosing-subgraph exemption is not "no nesting" in Mermaid: Mermaid builds a parent cycle it cannot lay out, and verify says nothing
 
