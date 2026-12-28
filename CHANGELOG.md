@@ -386,7 +386,8 @@ read **Breaking changes** before upgrading.
   `"end" ||--|| C` as `end ||--|| C`, which Mermaid rejects, and
   `"Billing domain"` as two names; `accTitle` and `accDescr` are quoted too.
   `verify` also reports a relationship inside one subgraph that names another
-  where Mermaid would nest it and ours does not, or cannot draw it at all.
+  where Mermaid would nest it and ours does not, or cannot draw it at all, and
+  an unquoted `accTitle` or `accDescr` that Mermaid rejects.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
