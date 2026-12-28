@@ -4786,3 +4786,55 @@ Response:
 - How to confirm: the note names both cases.
 
 Response:
+
+## Round 56 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2aff87336 (R51-1 to R51-5 fixes) merged onto basalt-backend c47401cd8 (candidate 0098ea7bd, integrator's local merge)
+
+Both reviewers found sound: SVG and ASCII byte-identical to the base for every value the old readers accepted over 2,880 cases (36 values per changed key, strings, `.inf`, `.nan`, negatives, rounding edges) and 16 families × 47 keys × 21 values, except the findings below and the documented changes; every family key at its admitted bound draws without abort, out-of-memory or INTERNAL_ERROR; Block's and Architecture's `clampedNumber` rules reproduce the old clamps exactly; Packet's canvas check refuses no real or ordinary packet, and the Packet `bitWidth` abort is gone; `paddingX`/`paddingY` at 256 stay small; every key passed to `configValue` exists in its table; `src/basalt` unchanged in size. Eight findings proposed, merged into six, all survived cross-examination except the Class part of R56-3 (not reproduced); the integrator reproduced R56-1. Dropped: Architecture clamps in both its rule and its reader, and `flowchartSectionDiagnostics` copies the diagnostics loop (design only, no output difference). R51-2's Response (256 justified by a two-node diagram) does not hold: see R56-1.
+
+### R56-1. Important. An admitted `boxBorderPadding` still aborts the process: the graph adapter never measures its canvas
+
+- Where (0098ea7bd): `src/terminal-contract.ts:16`, `:157-163` (cap 256); the grid sized at `src/ascii/grid.ts:1016-1019` and resized in `project` at `:1085`; cells written by `TerminalDocument.fill` (`src/ascii/terminal-document.ts:1735`); `assertTerminalCanvas` (`src/ascii/terminal-limits.ts:54`) is called only by Packet.
+- Claim: memory grows with nodes × padding²; under `ulimit -v 3000000`, `flowchart LR` with a chain of 6 nodes at `boxBorderPadding: 256` aborts (exit 134), a chain of 31 at 128 aborts or segfaults; a fan of 30 at 100 aborts or draws 2,501,204 characters (past the 2,000,000 ceiling) at about 1.1 GB. Same at the base: R51-2's cap does not close its class.
+- Evidence: integrator: chain of 6 at 256 exits 134; both reviewers.
+- Suggested change: call the shared `assertTerminalCanvas(sum(columnWidth), sum(rowHeight))` in the graph adapter once column widths and row heights are known, before routing or drawing, and again where `project` resizes; set the padding cap from a measurement (no test or real diagram sets more than 5), or stop allocating a cell for every interior cell of a box.
+- How to confirm: in `terminal-output-contract.test.ts` under the memory limit, `renderMermaidASCII` of a 6-node chain at 256 and a 30-node fan at 100 throw `TerminalWorkLimitError` or draw within the ceiling, without aborting. Both abort at 0098ea7bd.
+
+Response:
+
+### R56-2. Important. Requirement and treeView still read keys around their rule tables: a value reported as having no effect changes the drawing or fails the render
+
+- Where (0098ea7bd): `src/requirement/layout.ts:48-49` (`insetX/insetY` test raw `config.rect_padding === undefined`) and `:54-60` (`rect_fill`, `text_color`, `rect_border_color`, `rect_border_size` read by raw `typeof`); `REQUIREMENT_VALUE_RULES` at `:22-38`; `src/treeview/layout.ts:32` (`showIcons` outside `TREEVIEW_VALUE_RULES`).
+- Claim: any present but ignored `rect_padding` (5000, -1, "abc") replaces the Style's node padding with the fallback 16 while verify says "no effect" (for values above 2000, introduced: the base drew the 2000 clamp); `rect_border_size: -3` or "thick" is called "no effect" but reaches `stroke-width` and the SVG render fails with SceneValidationError (present); treeView `showIcons: "yes"` is ignored with no report (present; treeView gained diagnostics in this change).
+- Evidence: both reviewers (with `style.roles.node.paddingX: 60`, `rect_padding: 5000` draws 240.95 wide against 322.34 without the key).
+- Suggested change: read every Requirement key through `configValue` (`insetX = configValue(...) ?? face?.node?.paddingX ?? 16`), with `rect_border_size`'s rule admitting only what `stroke-width` accepts; add `showIcons: boolean` to treeView's table.
+- How to confirm: rows in `config-diagnostic-parity.test.ts`: `rect_padding: 5000` under that Style draws byte-identical to no key; `rect_border_size: -3` draws with one INEFFECTIVE_CONFIG; `showIcons: "yes"` gives one INEFFECTIVE_CONFIG. All fail at 0098ea7bd.
+
+Response:
+
+### R56-3. Important. Small authored values inside the bounds still refuse the render as INTERNAL_ERROR
+
+- Where (0098ea7bd): `src/er/errors.ts:8` (`ErRouteGeometryError` from the ER frame corridor); certification refusals for State, Quadrant and XYChart; values admitted by ER `spacing`, `STATE_VALUE_RULES.fontSize`, `QUADRANT_VALUE_RULES.pointRadius`, `XYCHART_VALUE_RULES.width/height`.
+- Claim: `erDiagram\n  A ||--o{ B : has` with `er.rankSpacing` 0, 10 or 20 throws ER_ROUTE_BLOCKED ("no clear frame corridor"); State `fontSize: 100`, Quadrant `pointRadius: 150`, and XYChart `width`/`height` 12 on a chart with titles and series throw LayoutCertificationError; verify reports INTERNAL_ERROR, blaming the engine with no field. R49-2's class (an author number blamed on the engine) is not closed by bounding at 1e6. Identical at the base. Real input: 0 observed; a compact `rankSpacing: 20` is plausible.
+- Evidence: Reviewer A's 800-case sweep; Reviewer B confirmed ER, State, Quadrant and XYChart (not the Class `nodeSpacing: 0` case).
+- Suggested change: for ER, treat a corridor blocked by an authored gap as a layout input: widen the gap to the corridor's minimum, or refuse with a typed limit error naming `er.rankSpacing`; at least, have verify attribute these refusals to the config field (origin config) instead of INTERNAL_ERROR.
+- How to confirm: rows for `er.rankSpacing: 20` on the two-entity source (draws, or names the field) and `state.fontSize: 100` (names the field). Both fail at 0098ea7bd.
+
+Response:
+
+### R56-4. Minor. XYChart still has two readers, and a top-level `useWidth` changes the drawing silently
+
+- Where (0098ea7bd): `src/xychart/parser.ts:529-552` and `:650-658` (the parser's own unbounded checks, with a `configRoot` fallback for `useWidth`); `src/xychart/config.ts:62-110` (`XYCHART_VALUE_RULES` applied again to the parsed config).
+- Claim: top-level `config.useWidth: 2000000` drew `max-width:2000000px` at the base and draws 700 px now, with verify `[]` at both; the parsed body keeps values the drawing ignores. The double reader was present; the silent `useWidth` change is introduced.
+- Suggested change: the parser reads through the rule tables via `configValue` and deletes its checks; diagnose top-level `useWidth` or stop reading it.
+- How to confirm: top-level `useWidth: 2e6` is reported or used; fails at 0098ea7bd.
+
+Response:
+
+### R56-5. Minor. Values the old readers accepted now draw differently: Requirement metrics above 2000 and Journey font sizes like "30."
+
+- Where (0098ea7bd): `src/requirement/layout.ts:27-31` (`range(…, 2000)` ignores where the base clamped); `src/shared/config-value-rules.ts:34-38` (`positiveCssSize` rejects a trailing dot, which `cssFontSizeToPx` accepted).
+- Claim: `rect_padding`, `rect_min_width`, `rect_min_height`, `line_height`, `fontSize` above 2000 drew the 2000 clamp at the base and draw the default now, while Block and Architecture keep their clamps through `clampedNumber`; Journey `taskFontSize: "30."` or `"30.px"` (and `titleFontSize`) drew 30 px and are now ignored. Both introduced; the assignment said to keep today's drawing.
+- Suggested change: `clampedNumber` for the five Requirement metrics (draw the clamp, report "clamped"); accept a trailing dot in `positiveCssSize`.
+- How to confirm: `rect_padding: 2500` and `taskFontSize: "30."` render byte-identical to c47401cd8, the first with one INEFFECTIVE_CONFIG saying it is clamped. Both fail at 0098ea7bd.
+
+Response:
