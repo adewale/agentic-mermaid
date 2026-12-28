@@ -343,7 +343,7 @@ function renderAttribute<T>(
   rowNodes.push(marks.text({
     id: `${attrId}:type`,
     role: 'attribute',
-    text: attr.type, block: blocks.type,
+    text: sanitizeDisplayLines(attr.type), block: blocks.type,
     x: typeX,
     y,
     fontSize: ER_FONT.attrSize,
@@ -359,7 +359,7 @@ function renderAttribute<T>(
   rowNodes.push(marks.text({
     id: attrId,
     role: 'attribute',
-    text: attr.name, block: blocks.name,
+    text: sanitizeDisplayLines(attr.name), block: blocks.name,
     x: nameX,
     y,
     fontSize: ER_FONT.attrSize,

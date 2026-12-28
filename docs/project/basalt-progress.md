@@ -6,16 +6,17 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 22:00 UTC, by the integrator (owner's
+Updated 28 December 2026, about 23:05 UTC, by the integrator (owner's
 session). Decisions 1-97 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
 `basalt-backend` has not been merged into the main branch, and no PR is open.
 
-- **State at `basalt-backend` (decisions up to 93).**
+- **State at `basalt-backend` (decisions up to 97).**
   - On Basalt by default: Flowchart, State, Class, Architecture, C4, Block,
     Use Case, Agentflow, Swimlane and ER. The other 23 families stay held
-    (decisions 74, 86).
+    (decisions 74, 86, 97): none would be faster on Basalt; Requirement, the
+    only one laid out by ELK, could save at most about 4% of a render.
   - Merged on 27 December, after batch 11: lazy Flowchart/State import Basalt
     statically (4G page open level with Main); two cross-render caches deleted
     (decision 87(7)); style values admitted once at read, and an unusable value
@@ -31,14 +32,14 @@ session). Decisions 1-97 (plan §10) set the rules; the performance programme
     ER ink ordering charges only comparisons, derived colours on the palette record,
     `classDef default` styles every node in Flowchart, Swimlane, Agentflow and State,
     one checker for today-marker values.
-- **Gates.** G1: digest `6025a75ffcc61603` over 1,312 renders (since decision 92(11)
-  changed `mermaid-6131`: `classDef default` outline and corner radius, no geometry;
-  `941988ad53012461` before). Perf check 14:22
-  on `bb9d52de4`: G7(a) 0.635 [0.624, 0.646], 0 of 217 beyond the band; G7(b)
-  1.002 [0.992, 1.013]; G8 passes (Flowchart +66.0 KB, State +70.1 KB gzip over
-  `9dd3e47`, median family -5.5 KB), now with download-level ceilings; heap
-  after GC 60.7 MB against 62.0 MB. G5/G6: the Trident collection below; Fidelity
-  not scored (needs a view review inside Trident).
+- **Gates.** G1: digest `ea5180c20df5db26` over 1,312 renders (since edge names,
+  decision 94; `6025a75ffcc61603` before). Perf check 22:21 on `08308d1bc`: paired
+  0.643 [0.633, 0.654] of public, 0 of 217 beyond the A/A band; G8 passes
+  (Flowchart +69.8 KB, State +73.9 KB gzip over `9dd3e47`, median family -2.2 KB);
+  heap after GC 60.8 MB against 63.1 MB. G5/G6: a new Trident collection on
+  `abcce41a7` against Main finished without failures on the timing machine, with
+  Fidelity re-totalled on it and on `7f4f9afa2`; Trident's own Fidelity score
+  needs the archive on its reviewed list (a view review inside Trident).
 - **Trident, 26-27 December** (timing machine, Trident `dbf2015f0`, candidate
   `7f4f9afa2` against Main `78dc57487`): first draws head ÷ Main 0.72 Node SVG, 0.70 Chromium SVG, 0.87
   PNG; head ÷ Mermaid 13 2.59 Node SVG; Pele 7.5-10× faster on SVG. Drawing
@@ -97,6 +98,15 @@ session). Decisions 1-97 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 28 December, about 23:00: `basalt/kit-cutover` `df033b252` (round 68): ER reserves a
+    caption's room on its line, as Flowchart does (R58-3: refusals over 30,000 small random ER
+    diagrams 727 → 5; 0 of 656 real diagrams change); ER attribute types and names draw a
+    control character as `?`, so default render and verify agree at every ER text position.
+    R68-1 (a few medium diagrams newly refused) is open on the ER lane. Full suite on the lane:
+    21,628 pass. Digest unchanged.
+  - Merged 28 December, about 22:15: `basalt/usage` `977915312`: the real-usage harness times
+    every MCP step (18 empty-diagram verify verdicts were dropped) and reports untimed steps
+    with reasons; eval only.
   - Merged 28 December, about 21:45: `basalt/request-scope` `82daae2c1` (rounds 66 and 67): request scope
     owns its reset. Every module-level request scope registers itself on a globalThis list (no
     import edge; the first browser download stays at 6 requests, about +70 B gzip), and Code
