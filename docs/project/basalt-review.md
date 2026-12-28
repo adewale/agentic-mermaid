@@ -4753,3 +4753,36 @@ Response: fixed. `verify` reports every subgraph Mermaid would nest in itself
 (`er_subgraph_cycle`), two subgraphs that name each other included; the drawing
 is unchanged. In a browser, Mermaid 12.2.0 gave no result in 15 s for each. The
 divergences row and the test comment say so.
+
+## Round 55 (pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 6ab243866 merged onto basalt-backend 2281b25c1 (candidate 869138af5, integrator's local merge); also ER commits 129ad040b and ad008e98a
+
+Both reviewers found sound: the Flowchart parse option keeps no state, is passed only by AgentFlow and covers every place Flowchart reads `@{` (refusal lines and columns correct, including `;`-joined, inside `flow` and multi-line blocks); the WeakMap side channel is gone; SVG, ASCII and verify byte-identical to 2281b25c1 on 279 real Flowchart, State, Swimlane, AgentFlow and ER diagrams, cold and warm; no AgentFlow source that drew before is refused; the `%%` cut agrees with Mermaid after `;`, `&`, `:::c`, labels, edge ids, `direction`, style lines, multi-line headers and blocks, and leaves `%%{…}%%` and accessibility text alone; no quadratic cost. ER: the computed Mermaid parent matches Mermaid 12.2.0 on 20 nested, aliased, repeated and cyclic cases, with verify, typed body and writer agreeing; `accTitle`/`accDescr` written quoted everywhere. Three findings proposed, all survived cross-examination; the integrator reproduced R55-1 and R55-2.
+
+### R55-1. Important. Only AgentFlow's parser cuts trailing `%%`; its statement ends and the comment accounting do not, so comments are lost silently and a valid accessibility line is refused
+
+- Where (869138af5): the option `src/flowchart-lexer.ts:707` (`coalesceFlowchartLines(source, { trailingComments })`), passed only at `src/agentflow/parser.ts:196`; not by AgentFlow's statement ends (`src/svg-family-hooks/agentflow.ts:10` → `flowchartStatementEnds`, `src/flowchart-lexer.ts:869`, used to find `accTitle`/`accDescr`) nor by `markDroppedComments` (`src/agent/parse.ts:485-486`).
+- Claim: AgentFlow's readers disagree whenever a trailing comment holds `[`, `(` or `"`, and trailing comments are not accounted at all. (a) `agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d` is refused (Mermaid reads it; refused at the base too, on a different line). (b) a full-line `%% keep` after `a["x"] --> b %% see (notes` is deleted by `serializeMermaid` with verify `[]`; the base refused the source and kept it verbatim. (c) `agentflow-beta\n  a --> b %% note one\n  c --> d` is written without the comment, verify `[]`, body typed; the base kept it verbatim as an opaque body. Introduced by 6ab243866 for statement comments (the `flow`-header case already lost (b) at the base). Real input: 0; lost content and our surfaces disagreeing.
+- Evidence: integrator at 869138af5: (c) written `agentflow-beta TB\n  a --> b\n  c --> d\n`, verify `[]`; (a) refused at `accTitle: T`. Both reviewers.
+- Suggested change: make the cut part of AgentFlow's statement reading, not a flag each caller remembers: the coalescer records each comment it cuts on its group; AgentFlow's statement ends coalesce with the cut (an `agentflowStatementEnds`, used in `src/svg-family-hooks/agentflow.ts`); `markDroppedComments` coalesces AgentFlow with the cut and counts the recorded trailing comments, so the writer keeps them or verify reports COMMENT_DROPPED as for other families.
+- How to confirm: rows in `src/__tests__/agentflow.test.ts`: (a) renders with title `T`; (b) the written output keeps `%% keep` or verify reports COMMENT_DROPPED naming line 3; (c) the output keeps `note one` or verify reports COMMENT_DROPPED naming line 2. All fail at 869138af5.
+
+Response:
+
+### R55-2. Important. The R52-2 class strip moves a block onto the node before a `--x` link
+
+- Where (869138af5): `src/agentflow/parser.ts:70-71` (`metadataDeclaration`; `CLASS_NAME_RE` `/^[\w-]+/` reads `c--xB` as one class name).
+- Claim: in `agentflow-beta\n  A:::c--xB@{ shape: tool }\n  classDef c fill:#f00` (and `---xB`, `c-d--xB`, `A["x"]:::c--xB`), Mermaid 12.2.0 gives B the tool shape; ours now gives A the tool role and leaves B a task, verify `[]`, and the writer persists it. The base matched Mermaid. Introduced by the R52-2 fix: the same failure class R52-2 named.
+- Evidence: integrator at 869138af5: A `node c agentflow-tool`, B `node agentflow-task`; Reviewer A's 512-source sweep: 16 of 448 Mermaid-accepted sources differ from the reference, all this shape, 0 at the base.
+- Suggested change: strip the class only when no link starts between the `:::` and the block (`!scan.links.some(link => link.start >= classAt && link.start < end)`); with it, 0 of the 448 differ.
+- How to confirm: rows in the R52-2 `test.each` of `src/__tests__/agentflow.test.ts`: `A:::c--xB@{ shape: tool }` and `A["x"]:::c--xB@{ shape: tool }` give nodes {A, B}, B the tool role, A class `c` and the task role, before and after `serializeMermaid`. Both fail at 869138af5.
+
+Response:
+
+### R55-3. Minor. After a digit-only id or a non-ASCII letter, Mermaid starts a comment at `%%` and ours refuses
+
+- Where (869138af5): `src/flowchart-lexer.ts:397-403` (`startsComment` treats any `NODE_STRING_CHAR_RE` character, `\p{L}\p{N}`, as continuing an id).
+- Claim: Mermaid's NODE_STRING is ASCII, and a digit-only run lexes as a number, so `a --> 12%% note` and `a --> é%% note` draw in Mermaid; ours refuses both. Already present at the base; real input 0; refused, not misdrawn.
+- Suggested change: no code (CLAUDE.md, real input); name the two cases in the R52-4 Response or the comment at `coalesceFlowchartLines`.
+- How to confirm: the note names both cases.
+
+Response:
