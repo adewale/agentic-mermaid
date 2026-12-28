@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
 import { parseMermaid as parseGraph } from '../parser.ts'
-import { coalesceFlowchartLines, flowchartStatementEnds } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
+import { statementEndsOf } from '../shared/accessibility-directives.ts'
 import { parseRegisteredMermaid as parseMermaid, serializeMermaid, verifyMermaid, mutate, asFlowchart, renderMermaidASCII } from '../agent/index.ts'
 import { renderMermaidSVG } from '../index.ts'
 import { applyOps, mutateChecked } from '../agent/core.ts'
@@ -437,7 +438,7 @@ describe('flowchart parser conformance safety floor (issue #36)', () => {
     [['accDescr {', 'owned', '}', 'A --> B'], [2, 1, 2, 3]],
     [['subgraph S[unclosed', 'A --> B', 'end'], [0, 1, 2]],
   ] as const)('statement boundaries retain physical indices without materialized group output: %j', (lines, expected) => {
-    expect(flowchartStatementEnds(lines)).toEqual([...expected])
+    expect(statementEndsOf(coalesceFlowchartLines)(lines)).toEqual([...expected])
   })
 
   // Upstream nests no shape text, so a line left deeper ends where it ends;

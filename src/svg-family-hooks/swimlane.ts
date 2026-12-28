@@ -3,12 +3,12 @@ import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { sceneLowering } from '../scene/drawing.ts'
 import type { PositionedGraph } from '../types.ts'
 import { resolveFlowchartRenderOptions } from '../flowchart-config.ts'
-import { flowchartStatementEnds } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { diagnoseSwimlaneConfig, swimlaneThemeColors } from '../swimlane/config.ts'
 import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 
 export const SWIMLANE_SVG_HOOKS = {
-  statementEnds: flowchartStatementEnds,
+  statementGroups: coalesceFlowchartLines,
   configDiagnostics: diagnoseSwimlaneConfig,
   normalizeRequest: ctx => {
     const colors = swimlaneThemeColors(ctx.source.config, ctx.renderOptions, ctx.colors.font)

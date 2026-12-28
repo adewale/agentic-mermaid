@@ -4,7 +4,7 @@ import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
 import { withParserObservation } from '../shared/parser-observation.ts'
-import { coalesceFlowchartLines, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
+import { coalesceFlowchartLines, type FlowchartLineGroup, FLOWCHART_EDGE_ID_PREFIX_SOURCE, FLOWCHART_LINK_SOURCE, flowchartNodeIdLength, flowchartStatementSpans, flowchartStyleValueCanSerialize, matchTextArrow, scanFlowchart } from '../flowchart-lexer.ts'
 import { metadataText, readMetadataBlock } from '../shared/metadata-yaml.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
@@ -25,7 +25,7 @@ export interface FlowchartStatement {
 // lossless opaque fallback. Markdown strings render with styled emphasis but
 // stay opaque so the authored quoting round-trips byte-verbatim.
 export function containsFlowchartOpaqueSyntax(source: string): boolean {
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   const edgeIds = declaredEdgeIds(statements)
   return statements.some(({ text }) =>
     hasMarkdownString(text)
@@ -38,7 +38,7 @@ export function containsFlowchartOpaqueSyntax(source: string): boolean {
 
 export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarning[] {
   const warnings: LayoutWarning[] = []
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   const edgeIds = declaredEdgeIds(statements)
   const explicitNodeIds = explicitlyDeclaredNodeIds(statements)
   for (const { text, line } of statements) {
@@ -89,7 +89,7 @@ export function flowchartUnsupportedSyntaxWarnings(source: string): LayoutWarnin
  * on such a source the label-delimiter and subgraph-title warnings can name
  * a rejection Mermaid does not make (docs/project/divergences.md). */
 export function flowchartUpstreamRejectedSyntaxWarnings(source: string): LayoutWarning[] {
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   const warnings: LayoutWarning[] = []
   // The lines of the subgraphs open so far.
   const openSubgraphs: number[] = []
@@ -204,7 +204,7 @@ export function flowchartPrematureStatements(source: string): PrematureStatement
   })
   if (premature.length === 0) return []
   // Each statement on its line, matched in order.
-  const statements = flowchartStatements(source)
+  const statements = flowchartStatements(source, coalesceFlowchartLines)
   let cursor = 0
   return premature.flatMap(({ statement, names }) => {
     const found = statements.findIndex((candidate, index) => index >= cursor && candidate.text === statement)
@@ -308,7 +308,7 @@ export function flowchartAccessibilityNameWarnings(statements: readonly Flowchar
 }
 
 /** The rule above for Flowchart text, a Swimlane's included. */
-export function flowchartLinkStyleWarnings(source: string, syntax: string, statements = flowchartStatements(source)): LayoutWarning[] {
+export function flowchartLinkStyleWarnings(source: string, syntax: string, statements: FlowchartStatement[]): LayoutWarning[] {
   const header = source.split(/\r?\n/, 1)[0]!
   return linkStyleIndexWarnings(statements, before => parseMermaid([header, ...before].join('\n')).edges.length, syntax)
 }
@@ -429,7 +429,7 @@ function malformedFlowchartStatement(statement: string): { syntax: string; messa
   return null
 }
 
-export function flowchartStatements(source: string): FlowchartStatement[] {
+export function flowchartStatements(source: string, statementGroups: (lines: readonly string[]) => FlowchartLineGroup[]): FlowchartStatement[] {
   const statements: FlowchartStatement[] = []
   // A `id@{ ... }` metadata block, a label or a link may span lines (the
   // form Mermaid's docs use for metadata). Join it into ONE statement anchored
@@ -440,7 +440,7 @@ export function flowchartStatements(source: string): FlowchartStatement[] {
   // statement after `;` on it (`flowchart TD;A["x`) may run on.
   // An accTitle/accDescr directive is no flowchart statement; one written
   // after a block's `}` on its line is.
-  for (const { text: raw, line, directive, joined } of coalesceFlowchartLines(source.split(/\r?\n/))) {
+  for (const { text: raw, line, directive, joined } of statementGroups(source.split(/\r?\n/))) {
     if (directive) {
       const suffix = parseAccessibilityDirective(raw.split('\n'), 0)?.suffixLine ?? ''
       for (const text of splitFlowchartStatements(suffix)) statements.push({ text, line: (joined?.at(-1)?.line ?? line) + 1 })
