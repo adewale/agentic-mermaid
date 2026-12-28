@@ -2621,6 +2621,41 @@ unchecked premises. Adopted:
    once, as `FROZEN` in `eval/basalt/ci/lane-check.sh`, and a change meant to alter output
    updates it in the same commit, naming the real diagrams that changed.
 
+**94. The open questions with obvious answers (owner, 28 December, about 03:00 UTC: "Are
+there any obvious correct answers? If so choose them").** The integrator chose those that
+follow from CLAUDE.md's rules or an earlier decision, after checking each Mermaid premise
+against the pinned 12.2.0 source (`1fb7869866dd`):
+1. `classDef default` stays in State, with the `verify` warning that Mermaid 12.2.0 rejects
+   the line there (write strictly, read generously, warn); this is the current behaviour.
+2. Use Case takes `classDef default` as Mermaid 12.2.0 does: `usecaseDb.ts` applies
+   `default` before a node's own classes.
+3. Today-marker values the safety filter strips (`calc(...)`, `-5px`, quoted values) stay
+   dropped with a warning, as decision 92(13) already says; they are not made refusals.
+4. The silent style-line losses (Requirement `style` and `class`, ER `class`, Swimlane and
+   Agentflow `linkStyle` past the last link; 0 of 656 real diagrams) are fixed as one change:
+   silent content loss is an invariant break whatever the input.
+5. The invariant breaks `reader-diff` found on generated input are fixed as one change at
+   their owning readers and writers: Treeview writer output Mermaid rejects, the Mindmap
+   multi-line markdown label our reader refuses after writing, the Agentflow round trip that
+   changes the diagram, the Swimlane `classDef` the renderer draws and the typed parse
+   refuses, and the Agentflow renderer's TypeError on a broken `flow` header. The 86 Mermaid
+   rejections drawn without a warning are counted by cause first (no code until counted);
+   Block reading a trailing `%%` as a comment, where Mermaid reads two blocks, is recorded in
+   `docs/project/divergences.md`.
+6. Basalt's internal invariant failures throw one engine error class that the error-origin
+   rule attributes to the engine, so `verify` reports `INTERNAL_ERROR` rather than blaming
+   the source (R46-1; no real diagram or generated mutant reaches one today).
+7. The perf check re-times each diagram it flags beyond the A/A band with 40 rounds before
+   counting it (27 December: `mermaid-6337` flagged at 1.12 twice, 0.86 on 40 rounds).
+8. After agent-step merges, a lane profiles the agent step that reads both receipts (Node
+   real-usage: 0.91 of Main's speed, Architecture 0.67, State 0.76).
+Left with the owner: whether `verify` keeps its second drawing (about 10% of a `verify` on
+its own) or the Scene validator charges both byte budgets (which would refuse hand-drawn and
+strict-safety renders at the limit that draw today); the integrator's recommendation is a
+third way, `verify` reporting the refusal its ordinary drawing already finds, so `verify`
+and the render agree at no new cost. The owner's yes in the construct lane's and the timing
+machine's own sessions is still needed for their pushes.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
