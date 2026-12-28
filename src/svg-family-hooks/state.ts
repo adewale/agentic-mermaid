@@ -1,3 +1,5 @@
+import { parseMermaid } from '../parser.ts'
+import { readsAlone } from '../shared/statement-reader.ts'
 import { diagnoseStateConfig } from '../state/config-diagnostics.ts'
 import { projectGraphPositioned } from '../positioned-views/graph.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
@@ -10,6 +12,7 @@ import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 /** The state SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const STATE_SVG_HOOKS = {
+  statementReader: readsAlone(text => parseMermaid(`stateDiagram-v2\n${text}`)),
   configDiagnostics: diagnoseStateConfig,
   statementEnds: stateStatementEnds,
   normalizeRequest: ctx => {

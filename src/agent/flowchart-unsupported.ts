@@ -298,11 +298,15 @@ export function linkStyleIndexWarnings(statements: readonly FlowchartStatement[]
   return warnings
 }
 
+// A node name takes more only after a letter, `_`, `-` or `.`: Mermaid's lexer
+// reads a leading number or `*`, and each letter beyond ASCII, as a token.
+const FLOWCHART_WORD = /[A-Za-z_\-.][\w!#$%&'*+.`?\\/-]*$/
+
 /** Each statement naming a node or subgraph `accTitle` or `accDescr` where
  * Mermaid reads an accessibility line; label text is no name. */
 export function flowchartAccessibilityNameWarnings(statements: readonly FlowchartStatement[], syntax: string): LayoutWarning[] {
   return statements.filter(({ text }) => {
-    const words = midlineAccessibilityWords(text)
+    const words = midlineAccessibilityWords(text, FLOWCHART_WORD)
     return words.length > 0 && (({ topLevel }) => words.some(index => topLevel[index]))(scanFlowchart(text))
   }).map(({ line }) => ({ code: 'UNSUPPORTED_SYNTAX', line, syntax, message: `${MIDLINE_ACCESSIBILITY_MESSAGE}.` }))
 }

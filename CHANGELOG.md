@@ -397,7 +397,8 @@ read **Breaking changes** before upgrading.
   title, and `verify` now says that Mermaid needs the colon
   (`accessibility_missing_colon`). It also warns where Mermaid reads a name
   `accTitle` or `accDescr` in mid-line as an accessibility line
-  (`A --> accDescr{x}`).
+  (`A --> accDescr{x}`). A Class member such as `accTitle: String` is a member
+  now; it became the diagram's title and left the class.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an

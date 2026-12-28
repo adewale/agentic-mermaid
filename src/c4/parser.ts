@@ -402,6 +402,19 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
 
 /** Lossless semantic reader. Unknown source is explicit and retained; strict
  * rendering calls parseC4Diagram instead, which refuses deferred semantics. */
+/** For each line, the last line of the statement that starts there: an
+ * argument list may run across lines (FamilyOperations.directiveEnds). */
+export function c4DirectiveEnds(lines: readonly string[]): number[] {
+  const ends = lines.map((_, index) => index)
+  try {
+    for (const { kind, raw, span } of statements(lines.join('\n'))) {
+      const start = span.line - 1, end = start + raw.split('\n').length - 1
+      if (kind !== 'trivia' && kind !== 'accessibility') for (let line = start; line < end; line++) ends[line] = end
+    }
+  } catch { return lines.map((_, index) => index) }
+  return ends
+}
+
 export function readC4Source(input: string | readonly string[]): C4Body {
   return readC4(input, false)
 }
@@ -460,7 +473,7 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-title', body.title)
       statement.kind = 'title'; statement.signature = body.title; continue
     }
-    statement.raw = withAccessibilityColonsIn(statement.raw, { id: 'c4' })
+    statement.raw = withAccessibilityColonsIn(statement.raw, null)
     const accessibility = parseAccessibilityDirective(statement.raw.trim().split(/\r\n?|\n/), 0)
     if (accessibility) {
       observeC4Statement(statement, 'accessibility')

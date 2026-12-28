@@ -1,3 +1,4 @@
+import { readsEveryLine } from '../shared/statement-reader.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { parseIshikawaDiagram } from '../ishikawa/parser.ts'
 import { layoutIshikawaDiagram } from '../ishikawa/layout.ts'
@@ -6,6 +7,7 @@ import { projectIshikawaPositioned } from '../ishikawa/projection.ts'
 import { diagnoseIshikawaConfig } from '../ishikawa/config-diagnostics.ts'
 
 export const ISHIKAWA_SVG_HOOKS = {
+  statementReader: readsEveryLine,
   configDiagnostics: diagnoseIshikawaConfig,
   layout: ctx => {
     const config = ctx.source.config.ishikawa as Record<string, unknown> | undefined

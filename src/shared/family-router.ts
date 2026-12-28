@@ -9,6 +9,7 @@ import { detectsFlowchartFamily, detectsStateFamily, detectsStateFamilyLoose } f
 export { detectsFlowchartFamily, detectsStateFamily, detectsStateFamilyLoose } from './builtin-family-detection.ts'
 import type { FamilyDescriptor } from '../agent/families.ts'
 import type { FamilyId } from '../agent/types.ts'
+import { familyDirectiveEnds } from './accessibility-colon.ts'
 import { compareCodePointStrings } from './deterministic-order.ts'
 import { normalizeFamilyDetectionLine } from '../mermaid-source-wrapper.ts'
 export { normalizeFamilyDetectionLine } from '../mermaid-source-wrapper.ts'
@@ -79,12 +80,12 @@ export function detectInstalledFamilyDescriptorFromFirstLine(
 }
 
 /** For each of `lines`, the last line of the statement that starts there, by
- * the rule of the installed family `firstLine` names (statementEnds), when
+ * the rule of the installed family `firstLine` names (familyDirectiveEnds), when
  * the lines hold an accessibility directive a statement's text could hide. */
 export function installedFamilyStatementEnds(firstLine: string, lines: readonly string[], capturedFamily?: FamilyDescriptor | null): readonly number[] | undefined {
   if (!lines.some(line => /acc(?:Title|Descr)/i.test(line))) return undefined
   const family = capturedFamily === undefined ? detectInstalledFamilyDescriptorFromFirstLine(firstLine, 'loose') : capturedFamily
-  return family?.statementEnds?.(lines)
+  return familyDirectiveEnds(family, lines)
 }
 
 export function detectInstalledFamilyFromFirstLine(

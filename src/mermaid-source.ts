@@ -684,7 +684,7 @@ function grammarAccessibilityEdits(text: string, family: FamilyDescriptor | null
   const edits = grammar ? grammarAccessibilityTransportEdits(body, statementEnds) : []
   if (colonless) {
     const starts = sourceLineStarts(masked)
-    for (const { line, column } of colonlessAccessibilityLines(lines, family.id, statementEnds)) {
+    for (const { line, column } of colonlessAccessibilityLines(lines, family, statementEnds)) {
       const at = starts[line]! + column
       edits.push({ start: at, end: at, text: ':' })
     }
@@ -720,7 +720,7 @@ function normalizeSource(
     ? { accessibility: {}, familyLines: physicalLines }
     : scanAccessibilityDirectives(
         accessibilityLines,
-        statementEnds,
+        family?.directiveEnds?.(accessibilityLines) ?? statementEnds,
         // Ordinary fields already passed global XML cleanup. Grammar JSON fields
         // own their transport references and decode them after classification.
         // TreeView's writer spells box-drawing characters as entity codes.

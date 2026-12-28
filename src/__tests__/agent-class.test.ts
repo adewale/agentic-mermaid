@@ -78,7 +78,7 @@ describe('class — explicit source-preserving member edits', () => {
       { kind: 'add_member', class: 'missing', text: '+read()' },
       { kind: 'add_member', class: 'interface0', text: '+read()' },
       { kind: 'remove_member', class: 'interface0', index: 0 },
-      ...['<<interface>>', '+read()\nclass Injected', 'x}\nclass Injected {', 'x} class Injected {', 'x&#125; class Injected {', '%%{init: {}}%%', '%&percnt;{init: {"theme":"dark"}}%%', 'accTitle: Changed', ''].map(text => ({ kind: 'add_member', class: 'P', text })),
+      ...['<<interface>>', '+read()\nclass Injected', 'x}\nclass Injected {', 'x} class Injected {', 'x&#125; class Injected {', '%%{init: {}}%%', '%&percnt;{init: {"theme":"dark"}}%%', ''].map(text => ({ kind: 'add_member', class: 'P', text })),
     ]) expect(mutatePreservingSource(original, op).ok).toBe(false)
     expect(JSON.stringify(original)).toBe(unchanged)
     const ordinary = parse('classDiagram\nclass A')
@@ -714,7 +714,7 @@ describe('class — mutate', () => {
       text,
       message: 'Class members must contain text, not blank lines, comments or init directives',
     })),
-    ...['accTitle: lost', ' \tACCTITLE : lost', 'accDescr: lost', 'accDescr { lost }', 'accDescr {}', 'accDescr { lost } +kept()', '&#97;ccDescr&#123;lost&#125;', 'accDescr {'].map(text => ({
+    ...['accTitle: { lost }', 'accDescr { lost }', 'accDescr {}', 'accDescr { lost } +kept()', '&#97;ccDescr&#123;lost&#125;', 'accDescr {'].map(text => ({
       text,
       message: 'Class members cannot be accessibility directives',
     })),
@@ -742,7 +742,7 @@ describe('class — mutate', () => {
     }
   })
 
-  test.each([String.raw`+foo()\n +bar()`, '+foo();+bar()', '+value: 50%%', '+literal(%%{ }%%)', String.raw`\%% literal`, '+accTitle: String', '+accDescr { kept }', 'accTitle() lost', 'accTitle kept', 'accTitle:'])('keeps single-line member text through either authoring op and reload: %j', text => {
+  test.each([String.raw`+foo()\n +bar()`, '+foo();+bar()', '+value: 50%%', '+literal(%%{ }%%)', String.raw`\%% literal`, '+accTitle: String', '+accDescr { kept }', 'accTitle() lost', 'accTitle kept', 'accTitle: String', 'accTitle:'])('keeps single-line member text through either authoring op and reload: %j', text => {
     const original = asClass(parse('classDiagram\nclass A'))!
     for (const op of [
       { kind: 'add_member', class: 'A', text },

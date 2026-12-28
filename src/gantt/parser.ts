@@ -193,6 +193,14 @@ export type GanttSourceStatement = GanttSyntax & {
   afterSemicolon?: true
 }
 
+/** Whether a line is a task with dates to schedule: `accTitle Sales: by year`
+ * has the shape of one, but neither Mermaid nor ours finds its end date. */
+export function readsGanttTask(text: string): boolean {
+  const dated = (expr: GanttStartExpr | GanttEndExpr | undefined): boolean => expr?.kind !== 'date' || /\d/.test(expr.raw)
+  return readGanttStatements([text]).every(statement => statement.kind === 'comment'
+    || (statement.kind === 'task' && dated(statement.meta.start) && dated(statement.meta.end)))
+}
+
 /** One statement authority; render and edit projections choose their own
  * treatment of unsupported statements without reclassifying their syntax. */
 export function readGanttStatements(lines: readonly string[]): GanttSourceStatement[] {

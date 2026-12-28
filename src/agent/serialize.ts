@@ -170,7 +170,7 @@ function renderBody(body: FamilyParsedBody, kind: ParsedDiagram['kind'], meta: V
   if (plugin?.serialize && descriptorMatches) {
     const rendered = plugin.serialize(body, meta)
     const source = ensureAccessibilityLines(rendered, meta.accessibility)
-    const accessibilityProblem = body.kind === 'extension' ? undefined : accessibilitySerializationProblem(source, plugin.statementEnds)
+    const accessibilityProblem = body.kind === 'extension' ? undefined : accessibilitySerializationProblem(source, plugin)
     if (accessibilityProblem) throw new AccessibilityTextError(accessibilityProblem)
     return source
   }

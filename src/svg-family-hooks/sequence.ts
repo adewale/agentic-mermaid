@@ -1,3 +1,4 @@
+import { scanSequenceStatementLines } from '../sequence/statements.ts'
 import { diagnoseSequenceConfig } from '../sequence/config-diagnostics.ts'
 import { projectSequencePositioned } from '../positioned-views/sequence.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
@@ -5,13 +6,15 @@ import { withFrontmatterTitle } from '../mermaid-source.ts'
 import { resolveSequenceConfig } from '../sequence/config.ts'
 import { layoutSequenceDiagram } from '../sequence/layout.ts'
 import { sequenceFamilySource } from '../sequence/family-source.ts'
-import { authoredSequenceColumn, authoredSequenceLine, parseSequenceDiagram } from '../sequence/parser.ts'
+import { authoredSequenceColumn, authoredSequenceLine, parseSequenceDiagram, parseSequenceStatement } from '../sequence/parser.ts'
 import { lowerSequenceScene } from '../sequence/renderer.ts'
 import { withAccessibilityFields } from '../shared/accessibility-directives.ts'
 
 /** The sequence SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const SEQUENCE_SVG_HOOKS = {
+  statementSpans: scanSequenceStatementLines,
+  statementReader: () => text => parseSequenceStatement(text) !== null,
   configDiagnostics: diagnoseSequenceConfig,
   // Wire-or-warn config threading (src/sequence/config.ts): the typed
   // `sequence` frontmatter/init section's wired keys reach the parser

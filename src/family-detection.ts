@@ -83,7 +83,7 @@ function accessibilityDirectiveSpans(
   const grammar = authored.split('')
   for (const region of regions.directives) for (let offset = region.start; offset < region.end; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
   // As in source normalization, which writes in the colon the author left out.
-  const lines = withAccessibilityColons(grammar.join('').split(/\r\n?|\n/), capturedFamily?.id, quoted)
+  const lines = withAccessibilityColons(grammar.join('').split(/\r\n?|\n/), capturedFamily, quoted)
   const offsets = physical.map(match => bodyStart + match.index)
   const spans: SourceSpan[] = []
   // A line inside a statement's quoted text is the family's, as in source

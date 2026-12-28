@@ -5017,7 +5017,7 @@ Both reviewers found sound: writing the colon in never moves warning lines, offs
 - Suggested change: find packed statements with Sequence's own splitter (`scanSequenceStatementLines`), test each statement's raw text, place the colon at its column; delete `PACKED_COLONLESS` (see R62-2 for the general form).
 - How to confirm: rows for `sequenceDiagram\nA->>B: a #59; accTitle x` and `sequenceDiagram\n%% TODO; accTitle later\nA->>B: hi`: no warnings, drawn text without the colon, serializer keeps `#59; accTitle x` and `%% TODO; accTitle later`. They fail at 7312e750b.
 
-Response:
+Response: fixed. The `;`-splitting pattern is gone. Sequence's descriptor supplies its own statement spans (`statementSpans`, from `scanSequenceStatementLines`), each span is tested as written, and the colon goes at that span's column. Its splitter no longer lets a colonless `accTitle ->> B: hi; C->>D: yo` swallow the second message either. Red on 7312e750b, green now: the `#59;` message, the `Sales #59; accDescr Team` alias and the `%% TODO; accTitle later` comment rows in section-a-render-contract.test.ts.
 
 ### R62-2. Important. The per-family statement table is a second copy of twenty grammars, narrower than our readers and Mermaid, so ER relationships and attributes, Sequence messages and Class members Mermaid accepts become the title
 
@@ -5032,7 +5032,7 @@ Response:
 - Suggested change (both reviewers agree on the shape): no second grammar. A family's descriptor answers "is this one of my statements" from its own reader, over its own statement split (which also closes R62-1), beside `statementEnds`; ER uses its reader's attribute word, key list and cardinalities; Class uses the reader's body state; Sequence its actor/arrow rule. Block stays as at the base until its reader reads these shapes (record it, do not widen the table).
 - How to confirm: the lines above in the "draws … and gives it no other meaning" table: each draws its relationship, attribute, message or member, with no warning; Block's rows as a recorded known gap.
 
-Response:
+Response: fixed; the table is deleted. A descriptor hook, `statementReader`, answers from the family's own reader: ER, Sequence, Class and Gantt from their statement readers, the other families by parsing the statement alone. Class also declares `directiveEnds`, its body extents from its statement tree, so a body line is a member with a colon or without, which closes the `accTitle: String` member loss; the writer and member edits follow. Every line in the evidence is now drawn without a warning, except two our readers do not read under any name: an ER attribute whose backticked name holds a space, and Block's `accTitle block:g` composite; both stay the title, as at the base, and are recorded in divergences.md. The other two Block shapes are drawn, because Block's reader does read them. Red on 7312e750b, green now: the ER, Sequence, Class and Block rows.
 
 ### R62-3. Minor. C4: a quoted string continuing onto a line that starts `accDescr `/`accTitle ` is read twice, and the new warning hides `c4_opaque` and says Mermaid rejects it
 
@@ -5041,7 +5041,7 @@ Response:
 - Suggested change: C4 supplies statement ends (its quoted-argument spans) through the existing `statementEnds` mechanism, so continuation lines are never read as directives, with or without the colon.
 - How to confirm: a "nothing to report" row for the source above: no `<desc>`, warnings `[]` (or `c4_opaque` only, if the body stays opaque).
 
-Response:
+Response: fixed. C4 supplies its statements' extents through `directiveEnds` (not `statementEnds`, which would also join its lines), so a continuation line is never a directive, with the colon or without, and `c4_opaque` is reported again. Red on 7312e750b, green now: the three C4 rows.
 
 ### R62-4. Minor. The mid-line warning uses ER's word boundary for Flowchart, Swimlane, AgentFlow, Class and Quadrant
 
@@ -5050,4 +5050,4 @@ Response:
 - Suggested change: each family's word boundary (for Flowchart, Class and Quadrant only an ASCII letter, `_`, `-` or `.` continues the word); ER keeps its own.
 - How to confirm: `flowchart TD\nA --> éaccDescr{x}`, `flowchart TD\nA --> 1accTitle:::hot` and `classDiagram\nB -- éaccTitle : go` in the "is drawn and reported" table.
 
-Response:
+Response: fixed, from the boundary measured on Mermaid 12.2.0 over 28 names, which differs from the suggested one. Flowchart: the word goes on after a letter, `_`, `-` or `.` and any later name character (`x1accTitle:::c` and `x/accTitle:::c` are accepted, `1accTitle:::c` and `*accTitle:::c` are not). Class: after an ASCII letter, digit or `_` (`x-accTitle` and `x.accTitle` are rejected). Quadrant: after an ASCII letter only. ER is unchanged. Our warnings agree with Mermaid on all 28. Red on 7312e750b, green now: six added rows, among them `x/accTitle:::hot`, which we warned about wrongly.
