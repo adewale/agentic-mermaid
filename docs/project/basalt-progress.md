@@ -72,6 +72,11 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   0.98 [0.98, 1.03] (no lead over Main there); same requests and bytes as `e0e69a34a`, so
   the State gain is the earlier ELK fetch. No family clearly slower than `e0e69a34a`.
 - **In progress.**
+  - Merged 28 December: `basalt/kit-cutover` `ad008e98a` (R52-1, R52-5, R54-1 to R54-3): ER
+    subgraph ids are written quoted at every position, `accTitle`/`accDescr` included; the
+    nesting report compares our subgraph parents with the ones Mermaid 12.2.0 computes, and
+    a parent cycle Mermaid cannot lay out is reported. 0 real diagrams change. Its last two
+    fix commits merged on the integrator's check and enter the next scheduled review round.
   - Merged 28 December: `basalt/invariant-breaks` `d97383997` (decision 94(5)): the
     reader-diff invariant breaks fixed at their readers and writers (Treeview writer, Mindmap
     joiner, AgentFlow metadata and `flow` headers, decoded-only Flowchart/Swimlane typed

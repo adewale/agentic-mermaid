@@ -83,7 +83,7 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
   }
   for (const [index, what, portable] of quotedText) warn(header + index + 1, 'er_quoted_text', what, portable)
   if (source) {
-    const directionLines = new Set<number>()
+    const directionLines = new Set<number>(), cycles = new Set<string>()
     for (const entry of source.statements) {
       const { syntax } = entry
       if (syntax.kind === 'unknown') warnings.push({
@@ -94,6 +94,14 @@ export function erUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarn
         : syntax.kind === 'relation' ? [syntax.relation.entity1, syntax.relation.entity2] : []
       for (const reference of references) {
         if (!reference.quoted && isErKeywordName(reference.id)) warn(header + entry.line + 1, 'er_keyword_name', `ER name ${reference.id} is read as a name, where Mermaid reads a keyword`, `quote it ("${reference.id}")`)
+        const nested = source.placement.nestedByName.get(reference.id)
+        if (nested?.cycle && nested.parent === entry.groupId && !cycles.has(reference.id)) {
+          cycles.add(reference.id)
+          warnings.push({
+            code: 'UNSUPPORTED_SYNTAX', syntax: 'er_subgraph_cycle', line: header + entry.line + 2,
+            message: `Naming subgraph ${reference.id} inside ${nested.parent} is read without moving it. Pinned Mermaid nests ${reference.id} inside itself there and cannot lay out a relationship beside it; write the line outside ${nested.parent}`,
+          })
+        }
       }
       const classNames = syntax.kind === 'class' ? syntax.classNames : references.flatMap(reference => reference.className?.split(' ') ?? [])
       for (const name of classNames) if (!writableErClassName(name)) warn(header + entry.line + 1, 'er_class_name', `ER class name ${JSON.stringify(name)} has no supported lossless spelling`, 'the source and drawing are preserved, but typed editing is unavailable')
@@ -215,10 +223,11 @@ function readErBody(lines: string[]): ErBody | null {
     if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
   }
   /** A declaration or relationship end that names a subgraph. False where the
-   * body has no place for it all: an alias, or nesting by name (`within`). */
+   * body has no place for it all: an alias, or a declaration by which Mermaid
+   * would nest it in `within`. A relationship there is kept as is. */
   const nameGroup = ({ id, className, alias }: { id: string; className?: string; alias?: string }, within?: string): boolean => {
     if (className) classGroup(id, className.split(' '))
-    return alias === undefined && (within === undefined || within === id || source.placement.owner.get(id) === within)
+    return alias === undefined && (within === undefined || source.placement.nestedByName.get(id)?.parent !== within)
   }
   for (const entry of source.statements) {
     const statement = entry.syntax
@@ -374,6 +383,12 @@ function renderErEntityReference(entity: ErEntity): string {
   return entity.label === undefined ? renderedId : `${renderedId}[${writeErName(entity.label, entity.labelContent)}]`
 }
 
+/** A subgraph's id, in its header or a relation end: quoted where Mermaid
+ * cannot read it bare, as an entity name is. */
+function renderErSubgraphId(id: string): string {
+  return parseErEntityId(id) !== null && !/^\d/.test(id) && !erNameNeedsQuotes(id) ? id : `"${id}"`
+}
+
 /** A trailing `style` line re-creates an entity by itself only when there is
  * nothing else (attributes, an alias, a subgraph) to declare. */
 function styleCreatesErEntity(entity: ErEntity): boolean {
@@ -466,8 +481,8 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     // Mermaid reads an alias only on a declaration, never on a relation end.
     const from = entityById.get(relation.from)
     const to = entityById.get(relation.to)
-    const fromRef = from ? renderErEntityReference({ ...from, label: undefined }) : relation.from
-    const toRef = to ? renderErEntityReference({ ...to, label: undefined }) : relation.to
+    const fromRef = from ? renderErEntityReference({ ...from, label: undefined }) : renderErSubgraphId(relation.from)
+    const toRef = to ? renderErEntityReference({ ...to, label: undefined }) : renderErSubgraphId(relation.to)
     lines.push(`  ${fromRef} ${left}${link}${right} ${toRef} : ${writeErRelationLabel(label, relation.labelContent)}`)
   }
 
@@ -566,9 +581,7 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
         declareBefore(firstCreatedWithin(index))
         const group = groupById.get(statement.id)
         if (group) {
-          // Quoted where Mermaid cannot read it bare, as an entity name is.
-          const id = parseErEntityId(group.id) !== null && !/^\d/.test(group.id) && !erNameNeedsQuotes(group.id) ? group.id : `"${group.id}"`
-          lines.push(`  subgraph ${id}${group.label !== decodeErText(group.id) ? ` [${writeErTitle(group.label, group.labelContent)}]` : ''}`)
+          lines.push(`  subgraph ${renderErSubgraphId(group.id)}${group.label !== decodeErText(group.id) ? ` [${writeErTitle(group.label, group.labelContent)}]` : ''}`)
           fold.open(statement.id)
         }
         openGroups.push(statement.id)
