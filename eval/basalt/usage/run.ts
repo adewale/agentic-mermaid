@@ -4,13 +4,16 @@
 //   mcp              MCP servers over stdio, as an agent client calls them (verify, then render)
 //   docs-build       fresh process renders every real diagram once: wall, CPU, peak RSS
 //   one-shot         fresh process: import + first render; and the CLIs users type
+//   library-receipts AM only, warm: the library step with receipts, without and with serializing them
+//   preview          AM only, warm: the preview source tool
+//   code-mode        AM only, warm: Code Mode local (sandbox) and hosted (runUserCode), plain and with receipts
 //
 //   bun eval/basalt/usage/run.ts --quick          smoke: every eighth diagram, two rounds, few runs
 //   bun eval/basalt/usage/run.ts                  full run (quiet machine only)
 //
 // Options: --scenarios a,b  --out DIR  --cache DIR  --head-rev REV  --main-rev REV
 // --am-rev LABEL=REV (repeatable)  --sequences FILE  --seed N  --rounds N
-// --wait-lock PATH (repeatable)
+// --surface-stride N  --wait-lock PATH (repeatable)
 // --no-bun  --no-mmdc  --prepare-only  --gate-only
 //
 // Projects are installed from their released packages (npm) or, for Agentic
@@ -38,7 +41,9 @@ const ROUNDS = Number(arg('--rounds') ?? (QUICK ? 2 : 3))
 const WARMUPS = QUICK ? 5 : 30
 const DOCS_PROCESSES = QUICK ? 2 : 5
 const ONESHOT_RUNS = QUICK ? 3 : 30
-const SCENARIOS = (arg('--scenarios') ?? 'agent-edit-loop,mcp,docs-build,one-shot').split(',')
+const SCENARIOS = (arg('--scenarios') ?? 'agent-edit-loop,library-receipts,preview,code-mode,mcp,docs-build,one-shot').split(',')
+// The preview and Code Mode lanes time every Nth edit sequence.
+const SURFACE_STRIDE = Number(arg('--surface-stride') ?? 3)
 const HEAD_REV = arg('--head-rev') ?? 'origin/basalt-backend'
 const MAIN_REV = arg('--main-rev') ?? '78dc57487'
 // More Agentic Mermaid revisions as arms beside head and Main: `LABEL=REV`,
@@ -95,6 +100,26 @@ function amTarball(sha: string): string {
   return tarball
 }
 
+// The MCP surfaces an agent reaches (Code Mode's sandbox, the hosted entry's
+// runner, the source tools) are not package entries: each revision bundles
+// them with its own esbuild, as its MCP server is bundled.
+const SURFACE_ENTRY = "export { executeInSandbox } from './src/mcp/sandbox.ts'\nexport { runUserCode } from './src/mcp/harness-runtime.ts'\nexport { runSourceTool } from './src/mcp/source-tools.ts'\n"
+const SURFACE_LANES = ['preview', 'code-mode']
+
+/** The surface bundle of `sha`, built in its clone under the cache. */
+function amSurface(sha: string): string {
+  amTarball(sha)
+  const dir = join(cacheRoot, 'am', sha.slice(0, 12)), src = join(dir, 'src'), out = join(dir, 'surface.mjs')
+  if (existsSync(out)) return out
+  if (!existsSync(join(src, 'node_modules', 'esbuild'))) throw new Error(`${src} has no esbuild: remove ${dir} to rebuild it`)
+  log(`bundling the MCP surfaces of ${sha.slice(0, 9)}`)
+  writeFileSync(join(src, 'usage-surface-entry.ts'), SURFACE_ENTRY)
+  run(['node', join(src, 'node_modules', 'esbuild', 'bin', 'esbuild'), 'usage-surface-entry.ts', '--bundle', '--platform=node', '--format=esm', '--target=node24', '--log-level=warning',
+    "--banner:js=import { createRequire as __usageCreateRequire } from 'node:module'; const require = __usageCreateRequire(import.meta.url);", `--outfile=${out}.tmp`], src)
+  run(['mv', `${out}.tmp`, out], dir)
+  return out
+}
+
 /** An npm install of `spec` in its own prefix. */
 function npmPrefix(key: string, spec: string, scripts = false): string {
   const prefix = join(cacheRoot, 'npm', key.replace(/[^\w.@-]+/g, '_')), done = join(prefix, 'installed.txt')
@@ -122,6 +147,11 @@ interface Arm {
   twin?: 'A' | 'B'
   cli?: string[]
   mcp?: { command: string[]; render: [string, string]; verify: [string, string] }
+  /** AM only: the bundle of this revision's MCP surfaces (`amSurface`), when a surface lane is run. */
+  surfaceBundle?: string
+  /** A lane arm: the library arm it times another call of, the worker mode,
+   * and the surface bundle its worker imports. */
+  baseKey?: string; mode?: string; surface?: string
 }
 
 function prepare() {
@@ -131,6 +161,7 @@ function prepare() {
   const am = (key: string, label: string, sha: string, tgz: string, twin?: 'A' | 'B') => {
     const prefix = npmPrefix(`${key}-${sha.slice(0, 12)}`, tgz), root = join(prefix, 'node_modules', 'agentic-mermaid'), dist = join(root, 'dist')
     const base = { project: 'agentic-mermaid', version: `${pkgVersion(prefix, 'agentic-mermaid')}@${sha.slice(0, 9)}`, adapter: 'agentic' as const, module: nodeResolve(prefix, 'agentic-mermaid/agent'), root, twin,
+      ...(SCENARIOS.some(name => SURFACE_LANES.includes(name)) ? { surfaceBundle: amSurface(sha) } : {}),
       cli: ['node', join(dist, 'am.js'), 'render', '{file}', '--format', 'svg'],
       mcp: { command: ['node', join(dist, 'agentic-mermaid-mcp.js')], render: ['render_svg', 'source'] as [string, string], verify: ['verify', 'source'] as [string, string] } }
     arms.push({ ...base, key, label, runtime: 'node' })
@@ -413,32 +444,42 @@ if (has('--gate-only')) process.exit(0)
 
 const families = [...new Set(sequences.map(s => s.family))].sort()
 
-// ---- scenario: agent edit loop ----------------------------------------------
-if (SCENARIOS.includes('agent-edit-loop')) {
-  await waitForQuiet('agent-edit-loop')
-  const stepArms: Arm[] = libraryArms.filter(a => a.adapter === 'agentic' && a.runtime === 'node').map(a => ({ ...a, key: `${a.key}/step`, label: `${a.label} verify+SVG+layout` }))
-  const arms = [...libraryArms, ...stepArms]
-  const baseOf = (arm: Arm) => libraryArms.find(a => a.key === arm.key.replace('/step', ''))!
-  // samples[arm][seq][step] = per-round wall and CPU ms; NaN where not admitted.
+// ---- warm step loops (the edit loop and the AM lanes) ----------------------------
+/** Each arm's per-step samples (seq -> step -> one value per round), and,
+ * for every scheduled step missing from a round, why it is missing. */
+interface StepTimings {
+  arms: Arm[]
+  wall: Map<string, number[][][]>
+  cpu: Map<string, number[][][]>
+  untimed: Map<string, Map<string, number>>
+  scheduled: (arm: Arm, qi: number, si: number) => boolean
+}
+const libraryArmOf = (arm: Arm) => libraryArms.find(a => a.key === (arm.baseKey ?? arm.key))!
+/** Warm-up sources outside the timed set: a family's first source with a comment of its own per call. */
+const warmSource = (k: number) => `${sequences.find(s => s.family === families[k % families.length])!.steps[0]}\n%% warmup ${k}\n`
+
+/** One persistent worker per arm, fresh each round; per step the arms in a
+ * seeded shuffled order. A step is timed when the call returns an SVG and,
+ * for AM, that SVG hashes equal to the arm's gate render. */
+async function timeSteps(phase: string, arms: Arm[], scheduled: StepTimings['scheduled'], seedBase: number): Promise<StepTimings> {
   const wall = new Map(arms.map(a => [a.key, sequences.map(s => s.steps.map(() => [] as number[]))]))
   const cpu = new Map(arms.map(a => [a.key, sequences.map(s => s.steps.map(() => [] as number[]))]))
-  const drift = new Map(arms.map(a => [a.key, 0]))
-  const warmSources = families.map((f, i) => `${sequences.find(s => s.family === f)!.steps[0]}\n%% warmup ${i}\n`)
+  const untimed = new Map(arms.map(a => [a.key, new Map<string, number>()]))
+  const miss = (key: string, reason: string) => { const m = untimed.get(key)!, r = reason.replace(/\s+/g, ' ').slice(0, 100); m.set(r, (m.get(r) ?? 0) + 1) }
   for (let round = 0; round < ROUNDS; round++) {
-    log(`agent-edit-loop round ${round + 1}/${ROUNDS}`)
-    const random = rng(SEED * 1000 + round)
+    log(`${phase} round ${round + 1}/${ROUNDS}`)
+    const random = rng(seedBase + round)
     const holders = new Map<string, { w: Worker }>()
     for (const arm of arms) holders.set(arm.key, { w: await new Worker(arm).start() })
-    for (const arm of shuffled(arms, random)) for (let k = 0; k < WARMUPS; k++) await safeCall(holders.get(arm.key)!, { id: `warm${k}`, source: warmSources[k % warmSources.length]!, mode: arm.key.endsWith('/step') ? 'agent-step' : 'render' })
+    for (const arm of shuffled(arms, random)) for (let k = 0; k < WARMUPS; k++) await safeCall(holders.get(arm.key)!, { id: `warm${k}`, source: warmSource(k), mode: arm.mode })
     for (const [qi, seq] of sequences.entries()) {
       if (qi && qi % 100 === 0) log(`  ${qi}/${sequences.length} sequences`)
       for (const [si, source] of seq.steps.entries()) {
         for (const arm of shuffled(arms, random)) {
-          const base = baseOf(arm)
-          if (!gateOk(base, source)) continue
-          const r = await safeCall(holders.get(arm.key)!, { id: `${qi}:${si}`, source, mode: arm.key.endsWith('/step') ? 'agent-step' : 'render' })
-          const expected = gates.get(base.key)!.get(source)!.sha
-          if (!r.ok || (arm.adapter === 'agentic' && r.sha256 !== expected)) { drift.set(arm.key, drift.get(arm.key)! + 1); continue }
+          if (!scheduled(arm, qi, si)) continue
+          const r = await safeCall(holders.get(arm.key)!, { id: `${qi}:${si}`, source, mode: arm.mode })
+          if (!r.ok) { miss(arm.key, r.error ?? 'failed'); continue }
+          if (arm.adapter === 'agentic' && r.sha256 !== gates.get(libraryArmOf(arm).key)!.get(source)!.sha) { miss(arm.key, 'SVG differs from the gate render'); continue }
           wall.get(arm.key)![qi]![si]!.push(r.wallMs)
           cpu.get(arm.key)![qi]![si]!.push(r.cpuMs)
         }
@@ -446,57 +487,110 @@ if (SCENARIOS.includes('agent-edit-loop')) {
     }
     for (const h of holders.values()) h.w.close()
   }
+  return { arms, wall, cpu, untimed, scheduled }
+}
+const timingsResult = (t: StepTimings) => ({ wall: Object.fromEntries(t.wall), cpu: Object.fromEntries(t.cpu), untimed: Object.fromEntries([...t.untimed].map(([k, v]) => [k, Object.fromEntries(v)])) })
+
+/** The comparison tables of `group` over its common-success steps: wall and
+ * thread CPU over all families, wall per family, and each arm's timed count. */
+function stepSection(t: StepTimings, title: string, group: Arm[], note: string, seed: number) {
   // A step is common when every arm of the comparison has all rounds of it.
-  const complete = (key: string, qi: number, si: number) => wall.get(key)![qi]![si]!.length === ROUNDS
+  const complete = (key: string, qi: number, si: number) => t.wall.get(key)![qi]![si]!.length === ROUNDS
   const perDiagram = (key: string, series: Map<string, number[][][]>, keep: (qi: number, si: number) => boolean, subset: number[]) =>
     subset.map(qi => Array.from({ length: ROUNDS }, (_, r) => { const steps = sequences[qi]!.steps.map((_, si) => si).filter(si => keep(qi, si)); return steps.length ? sum(steps.map(si => series.get(key)![qi]![si]![r]!)) / steps.length : Number.NaN }).filter(Number.isFinite))
-  const section = (title: string, group: Arm[], note: string, seed: number) => {
-    line(`### ${title}`)
+  const scheduledCount = (a: Arm, family?: string) => sequences.reduce((n, s, qi) => n + (family && s.family !== family ? 0 : s.steps.filter((_, si) => t.scheduled(a, qi, si)).length), 0)
+  line(`### ${title}`)
+  line()
+  line(note)
+  line()
+  for (const [metric, series] of [['wall', t.wall], ['thread CPU', t.cpu]] as const) {
+    const keep = (qi: number, si: number) => group.every(a => complete(a.key, qi, si))
+    const subset = sequences.map((_, qi) => qi).filter(qi => sequences[qi]!.steps.some((_, si) => keep(qi, si)))
+    const steps = sum(subset.map(qi => sequences[qi]!.steps.filter((_, si) => keep(qi, si)).length))
+    line(`**All families, ${metric}** — common-success subset: ${subset.length} sequences, ${steps} steps. Item = one sequence's mean ms per step.`)
     line()
-    line(note)
+    table(COMPARE_HEAD, comparisonRows(group, new Map(group.map(a => [a.key, perDiagram(a.key, series, keep, subset)])), seed))
     line()
-    for (const [metric, series] of [['wall', wall], ['thread CPU', cpu]] as const) {
-      const keep = (qi: number, si: number) => group.every(a => complete(a.key, qi, si))
-      const subset = sequences.map((_, qi) => qi).filter(qi => sequences[qi]!.steps.some((_, si) => keep(qi, si)))
-      const steps = sum(subset.map(qi => sequences[qi]!.steps.filter((_, si) => keep(qi, si)).length))
-      line(`**All families, ${metric}** — common-success subset: ${subset.length} sequences, ${steps} steps. Item = one sequence's mean ms per step.`)
-      line()
-      table(COMPARE_HEAD, comparisonRows(group, new Map(group.map(a => [a.key, perDiagram(a.key, series, keep, subset)])), seed))
-      line()
-      if (metric !== 'wall') continue
-      line(`**Per family, wall** (common-success subset of the arms above; geomean ms per step, ratio vs AM head A, A/A beside it)`)
-      line()
-      const twinA = group.find(a => a.twin === 'A'), twinB = group.find(a => a.twin === 'B')
-      const rows: string[][] = []
-      for (const family of families) {
-        const fsub = subset.filter(qi => sequences[qi]!.family === family)
-        if (!fsub.length) { rows.push([family, '0', ...group.map(a => `— (${sequences.filter(s => s.family === family).reduce((n, s) => n + s.steps.filter(src => gateOk(baseOf(a), src)).length, 0)}/${sequences.filter(s => s.family === family).reduce((n, s) => n + s.steps.length, 0)} admitted)`), '—']); continue }
-        const vals = new Map(group.map(a => [a.key, perDiagram(a.key, series, keep, fsub)]))
-        const aa = twinA && twinB ? ratioBootstrap(vals.get(twinA.key)!, vals.get(twinB.key)!, seed + 9) : undefined
-        rows.push([family, String(fsub.length), ...group.map(a => { const g = geomean(vals.get(a.key)!.map(v => median(v))); return a === twinA || !twinA ? `${fmt(g)} ms` : `${fmt(g)} ms (×${fmtInterval(ratioBootstrap(vals.get(twinA.key)!, vals.get(a.key)!, seed + 7))})` }), aa ? fmtInterval(aa) : '—'])
-      }
-      table(['family', 'sequences', ...group.map(a => a.label), 'A/A'], rows)
-      line()
+    if (metric !== 'wall') continue
+    line(`**Per family, wall** (common-success subset of the arms above; geomean ms per step, ratio vs AM head A, A/A beside it)`)
+    line()
+    const twinA = group.find(a => a.twin === 'A'), twinB = group.find(a => a.twin === 'B')
+    const rows: string[][] = []
+    for (const family of families) {
+      const fsub = subset.filter(qi => sequences[qi]!.family === family)
+      if (!fsub.length) { rows.push([family, '0', ...group.map(a => `— (${scheduledCount(a, family)}/${sequences.reduce((n, s) => n + (s.family === family ? s.steps.length : 0), 0)} scheduled)`), '—']); continue }
+      const vals = new Map(group.map(a => [a.key, perDiagram(a.key, series, keep, fsub)]))
+      const aa = twinA && twinB ? ratioBootstrap(vals.get(twinA.key)!, vals.get(twinB.key)!, seed + 9) : undefined
+      rows.push([family, String(fsub.length), ...group.map(a => { const g = geomean(vals.get(a.key)!.map(v => median(v))); return a === twinA || !twinA ? `${fmt(g)} ms` : `${fmt(g)} ms (×${fmtInterval(ratioBootstrap(vals.get(twinA.key)!, vals.get(a.key)!, seed + 7))})` }), aa ? fmtInterval(aa) : '—'])
     }
-    line(`Admitted steps per arm (gate) and timed-call drift (an admitted step whose timed call failed or, for AM, hashed differently): ${group.map(a => `${a.label} ${sequences.reduce((n, s) => n + s.steps.filter(src => gateOk(baseOf(a), src)).length, 0)} admitted, ${drift.get(a.key)} drift`).join('; ')}.`)
+    table(['family', 'sequences', ...group.map(a => a.label), 'A/A'], rows)
     line()
   }
+  const listed = (counts: Map<string, number>) => [...counts].sort((x, y) => y[1] - x[1]).map(([r, n]) => `${n} ${r}`).join('; ') || '—'
+  line(`Timed steps per arm (a scheduled step is one the arm's gate admitted; an untimed step-round failed, or for AM hashed differently from the gate render): ${group.map(a => { const reasons = t.untimed.get(a.key)!; const full = sequences.reduce((n, s, qi) => n + s.steps.filter((_, si) => t.scheduled(a, qi, si) && complete(a.key, qi, si)).length, 0); return `${a.label} ${full}/${scheduledCount(a)} timed in every round, ${sum([...reasons.values()])} untimed step-rounds (${listed(reasons)})` }).join('; ')}.`)
+  line()
+}
+
+const admittedStep = (arm: Arm, qi: number, si: number) => gateOk(libraryArmOf(arm), sequences[qi]!.steps[si]!)
+
+// ---- scenario: agent edit loop ----------------------------------------------
+if (SCENARIOS.includes('agent-edit-loop')) {
+  await waitForQuiet('agent-edit-loop')
+  const stepArms: Arm[] = libraryArms.filter(a => a.adapter === 'agentic' && a.runtime === 'node').map(a => ({ ...a, key: `${a.key}/step`, label: `${a.label} verify+SVG+layout`, baseKey: a.key, mode: 'agent-step' }))
+  const t = await timeSteps('agent-edit-loop', [...libraryArms, ...stepArms], admittedStep, SEED * 1000)
   line('## Agent edit loop (warm persistent process)')
   line()
   line(`Each arm is a persistent process that rendered SVG for every step of every edit sequence (the first step included), after ${WARMUPS} warm-up renders of sources outside the timed set; ${ROUNDS} rounds, a fresh process per round, arms interleaved per step in a seeded shuffled order. Clocks are inside the process, around the public call only.`)
   line()
   const nodeLib = libraryArms.filter(a => a.runtime === 'node')
-  section('Node, public SVG call: all projects', nodeLib, 'AM head A and B are the same package installed twice.', SEED + 10)
+  stepSection(t, 'Node, public SVG call: all projects', nodeLib, 'AM head A and B are the same package installed twice.', SEED + 10)
   const peers = nodeLib.filter(a => a.adapter !== 'agentic')
   line('### Pairwise subsets (each peer with both AM head twins)')
   line()
-  for (const peer of peers) section(`${peer.label} vs AM head`, nodeLib.filter(a => a.twin || a === peer), `Common-success subset of ${peer.label} and the AM head twins only.`, SEED + 20)
-  section('AM Main vs AM head', nodeLib.filter(a => a.adapter === 'agentic'), 'Agentic Mermaid only: head twins and Main.', SEED + 30)
+  for (const peer of peers) stepSection(t, `${peer.label} vs AM head`, nodeLib.filter(a => a.twin || a === peer), `Common-success subset of ${peer.label} and the AM head twins only.`, SEED + 20)
+  stepSection(t, 'AM Main vs AM head', nodeLib.filter(a => a.adapter === 'agentic'), 'Agentic Mermaid only: head twins and Main.', SEED + 30)
   const bunArms = libraryArms.filter(a => a.runtime === 'bun')
-  if (bunArms.length) section('AM head under Bun (own boundary)', [...bunArms, ...nodeLib.filter(a => a.twin)].map(a => (a.runtime === 'bun' ? a : { ...a, twin: undefined })), 'The Bun twins carry their own A/A; Node head rows are listed for reference with ratios against Bun head A.', SEED + 40)
-  section('AM only: the agent\'s real step (verify + SVG + layout JSON)', stepArms, 'Agentic Mermaid only; peers have no verify or layout API. Same sequences; each arm its own process.', SEED + 50)
-  results.agentEditLoop = { wall: Object.fromEntries(wall), cpu: Object.fromEntries(cpu), drift: Object.fromEntries(drift), sequences: sequences.map(s => ({ id: s.id, family: s.family, steps: s.steps.length })) }
+  if (bunArms.length) stepSection(t, 'AM head under Bun (own boundary)', [...bunArms, ...nodeLib.filter(a => a.twin)].map(a => (a.runtime === 'bun' ? a : { ...a, twin: undefined })), 'The Bun twins carry their own A/A; Node head rows are listed for reference with ratios against Bun head A.', SEED + 40)
+  stepSection(t, 'AM only: the agent\'s real step (verify + SVG + layout JSON)', stepArms, 'Agentic Mermaid only; peers have no verify or layout API. Same sequences; each arm its own process.', SEED + 50)
+  results.agentEditLoop = { ...timingsResult(t), drift: Object.fromEntries([...t.untimed].map(([k, v]) => [k, sum([...v.values()])])), sequences: sequences.map(s => ({ id: s.id, family: s.family, steps: s.steps.length })) }
   save()
+}
+
+// ---- scenarios: AM lanes (library receipts, preview, Code Mode) ------------------
+// Each lane is one more warm call of every AM Node arm, timed by the same
+// loop: a worker per arm and lane, fresh each round. The library lanes time
+// every edit sequence; the surface lanes every SURFACE_STRIDE-th.
+interface Lane { scenario: string; mode: string; title: string; short: string; note: string; stride?: true }
+const LANES: Lane[] = [
+  { scenario: 'library-receipts', mode: 'lib-step', short: 'step', title: 'Library step, receipts not serialized', note: '`verifyMermaid`, `renderMermaidSVGWithReceipt` and `layoutMermaidWithReceipt` with the layout serialized to JSON; the receipts are computed and not read.' },
+  { scenario: 'library-receipts', mode: 'lib-receipts', short: 'step+receipts', title: 'Library step, both receipts serialized', note: 'The step above, and both receipts (render and layout) serialized to JSON, as a program reading them does.' },
+  { scenario: 'preview', mode: 'preview', short: 'preview', title: 'Preview tool', note: 'The `preview` source tool (`runSourceTool`) the MCP server and the CLI call: verdict, checks and SVG.', stride: true },
+  { scenario: 'code-mode', mode: 'local', short: 'Code Mode local', title: 'Code Mode local, plain render', note: 'A Code Mode program (verify, SVG, layout) run by `executeInSandbox`, as the local MCP server runs it; each call includes the sandbox start.', stride: true },
+  { scenario: 'code-mode', mode: 'local-receipts', short: 'Code Mode local+receipts', title: 'Code Mode local, receipt calls', note: 'As above with `renderMermaidSVGWithReceipt` and both receipts returned; each call includes the sandbox start.', stride: true },
+  { scenario: 'code-mode', mode: 'hosted', short: 'Code Mode hosted', title: 'Code Mode hosted, plain render', note: 'The same program through the hosted entry\'s runner (`runUserCode`), run in Node, not in a Worker isolate: no isolate start or transport is timed.', stride: true },
+  { scenario: 'code-mode', mode: 'hosted-receipts', short: 'Code Mode hosted+receipts', title: 'Code Mode hosted, receipt calls', note: 'As above with the receipt calls; the hosted entry run in Node, not in a Worker isolate.', stride: true },
+]
+const laneScenarios = [...new Set(LANES.map(l => l.scenario))].filter(name => SCENARIOS.includes(name))
+if (laneScenarios.length) {
+  await waitForQuiet('AM lanes')
+  const amArms = libraryArms.filter(a => a.adapter === 'agentic' && a.runtime === 'node')
+  const strided = sequences.filter((_, qi) => qi % SURFACE_STRIDE === 0)
+  line('## Agentic Mermaid lanes (warm persistent process)')
+  line()
+  line(`Each lane times one more call an agent or program makes, in a persistent Node process per arm and lane, after ${WARMUPS} warm-up calls on sources outside the timed set (each with a comment of its own); ${ROUNDS} rounds, fresh processes each round, arms interleaved per step in a seeded shuffled order. The clock is inside the process around the call alone. A step is timed when the call returns an SVG equal to the arm's gate render; any other step-round is counted with its reason. The library lanes use every edit sequence; preview and Code Mode every ${SURFACE_STRIDE === 1 ? '' : `${SURFACE_STRIDE === 2 ? '2nd' : SURFACE_STRIDE === 3 ? '3rd' : `${SURFACE_STRIDE}th`} `}sequence (${strided.length} sequences, ${sum(strided.map(s => s.steps.length))} steps). Peers have no such calls.`)
+  line()
+  results.lanes = {}
+  for (const [index, lane] of LANES.entries()) {
+    if (!laneScenarios.includes(lane.scenario)) continue
+    const arms: Arm[] = amArms.map(a => {
+      if (lane.mode !== 'lib-step' && lane.mode !== 'lib-receipts' && !a.surfaceBundle) throw new Error(`${a.key} has no surface bundle`)
+      return { ...a, key: `${a.key}/${lane.mode}`, label: `${a.label} ${lane.short}`, baseKey: a.key, mode: lane.mode, ...(lane.mode.startsWith('lib-') ? {} : { surface: a.surfaceBundle }) }
+    })
+    const t = await timeSteps(lane.title, arms, (arm, qi, si) => (!lane.stride || qi % SURFACE_STRIDE === 0) && admittedStep(arm, qi, si), SEED * 5000)
+    stepSection(t, lane.title, arms, lane.note, SEED + 70 + index)
+    ;(results.lanes as Record<string, unknown>)[lane.mode] = timingsResult(t)
+    save()
+  }
 }
 
 // ---- scenario: MCP -----------------------------------------------------------
