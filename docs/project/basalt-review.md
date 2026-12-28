@@ -4303,7 +4303,7 @@ New: agent-step's fix for the byte-limit blocker (f3a8bc2fe: before keeping, `ve
 - Suggested change: exit 2 without the reference unless `--no-mermaid` is given; count a new refusal of an unmutated real diagram that base draws as an invariant break either way; add a crash class (render throws a non-refusal, `verify` throws or reports `INTERNAL_ERROR`/`RENDER_FAILED` where the render draws), split new / also on base; compare the class's reason as well as its name.
 - How to confirm: the fake-candidate run exits non-zero without the reference; a scratch candidate whose `verifyMermaid` throws for one family exits 1 with the crash class non-empty.
 
-Response:
+Response: fixed on basalt/reader-diff. Without the reference the run exits 2 unless `--no-mermaid` is given; `real-drew-refused` (an unmutated real diagram base draws, candidate refuses) is invariant with or without Mermaid; a `crash` class (render throws an engine error by the checkout's own `renderErrorOrigin`, verify or the round trip throws, verify reports `INTERNAL_ERROR`, or `RENDER_FAILED` while the render draws) is split new / also on base / fixed; the split compares class and reason. The pie fake candidate exits 2 without the reference and 1 with `--no-mermaid` (`real-drew-refused` 2) or the reference; a fake whose `verifyMermaid` throws for Sankey exits 1 (`crash new` 28, 8 unmutated real diagrams); base = candidate = b473af37a, all families, count 200, exits 0 with the reference (`crash also on base` 8: an Agentflow render TypeError on 7 mutants, a Swimlane RENDER_FAILED while drawing on 1).
 
 ### R45-2. Minor. Under `layoutSafety: 'strict'` or `certify: true`, `verify` keeps an SVG and a layout entry no request can use
 
@@ -4322,5 +4322,49 @@ Response:
 - Evidence: the internal `verifyMermaid` records no cache events, the library one records `graphical-output:store` and `layout-output:store` (Reviewer A's `/tmp/claude-0/s/930823238241/scratchpad/review/a/r45/internal.ts`; integrator: the import is at line 19). Reviewer B dropped `padding` from `verify`'s SVG key in a scratch copy: `verify` with `padding: 120` then a plain SVG is served verify's 2,663 bytes against a cold 2,655, and the property test still passes with either import (`/tmp/claude-0/s/930823238241/scratchpad/review/b/r45/alt2`).
 - Suggested change: add a step "`verify` with X, then SVG or layout with Y, Y differing from X in one option", using the library entry, run in a child process without the assertions switch (or a table row in `output-cache.test.ts` per key term).
 - How to confirm: with `padding` dropped from `retainVerifiedSvg`'s key, the new step fails; it passes with the key intact.
+
+Response:
+
+## Round 46 — 2026-12-28: 3997a8480 (unmerged basalt/agent-step 12ed1a767 with basalt-backend 412db1818), against 92e29881c
+
+New since round 45: its responses: `verify` keeps nothing for a request that asks for its certificate (df5eebd1b, `requestAsksCertification`), the cache property through the library `verify` with a step one option away (12ed1a767), and `reader-diff` failing without Mermaid, on newly refused real diagrams and on crashes (412db1818). Both reviewers found sound: `requestAsksCertification` equals the strict and plan-certify terms of `certificationAsked`, so no certification answer changed and no request that asks a certificate is served a kept entry; the child process runs without Scene assertions and with the run's seed; `reader-diff` exits 2 without the reference and `real-drew-refused` holds without Mermaid. Six findings were proposed; all survived cross-examination and the integrator's check, merged into four.
+
+### R46-1. Important. `reader-diff`'s crash class misses serializer and facts crashes on refused sources, and Basalt's own invariant failures
+
+- Where (3997a8480): `eval/basalt/ci/reader-diff.ts:140` and `:145` (`roundTrip` catches a `serializeMermaid` or `describeMermaidFacts` throw and returns `ok: false` without `threw`), `:340` (the crash list), `:343` (round trip judged only when the render draws), `:94` and `:337` (a render throw is a crash only when `renderErrorOrigin` says `engine`); `src/agent/error-origin.ts:9-12` (a plain `Error` is the source's).
+- Claim: a serializer or facts crash on a source the typed parse accepts and the render refuses is reported nowhere, and such sources are common among mutants. Separately, Basalt states its invariants as plain `Error` (24 sites in `src/basalt`, e.g. "Direct kernel omitted an authored node"), which the origin rule and `verify` (`RENDER_FAILED`, origin source) attribute to the author, so a candidate that trips one passes unless an unmutated real diagram or a Mermaid-accepted mutant is refused.
+- Evidence: a fake candidate whose `serializeMermaid` throws `TypeError` where the written text's render refuses (`/tmp/claude-0/s/930823238241/scratchpad/review/a/r46/fake`): exit 0 at count 30 (Reviewer A; 643 rows "serialize throws") and at count 10 (integrator's run); with `threw: true` on both catches, `crash new: 643`. A fake throwing that Basalt message as plain `Error` on wide-character Flowchart mutants exits 0; as `TypeError`, exit 1 with `crash new: 6` (`/tmp/claude-0/s/930823238241/scratchpad/review/b/r46/fake-plain`, `fake-type`). No real diagram or generated mutant hits one of the 24 Basalt throws today (cross-examination: 0 of 2,728 refused sources).
+- Suggested change: `threw: true` on the two internal round-trip catches; Basalt's invariant throws use one error class that `ORIGINS` maps to `engine`, which fixes `verify`'s attribution and the crash class together.
+- How to confirm: both fake candidates exit 1 with `crash new` non-empty; base = candidate still exits 0; a row in the error-origin test classifies a Basalt invariant throw as `engine` and `verify` reports `INTERNAL_ERROR` for it.
+
+Response:
+
+### R46-2. Minor. `verify` with `certify: true` no longer keeps entries that a following ordinary request reads
+
+- Where (3997a8480): `src/agent/verify.ts:440-448` (the guard and its comment), `src/shared/certification-ask.ts:36-38`, `src/__tests__/output-cache.test.ts:102-108`.
+- Claim: `certify` is a control option outside `renderOptions` (`render-contract.ts:93`), so the output-cache keys of `verify {certify: true}` and a following SVG or layout request without it are equal. At 92e29881c that follower read `verify`'s entries; now it lays out and draws again. The comment's "would never read them" holds for `layoutSafety: 'strict'`, which is in the key, not for `certify`. No output is wrong. R45-2's claim was wrong for `certify`, and so was Reviewer A's round-46 "no ordinary request loses its keep", which A withdrew in cross-examination.
+- Evidence: `verify {certify:true}`, then `renderMermaidSVG(src)`, then `layoutMermaidWithReceipt(src)`, Scene assertions off (integrator's run of `/tmp/claude-0/s/930823238241/scratchpad/review/b/r46/certkeep.ts`): 92e29881c stores two entries, SVG hit, layout hit; 3997a8480 stores nothing, SVG miss and store, layout miss and store.
+- Suggested change: guard on `layoutSafety === 'strict'` only and fix the comment; a certify follower still misses the uncertified entry and replaces it, as before.
+- How to confirm: the `certify` row of `output-cache.test.ts` with SVG and layout steps run without `certify`, expecting hits; it fails at 3997a8480.
+
+Response:
+
+### R46-3. Minor. The cache property catches a missing key term only by sampling luck, and its counterexamples do not replay
+
+- Where (3997a8480): `src/__tests__/helpers/output-cache-soundness.ts:35-37` (the final pair samples one axis and value), `:56-75` (no per-case isolation), `src/__tests__/property-output-cache-soundness.test.ts:24` (`numRuns: 40`).
+- Claim: each run tests one axis and value after `verify(first)`, so at the pinned seed some single key-term mutations pass outright, and many of those it catches are caught through entries earlier runs left in the process-wide cache, so the shrunk counterexample does not contain the dropped term and `{seed, path}` replays as a pass.
+- Evidence: in `/tmp/claude-0/s/930823238241/scratchpad/review/a/r46/mut`, dropping `padding` from the layout key, or `nodeSpacing` from the SVG key, passes both tests (2 pass) at the pinned seed while a direct probe finds 5 and 14 families served wrong; `MUT_LAYOUT=padding` passes seeds 1-8 and is caught at 200 runs (Reviewer A; Reviewer B reran both: 2 pass). Reviewer B's `svgmut` fails at a counterexample that sets no `padding` and replays as a pass (`/tmp/claude-0/s/930823238241/scratchpad/review/b/r46/replay.ts`).
+- Suggested change (agreed in cross-examination): a per-case nonce line (`%% case <n>`) in the property's source, so each case is self-contained and replays; and one deterministic table in `output-cache.test.ts` that, for each key term, runs `verify` with it set and then SVG and layout JSON with only that term changed, each against a cold render, on Flowchart and one non-graph family. The property keeps the job of catching terms nobody listed.
+- How to confirm: with each of the four scratch mutations the table fails; with `padding` dropped from the SVG key the property's printed `{seed, path}` fails when replayed in a fresh process.
+
+Response:
+
+### R46-4. Minor. `fewer-texts-than-mermaid` uses the candidate's text count as its reason, so an improvement is reported as new
+
+- Where (3997a8480): `eval/basalt/ci/reader-diff.ts:347` (reason `${render.texts}`), compared at `:451`.
+- Claim: a candidate that restores one label of an old finding (base 2 texts, candidate 3, Mermaid 4), or adds any non-empty `<text>`, turns it into `fewer-texts-than-mermaid new` and fails the run. Losses are already caught by `fewer-texts-than-base`. A false failure, not a missed break.
+- Evidence: base = candidate with the reference lists `official/block:block.md#4` (2 texts against Mermaid's 4) as also on base (Reviewer A's run); the flip follows from the key at `:451` (code reading, both reviewers).
+- Suggested change: give the class an empty reason, or call it new only when the candidate's count is below the base's.
+- How to confirm: a fake candidate that adds one `<text>` to block output exits 1 now and 0 after the change.
 
 Response:

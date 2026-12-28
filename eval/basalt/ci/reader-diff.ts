@@ -1,14 +1,15 @@
 // Reader/writer differential: a base checkout against a candidate checkout over
 // mutated real diagrams, with Mermaid 12.2.0 as the third reader.
 // Usage: bun eval/basalt/ci/reader-diff.ts --base <checkout> --candidate <checkout>
-//          [--family <id>|all] [--count N] [--seed S] [--json] [--mermaid-reference <dir>]
+//          [--family <id>|all] [--count N] [--seed S] [--json] [--mermaid-reference <dir> | --no-mermaid]
 //   --family    a family id (mindmap, flowchart, ...) or all (default all)
 //   --count     mutated sources per family (default 200); the family's unmutated
 //               real diagrams are always checked as well
 //   --seed      mutation seed (default 1); a seed gives the same sources every run
 //   --mermaid-reference  the pinned reference install (default $MERMAID_REFERENCE_DIR,
 //               else ../mermaid-reference beside this checkout; `bun run reference:mermaid`
-//               installs it). Without it the Mermaid columns are left out.
+//               installs it). Without it the run stops (exit 2) unless --no-mermaid
+//               is given, which leaves the Mermaid columns out.
 // Each checkout needs node_modules (a symlink to the main checkout's is enough).
 //
 // Run it before pushing a change to how a family's source is read or written. The
@@ -23,21 +24,28 @@
 // again: same facts, and Mermaid reads the written text); and Mermaid's parse
 // verdict and label count.
 //
-// Classes (* = invariant). Two compare the checkouts directly:
-//   * drew-refused-mermaid-accepts   base draws, candidate refuses, Mermaid reads it
+// Classes (* = invariant). Some compare the checkouts directly:
+//   * real-drew-refused              base draws an unmutated real diagram, candidate
+//                                     refuses it (Mermaid is not needed to call that loss)
+//   * drew-refused-mermaid-accepts   base draws a mutant, candidate refuses, Mermaid reads it
 //     drew-refused                    the same where Mermaid rejects it or was not asked
 //   * fewer-texts-than-base           both draw, the candidate fewer text labels
 //     svg-differs                     both draw, different SVG
-// Three are found on each checkout alone, and split by where they occur:
-// `new` (candidate only), `also on base` (both: present before the change) and
-// `fixed` (base only):
+// The others are found on each checkout alone, and split by where they occur:
+// `new` (candidate only, or with a reason base does not give for that source),
+// `also on base` (both, same reason: present before the change) and `fixed`
+// (base only):
+//   * crash                           the render throws an engine error (the
+//                                     checkout's own renderErrorOrigin), verify or the
+//                                     round trip throws, verify reports INTERNAL_ERROR,
+//                                     or RENDER_FAILED while the render draws
 //   * unwarned-mermaid-rejection      draws, Mermaid rejects, verify names no
 //                                     UNSUPPORTED_SYNTAX
 //   * fewer-texts-than-mermaid        draws fewer text labels than Mermaid parses (sideFindings)
 //   * round-trip                      draws, but the typed round trip breaks
 // The run exits 1 when an invariant class comparing the checkouts, or the `new`
 // part of one found alone, is non-empty; `also on base` and `fixed` are reported
-// only. Each class reports its count, how many unmutated real diagrams it holds,
+// only. Usage errors and a missing reference exit 2. Each class reports its count, how many unmutated real diagrams it holds,
 // and up to five examples, shortest first.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -58,10 +66,12 @@ const own = async () => ({
 // global state. It reads sources and writes one outcome per source.
 
 interface Drawn { svg: string; texts: number }
-interface Refused { error: string; message: string }
+/** `engine`: the checkout's own error-origin rule blames our code, not the source. */
+interface Refused { error: string; message: string; engine?: boolean }
 type Render = Drawn | Refused
-interface RoundTrip { ok: boolean; reason?: string; written?: string }
-interface Outcome { render: Render; verify: string[]; roundTrip: RoundTrip }
+interface RoundTrip { ok: boolean; reason?: string; written?: string; threw?: boolean }
+/** `verifyThrew`: verify threw instead of reporting; `verify` is then empty. */
+interface Outcome { render: Render; verify: string[]; verifyThrew?: string; roundTrip: RoundTrip }
 
 const drew = (render: Render): render is Drawn => 'svg' in render
 
@@ -78,6 +88,12 @@ const errorCode = (error: unknown): Refused => {
 async function worker(root: string, input: string, output: string): Promise<void> {
   const { renderMermaidSVG } = await import(`${root}/src/index.ts`)
   const api = await import(`${root}/src/agent/index.ts`)
+  // Which errors are ours: the checkout's own rule where it has one, else the
+  // runtime classes that rule names.
+  const originFile = `${root}/src/agent/error-origin.ts`
+  const engine: (error: unknown) => boolean = existsSync(originFile)
+    ? (origin => (error: unknown) => origin(error) === 'engine')((await import(originFile)).renderErrorOrigin)
+    : (error: unknown) => error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError
   const sources = JSON.parse(readFileSync(input, 'utf8')) as string[]
   const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
   const out: Outcome[] = sources.map(source => {
@@ -85,10 +101,18 @@ async function worker(root: string, input: string, output: string): Promise<void
     try {
       const svg = renderMermaidSVG(source)
       render = { svg: hash(svg), texts: textCount(svg) }
-    } catch (error) { render = errorCode(error) }
-    let verify: string[]
-    try { verify = [...new Set<string>(api.verifyMermaid(source).warnings.map((warning: { code: string }) => warning.code))] } catch (error) { verify = [`THREW ${errorCode(error).error}`] }
-    return { render, verify, roundTrip: roundTrip(api, source) }
+    } catch (error) { render = { ...errorCode(error), engine: engine(error) } }
+    let verify: string[] = [], verifyThrew: string | undefined
+    try { verify = [...new Set<string>(api.verifyMermaid(source).warnings.map((warning: { code: string }) => warning.code))] } catch (error) {
+      const { error: name, message } = errorCode(error)
+      verifyThrew = `${name}: ${message}`
+    }
+    let trip: RoundTrip
+    try { trip = roundTrip(api, source) } catch (error) {
+      const { error: name, message } = errorCode(error)
+      trip = { ok: false, reason: `throws ${name}: ${message}`, threw: true }
+    }
+    return { render, verify, ...verifyThrew === undefined ? {} : { verifyThrew }, roundTrip: trip }
   })
   writeFileSync(output, JSON.stringify(out))
 }
@@ -273,11 +297,11 @@ interface Row {
 }
 
 type Side = 'base' | 'candidate'
-const PAIR_CLASSES = ['drew-refused-mermaid-accepts', 'fewer-texts-than-base', 'drew-refused', 'svg-differs'] as const
-const SIDE_CLASSES = ['unwarned-mermaid-rejection', 'fewer-texts-than-mermaid', 'round-trip'] as const
+const PAIR_CLASSES = ['real-drew-refused', 'drew-refused-mermaid-accepts', 'fewer-texts-than-base', 'drew-refused', 'svg-differs'] as const
+const SIDE_CLASSES = ['crash', 'unwarned-mermaid-rejection', 'fewer-texts-than-mermaid', 'round-trip'] as const
 type PairClass = typeof PAIR_CLASSES[number]
 type SideClass = typeof SIDE_CLASSES[number]
-const INVARIANT = new Set<string>(['drew-refused-mermaid-accepts', 'fewer-texts-than-base', ...SIDE_CLASSES])
+const INVARIANT = new Set<string>(['real-drew-refused', 'drew-refused-mermaid-accepts', 'fewer-texts-than-base', ...SIDE_CLASSES])
 
 function option(args: string[], name: string): string | undefined {
   const at = args.indexOf(name)
@@ -291,7 +315,7 @@ function pairFindings(row: Row): Array<[PairClass, string]> {
   const out: Array<[PairClass, string]> = []
   const base = row.base.render, cand = row.candidate.render
   const mermaid = row.mermaid ? (row.mermaid.ok ? 'Mermaid reads it' : `Mermaid rejects it: ${row.mermaid.error}`) : 'Mermaid not asked'
-  if (drew(base) && !drew(cand)) out.push([row.mermaid?.ok ? 'drew-refused-mermaid-accepts' : 'drew-refused', `candidate ${cand.error}: ${cand.message}; ${mermaid}`])
+  if (drew(base) && !drew(cand)) out.push([row.real ? 'real-drew-refused' : row.mermaid?.ok ? 'drew-refused-mermaid-accepts' : 'drew-refused', `candidate ${cand.error}: ${cand.message}; ${mermaid}`])
   if (drew(base) && drew(cand) && base.svg !== cand.svg) out.push(['svg-differs', `texts ${base.texts} -> ${cand.texts}`])
   if (drew(base) && drew(cand) && cand.texts < base.texts) out.push(['fewer-texts-than-base', `${cand.texts} texts, base ${base.texts}; ${codes(row.candidate)}`])
   return out
@@ -306,18 +330,26 @@ function pairFindings(row: Row): Array<[PairClass, string]> {
  * <text> would always count short. So it applies only to mutants of a real
  * diagram that meets it unmutated on the same checkout, and is skipped where
  * Mermaid rejects the source. */
-function sideFindings(row: Row, side: Side, parentMeets: boolean): Array<[SideClass, string]> {
-  const out: Array<[SideClass, string]> = []
+function sideFindings(row: Row, side: Side, parentMeets: boolean): Array<[SideClass, string, string]> {
+  const out: Array<[SideClass, string, string]> = []
   const outcome = row[side], render = outcome.render
+  const crashes = [
+    ...!drew(render) && render.engine ? [`render throws ${render.error}: ${render.message}`] : [],
+    ...outcome.verifyThrew === undefined ? [] : [`verify throws ${outcome.verifyThrew}`],
+    ...outcome.verify.filter(code => code === 'INTERNAL_ERROR' || (code === 'RENDER_FAILED' && drew(render))).map(code => `verify reports ${code}${drew(render) ? ' while the render draws' : ''}`),
+    ...outcome.roundTrip.threw ? [`round trip ${outcome.roundTrip.reason}`] : [],
+  ]
+  if (crashes.length) out.push(['crash', crashes.join('; '), crashes.join('; ')])
   if (!drew(render)) return out
-  if (row.mermaid && !row.mermaid.ok && !outcome.verify.includes('UNSUPPORTED_SYNTAX')) out.push(['unwarned-mermaid-rejection', `Mermaid rejects it: ${row.mermaid.error}; ${codes(outcome)}`])
+  // A verify that threw is a crash above, not a silence.
+  if (row.mermaid && !row.mermaid.ok && outcome.verifyThrew === undefined && !outcome.verify.includes('UNSUPPORTED_SYNTAX')) out.push(['unwarned-mermaid-rejection', '', `Mermaid rejects it: ${row.mermaid.error}; ${codes(outcome)}`])
   const labels = row.mermaid?.ok ? row.mermaid.labels : undefined
-  if (labels !== undefined && parentMeets && render.texts < labels) out.push(['fewer-texts-than-mermaid', `${render.texts} texts, Mermaid ${labels} labels; ${codes(outcome)}`])
+  if (labels !== undefined && parentMeets && render.texts < labels) out.push(['fewer-texts-than-mermaid', `${render.texts}`, `${render.texts} texts, Mermaid ${labels} labels; ${codes(outcome)}`])
   // Writing must be valid Mermaid; judged only where Mermaid reads the
   // authored source, since a verbatim writer may keep what Mermaid rejects.
   const trip = outcome.roundTrip, written = row.written[side]
-  if (!trip.ok) out.push(['round-trip', `${trip.reason}${trip.written === undefined ? '' : `\n--- written ---\n${trip.written}`}`])
-  else if (written && !written.ok) out.push(['round-trip', `Mermaid rejects the written text: ${written.error}\n--- written ---\n${trip.written}`])
+  if (!trip.ok && !trip.threw) out.push(['round-trip', trip.reason!, `${trip.reason}${trip.written === undefined ? '' : `\n--- written ---\n${trip.written}`}`])
+  else if (trip.ok && written && !written.ok) out.push(['round-trip', `Mermaid rejects the written text: ${written.error}`, `Mermaid rejects the written text: ${written.error}\n--- written ---\n${trip.written}`])
   return out
 }
 
@@ -336,13 +368,19 @@ async function main(): Promise<number> {
   }
   const base = option(args, '--base'), candidate = option(args, '--candidate')
   if (!base || !candidate) {
-    console.error('usage: bun eval/basalt/ci/reader-diff.ts --base <checkout> --candidate <checkout> [--family <id>|all] [--count N] [--seed S] [--json] [--mermaid-reference <dir>]')
+    console.error('usage: bun eval/basalt/ci/reader-diff.ts --base <checkout> --candidate <checkout> [--family <id>|all] [--count N] [--seed S] [--json] [--mermaid-reference <dir> | --no-mermaid]')
     return 2
   }
   const family = option(args, '--family') ?? 'all', count = Number(option(args, '--count') ?? 200), seed = Number(option(args, '--seed') ?? 1)
-  const json = args.includes('--json')
+  const json = args.includes('--json'), noMermaid = args.includes('--no-mermaid')
   const referenceDir = resolve(option(args, '--mermaid-reference') ?? process.env.MERMAID_REFERENCE_DIR ?? join(import.meta.dir, '../../../../mermaid-reference'))
   const started = performance.now()
+  // Without Mermaid three classes cannot be found, so a missing reference stops the run.
+  const haveMermaid = existsSync(join(referenceDir, 'node_modules/mermaid'))
+  if (!haveMermaid && !noMermaid) {
+    console.error(`reader-diff: no Mermaid reference at ${referenceDir}. Run \`bun run reference:mermaid\`, set MERMAID_REFERENCE_DIR or pass --mermaid-reference; --no-mermaid runs without it.`)
+    return 2
+  }
 
   // Inputs: every real diagram of the chosen families, then `count` mutants each.
   const { detectRegisteredFamilyFromFirstLine, matchMermaidFrontmatter, mermaidFirstLine, realDiagrams } = await own()
@@ -379,7 +417,7 @@ async function main(): Promise<number> {
   }
   const half = Math.ceil(inputs.length / 2)
   // Mermaid reads the sources while the checkouts render them.
-  const mermaid = existsSync(join(referenceDir, 'node_modules/mermaid')) ? await mermaidReader(referenceDir) : undefined
+  const mermaid = haveMermaid && !noMermaid ? await mermaidReader(referenceDir) : undefined
   const verdicts = mermaid ? Promise.all(inputs.map(input => mermaid.read(input.family, input.source))) : undefined
   const [base1, base2, candidate1, candidate2] = await Promise.all([run(base, 'base', 0, half), run(base, 'base', half, inputs.length), run(candidate, 'candidate', 0, half), run(candidate, 'candidate', half, inputs.length)])
   const baseOut = [...base1, ...base2], candidateOut = [...candidate1, ...candidate2]
@@ -409,13 +447,13 @@ async function main(): Promise<number> {
   const add = (name: string, found: Found) => classes.set(name, [...classes.get(name) ?? [], found])
   for (const row of rows) {
     for (const [name, detail] of pairFindings(row)) add(name, { row, detail })
-    const before = new Map(sideFindings(row, 'base', meetsOn.base.get(row.parent) ?? false))
-    const after = new Map(sideFindings(row, 'candidate', meetsOn.candidate.get(row.parent) ?? false))
-    for (const name of SIDE_CLASSES) {
-      const was = before.get(name), is = after.get(name)
-      if (is !== undefined) add(was === undefined ? `${name} new` : `${name} also on base`, { row, detail: is })
-      else if (was !== undefined) add(`${name} fixed`, { row, detail: was })
-    }
+    // A finding is the same on both checkouts when its class and reason are.
+    const key = ([name, reason]: [SideClass, string, string]) => `${name}\0${reason}`
+    const before = sideFindings(row, 'base', meetsOn.base.get(row.parent) ?? false)
+    const after = sideFindings(row, 'candidate', meetsOn.candidate.get(row.parent) ?? false)
+    const was = new Set(before.map(key)), is = new Set(after.map(key))
+    for (const finding of after) add(`${finding[0]} ${was.has(key(finding)) ? 'also on base' : 'new'}`, { row, detail: finding[2] })
+    for (const finding of before) if (!is.has(key(finding))) add(`${finding[0]} fixed`, { row, detail: finding[2] })
   }
   const seconds = (performance.now() - started) / 1000
 
@@ -423,7 +461,7 @@ async function main(): Promise<number> {
   const report = {
     base: resolve(base), candidate: resolve(candidate), family, count, seed,
     sources: rows.length, real: rows.filter(row => row.real).length,
-    mermaid: mermaid ? referenceDir : `not found at ${referenceDir}: run \`bun run reference:mermaid\` or set MERMAID_REFERENCE_DIR; Mermaid columns left out`,
+    mermaid: mermaid ? referenceDir : '--no-mermaid: Mermaid columns left out',
     seconds: Math.round(seconds * 10) / 10,
     classes: names.map(name => {
       const found = classes.get(name) ?? []
