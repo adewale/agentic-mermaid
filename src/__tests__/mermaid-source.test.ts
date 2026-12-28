@@ -208,7 +208,7 @@ describe('normalizeMermaidSource', () => {
 
   it('owns universal accessibility grammar and preserves family suffixes', () => {
     const normalized = normalizeMermaidSource(`flowchart TD
-  accTitle Accessible graph
+  accTitle: Accessible graph
   accDescr: {
     First line
     Second line

@@ -390,6 +390,11 @@ read **Breaking changes** before upgrading.
   an unquoted `accTitle` or `accDescr` that Mermaid reads as an accessibility
   line.
 
+- **`accTitle` and `accDescr` need their colon.** A line such as
+  `accTitle --> C` lost its content in most families: ours read it as the
+  accessible title. It now draws what Mermaid draws. `accTitle Sales`, with no
+  colon, is no longer an accessible title; write `accTitle: Sales`.
+
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
   ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a

@@ -148,7 +148,7 @@ const DIRECTIVE_RES = {
 // reads what follows as the next statement (a task whose label starts with
 // the `;`). A todayMarker's CSS keeps its `;`.
 const SEMICOLON_DIRECTIVE_RE = /^(?:dateFormat|axisFormat|tickInterval|excludes|includes)\s/i
-const FREE_TEXT_STATEMENT_RE = /^(?:title|section|click|todayMarker|weekday|weekend|acc(?:Title|Descr))\b/i
+const FREE_TEXT_STATEMENT_RE = /^(?:(?:title|section|click|todayMarker|weekday|weekend)\b|acc(?:Title\s*:|Descr\s*[:{]))/i
 
 /** Where `;` ends the statement on `line`, or -1. */
 function ganttSemicolonEnd(line: string): number {

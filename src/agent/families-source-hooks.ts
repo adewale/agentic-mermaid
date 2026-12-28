@@ -935,8 +935,8 @@ function extractXyChartLabels(source: string): ExtractedLabel[] {
         }
         continue
       }
-      if ((m = raw.match(/^accTitle\s*:?\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
-      else if ((m = raw.match(/^accDescr\s*:?\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
+      if ((m = raw.match(/^accTitle\s*:\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
+      else if ((m = raw.match(/^accDescr\s*:\s*(.+)$/i))) out.push({ text: m[1]!.trim(), target })
       // All quoted strings, including escaped quote/backslash pairs.
       for (const q of quotedLabelMatches(raw)) out.push({ text: q, target })
       const title = raw.match(/^title\s+(.+)$/i)

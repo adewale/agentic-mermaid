@@ -197,6 +197,7 @@ describe('ER source Mermaid rejects, read generously', () => {
     'erDiagram\n  A ||--o{ B : oneself',
     'erDiagram\n  A ||--o{ B : #35;x',
     'erDiagram\n  accTitle[x]\n  A ||--|| "accTitle" : accDescr',
+    'erDiagram\n  accTitle ||--|| C : "accTitle: x"\n  D:::accDescr',
   ])('%j has nothing to report', async source => {
     await expectParity(source)
     expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'UNSUPPORTED_SYNTAX')).toEqual([])

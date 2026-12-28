@@ -428,10 +428,11 @@ function arrowForRelation(relation: ClassRelation): string {
 
 function quoteIfNeeded(id: string): string {
   // Mermaid reads `call` before a blank as a callback where a statement starts.
-  if (/^[\w$]+$/.test(id) && id !== 'call' && supportedRelationEndpoint(id, id)) {
+  // It reads `accTitle` and `accDescr` before a `:` as an accessibility line.
+  if (/^[\w$]+$/.test(id) && !/^(?:call|accTitle|accDescr)$/i.test(id) && supportedRelationEndpoint(id, id)) {
     const relation = `${id} -- __endpoint`
     const statements = readClassStatements([id, relation]).statements
-    if (parseAccessibilityDirective([relation], 0) === null && statements[0]?.value.kind !== 'header' && statements[1]?.value.kind === 'relationship') return id
+    if (statements[0]?.value.kind !== 'header' && statements[1]?.value.kind === 'relationship') return id
   }
   return `\`${id}\``
 }

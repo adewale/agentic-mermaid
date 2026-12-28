@@ -3,6 +3,7 @@ import fc from 'fast-check'
 import { fcParameters } from './helpers/fc-parameters.ts'
 import { BUILTIN_FAMILY_METADATA, getFamily } from '../agent/families.ts'
 import { replaceFamilyForTest } from '../agent/family-registry.ts'
+import { parseRegisteredMermaid, renderMermaidSVG, serializeMermaid, verifyMermaid } from '../agent/index.ts'
 import { renderMermaidPNG } from '../agent/png.ts'
 import type { DiagramKind } from '../agent/types.ts'
 import { DEFAULT_ARCHITECTURE_VISUAL } from '../architecture/config.ts'
@@ -695,10 +696,40 @@ xychart-beta
     expect(receipt.chunks.indexOf('cICP')).toBeLessThan(receipt.chunks.indexOf('IDAT'))
   })
 
-  test('the universal source envelope accepts both compact and spaced accessibility syntax', () => {
-    const compact = normalizeMermaidSource('flowchart LR\n  accTitle:Compact title\n  accDescr:Compact description\n  A --> B')
-    const spaced = normalizeMermaidSource('flowchart LR\n  accTitle Spaced title\n  accDescr Spaced description\n  A --> B')
-    expect(compact.accessibility).toEqual({ title: 'Compact title', descr: 'Compact description' })
-    expect(spaced.accessibility).toEqual({ title: 'Spaced title', descr: 'Spaced description' })
+  test('the universal source envelope reads accessibility lines with or without a blank after the colon', () => {
+    for (const blank of ['', ' ']) {
+      const { accessibility } = normalizeMermaidSource(`flowchart LR\n  accTitle:${blank}A title\n  accDescr :${blank}A description\n  A --> B`)
+      expect(accessibility).toEqual({ title: 'A title', descr: 'A description' })
+    }
+  })
+
+  // Mermaid 12.2.0 needs the colon, so it draws each of these words.
+  test.each([
+    ['flowchart TD\nA --> B\naccTitle --> C', 'accTitle'],
+    ['flowchart TD\nA -->\naccDescr', 'accDescr'],
+    ['swimlane-beta\nsubgraph L\naccTitle --> B\nend', 'accTitle'],
+    ['agentflow-beta\nA[a] --> B[b]\naccTitle --> B', 'accTitle'],
+    ['usecase-beta\nactor A\naccTitle --> A', 'accTitle'],
+    ['erDiagram\naccTitle ||--|| C : x', 'accTitle'],
+    ['stateDiagram-v2\naccDescr --> C', 'accDescr'],
+    ['classDiagram\naccTitle <|-- C', 'accTitle'],
+    ['sequenceDiagram\naccTitle ->> B: yo', 'accTitle'],
+    ['timeline\naccDescr Sales : e', 'accDescr Sales'],
+    ['journey\naccTitle Sales: 3: Me', 'accTitle Sales'],
+    ['gantt\ndateFormat YYYY-MM-DD\naccTitle Sales :b, 2024-01-02, 1d', 'accTitle Sales'],
+    ['quadrantChart\naccTitle Sales: [0.3, 0.4]', 'accTitle Sales'],
+    ['block-beta\naccTitle Sales', 'accTitle'],
+    ['mindmap\n  root\n    accTitle Sales', 'accTitle Sales'],
+    ['kanban\n  Todo\n    accDescr Sales', 'accDescr Sales'],
+    ['sankey-beta\naccTitle Sales,B,2', 'accTitle Sales'],
+    ['treeView-beta\naccTitle Sales', 'accTitle Sales'],
+    ['ishikawa-beta\nRoot\n  accDescr Sales', 'accDescr Sales'],
+  ])('%j draws "%s" and gives it no other meaning', (source, name) => {
+    const drawn = (text: string): string => renderMermaidSVG(text).replace(/<(title|desc)\b[^>]*>[^<]*<\/\1>/g, '').replace(/<[^>]*>/g, '')
+    expect(drawn(source)).toContain(name)
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(drawn(serializeMermaid(parsed.value))).toContain(name)
   })
 })

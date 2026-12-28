@@ -390,7 +390,7 @@ describe('registered family public layout and verify APIs', () => {
     try {
       observed = undefined
       const parsed = parseRegisteredMermaid(`sharedAccessibilityDiagram
-  accTitle Shared title
+  accTitle: Shared title
   accDescr {
     Shared description
   }

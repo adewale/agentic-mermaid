@@ -12,7 +12,7 @@ import type {
   XYChartSeries,
   XYChartTheme,
 } from './types.ts'
-import { parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
+import { ACCESSIBILITY_LINE, parseAccessibilityDirective, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { splitCssColorList } from '../shared/css-color.ts'
 import { encodeMermaidEntities } from '../shared/mermaid-entities.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
@@ -737,7 +737,7 @@ function expandXYChartStatements(lines: string[], strict: boolean, starts?: numb
 
     // Mermaid's XYChart grammar ends a statement at a `%%` comment; only
     // accessibility text reads it as text.
-    const accessibility = /^acc(?:Title|Descr)\b/i.test(line)
+    const accessibility = ACCESSIBILITY_LINE.test(line)
     if (!accessibility) {
       // A double-quoted string runs to its closing quote across line breaks,
       // which it keeps.
