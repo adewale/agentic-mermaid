@@ -386,7 +386,8 @@ read **Breaking changes** before upgrading.
   `"end" ||--|| C` as `end ||--|| C`, which Mermaid rejects, and
   `"Billing domain"` as two names; `accTitle` and `accDescr` are quoted too.
   `verify` also reports a relationship inside one subgraph that names another
-  where Mermaid would nest it and ours does not, or cannot draw it at all.
+  where Mermaid would nest it and ours does not, or cannot draw it at all, and
+  an unquoted `accTitle` or `accDescr` that Mermaid rejects.
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
@@ -687,6 +688,13 @@ read **Breaking changes** before upgrading.
 
 ### Fixed
 
+- **`verify` reports Swimlane source Mermaid rejects, as for Flowchart.**
+  Mermaid's Swimlane is its Flowchart parser under another header, so
+  Swimlane now takes Flowchart's `UNSUPPORTED_SYNTAX` rules (label
+  delimiters, unquoted subgraph titles, a subgraph without `end`, a stray
+  `end`, the entity `;`, and the rest); it reported only the bare header and
+  `linkStyle` indexes. Flowchart's and Swimlane's `end` rules read `end` as
+  Mermaid's lexer does, before any non-word character (`end%%`, `end.x`).
 - **Writers write what Mermaid and our readers read back, and two
   generated-input failures are refusals instead of crashes.** Found by
   `reader-diff` on mutated diagrams; no real diagram in the quality corpus

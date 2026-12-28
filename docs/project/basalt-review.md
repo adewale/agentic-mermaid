@@ -4904,3 +4904,89 @@ against c47401cd8 directly: `rect_padding`, `fontSize`, `line_height`,
 "30.px" and `titleFontSize` "30." render byte-identical. Red → green: the
 `clamped` rows `requirement.rect_padding 2500` and `requirement.fontSize 2500`
 and the two trailing-dot rows fail at 0098ea7bd and pass on the head.
+
+## Round 57 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 eb057981a (R55-1 to R55-3 fixes) merged onto basalt-backend 836b20134 (candidate f3fc88491, integrator's local merge), against 23fc9c4c2; includes decision 95(6) (836b20134)
+
+Both reviewers found sound: AgentFlow reader-diff (316 and 216 sources, Mermaid 12.2.0 as third reader) 0 loss, 0 svg-differs, 0 crash, 0 round-trip breaks; Flowchart reader-diff unchanged; kept comments stay inert when re-read after flow headers, `end`, metadata blocks, multi-line labels, edge ids, `direction`, `classDef`, `style`, `linkStyle`, `click`, `&`, the header, `%%{init}%%` inside a comment, `%%%%`, CR/CRLF; `%%` inside labels, edge text and accessibility text stays text; rename, remove_edge, remove_node and set_role keep a comment with its edge or move it to the end; the source map agrees with the parser when a comment holds `"`, `(` or `[`; the R55-2 class strip; the base's silent loss of `x --> y` after `end %% c (` is fixed; the ER `er_keyword_name` warning fires only where Mermaid rejects (9 cases). `src/basalt` unchanged. Seven findings proposed, merged into four, all survived cross-examination; the integrator reproduced R57-2. R57-1 and R57-2 are the R55-1 class again: a reader that does not use AgentFlow's comment cut.
+
+### R57-1. Important. A trailing comment on a statement after an `accDescr {…}` closer is dropped silently
+
+- Where (f3fc88491): `src/agent/parse.ts:489` (`group.directive ? [] : …` skips directive groups' comments); `src/flowchart-lexer.ts:810` closes a directive group before the cut at `:847`; the parser reads `familyBody`, where `src/shared/accessibility-directives.ts:133-134` puts the text after `}` on its own line and `coalesceAgentflowLines` cuts it.
+- Claim: `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% x\n  c --> d` draws a→b and c→d, verify `[]`, and the writer emits `accDescr: multi / a --> b / c --> d` without `%% x`; `} a["x"] --> b %% see (y` loses `see (y` the same way. Mermaid 12.2.0 accepts both. Introduced for `} stmt %% c` (the base refused and kept the source verbatim); `} %% c` and `} flow F %% c` lost the comment at the base too.
+- Evidence: both reviewers, head, base and reference.
+- Suggested change: cut and record a directive group's text after `}` (`parseAccessibilityDirective(...).suffixLine`) the same way, and count those recorded comments in `markDroppedComments`.
+- How to confirm: the row `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d` with `['note one']` in `a trailing comment is kept by the writer` (`src/__tests__/agentflow.test.ts`) fails at f3fc88491.
+
+Response:
+
+### R57-2. Important. verify's AgentFlow `linkStyle` check still reads statements the Flowchart way: it warns on a working `linkStyle` and misses a rejected one
+
+- Where (f3fc88491): `src/agent/agentflow-body.ts:133-134` (`agentflowUnsupportedSyntaxWarnings` → `flowchartStatements`, `src/agent/flowchart-unsupported.ts:411`, → `coalesceFlowchartLines` at `:422`, no comment cut).
+- Claim: a quote, bracket or `;` in a trailing comment changes the statement boundaries this check sees. `agentflow-beta\n  a --> b %% x "\n  c --> e["x"]\n  linkStyle 1 stroke:red`: Mermaid accepts, we draw c→e red, verify says `linkStyle 1` names no link (our surfaces disagree). `agentflow-beta\n  a --> b %% see [notes\n  linkStyle 1 stroke:red`: Mermaid rejects, verify `[]`, and the writer drops the line (the established handling of an out-of-range `linkStyle`, warned when there is no comment). Introduced for statement comments (the base refused these sources); present at the base after a `flow` header comment.
+- Design point: AgentFlow is now recognised four ways (`diagram.kind === 'agentflow'` at `src/agent/parse.ts:487`, `groupKeyword === 'flow'` at `src/agent/flowchart-body.ts:189`, an `'agentflow'` source-map grammar at `src/agent/source-map-spans.ts:497` with its validator at `src/agent/family-registry.ts:1866`, and `agentflowStatementEnds`), and a fifth reader was missed.
+- Evidence: both reviewers; integrator reproduced both sources.
+- Suggested change: minimal, a coalescer parameter on `flowchartStatements` with `coalesceAgentflowLines` passed from `agentflow-body.ts`; structural, the AgentFlow family carries its one statement reader on its descriptor and every reader takes it from there, so the kind and keyword tests go.
+- How to confirm: verify rows: the first source gets no `agentflow_link_style_index`; the second reports it at line 3. Both fail at f3fc88491.
+
+Response:
+
+### R57-3. Minor. Sources the base refused now draw without a warning where Mermaid rejects them
+
+- Where (f3fc88491): the comment cut, `src/flowchart-lexer.ts:847-861` via `startsComment` at `:399`.
+- Claim: `agentflow-beta %% c\n  a --> b` (header without direction, Mermaid "Lexical error on line 1"); `agentflow-beta\n  a --> b %%%{x}\n  c --> d` (Mermaid parse error at `%`); `agentflow-beta\n  a --> %% mid\n  b`, also `==>` and `-.->` (Mermaid "got 'COMMENT'"). Each draws with verify `[]`; the written output is valid. Introduced (the base refused all of them). Real input: 0. CLAUDE.md rule 2: read generously, warn.
+- Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
+- How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
+
+Response:
+
+### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
+
+- Where (f3fc88491): `src/agent/body-comments.ts:182` (`statements.find(...)` takes the first statement covering the line).
+- Claim: `a --> b; c --> d %% about cd` is written `a --> b`, `%% about cd`, `c --> d`; `remove_node a` moves the comment to the end though `c --> d` survives. No content lost; placement only. Introduced (reachable since `retainBodyComments` covers AgentFlow). Real input: 0, so under CLAUDE.md this may be recorded rather than fixed.
+- Suggested change: anchor an inline comment to the last statement on the line ending before `%%` (`findLast` by span end).
+- How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
+
+Response:
+
+## Round 58 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 af560c294 (R56-1 to R56-5 fixes) merged onto basalt-backend a812e3cb0 (candidate a44582a39, integrator's local merge); scope `git diff 3efd05f5b af560c294`
+
+Both reviewers found sound: SVG and ASCII byte-identical to a812e3cb0 over 1,082 and 2,688 config cases (Requirement, treeView, Journey, XYChart, 27 to 56 values each) for every value the old readers drew, except the documented changes; the family-rubric zero-size label skip hides no ink (zero-size label boxes occur only with empty text: State 74, Flowchart 2 over the 656 real diagrams and family examples; the measurer gives at least 2.4 px for any non-empty string); the grid canvas bound refuses no ordinary or real diagram (largest real canvas 672k cells across default, `maxWidth: 40`, `targetWidth: 80`, `useAscii`, paddings up to 12); Requirement clamps reproduce the base; reader and diagnostics agree except Requirement colour keys (R56-2, #303). Notes, not findings: `assertGridCanvas` sits under `projectNodeEnvelopes`'s doc comment (`src/ascii/grid.ts`); Journey `taskFontSize: "60000em"` is admitted then fails as SceneValidationError (present). Five findings proposed, merged into four, all survived cross-examination; the integrator reproduced R58-1 (Quadrant) and R58-3. R58-1 was found by both reviewers independently.
+
+### R58-1. Important. AuthoredGeometryError blames config because a field is set, not because it caused the refusal
+
+- Where (a44582a39): `src/layout/final-family-policy.ts:19-20` (any off-canvas-only refusal goes to `authoredExtent` when it is non-empty); `src/svg-family-hooks/xychart.ts:43-45` and `src/svg-family-hooks/quadrant.ts:24` (`authoredExtent` is every size field that is set); `src/svg-family-hooks/er.ts:20-29` (any ER_ROUTE_BLOCKED with gap below 90 goes to `er.rankSpacing`).
+- Claim: refusals that also happen at default config are reported RENDER_FAILED origin config, "change it or leave it unset", and leaving it unset does not help. Quadrant `P: [1, 1] radius: 30`: INTERNAL_ERROR with no key or `titleFontSize: 20`, but blamed on `pointRadius` when `pointRadius: 5` (the default) is set, and on `chartWidth` when `chartWidth: 2000` is set. XYChart with an x-axis title of about 90 characters: INTERNAL_ERROR at default size, blamed on `xyChart.height` when `height: 400` or `1000` is set (wrong axis) and on `width` when `width: 700` (the default) is set. ER: a diagram that fails at the default gap 90 is blamed on `er.rankSpacing` at 89 or 80, while 60 and 30 draw. Introduced by af560c294 (the base reported INTERNAL_ERROR); real input 0.
+- Evidence: both reviewers independently; integrator reproduced the Quadrant rows.
+- Suggested change: attribute only on evidence of cause: on the failure path, lay out once more with the named fields at their defaults and blame config only if that passes, otherwise rethrow the original error; at minimum name only the overflowing axis's field when below its default, drop `chartWidth`/`chartHeight` and per-point radii from Quadrant's attribution, and keep ER as INTERNAL_ERROR unless the default gap draws (see R58-3).
+- How to confirm: rows in `config-diagnostic-parity.test.ts`: the Quadrant source with `chartWidth: 2000` and the XYChart source with `height: 1000` report what they report without the key; the ER source at `rankSpacing: 89` reports no `origin: 'config'`. All fail at a44582a39; the existing `rankSpacing: 20`, `width: 12`, `height: 12` rows keep passing.
+
+Response:
+
+### R58-2. Important. The canvas bound is per canvas, but the flowchart ASCII fallback keeps two canvases alive: an admitted `boxBorderPadding` still aborts
+
+- Where (a44582a39): `src/render-family-hooks.ts:117-131` (the first graph stays referenced while the declaration-order fallback draws a full second graph); `assertGridCanvas` (`src/ascii/grid.ts:479-484`, `:1031`, `:1091`) checks each grid alone.
+- Claim: `renderMermaidASCII` of `eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd` under `ulimit -v 3000000`: `boxBorderPadding` 100 draws (931 MB), 110 and 114 die (RangeError Out of memory, segfault exit 139 or abort exit 134, varying by run; first canvas 553,425 cells, fallback 959,146), 118 is refused as TerminalWorkLimitError. R56-1's class is not closed on the fallback path. Present at the base (no canvas check at all).
+- Evidence: both reviewers.
+- Suggested change: release the first canvas before drawing the fallback, keeping only its verdict; or charge every canvas one render draws against the one bound (pass the remaining budget to the fallback, and keep the first drawing if the fallback does not fit).
+- How to confirm: in `terminal-output-contract.test.ts` under the memory limit, the fixture at `boxBorderPadding` 110 to 117 returns text or throws TerminalWorkLimitError, never RangeError or an abort.
+
+Response:
+
+### R58-3. Important. Small ER diagrams with a reciprocal pair and short labels fail at default settings
+
+- Where: the `ErRouteGeometryError` throw sites in `src/basalt/families/er/route.ts` (lines 68, 353, 358, 394, 406, 422, 554-581).
+- Claim: `erDiagram\n  PERSON ||--|| CAR : "is"\n  CAR }o--|| PERSON : "of"\n  DRIVER |o--o| PERSON : "to"` refuses with ER_ROUTE_BLOCKED ("no clear frame corridor from CAR to PERSON"), verify INTERNAL_ERROR; the same shape draws with longer labels. 16 of 400 and 6 of 250 random small ER diagrams fail at default spacing; 0 of the 656 real diagrams. Present before Basalt (9dd3e47). This breaks the premise of R56-3's Response that a corridor is blocked only by an authored gap, and is the cause behind R58-1's ER half.
+- Evidence: both reviewers; integrator reproduced.
+- Suggested change: fix the corridor search for a reciprocal pair beside a third entity (a refused valid diagram is an invariant break, which CLAUDE.md admits from any input); until then such refusals stay INTERNAL_ERROR.
+- How to confirm: an ER row with the PERSON/CAR/DRIVER source renders; it fails today.
+
+Response:
+
+### R58-4. Minor. XYChart config is still interpreted in three places, which disagree on the top-level fallback
+
+- Where (a44582a39): `src/xychart/parser.ts:531-552` (rules, fallback at `:538-539`); `src/xychart/config.ts:78-110` re-applies the rules to admitted values; `src/xychart/config-diagnostics.ts:15-16` re-encodes the fallback; `src/xychart/parser.ts:580` (`XY_AXIS_KEYS`) copies the table's keys.
+- Claim: section `xyChart.useWidth: -5` with top-level `useWidth: 2000000` draws 700 px (the base drew 2000000 px) and verify names only `xyChart.useWidth`: the diagnostic skips the top-level key whenever the section has the key, even when the section's value is invalid. The R56-4 class in one remaining case. Introduced (the duplicate fallback and second pass); real input 0.
+- Suggested change: `resolveXYChartRenderConfig` only fills defaults; the diagnostics call the reader's fallback function; derive the axis keys from the table.
+- How to confirm: a parity row where section `useWidth: -5` plus top-level `2e6` also reports `useWidth`; fails at a44582a39.
+
+Response:
