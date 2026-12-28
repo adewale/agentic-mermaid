@@ -2629,8 +2629,11 @@ against the pinned 12.2.0 source (`1fb7869866dd`):
    the line there (write strictly, read generously, warn); this is the current behaviour.
 2. Use Case takes `classDef default` as Mermaid 12.2.0 does: `usecaseDb.ts` applies
    `default` before a node's own classes.
-3. Today-marker values the safety filter strips (`calc(...)`, `-5px`, quoted values) stay
-   dropped with a warning, as decision 92(13) already says; they are not made refusals.
+3. Withdrawn (premise wrong; corrected the same hour): the safety filter no longer exists.
+   6f2b51e0d removed it under 92(12), so `calc(...)`, `-5px` and quoted today-marker values
+   are refused, like `stroke-width:-2`, and 92(13)'s "stay dropped" no longer describes the
+   code. Today's behaviour (refuse, per 92(12)) stands until the owner chooses between it and
+   dropping every undrawable marker value with a warning.
 4. The silent style-line losses (Requirement `style` and `class`, ER `class`, Swimlane and
    Agentflow `linkStyle` past the last link; 0 of 656 real diagrams) are fixed as one change:
    silent content loss is an invariant break whatever the input.

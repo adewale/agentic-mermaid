@@ -21,6 +21,7 @@
 // ============================================================================
 
 import { TerminalWorkLimitError } from '../ascii/terminal-limits.ts'
+import { BasaltInvariantError } from '../basalt/invariant-error.ts'
 import { C4RouteWorkLimitError } from '../c4/errors.ts'
 import { ClassLayoutWorkLimitError } from '../class/errors.ts'
 import { ErRouteGeometryError, ErRouteWorkLimitError } from '../er/errors.ts'
@@ -54,6 +55,7 @@ const ORIGINS: ReadonlyArray<readonly [ErrorClass, WarningOrigin]> = [
   // certification failures are decided by their diagnostics in
   // renderErrorOrigin, below.
   [LayoutPassContractError, 'engine'],
+  [BasaltInvariantError, 'engine'],
   [ErRouteGeometryError, 'engine'],
   [FamilyConformanceError, 'engine'],
   [HtmlEntityTableNotLoadedError, 'engine'],
