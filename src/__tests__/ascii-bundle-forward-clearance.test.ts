@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { edgePublicIds, graphHeldIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
 import { convertToAsciiGraph } from '../ascii/converter.ts'
 import { createMapping } from '../ascii/grid.ts'
 import { renderMermaidASCIIWithMeta } from '../ascii/meta.ts'
@@ -37,7 +37,7 @@ describe('Terminal bundle admission requires allocated forward clearance', () =>
       expect(rendered.warnings.some(warning => warning.code === 'ASCII_RENDER_FAILED')).toBe(false)
       const edges = rendered.regions.filter(region => region.kind === 'edge')
       expect(edges).toHaveLength(parsed.edges.length)
-      const ids = edgePublicIds(parsed.edges, graphHeldIds(parsed))
+      const ids = graphEdgePublicIds(parsed)
       for (const [index, edge] of parsed.edges.entries()) {
         const owned = edges.find(region => region.id === ids[index])!
         expect(owned).toMatchObject({ from: edge.source, to: edge.target })

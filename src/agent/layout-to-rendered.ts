@@ -101,11 +101,11 @@ export function projectGraphFields<Node, Edge, Group, Value>(read: GraphProjecti
   const sourceEdges = read.edges().map((value, index) => ({ value, index }))
     .sort((a, b) => (read.edge(a.value).edgeIndex ?? a.index) - (read.edge(b.value).edgeIndex ?? b.index)).map(entry => entry.value)
   const metadata = sourceEdges.map(read.edge)
-  const reserved = new Set(read.nodes().map(read.nodeId)), groups = [...read.groups()]
-  for (const group of groups) { reserved.add(read.groupId(group)); groups.push(...read.children(group)) }
+  const groups = [...read.groups()]
+  for (const group of groups) groups.push(...read.children(group))
   const parents = new Map<string, string>()
   for (const group of groups) for (const id of read.members(group) ?? []) parents.set(id, read.groupId(group))
-  const publicIds = edgePublicIds(metadata, reserved)
+  const publicIds = edgePublicIds(metadata, { nodes: read.nodes().map(read.nodeId), groups: groups.map(read.groupId) })
   const identities = new Map(sourceEdges.map((value, index) => [value, publicIds[index]!]))
   const node = (value: Node): Value => {
     const at = projectedNodeLabelPoint(read, value)

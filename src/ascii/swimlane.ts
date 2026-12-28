@@ -14,7 +14,7 @@ import { swimlaneGrid, type LaneCell } from '../swimlane/grid.ts'
 import type { MermaidSubgraph } from '../types.ts'
 import { AsciiWidthError } from './width-error.ts'
 import { frontmatterTitle } from '../mermaid-source.ts'
-import { edgePublicIds, graphHeldIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
 
 interface Item extends TerminalBox {
   children: Item[]
@@ -278,7 +278,7 @@ export function renderSwimlaneTerminal(context: AsciiContext): TerminalArtifact 
     }
     return boxes
   }
-  const publicIds = edgePublicIds(parsed.edges, graphHeldIds(parsed))
+  const publicIds = graphEdgePublicIds(parsed)
   const relations = parsed.edges.map((edge, index) => ({ id: publicIds[index]!, from: edge.source, to: edge.target,
     ...(edge.label ? { lines: text(edge.label).lines } : {}) }))
   let boxes: Item[] = []

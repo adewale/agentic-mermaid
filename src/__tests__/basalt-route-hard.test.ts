@@ -9,7 +9,7 @@ import { withRouteStageObserver } from '../basalt/graph/route/observation.ts'
 import { createRouteAuditLanes } from '../basalt/graph/route/contract-lanes.ts'
 import { finishRouteContracts } from '../basalt/graph/route/finish.ts'
 import { bendCount } from '../layout/route-geometry.ts'
-import { positionedEdgePublicIds, positionedHeldIds } from '../shared/edge-selectors.ts'
+import { positionedGraphEdgePublicIds } from '../shared/edge-selectors.ts'
 
 const real = officialDiagrams().find(row => row.source.trim() === 'flowchart LR\n    Start --> Stop')!
 /** Evaluation-only mutable copy of the public positioned layout. The genuine
@@ -25,7 +25,7 @@ test('an actual straight claim with an inserted real-source jog retains the old 
   if (!claim || claim.invariant !== 'straight') throw new Error('Enrolled real source did not produce its genuine straight claim')
   const [first, last] = [edge.points[0]!, edge.points.at(-1)!], a = first.x + (last.x - first.x) / 3, b = first.x + 2 * (last.x - first.x) / 3
   edge.points = [first, { x: a, y: first.y }, { x: a, y: first.y + 3 }, { x: b, y: first.y + 3 }, { x: b, y: last.y }, last]
-  const seeded = edge.points, warning = positionedEdgePublicIds(positioned.edges, positionedHeldIds(positioned)).get(edge)!
+  const seeded = edge.points, warning = positionedGraphEdgePublicIds(positioned).get(edge)!
   expect(hasUnexplainedRouteBends(seeded.length - 2, claim.invariant)).toBe(true)
   const result = assessLayout(graph, positioned)
   expect(result.metrics.unexplainedBends).toBe(4)

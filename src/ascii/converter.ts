@@ -20,7 +20,7 @@ import { classifyRoutes } from '../route-contracts.ts'
 import { displayText } from '../multiline-utils.ts'
 import { wrapText } from './wrap.ts'
 import { resolveNodeInlineStyle, resolveGroupInlineStyle, resolveEdgeInlineStyle } from '../color-resolver.ts'
-import { edgePublicIds, graphHeldIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
 
 /**
  * Convert a parsed MermaidGraph into an AsciiGraph ready for grid layout.
@@ -109,7 +109,7 @@ export function convertToAsciiGraph(parsed: MermaidGraph, config: AsciiConfig, c
   // Build edges with resolved node references. Edges that target a subgraph id
   // route through a stable inner anchor for placement/pathfinding, then draw to
   // the container border instead of rendering a duplicate phantom node.
-  const edges: AsciiEdge[] = [], publicIds = edgePublicIds(parsed.edges, graphHeldIds(parsed))
+  const edges: AsciiEdge[] = [], publicIds = graphEdgePublicIds(parsed)
   for (let edgeIndex = 0; edgeIndex < parsed.edges.length; edgeIndex++) {
     const mEdge = parsed.edges[edgeIndex]!
     const fromSubgraph = nodeMap.has(mEdge.source) ? undefined : subgraphById.get(mEdge.source)

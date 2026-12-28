@@ -100,8 +100,9 @@ function createPlacements(graph: MermaidGraph, production: ReturnType<typeof gra
     },
     place(candidateOptions: RouteProductionOptions, reuse?: LayerReuse) {
       const { identities, root } = placementIdentities(working, request?.source.originalText ?? '')
-      // Internal authored occurrence identity; public draw IDs are allocated
-      // later in actual extraction order and still retain authored edge.id.
+      // Internal authored occurrence identity. An edge's public name is not
+      // this: it is computed once per graph (graphEdgePublicIds) and held on
+      // the edge's presentation row.
       const authoredOwners = graph.edges.map((edge, at) => identities.intern({ id: `source-edge:${at}`, role: 'edge', from: identities.find(edge.source, 'group') ?? identities.find(edge.source, 'node'), to: identities.find(edge.target, 'group') ?? identities.find(edge.target, 'node') }))
       const keptOwners = new Map<number, number>()
       contraction?.routes.forEach((route, at) => { if (typeof route === 'number') keptOwners.set(route, authoredOwners[at]!) })

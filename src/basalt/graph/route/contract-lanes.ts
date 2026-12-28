@@ -8,7 +8,6 @@ import { geometryCandidateMarkerBlocker, geometryMarkerPeers, type GeometryMarke
 import { countOpposingRouteOverlaps } from '../../../shared/edge-overlaps.ts'
 import { ROUTE_CONTACT_RADIUS } from '../../../shared/edge-crossings.ts'
 import { rectangleFromEdges } from '../../../shared/rectangle.ts'
-import { positionedEdgePublicIds } from '../../../shared/edge-selectors.ts'
 import { customTextMeasurementActive } from '../../../text-measurement-profile.ts'
 import { LABEL_PILL_PADDING, labelRectangle } from '../../../shared/edge-label-geometry.ts'
 
@@ -127,13 +126,8 @@ function contractLaneRead(input: RouteLaneInputs, mode: 'base' | 'caption' | 'au
   // peer, and a refresh builds geometry only for the routes written since.
   const markerSources: GeometryMarkerSources<Member> = { data, points }
   const markers = () => { if (!markerPeers || markerRevision !== input.geometry.revision) { markerRevision = input.geometry.revision; markerPeers = geometryMarkerPeers<Member>(edges, at => ({ ...data(at), points: points(at) }), input.style, input.ownsInputs, terminals, markerViews, markerSources) }; return markerPeers }
-  // Warning IDs read only authored endpoints, IDs and source order, which no
-  // route write changes, so they are built when a hitch first names one.
-  let warnings: string[] | undefined
-  const warning = (at: number): string => {
-    if (!warnings) { const inputs = input.edges.map(edge => edge.presentation), ids = positionedEdgePublicIds(inputs, new Set([...input.nodes.map(node => node.source.id), ...input.groups.map(group => group.id)])); warnings = inputs.map(edge => ids.get(edge)!) }
-    return warnings[at]!
-  }
+  // A finding names an edge by its one public name, which its row holds.
+  const warning = (at: number): string => input.edges[at]!.presentation.publicId
   const nodeMap = new Map(nodes.map(at => [id(at), at]))
   return { read, axis, sideUse, edges, node: (name: string) => nodeMap.get(name), shape, edge: (at: number) => data(at), points: (at: number) => points(at), claim, bundleExempt,
     warning,

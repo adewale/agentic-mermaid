@@ -37,14 +37,15 @@ test.each(['A->B', 'A->B#0', 'A->B#1'])('mutation and hints resolve the same exa
 // selector can be spelled like another pair's alias. Each public name must
 // still be its own and select its own edge.
 test('every edge has its own public name, and that name selects it', () => {
-  const node = fc.constantFrom('A', 'B', 'B#0', 'B#1', 'B#1#0', 'A#1', 'C#12')
-  const authored = fc.option(fc.constantFrom('e1', 'e2', 'A', 'B'), { nil: undefined })
+  const node = fc.constantFrom<string>('A', 'B', 'B#0', 'B#1', 'B#1#0', 'A#1', 'C#12')
+  const authored = fc.option(fc.constantFrom<string>('e1', 'e2', 'A', 'B'), { nil: undefined })
+  // The reduced counterexample from review round 53.
+  const reduced: [{ source: string; target: string; id: string | undefined }[]] = [[{ source: 'A', target: 'B', id: undefined }, { source: 'A', target: 'B', id: undefined }, { source: 'A', target: 'B#1', id: undefined }]]
   fc.assert(fc.property(fc.array(fc.record({ source: node, target: node, id: authored }), { maxLength: 8 }), edges => {
-    const held = new Set(edges.flatMap(edge => [edge.source, edge.target]))
-    const names = edgePublicIds(edges, held), indices = edgeSelectorIndices(edges)
+    const names = edgePublicIds(edges, { nodes: edges.flatMap(edge => [edge.source, edge.target]), groups: [] }), indices = edgeSelectorIndices(edges)
     expect(new Set(names).size).toBe(names.length)
     names.forEach((name, index) => expect(indices.get(name)).toBe(index))
-  }), fcParameters({ numRuns: 300, examples: [[[{ source: 'A', target: 'B', id: undefined }, { source: 'A', target: 'B', id: undefined }, { source: 'A', target: 'B#1', id: undefined }]]] }))
+  }), fcParameters({ numRuns: 300, examples: [reduced] }))
 })
 
 // `A->B#1` names the second A->B edge on every surface, so an edit by that

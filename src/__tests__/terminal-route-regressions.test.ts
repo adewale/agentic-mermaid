@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { edgePublicIds, graphHeldIds } from '../shared/edge-selectors.ts'
+import { graphEdgePublicIds } from '../shared/edge-selectors.ts'
 import { AsciiWidthError, renderMermaidASCII, renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { renderMermaidWithActions } from '../agent/index.ts'
 import { terminalDocumentOf, terminalOwnedStrokeMask, type TerminalDocument, type TerminalMarker, type TerminalRegion } from '../ascii/terminal-document.ts'
@@ -179,7 +179,7 @@ A --() \`${name}\``, { useAscii, colorMode: 'none', layoutSafety: 'strict' })
 test.each([false, true])('dense parallel relationships retain connected owned ink and physical markers (ASCII=%s)', useAscii => {
   const source = readFileSync(new URL('../../eval/layout-compare/fixtures/cyclic-labelled-19.mmd', import.meta.url), 'utf8')
   const { doc } = render(source, useAscii)
-  const parsed = parseMermaid(source), id = edgePublicIds(parsed.edges, graphHeldIds(parsed))[19]
+  const parsed = parseMermaid(source), id = graphEdgePublicIds(parsed)[19]
   const edge = doc.regions().find(region => region.id === id)!
   expect(edge).toMatchObject({ from: 'n3', to: 'n5' })
   expect(hasOwnedRoute(doc, edge)).toBe(true)
@@ -1051,7 +1051,7 @@ test.each(Object.keys(denseLabelledFlows).flatMap(fixture => [false, true].map(u
   const result = renderMermaidASCIIWithReceipt(source, { useAscii, colorMode: 'none', graphLayout: {} })
   expect(result.receipt.layoutCertification).toMatchObject({ status: 'passed', issues: [], budget: { exhausted: false, maxOperations: 1_000_000 } })
   const parsed = parseMermaid(source), doc = terminalDocumentOf(result)!, regions = doc.regions()
-  const edges = regions.filter(region => region.kind === 'edge'), ids = edgePublicIds(parsed.edges, graphHeldIds(parsed))
+  const edges = regions.filter(region => region.kind === 'edge'), ids = graphEdgePublicIds(parsed)
   expect(edges).toHaveLength(parsed.edges.length)
   for (const [index, authored] of parsed.edges.entries()) {
     const edge = edges.find(region => region.id === ids[index])!
