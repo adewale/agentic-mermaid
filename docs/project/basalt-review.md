@@ -4479,4 +4479,4 @@ Response:
 - Suggested change: delete the four checks; make `addRelationship` take the relationship index and read the entities from the model, so a mismatch cannot be written.
 - How to confirm: digest and verify payloads on the real diagrams unchanged, typecheck passes, the `BasaltInvariantError` site count drops by four.
 
-Response:
+Response: fixed on basalt/engine-errors-2. The four re-checks are deleted (`direct.ts`: the root handle `compilePlacementTopology` checks, the singleton precondition `singleGraphLeafPadding` decides, the two-node reachability). ER `addRelationship` takes the relationship index and builds the face from the model's relationship, so a mismatch cannot be written. `BasaltInvariantError` sites: 26 to 22. Typecheck passes; digest and real-diagram `verify` payloads unchanged.
