@@ -4871,7 +4871,7 @@ Response: fixed structurally. A family's statement reader is one descriptor fiel
 - Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
 - How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
 
-Response: deferred to the decision 95(4) AgentFlow rules, which are built from AgentFlow's grammar on `coalesceAgentflowLines` with 0 warnings on sources Mermaid accepts; the three forms are among the causes those rules count.
+Response: fixed with the decision 95(4) AgentFlow rules (`src/agent/agentflow-unsupported.ts`, basalt/family-rejections): verify reports `agentflow_header_comment`, `agentflow_comment_directive` and `agentflow_comment_in_statement` on the three forms (`==>` and `-.->` too), and none on `a --> b %% mid` or `agentflow-beta TB %% c`. Two narrowings from the suggested change, each checked against the pinned reference: the directive rule needs `%%%{word` (Mermaid's directive pattern; `%%%{}` is accepted) and leaves style and class statements alone (Mermaid reads the left `%` as a value); the in-statement rule takes any comment cut from a line that is not its group's last, which also covers a next line beginning with a link (`a --> b %% c\n  --> d`). Red→green: the R57-3 rows fail on 379f4db8a.
 
 ### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
 

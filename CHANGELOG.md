@@ -695,6 +695,16 @@ read **Breaking changes** before upgrading.
   `end`, the entity `;`, and the rest); it reported only the bare header and
   `linkStyle` indexes. Flowchart's and Swimlane's `end` rules read `end` as
   Mermaid's lexer does, before any non-word character (`end%%`, `end.x`).
+- **`verify` reports AgentFlow source Mermaid rejects.** AgentFlow drew
+  these with no warning; it reported only `linkStyle` indexes. Read with
+  AgentFlow's own grammar, not Flowchart's rules, `verify` now reports the
+  first line Mermaid 12.2.0 rejects (`UNSUPPORTED_SYNTAX`): a label that is
+  not one quoted string and any unquoted text after it (`a[x(y)]`,
+  `a[x "y"]`, `a[50% done]`), an empty label, a label closed by another
+  shape's closer, a flow or connector title not in square brackets, a
+  comment on a header with no direction (`agentflow-beta %% note`), one
+  written `%%%{word`, and one inside a statement that continues on the next
+  line (`a --> %% note`). Drawings and written source do not change.
 - **Writers write what Mermaid and our readers read back, and two
   generated-input failures are refusals instead of crashes.** Found by
   `reader-diff` on mutated diagrams; no real diagram in the quality corpus

@@ -377,6 +377,48 @@ test.each([
   expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
 })
 
+// verify reports the first line Mermaid 12.2.0's AgentFlow grammar rejects,
+// read with that grammar: each rejected row was checked against the pinned
+// reference, and each `[]` row is source it accepts.
+test.each([
+  // A comment ours cuts where Mermaid's lexer ends no statement with one.
+  ['agentflow-beta %% c\n  a --> b', ['agentflow_header_comment@1']],
+  ['agentflow-beta TB %% c\n  a --> b', []],
+  ['agentflow-beta\n  a --> b %%%{x}\n  c --> d', ['agentflow_comment_directive@2']],
+  ['agentflow-beta\n  a --> b %%%{}\n  c --> d', []],
+  ['agentflow-beta\n  style a fill:#f00 %%%{c}\n  a --> b', []],
+  ['agentflow-beta\n  a --> %% mid\n  b', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a ==> %% mid\n  b', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a -.-> %% mid\n  b', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a --> b %% c\n  --> d', ['agentflow_comment_in_statement@2']],
+  ['agentflow-beta\n  a --> b %% mid', []],
+  ['agentflow-beta\n  a --> b %% c\n  c --> d', []],
+  // A label is one quoted string and any unquoted text after it, closed by
+  // its opener's closer; unquoted text holds no delimiter and no `%`.
+  ['agentflow-beta\n  a[x(y)] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a -->|x[y]| b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a[x "y"] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a["x""y"] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a[50% done] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a[""] --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a -->|| b', ['agentflow_label@2']],
+  ['agentflow-beta\n  a((x) --> b', ['agentflow_label@2']],
+  ['agentflow-beta\n  connector C(x)\n  a --> C', ['agentflow_label@2']],
+  ['agentflow-beta\n  flow F[[x]]\n    a\n  end', ['agentflow_label@2']],
+  // A string runs on across lines, so only its first line is reported.
+  ['agentflow-beta\n  a["x] --> b\n  c["y"]', ['agentflow_label@2']],
+  ['agentflow-beta\n  a["x" y] --> b\n  c["x(y)"] & e[x] --> f[a<b>c]', []],
+  ['agentflow-beta\n  a["x\n  y"] --> b\n  c["x" ""] -->|"x" y| d["50%"]', []],
+  ['agentflow-beta\n  flow F["x" y]\n    a\n  end', []],
+  // Mermaid's cleanup gives a tag's attributes single quotes (its own warning).
+  ['agentflow-beta\n  a[<b class="k">y</b>] --> c', ['mermaid_cleanup@2']],
+  // Mermaid's preprocessor removes `%%{a b`, here from inside the string.
+  ['agentflow-beta\n  a["x %%{y z"] --> c', []],
+  ['agentflow-beta\n  a[x(y)]; linkStyle 1 stroke:red', ['agentflow_label@2']],
+] as Array<[string, string[]]>)('verify reports AgentFlow source Mermaid rejects: %s', (source, reported) => {
+  expect(verifyMermaid(source).warnings.flatMap(warning => warning.code === 'UNSUPPORTED_SYNTAX' ? [`${warning.syntax}@${warning.line}`] : [])).toEqual(reported)
+})
+
 // A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.
 test('`%%` inside a label or a node id is text', () => {
   expect(parseAgentflow('agentflow-beta\n  x["a %% b"]').graph.nodes.get('x')?.label).toBe('a %% b')
