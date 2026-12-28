@@ -4661,3 +4661,89 @@ Response:
 Response: fixed. `verify` reports the relationship as it does the listing
 (`subgraph G.parent`), G stays where its block is, and divergences.md has the ER
 row. A relationship to a subgraph around the line is not reported.
+
+## Round 53 (pre-merge, decision 93(1)) — 2026-12-28: basalt/edge-names 81821e139 and basalt/layer-reuse d2645a279, merged onto basalt-backend 012d9dba2 (candidate b8004293c, integrator's local merge)
+
+Both reviewers found sound: edge names agree across SVG data-id, layout JSON, ASCII/Unicode regions and verify on every input probed without `#` in node names (authored ids held by a node, nested or empty subgraph, swimlane lane; `style`/`class`/`click`/`@{` targets; State `[*]`, composites, notes, forks; reciprocal, parallel and self-loop edges; 300 random renders); certificate names agree with the SVG; data-ids are escaped; no existing edge selector stops resolving; no edge naming merged since 586bd1d4e was missed. The LayerReuse deletion leaves no code behind and changes no output: normalized SVG equal to 012d9dba2 on 761 real-diagram renders under balanced, strict and hand-drawn, and 959 chain renders exercising the fast path. Over the 656 real diagrams 174 SVGs differ from 012d9dba2, only in ids and the root class hash (integrator). Net −19 non-test src lines. Five findings proposed, all survived cross-examination and the integrator reproduced R53-1; Reviewer B withdrew its "no duplicate data-id is reachable".
+
+### R53-1. Important. A node id ending in `#<digits>` gives two edges the same public name: duplicate SVG data-id, and ASCII/Unicode throws
+
+- Where (b8004293c): `src/shared/edge-selectors.ts:19-31` (`edgeSelectorIndices`: a later edge's `#0`-stripped alias overwrites an earlier edge's full occurrence selector) and `:41-48` (`edgePublicIds`' final `A->B#k` fallback, `:46`, is not checked); consumers `src/ascii/converter.ts:112`, `src/ascii/swimlane.ts:281`, `src/basalt/svg/route-graph-source.ts:114`; the throw at `src/ascii/terminal-document.ts:339`.
+- Claim: `flowchart LR\nA --> B\nA --> B\nA --> B#1` names edges 2 and 3 both `A->B#1` (`B#1` is a valid Mermaid node id). SVG writes two `data-id="A-&gt;B#1"`; `renderMermaidASCII` throws "Inconsistent terminal element A->B#1: to" and the meta form returns empty text; the certificate falls back to mark ids; the name verify's DUPLICATE_EDGE reports for edge 2 selects edge 3 in edit operations. Same in Swimlane, AgentFlow and State. The branch's table row uses the one order where the overwrite is harmless. Introduced by 81821e139 for SVG and ASCII (the base wrote unique `edge:` ids); the layout JSON duplicate and the misresolving selector were already present. Real input: 0 (no parsed real diagram has a node id ending in `#<digits>`); an invariant break.
+- Evidence: integrator at b8004293c: data-ids `A->B | A->B#1 | A->B#1`, ASCII throws; both reviewers; pure-function fuzz of 20,000 edge lists: 312 duplicates, 340 misresolutions.
+- Suggested change: in `edgeSelectorIndices`, set every full occurrence selector `A->B#k` first, then each alias `A->B` only where unset, then authored ids as now. A copy with this order gave 0 duplicates and 0 misresolutions over 20,000 and 50,000 random graphs. It changes which edge `remove_edge "A->B#1"` reaches on this source (edge 2, the one the surfaces name); state that and pin it.
+- How to confirm: the row `{ source: 'flowchart LR\nA --> B\nA --> B\nA --> B#1', names: ['A->B', 'A->B#1', 'A->B#1#0'] }` in the "every surface names an edge alike" table of `src/__tests__/builtin-family-layout-backends.test.ts` (it checks layout JSON and ASCII regions too), and a property of `edgePublicIds` at its owner over node names containing `#k`: names unique and `edgeSelectorIndices(edges).get(name) === index`. Both fail at b8004293c.
+
+Response:
+
+### R53-2. Minor. One public edge name is recomputed by 14 consumers with six spellings of the held-id set
+
+- Where (b8004293c): the rule at `src/shared/edge-selectors.ts:40-58`, `:63-72`; held sets `graphHeldIds`, `positionedHeldIds`, the `reserved` loop in `src/agent/layout-to-rendered.ts:104-108`, and three inline `new Set([...nodes, ...groups])` in `src/basalt/graph/candidate-read.ts:43`, `src/basalt/graph/route/contract-lanes.ts:134`, `src/basalt/svg/route-graph-source.ts:114`; unused default `NONE_HELD`; stale comment `src/basalt/graph/production.ts:102-103`.
+- Claim: the name depends only on the admitted graph, yet each consumer rebuilds it (Basalt per candidate and per lane read, as well as at paint); agreement is held by a test table, not by the data. No disagreement was found, so this is design. The production.ts comment says public ids "retain authored edge.id" and are allocated in extraction order; neither holds after 81821e139. Computing once would not by itself fix R53-1.
+- Evidence: both reviewers; edge-selector work is about 0.5% of a flowchart-50 profile (no speed claim).
+- Suggested change: compute once per graph (Basalt: a `publicId` on the edge presentation row read by the three Basalt sites; elsewhere `graphEdgePublicIds(graph)` / `positionedGraphEdgePublicIds(positioned)` deriving the held set); make `held` required or private; correct the comment.
+- How to confirm: no call site builds a held set; the name table passes unchanged.
+
+Response:
+
+### R53-3. Minor. `graphEdgeOccurrences` duplicates `connectorOccurrences`, documents the replaced rule, and its held check is unreachable for C4
+
+- Where (b8004293c): `src/graph-edge-drawing.ts:14-29`; `src/basalt/families/c4/paint.ts:131` and `c4BoxIds` at `:237-243`; `src/basalt/paint/connectors.ts:29-41`.
+- Claim: 81821e139 rewrote `connectorOccurrences` and left its twin, now used only by C4, describing the old `edge:A->B#k` rule. C4 relationship ids come from `allocate('c4-rel-N', …)` (`src/c4/parser.ts:609`), which avoids element and boundary ids, so the held check, the fallback and `c4BoxIds` do no work from parsed source (a hand-built positioned layout was not tested).
+- Evidence: both reviewers (`Person(c4-rel-1)` plus a Rel gives `c4-rel-1#1`).
+- Suggested change: make `connectorOccurrences` generic over the reference type and call it from C4 with `publicId: edge => edge.id!`; delete `graphEdgeOccurrences` and `c4BoxIds`.
+- How to confirm: `graphEdgeOccurrences` gone; C4 SVG digest unchanged.
+
+Response:
+
+### R53-4. Minor. The design doc still describes the deleted LayerReuse tables
+
+- Where (b8004293c): `docs/design/system/route-contracts.md:938-943`.
+- Claim: it says the layered backend can reuse ordered rank assignments and slot plans in bounded tables; d2645a279 deleted them. The transition is finished only when the old form is gone from current docs.
+- Suggested change: delete the bullet, or say candidates share no layering or slot work (decision 88).
+- How to confirm: `grep -n "slot plans in equal routing gaps" docs/design` finds nothing.
+
+Response:
+
+### R53-5. Minor. An unnamed inline label's data-id is spelled by both the writer and the paint recorder
+
+- Where (b8004293c): `src/scene/svg-writer.ts:218` and `src/scene/inspection.ts:496` (both `${node.id}-label-${i + 1}`).
+- Claim: ae69373ca names certificate findings by the written data-id by restating the writer's formula; the indices agree today, but an edit to either drifts the certificate from the SVG, the failure ae69373ca fixes.
+- Suggested change: one exported helper (for example `inlineLabelDataId(ownerId, index)`) used at both sites.
+- How to confirm: the two literals are gone; the paint-certification row for an unnamed inline label passes.
+
+Response:
+
+## Round 54 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover cecadd0a4 (R52-1 and R52-5 fixes), against basalt-backend 012d9dba2
+
+Both reviewers found sound: one helper writes a subgraph id in its header and at relationship ends, and 29 ids (`end`, `END`, digits, cardinality words, keywords, punctuation, unicode) read back as the same subgraph in ours and Mermaid 12.2.0, above and below the block; `class`/`style` on a subgraph stay guarded; the new report fires once per subgraph where Mermaid nests G in H (G at top level before or after H, in a sibling closing after H, in an ancestor of H); typed body and verify agree; 36 SVGs byte-identical to the base; +49/−11 lines. The reviewers found the same two findings independently, which served as the cross-examination; the integrator reproduced both. R54-3 is Reviewer A's finding, also remarked by Reviewer B. The briefs' stale "lines at 3997a8480" was corrected for later rounds.
+
+### R54-1. Minor. The new `subgraph G.parent` report fires on sources that nest as Mermaid nests them
+
+- Where (cecadd0a4): `src/er/parser.ts:1065` with the test at `:988` (`owner.get(id) !== within` checks only G's immediate owner); the listing check at `src/agent/er-body.ts:222`; `docs/project/divergences.md:643`.
+- Claim: a relationship inside H naming G is reported ("Write its subgraph block inside H") when G's block is already inside H at a deeper level (`erDiagram\nsubgraph H\nsubgraph K\nsubgraph G\nB\nend\nend\nA ||--|| G : x\nend`), and when G's block is in a sibling K that closes before H. Mermaid 12.2.0 builds the same parents as ours in both (`makeUniq` keeps a member in the first subgraph to close), so there is no divergence; the divergences row's "Mermaid nests G in H" is wrong for the sibling case. Introduced by cecadd0a4 for relationship ends; the listing form already over-reported at the base and makes the typed body opaque. Real input: 0.
+- Evidence: integrator: the deep source gives INEFFECTIVE_CONFIG at cecadd0a4; both reviewers ran the reference (`H<- K<H G<K`).
+- Suggested change: report only when Mermaid would nest G: skip when H encloses G's owner at any depth, and when G's owner block closes before H opens; apply the same rule to the listing check; qualify the divergences row.
+- How to confirm: rows in `src/__tests__/authored-style-color-admission.test.ts`: the deep and earlier-sibling sources give `[]`, the existing G-after-H row still reports. Both new rows fail at cecadd0a4.
+
+Response:
+
+### R54-2. Minor. A subgraph or entity named `accTitle` or `accDescr` is written bare at a relationship end: Mermaid rejects it or our reader reads an accessibility line
+
+- Where (cecadd0a4): `src/agent/er-body.ts:380-382` (`renderErSubgraphId`) and entity ends through the same predicate, `erNameNeedsQuotes` at `src/er/parser.ts:339-343`; our reader's rule `src/shared/accessibility-directives.ts:35-36`.
+- Claim: `erDiagram\n"accTitle" ||--|| C : x\nsubgraph "accTitle"\nA\nend` is written `accTitle ||--|| C : x`; our reader then reads the line as the accessibility title, so verify reports CONTENT_DROPPED_ON_ROUNDTRIP and every typed edit is refused. At the right-hand end (`C ||--|| accTitle : y`) Mermaid's case-insensitive lexer reads `accTitle :` as an accessibility statement and rejects the written output, with verify silent (also for an entity-only source). Already present at 012d9dba2; R52-1's class not fully closed.
+- Evidence: integrator: written `  accTitle ||--|| C : x`; both reviewers ran the reference.
+- Suggested change: `erNameNeedsQuotes` (or `isErKeywordName`) also matches `/^acc(?:Title|Descr)$/i`; one site serves headers, relationship ends and declarations.
+- How to confirm: `accTitle` and `accDescr` in the `test.each` ids of `src/__tests__/agent-er.test.ts` ("a relationship end naming subgraph … is written quoted"), at both ends: the end is quoted and the output re-parses to the same relations and subgraphs. Fails at cecadd0a4.
+
+Response:
+
+### R54-3. Minor. The enclosing-subgraph exemption is not "no nesting" in Mermaid: Mermaid builds a parent cycle it cannot lay out, and verify says nothing
+
+- Where (cecadd0a4): `src/er/parser.ts:1065` (`encloses(...) ? undefined`); `src/__tests__/authored-style-color-admission.test.ts:202-203` and its comment; no divergences row.
+- Claim: a relationship inside H naming H or an ancestor P of H puts that subgraph into H's members in Mermaid, which gives H the parent H, or P and H each other; Mermaid's dagre renderer calls graphlib `setParent`, which throws on a cycle. Ours draws a sensible reading, silently, and the new test asserts `[]` as "no nesting". Already silent at 012d9dba2; cecadd0a4 makes it a deliberate exemption.
+- Evidence: Reviewer A replayed Mermaid's model through its graphlib `setParent` ("Setting H as parent of H would create a cycle"); not an end-to-end render. Reviewer B saw the same cycle in the model; a jsdom render of the self case hung.
+- Suggested change: keep our drawing; report the enclosing case (UNSUPPORTED_SYNTAX: Mermaid nests the subgraph inside itself and cannot lay it out); record it in the divergences row; correct the test comment.
+- How to confirm: verify on `erDiagram\nsubgraph H\nA ||--|| H : x\nend` and on the ancestor case names the subgraph; R54-1's rows stay `[]`.
+
+Response:
