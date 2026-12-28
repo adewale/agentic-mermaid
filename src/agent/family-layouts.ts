@@ -50,6 +50,7 @@ import { withUnusedStyleObserver } from '../shared/authored-style-paint.ts'
 import type { ConfigDiagnostic } from '../types.ts'
 import { SceneValidationError } from '../scene/scene-validation-core.ts'
 import { normalizeMermaidSource } from '../mermaid-source.ts'
+import { keepGeometry, pendingGeometry } from '../basalt/pending-geometry.ts'
 import { positionResolvedFamily, retainedFamilyProjection } from '../positioning.ts'
 import { cachedLayoutOutput, layoutOutputKey, outputEvidence, retainLayoutOutput, verifyKeeping, type LayoutOutput } from '../output-cache.ts'
 import { stagedGraphLayout } from '../basalt/scene/selection.ts'
@@ -199,7 +200,10 @@ function finishedLayoutKey(kind: ParsedDiagram['kind'], request: ResolvedRenderR
 /** The one layout JSON store: the answer and its evidence, kept under `key`. */
 function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | undefined): LayoutOutput {
   const output: LayoutOutput = { layout: artifact.rendered, ...outputEvidence(artifact.request, artifact.layoutResult.uncertifiedLayout) }
-  if (key !== undefined) retainLayoutOutput(key, output)
+  if (key !== undefined) {
+    retainLayoutOutput(key, output)
+    keepGeometry(artifact.request, artifact.layoutResult, key)
+  }
   return output
 }
 
@@ -211,8 +215,9 @@ function keepFinishedLayout(artifact: ProjectedFamilyArtifact, key: string | und
 function lateLayoutCertificate(kind: ParsedDiagram['kind'], request: ResolvedRenderRequest, options: FamilyPositionedProjectionOptions): () => PaintLayoutCertification {
   const scope = captureRenderScope()
   return () => scope(() => withCertificationAsked('report', () => withRequestLocalCaches(() => {
-    observeWork('certificate-rerender', 1)
-    return positionedPaintCertification(request, positionResolvedFamily(kind, request, request.source, options))
+    const saved = pendingGeometry(request)
+    if (!saved) observeWork('certificate-rerender', 1)
+    return positionedPaintCertification(request, saved ?? positionResolvedFamily(kind, request, request.source, options))
   })))
 }
 

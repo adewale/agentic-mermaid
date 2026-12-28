@@ -6,6 +6,7 @@
 // inspected, without serializing, parsing, or laying out again.
 
 import './scene/default-backend.ts'
+import { keepGeometry, pendingGeometry } from './basalt/pending-geometry.ts'
 
 import { compactSvg, formatSvgNumbers, namespaceSvgIds } from './svg-postprocess.ts'
 import { fitUncalibratedSvgText } from './custom-font-geometry.ts'
@@ -283,12 +284,15 @@ function renderResolvedMermaidSVG(
   staged: StagedGraphicalRenderer | undefined,
   securityDiagnostics: OutputSecurityDiagnostic[],
   consumeLayout?: GraphicalLayoutConsumer,
+  pending = false,
 ): ResolvedGraphicalExecution {
   const result = staged?.(request, securityDiagnostics)
   if (result) return result
-  const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request, !consumeLayout))
+  const layout = measureRenderStage('layout', () => positionFamilyForDirectRender(request, !consumeLayout && !pending))
   consumeLayout?.consume(request, layout)
-  return renderPositionedMermaidSVG(request, layout, securityDiagnostics)
+  const output = renderPositionedMermaidSVG(request, layout, securityDiagnostics)
+  if (pending && !consumeLayout && !output.layoutCertification) keepGeometry(request, layout)
+  return output
 }
 
 /**
@@ -303,6 +307,7 @@ export function executeGraphicalRequest(
   outputOptions?: unknown,
   resolutionOptions: RenderExecutionResolutionOptions = {},
   consumeLayout?: GraphicalLayoutConsumer,
+  pending = false,
 ): GraphicalSvgArtifact {
   return withRequestLocalCaches(() => {
     observeGraphicalExecution()
@@ -313,7 +318,7 @@ export function executeGraphicalRequest(
       outputOptions,
       resolutionOptions,
     ))
-    return consumeResolvedGraphicalRequest(request, consumeLayout)
+    return consumeResolvedGraphicalRequest(request, consumeLayout, pending)
   })
 }
 
@@ -326,7 +331,7 @@ export function executeResolvedGraphicalRequest(request: ResolvedRenderRequest):
   })
 }
 
-function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consumeLayout?: GraphicalLayoutConsumer): GraphicalSvgArtifact {
+function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consumeLayout?: GraphicalLayoutConsumer, pending = false): GraphicalSvgArtifact {
   emitResolvedConfigDiagnostics(request)
   consumeLayout?.validate(request)
   const staged = stagedRendererFor(request, consumeLayout)
@@ -342,7 +347,7 @@ function consumeResolvedGraphicalRequest(request: ResolvedRenderRequest, consume
     return graphicalOutputArtifact(request, cached, staged, consumeLayout)
   }
   const securityDiagnostics: OutputSecurityDiagnostic[] = []
-  const rendered = renderResolvedMermaidSVG(request, staged, securityDiagnostics, consumeLayout)
+  const rendered = renderResolvedMermaidSVG(request, staged, securityDiagnostics, consumeLayout, pending)
   if (key === undefined) return graphicalSvgArtifact(request, rendered, securityDiagnostics, { staged, consumeLayout })
   return graphicalOutputArtifact(request, retainRenderedOutput(request, key, rendered, securityDiagnostics), staged, consumeLayout)
 }
@@ -400,10 +405,11 @@ function certificateOnRequest(request: ResolvedRenderRequest, svg: string, stage
     const key = graphicalRequestKey(request, staged, consumeLayout)
     const cached = key === undefined ? undefined : cachedGraphicalOutput(key)
     if (cached?.layoutCertification) return cached.layoutCertification
-    observeWork('certificate-rerender', 1)
+    const saved = consumeLayout ? undefined : pendingGeometry(request)
+    if (!saved) observeWork('certificate-rerender', 1)
     const securityDiagnostics: OutputSecurityDiagnostic[] = []
-    const rendered = consumeLayout
-      ? renderPositionedMermaidSVG(request, positionFamilyForDirectRender(request), securityDiagnostics)
+    const rendered = saved || consumeLayout
+      ? renderPositionedMermaidSVG(request, saved ?? positionFamilyForDirectRender(request), securityDiagnostics)
       : renderResolvedMermaidSVG(request, staged, securityDiagnostics)
     if (rendered.svg !== svg) throw new Error('A render asked for its certificate drew different output; rendering is not deterministic')
     if (key !== undefined) retainRenderedOutput(request, key, rendered, securityDiagnostics)

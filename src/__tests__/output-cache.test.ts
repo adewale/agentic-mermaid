@@ -13,6 +13,7 @@ import { applyOps, layoutMermaidWithReceipt, renderMermaidPNGWithReceipt, verify
 import { BUILTIN_FAMILY_METADATA } from '../agent/families.ts'
 import '../basalt/graph-kit.ts'
 import { PERFORMANCE_EXPERIMENTS, performanceExperimentEnabled, withPerformanceExperiments } from '../experimental-performance.ts'
+import { nativeEnabled } from '../basalt/native-options.ts'
 import { withPerformanceObserver, type PerformanceObservation } from '../performance-observations.ts'
 import * as assertions from '../scene/assertions.ts'
 import { DefaultBackend, registerBackend } from '../scene/backend.ts'
@@ -98,16 +99,15 @@ const codeModeStep = (sdk: typeof local) => (source: string) => {
 }
 const mcp = (name: Parameters<typeof runSourceTool>[0], args: Record<string, unknown>) => json(runSourceTool(name, args))
 const families = ['flowchart', 'state', 'swimlane', 'class', 'c4', 'architecture']
-const agentSteps: { shape: string, layouts: number, entries: number, families?: string[], step: (source: string) => Record<string, unknown> }[] = [
+const agentSteps: { shape: string, layouts: number | ((id: string) => number), entries: number, families?: string[], step: (source: string) => Record<string, unknown> }[] = [
   // Receipts read after the step, outside the count.
   { shape: 'library', layouts: 1, entries: 2, step: source => {
     const verify = json(verifyMermaid(source)), svg = renderMermaidSVGWithReceipt(source), layout = layoutMermaidWithReceipt(source)
     return { verify, svg: svg.svg, layout: json(layout.layout), receipts: () => json([svg.receipt, layout.receipt]) }
   } },
-  // Verify's certificate records its own path's work, not a render's, and a
-  // layout's is its Scene's: the entries hold neither, and reading each
-  // certificate lays the source out again, as an uncached read does.
-  { shape: 'library, receipts read', layouts: 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
+  // Each certificate records its own path's work. The native families
+  // retain the checked geometry for both otherwise independent proofs.
+  { shape: 'library, receipts read', layouts: id => nativeEnabled('evidence') && (id === 'c4' || id === 'architecture') ? 1 : 3, entries: 2, step: source => ({ verify: json(verifyMermaid(source)), svg: json(renderMermaidSVGWithReceipt(source)), layout: json(layoutMermaidWithReceipt(source)) }) },
   // Every strict request asks for its certificate, which no kept entry
   // holds, so verify under strict layout safety keeps nothing; the SVG keeps
   // its own, certificate included.
@@ -156,7 +156,7 @@ test("an agent's step answers as uncached calls do, lays the source out as often
     const pipeline = pipelines[name]!, unique = `${example(id)}\n%% agent step ${shape} ${name}`, label = `${shape}: ${id} on ${name}`
     const { layouts: _, entries: __, ...cold } = pipeline(() => withCache(false, () => counted(unique, step)))
     const { layouts, entries, ...cached } = pipeline(() => withCache(true, () => counted(unique, step)))
-    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: expectedLayouts, entries: expectedEntries, ...cold })
+    expect({ label, layouts, entries, ...cached }).toEqual({ label, layouts: typeof expectedLayouts === 'function' ? expectedLayouts(id) : expectedLayouts, entries: expectedEntries, ...cold })
   })
 }, 180_000)
 

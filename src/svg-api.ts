@@ -11,11 +11,12 @@ export interface RenderedSvg {
 
 export function renderMermaidSVGWithReceipt(source: string, options: RenderOptions = {}): RenderedSvg {
   if (typeof source !== 'string') throw new TypeError('The SVG entry requires Mermaid source text')
-  return executeGraphicalRequest(source, options, 'svg')
+  return executeGraphicalRequest(source, options, 'svg', undefined, {}, undefined, true)
 }
 
 export function renderMermaidSVG(source: string, options: RenderOptions = {}): string {
-  return renderMermaidSVGWithReceipt(source, options).svg
+  if (typeof source !== 'string') throw new TypeError('The SVG entry requires Mermaid source text')
+  return executeGraphicalRequest(source, options, 'svg').svg
 }
 
 export type { RenderOptions, RenderRequestReceipt }

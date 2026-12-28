@@ -52,6 +52,15 @@ export function retainedFamilyProjection(result: FamilyLayoutResult): FamilyPosi
   return retainedProjections.get(result)
 }
 
+/** Recover only the projection needed by the paint inspector. The private
+ * geometry was checked before it entered bounded receipt storage. */
+export function retainedProjectionForReplay(request: ResolvedRenderRequest, result: FamilyLayoutResult): void {
+  const plan = resolvedRenderExecutionPlanOf(request)
+  const view = withTextMeasurementExecution(plan.textMeasurement, () =>
+    plan.family.projectPositioned!({ positioned: result.positioned, options: {} }))
+  retainedProjections.set(result, view)
+}
+
 export function normalizeFamilyLayoutResult(result: FamilyLayoutResult | PositionedDiagram): FamilyLayoutResult {
   return 'positioned' in result ? result : { positioned: result }
 }

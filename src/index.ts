@@ -282,7 +282,8 @@ export function renderMermaidSVG(
   text: ParsedDiagram | string,
   options: RenderOptions = {}
 ): string {
-  return renderMermaidSVGWithReceipt(text, options).svg
+  const input = prepareRenderInput(text)
+  return executeGraphicalRequest(input.source, options, 'svg', undefined, input.resolutionOptions).svg
 }
 
 export interface RenderedSvg {
@@ -340,7 +341,7 @@ export function renderMermaidSVGWithReceipt(
   options: RenderOptions = {},
 ): RenderedSvg {
   const input = prepareRenderInput(text)
-  return executeGraphicalRequest(input.source, options, 'svg', undefined, input.resolutionOptions)
+  return executeGraphicalRequest(input.source, options, 'svg', undefined, input.resolutionOptions, undefined, true)
 }
 
 /**
