@@ -147,6 +147,12 @@ function pack(boxes: Box[], arcs: Arc[][], links: Link[], spacing: number, lane:
     const x = boxes[b]!.x - boxes[a]!.x, y = boxes[b]!.y - boxes[a]!.y
     if (x * dx[from.side] + y * dy[from.side] <= 0 || x * dx[to.side] + y * dy[to.side] >= 0) return
   }
+  // A group with exclusively left-facing contacts shares its near edge
+  // with peers on the track, even when a sibling frame is much wider.
+  for (const [i, box] of boxes.entries()) {
+    const port = ports[i]!
+    if (box.children && port.size === 1 && port.has('L')) ink[i]!.x.push(0)
+  }
   const expand = (axis: 'x' | 'y', size: 'width' | 'height', gap: number) => {
     const tracks = new Map<number, { before: number; after: number; at: number }>()
     for (const [i, box] of boxes.entries()) {
@@ -240,7 +246,10 @@ export function placeArchitectureGrid(
     // order. Leave that packing choice to the general graph placement.
     if (children.some(k => k.kind === 'group')) {
       const connected = new Set(links.flatMap(link => [link.a, link.b]))
-      if (blocks.length > 1 && connected.size < blocks.length) return
+      // A standalone top-level service can sit above an independent
+      // subsystem without determining its internal column positions.
+      const standalone = !id && blocks.length === 2 && !connected.size && blocks.some(box => !box.children)
+      if (!standalone && blocks.length > 1 && connected.size < blocks.length) return
     }
     const packSize = pack(blocks, arcs, links, spacing, lane)
     if (!packSize) return
