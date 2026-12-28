@@ -63,6 +63,16 @@ route-contract extraction preserves the existing pipeline manifest and order.
     measured faster (decision 97).
   - Each family on the old path stays under "Open transitions" until the old
     path is deleted.
+  - Owner decisions: no tracking issue on this one occasion, so this entry is
+    the record; the parallel-agent limit is raised to six writers for the
+    family waves of this work only; parity with Mermaid 13 is the ideal and
+    accumulated smaller improvements are acceptable, so each cutover must be
+    faster than what it replaces; Phase A must reproduce today's geometry
+    exactly. Trident §5.1 prerequisites are implemented on `basalt/baseline`;
+    the isolated Basalt collector is pinned and reviewed. The exact original
+    archive's partial Fidelity view review is admitted, and a fresh functional
+    collection is retained with its failures, unsupported operations and
+    adapter gaps.
 
 - [ ] **DEC-6 — Decide the hosted `execute` boundary from usage evidence**
   (`owner-decision`, [#204](https://github.com/adewale/agentic-mermaid/issues/204)).
