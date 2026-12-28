@@ -6,10 +6,16 @@ import type { ConfigDiagnostic } from '../types.ts'
 export const diagnoseXyChartConfig: NonNullable<FamilyOperations['configDiagnostics']> = context => {
   const diagnostics: ConfigDiagnostic[] = diagnoseFamilyConfig('xychart', context, XYCHART_VALUE_RULES)
   const config = configSection(context.root, context.config.section)
-  if (!config) return diagnostics
   const warn = (field: string, expected: string): void => {
     diagnostics.push({ code: 'INEFFECTIVE_CONFIG', field, message: `${field} must be ${expected}; the invalid value has no effect.` })
   }
+  // The chart also reads these two from the top of the config when its own
+  // section does not set them.
+  const root = context.root && typeof context.root === 'object' && !Array.isArray(context.root) ? context.root as Record<string, unknown> : undefined
+  for (const key of ['useMaxWidth', 'useWidth'] as const) {
+    if (root && root[key] !== undefined && !(config && key in config) && !XYCHART_VALUE_RULES[key]!.valid(root[key])) warn(key, XYCHART_VALUE_RULES[key]!.expected)
+  }
+  if (!config) return diagnostics
   for (const axis of ['xAxis', 'yAxis'] as const) {
     const value = config[axis]
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue

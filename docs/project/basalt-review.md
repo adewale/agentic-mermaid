@@ -4861,7 +4861,15 @@ Response:
 - Suggested change: the parser reads through the rule tables via `configValue` and deletes its checks; diagnose top-level `useWidth` or stop reading it.
 - How to confirm: top-level `useWidth: 2e6` is reported or used; fails at 0098ea7bd.
 
-Response:
+Response: fixed both ways. `resolveXYChartConfig` and the axis reader read
+every field through `XYCHART_VALUE_RULES` / `XY_AXIS_VALUE_RULES` with
+`configValue`, keeping the top-level fallback for `useMaxWidth` and `useWidth`;
+the parser's own checks are deleted. The diagnostics also read that top-level
+fallback, so a top-level `useWidth: 2000000` the chart cannot use is named as
+`INEFFECTIVE_CONFIG` (field `useWidth`) and the chart keeps its own width; an
+admitted top-level `useWidth: 900` still draws 900 px, and a section value
+overrides it. Red → green: the new row fails at 0098ea7bd (verify `[]`) and
+passes on the head.
 
 ### R56-5. Minor. Values the old readers accepted now draw differently: Requirement metrics above 2000 and Journey font sizes like "30."
 

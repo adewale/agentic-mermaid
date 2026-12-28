@@ -115,6 +115,13 @@ describe('family config diagnostics have one schema-owned contract', () => {
     expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(configured('journey', 'taskFontSize', 30, bodies.journey!)))
   })
 
+  test('a top-level XYChart width the chart cannot use is named, and the chart keeps its own (R56-4)', () => {
+    const source = `---\nconfig:\n  useWidth: 2000000\n---\n${bodies.xyChart}`
+    const failures = verifyMermaid(source).warnings.filter(warning => warning.code === 'RENDER_FAILED' || warning.code === 'INTERNAL_ERROR' || warning.code === 'INEFFECTIVE_CONFIG')
+    expect(failures).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'useWidth' })])
+    expect(renderMermaidSVG(source)).toBe(renderMermaidSVG(bodies.xyChart!))
+  })
+
   test('source wrappers and explicit config use the same fully qualified Journey diagnostic', () => {
     const source = `---\nconfig:\n  journey:\n    boxMargin: 10\n---\njourney\n  Task: 3: Me`
     const sourceDiagnostics = verifyMermaid(source).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG').map(tuple)
