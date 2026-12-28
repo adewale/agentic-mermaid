@@ -6,6 +6,7 @@ import type { Direction } from '../types.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
 import { requireClosedAccessibility, scanAccessibilityDirectives } from '../shared/accessibility-directives.ts'
 import { parseDirectionStatement } from '../shared/direction-statement.ts'
+import { reportUnappliedStyle } from '../shared/authored-style-paint.ts'
 import { parseStyleProps } from '../shared/style-props.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { stripTrailingComment, trailingCommentStart } from '../shared/trailing-comment.ts'
@@ -999,7 +1000,7 @@ export function parseErDiagram(lines: string[]): ErDiagram {
           if (entityMap.has(id)) {
             recordErClassNames(classNamesByEntity, id, statement.classNames)
             if (parserObservationActive('er')) observeParserMutation('er', 'appendEntityClasses', { id, classNames: classNamesByEntity.get(id) }, { line: entry.line + 2, unit: 'normalized' })
-          }
+          } else reportUnappliedStyle(`class ${id}`, id, 'entity')
         }
         break
       case 'style':

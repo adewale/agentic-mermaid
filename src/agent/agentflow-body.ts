@@ -3,6 +3,7 @@ import type { FamilyOperations } from './families.ts'
 import type { DiagramBody, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, edgeSourceMapKey, mutateFlowchart } from './flowchart-body.ts'
+import { linkStylePastEndWarnings } from './flowchart-unsupported.ts'
 import { parseAgentflow, agentflowMetadata, agentflowRole, agentflowShapeRole } from '../agentflow/parser.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
 import type { AgentflowBody, AgentflowMutationOp } from '../agentflow/types.ts'
@@ -139,7 +140,7 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     if (body.kind !== 'agentflow') throw new Error(`AgentFlow serializer received ${body.kind}`)
     return renderAgentflow(body)
   },
-  verify: body => body.kind === 'agentflow' ? agentflowShapeWarnings(body) : [],
+  verify: body => body.kind === 'agentflow' ? [...agentflowShapeWarnings(body), ...linkStylePastEndWarnings(body.graph, 'agentflow_link_style_index')] : [],
   sourceMapGrammar: 'flowchart',
   buildSourceMap: (body, source) => {
     const map = body.kind === 'agentflow'

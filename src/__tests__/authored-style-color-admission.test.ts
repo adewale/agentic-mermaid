@@ -102,7 +102,6 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ['usecase-beta\nactor A\nactor B\nA --> B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     [REQUIREMENT, 'classDef unused fill:notacolor', 'classDef unused.fill'],
     [REQUIREMENT, 'classDef unused font-weight:zqx', 'classDef unused.font-weight'],
-    [REQUIREMENT, 'style Z fill:notacolor', 'style Z.fill'],
     ['block-beta\nA B', 'classDef unused fill:notacolor', 'classDef unused.fill'],
     ['block-beta\nspace', 'classDef default font-size:-5px', 'classDef default.font-size'],
     [TREEMAP, 'classDef unused fill:notacolor', 'classDef unused.fill'],
@@ -120,8 +119,6 @@ describe('authored style color admission (#303, source/typed slice)', () => {
       const reported = [{ code: 'INEFFECTIVE_CONFIG' as const, field, message: expect.stringContaining('applies to nothing drawn') }]
       expect(warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual(reported)
       // A parse with a comment is written back to source, which reads it again.
-      // Requirement's typed body keeps no style of an undeclared card.
-      if (base === REQUIREMENT && directive.startsWith('style ')) continue
       const parsed = parseRegisteredMermaid(`${source}\n%% note\n`)
       if (!parsed.ok) throw new Error(source)
       expect(verifyMermaid(parsed.value).warnings.filter(warning => warning.code === 'INEFFECTIVE_CONFIG'), source).toEqual(reported)
@@ -158,6 +155,25 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     }
     expect(reported).toEqual(expected)
     expect(expected.length).toBeGreaterThan(3)
+  })
+
+  // These lines leave the typed body, so a rewrite drops them; verify says so.
+  test.each<[name: string, source: string, reported: object]>([
+    ['Requirement style', `${REQUIREMENT}\nstyle Z fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z' }],
+    // Mermaid stops at the first unknown name, so r is lost with it.
+    ['Requirement style list', `${REQUIREMENT}\nstyle Z,r fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z,r' }],
+    ['Requirement style above its card', `requirementDiagram\nstyle r fill:#ff0000\nrequirement r {\nid: 1\n}`, { code: 'INEFFECTIVE_CONFIG', field: 'style r' }],
+    ['Requirement class', `${REQUIREMENT}\nclassDef hot fill:#ff0000\nclass r,Z hot`, { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
+    ['Requirement class suffix', `${REQUIREMENT}\nclassDef hot fill:#ff0000\nZ:::hot`, { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
+    ['ER class', 'erDiagram\nA ||--o{ B : has\nclassDef hot fill:#ff0000\nclass A,Z hot', { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
+    ['ER class above its entity', 'erDiagram\nclass A hot\nA ||--o{ B : has\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class A' }],
+    ['Swimlane linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', message: expect.stringContaining('linkStyle 9 names no link') }],
+    ['Swimlane linkStyle curve', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 9 interpolate basis', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index' }],
+    ['Agentflow linkStyle', 'agentflow-beta\nA[a] --> B[b]\nlinkStyle 1 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', message: expect.stringContaining('linkStyle 1 names no link') }],
+  ])('verify reports a %s line that reaches nothing', (_name, source, reported) => {
+    const { ok, warnings } = verifyMermaid(source)
+    expect(ok).toBe(true)
+    expect(warnings).toEqual([expect.objectContaining(reported)])
   })
 
   test('the same value is refused once anything drawn uses it', () => {

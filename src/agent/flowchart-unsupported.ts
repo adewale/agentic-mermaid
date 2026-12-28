@@ -1,4 +1,5 @@
 import type { LayoutWarning } from './types.ts'
+import type { MermaidGraph } from '../types.ts'
 import type { PrematureStatement } from './family-registry.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { emptyFlowchartGraph, flowchartInteractionTarget, flowchartStatementNotes, parseMermaid, splitFlowchartStatements, splitInlineHeaderStatements } from '../parser.ts'
@@ -278,12 +279,24 @@ function linkStyleIndexWarnings(source: string, statements: FlowchartStatement[]
     const before = edgesBefore(at) ?? beforeFirst
     for (const index of late.filter(index => index >= before)) {
       const message = index >= total
-        ? `linkStyle ${index} names no link (the flowchart has ${total}), so it styles nothing. Pinned Mermaid rejects this; ${total === 0 ? 'remove it' : `use an index from 0 to ${total - 1}, counting links in source order`}.`
+        ? noLinkMessage(index, total, 'flowchart')
         : `linkStyle ${index} comes before the link it styles, and styles it. Pinned Mermaid rejects this; put the linkStyle after that link.`
       warnings.push({ code: 'UNSUPPORTED_SYNTAX', line, syntax: 'flowchart_link_style_index', message })
     }
   }
   return warnings
+}
+
+/** Each `linkStyle` index past the last link of a body that reads links as
+ * Flowchart does. It styles nothing, and the writer leaves it out. */
+export function linkStylePastEndWarnings(graph: Pick<MermaidGraph, 'edges' | 'linkStyles' | 'linkCurves'>, syntax: string): LayoutWarning[] {
+  const total = graph.edges.length
+  const past = new Set([...graph.linkStyles.keys(), ...graph.linkCurves?.keys() ?? []].filter(index => index !== 'default' && index >= total))
+  return [...past].map(index => ({ code: 'UNSUPPORTED_SYNTAX', syntax, message: noLinkMessage(index, total, 'diagram') }))
+}
+
+function noLinkMessage(index: number | 'default', total: number, what: string): string {
+  return `linkStyle ${index} names no link (the ${what} has ${total}), so it styles nothing. Pinned Mermaid rejects this; ${total === 0 ? 'remove it' : `use an index from 0 to ${total - 1}, counting links in source order`}.`
 }
 
 // ---- `@{ ... }` metadata classification ------------------------------------

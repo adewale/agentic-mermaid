@@ -3,7 +3,7 @@ import type { FamilyOperations } from './families.ts'
 import type { AnyMutationOp, DiagramBody, FlowchartMutationOp, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, mutateFlowchart, parseFlowchartBody, renderFlowchart } from './flowchart-body.ts'
-import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
+import { containsFlowchartOpaqueSyntax, flowchartUnsupportedSyntaxWarnings, linkStylePastEndWarnings } from './flowchart-unsupported.ts'
 import { swimlaneFlowchartSource } from '../swimlane/parser.ts'
 import { swimlaneUnownedNodes } from '../swimlane/model.ts'
 import type { SwimlaneBody } from '../swimlane/types.ts'
@@ -67,7 +67,7 @@ export const SWIMLANE_SOURCE_HOOKS = {
   buildSourceMap: (body, source) => body.kind === 'swimlane'
     ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source)
     : { nodes: new Map(), edges: new Map(), groups: new Map(), labels: new Map() },
-  verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : body.kind === 'swimlane' ? swimlaneOwnershipWarnings(body) : [],
+  verify: body => body.kind === 'opaque' ? flowchartUnsupportedSyntaxWarnings(swimlaneFlowchartSource(body.source)) : body.kind === 'swimlane' ? [...swimlaneOwnershipWarnings(body), ...linkStylePastEndWarnings(body.graph, 'swimlane_link_style_index')] : [],
 } satisfies Pick<FamilyOperations, 'renderSource' | 'parse' | 'serialize' | 'buildSourceMap' | 'sourceMapGrammar' | 'verify' | 'mutate' | 'extractLabels'>
 
 export const SWIMLANE_MUTATION_HOOKS: Pick<FamilyOperations, 'mutate'> = {
