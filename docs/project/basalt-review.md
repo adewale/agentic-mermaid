@@ -4786,3 +4786,221 @@ Response:
 - How to confirm: the note names both cases.
 
 Response:
+
+## Round 56 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2aff87336 (R51-1 to R51-5 fixes) merged onto basalt-backend c47401cd8 (candidate 0098ea7bd, integrator's local merge)
+
+Both reviewers found sound: SVG and ASCII byte-identical to the base for every value the old readers accepted over 2,880 cases (36 values per changed key, strings, `.inf`, `.nan`, negatives, rounding edges) and 16 families × 47 keys × 21 values, except the findings below and the documented changes; every family key at its admitted bound draws without abort, out-of-memory or INTERNAL_ERROR; Block's and Architecture's `clampedNumber` rules reproduce the old clamps exactly; Packet's canvas check refuses no real or ordinary packet, and the Packet `bitWidth` abort is gone; `paddingX`/`paddingY` at 256 stay small; every key passed to `configValue` exists in its table; `src/basalt` unchanged in size. Eight findings proposed, merged into six, all survived cross-examination except the Class part of R56-3 (not reproduced); the integrator reproduced R56-1. Dropped: Architecture clamps in both its rule and its reader, and `flowchartSectionDiagnostics` copies the diagnostics loop (design only, no output difference). R51-2's Response (256 justified by a two-node diagram) does not hold: see R56-1.
+
+### R56-1. Important. An admitted `boxBorderPadding` still aborts the process: the graph adapter never measures its canvas
+
+- Where (0098ea7bd): `src/terminal-contract.ts:16`, `:157-163` (cap 256); the grid sized at `src/ascii/grid.ts:1016-1019` and resized in `project` at `:1085`; cells written by `TerminalDocument.fill` (`src/ascii/terminal-document.ts:1735`); `assertTerminalCanvas` (`src/ascii/terminal-limits.ts:54`) is called only by Packet.
+- Claim: memory grows with nodes × padding²; under `ulimit -v 3000000`, `flowchart LR` with a chain of 6 nodes at `boxBorderPadding: 256` aborts (exit 134), a chain of 31 at 128 aborts or segfaults; a fan of 30 at 100 aborts or draws 2,501,204 characters (past the 2,000,000 ceiling) at about 1.1 GB. Same at the base: R51-2's cap does not close its class.
+- Evidence: integrator: chain of 6 at 256 exits 134; both reviewers.
+- Suggested change: call the shared `assertTerminalCanvas(sum(columnWidth), sum(rowHeight))` in the graph adapter once column widths and row heights are known, before routing or drawing, and again where `project` resizes; set the padding cap from a measurement (no test or real diagram sets more than 5), or stop allocating a cell for every interior cell of a box.
+- How to confirm: in `terminal-output-contract.test.ts` under the memory limit, `renderMermaidASCII` of a 6-node chain at 256 and a 30-node fan at 100 throw `TerminalWorkLimitError` or draw within the ceiling, without aborting. Both abort at 0098ea7bd.
+
+Response:
+
+### R56-2. Important. Requirement and treeView still read keys around their rule tables: a value reported as having no effect changes the drawing or fails the render
+
+- Where (0098ea7bd): `src/requirement/layout.ts:48-49` (`insetX/insetY` test raw `config.rect_padding === undefined`) and `:54-60` (`rect_fill`, `text_color`, `rect_border_color`, `rect_border_size` read by raw `typeof`); `REQUIREMENT_VALUE_RULES` at `:22-38`; `src/treeview/layout.ts:32` (`showIcons` outside `TREEVIEW_VALUE_RULES`).
+- Claim: any present but ignored `rect_padding` (5000, -1, "abc") replaces the Style's node padding with the fallback 16 while verify says "no effect" (for values above 2000, introduced: the base drew the 2000 clamp); `rect_border_size: -3` or "thick" is called "no effect" but reaches `stroke-width` and the SVG render fails with SceneValidationError (present); treeView `showIcons: "yes"` is ignored with no report (present; treeView gained diagnostics in this change).
+- Evidence: both reviewers (with `style.roles.node.paddingX: 60`, `rect_padding: 5000` draws 240.95 wide against 322.34 without the key).
+- Suggested change: read every Requirement key through `configValue` (`insetX = configValue(...) ?? face?.node?.paddingX ?? 16`), with `rect_border_size`'s rule admitting only what `stroke-width` accepts; add `showIcons: boolean` to treeView's table.
+- How to confirm: rows in `config-diagnostic-parity.test.ts`: `rect_padding: 5000` under that Style draws byte-identical to no key; `rect_border_size: -3` draws with one INEFFECTIVE_CONFIG; `showIcons: "yes"` gives one INEFFECTIVE_CONFIG. All fail at 0098ea7bd.
+
+Response:
+
+### R56-3. Important. Small authored values inside the bounds still refuse the render as INTERNAL_ERROR
+
+- Where (0098ea7bd): `src/er/errors.ts:8` (`ErRouteGeometryError` from the ER frame corridor); certification refusals for State, Quadrant and XYChart; values admitted by ER `spacing`, `STATE_VALUE_RULES.fontSize`, `QUADRANT_VALUE_RULES.pointRadius`, `XYCHART_VALUE_RULES.width/height`.
+- Claim: `erDiagram\n  A ||--o{ B : has` with `er.rankSpacing` 0, 10 or 20 throws ER_ROUTE_BLOCKED ("no clear frame corridor"); State `fontSize: 100`, Quadrant `pointRadius: 150`, and XYChart `width`/`height` 12 on a chart with titles and series throw LayoutCertificationError; verify reports INTERNAL_ERROR, blaming the engine with no field. R49-2's class (an author number blamed on the engine) is not closed by bounding at 1e6. Identical at the base. Real input: 0 observed; a compact `rankSpacing: 20` is plausible.
+- Evidence: Reviewer A's 800-case sweep; Reviewer B confirmed ER, State, Quadrant and XYChart (not the Class `nodeSpacing: 0` case).
+- Suggested change: for ER, treat a corridor blocked by an authored gap as a layout input: widen the gap to the corridor's minimum, or refuse with a typed limit error naming `er.rankSpacing`; at least, have verify attribute these refusals to the config field (origin config) instead of INTERNAL_ERROR.
+- How to confirm: rows for `er.rankSpacing: 20` on the two-entity source (draws, or names the field) and `state.fontSize: 100` (names the field). Both fail at 0098ea7bd.
+
+Response:
+
+### R56-4. Minor. XYChart still has two readers, and a top-level `useWidth` changes the drawing silently
+
+- Where (0098ea7bd): `src/xychart/parser.ts:529-552` and `:650-658` (the parser's own unbounded checks, with a `configRoot` fallback for `useWidth`); `src/xychart/config.ts:62-110` (`XYCHART_VALUE_RULES` applied again to the parsed config).
+- Claim: top-level `config.useWidth: 2000000` drew `max-width:2000000px` at the base and draws 700 px now, with verify `[]` at both; the parsed body keeps values the drawing ignores. The double reader was present; the silent `useWidth` change is introduced.
+- Suggested change: the parser reads through the rule tables via `configValue` and deletes its checks; diagnose top-level `useWidth` or stop reading it.
+- How to confirm: top-level `useWidth: 2e6` is reported or used; fails at 0098ea7bd.
+
+Response:
+
+### R56-5. Minor. Values the old readers accepted now draw differently: Requirement metrics above 2000 and Journey font sizes like "30."
+
+- Where (0098ea7bd): `src/requirement/layout.ts:27-31` (`range(…, 2000)` ignores where the base clamped); `src/shared/config-value-rules.ts:34-38` (`positiveCssSize` rejects a trailing dot, which `cssFontSizeToPx` accepted).
+- Claim: `rect_padding`, `rect_min_width`, `rect_min_height`, `line_height`, `fontSize` above 2000 drew the 2000 clamp at the base and draw the default now, while Block and Architecture keep their clamps through `clampedNumber`; Journey `taskFontSize: "30."` or `"30.px"` (and `titleFontSize`) drew 30 px and are now ignored. Both introduced; the assignment said to keep today's drawing.
+- Suggested change: `clampedNumber` for the five Requirement metrics (draw the clamp, report "clamped"); accept a trailing dot in `positiveCssSize`.
+- How to confirm: `rect_padding: 2500` and `taskFontSize: "30."` render byte-identical to c47401cd8, the first with one INEFFECTIVE_CONFIG saying it is clamped. Both fail at 0098ea7bd.
+
+Response:
+
+## Round 57 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 eb057981a (R55-1 to R55-3 fixes) merged onto basalt-backend 836b20134 (candidate f3fc88491, integrator's local merge), against 23fc9c4c2; includes decision 95(6) (836b20134)
+
+Both reviewers found sound: AgentFlow reader-diff (316 and 216 sources, Mermaid 12.2.0 as third reader) 0 loss, 0 svg-differs, 0 crash, 0 round-trip breaks; Flowchart reader-diff unchanged; kept comments stay inert when re-read after flow headers, `end`, metadata blocks, multi-line labels, edge ids, `direction`, `classDef`, `style`, `linkStyle`, `click`, `&`, the header, `%%{init}%%` inside a comment, `%%%%`, CR/CRLF; `%%` inside labels, edge text and accessibility text stays text; rename, remove_edge, remove_node and set_role keep a comment with its edge or move it to the end; the source map agrees with the parser when a comment holds `"`, `(` or `[`; the R55-2 class strip; the base's silent loss of `x --> y` after `end %% c (` is fixed; the ER `er_keyword_name` warning fires only where Mermaid rejects (9 cases). `src/basalt` unchanged. Seven findings proposed, merged into four, all survived cross-examination; the integrator reproduced R57-2. R57-1 and R57-2 are the R55-1 class again: a reader that does not use AgentFlow's comment cut.
+
+### R57-1. Important. A trailing comment on a statement after an `accDescr {…}` closer is dropped silently
+
+- Where (f3fc88491): `src/agent/parse.ts:489` (`group.directive ? [] : …` skips directive groups' comments); `src/flowchart-lexer.ts:810` closes a directive group before the cut at `:847`; the parser reads `familyBody`, where `src/shared/accessibility-directives.ts:133-134` puts the text after `}` on its own line and `coalesceAgentflowLines` cuts it.
+- Claim: `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% x\n  c --> d` draws a→b and c→d, verify `[]`, and the writer emits `accDescr: multi / a --> b / c --> d` without `%% x`; `} a["x"] --> b %% see (y` loses `see (y` the same way. Mermaid 12.2.0 accepts both. Introduced for `} stmt %% c` (the base refused and kept the source verbatim); `} %% c` and `} flow F %% c` lost the comment at the base too.
+- Evidence: both reviewers, head, base and reference.
+- Suggested change: cut and record a directive group's text after `}` (`parseAccessibilityDirective(...).suffixLine`) the same way, and count those recorded comments in `markDroppedComments`.
+- How to confirm: the row `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d` with `['note one']` in `a trailing comment is kept by the writer` (`src/__tests__/agentflow.test.ts`) fails at f3fc88491.
+
+Response:
+
+### R57-2. Important. verify's AgentFlow `linkStyle` check still reads statements the Flowchart way: it warns on a working `linkStyle` and misses a rejected one
+
+- Where (f3fc88491): `src/agent/agentflow-body.ts:133-134` (`agentflowUnsupportedSyntaxWarnings` → `flowchartStatements`, `src/agent/flowchart-unsupported.ts:411`, → `coalesceFlowchartLines` at `:422`, no comment cut).
+- Claim: a quote, bracket or `;` in a trailing comment changes the statement boundaries this check sees. `agentflow-beta\n  a --> b %% x "\n  c --> e["x"]\n  linkStyle 1 stroke:red`: Mermaid accepts, we draw c→e red, verify says `linkStyle 1` names no link (our surfaces disagree). `agentflow-beta\n  a --> b %% see [notes\n  linkStyle 1 stroke:red`: Mermaid rejects, verify `[]`, and the writer drops the line (the established handling of an out-of-range `linkStyle`, warned when there is no comment). Introduced for statement comments (the base refused these sources); present at the base after a `flow` header comment.
+- Design point: AgentFlow is now recognised four ways (`diagram.kind === 'agentflow'` at `src/agent/parse.ts:487`, `groupKeyword === 'flow'` at `src/agent/flowchart-body.ts:189`, an `'agentflow'` source-map grammar at `src/agent/source-map-spans.ts:497` with its validator at `src/agent/family-registry.ts:1866`, and `agentflowStatementEnds`), and a fifth reader was missed.
+- Evidence: both reviewers; integrator reproduced both sources.
+- Suggested change: minimal, a coalescer parameter on `flowchartStatements` with `coalesceAgentflowLines` passed from `agentflow-body.ts`; structural, the AgentFlow family carries its one statement reader on its descriptor and every reader takes it from there, so the kind and keyword tests go.
+- How to confirm: verify rows: the first source gets no `agentflow_link_style_index`; the second reports it at line 3. Both fail at f3fc88491.
+
+Response:
+
+### R57-3. Minor. Sources the base refused now draw without a warning where Mermaid rejects them
+
+- Where (f3fc88491): the comment cut, `src/flowchart-lexer.ts:847-861` via `startsComment` at `:399`.
+- Claim: `agentflow-beta %% c\n  a --> b` (header without direction, Mermaid "Lexical error on line 1"); `agentflow-beta\n  a --> b %%%{x}\n  c --> d` (Mermaid parse error at `%`); `agentflow-beta\n  a --> %% mid\n  b`, also `==>` and `-.->` (Mermaid "got 'COMMENT'"). Each draws with verify `[]`; the written output is valid. Introduced (the base refused all of them). Real input: 0. CLAUDE.md rule 2: read generously, warn.
+- Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
+- How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
+
+Response:
+
+### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
+
+- Where (f3fc88491): `src/agent/body-comments.ts:182` (`statements.find(...)` takes the first statement covering the line).
+- Claim: `a --> b; c --> d %% about cd` is written `a --> b`, `%% about cd`, `c --> d`; `remove_node a` moves the comment to the end though `c --> d` survives. No content lost; placement only. Introduced (reachable since `retainBodyComments` covers AgentFlow). Real input: 0, so under CLAUDE.md this may be recorded rather than fixed.
+- Suggested change: anchor an inline comment to the last statement on the line ending before `%%` (`findLast` by span end).
+- How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
+
+Response:
+
+## Round 58 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 af560c294 (R56-1 to R56-5 fixes) merged onto basalt-backend a812e3cb0 (candidate a44582a39, integrator's local merge); scope `git diff 3efd05f5b af560c294`
+
+Both reviewers found sound: SVG and ASCII byte-identical to a812e3cb0 over 1,082 and 2,688 config cases (Requirement, treeView, Journey, XYChart, 27 to 56 values each) for every value the old readers drew, except the documented changes; the family-rubric zero-size label skip hides no ink (zero-size label boxes occur only with empty text: State 74, Flowchart 2 over the 656 real diagrams and family examples; the measurer gives at least 2.4 px for any non-empty string); the grid canvas bound refuses no ordinary or real diagram (largest real canvas 672k cells across default, `maxWidth: 40`, `targetWidth: 80`, `useAscii`, paddings up to 12); Requirement clamps reproduce the base; reader and diagnostics agree except Requirement colour keys (R56-2, #303). Notes, not findings: `assertGridCanvas` sits under `projectNodeEnvelopes`'s doc comment (`src/ascii/grid.ts`); Journey `taskFontSize: "60000em"` is admitted then fails as SceneValidationError (present). Five findings proposed, merged into four, all survived cross-examination; the integrator reproduced R58-1 (Quadrant) and R58-3. R58-1 was found by both reviewers independently.
+
+### R58-1. Important. AuthoredGeometryError blames config because a field is set, not because it caused the refusal
+
+- Where (a44582a39): `src/layout/final-family-policy.ts:19-20` (any off-canvas-only refusal goes to `authoredExtent` when it is non-empty); `src/svg-family-hooks/xychart.ts:43-45` and `src/svg-family-hooks/quadrant.ts:24` (`authoredExtent` is every size field that is set); `src/svg-family-hooks/er.ts:20-29` (any ER_ROUTE_BLOCKED with gap below 90 goes to `er.rankSpacing`).
+- Claim: refusals that also happen at default config are reported RENDER_FAILED origin config, "change it or leave it unset", and leaving it unset does not help. Quadrant `P: [1, 1] radius: 30`: INTERNAL_ERROR with no key or `titleFontSize: 20`, but blamed on `pointRadius` when `pointRadius: 5` (the default) is set, and on `chartWidth` when `chartWidth: 2000` is set. XYChart with an x-axis title of about 90 characters: INTERNAL_ERROR at default size, blamed on `xyChart.height` when `height: 400` or `1000` is set (wrong axis) and on `width` when `width: 700` (the default) is set. ER: a diagram that fails at the default gap 90 is blamed on `er.rankSpacing` at 89 or 80, while 60 and 30 draw. Introduced by af560c294 (the base reported INTERNAL_ERROR); real input 0.
+- Evidence: both reviewers independently; integrator reproduced the Quadrant rows.
+- Suggested change: attribute only on evidence of cause: on the failure path, lay out once more with the named fields at their defaults and blame config only if that passes, otherwise rethrow the original error; at minimum name only the overflowing axis's field when below its default, drop `chartWidth`/`chartHeight` and per-point radii from Quadrant's attribution, and keep ER as INTERNAL_ERROR unless the default gap draws (see R58-3).
+- How to confirm: rows in `config-diagnostic-parity.test.ts`: the Quadrant source with `chartWidth: 2000` and the XYChart source with `height: 1000` report what they report without the key; the ER source at `rankSpacing: 89` reports no `origin: 'config'`. All fail at a44582a39; the existing `rankSpacing: 20`, `width: 12`, `height: 12` rows keep passing.
+
+Response:
+
+### R58-2. Important. The canvas bound is per canvas, but the flowchart ASCII fallback keeps two canvases alive: an admitted `boxBorderPadding` still aborts
+
+- Where (a44582a39): `src/render-family-hooks.ts:117-131` (the first graph stays referenced while the declaration-order fallback draws a full second graph); `assertGridCanvas` (`src/ascii/grid.ts:479-484`, `:1031`, `:1091`) checks each grid alone.
+- Claim: `renderMermaidASCII` of `eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd` under `ulimit -v 3000000`: `boxBorderPadding` 100 draws (931 MB), 110 and 114 die (RangeError Out of memory, segfault exit 139 or abort exit 134, varying by run; first canvas 553,425 cells, fallback 959,146), 118 is refused as TerminalWorkLimitError. R56-1's class is not closed on the fallback path. Present at the base (no canvas check at all).
+- Evidence: both reviewers.
+- Suggested change: release the first canvas before drawing the fallback, keeping only its verdict; or charge every canvas one render draws against the one bound (pass the remaining budget to the fallback, and keep the first drawing if the fallback does not fit).
+- How to confirm: in `terminal-output-contract.test.ts` under the memory limit, the fixture at `boxBorderPadding` 110 to 117 returns text or throws TerminalWorkLimitError, never RangeError or an abort.
+
+Response:
+
+### R58-3. Important. Small ER diagrams with a reciprocal pair and short labels fail at default settings
+
+- Where: the `ErRouteGeometryError` throw sites in `src/basalt/families/er/route.ts` (lines 68, 353, 358, 394, 406, 422, 554-581).
+- Claim: `erDiagram\n  PERSON ||--|| CAR : "is"\n  CAR }o--|| PERSON : "of"\n  DRIVER |o--o| PERSON : "to"` refuses with ER_ROUTE_BLOCKED ("no clear frame corridor from CAR to PERSON"), verify INTERNAL_ERROR; the same shape draws with longer labels. 16 of 400 and 6 of 250 random small ER diagrams fail at default spacing; 0 of the 656 real diagrams. Present before Basalt (9dd3e47). This breaks the premise of R56-3's Response that a corridor is blocked only by an authored gap, and is the cause behind R58-1's ER half.
+- Evidence: both reviewers; integrator reproduced.
+- Suggested change: fix the corridor search for a reciprocal pair beside a third entity (a refused valid diagram is an invariant break, which CLAUDE.md admits from any input); until then such refusals stay INTERNAL_ERROR.
+- How to confirm: an ER row with the PERSON/CAR/DRIVER source renders; it fails today.
+
+Response:
+
+### R58-4. Minor. XYChart config is still interpreted in three places, which disagree on the top-level fallback
+
+- Where (a44582a39): `src/xychart/parser.ts:531-552` (rules, fallback at `:538-539`); `src/xychart/config.ts:78-110` re-applies the rules to admitted values; `src/xychart/config-diagnostics.ts:15-16` re-encodes the fallback; `src/xychart/parser.ts:580` (`XY_AXIS_KEYS`) copies the table's keys.
+- Claim: section `xyChart.useWidth: -5` with top-level `useWidth: 2000000` draws 700 px (the base drew 2000000 px) and verify names only `xyChart.useWidth`: the diagnostic skips the top-level key whenever the section has the key, even when the section's value is invalid. The R56-4 class in one remaining case. Introduced (the duplicate fallback and second pass); real input 0.
+- Suggested change: `resolveXYChartRenderConfig` only fills defaults; the diagnostics call the reader's fallback function; derive the axis keys from the table.
+- How to confirm: a parity row where section `useWidth: -5` plus top-level `2e6` also reports `useWidth`; fails at a44582a39.
+
+Response:
+
+## Round 59 (pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 d6bb01910 (R57 fixes) merged onto basalt-backend 319437204 (candidate 5bf499c98, integrator's local merge); scope `git diff ef2b53ade d6bb01910`
+
+Both reviewers found sound: Flowchart and Swimlane unchanged over 2,052 sources (SVG, body, comments, span and location maps, written text, verify) and by construction; nothing the base drew is refused or loses a comment except below; directive suffixes `} flow F %% c`, `} end %% c`, `} global %% c`, `} %% c`, CRLF, `}` or `accDescr {` inside the comment, a `%%{…}%%` after `}`, and consecutive blocks keep their comments; a kept comment cannot become a directive on re-read; apart from the suffix cut below, every reader of AgentFlow statements takes one coalescer; the R57-2 rows verify as stated; `src/basalt` unchanged. Three findings proposed, merged into two; R59-1 was found by both reviewers independently and reproduced by the integrator. Outside this change, not counted: for `a["x] --> b` the source map has no span for `edge#0` or node `b` (Flowchart at the base too; nothing lost).
+
+### R59-1. Important. The R57-1 fix adds a second comment cut after an `accDescr {…}` closer, and it reads an unclosed leading label quote differently, so the comment is still lost silently
+
+- Where (5bf499c98): `src/flowchart-lexer.ts:815-827` (the new suffix block scans with a fresh `scanLine(suffix)`); the ordinary cut at `:843-861` first applies `leadingLabelString` / `labelStringClosesFrom`.
+- Claim: `agentflow-beta\n  accDescr {\n  multi\n  } a["x] --> b %% c\n  c --> d` (also `accDescr { m } a["x] --> b %% c`, and a node-only `} a["x] %% c`): the parser reads the suffix as its own line and cuts `%% c`; comment accounting, the source map, verify and statement ends read it through the suffix block, which sees `%%` inside an open string; the writer drops `%% c` and verify returns `[]`. The same statement on its own line keeps the comment. Present in the candidate relative to the base (which kept the source opaque); real input 0; an invariant break (lost content, surfaces disagree). Mermaid rejects the unclosed quote, so per CLAUDE.md the reading stays generous but the comment must not vanish.
+- Evidence: both reviewers (fuzz of random suffixes disagrees within a few hundred cases, every disagreement with an unclosed leading `"`); integrator reproduced.
+- Suggested change: one cut helper (scan with the leading-label rule, find the first `%%` `startsComment` accepts, cut and record) used by both paths; or end the directive group at the closer and let the main loop read the suffix as an ordinary statement from the closer's column, which is the parser's own view. Reviewer A's minimal patch (the leading-label re-lex in the suffix branch) kept 330 AgentFlow corpus variants identical and agreed with the ordinary cut on 80,000 fuzz suffixes.
+- How to confirm: a writer-boundary row `agentflow-beta\n  accDescr { m } a["x] --> b %% c\n  c --> d` whose `meta.comments` holds `c` and whose written text contains `%% c`; fails at 5bf499c98.
+
+Response:
+
+### R59-2. Minor (design). The statement reader can still be omitted or mismatched: optional parameters default to Flowchart's, and `statementEnds` is set separately from `statementGroups`
+
+- Where (5bf499c98): `src/agent/flowchart-unsupported.ts:421`, `src/agent/flowchart-body.ts:158, 182` (reader parameter defaults to `coalesceFlowchartLines`); `src/svg-family-hooks/agentflow.ts:10` (`statementEnds` declared separately); `src/agent/family-registry.ts:1869-1870` (validates only that both are functions).
+- Claim: no live AgentFlow caller uses a default today (every defaulting caller is Flowchart-only), but a future AgentFlow caller that omits the reader compiles and silently gets Flowchart's, which is how R57-2 happened; a mismatched `statementGroups`/`statementEnds` pair would be accepted. Introduced (the defaults); the separate `statementEnds` was present.
+- Evidence: both reviewers (code reading of every call site).
+- Suggested change: make the reader parameter required on `flowchartStatements`, `buildFlowchartSourceMap` and `flowchartSourceSegments` (Flowchart and Swimlane pass `coalesceFlowchartLines` explicitly); compute `statementEnds` from `statementGroups` so there is one field.
+- How to confirm: typecheck with the defaults removed lists every caller; afterwards `coalesceAgentflowLines` is named only on the descriptor and in the parser.
+
+Response:
+
+## Round 60 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 803e94292 (R58-1, R58-2, R58-4 fixes) merged onto basalt-backend 306add5f4 (candidate c2ad5bdd0, integrator's local merge); also the Swimlane part of decision 95(4), merged at a812e3cb0 without a round
+
+Both reviewers found sound: XYChart draws SVG and ASCII byte-identically to the base over 926 and 3,936 config cases for every value the reader accepts, and reader and diagnostics agree on `xyChartFallbackValue`'s edge cases; `authoredCause` runs only on a render that already refuses (or in ER's catch), costs at most fields + 1 layouts, does not recurse, never replaces the drawing and does not blame a field at its default, and warm and cold renders are identical after repeated refusals; the shared ASCII budget leaves 973 real flowchart and Swimlane renders across 7 option sets unchanged; the Swimlane rules add no warning on any real Swimlane diagram or real flowchart re-headed `swimlane-beta`, with line numbers right after frontmatter, directives and comments; the `end` rule warns on no source Mermaid 12.2.0 accepts over 72 probes, removes several false unclosed-subgraph warnings, and leaves real Flowchart verify unchanged (202 real Flowchart and Swimlane diagrams); `src/basalt` untouched. Three findings proposed, merged into two; R60-1 found by both reviewers independently.
+
+### R60-1. Important. An admitted `boxBorderPadding` still aborts on the R58-2 fixture: the cell bound counts one candidate canvas, while a render holds several, and every blank box interior twice
+
+- Where (c2ad5bdd0): `src/ascii/draw.ts:2323-2331` (`drawGraph` draws a new candidate canvas on each route-closure retry); `src/ascii/grid.ts:490-494` (`assertGridCanvas` checks each grid alone); `src/render-family-hooks.ts:127-140` (the shared budget charges only the first graph's final grid); `src/ascii/draw.ts:172-176` and `:2361` (`drawBox` fills every blank interior cell, `fill` places one `TerminalCell` per cell at `src/ascii/terminal-document.ts:1735-1739`, and `node.drawing` stays live after the overlay); `src/ascii/terminal-limits.ts:56` (`TERMINAL_MAX_CANVAS_CELLS = 1_000_000`).
+- Claim: `renderMermaidASCII` of `eval/layout-compare/fixtures/cyclic-labelled-9-chains.mmd` under `ulimit -v 3000000` aborts (exit 134 or 139) or throws RangeError Out of memory at `boxBorderPadding` 135, 140, 145, 150 and 155 (repeated runs vary; 110 to 130 draw; 160 and above are refused as intended). The first graph alone is 71 to 92% of the bound and takes one retry, so two candidate canvases are live (peak RSS 1.18 to 1.28 GB without the limit); each blank interior cell costs about 200 B of heap and is held in the box document and the canvas (an 865k-cell grid holds about 1.6M cell objects). R58-2's Response ("bounds what is allocated whatever the collector does"; the gap "a lone graph within a few percent of the bound") is too narrow. Present at the base; diagram text at default options did not reproduce it.
+- Evidence: both reviewers (stack at 155: `TerminalDocument.place` ← `fill` ← `drawBox` ← `project` ← `drawGraph`'s retry ← `renderFlowchartTerminal`).
+- Suggested change: charge every canvas a render allocates (first graph, each retry candidate, the fallback) against one cumulative budget, which closes the class whatever the collector does or the per-cell cost; and stop storing blank box interiors as cells (border and label cells only; interior ownership is already recorded as one rectangle by `document.frame`), keeping only the box size on the node after the overlay, which cuts memory so fewer drawings near the bound are refused. If only one lands, the budget.
+- How to confirm: under the R58-2 test's memory limit, the fixture at `boxBorderPadding` 125 to 170 in steps of 5, three runs each, returns text or throws TerminalWorkLimitError, never RangeError or exit 134/139; fails today at 135 to 155.
+
+Response:
+
+### R60-2. Minor (design). The R58-1 attribution rule is built in two shapes, and `FamilyLayoutResult` carries a re-layout closure
+
+- Where (c2ad5bdd0): `src/agent/family-registry.ts:69-72` (`authoredExtent: { fields, atDefaults }`); `src/svg-family-hooks/xychart.ts:40-47`, `src/svg-family-hooks/quadrant.ts:23-32` (closures attached to the result); `src/positioning.ts:156-162`, `src/layout/final-family-policy.ts:21-30, 45-53` (wrapped again); `src/svg-family-hooks/er.ts:24-33` (ER applies the rule in its own catch).
+- Claim: one policy (blame a field only if the layout with it at its default passes) is written twice, a data record holds a function, and the next family with an authored extent has two patterns to copy. No wrong output; introduced by the R58-1 fix.
+- Suggested change: one optional descriptor hook (for example `layoutAtDefaults(ctx, fields)`) that `positionFamily` calls on both refusal paths (an error thrown from layout, as ER's, and an off-canvas refusal at the final check), so `FamilyLayoutResult` is plain data and ER's catch becomes a declaration.
+- How to confirm: the R58-1 parity rows pass unchanged; `FamilyLayoutResult` has no function-valued member; `er.ts` no longer calls `authoredCause`.
+
+Response:
+
+## Round 61 (pre-merge, decision 93(1)) — 2026-12-28: basalt/verify-once 09c5102a9 (decision 95(2), verify draws once) merged onto basalt-backend df207dfbc (candidate 5b8a77232, integrator's local merge); scope `git diff c47401cd8 09c5102a9`
+
+Both reviewers found sound: over the 656 real diagrams, 344 corpus sources, family examples and adversarial cases (and 825 example × look × option cells) with default, transparent, custom colours, strict, certify and hand-drawn options, every refusal agrees between a cold SVG and verify, and the SVG read after verify and `renderAndVerifyMermaid`'s SVG are byte-identical to an uncached render; at `maxTextBytes`/100 and `maxAggregateSerializationBytes`/100 and /1000, verify and the SVG flip at the same size to the character on Flowchart, State, Swimlane and AgentFlow sources (ids, labels, CJK, `<br/>`, markdown, entities, notes, subgraph titles, accTitle/accDescr, colours, shadow, interactive, idPrefix); a verify-first process and a cold process agree on 528 cells; verify draws once; no verify code, ok value or certificate status changed, only certificate content as the commit states; of the checks now Scene-only, the final output security gate still runs `applyOutputSecurityPolicy` on the bytes emitted, the role ledger is bookkeeping with no effect on output, and neither reviewer could build a drawing the old verify refused and the new one passes; strict, sketch, external-family and ER-over-capacity requests take the same Scene path for verify and the ordinary request; Scene validation is 3.9% of verify's self time; `src/basalt` untouched. Three findings, all survived cross-examination.
+
+### R61-1. Important. No test protects verify's new production path: reverting this change's own guard fails no test but breaks verify on 65 real diagrams
+
+- Where (5b8a77232): `src/scene/scene-validation-core.ts:1021` (the `!state.direct` guard); `src/__tests__/children/basalt/self-identity.ts:62` (runs `verifyMermaid` and discards the result); `src/__tests__/fc-seed.preload.ts:22` (the unit preload switches Scene assertions on, so in-process verify takes the Scene path).
+- Claim: verify now draws directly with crossChecks for every family with a direct producer, a combination this change introduced; removing only the `!state.direct` term makes verify report INTERNAL_ERROR ("a part drawn as several elements must be inside a semantic group") where the SVG renders on 65 of the 656 real diagrams and 40 of 825 example cases, yet the 14 test files that switch assertions off all pass. A regression of the contract's named disproof (verify refuses what render draws) would ship green. Introduced (the path is new); related to R16-2.
+- Evidence: both reviewers (the integrator did not rerun the 14 files; one reviewer's `bun test` could not load fast-check in its worktree).
+- Suggested change: `self-identity.ts` records `error: true` when verify reports RENDER_FAILED or INTERNAL_ERROR, so `pipeline-self-identity.test.ts` (which asserts no row has an error) enforces "verify agrees with render" on the production path; make sure its inputs include a Flowchart shape drawn as several elements (`procs`, `docs`, `cyl`).
+- How to confirm: with the guard reverted, the amended test fails (6 of its 20 sample diagrams and `fixture/mermaid-examples-state-order.mmd` fail verify); it passes on the candidate.
+
+Response:
+
+### R61-2. Minor. With `AGENTIC_MERMAID_SCENE_ASSERTIONS=1`, verify passes and keeps a Flowchart SVG that the ordinary SVG refuses at a byte budget
+
+- Where (5b8a77232): `src/agent/verify.ts:447-453` (`keepVerifiedOutputs` skips keeping only for strict); `src/graphical-staging-policy.ts:20` (Basalt's Flowchart/State writer steps aside for `sceneChecksRequested`, not for the switch; Swimlane and AgentFlow do step aside); comments at `src/scene/assertions.ts:42-46` and `src/scene/positioned.ts:74-80`.
+- Claim: under the switch, verify's drawing is a Scene without the text-bytes and aggregate-serialization budgets while the ordinary Flowchart SVG is Basalt's budgeted writer; with `maxTextBytes`/100 and 8 labels of 2,600 characters, the uncached SVG refuses "scene text bytes", verify returns `ok: true`, and a later `renderMermaidSVG` returns the kept 54,950-byte SVG. Reachable only with the switch (every unit-test process sets it). Present at the base (the deleted second drawing also skipped the check under the switch); the new comments state wrongly that under the switch the ordinary request lowers a Scene.
+- Evidence: both reviewers.
+- Suggested change: `keepVerifiedOutputs` keeps nothing when `ordinarySceneAssertionsEnabled(request)`, and the switch's documentation says verify's verdict can differ from Basalt's writer at byte budgets under it; correct the comments. (Making Flowchart and State step aside under the switch would also close the verdict, but would move unit tests further from how the package draws, R16-2.)
+- How to confirm: a child-process case with the switch at `'1'` on the divided-budget source: `verifyMermaid(over)` then `renderMermaidSVG(over)` refuses with "scene text bytes", like the uncached SVG.
+
+Response:
+
+### R61-3. Minor (design). verify's mark now has one job, but the staging rule, three predicates and two comments still say verify needs a lowered Scene
+
+- Where (5b8a77232): `src/scene/assertions.ts:31-48` (`sceneAssertionsEnabled`, `sceneChecksRequested`, `ordinarySceneAssertionsEnabled`); `src/graphical-staging-policy.ts:13-21`; `src/graphical-render.ts:364-366` (`retainVerifiedSvg` comment says verify's certificate differs in viewport); `src/__tests__/helpers/basalt-public.ts:23-27` (stubs two predicates for one fact).
+- Claim: verify, `renderAndVerifyMermaid` and the certificate re-render draw on the positioned path and never reach `graphicalStagingEligible`, so its verify half is dead (never reached over 825 cases, 656 real diagrams and 316 tests); its strict half is live and needed. The viewport half of the `retainVerifiedSvg` comment is now false (only `operations` differs). Dead branch present; the false reasons introduced.
+- Suggested change: staging tests `layoutSafety === 'strict'` directly (plus the switch, per R61-2's resolution); delete `sceneChecksRequested`; rename `ordinarySceneAssertionsEnabled` for what it decides; correct the comments; the helper stubs one predicate.
+- How to confirm: typecheck; outputs unchanged on the same probes; the helper needs one `spyOn`.
+
+Response:
