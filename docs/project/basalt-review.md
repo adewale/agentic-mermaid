@@ -4534,3 +4534,57 @@ Response:
 - How to confirm: the source above gives both elements width 0.
 
 Response:
+
+## Round 51 (pre-merge, decision 93(1)) — 2026-12-28: basalt/engine-errors-2 2b7b2add4 (R49-1, R49-2, R49-4 fixes), against basalt-backend 77702c72f
+
+Both reviewers found sound: R49-1 draws an edge between a task or nested group and its own lane in LR, TD, RL and BT, with endpoints on the border and the lane frame, ASCII byte-identical to base, and only sources that threw before change; the R49-4 deletions hold (every `placeGraph` caller passes a compiled topology, the singleton precondition covers the deleted check, ER and singleton output byte-identical to base); bounded render options are refused with origin config, and the named family spacing values are ignored and reported; `NonFiniteDirectPlacementError` extends `Error` again; `src/basalt` shrinks. Eight findings proposed, merged into five; all survived cross-examination (one reviewer's `paddingY` claim was refuted) and the integrator's check. R51-1 to R51-3 were already present; R49-2's failure class (an author or caller number that exhausts memory or is blamed on the engine) is not closed.
+
+### R51-1. Important. A Packet diagram's `bitWidth` aborts the process in ASCII
+
+- Where (2b7b2add4): `src/ascii/packet.ts:21` (`Math.ceil(visual.bitWidth / 8)` cells per bit, no cap on the terminal canvas), `src/packet/config.ts:15` (`bitWidth` read with an unbounded `positive` rule).
+- Claim: `---\nconfig:\n  packet:\n    bitWidth: 1e6\n---\npacket-beta\n0-15: "Source"` aborts the process in `renderMermaidASCII` (Bun panic, exit 134; `1e9` segfaults, exit 139): a crash from diagram text alone, which the library cannot catch. 1e6 is inside R49-2's new bound. `verify` reports only the SVG Scene cap (RENDER_FAILED), so it does not reveal the crash. Same at 77702c72f.
+- Evidence: integrator's run at 2b7b2add4 under `ulimit -v 3000000`: exit 134; both reviewers.
+- Suggested change: bound `bitWidth` at its config reader (INEFFECTIVE_CONFIG above the bound), and give the terminal adapter a size cap computed before allocating its document, refused with a typed error (as `AsciiWidthError` does).
+- How to confirm: `renderMermaidASCII` of the source above throws a typed refusal or draws within the cap, without aborting; fails (aborts) at 2b7b2add4.
+
+Response:
+
+### R51-2. Important. Terminal padding options have no upper bound: `boxBorderPadding: 500` on a two-node flowchart aborts the process
+
+- Where (2b7b2add4): `src/terminal-contract.ts:152-158` (`nonNegativeInteger`, no upper limit) and `:223-233` (`paddingX`, `paddingY`, `boxBorderPadding`); the grid is sized at `src/ascii/grid.ts:84` before any work or output cap runs.
+- Claim: `renderMermaidASCII('flowchart LR\nA-->B', { boxBorderPadding: 500 })` aborts the process (exit 134) or throws `RangeError: Out of memory`; `paddingX: 1e8` runs out of memory (`1e6` is refused cleanly by `TerminalWorkLimitError`). Memory runs out while the grid is sized and routed, before a document exists, so a cap on the finished drawing would not catch it. `paddingY` showed no harm. Same at 77702c72f.
+- Evidence: integrator's run: exit 134; both reviewers (100 draws 83,635 characters; 300 uses 651 MB).
+- Suggested change: bound the three fields at admission in `resolveTerminalOutputPolicy` (a small cap, near the 256 role-style padding and `TERMINAL_ROUTE_CHANNEL_LIMIT` use) and refuse larger values with `TerminalOutputPolicyError('INVALID_FIELD')`.
+- How to confirm: `resolveTerminalOutputPolicy({ boxBorderPadding: 257 })` (and `paddingX`, `paddingY`) throws INVALID_FIELD and 256 is admitted; at 2b7b2add4 they are admitted and the 500 render aborts.
+
+Response:
+
+### R51-3. Important. Family geometry values outside the six named readers are still unbounded: overflow is blamed on the engine, and State draws empty boxes
+
+- Where (2b7b2add4): `src/state/config.ts:144-147` and `:164-167` (`padding`, `radius`, `fontSize`, `compositTitleSize`, `forkWidth`, `forkHeight`, `noteMargin`, `dividerMargin` through local unbounded `positive`/`nonNegative`, with diagnostics at `:112-113` and a new private `spacing` copy at `:54-61`); the Mindmap, Kanban (`src/kanban/config.ts:10`, inline), Ishikawa, Sequence, Journey, Gantt, Quadrant, XYChart and Event Modeling readers; `src/requirement/layout.ts:25` (`metric` clamps at 2000 silently).
+- Claim: each family states each rule twice, in its reader and its diagnostics table, so R49-2's bound was added per site and missed these. State `padding: 1e308` draws both states as 0×0 rects in the default render (content lost, only LAYOUT_UNCERTIFIED); State `padding: 1e20`, `dividerMargin`, `forkWidth`, `forkHeight`, `compositTitleSize`, `fontSize` at 1e20–1e308, and at 1e308 `mindmap.padding`, `kanban.padding`, `ishikawa.diagramPadding`, journey and sequence `diagramMarginX/Y`, `sequence.width`, `gantt.barHeight`, quadrant chart sizes and paddings (`pointRadius` at 1e9), `xychart.width/height`, `eventmodeling.rowHeight` give INTERNAL_ERROR. Requirement `rect_padding: 5000` renders byte-identically to 2000, silently, while its diagnostics accept it. All were already present.
+- Evidence: both reviewers ran each case at 2b7b2add4 and 77702c72f.
+- Suggested change: one rule table per family (`Record<string, ConfigValueRule>`, using the shared bounded `spacing`/`positiveSpacing` rules in `src/shared/config-value-rules.ts`), read by both the reader and the diagnostics (for example `configValue(section, key, rules)`); delete the local predicates and copies. Values above the bound are INEFFECTIVE_CONFIG and ignored, as in the six families.
+- How to confirm: rows in the R49-2 table of `config-diagnostic-parity.test.ts` for each reader above at those values: exactly INEFFECTIVE_CONFIG with the field named, no INTERNAL_ERROR, and `renderMermaidSVG` draws; Requirement `rect_padding: 5000` is reported or its clamp stated. All fail at 2b7b2add4.
+
+Response:
+
+### R51-4. Minor. Architecture and Event Modeling `padding` above the bound now refuses the whole render, ASCII included
+
+- Where (2b7b2add4): `src/svg-family-hooks/eventmodeling.ts:12` and `src/architecture/config.ts:253` → `src/svg-family-hooks/architecture.ts:19` pass any finite padding into RenderOptions; the refusal at `src/render-contract.ts:926`.
+- Claim: every other family ignores a family padding or spacing value above the bound and reports it; these two refuse the request with "Family X returned invalid normalized RenderOptions: render option \"padding\" must be ...", naming an option the author never set, and `renderMermaidASCII`, which drew these at base and does not use padding, now throws. Introduced by 53c99f2de.
+- Evidence: `architecture: padding: 2e6` and `eventmodeling: padding: 2e6`: ASCII drew at 77702c72f, throws `RenderConfigError` at 2b7b2add4 (Reviewer A; Reviewer B confirmed Architecture).
+- Suggested change: read `padding` in both through the `spacing` rule; above the bound, ignore it and report `architecture.padding` / `eventmodeling.padding` as INEFFECTIVE_CONFIG.
+- How to confirm: rows giving INEFFECTIVE_CONFIG with the field, and both SVG and ASCII succeed; both fail at 2b7b2add4.
+
+Response:
+
+### R51-5. Minor. AgentFlow drops `flowchart.nodeSpacing` and `rankSpacing` above the bound without a warning
+
+- Where (2b7b2add4): `src/svg-family-hooks/agentflow.ts:11` (`resolveFlowchartRenderOptions`, whose `configNumber` in `src/flowchart-config.ts:50,62` drops values above the bound); only Swimlane gained the diagnostic loop (`src/swimlane/config.ts:27`).
+- Claim: `---\nconfig:\n  flowchart:\n    rankSpacing: 2e6\n---\nagentflow-beta\n  flow r[R]\n    a[A] --> b[B]\n  end` draws at default spacing with `verify` `[]`; at base it reported RENDER_FAILED. Flowchart and Swimlane name the key. Introduced by 53c99f2de.
+- Evidence: both reviewers; `rankSpacing: 300` changes AgentFlow's output, so it reads the key.
+- Suggested change: one helper for the `flowchart` section's diagnostics, used by every family that reads it through `resolveFlowchartRenderOptions` (Swimlane, AgentFlow), instead of Swimlane's own loop.
+- How to confirm: an AgentFlow row giving exactly one INEFFECTIVE_CONFIG with field `flowchart.rankSpacing`; fails at 2b7b2add4.
+
+Response:
