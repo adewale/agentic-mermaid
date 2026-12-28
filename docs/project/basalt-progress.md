@@ -6,7 +6,7 @@ integration decisions and evidence; it is not a second backlog.
 
 ## Resume here
 
-Updated 28 December 2026, about 14:50 UTC, by the integrator (owner's
+Updated 28 December 2026, about 18:40 UTC, by the integrator (owner's
 session). Decisions 1-95 (plan §10) set the rules; the performance programme
 (decisions 76, 86) logs every experiment, kept or not, in
 `basalt-perf-programme.md`. CI, timing and lanes run as separate cloud sessions.
@@ -87,9 +87,7 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
     reader parameter is required, `statementEnds` is computed from `statementGroups`).
     0 real diagrams change.
   - Review rounds 56 to 62 run today. Open: R58-3 (small ER diagrams refused at default,
-    present before Basalt; ER lane next), R60-1 and R60-2 (`basalt/engine-errors-2`: an
-    admitted `boxBorderPadding` still aborts because the cell bound counts one candidate
-    canvas; fix in progress), round 62 (`basalt/kit-cutover`
+    present before Basalt; ER lane next), round 62 (`basalt/kit-cutover`
     accTitle revision, running).
   - Merged 28 December, 15:00: decision 95(2), `verify` draws once (`basalt/verify-once`
     `ada3aa10e`, rounds 61 and its fixes): verify's one drawing is the ordinary drawing;
@@ -99,6 +97,15 @@ session). Decisions 1-95 (plan §10) set the rules; the performance programme
     of its base, level with keeping off (lane, loaded machine); the timing machine's twinned
     confirmation and CI machine 2's call-order sets on `09c5102a9` follow (decision 93: timings
     follow the merge).
+  - Merged 28 December, 18:40: `basalt/engine-errors-2` `b098da40e` (rounds 56, 58, 60, 63 and
+    their fixes): one terminal budget of 2,000,000 placed cells per render, charged for every
+    document a render draws and scoped per render (the MCP sandbox resets request-scoped state
+    around each call); box interiors placed once under their node by one helper Flowchart and
+    Swimlane share; the R58-1 attribution rule is one `authoredExtent` descriptor hook; XYChart
+    config read in one place. Real terminal output, receipts and ownership identical over 656
+    diagrams at nine option sets, except `mermaid-6337` at padding 12, which now draws; the
+    stress fixture and subgraph shapes at large paddings are refused cleanly under a 3 GB limit
+    (release tree-300 places 1.87M). Terminal timing level within about 1% (timing machine).
   - Next for the readers lane: the AgentFlow part of decision 95(4).
   - Construct lane: `edge-names` and `layer-reuse` done (digest `ea5180c20df5db26`); pushes
     need the owner's yes in that lane's session.
