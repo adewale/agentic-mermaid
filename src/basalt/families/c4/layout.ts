@@ -118,7 +118,8 @@ export function layoutC4OnBasalt(body: C4Body, options: RenderOptions & { diagra
     return headerHeightOf(block)
   }
   const placementOptions = { header, gapX: config.gap, gapY: config.rowGap, padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
-  const channels = nativeEnabled('c4') ? planC4Channels(body, sizes, placementOptions, edges, style) : undefined
+  const channels = nativeEnabled('c4') ? planC4Channels(body, sizes, placementOptions, edges, style,
+    frame => c4BoundaryTitleSpan(frame, headerBlocks.get(frame.id)!.width, boundaryItems.get(frame.id)!.alignment, config.padding)) : undefined
   if (nativeEnabled('c4')) observeNative('c4', channels ? 'used' : 'fallback')
   let placement = channels?.placement ?? placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge)) })
   if (!channels && [...pairCounts.values()].some(count => count > 1)) {

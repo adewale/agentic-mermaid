@@ -48,3 +48,23 @@ test('pricing terminal channels preserves the selected ports and equal-cost path
   }
   expect(routed).toBeGreaterThan(36)
 })
+
+test('independent vertical C4 channels pass the title and reserve captions outside the frame', () => {
+  const { layout, receipt } = layoutMermaidWithReceipt(`C4Context
+    Person(a, "Customer")
+    Person(b, "Operator")
+    Boundary(bank, "Bank") {
+      System(x, "Internet Banking")
+      System(y, "Payments")
+    }
+    Rel(a, x, "Uses")
+    Rel(y, b, "Alerts")`)
+  expect(receipt.layoutCertification?.status).toBe('passed')
+  if (!nativeEnabled('c4')) return
+  for (const edge of layout.edges) {
+    expect(edge.path).toHaveLength(2)
+    expect(edge.path[0]![0]).toBe(edge.path[1]![0])
+    const seat = edge.label!.bounds!
+    expect(seat.y + seat.h + 8).toBeLessThan(layout.groups![0]!.y)
+  }
+})
