@@ -2687,6 +2687,26 @@ The switch exists to check scenes on the path that ships; the R61-2 defect (veri
 the writer refuses) is closed because verify keeps nothing while scenes are checked, and with
 the switch on every answer matched the base, certificates included (CI machine 2, 28 December).
 
+**97. Which held families move to Basalt, and the remaining work (owner, 28 December, about
+22:15 UTC: "Would any of these families be faster if they were on Basalt? If so make the
+switch. Finish the rest of the work and plug in your own answers whenever there's an obvious
+correct answer.").** (1) Only Requirement of the 23 held families lays out through ELK layered
+(`src/requirement/layout.ts`), the path Basalt's graph kit replaced for Class and ER; over its
+9 real diagrams, cold, layout is 40.7% of a render and ELK 24.7%. It is ported to Basalt with
+today's geometry, and switches by default only if the twinned timing interval is below 1.00
+with no diagram beyond the A/A band and payload inside the G8 ceilings; otherwise the negative
+result goes to the programme log. The other 22 have no graph layout for Basalt to replace and
+stay held under decision 74; shared-stage gains reach them anyway. (2) Integrator's answers:
+byte-bounded lazy certification (95(5)) is not prototyped: the decision 94(8) profile put the
+whole verify, receipts and Code Mode slowdown on verify keeping, which decision 95(2) removed
+(receipts 1.009 [0.96, 1.06] of Main afterwards), with certification counts unchanged, and paint
+certification is at most 0.1% of a cold Class or ER render; it returns only if a profile shows
+certification costing a real step. The deferred findings that are not invariant breaks
+(Flowchart `end.x`/`end%%`, Flowchart and Swimlane quote pairing, Swimlane `end%% c`, Journey
+`taskFontSize`, `mermaid-ascii-56`, ER packing) stay deferred under the real-input rule. G5/G6
+run on the timing machine; the real-usage harness times every MCP step. Merging `basalt-backend`
+into `main` is the owner's call.
+
 ## 11. Sources
 
 - Mermaid 13: [comparison with v12](https://mermaid.ai/open-source/v13/),
