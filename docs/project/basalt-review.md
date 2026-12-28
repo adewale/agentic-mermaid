@@ -4838,3 +4838,46 @@ Response:
 - How to confirm: `rect_padding: 2500` and `taskFontSize: "30."` render byte-identical to c47401cd8, the first with one INEFFECTIVE_CONFIG saying it is clamped. Both fail at 0098ea7bd.
 
 Response:
+
+## Round 57 (scheduled; pre-merge, decision 93(1)) — 2026-12-28: basalt/agentflow-r52 eb057981a (R55-1 to R55-3 fixes) merged onto basalt-backend 836b20134 (candidate f3fc88491, integrator's local merge), against 23fc9c4c2; includes decision 95(6) (836b20134)
+
+Both reviewers found sound: AgentFlow reader-diff (316 and 216 sources, Mermaid 12.2.0 as third reader) 0 loss, 0 svg-differs, 0 crash, 0 round-trip breaks; Flowchart reader-diff unchanged; kept comments stay inert when re-read after flow headers, `end`, metadata blocks, multi-line labels, edge ids, `direction`, `classDef`, `style`, `linkStyle`, `click`, `&`, the header, `%%{init}%%` inside a comment, `%%%%`, CR/CRLF; `%%` inside labels, edge text and accessibility text stays text; rename, remove_edge, remove_node and set_role keep a comment with its edge or move it to the end; the source map agrees with the parser when a comment holds `"`, `(` or `[`; the R55-2 class strip; the base's silent loss of `x --> y` after `end %% c (` is fixed; the ER `er_keyword_name` warning fires only where Mermaid rejects (9 cases). `src/basalt` unchanged. Seven findings proposed, merged into four, all survived cross-examination; the integrator reproduced R57-2. R57-1 and R57-2 are the R55-1 class again: a reader that does not use AgentFlow's comment cut.
+
+### R57-1. Important. A trailing comment on a statement after an `accDescr {…}` closer is dropped silently
+
+- Where (f3fc88491): `src/agent/parse.ts:489` (`group.directive ? [] : …` skips directive groups' comments); `src/flowchart-lexer.ts:810` closes a directive group before the cut at `:847`; the parser reads `familyBody`, where `src/shared/accessibility-directives.ts:133-134` puts the text after `}` on its own line and `coalesceAgentflowLines` cuts it.
+- Claim: `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% x\n  c --> d` draws a→b and c→d, verify `[]`, and the writer emits `accDescr: multi / a --> b / c --> d` without `%% x`; `} a["x"] --> b %% see (y` loses `see (y` the same way. Mermaid 12.2.0 accepts both. Introduced for `} stmt %% c` (the base refused and kept the source verbatim); `} %% c` and `} flow F %% c` lost the comment at the base too.
+- Evidence: both reviewers, head, base and reference.
+- Suggested change: cut and record a directive group's text after `}` (`parseAccessibilityDirective(...).suffixLine`) the same way, and count those recorded comments in `markDroppedComments`.
+- How to confirm: the row `agentflow-beta\n  accDescr {\n  multi\n  } a --> b %% note one\n  c --> d` with `['note one']` in `a trailing comment is kept by the writer` (`src/__tests__/agentflow.test.ts`) fails at f3fc88491.
+
+Response:
+
+### R57-2. Important. verify's AgentFlow `linkStyle` check still reads statements the Flowchart way: it warns on a working `linkStyle` and misses a rejected one
+
+- Where (f3fc88491): `src/agent/agentflow-body.ts:133-134` (`agentflowUnsupportedSyntaxWarnings` → `flowchartStatements`, `src/agent/flowchart-unsupported.ts:411`, → `coalesceFlowchartLines` at `:422`, no comment cut).
+- Claim: a quote, bracket or `;` in a trailing comment changes the statement boundaries this check sees. `agentflow-beta\n  a --> b %% x "\n  c --> e["x"]\n  linkStyle 1 stroke:red`: Mermaid accepts, we draw c→e red, verify says `linkStyle 1` names no link (our surfaces disagree). `agentflow-beta\n  a --> b %% see [notes\n  linkStyle 1 stroke:red`: Mermaid rejects, verify `[]`, and the writer drops the line (the established handling of an out-of-range `linkStyle`, warned when there is no comment). Introduced for statement comments (the base refused these sources); present at the base after a `flow` header comment.
+- Design point: AgentFlow is now recognised four ways (`diagram.kind === 'agentflow'` at `src/agent/parse.ts:487`, `groupKeyword === 'flow'` at `src/agent/flowchart-body.ts:189`, an `'agentflow'` source-map grammar at `src/agent/source-map-spans.ts:497` with its validator at `src/agent/family-registry.ts:1866`, and `agentflowStatementEnds`), and a fifth reader was missed.
+- Evidence: both reviewers; integrator reproduced both sources.
+- Suggested change: minimal, a coalescer parameter on `flowchartStatements` with `coalesceAgentflowLines` passed from `agentflow-body.ts`; structural, the AgentFlow family carries its one statement reader on its descriptor and every reader takes it from there, so the kind and keyword tests go.
+- How to confirm: verify rows: the first source gets no `agentflow_link_style_index`; the second reports it at line 3. Both fail at f3fc88491.
+
+Response:
+
+### R57-3. Minor. Sources the base refused now draw without a warning where Mermaid rejects them
+
+- Where (f3fc88491): the comment cut, `src/flowchart-lexer.ts:847-861` via `startsComment` at `:399`.
+- Claim: `agentflow-beta %% c\n  a --> b` (header without direction, Mermaid "Lexical error on line 1"); `agentflow-beta\n  a --> b %%%{x}\n  c --> d` (Mermaid parse error at `%`); `agentflow-beta\n  a --> %% mid\n  b`, also `==>` and `-.->` (Mermaid "got 'COMMENT'"). Each draws with verify `[]`; the written output is valid. Introduced (the base refused all of them). Real input: 0. CLAUDE.md rule 2: read generously, warn.
+- Suggested change: verify reports UNSUPPORTED_SYNTAX for a cut comment on a header line without a direction, a comment whose text starts `%{`, and a comment on a line that is not its group's last line where the kept text ends in a link.
+- How to confirm: each source gets one UNSUPPORTED_SYNTAX; `a --> b %% mid` and `agentflow-beta TB %% c` get none.
+
+Response:
+
+### R57-4. Minor. A trailing comment after the second statement on a `;` line is anchored to the first statement
+
+- Where (f3fc88491): `src/agent/body-comments.ts:182` (`statements.find(...)` takes the first statement covering the line).
+- Claim: `a --> b; c --> d %% about cd` is written `a --> b`, `%% about cd`, `c --> d`; `remove_node a` moves the comment to the end though `c --> d` survives. No content lost; placement only. Introduced (reachable since `retainBodyComments` covers AgentFlow). Real input: 0, so under CLAUDE.md this may be recorded rather than fixed.
+- Suggested change: anchor an inline comment to the last statement on the line ending before `%%` (`findLast` by span end).
+- How to confirm: the written output is `a --> b\n  c --> d\n%% about cd`, and after `remove_node a` the comment still follows `c --> d`.
+
+Response:
