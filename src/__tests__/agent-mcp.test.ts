@@ -12,6 +12,7 @@ import { BUILTIN_FAMILY_METADATA, getFamily, replaceFamilyForTest } from '../age
 import { runCli, runBatchLine } from '../cli/index.ts'
 import { MCP_CLI_HELP, parseMcpCliOptions, runMcpCli } from '../mcp/mcp-cli.ts'
 import { executeInSandbox } from '../mcp/sandbox.ts'
+import { captureRequestScopes } from '../shared/request-local.ts'
 import { createStdioMessageProcessor, handleRequest, LOCAL_TOOLS, MCP_SLIM_SERVER_NAME, SLIM_LOCAL_TOOLS } from '../mcp/server.ts'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { LOCAL_MCP_TOOL_NAMES } from '../mcp/tool-names.ts'
@@ -744,6 +745,21 @@ describe('sandbox — isolation + sad paths', () => {
       expect(later).toMatchObject({ ok: true })
     }
   }, 120_000)
+
+  test('a request scope whose module loads during a call is put back as it loaded', () => {
+    // The installed package loads its kernels by a synchronous require
+    // inside the first request that needs them, so their scopes register
+    // after the call captured the others.
+    const scopes = (globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')]!
+    const restore = captureRequestScopes()
+    let held = 'as loaded'
+    const scope = () => { const value = held; return () => { held = value } }
+    scopes.push(scope)
+    held = 'entered'
+    restore()
+    scopes.splice(scopes.indexOf(scope), 1)
+    expect(held).toBe('as loaded')
+  })
 
   test('a timeout inside verify leaves no request scope open for later renders', async () => {
     // Verify asks its renders to refuse an uncertifiable drawing; a render
