@@ -5004,3 +5004,50 @@ Response:
 - How to confirm: typecheck; outputs unchanged on the same probes; the helper needs one `spyOn`.
 
 Response:
+
+## Round 62 (pre-merge, decision 93(1)) — 2026-12-28: basalt/kit-cutover 7312e750b (decision 95(6) follow-up: an accessibility directive only with its colon; a colonless line read as the directive with UNSUPPORTED_SYNTAX unless it is a statement of the family; mid-line accessibility names warned) merged onto basalt-backend d1fb69511 (candidate 090004634, integrator's local merge); scope `git diff 836b20134 7312e750b -- src docs CHANGELOG.md`
+
+Both reviewers found sound: writing the colon in never moves warning lines, offsets or other text (LF, CRLF, CR, frontmatter, single- and multi-line `%%{init}%%`, tabs, entities); source-preserving edits keep the authored colonless line byte for byte; every public entry loads the family registry, so a direct parser's result does not depend on import order; colonless lines that are statements stay content and match Mermaid 12.2.0 (Class relations with cardinalities, `..>`, ER relationships with word cardinalities, `accTitle Sales` in State and ER, Gantt tasks, Sequence arrows without a space); multi-line quoted labels in 14 families are unaffected; no false mid-line warning over about 60 probes Mermaid accepts; the class and requirement body skip, the divergences rows (but for R62-2) and the changed or removed tests (journey-parser and packed Sequence are now covered on the public path); `withAccessibilityColons` costs about 0.4% of a flowchart-50 parse; `src/basalt` untouched. Six findings proposed, two merged (the ER parts of both reviewers'), all survived cross-examination and the integrator's check; four logged.
+
+### R62-1. Important. Sequence's packed rule writes a colon into message, alias and comment text, because it splits at every `;`
+
+- Where (090004634): `src/shared/accessibility-colon.ts:73` (`PACKED_COLONLESS`), used at `:88` for Sequence, reaching every reader through `grammarAccessibilityEdits` (`src/mermaid-source.ts:678-694`); Sequence's own splitter is `scanStatementLines` (`src/sequence/statements.ts:42ff`).
+- Claim: the regex treats any `;` as a statement break, where Sequence does not break at the `;` of a `#…;` entity, in a `%%` line, or after a non-entity `#`; normalization writes `:` into the author's text, every surface agrees on the corrupted text, and verify adds a false `accessibility_missing_colon`. Mermaid accepts each source and reads it unchanged. Introduced by 898e71bab (the base kept each byte for byte); 0 real occurrences; garbled content.
+- Evidence: both reviewers, and the integrator's check: `sequenceDiagram\nA->>B: a #59; accTitle x` draws `a ; accTitle: x` and writes `A->>B: a #59; accTitle: x`. Also `hi #quot; accTitle x #quot;`, `participant A as Sales #59; accDescr Team` (alias drawn with the colon), `%% TODO; accTitle later` and `A->>B: hi #see note; accTitle x` (comment or trailing text rewritten, false warning).
+- Suggested change: find packed statements with Sequence's own splitter (`scanSequenceStatementLines`), test each statement's raw text, place the colon at its column; delete `PACKED_COLONLESS` (see R62-2 for the general form).
+- How to confirm: rows for `sequenceDiagram\nA->>B: a #59; accTitle x` and `sequenceDiagram\n%% TODO; accTitle later\nA->>B: hi`: no warnings, drawn text without the colon, serializer keeps `#59; accTitle x` and `%% TODO; accTitle later`. They fail at 7312e750b.
+
+Response:
+
+### R62-2. Important. The per-family statement table is a second copy of twenty grammars, narrower than our readers and Mermaid, so ER relationships and attributes, Sequence messages and Class members Mermaid accepts become the title
+
+- Where (090004634): `src/shared/accessibility-colon.ts` `STATEMENT` (Sequence `:23`, ER `:26`, Block `:31`/`:37`), `ER_ATTRIBUTE` `:64` with `NAME` `:11`, `CARDINALITY` `:13`, the Class body opener `:68`; compare the ER reader's `ER_ATTRIBUTE_WORD_RE` and `isErKeyList` (`src/er/parser.ts:436-441`).
+- Claim: the change's contract is that a colonless line stays content where it is a statement of the family, and an attribute-shaped line stays an attribute. The module decides that with hand-written patterns that miss shapes Mermaid 12.2.0 and our own readers accept; each such line gets a colon, is read as the title, the content disappears from the drawing, typed body and written source, and verify adds `accessibility_missing_colon`. The loss was present at the base (every colonless line was the title); this change set out to fix the class and leaves these gaps; the warning is new.
+- Evidence (both reviewers; integrator's check on the first three):
+  - ER relationships (a whole relationship lost; drawn empty): `accTitle u--o| B : x`, `accTitle 1+--0+ B : x`, `accTitle many(0)--1 B : x`. Our reader draws the same lines with another name.
+  - ER entity attributes: `accTitle Sales(10)`, `Sales[]`, `*Sales`, `Sales pk` (keys are case-insensitive), `` `Sales total` ``, `Sales,Region`, `accDescr items[]`.
+  - Sequence actor names with spaces: `accTitle Sales->>B: hi`, `accTitle Sales -->> B: hi` (message lost; the first reports EMPTY_DIAGRAM).
+  - Class body opened mid-line: `class A { +a\n  accTitle kept\n}` (member lost).
+  - Block: `accTitle A[/"x"/]`, `accTitle blockArrowId<["x"]>(right)`, `accTitle block:g\n x\nend` (EMPTY_DIAGRAM or RENDER_FAILED, as at the base: our Block reader does not read these lines either).
+- Suggested change (both reviewers agree on the shape): no second grammar. A family's descriptor answers "is this one of my statements" from its own reader, over its own statement split (which also closes R62-1), beside `statementEnds`; ER uses its reader's attribute word, key list and cardinalities; Class uses the reader's body state; Sequence its actor/arrow rule. Block stays as at the base until its reader reads these shapes (record it, do not widen the table).
+- How to confirm: the lines above in the "draws … and gives it no other meaning" table: each draws its relationship, attribute, message or member, with no warning; Block's rows as a recorded known gap.
+
+Response:
+
+### R62-3. Minor. C4: a quoted string continuing onto a line that starts `accDescr `/`accTitle ` is read twice, and the new warning hides `c4_opaque` and says Mermaid rejects it
+
+- Where (090004634): `src/shared/accessibility-colon.ts` (no C4 entry; normalization gets no C4 statement ends); `src/c4/parser.ts:463` (rewrites `statement.raw`).
+- Claim: `C4Context\nPerson(a, "Alice", "one\naccDescr is short")` (Mermaid: accepted, no description) draws the label with `one accDescr is short` and also emits `<desc>is short")</desc>`; likewise `Rel(a, b, "uses\naccTitle Later and more")`, and with the colon written. The double reading was present at the base; new: `accessibility_missing_colon` replaces `c4_opaque` (verify adds the opaque warning only when no other UNSUPPORTED_SYNTAX is present).
+- Suggested change: C4 supplies statement ends (its quoted-argument spans) through the existing `statementEnds` mechanism, so continuation lines are never read as directives, with or without the colon.
+- How to confirm: a "nothing to report" row for the source above: no `<desc>`, warnings `[]` (or `c4_opaque` only, if the body stays opaque).
+
+Response:
+
+### R62-4. Minor. The mid-line warning uses ER's word boundary for Flowchart, Swimlane, AgentFlow, Class and Quadrant
+
+- Where (090004634): `src/shared/accessibility-colon.ts:115` (lookbehind `(?<![^\x00-\x7F]|[\w\-*.])` in `midlineAccessibilityWords`).
+- Claim: Flowchart's lexer ends a word at a digit or a non-ASCII letter, so Mermaid rejects `A --> 1accTitle:::c`, `A --> éaccTitle:::c`, `A --> 日accTitle:::c`, `éaccTitle:::c --> B`, `A --> éaccDescr{x}` and `classDiagram\n  B -- éaccTitle : go`; verify is silent on all. Three are rewritten into forms Mermaid accepts; `A --> éaccDescr{x}` is written back unchanged, output Mermaid cannot read. Introduced (new code). Controls `xaccTitle:::c` and `-accTitle:::c` are accepted and unwarned.
+- Suggested change: each family's word boundary (for Flowchart, Class and Quadrant only an ASCII letter, `_`, `-` or `.` continues the word); ER keeps its own.
+- How to confirm: `flowchart TD\nA --> éaccDescr{x}`, `flowchart TD\nA --> 1accTitle:::hot` and `classDiagram\nB -- éaccTitle : go` in the "is drawn and reported" table.
+
+Response:
