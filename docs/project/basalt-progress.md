@@ -36,10 +36,21 @@ session). Decisions 1-97 (plan §10) set the rules; the performance programme
   decision 94; `6025a75ffcc61603` before). Perf check 22:21 on `08308d1bc`: paired
   0.643 [0.633, 0.654] of public, 0 of 217 beyond the A/A band; G8 passes
   (Flowchart +69.8 KB, State +73.9 KB gzip over `9dd3e47`, median family -2.2 KB);
-  heap after GC 60.8 MB against 63.1 MB. G5/G6: a new Trident collection on
-  `abcce41a7` against Main finished without failures on the timing machine, with
-  Fidelity re-totalled on it and on `7f4f9afa2`; Trident's own Fidelity score
-  needs the archive on its reviewed list (a view review inside Trident).
+  heap after GC 60.8 MB against 63.1 MB. G5 passes on the integrator's reading of decision 37 (not a new owner
+  acceptance): Trident `dbf2015f0` on `abcce41a7` against Main `78dc57487`, two
+  collections each, results on `basalt-timing-results` `c0fe53a`. Completions
+  1,334/1,342 and Drawing Correctness SVG 125/127, terminal 126/127, identical to
+  Main and `7f4f9afa2` input by input; Fidelity officially blocked for every build
+  (archive not on Trident's reviewed list), re-totalled by decision 37's method
+  3,027/137/594/1,086 against Main's 3,024/137/597/1,086 (3 tests unsupported →
+  passed, none worse). Trident's PNG correctness lane does not apply to projects
+  with SVG output; PNG evidence is completions only. G6 passes (integrator, 28
+  December, `ceb80ef4b`): `quality:impact` against Main and against `9dd3e47`: 177
+  of 656 real SVGs differ in geometry, 0 better and 0 worse on every finding,
+  terminal unchanged, 7 certifications passed → unverified (`OUTPUT_SCOPE`: text
+  whose ink was never measured is no longer certified, `42f9696a3`, a correctness
+  fix); `track` identical to `9dd3e47` on all 112 examples (its committed
+  baseline is stale, R14-4).
 - **Trident, 26-27 December** (timing machine, Trident `dbf2015f0`, candidate
   `7f4f9afa2` against Main `78dc57487`): first draws head ÷ Main 0.72 Node SVG, 0.70 Chromium SVG, 0.87
   PNG; head ÷ Mermaid 13 2.59 Node SVG; Pele 7.5-10× faster on SVG. Drawing
