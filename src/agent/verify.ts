@@ -50,7 +50,7 @@ import { WeightedLru } from '../experimental/weighted-lru.ts'
 import { FamilyLayoutError, ganttGeometryWarnings, ganttScheduleWarning, layoutGeometryWarnings, type ProjectedFamilyArtifact, positionFamilyArtifact, positionResolvedFamilyArtifact, retainVerifiedLayout } from './family-layouts.ts'
 import { flowchartUnsupportedSyntaxWarnings } from './flowchart-unsupported.ts'
 import { subgraphsFollowingParentDirection } from '../flowchart/subgraph-direction.ts'
-import { mermaidCleanupWarnings } from './cleanup-warnings.ts'
+import { accessibilityColonWarnings, mermaidCleanupWarnings } from './cleanup-warnings.ts'
 import { matchMermaidFrontmatter } from '../mermaid-source-wrapper.ts'
 import { hasCompleteRectangle, projectedOutlineLengths } from '../flowchart-shape-style.ts'
 import { authoredNodeFontFamily } from '../shared/authored-font.ts'
@@ -593,7 +593,7 @@ function cleanupWarningsForDiagram(d: ParsedDiagram, authored?: string): LayoutW
     message: 'Directive closing delimiters must be contiguous in pinned Mermaid. Our reading repairs the separated close; canonical serialization emits }%%.',
   })
   const cleanup = sourceCleanup(d.source)
-  if (cleanup) return [...wrapperWarnings, ...mermaidCleanupWarnings(cleanup)]
+  if (cleanup) return [...wrapperWarnings, ...accessibilityColonWarnings(cleanup, d.kind), ...mermaidCleanupWarnings(cleanup)]
   if (authored !== undefined) return [...wrapperWarnings, ...mermaidCleanupWarnings(authored)]
   return [...wrapperWarnings, ...mermaidCleanupWarnings(d.canonicalSource).map(warning => warning.code === 'UNSUPPORTED_SYNTAX' && warning.line !== undefined
     ? { ...warning, line: authoredLineForCanonical(d.source, warning.line) } : warning)

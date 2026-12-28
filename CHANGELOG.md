@@ -390,10 +390,14 @@ read **Breaking changes** before upgrading.
   an unquoted `accTitle` or `accDescr` that Mermaid reads as an accessibility
   line.
 
-- **`accTitle` and `accDescr` need their colon.** A line such as
-  `accTitle --> C` lost its content in most families: ours read it as the
-  accessible title. It now draws what Mermaid draws. `accTitle Sales`, with no
-  colon, is no longer an accessible title; write `accTitle: Sales`.
+- **`accTitle` and `accDescr` without their colon keep their content.** A line
+  such as `accTitle --> C` lost its edge in most families: ours read it as the
+  accessible title. It now draws what Mermaid draws. A line that is no statement
+  of the family, such as `accTitle Sales` in a flowchart, is still the accessible
+  title, and `verify` now says that Mermaid needs the colon
+  (`accessibility_missing_colon`). It also warns where Mermaid reads a name
+  `accTitle` or `accDescr` in mid-line as an accessibility line
+  (`A --> accDescr{x}`).
 
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an

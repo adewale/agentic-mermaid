@@ -95,6 +95,13 @@ describe('journey structured parse', () => {
     expect(journey(out).body).toEqual(d.body)
   })
 
+  test('accepts the universal spaced accessibility form before family parsing', () => {
+    const d = journey('journey\n  accTitle Accessible journey\n  accDescr Spaced description\n  Wake: 3: Me')
+    expect(d.body.accessibilityTitle).toBe('Accessible journey')
+    expect(d.body.accessibilityDescription).toBe('Spaced description')
+    expect(serializeMermaid(d)).toContain('accTitle: Accessible journey')
+  })
+
   test('models title-only journeys as renderable header furniture', () => {
     const d = journey('journey\n  title Only a title')
     expect(d.body.title).toBe('Only a title')

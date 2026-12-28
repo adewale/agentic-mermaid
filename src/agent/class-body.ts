@@ -1,3 +1,4 @@
+import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import { classInterfaceSide, createClassInterfaceAllocator } from '../class/interface-occurrences.ts'
 
 // ============================================================================
@@ -1311,6 +1312,10 @@ export function classUnsupportedSyntaxWarnings(canonicalSource: string): LayoutW
           message: 'This link is read as a link to its URL. Pinned Mermaid reads a link only as `click A href "…"` or `link A "…"`, its keyword in lower case and its URL quoted, and rejects this line. The writer writes `click A href "…"`.',
         })
       }
+      if (value.kind === 'relationship' && midlineAccessibilityWords(/^(?:"[^"]*"|`[^`]*`|:::|[^":`])*:?/.exec(node.text)![0].replace(/"[^"]*"|`[^`]*`/g, text => ' '.repeat(text.length))).length > 0) warnings.push({
+        code: 'UNSUPPORTED_SYNTAX', syntax: 'class_accessibility_name', line: header + 1 + node.source.line,
+        message: `${MIDLINE_ACCESSIBILITY_MESSAGE}, or put it in backticks.`,
+      })
       if (value.kind === 'header') warnings.push({
         code: 'UNSUPPORTED_SYNTAX', syntax: 'class_repeated_header', line: header + 1 + node.source.line,
         message: 'A second `classDiagram` header is read as nothing, and the writer leaves it out. Pinned Mermaid rejects it. Remove it.',

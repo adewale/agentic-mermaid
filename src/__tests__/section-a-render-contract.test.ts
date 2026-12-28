@@ -696,11 +696,11 @@ xychart-beta
     expect(receipt.chunks.indexOf('cICP')).toBeLessThan(receipt.chunks.indexOf('IDAT'))
   })
 
-  test('the universal source envelope reads accessibility lines with or without a blank after the colon', () => {
-    for (const blank of ['', ' ']) {
-      const { accessibility } = normalizeMermaidSource(`flowchart LR\n  accTitle:${blank}A title\n  accDescr :${blank}A description\n  A --> B`)
-      expect(accessibility).toEqual({ title: 'A title', descr: 'A description' })
-    }
+  test('the universal source envelope accepts both compact and spaced accessibility syntax', () => {
+    const compact = normalizeMermaidSource('flowchart LR\n  accTitle:Compact title\n  accDescr:Compact description\n  A --> B')
+    const spaced = normalizeMermaidSource('flowchart LR\n  accTitle Spaced title\n  accDescr Spaced description\n  A --> B')
+    expect(compact.accessibility).toEqual({ title: 'Compact title', descr: 'Compact description' })
+    expect(spaced.accessibility).toEqual({ title: 'Spaced title', descr: 'Spaced description' })
   })
 
   // Mermaid 12.2.0 needs the colon, so it draws each of these words.
@@ -731,5 +731,50 @@ xychart-beta
     const parsed = parseRegisteredMermaid(source)
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
     expect(drawn(serializeMermaid(parsed.value))).toContain(name)
+  })
+
+  // Where the words make no statement of the family, they are the directive.
+  test.each([
+    ['flowchart TD\nA --> B\naccTitle Sales (2024): up', 3], ['swimlane-beta\nsubgraph L\nA --> B\nend\naccTitle Sales (2024): up', 5],
+    ['agentflow-beta\nA[a] --> B[b]\naccTitle Sales (2024): up', 3], ['sequenceDiagram\nA->>B: hi\naccTitle Sales (2024): up', 3],
+    ['sequenceDiagram; accTitle Sales (2024): up\nA->>B: hi', 1], ['classDiagram\nclass A\naccTitle Sales (2024): up', 3],
+    ['stateDiagram-v2\nA --> B\naccTitle Sales (2024): up', 3], ['erDiagram\nA {\nint x\n}\naccTitle Sales (2024): up', 5],
+    ['journey\nWake: 3: Me\naccTitle Sales (2024): up', 3], ['gantt\ndateFormat YYYY-MM-DD\na: 2024-01-01, 1d\naccTitle Sales (2024): up', 4],
+    ['quadrantChart\nA: [0.3, 0.4]\naccTitle Sales (2024): up', 3], ['xychart-beta\nbar [1, 2]\naccTitle Sales (2024): up', 3],
+    ['pie\n"a": 1\naccTitle Sales (2024): up', 3], ['C4Context\nPerson(a, "x")\naccTitle Sales (2024): up', 3],
+    ['requirementDiagram\nrequirement r {\nid: 1\n}\naccTitle Sales (2024): up', 5], ['block\nA\naccTitle Sales (2024): up', 3],
+    ['mindmap\n  root\n  accTitle Sales (2024): up', 3], ['kanban\n  Todo\n    a\n accTitle Sales (2024): up', 4],
+    ['sankey-beta\nA,B,2\naccTitle Sales (2024): up', 3], ['usecase-beta\nactor A\naccTitle Sales (2024): up', 3],
+    ['venn-beta\nset A\naccTitle Sales (2024): up', 3], ['wardley-beta\ncomponent A [0.5, 0.5]\naccTitle Sales (2024): up', 3],
+    ['architecture-beta\nservice a(server)[A]\naccTitle Sales (2024): up', 3], ['gitGraph\ncommit\naccTitle Sales (2024): up', 3],
+  ])('%j is titled by its last words, with a warning', (source, line) => {
+    const verified = verifyMermaid(source)
+    expect(verified.ok).toBe(true)
+    expect(verified.warnings).toContainEqual(expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax: 'accessibility_missing_colon', line }))
+    expect(renderMermaidSVG(source)).toContain('>Sales (2024): up</title>')
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(parsed.value.body.kind).not.toBe('opaque')
+    const written = serializeMermaid(parsed.value)
+    expect(verifyMermaid(written).warnings.filter(warning => 'syntax' in warning && warning.syntax === 'accessibility_missing_colon')).toEqual([])
+    expect(renderMermaidSVG(written)).toContain('>Sales (2024): up</title>')
+  })
+
+  // Mermaid reads an accessibility line in mid-statement, and rejects it.
+  test.each([
+    ['flowchart TD\nA --> accDescr{x}', 'flowchart_accessibility_name'], ['flowchart TD\nA --> accTitle:::hot', 'flowchart_accessibility_name'],
+    ['swimlane-beta\nsubgraph L\nA --> accDescr{x}\nend', 'flowchart_accessibility_name'], ['agentflow-beta\nA[a] --> accDescr{x}', 'agentflow_accessibility_name'],
+    ['classDiagram\nB -- accTitle : go', 'class_accessibility_name'], ['stateDiagram-v2\nA --> accTitle:::hot', 'state_accessibility_endpoint'],
+    ['quadrantChart\na accTitle: [0.1, 0.2]', 'quadrant_accessibility_name'],
+  ])('%j is drawn and reported', (source, syntax) => {
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.objectContaining({ code: 'UNSUPPORTED_SYNTAX', syntax })]) })
+  })
+
+  test.each([
+    'flowchart TD\nA --> B["accDescr{x}"]', 'flowchart TD\nA -->|accTitle: x| B', 'flowchart TD\nA --> accTitle',
+    'classDiagram\nB -- `accTitle` : go', 'quadrantChart\ntitle accTitle: x\nA: [0.1, 0.2]',
+    'classDiagram\nclass A {\n  accTitle kept\n}', 'erDiagram\nA {\n  accTitle x\n}',
+  ])('%j has nothing to report', source => {
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
   })
 })

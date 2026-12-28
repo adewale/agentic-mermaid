@@ -5,6 +5,7 @@ import { generatedIds } from '../shared/generated-identity.ts'
 import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
 import { breakLineTags } from '../multiline-utils.ts'
 import { decodeXML } from 'entities'
 import { mermaidLineEnd } from '../shared/mermaid-cleanup.ts'
@@ -459,7 +460,8 @@ function readC4(input: string | readonly string[], admitWork: boolean): C4Body {
       if (parserObservationActive('c4')) observeParserMutation('c4', 'set-title', body.title)
       statement.kind = 'title'; statement.signature = body.title; continue
     }
-    const accessibility = parseAccessibilityDirective(text.split(/\r\n?|\n/), 0)
+    statement.raw = withAccessibilityColonsIn(statement.raw, { id: 'c4' })
+    const accessibility = parseAccessibilityDirective(statement.raw.trim().split(/\r\n?|\n/), 0)
     if (accessibility) {
       observeC4Statement(statement, 'accessibility')
       if (parents.length) diagnostic(body, statement.id, 'c4_nested_header_directive', 'Metadata inside a boundary is read as global. Pinned Mermaid requires it at document scope; the writer moves it after the header')

@@ -17,6 +17,7 @@ import {
   type UpstreamHeaderMatch,
 } from './upstream-family-index.ts'
 import { INIT_DIRECTIVE_REGEX, matchMermaidFrontmatter, mermaidFirstLine, normalizeFamilyDetectionLine, splitHeaderStatement } from './mermaid-source-wrapper.ts'
+import { withAccessibilityColons } from './shared/accessibility-colon.ts'
 import { classifyGrammarAccessibilityRegions, maskMermaidConfigForGrammar, parseAccessibilityDirective, statementEndAt } from './shared/accessibility-directives.ts'
 
 export type MermaidFamilyClassification =
@@ -81,7 +82,8 @@ function accessibilityDirectiveSpans(
   const regions = classifyGrammarAccessibilityRegions(authored, quoted)
   const grammar = authored.split('')
   for (const region of regions.directives) for (let offset = region.start; offset < region.end; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
-  const lines = grammar.join('').split(/\r\n?|\n/)
+  // As in source normalization, which writes in the colon the author left out.
+  const lines = withAccessibilityColons(grammar.join('').split(/\r\n?|\n/), capturedFamily?.id, quoted)
   const offsets = physical.map(match => bodyStart + match.index)
   const spans: SourceSpan[] = []
   // A line inside a statement's quoted text is the family's, as in source

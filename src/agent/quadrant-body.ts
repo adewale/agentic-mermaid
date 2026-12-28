@@ -35,6 +35,7 @@
 // is a parse failure of a modeled statement (Mermaid rejects it too).
 // ============================================================================
 
+import { MIDLINE_ACCESSIBILITY_MESSAGE, midlineAccessibilityWords } from '../shared/accessibility-colon.ts'
 import { unknownOpMessage } from './mutation-ops.ts'
 import type {
   QuadrantBody, QuadrantAxis, QuadrantMutationOp, QuadrantPointStyle,
@@ -398,6 +399,10 @@ export function quadrantUnsupportedSyntaxWarnings(canonicalSource: string): Layo
       index = directive.endIndex
       continue
     }
+    if (/^\s*(?!title\s)[^\s"][^":]*:/i.test(lines[index]!) && midlineAccessibilityWords(lines[index]!).some(at => !lines[index]!.slice(0, at).includes(':'))) warnings.push({
+      code: 'UNSUPPORTED_SYNTAX', syntax: 'quadrant_accessibility_name', line: index + 1,
+      message: `${MIDLINE_ACCESSIBILITY_MESSAGE}, or put the whole text in double quotes.`,
+    })
     try {
       const rejections: string[] = []
       const parsed = parseQuadrantChart(['quadrantChart', statementText(lines, index, ends[index]!).trim()], what => rejections.push(what))

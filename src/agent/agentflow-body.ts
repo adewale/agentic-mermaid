@@ -3,7 +3,7 @@ import type { FamilyOperations } from './families.ts'
 import type { DiagramBody, LayoutWarning, MutationError, ParseError, Result } from './types.ts'
 import { err, ok } from './types.ts'
 import { buildFlowchartSourceMap, edgeSourceMapKey, mutateFlowchart } from './flowchart-body.ts'
-import { flowchartStatements, linkStyleIndexWarnings } from './flowchart-unsupported.ts'
+import { flowchartStatements, linkStyleIndexWarnings, flowchartAccessibilityNameWarnings } from './flowchart-unsupported.ts'
 import { parseAgentflow, agentflowMetadata, agentflowRole, agentflowShapeRole } from '../agentflow/parser.ts'
 import { renderAgentflow } from '../agentflow/source.ts'
 import type { AgentflowBody, AgentflowMutationOp } from '../agentflow/types.ts'
@@ -132,8 +132,8 @@ function agentflowShapeWarnings(body: AgentflowBody): LayoutWarning[] {
  * links there are, so the count leaves blocks out. */
 export function agentflowUnsupportedSyntaxWarnings(canonicalSource: string): LayoutWarning[] {
   const statements = flowchartStatements(canonicalSource.replace(/^\s*agentflow-beta\b/i, 'flowchart'))
-  return linkStyleIndexWarnings(statements, before =>
-    parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')
+  return [...flowchartAccessibilityNameWarnings(statements, 'agentflow_accessibility_name'), ...linkStyleIndexWarnings(statements, before =>
+    parseAgentflow(['agentflow-beta', ...before.filter(text => !/^(?:(?:flow|global)\b|end\s*$)/i.test(text))].join('\n'), false).graph.edges.length, 'agentflow_link_style_index')]
 }
 
 export const AGENTFLOW_SOURCE_HOOKS = {
