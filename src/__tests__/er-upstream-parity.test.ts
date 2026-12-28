@@ -150,9 +150,13 @@ const ER_READ_GENEROUSLY: ReadonlyArray<readonly [string, 'er' | 'opaque', strin
   ['erDiagram\n  A {\n    int id PK FK\n  }', 'er', '>id<', 'er_attribute_form', 3],
   ['erDiagram\n  A { int id "c" PK }', 'er', '>c<', 'er_attribute_form', 2],
   ['erDiagram\n  A\n  end', 'er', '>end<', 'er_keyword_name', 3],
-  // Mermaid reads these names as an accessibility statement before a `:`.
+  // Mermaid reads these words as an accessibility statement before a `:`, or
+  // `accDescr` before a `{`, also in mid-line.
   ['erDiagram\n  A ||--|| accTitle : x', 'er', '>accTitle<', 'er_keyword_name', 2],
   ['erDiagram\n  A\n  B one to one ACCDESCR:::hot : x', 'er', '>ACCDESCR<', 'er_keyword_name', 3],
+  ['erDiagram\n  C accTitle:::hot', 'er', '>accTitle<', 'er_keyword_name', 2],
+  ['erDiagram\n  C accDescr {\n    int x\n  }', 'er', '>accDescr<', 'er_keyword_name', 2],
+  ['erDiagram\n  C ||--|| D:::a,accTitle : y', 'er', '>D<', 'er_keyword_name', 2],
   ['erDiagram\n  A ||--o{ B : places order', 'er', '>places order<', 'er_label_words', 2],
   // Mermaid reads the label `x` and declares an entity `y`.
   ['erDiagram\n  A ||--o{ B : x"y"', 'er', '>x&quot;y&quot;<', 'er_label_words', 2],
