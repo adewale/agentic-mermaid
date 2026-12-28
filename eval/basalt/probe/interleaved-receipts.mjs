@@ -1,7 +1,8 @@
 // Node 24+, from a directory with independent tsup builds.
-// node interleaved-receipts.mjs EDITS ANSWER_HASHES WIDTH OUTPUT base=BASE last=LAST 8=NEW 1c=NEW
+// node interleaved-receipts.mjs EDITS ANSWER_HASHES WIDTH OUTPUT base=BASE last=LAST 8=NEW 1c=NEW 4s=NEW
 // A numeric arm is an extra MiB limit for pending proofs. Suffix c certifies
-// under pressure. TRACE=1 is for an independent, untimed replay only.
+// under pressure. Suffix s skips admission if space is insufficient.
+// TRACE=1 is for an independent, untimed replay only.
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -37,7 +38,7 @@ if (process.send) {
       stats.groups = Math.max(stats.groups, groups)
       stats.finalBytes = bytes
       stats[outcome]=(stats[outcome]??0)+1
-      if (outcome==='store' || outcome==='oversize') work.charge=groupBytes
+      if (outcome==='store' || outcome==='oversize' || outcome==='skip') work.charge=groupBytes
     }
   }
   function phase(row,action) {
@@ -129,10 +130,11 @@ if (process.send) {
       const env={...process.env, AGENTIC_MERMAID_EXPERIMENTS:'text-spans,output-cache',AGENTIC_MERMAID_VERIFY_EVIDENCE:name==='base'?'0':'lazy'}
       for (const key of ['NODE_OPTIONS','BUN_OPTIONS','AGENTIC_MERMAID_SCENE_ASSERTIONS','AGENTIC_MERMAID_PENDING_BYTES','AGENTIC_MERMAID_PENDING_PRESSURE']) delete env[key]
       if (!['last','base'].includes(name)) {
-        const amount=Number(name.replace(/c$/,''))
+        const amount=Number(name.replace(/[cs]$/,''))
         if (!Number.isFinite(amount)||amount<0) throw Error('invalid MiB limit')
         env.AGENTIC_MERMAID_PENDING_BYTES=String(Math.floor(amount*2**20))
         if (name.endsWith('c')) env.AGENTIC_MERMAID_PENDING_PRESSURE='certify'
+        if (name.endsWith('s')) env.AGENTIC_MERMAID_PENDING_PRESSURE='skip'
       }
       const worker=fork(process.argv[1],[path,'-',widthText,'-'],{env})
       worker.on('exit',(code,signal)=>{if (code||signal) throw Error(name+' exited '+(signal??code))})
