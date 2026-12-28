@@ -222,6 +222,12 @@ const proofBytes = new WeakMap<() => PaintLayoutCertification | undefined, numbe
  * never serializes the graph or walks fragment descendants. Shared strings
  * are charged even when the engine interns or stores them as Latin-1. */
 export function estimatedProofBytes(request: ResolvedRenderRequest, layout: FamilyLayoutResult, svg: string, lazy: () => PaintLayoutCertification | undefined): number {
+  // A staged request can retain arbitrary state through a host callback.
+  // Both producers can retain the measurement execution's width cache.
+  // Neither is covered by this estimate. Zero declines pending retention
+  // through the normal oversize policy, preserving the finished outputs.
+  const plan = resolvedRenderExecutionPlanOf(request)
+  if (Object.hasOwn(plan, 'onConfigDiagnostic') || Object.hasOwn(plan, 'textMeasurement')) return 0
   const ordinary = proofBytes.get(lazy)
   if (ordinary === undefined) return Number.MAX_SAFE_INTEGER
   // Shared closures, header, paint allowance, retained certificate, cost

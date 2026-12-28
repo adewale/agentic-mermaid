@@ -305,6 +305,26 @@ lazyTest('late receipts fall back to their own requests after newer verification
   })
 })
 
+test.skipIf(!proofBudgetEnabled())('bounded proofs decline host callbacks and measurement caches but keep both finished outputs', () => {
+  const cases: RenderOptions[] = [{ onConfigDiagnostic() {} }, { fontMetrics: 'bundled-inter' }]
+  for (const [index, options] of cases.entries()) {
+    const source = `flowchart LR\n Bounded${index}[Retained input] --> End`
+    const outputs = () => [renderMermaidSVGWithReceipt(source, options), layoutMermaidWithReceipt(source, options)]
+    const cold = withCache(false, () => json(outputs()))
+    const events: PerformanceObservation[] = []
+    const served = withPerformanceObserver(event => events.push(event), () => {
+      expect(verifyMermaid(source, { renderOptions: options }).ok).toBe(true)
+      return outputs()
+    })
+    expect(events.some(e => e.kind === 'proof-budget' && e.outcome === 'store')).toBe(false)
+    expect(events.some(e => e.kind === 'proof-budget' && e.outcome === 'oversize' && e.groupBytes === 0)).toBe(true)
+    for (const owner of ['graphical-output', 'layout-output']) {
+      expect(events.some(e => e.kind === 'cache' && e.owner === owner && e.outcome === 'hit')).toBe(true)
+    }
+    expect(json(served)).toBe(cold)
+  }
+})
+
 // Both budget and Scene assertions are read at module initialization. Run
 // the real staged SVG and direct layout producers in a fresh process.
 test('interleaved receipts keep the most recently read drawing and resolve pressure without changing either proof', () => {
