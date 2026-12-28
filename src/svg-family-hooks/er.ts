@@ -1,4 +1,4 @@
-import { erStatementReader } from '../er/parser.ts'
+import { erStatements } from '../er/parser.ts'
 import { diagnoseErConfig } from '../er/config-diagnostics.ts'
 import { resolveErRenderOptions } from '../er/config.ts'
 import type { PositionedErDiagram } from '../er/types.ts'
@@ -10,7 +10,7 @@ import { sceneLowering } from '../scene/drawing.ts'
 /** The ER SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const ER_SVG_HOOKS = {
-  statementReader: erStatementReader,
+  statements: erStatements,
   configDiagnostics: diagnoseErConfig,
   normalizeRequest: ctx => ({
     renderOptions: resolveErRenderOptions(ctx.source.frontmatter, ctx.renderOptions),

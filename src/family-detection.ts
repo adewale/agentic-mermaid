@@ -75,6 +75,7 @@ function accessibilityDirectiveSpans(
   header = mermaidFirstLine(source),
   capturedFamily?: FamilyDescriptor | null,
 ): readonly SourceSpan[] {
+  if (!/acc(?:Title|Descr)/i.test(source)) return []
   const physical = [...source.slice(bodyStart).matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)]
   const physicalLines = physical.map(match => match[0])
   const authored = source.slice(bodyStart)
@@ -83,7 +84,7 @@ function accessibilityDirectiveSpans(
   const grammar = authored.split('')
   for (const region of regions.directives) for (let offset = region.start; offset < region.end; offset++) if (grammar[offset] !== '\r' && grammar[offset] !== '\n') grammar[offset] = ' '
   // As in source normalization, which writes in the colon the author left out.
-  const lines = withAccessibilityColons(grammar.join('').split(/\r\n?|\n/), capturedFamily, quoted)
+  const lines = withAccessibilityColons(grammar.join('').split(/\r\n?|\n/), capturedFamily)
   const offsets = physical.map(match => bodyStart + match.index)
   const spans: SourceSpan[] = []
   // A line inside a statement's quoted text is the family's, as in source

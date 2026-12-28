@@ -1,5 +1,8 @@
 import type { FamilyOperations } from '../agent/family-registry.ts'
 import { parseAccessibilityDirective } from './accessibility-directives.ts'
+import { withoutParserObservation } from './parser-observation.ts'
+import { RequestLocalMap } from './request-local.ts'
+import { colonlessWord, readOr, type FamilyStatement } from './statement-reader.ts'
 
 // `accTitle Sales`, without its colon. Mermaid 12.2.0 reads the words as the
 // family's own, so where the family's reader makes a statement of them
@@ -7,48 +10,88 @@ import { parseAccessibilityDirective } from './accessibility-directives.ts'
 // directive: source normalization writes the colon into the text every reader
 // gets, and verify reports it from the cleanup receipt.
 
-type Family = Pick<FamilyOperations, 'statementEnds' | 'directiveEnds' | 'statementSpans' | 'statementReader'> | null | undefined
+type Family = Pick<FamilyOperations, 'statementEnds' | 'statements'> | null | undefined
 
-const COLONLESS = /^(\s*acc(?:Title|Descr))[^\S\r\n]+(?![\s:{])\S/i
+const WORD = /acc(?:Title|Descr)/i
+
+/** What a family's reader says of a source that may hold a directive. */
+interface FamilyReading {
+  /** For each line, the last line its text runs on to: none up to there is a
+   * directive. Undefined where that is each line itself. */
+  ends?: readonly number[]
+  statements: readonly FamilyStatement[]
+}
+
+/** One source's reading, which its normalization, comments, source map and
+ * parser each ask for. */
+const READINGS = new RequestLocalMap<string, Map<unknown, readonly FamilyStatement[]>>()
+
+/** Asks nothing of a source without either word, which holds no directive. */
+function readFamily(family: Family, lines: readonly string[], known?: readonly number[]): FamilyReading {
+  if (!family || !lines.some(line => WORD.test(line))) return { statements: [] }
+  const ends = known ?? withoutParserObservation(() => family.statementEnds?.(lines))
+  if (!family.statements) return { ends, statements: [] }
+  // Not the parse a caller observes, nor the one that reports a refusal.
+  const text = lines.join('\n'), read = READINGS.get(text) ?? new Map<unknown, readonly FamilyStatement[]>()
+  const statements = read.get(family.statements) ?? withoutParserObservation(() => readOr(() => family.statements!(lines, ends), []))
+  READINGS.set(text, read.set(family.statements, statements))
+  const reach = ends ? [...ends] : lines.map((_, line) => line)
+  for (const { line, endLine, own } of statements) if (own && endLine > reach[line]!) reach[line] = endLine
+  return { ends: reach, statements }
+}
 
 /** For each line, the last line a family's text runs on to from there, so
- * that no line up to it is an accessibility directive. */
-export function familyDirectiveEnds(family: Family, lines: readonly string[]): readonly number[] | undefined {
-  return family?.directiveEnds?.(lines) ?? family?.statementEnds?.(lines)
+ * that no line up to it is an accessibility directive. `ends` is what its
+ * `statementEnds` answers, where the caller has it. */
+export function familyDirectiveEnds(family: Family, lines: readonly string[], ends?: readonly number[]): readonly number[] | undefined {
+  return readFamily(family, lines, ends).ends
+}
+
+function statementsByLine(statements: readonly FamilyStatement[]): Map<number, FamilyStatement[]> {
+  const at = new Map<number, FamilyStatement[]>()
+  for (const statement of statements) {
+    const line = at.get(statement.line)
+    if (line) line.push(statement)
+    else at.set(statement.line, [statement])
+  }
+  return at
+}
+
+/** `lines` cut where the family takes a `;` for a line break, or as they are. */
+export function packedStatementLines(family: Family, lines: string[]): string[] {
+  const at = statementsByLine(readFamily(family, lines).statements.filter(({ endColumn }) => endColumn !== undefined))
+  return at.size === 0 ? lines : lines.flatMap((text, line) => at.get(line)?.map(({ column, endColumn }) => text.slice(column, endColumn)) ?? [text])
 }
 
 /** Each accessibility line without a colon that is no statement of the
- * family, with the column its colon belongs at. */
-export function colonlessAccessibilityLines(lines: readonly string[], family: Family, ends = familyDirectiveEnds(family, lines)): Array<{ line: number; column: number }> {
+ * family, with the column its colon belongs at, and the family's `ends`. */
+export function colonlessAccessibilityLines(lines: readonly string[], family: Family): { ends?: readonly number[]; found: Array<{ line: number; column: number }> } {
+  const { ends, statements } = readFamily(family, lines)
   const found: Array<{ line: number; column: number }> = []
-  // Read only for a source that holds such a line.
-  let reads: ReturnType<NonNullable<FamilyOperations['statementReader']>> | undefined
-  const packed = new Map<number, Array<{ raw: string; column: number }>>()
-  if (family?.statementSpans && lines.some(line => /;\s*acc(?:Title|Descr)[^\S\r\n]/i.test(line)))
-    for (const { raw, line, column } of family.statementSpans(lines)) packed.set(line, [...(packed.get(line) ?? []), { raw, column }])
+  const at = statementsByLine(statements)
   for (let index = 0; index < lines.length; index++) {
     const directive = parseAccessibilityDirective(lines, index)
     if (directive === undefined) break
     if (directive) { index = directive.endIndex; continue }
-    const end = Math.max(index, ends?.[index] ?? index)
-    for (const { raw, column } of packed.get(index) ?? [{ raw: lines[index]!, column: 0 }]) {
-      const word = COLONLESS.exec(raw)?.[1]
+    const here = at.get(index) ?? []
+    const packed = here.filter(({ endColumn }) => endColumn !== undefined)
+    // Unless they are packed, the line is the family's where all on it is.
+    for (const { column, endColumn, own } of packed.length > 0 ? packed : [{ column: 0, endColumn: undefined, own: here.length > 0 && here.every(({ own }) => own) }]) {
+      const word = own ? undefined : colonlessWord(lines[index]!.slice(column, endColumn))
       if (word === undefined) continue
-      reads ??= family?.statementReader?.(lines)
-      if (reads?.([raw, ...lines.slice(index + 1, end + 1)].join('\n').trim(), index)) continue
       // The directive takes the rest of its line.
       found.push({ line: index, column: column + word.length })
       break
     }
-    index = end
+    index = Math.max(index, ends?.[index] ?? index)
   }
-  return found
+  return { ends, found }
 }
 
 /** `lines` with those colons written in. */
-export function withAccessibilityColons(lines: readonly string[], family: Family, ends?: readonly number[]): string[] {
+export function withAccessibilityColons(lines: readonly string[], family: Family): string[] {
   const written = [...lines]
-  for (const { line, column } of colonlessAccessibilityLines(lines, family, ends).reverse()) written[line] = `${written[line]!.slice(0, column)}:${written[line]!.slice(column)}`
+  for (const { line, column } of colonlessAccessibilityLines(lines, family).found.reverse()) written[line] = `${written[line]!.slice(0, column)}:${written[line]!.slice(column)}`
   return written
 }
 

@@ -1,4 +1,4 @@
-import { readOr } from '../shared/statement-reader.ts'
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { assertErDiagramWork } from '../shared/family-work-limits.ts'
 import { locateSyntaxError, MermaidSyntaxError } from '../shared/syntax-error.ts'
 import { parserObservationActive, observeParserStatement, observeParserMutation } from '../shared/parser-observation.ts'
@@ -843,20 +843,17 @@ export function erStyleStatementLines(lines: readonly string[]): ReadonlySet<num
   return result
 }
 
-/** The lossless ER grammar view. Scope and creation are decided here, before
- * either consumer projects statements into its own model. */
-/** Whether the statements on a line are the reader's own, in the entity body
- * or outside one as `lines` has them (FamilyOperations.statementReader). */
-export function erStatementReader(lines: readonly string[]): (text: string, line: number) => boolean {
-  const unread = new Set<number>()
-  for (const { syntax, line, endLine } of readOr(() => findErStatements(lines), [])) {
+/** What the reader makes of each line, in the entity body or outside one
+ * (FamilyOperations.statements). */
+export function erStatements(lines: readonly string[]): FamilyStatement[] {
+  return findErStatements(lines).map(({ syntax, line, start, endLine }) => ({ line, column: start, endLine,
     // An attribute may run on to the next line, and would take its words;
     // only one a quoted comment carries there is a statement of this line.
-    if (syntax.kind === 'unknown' || (syntax.kind === 'attribute' && endLine > line && erOpenQuoteAt(lines[line]!) < 0)) unread.add(line)
-  }
-  return (_text, line) => !unread.has(line)
+    own: syntax.kind !== 'unknown' && (syntax.kind !== 'attribute' || endLine === line || erOpenQuoteAt(lines[line]!) >= 0) }))
 }
 
+/** The lossless ER grammar view. Scope and creation are decided here, before
+ * either consumer projects statements into its own model. */
 export function readErStatements(lines: readonly string[], report?: (what: string, portable: string, line: number) => void): {
   statements: ErSourceStatement[]
   placement: ErPlacement

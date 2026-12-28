@@ -6,6 +6,7 @@ import { decodeMermaidEntities } from '../shared/mermaid-entity-display.ts'
 import { mermaidEntityPrepass } from '../shared/mermaid-entities.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
 import { withAccessibilityColonsIn } from '../shared/accessibility-colon.ts'
+import { colonlessWord, type FamilyStatement } from '../shared/statement-reader.ts'
 import { breakLineTags } from '../multiline-utils.ts'
 import { decodeXML } from 'entities'
 import { mermaidLineEnd } from '../shared/mermaid-cleanup.ts'
@@ -402,17 +403,12 @@ export function resolveC4Directives(body: C4Body, admitWork = false): void {
 
 /** Lossless semantic reader. Unknown source is explicit and retained; strict
  * rendering calls parseC4Diagram instead, which refuses deferred semantics. */
-/** For each line, the last line of the statement that starts there: an
- * argument list may run across lines (FamilyOperations.directiveEnds). */
-export function c4DirectiveEnds(lines: readonly string[]): number[] {
-  const ends = lines.map((_, index) => index)
-  try {
-    for (const { kind, raw, span } of statements(lines.join('\n'))) {
-      const start = span.line - 1, end = start + raw.split('\n').length - 1
-      if (kind !== 'trivia' && kind !== 'accessibility') for (let line = start; line < end; line++) ends[line] = end
-    }
-  } catch { return lines.map((_, index) => index) }
-  return ends
+/** Each statement's lines: an argument list may run across several
+ * (FamilyOperations.statements). An accTitle or accDescr line is none, with its
+ * colon or without. */
+export function c4Statements(lines: readonly string[]): FamilyStatement[] {
+  return statements(lines.join('\n')).flatMap(({ kind, raw, span }) => kind === 'trivia' || kind === 'accessibility' ? []
+    : [{ line: span.line - 1, column: 0, endLine: span.line + raw.split('\n').length - 2, own: colonlessWord(raw) === undefined }])
 }
 
 export function readC4Source(input: string | readonly string[]): C4Body {

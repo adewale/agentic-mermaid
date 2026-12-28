@@ -1,3 +1,4 @@
+import { withRequestLocalCaches } from '../shared/request-local.ts'
 import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 // ============================================================================
 // parseRegisteredMermaid: source → ParsedDiagram (multi-error).
@@ -209,6 +210,10 @@ function indentedCanonicalText(body: string): string {
 
 /** Descriptor-dispatched parser with a forward-compatible extension envelope. */
 export function parseRegisteredMermaid(source: string): Result<ParsedDiagram, ParseError[]> {
+  return withRequestLocalCaches(() => parseRegistered(source))
+}
+
+function parseRegistered(source: string): Result<ParsedDiagram, ParseError[]> {
   const errors: ParseError[] = []
   let capturedDetection: ReturnType<typeof classifyMermaidFamilyDescriptorFromFirstLine> | undefined
   const captureFamily = (firstLine: string): FamilyDescriptor | null => {

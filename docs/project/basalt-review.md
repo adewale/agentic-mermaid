@@ -5118,7 +5118,7 @@ Both reviewers found sound: 656 real and 271 docs-corpus SVG and ASCII renders b
 - Suggested change: no read is made for a question the source cannot raise: `classDirectiveEnds` returns `classStatementEnds(lines)` unless some line matches `/acc(?:Title|Descr)/i` (and see R64-3: take body extents from the tree the parser already builds).
 - How to confirm: `readClassStatements` is called 2 times per `parseRegisteredMermaid` and 11 per `verifyMermaid` on the plain class diagram (4 and 19 at 9d272d735).
 
-Response:
+Response: fixed. A source with neither word asks the family nothing, neither its statements nor its statement ends, at the one place every caller goes through (`readFamily` in accessibility-colon.ts). `readClassStatements` is called 2 times per parse and 11 per verify on the plain diagram again (4 and 19 before). The source map's directive search, which ran two scans of every source in any family, also returns early without either word. Class parse time over the 38 real Class diagrams against a0102f5d7, 6 balanced rounds: 0.881 [0.822, 0.945].
 
 ### R64-2. Minor. A caller's parser observation now receives events from the statement-reader probes: statements and nodes the diagram does not contain, at the wrong lines
 
@@ -5128,7 +5128,7 @@ Response:
 - Suggested change: normalization-time reads run with observation suspended (one helper in `parser-observation.ts` that saves and clears `active`); with R64-3 there are no fragment parses left, but the suspension is still needed so a family's own read is not observed twice.
 - How to confirm: a `parser-observation.test.ts` row: under `withParserObservation`, the colonless Flowchart and Kanban sources give the same events as with the colon, and the C4 source gives the same count as at 7312e750b.
 
-Response:
+Response: fixed. The family is asked under `withoutParserObservation` (parser-observation.ts), which saves and clears the caller's scope. Red on 4943c5661, green now, in parser-observation.test.ts: colonless Flowchart, Kanban and Class sources give the events of the colon form (Class differed at 7312e750b too). C4 gives the 7312e750b count, 85 events a parse; its row, each statement reported once by a render, holds on both and guards that.
 
 ### R64-3. Minor (design). Four hooks are views of one reader result; Class answers them with three reads, and Sequence packing is still hard-coded beside its hook
 
@@ -5137,4 +5137,4 @@ Response:
 - Suggested change: one optional hook, `statements(lines) → Array<{ line, column, endLine, own }>`, computed once per source by the family's own read (Class from its statement tree, as ER does), with directive ends, packed spans and the statement test derived in `accessibility-colon.ts`; `normalizeSource` asks the descriptor for spans instead of matching `sequenceDiagram`. Together with R64-2's suspension this closes R64-2 by construction.
 - How to confirm: `src/mermaid-source.ts` has no `sequenceDiagram` match for accessibility; a Class verify with `accTitle: Pets` makes one tree read per normalization.
 
-Response:
+Response: done. `statements(lines, ends?)` replaces `directiveEnds`, `statementSpans` and `statementReader`: `{ line, column, endColumn?, endLine, own }`, with `endColumn` only from a family that takes `;` for a line break (Sequence), so that its statements can be cut out as written. Directive ends, packed lines and the statement test are derived in accessibility-colon.ts, and mermaid-source.ts matches no `sequenceDiagram` for accessibility. Class, ER, C4 and Sequence answer from one read of the source. One reading serves every caller in a request (`RequestLocalMap`; a parse is a request now), so a Class verify with `accTitle: Pets` reads the tree 16 times, 5 above the plain diagram, once for each distinct text asked about, where it was 31. Not closed by construction: the families whose parser refuses a whole source for one line it cannot read (Flowchart, State, Kanban and others, through `statementsAlone`) still read the colonless line by itself, so R64-2 rests on the suspension there. `statementEnds` and `statementGroups` stay: they also join canonical text and comments.

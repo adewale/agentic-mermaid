@@ -9,7 +9,7 @@ export class AccessibilityTextError extends Error {}
 /** Inspect the writer's actual fields: families with an owned grammar escape
  * or JSON transport can protect text which the ordinary field cannot spell.
  * A literal opener lets pinned preprocessing consume even an unclosed directive. */
-export function accessibilitySerializationProblem(source: string, family?: Pick<FamilyOperations, 'statementEnds' | 'directiveEnds'>): string | undefined {
+export function accessibilitySerializationProblem(source: string, family?: Pick<FamilyOperations, 'statementEnds' | 'statements'>): string | undefined {
   if (!source.includes('%%{')) return undefined
   const lines = source.split(/\r?\n/)
   const value = scanAccessibilityDirectives(lines, familyDirectiveEnds(family, lines)).accessibility

@@ -1,7 +1,7 @@
 import { diagnoseC4Config } from '../c4/config-diagnostics.ts'
 import { layoutResult, positionedView, scene, type BrowserSvgFamilyHooks } from '../browser-lazy/family.ts'
 import { projectC4Positioned } from '../positioned-views/c4.ts'
-import { c4DirectiveEnds, parseC4Diagram } from '../c4/parser.ts'
+import { c4Statements, parseC4Diagram } from '../c4/parser.ts'
 import { sceneLowering } from '../scene/drawing.ts'
 import { basaltDrawing, basaltLayout } from '../basalt/families/installed.ts'
 import type { PositionedC4Diagram } from '../basalt/families/c4/layout.ts'
@@ -11,7 +11,7 @@ import { normalizerReadsDiagram } from '../experimental/owned-family.ts'
 /** Parse authored identities once at the request boundary, before any output
  * display admission. Pixel and cell adapters consume this same semantic plan. */
 export const C4_SVG_HOOKS = {
-  directiveEnds: c4DirectiveEnds,
+  statements: c4Statements,
   configDiagnostics: diagnoseC4Config,
   normalizeRequest: normalizerReadsDiagram(ctx => {
     const wrapperLength = ctx.source.authoredWrapperLength ?? ctx.source.wrapperSource?.length ?? 0

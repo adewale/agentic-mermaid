@@ -1,4 +1,4 @@
-import { readsTreeNode } from '../shared/statement-reader.ts'
+import { treeStatements } from '../shared/statement-reader.ts'
 import { withParserSource } from '../shared/parser-source.ts'
 import { diagnoseMindmapConfig } from '../mindmap/config-diagnostics.ts'
 import { projectMindmapPositioned } from '../positioned-views/mindmap.ts'
@@ -13,7 +13,7 @@ import { resolveRenderStyle } from '../styles.ts'
 /** The mindmap SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const MINDMAP_SVG_HOOKS = {
-  statementReader: readsTreeNode(/^\s*mindmap\b/i, true, text => parseMindmap(`mindmap\nroot\n  ${text}`)),
+  statements: treeStatements(/^\s*mindmap\b/i, true, text => parseMindmap(`mindmap\nroot\n  ${text}`)),
   configDiagnostics: diagnoseMindmapConfig,
   statementEnds: mindmapStatementEnds,
   normalizeRequest: ctx => ({

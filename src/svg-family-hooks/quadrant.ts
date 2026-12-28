@@ -1,4 +1,4 @@
-import { readsAlone } from '../shared/statement-reader.ts'
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { diagnoseQuadrantConfig } from '../quadrant/config-diagnostics.ts'
 import { projectQuadrantPositioned } from '../positioned-views/quadrant.ts'
 import { withFrontmatterTitle } from '../mermaid-source.ts'
@@ -13,7 +13,7 @@ import { withAccessibilityObject } from '../shared/accessibility-directives.ts'
 /** The quadrant SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const QUADRANT_SVG_HOOKS = {
-  statementReader: readsAlone(text => parseQuadrantChart(['quadrantChart', ...text.split('\n')])),
+  statements: statementsAlone(text => parseQuadrantChart(['quadrantChart', ...text.split('\n')])),
   configDiagnostics: diagnoseQuadrantConfig,
   statementEnds: quadrantStatementEnds,
   normalizeRequest: ctx => ({

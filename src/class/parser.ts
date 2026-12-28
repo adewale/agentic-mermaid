@@ -1,4 +1,5 @@
-import { readOr } from '../shared/statement-reader.ts'
+import { familyDirectiveEnds } from '../shared/accessibility-colon.ts'
+import type { FamilyStatement } from '../shared/statement-reader.ts'
 import { decodeXML } from 'entities'
 import { appendClassName } from '../shared/graph-classes.ts'
 import { normalizeBrTags } from '../multiline-utils.ts'
@@ -682,12 +683,11 @@ export function classStatementEnds(lines: readonly string[]): number[] {
   return ends
 }
 
-/** classStatementEnds, with each class body run on to its closing brace: a
- * line in one is a member, whatever it starts with, and no accTitle or
- * accDescr directive (FamilyOperations.directiveEnds). */
-export function classDirectiveEnds(lines: readonly string[]): number[] {
-  const ends = classStatementEnds(lines)
-  if (!lines.some(line => line.includes('{'))) return ends
+/** What the class reader makes of each line, from one statement tree
+ * (FamilyOperations.statements). A class body runs to its closing brace: a line
+ * in one is a member, whatever it starts with, and no accTitle or accDescr
+ * directive. */
+export function classStatements(lines: readonly string[]): FamilyStatement[] {
   // An `accDescr { … }` block cannot be a member, which holds no `{`, so it
   // stays the directive there too.
   const members = [...lines]
@@ -695,19 +695,32 @@ export function classDirectiveEnds(lines: readonly string[]): number[] {
     const directive = /^\s*accDescr\s*:?\s*\{/i.test(lines[index]!) ? parseAccessibilityDirective(lines, index) : null
     if (directive) { members.fill('', index, directive.endIndex + 1); index = directive.endIndex }
   }
-  const pending = readOr(() => [...readClassStatements(members, undefined, false).statements], [])
+  const found: FamilyStatement[] = []
+  const pending = [...readClassStatements(members, undefined, false).statements]
   while (pending.length > 0) {
     const node = pending.pop()!
-    if (node.value.kind === 'class' && node.value.declaration.opensBody) {
-      let start = node.source.line - 1
-      const last = (node.closing?.source.line ?? lines.length) - 1
-      for (let line = start; line <= last; line++) {
-        if (members[line] === lines[line]) ends[start] = Math.max(ends[start]!, line)
-        else start = line + 1
-      }
-    } else pending.push(...(node.children ?? []))
+    let line = node.source.line - 1
+    const own = node.value.kind !== 'unknown'
+    if (node.value.kind !== 'class' || !node.value.declaration.opensBody) {
+      found.push({ line, column: 0, endLine: line, own })
+      pending.push(...(node.children ?? []))
+      continue
+    }
+    const last = (node.closing?.source.line ?? lines.length) - 1
+    for (let next = line; next <= last; next++) {
+      if (members[next] === lines[next]) continue
+      if (next > line) found.push({ line, column: 0, endLine: next - 1, own })
+      line = next + 1
+    }
+    if (line <= last) found.push({ line, column: 0, endLine: last, own })
   }
-  return ends
+  return found
+}
+
+/** For each line, the last line of the text that starts there, for the search
+ * for accTitle and accDescr directives; undefined where that is the line itself. */
+export function classDirectiveEnds(lines: readonly string[]): readonly number[] | undefined {
+  return familyDirectiveEnds({ statementEnds: classStatementEnds, statements: classStatements }, lines)
 }
 
 /** Mermaid's directive (`%%{…}%%`, `diagram-api/regexes.ts`), which its

@@ -1,4 +1,4 @@
-import { readsEveryLine } from '../shared/statement-reader.ts'
+import { statementsAlone } from '../shared/statement-reader.ts'
 import { diagnoseTimelineConfig } from '../timeline/config-diagnostics.ts'
 import { projectTimelinePositioned } from '../positioned-views/timeline.ts'
 import { withFrontmatterTitle } from '../mermaid-source.ts'
@@ -10,7 +10,7 @@ import { lowerTimelineScene, resolveTimelineRequestAppearance } from '../timelin
 /** The timeline SVG hooks: one definition for the complete renderer
  * (src/render-family-hooks.ts) and the lazy browser chunk. */
 export const TIMELINE_SVG_HOOKS = {
-  statementReader: readsEveryLine,
+  statements: statementsAlone(() => true),
   configDiagnostics: diagnoseTimelineConfig,
   normalizeRequest: ctx => ({
     appearance: { family: { ...resolveTimelineRequestAppearance(ctx.renderOptions) } },
