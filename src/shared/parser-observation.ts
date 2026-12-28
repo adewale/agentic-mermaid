@@ -1,3 +1,5 @@
+import { registerRequestScope } from './request-local.ts'
+
 /** Optional synchronous observation at our parsers' consumption/build boundaries.
  * Events describe each parser's own language; their kinds are not Mermaid's
  * lexer token numbers or its yy method protocol.
@@ -30,6 +32,7 @@ interface Scope {
   mutations?: ReadonlySet<string>
 }
 let active: Scope | undefined
+registerRequestScope(() => active, held => { active = held })
 
 /** True only within the selected synchronous scope. Guard event construction
  * with this function so ordinary parsing does no snapshot or allocation work.

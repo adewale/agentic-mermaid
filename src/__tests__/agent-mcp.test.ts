@@ -744,6 +744,19 @@ describe('sandbox — isolation + sad paths', () => {
       expect(later).toMatchObject({ ok: true })
     }
   }, 120_000)
+
+  test('a timeout inside verify leaves no request scope open for later renders', async () => {
+    // Verify asks its renders to refuse an uncertifiable drawing; a render
+    // that asks nothing draws one. After a verify the timeout ended, later
+    // renders, on the host and in a later call, still ask nothing.
+    const undrawable = ['flowchart TD', ...Array.from({ length: 70 }, (_, index) => `A${index}[text ${index}] --> B${index}[t]\nstyle B${index} stroke-width:120px`)].join('\n')
+    const tree = `flowchart TD\n${Array.from({ length: 900 }, (_, index) => `  n${Math.floor(index / 3)}[Node ${Math.floor(index / 3)}] --> n${index + 1}[Node ${index + 1}]`).join('\n')}`
+    const interrupted = await executeInSandbox(`mermaid.verifyMermaid(${JSON.stringify(tree)}).ok`, { timeoutMs: 1200 })
+    expect(interrupted.code).toBe('EXECUTE_TIMEOUT')
+    expect(renderMermaidSVG(`${undrawable}\n%% host`)).toContain('<svg')
+    const later = await executeInSandbox(`mermaid.renderMermaidSVG(${JSON.stringify(`${undrawable}\n%% execute`)}).length`, { timeoutMs: 30_000 })
+    expect(later).toMatchObject({ ok: true })
+  }, 120_000)
 })
 
 describe('sandbox — expression-first wrap handles every common code shape', () => {

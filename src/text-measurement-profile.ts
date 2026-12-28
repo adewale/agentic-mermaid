@@ -1,4 +1,5 @@
 import { parseSemVer } from './capability-negotiation.ts'
+import { registerRequestScope } from './shared/request-local.ts'
 
 /** Trusted pixel metrics. Executable profiles never enter diagram/config data. */
 export interface TextMeasurementProfileIdentity {
@@ -113,6 +114,7 @@ export function createTextMeasurementExecution(
 // Every entry installs its own context (including undefined), and finally
 // restores it, so nested/default renders and exceptions cannot leak metrics.
 let activeExecution: TextMeasurementExecution | undefined
+registerRequestScope(() => activeExecution, held => { activeExecution = held })
 
 export function withTextMeasurementExecution<T>(execution: TextMeasurementExecution | undefined, run: () => T): T {
   const previous = activeExecution

@@ -7,6 +7,7 @@ import type { Point, PositionedEdge, RouteBlocker } from '../types.ts'
 import { recordRevision, sameRevision, type RecordRevision } from '../shared/record-revision.ts'
 import type { LabelMetricsStyle, LaneContext } from './route-geometry.ts'
 import { terminalAssignment, type TerminalAssignment, type TerminalPresentation } from './terminal-assignment.ts'
+import { registerRequestScope } from '../shared/request-local.ts'
 
 type MarkerRegion = ReturnType<typeof graphEdgeMarkerPaintRegions>[number]
 
@@ -183,6 +184,7 @@ interface MarkerPeers {
   style?: RecordRevision
 }
 let markerExecutions: WeakMap<object, MarkerPeers> | undefined
+registerRequestScope(() => markerExecutions, held => { markerExecutions = held })
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
  * Nested layouts restore their parent's index even when a producer throws. */

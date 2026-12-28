@@ -1,3 +1,5 @@
+import { registerRequestScope } from './shared/request-local.ts'
+
 /** Internal diagnostic observation. No clock reads occur in normal renders. */
 export type RenderStage = 'request' | 'layout' | 'graph-preparation' | 'elk' | 'scene' | 'drawing' | 'paint-certification' | 'backend' | 'svg-security'
 export interface RenderStageSample {
@@ -10,6 +12,7 @@ export interface RenderStageSample {
 let observer: ((sample: RenderStageSample) => void) | undefined
 let activeStage: RenderStage | undefined
 let depth = 0
+registerRequestScope(() => ({ observer, activeStage, depth }), held => ({ observer, activeStage, depth } = held))
 
 export function withRenderStageObserver<T>(observe: (sample: RenderStageSample) => void, run: () => T): T {
   const previous = observer

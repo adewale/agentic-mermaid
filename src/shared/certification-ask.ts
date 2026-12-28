@@ -1,4 +1,5 @@
 import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../render-contract.ts'
+import { registerRequestScope } from './request-local.ts'
 
 /** How a caller asked for certification (plan decision 45). `refuse` keeps the
  * report-safety refusal of a saturated paint failure, as verify, the edit gate
@@ -7,6 +8,7 @@ import { resolvedRenderExecutionPlanOf, type ResolvedRenderRequest } from '../re
 export type CertificationAsk = 'refuse' | 'report'
 
 let asked: CertificationAsk | undefined
+registerRequestScope(() => asked, held => { asked = held })
 
 /** Internal and synchronous: renders inside compute their certificates. A
  * library caller asks with the public `certify: true` option (plan decision

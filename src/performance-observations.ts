@@ -1,3 +1,5 @@
+import { registerRequestScope } from './shared/request-local.ts'
+
 /** Internal, opt-in diagnostics shared by source and installed bundles. The
  * symbol is deliberately not a render option or a package export. Collect on
  * an untimed replay; ordinary renders allocate no observation records. */
@@ -23,6 +25,10 @@ export type PerformanceWorkOwner = 'terminal-owner-import' | 'class-layout-admis
 type Observer = (event: PerformanceObservation) => void
 const OBSERVER = Symbol.for('agentic-mermaid.performance-observer.v1')
 const host = globalThis as typeof globalThis & { [OBSERVER]?: Observer }
+registerRequestScope(() => Object.getOwnPropertyDescriptor(host, OBSERVER), held => {
+  if (held) Object.defineProperty(host, OBSERVER, held)
+  else delete host[OBSERVER]
+})
 
 function deliver(observer: Observer, event: PerformanceObservation): void {
   // Diagnostic consumers must never change whether a render succeeds.

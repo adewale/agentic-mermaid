@@ -23,10 +23,28 @@ export function withRequestLocalCaches<T>(run: () => T): T {
   try { return run() } finally { if (--depth === 0) for (const map of maps) map.clear() }
 }
 
-/** End every open request: a host that ends a call by timeout (Code Mode's
- * `execute`) skips the `finally` of requests it interrupts, which would
- * otherwise leave later requests nested in it, reading its entries. */
-export function resetRequestLocalCaches(): void {
-  depth = 0
-  for (const map of maps) map.clear()
+// A module-level request scope (an ask, an observer, a budget, a depth) is
+// set when a request enters it and put back in a `finally`. A host that ends
+// a call by timeout (Code Mode's `execute`) skips the `finally` of every scope
+// it interrupts, so each scope registers here how to read and put back what
+// it holds, and that host puts every scope back as the call found it.
+interface RequestScope { read(): unknown; restore(value: unknown): void; readonly initial: unknown }
+const scopes: RequestScope[] = []
+
+/** Register a module-level request scope, as its module loads: `read`
+ * returns what it holds, `restore` puts back a value `read` returned. */
+export function registerRequestScope<T>(read: () => T, restore: (value: T) => void): void {
+  scopes.push({ read, restore: restore as (value: unknown) => void, initial: read() })
 }
+
+/** Every request scope as it is now. The function returned puts each back,
+ * and a scope registered since back to what it held as it loaded. */
+export function captureRequestScopes(): () => void {
+  const held = scopes.map(scope => scope.read())
+  return () => scopes.forEach((scope, index) => scope.restore(index < held.length ? held[index] : scope.initial))
+}
+
+registerRequestScope(() => depth, held => {
+  depth = held
+  if (depth === 0) for (const map of maps) map.clear()
+})

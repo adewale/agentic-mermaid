@@ -2,12 +2,14 @@
  * Scenes materialize it into their bounded immutable admission snapshot. */
 import type { ConnectorMark } from './ir.ts'
 import { deriveConnectorTerminalProjection, type ConnectorTerminalProjectionInput } from './connector-terminal.ts'
+import { registerRequestScope } from '../shared/request-local.ts'
 
 // Pending entries are the owned input itself. Wrap only a materialized value:
 // caller edits to that public projection must not change the private state tag.
 interface MaterializedProjection { readonly projection: ConnectorMark['terminalProjection'] }
 const deferred = new WeakMap<object, ConnectorTerminalProjectionInput | MaterializedProjection>()
 let loweringDepth = 0
+registerRequestScope(() => loweringDepth, held => { loweringDepth = held })
 
 /** Only built-in lowering enters this scope; caller-owned marks and external
  * families retain their eager constructor and admission behavior. */

@@ -1,3 +1,5 @@
+import { registerRequestScope } from './shared/request-local.ts'
+
 // Selected performance paths. Read configuration before startup; an explicit
 // list replaces the defaults, including an empty list for the legacy paths.
 export const PERFORMANCE_EXPERIMENTS = ['text-spans', 'output-cache'] as const
@@ -13,6 +15,7 @@ const configured = new Set(
     : PERFORMANCE_EXPERIMENTS,
 )
 let scoped: ReadonlySet<string> | undefined
+registerRequestScope(() => scoped, held => { scoped = held })
 export function performanceExperimentEnabled(name: PerformanceExperiment): boolean {
   return (scoped ?? configured).has(name)
 }

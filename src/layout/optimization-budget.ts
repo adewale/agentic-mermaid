@@ -1,4 +1,5 @@
 import type { GraphLayoutOptions } from '../types.ts'
+import { registerRequestScope } from '../shared/request-local.ts'
 class OptionalLayoutBudgetExceeded extends Error {}
 export function isOptionalLayoutBudgetExceeded(error: unknown): boolean { return error instanceof OptionalLayoutBudgetExceeded }
 
@@ -11,6 +12,7 @@ export interface LayoutOptimizationEvidence {
 }
 interface Budget { owner: object; extra: number; primary: number; attempts: number; optional: boolean; selected: string[] }
 let active: Budget | undefined
+registerRequestScope(() => active, held => { active = held })
 const evidence = new WeakMap<object, LayoutOptimizationEvidence>()
 // Internal ablation switch, captured once before module startup. Public
 // requests still opt in through graphLayout; normal hosts enable every feature.

@@ -5,6 +5,7 @@ import type { ConfigDiagnostic } from '../types.ts'
 import { authoredCssPaintDescription, drawableAuthoredCssPaint } from './css-color.ts'
 import { syntaxError } from './syntax-error.ts'
 import { SCENE_VALIDATION_LIMITS, SceneValidationError, validatePaint, type SceneValidationDiagnostic } from '../scene/scene-validation-core.ts'
+import { registerRequestScope } from './request-local.ts'
 
 /** Authored style properties that become a fill, a stroke or text ink. */
 const PAINT_PROPERTIES = ['fill', 'stroke', 'color'] as const
@@ -80,6 +81,7 @@ export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> 
 }
 
 let unusedStyles: ((finding: ConfigDiagnostic) => void) | undefined
+registerRequestScope(() => unusedStyles, held => { unusedStyles = held })
 
 /** Run a layout and collect the values Agentic Mermaid cannot use in authored
  *  styles that apply to nothing it draws. */

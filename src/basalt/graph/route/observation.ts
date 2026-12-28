@@ -1,4 +1,5 @@
 import type { RouteStorage } from './model.ts'
+import { registerRequestScope } from '../../../shared/request-local.ts'
 
 /** Borrowed diagnostics at the actual numeric pass boundary. The callback
  * must not mutate or retain storage; ordinary production has no observer.
@@ -8,6 +9,7 @@ import type { RouteStorage } from './model.ts'
  * that errors and certificates carry, not the names of Basalt's functions. */
 export type RouteStageObserver = (pass: string, state: RouteStorage, ran: boolean) => unknown
 let stageObserver: RouteStageObserver | undefined
+registerRequestScope(() => stageObserver, held => { stageObserver = held })
 function synchronousObservation<T>(run: () => T): T {
   const value = run()
   if (value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function') {

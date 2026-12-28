@@ -1,5 +1,6 @@
 import { JSON_CONFIG_ADMISSION_LIMITS } from './json-config-limits.ts'
 import { isPlainRecord } from './plain-data.ts'
+import { registerRequestScope } from './request-local.ts'
 
 /** Style admission reads caller-owned accessors while reducing a public
  * StyleSpec to immutable declarative data. A getter must not be able to use a
@@ -8,6 +9,7 @@ import { isPlainRecord } from './plain-data.ts'
  * protects registration, inline stacks, and disposer callbacks without
  * changing ordinary nested read-only resolution semantics. */
 let styleAdmissionDepth = 0
+registerRequestScope(() => styleAdmissionDepth, held => { styleAdmissionDepth = held })
 
 export function assertStyleRegistryMutationAllowed(): void {
   if (styleAdmissionDepth > 0) {

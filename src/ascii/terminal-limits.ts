@@ -1,3 +1,5 @@
+import { registerRequestScope } from '../shared/request-local.ts'
+
 export const TERMINAL_CERTIFICATION_LIMITS = Object.freeze({ maxOperations: 1_000_000, maxOutputCodeUnits: 2_000_000, maxIssues: 64 })
 
 /** Cells shared by more owners than this (a bus, or a text its members share)
@@ -77,21 +79,15 @@ export function assertTerminalCanvas(width: number, height: number): void {
 export const TERMINAL_MAX_CELL_WRITES = 2_000_000
 
 let cellWrites: { count: number } | undefined
+registerRequestScope(() => cellWrites, held => { cellWrites = held })
 
 /** Run one terminal render against its own TERMINAL_MAX_CELL_WRITES. Every
  * render opens a new budget, so none charges another's: not a render it
- * runs inside, nor one a host timeout ended before it could close its own
- * (resetTerminalCellBudget). */
+ * runs inside, nor one a host timeout ended before it could close its own. */
 export function withTerminalCellBudget<T>(run: () => T): T {
   const enclosing = cellWrites, budget = { count: 0 }
   cellWrites = budget
   try { return run() } finally { if (cellWrites === budget) cellWrites = enclosing }
-}
-
-/** Close every open budget: a host that ends a call by timeout (Code Mode's
- * `execute`) skips the `finally` of renders it interrupts. */
-export function resetTerminalCellBudget(): void {
-  cellWrites = undefined
 }
 
 /** Charge `count` placed cells to the running render's budget, if any. */
