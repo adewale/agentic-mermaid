@@ -20,9 +20,9 @@ import { GANTT_TODAY_MARKER_STYLE_PROPS } from '../gantt/today-marker.ts'
 import { executeGraphicalRequest, graphicalSvgArtifact, lowerPositionedFamilyScene, renderPositionedMermaidSVG, reportedPaintFailure, retainVerifiedSvg, type GraphicalSvgArtifact, type ResolvedGraphicalExecution } from '../graphical-render.ts'
 import { normalizeMermaidSource, normalizeMermaidSourceWithOverrides } from '../mermaid-source.ts'
 import { captureRenderOptions, resolveRenderRequest, resolveRenderRequestForExecution } from '../render-contract.ts'
-import { evidenceCopy, forgetVerifiedGeometry, verifyEvidenceEnabled, verifyEvidenceLazy, verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
+import { evidenceCopy, forgetVerifiedGeometry, proofBudgetEnabled, withProofBudget, verifyEvidenceEnabled, verifyEvidenceLazy, verifyKeeping, withDefaultVerifyKeeping } from '../output-cache.ts'
 import { assertScenesOf } from '../scene/assertions.ts'
-import { lazyOrdinaryCertification, validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
+import { estimatedProofBytes, lazyOrdinaryCertification, validateOrdinaryPositionedDrawing } from '../scene/positioned.ts'
 import { emitResolvedConfigDiagnostics } from '../render-config-diagnostics.ts'
 import type { OutputSecurityDiagnostic } from '../output-security.ts'
 import { DiagramWorkLimitError } from '../shared/diagram-limits.ts'
@@ -460,8 +460,14 @@ function keepVerifiedOutputs(artifact: ProjectedFamilyArtifact, rendered: Resolv
     const ordinary = defer ? undefined : validateOrdinaryPositionedDrawing(artifact.request, artifact.layoutResult, certify)
     const lazy = defer ? lazyOrdinaryCertification(artifact.request, artifact.layoutResult) : undefined
     if (lazy) privateLayouts.add(artifact.rendered)
-    retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.layoutResult, ordinary, lazy)
-    retainVerifiedLayout(artifact, ordinary, lazy)
+    const keep = () => {
+      retainVerifiedSvg(artifact.request, rendered, diagnostics, artifact.layoutResult, ordinary, lazy)
+      retainVerifiedLayout(artifact, ordinary, lazy)
+    }
+    if (lazy && proofBudgetEnabled()) {
+      const charge = estimatedProofBytes(artifact.request, artifact.layoutResult, rendered.svg, lazy)
+      withProofBudget(charge, keep)
+    } else keep()
   } catch { return }
 }
 

@@ -3,7 +3,11 @@
  * an untimed replay; ordinary renders allocate no observation records. */
 export type PerformanceCacheOwner = 'graphical-output' | 'layout-output'
   | 'positioned-scene' | 'direct-drawing' | 'paint-certification' | 'backend-registry' | 'capability-decision'
+type ProofOutcome = 'store' | 'hit' | 'miss' | 'evict' | 'oversize' | 'release' | 'discard' | 'certify' | 'failed'
 export type PerformanceObservation =
+  | { readonly version: 1; readonly kind: 'proof-budget'; readonly owner: 'pending'; readonly outcome: ProofOutcome
+    readonly bytes: number; readonly groups: number; readonly peakBytes: number; readonly peakGroups: number
+    readonly limitBytes: number; readonly groupBytes: number }
   | { readonly version: 1; readonly kind: 'scope'; readonly owner: 'graphical' }
   | { readonly version: 1; readonly kind: 'cache'; readonly owner: PerformanceCacheOwner
     readonly outcome: 'hit' | 'miss' | 'bypass' | 'store' | 'store-skipped'; readonly reason?: string; readonly detail?: string }
@@ -44,6 +48,13 @@ export function observeFallback(owner: Extract<PerformanceObservation, { kind: '
   const observer = host[OBSERVER]
   if (typeof observer === 'function') deliver(observer, { version: 1, kind: 'fallback', owner, reason,
     ...(attempt !== undefined ? { attempt } : {}) })
+}
+
+/** Pending data is charged once per verification, even if two different
+ * producers can certify that document. The byte counts are estimates. */
+export function observeProofBudget(outcome: ProofOutcome, bytes: number, groups: number, peakBytes: number, peakGroups: number, limitBytes: number, groupBytes: number): void {
+  const observer = host[OBSERVER]
+  if (typeof observer === 'function') deliver(observer, { version: 1, kind: 'proof-budget', owner: 'pending', outcome, bytes, groups, peakBytes, peakGroups, limitBytes, groupBytes })
 }
 
 export function observeWork(owner: PerformanceWorkOwner, units: number): void {
