@@ -312,3 +312,23 @@ test('the port search costs no more than the cheapest port pair routed alone', (
       [{ point: { x: 180, y: 40 }, direction: 'S', stub: 0, cost: 0 }, { point: { x: 0, y: 0 }, direction: 'E', stub: 0, cost: 0 }], []],
   ] }))
 })
+
+// C4 spends one shared work allowance on all port choices, including later
+// rival faces. An inactive cost ceiling must preserve both the exact route
+// chosen on ties and the amount of work the next relationship can spend.
+test('stubbed port routes preserve choices and charged steps under a generous cost limit', () => {
+  const stubbed = fc.record({ point, direction: heading, stub: fc.constant(14), cost: fc.constantFrom(0, 60, 120) })
+  const ports = fc.array(stubbed, { minLength: 1, maxLength: 4 })
+  fc.assert(fc.property(ports, ports, fc.array(block, { maxLength: 5 }), fc.array(drawn, { maxLength: 5 }), (starts, ends, obstacles, segments) => {
+    const run = (costLimit?: number) => {
+      let steps = 0
+      const route = routeOrthogonalPorts({
+        starts, ends, obstacles, clearance: 0, costLimit, bendCost: 1000, offChannelCost: 0.05,
+        avoid: { segments, separation: 8, gap: 16 }, crossings: { segments, cost: 1000 },
+        charge: () => { steps++ },
+      })
+      return { route, steps }
+    }
+    expect(run()).toEqual(run(1e9))
+  }), fcParameters({ numRuns: 400 }))
+})

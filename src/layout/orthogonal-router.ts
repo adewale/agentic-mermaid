@@ -540,7 +540,11 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // the remaining stops plus the turns the next stop needs at least. It never
   // overestimates and never drops by more than a step costs, so the first
   // route found is still the cheapest.
-  const arrivals = intos.map(({ point }) => point)
+  // Without an end stub, all allowed headings end at the same point.
+  // Only the bound can fold them: arrival still chooses among all ports.
+  const firstEnd = intos[0]!.point
+  const arrivals = intos.every(({ point }) => point.x === firstEnd.x && point.y === firstEnd.y)
+    ? [firstEnd] : intos.map(({ point }) => point)
   const apart = (a: RouterPoint, b: RouterPoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
   const rest = via.map(() => 0)
   for (let k = via.length - 1; k >= 0; k--) rest[k] = k === via.length - 1 ? Math.min(...arrivals.map(end => apart(via[k]!, end))) : apart(via[k]!, via[k + 1]!) + rest[k + 1]!
@@ -779,6 +783,122 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
     }
     return undefined
   }
+  // A multi-port C4 route has no via stops or minimum runs. Every predecessor
+  // of a state is on one grid point, one step back along its arrival heading.
+  // Cost order relaxes the successor first from the cheapest predecessor, then
+  // from the lowest heading. Recover that order directly from the guided
+  // pass's distance labels, including at earlier points on the path.
+  const recover = (slot: number, target: number): Found | undefined => {
+    const points: RouterPoint[] = []
+    let i = scratch.i[slot]!, j = scratch.j[slot]!, d = scratch.d[slot]!
+    const best = scratch.best, marked = scratch.bestGeneration, pass = scratch.passGeneration
+    for (;;) {
+      const id = (i * rows + j) * 4 + d, value = best[id]!
+      points.push({ x: xs[i]!, y: ys[j]! })
+      for (const source of sources) if (source.i === i && source.j === j && source.d === d && Math.abs(source.cost - value) <= EPS) {
+        return { cost: scratch.cost[slot]!, source, target: targets[target]!, points: points.reverse() }
+      }
+      const pi = i - DI[d]!, pj = j - DJ[d]!, base = (pi * rows + pj) * 4
+      if (pi < 0 || pi >= xs.length || pj < 0 || pj >= rows || edgeGeneration[base + d] !== route) return undefined
+      const extra = edgeCost[base + d]!, length = Math.abs(xs[i]! - xs[pi]!) + Math.abs(ys[j]! - ys[pj]!)
+      let previous = -1, least = Infinity
+      for (let heading = 0; heading < 4; heading++) {
+        if ((heading ^ 2) === d || marked[base + heading] !== pass) continue
+        const cost = best[base + heading]!
+        if (cost < least - EPS && Math.abs(cost + length + (heading === d ? 0 : bendCost) + extra - value) <= EPS) {
+          least = cost
+          previous = heading
+        }
+      }
+      if (previous < 0 || least >= value) return undefined
+      i = pi; j = pj; d = previous
+    }
+  }
+  // Keep the two passes where different lines are nearly coincident:
+  // sorting a chain at EPS spacing can collapse a stub into another line,
+  // and a positive cost must separate every state from its predecessors.
+  const spaced = (values: number[]) => values.every((v, at) => at === 0 || v - values[at - 1]! > EPS * 64)
+  const recoverable = multiple && !guided && minRun === 0 && table && fresh === 1 && request.charge && request.costLimit === undefined
+    && Number.isSafeInteger(bendCost) && bendCost > 0 && !request.lineCosts && offChannel >= 0
+    && Number.isSafeInteger(request.crossings?.cost ?? 0) && (request.crossings?.cost ?? 0) >= 0
+    && spaced(xs) && spaced(ys)
+    && sources.every((s, i) => Number.isSafeInteger(s.cost) && s.i >= 0 && s.j >= 0 && !sources.some((other, j) => j < i && s.i === other.i && s.j === other.j && s.d === other.d))
+    && targets.every(t => Number.isSafeInteger(t.cost) && t.i >= 0 && t.j >= 0 && t.stub > EPS)
+  // A fully stubbed multiport request without run or waypoint state. The
+  // heap still takes every offer in the same order as the guided pass.
+  const portSearch = (): Found | undefined => {
+    scratch.startPass(states)
+    const best = scratch.best, marked = scratch.bestGeneration, pass = scratch.passGeneration
+    let last = -1, destination = -1, firstId = Infinity
+    let cutoff = Infinity
+    for (const source of sources) {
+      const { i, j, d, cost } = source
+      const id = (i * rows + j) * 4 + d
+      best[id] = cost; marked[id] = pass
+      scratch.push(scratch.add(i, j, d, 0, cost, 0, -1, 0), cost + lowerBound(i, j, d, 0))
+    }
+    // Every grid step costs strictly more than EPS, so cost order has
+    // already queued every winning arrival when it pops the first one.
+    // The earliest column, row and heading win among equal final costs.
+    const pick = (slot: number, id: number, target: number) => {
+      if (last < 0) cutoff = scratch.cost[slot]!
+      if (id < firstId) { firstId = id; last = slot; destination = target }
+    }
+    const replay = () => search(false, cutoff + BOUND_SLACK) ?? search(true, Infinity)
+    while (scratch.open) {
+      const rank = scratch.heapRank[0]!, slot = scratch.pop()
+      const si = scratch.i[slot]!, sj = scratch.j[slot]!, sd = scratch.d[slot]!, scost = scratch.cost[slot]!
+      const cell = si * rows + sj
+      const final = scratch.final[slot]
+      if (!final && best[cell * 4 + sd]! < scost - EPS) continue
+      if (last >= 0) {
+        // Cost order checks every state strictly cheaper than the winner
+        // whose rank fits its bound. By consistency, their predecessors fit
+        // too. Finish this narrow frontier to charge exactly those remaining
+        // steps. Replay on the cutoff itself or a tied nonterminal, reusing
+        // the charged edges (the C4 work cap also governs later face trials).
+        if (rank > cutoff + BOUND_SLACK + EPS * 64) break
+        if (rank >= cutoff + BOUND_SLACK - EPS * 64) return replay()
+        if (scost > cutoff + EPS) continue
+      }
+      if (final) {
+        pick(slot, cell * 4 + sd, scratch.previous[slot]!)
+        continue
+      }
+      if (arrivesAt[cell]) {
+        let extra = Infinity, bends = Infinity, target = -1
+        for (let n = 0; n < targets.length; n++) {
+          const t = targets[n]!
+          if (si !== t.i || sj !== t.j || (t.d ^ 2) === sd) continue
+          const turns = t.d === sd ? 0 : 1, price = turns * bendCost + t.cost
+          if (price < extra || price === extra && turns < bends) { target = n; bends = turns; extra = price }
+        }
+        if (target >= 0) {
+          if (extra === 0 && !bends) {
+            pick(slot, cell * 4 + sd, target)
+            continue
+          }
+          scratch.push(scratch.add(si, sj, sd, 0, scost + extra, 0, target, 1), scost + extra)
+        }
+      }
+      if (scost >= cutoff - EPS) return replay()
+      for (let d = 0; d < 4; d++) {
+        if ((d ^ 2) === sd) continue
+        const ni = si + DI[d]!, nj = sj + DJ[d]!
+        if (ni < 0 || nj < 0 || ni >= xs.length || nj >= rows) continue
+        const edge = cell * 4 + d
+        const length = Math.abs(xs[ni]! - xs[si]!) + Math.abs(ys[nj]! - ys[sj]!)
+        const crossed = edgeGeneration[edge] === route ? edgeCost[edge]! : stepExtra(si, sj, d, length)
+        if (crossed < 0) continue
+        const cost = scost + length + (d === sd ? 0 : bendCost) + crossed
+        const id = (ni * rows + nj) * 4 + d
+        if (marked[id] === pass && best[id]! <= cost + EPS) continue
+        marked[id] = pass; best[id] = cost
+        scratch.push(scratch.add(ni, nj, d, 0, cost, 0, slot, 0), cost + lowerBound(ni, nj, d, 0))
+      }
+    }
+    return last < 0 ? undefined : recover(last, destination) ?? replay()
+  }
   // An unguided search returns the route cost order finds, but cost order
   // alone spreads over every state cheaper than that route. A guided pass
   // finds the cheapest cost first. The cost-ordered pass then skips every
@@ -788,8 +908,11 @@ function searchPorts(request: Omit<OrthogonalRouteRequest, 'start' | 'end' | 'ex
   // over the whole grid. It reuses the edges the first pass checked.
   let found: Found | undefined
   try {
-    const cheapest = search(true, Infinity)
-    found = guided || !cheapest ? cheapest : search(false, cheapest.cost + BOUND_SLACK) ?? cheapest
+    if (recoverable) found = portSearch()
+    else {
+      const cheapest = search(true, Infinity)
+      found = guided || !cheapest ? cheapest : search(false, cheapest.cost + BOUND_SLACK) ?? cheapest
+    }
   } finally {
     // A table this large is rare; keep it no longer than this route.
     if (scratch.best.length > RETAINED_SCRATCH || scratch.edge.length > RETAINED_SCRATCH || scratch.i.length > RETAINED_SCRATCH) spareScratch = new SearchScratch()
