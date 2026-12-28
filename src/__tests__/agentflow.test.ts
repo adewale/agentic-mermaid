@@ -11,6 +11,7 @@ import { renderMermaidASCIIWithReceipt } from '../ascii/index.ts'
 import { terminalDocumentOf } from '../ascii/terminal-document.ts'
 import { resolveEdgeInlineStyle } from '../color-resolver.ts'
 import { MermaidSyntaxError, parseAgentflowModel, renderMermaidSVG, renderMermaidSVGWithReceipt } from '../index.ts'
+import { parseMermaid } from '../parser.ts'
 import { positionResolvedFamily } from '../positioning.ts'
 import { resolveRenderRequestForExecution } from '../render-contract.ts'
 import type { PositionedGraph } from '../types.ts'
@@ -291,6 +292,59 @@ test('a label line that begins with `flow` is label text, comment marks and all'
   const body = parseAgentflow('agentflow-beta\n  a["Plan the\n  flow %% of work"] --> b')
   expect(body.graph.nodes.get('a')?.label).toBe('Plan the\nflow %% of work')
   expect(body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b']])
+})
+
+// Mermaid's AgentFlow lexer reads `%%` (not `%%{`) outside strings and
+// brackets as a comment to the end of its line, after any statement; a quote
+// or bracket in the comment opens nothing.
+test.each([
+  ['agentflow-beta\n  x --> y %% note\n  a --> b', [['x', 'y'], ['a', 'b']], []],
+  ['agentflow-beta\n  flow F["Review\n  loop"] %% see [notes\n  a --> b\n  end', [['a', 'b']], [['F', 'Review\nloop', ['a', 'b']]]],
+  ['agentflow-beta\n  a --> b; flow F %% see (notes\n  c\n  end', [['a', 'b']], [['F', 'F', ['c']]]],
+] as Array<[string, string[][], Array<[string, string, string[]]>]>)('a trailing comment after any statement is a comment: %s', (source, edges, flows) => {
+  const body = parseAgentflow(source)
+  expect(body.graph.edges.map(edge => [edge.source, edge.target])).toEqual(edges)
+  expect(body.graph.subgraphs.map(group => [group.id, group.label, group.nodeIds])).toEqual(flows)
+})
+
+// A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.
+test('`%%` inside a label or a node id is text', () => {
+  expect(parseAgentflow('agentflow-beta\n  x["a %% b"]').graph.nodes.get('x')?.label).toBe('a %% b')
+  expect(parseAgentflow('agentflow-beta\n  a --> b%%x').graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b%%x']])
+})
+
+// A class shorthand before a metadata block stays with its node: the block
+// is that node's, and the class is applied as Flowchart applies it.
+test.each([
+  ['agentflow-beta\n  A:::c@{ shape: tool } --> B', 'A'],
+  ['agentflow-beta\n  A["x"]:::c@{ shape: tool } --> B', 'x'],
+] as const)('metadata after a class shorthand belongs to the node: %s', (source, label) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(source)
+  for (const text of [source, serializeMermaid(parsed.value)]) {
+    const body = parseAgentflow(text)
+    expect([...body.graph.nodes.values()].map(node => [node.id, node.label])).toEqual([['A', label], ['B', 'B']])
+    expect([...body.roles]).toEqual([['A', 'tool'], ['B', 'task']])
+    expect(body.graph.classAssignments.get('A')).toBe('c')
+  }
+})
+
+// Flowchart refuses a block AgentFlow did not read where it reads it, so the
+// refusal names that block's line, not an earlier one that holds an `@`.
+test.each([
+  ['agentflow-beta\n  ab e1@--> cd\n  a["Acc]@{ label: "Y", instruction: "x ] y" }', 3],
+  ['agentflow-beta\n  ab e1@--> cd\n  a --> abc\n  a["Acc]@{ label: "Y", instruction: "x ] y" }', 4],
+] as const)('an unread metadata block is refused at its own line: %s', (source, line) => {
+  let failure: unknown
+  try { parseAgentflow(source) } catch (error) { failure = error }
+  expect(failure).toMatchObject({ message: 'Unclosed quote or bracket before AgentFlow metadata', line })
+})
+
+test("Flowchart's reader refuses an edge-id block it was asked to leave to the dialect", () => {
+  let failure: unknown
+  try { parseMermaid('flowchart LR\n  a e1@--> b\n  e1@{ animate: true }', { unreadMetadata: 'unread' }) } catch (error) { failure = error }
+  expect(failure).toMatchObject({ message: 'unread', line: 3 })
+  expect(parseMermaid('flowchart LR\n  a e1@--> b\n  e1@{ animate: true }').edges[0]?.animate).toBe(true)
 })
 
 // A shape whose opening quote no quote closes ends at its `]`, as Flowchart's

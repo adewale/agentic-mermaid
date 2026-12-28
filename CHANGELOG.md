@@ -702,8 +702,8 @@ read **Breaking changes** before upgrading.
     shapes' do.
   - AgentFlow: a `@{…}` block after a shape with an unclosed quote
     (`ok["Accurate?]@{ shape: decision }`, `ok[Accurate?"]@{ … }`) is read
-    as the node's metadata, every key of it, as after a closed shape. It was read as a Flowchart
-    shape, which kept only the shape Flowchart knows, so a `tool` was drawn
+    as the node's metadata, every key of it, as after a closed shape. It
+    was read as a Flowchart shape, which kept only the shape Flowchart knows, so a `tool` was drawn
     as a task and keys such as `instruction` were lost, and the writer put
     `ok@{ shape: decision, … }` in the flow, which reads back as metadata on
     a different node: it left its flow and lost its shape. Where Flowchart
@@ -711,11 +711,16 @@ read **Breaking changes** before upgrading.
     (`ok["<br>("Clean?"]@{ … }`, or `ok["Acc]@{ … }` whose value holds a
     `]`, both of which Mermaid rejects), whatever keys it holds, the
     statement is refused as
-    "Unclosed quote or bracket before AgentFlow metadata" rather than read
-    with keys lost.
-  - AgentFlow: a `%%` comment after a `flow` header is a comment, as in
-    Mermaid (`flow f["ok"] %% note` is flow `f` titled `ok`); it was a
-    `TypeError` that `verify` reported as `INTERNAL_ERROR`. A header
+    "Unclosed quote or bracket before AgentFlow metadata", at that block's
+    line, rather than read with keys lost.
+  - AgentFlow: a `@{…}` block after a class shorthand (`A:::c@{ shape: tool }`)
+    is node `A`'s metadata, and `A` takes the class, as in Mermaid. It was
+    read as metadata of a third node named `A:::c`.
+  - AgentFlow: a `%%` (not `%%{`) after any statement is a comment to the
+    end of its line, as in Mermaid (`flow f["ok"] %% note` is flow `f`
+    titled `ok`; `x --> y %% note` is the link). A `flow` header with one
+    was a `TypeError` that `verify` reported as `INTERNAL_ERROR`, and other
+    statements with one were refused. A header
     Flowchart reads as a whole title (`flow f[Designer] :::c`, which Mermaid
     rejects too) is refused with a syntax error at the header.
   - Flowchart and Swimlane: source that parses only with its XML references

@@ -4627,7 +4627,7 @@ Response:
 - Suggested change: drop a trailing class shorthand before locating the shape and id (`consumeClassShorthandPrefix`, already imported, or the shared `flowchartNodeIdLength`), so the target is `A` and the topology keeps `A:::c` for Flowchart to apply the class.
 - How to confirm: accepted-source rows in `src/__tests__/agentflow.test.ts`: `A:::c@{ shape: tool } --> B` has exactly nodes {A, B}, A has the tool role and class `c`; the `A["x"]:::c@{…}` variant draws one node A. Fail at fd0819852.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `metadataDeclaration` drops a trailing class shorthand (`:::name`, read with `consumeClassShorthandPrefix`, top level only) before it locates the shape and id, so the block belongs to `A` and the topology keeps `A:::c` for Flowchart to apply the class. `A:::c@{ shape: tool } --> B` and `A["x"]:::c@{ shape: tool } --> B` draw exactly nodes A and B, A with the tool role and class `c`, before and after `serializeMermaid` (new `test.each`, both rows fail at 012d9dba2).
 
 ### R52-3. Minor. The R50-1 refusal reports the wrong source line, through a side channel the reader does not need
 
@@ -4637,7 +4637,7 @@ Response:
 - Suggested change: have Flowchart's internal parse take an option that refuses an unclassified `@{` block where it reads it, on both the node and the edge-metadata paths (`applyNodeMetadata`, `applyFlowchartEdgeMetadata`), throwing `MermaidSyntaxError` at its row and column; AgentFlow passes it and `locateTopologyError` maps the position. Delete the WeakMap, `recordMetadataTarget`, the export and the search.
 - How to confirm: the source above is refused at line 3 (and the reviewer's four-line variant at line 4); the R50-1 rows and an unclassified edge-id block are still refused. Fails at fd0819852.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `parseMermaid` takes an internal `FlowchartParseOptions` with `unreadMetadata`; Flowchart's reader throws it as a `MermaidSyntaxError` where it reads a `@{…}` block, on the node paths (`consumeMetadataNode`, `consumeNodeMetadataSuffix`) and the edge-metadata path, so the statement's location is set there and `locateTopologyError` maps it. AgentFlow passes it. The WeakMap, `recordMetadataTarget`, `flowchartMetadataTargets` and the `findIndex` search are deleted. The source above is refused at line 3 and the four-line variant at line 4 (new `test.each`, both fail at 012d9dba2); the R50-1 refusal rows still pass. I found no AgentFlow source that reaches Flowchart's edge-metadata path unclassified (AgentFlow classifies `e1@{…}`, `e1 @{…}` and `e1@ {…}`), so the edge path is held at `parseMermaid` with the option (a new test, fails at 012d9dba2, where the option does not exist).
 
 ### R52-4. Minor. AgentFlow reads `%%` as a comment only after a `flow` header, in two places with a re-scan loop; Mermaid reads it after any statement
 
@@ -4647,7 +4647,7 @@ Response:
 - Suggested change: one strip inside the coalescer's per-line step, for AgentFlow, while it still carries its string and bracket state across lines: cut a top-level `%%` (not followed by `{`) to the end of the physical line. Delete `flowchartGroupsWithoutHeaderComments` and the strip at `:222`; correct the divergences row.
 - How to confirm: the three sources above draw as Mermaid does; the five header rows and the R50-2 row still pass; `x["a %% b"]` keeps its label.
 
-Response:
+Response: fixed on basalt/agentflow-r52. `coalesceFlowchartLines` takes `trailingComments`; in its per-line step, with the string and bracket state earlier lines left, it cuts a `%%` that is not followed by `{`, lies outside every region and does not continue a node id to the end of the physical line, then reads the line again. Mermaid reads `b%%x` and `logs%%` as ids (its node-string characters include `%`), so a `%%` right after an id character stays in the id; reader-diff found `fix -.- logs%%`, which Mermaid draws as a node `logs%%`. AgentFlow passes it; `flowchartGroupsWithoutHeaderComments`, `withoutTrailingComment`, `FLOW_HEADER` and the per-statement strip are deleted. `x --> y %% note`, `flow F["Review⏎  loop"] %% see [notes` and `a --> b; flow F %% see (notes` draw as Mermaid 12.2.0 does (new `test.each`, all three fail at 012d9dba2); the five header rows, the R50-2 row `x["a %% b"]` (label `a %% b`) and `a --> b%%x` (target `b%%x`) pass. 1,000 commented headers parse in 97 ms against 1,497 ms at 012d9dba2. The Block `%%` row in `docs/project/divergences.md` now says ours reads it as Mermaid's AgentFlow lexer does, and that Mermaid's Flowchart rejects a `%%` there.
 
 ### R52-5. Minor. An ER relationship end inside one subgraph that names another subgraph does not nest it, silently, with no divergence row
 

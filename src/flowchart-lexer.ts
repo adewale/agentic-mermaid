@@ -394,6 +394,14 @@ export function scanFlowchart(text: string): FlowchartScan {
   return lex(text, 0, false, false)
 }
 
+/** Whether the `%%` at `at` starts a trailing comment: outside every region
+ * of `scan`, not a `%%{` directive, and not part of the node id before it. */
+function startsComment(text: string, at: number, scan: FlowchartScan): boolean {
+  const before = text[at - 1]
+  if (text[at + 2] === '{' || (before !== undefined && (NODE_STRING_CHAR_RE.test(before) || before === '-' || before === ':'))) return false
+  return !scan.regions.some(region => region.start < at && at < region.end)
+}
+
 /** A statement's scan in which the first `"` in a shape's text is text when
  * the shape stays open to the statement's end, as the line coalescer and
  * Flowchart's node reader read it (`A["x]@{ … }` and `A[x"]@{ … }` are a
@@ -689,8 +697,15 @@ const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle
  * (`A["a⏎b"]`) and rejects one opened later. Here such a `"` is text, as the
  * parser's shape patterns read it on one line (`A[x " y]`), so a `&quot;` the
  * render path decodes joins lines as the authored entity does.
+ *
+ * `trailingComments`: a `%%` outside every string, bracket and block, not
+ * followed by `{` and not continuing a node id (`b%%x` is one id), comments
+ * out the rest of its physical line, as AgentFlow's lexer reads it after any
+ * statement. The cut is made as each line is read,
+ * so a quote or bracket in a comment opens nothing on the lines after it.
  */
-export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineGroup[] {
+export function coalesceFlowchartLines(source: readonly string[], options: { readonly trailingComments?: boolean } = {}): FlowchartLineGroup[] {
+  const lines = options.trailingComments ? [...source] : source
   const out: FlowchartLineGroup[] = []
   const scanLine = (text: string): FlowchartScan => lex(text, 0, false, true)
   let group: FlowchartLineGroup | undefined
@@ -810,6 +825,20 @@ export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineG
     }
     const leading = leadingLabelString(lineScan)
     if (leading !== undefined && !labelStringClosesFrom(index + 1)) lineScan = lex(text, 0, false, true, leading)
+    if (options.trailingComments) {
+      // This line's text starts where `text` holds it; a comment in it is
+      // read with the state the earlier lines left the lexer in.
+      const metadataLine = inRegion && open[0] === 'metadata'
+      const from = text.length - (metadataLine ? raw.length : trimmed.length)
+      let comment = text.indexOf('%%', from)
+      while (comment >= 0 && !startsComment(text, comment, lineScan)) comment = text.indexOf('%%', comment + 2)
+      if (comment >= 0) {
+        const kept = comment - from + (metadataLine ? 0 : raw.length - raw.trimStart().length)
+        ;(lines as string[])[index] = raw.slice(0, kept).trimEnd()
+        index--
+        continue
+      }
+    }
     if (joint === undefined) {
       group = { text: raw, line: index }
       out.push(group)
