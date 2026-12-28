@@ -103,7 +103,12 @@ ride the header line: `erDiagram subgraph WithRL`). The contract:
   `er-subgraph` frame around its entities, an empty block included; a
   `direction` inside a subgraph lays out that group and does not leak to the
   diagram level;
-- verify reports no lint for a subgraph, since nothing is dropped;
+- a subgraph's id names the subgraph wherever it is written, never an entity;
+  verify reports attributes, an alias or a parent given to it by name;
+- `class` and `style`, once the subgraph has closed (as in Mermaid), paint the
+  frame: fill, border and title colour. `classDef default` styles entities
+  alone. The terminal draws the frame plain and reports the style;
+- verify reports no lint for a subgraph itself, since nothing is dropped;
 - the agent body holds the same groups, and its ordered `ErStatement` list
   keeps each `subgraph`, scoped `direction` and `end` in source order around
   the typed entities and relationships. A line the grammar does not know stays

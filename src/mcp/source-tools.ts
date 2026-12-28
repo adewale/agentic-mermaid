@@ -9,8 +9,10 @@ import { editToolEnvelope } from './edit-tools.ts'
 import { mcpRenderReceipt, withMcpCertification } from './receipt-summary.ts'
 import { drawnLayoutWarnings } from '../agent/uncertified-layout.ts'
 import { HOSTED_RENDER_OPTIONS } from '../render-host-policy.ts'
+import { withVerifyKeeping, type VerifyKeeping } from '../output-cache.ts'
 import { familyDetectionDiagnosticFromPreservedBody, MermaidFamilyDetectionError } from '../family-detection.ts'
 import { projectRenderErrorDiagnostic } from '../render-error-diagnostic.ts'
+import { isPlainRecord } from '../shared/plain-data.ts'
 import type { RenderOptions } from '../types.ts'
 import type { ParsedDiagram, VerifyOptions, VerifyResult } from '../agent/types.ts'
 
@@ -20,6 +22,26 @@ export type SourceToolName = 'render_svg' | 'render_ascii' | 'verify' | 'describ
  * runtime-neutral tool that parses and lays out a diagram. Adapters check
  * their own arguments and caps first and own the catch for a thrown error. */
 export function runSourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: boolean } & Record<string, unknown> {
+  return withVerifyKeeping(sourceToolKeeping(name, args), () => sourceTool(name, args))
+}
+
+/** What verify keeps during one source tool: the SVG that render_svg, or
+ * this preview's own render, draws when it takes the hosted options alone,
+ * which verify then verifies under; never layout JSON, which no MCP tool
+ * draws. A preview passing no options, or an empty options object, renders
+ * under the hosted options alone. describe, mutate and build keep nothing: no
+ * tool reads what their verify drew. */
+function sourceToolKeeping(name: SourceToolName, args: Record<string, unknown>): VerifyKeeping {
+  return { svg: name === 'verify' || (name === 'preview' && passesNoOptions(args)), layout: false }
+}
+
+/** Whether a tool call's render options are absent or an empty object. An
+ * invalid options value counts as passed; its render refuses it. */
+function passesNoOptions(args: Record<string, unknown>): boolean {
+  return args.options === undefined || (isPlainRecord(args.options) && Object.keys(args.options).length === 0)
+}
+
+function sourceTool(name: SourceToolName, args: Record<string, unknown>): { ok: boolean } & Record<string, unknown> {
   const source = args.source as string
   switch (name) {
     case 'render_svg': {
@@ -51,7 +73,7 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
         warnings: sourceConfigWarnings(source, args),
       }
     }
-    case 'verify': return verifySummaryPayload(source)
+    case 'verify': return hostedVerifyPayload(source)
     case 'preview': return previewPayload(source, args)
     case 'describe': return mcpDescribePayload(source, args)
     case 'mutate': return editToolEnvelope(args, 'source')
@@ -63,7 +85,7 @@ export function runSourceTool(name: SourceToolName, args: Record<string, unknown
  * The compact verification of a parsed diagram: verify's findings with the
  * layout reduced to its bounds and element counts. MCP verify returns it, and
  * `am verify` and `am mutate --json --canonical` print it by default, from this one
- * function so the surfaces cannot drift.
+ * function so the payload's shape cannot drift.
  */
 export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
   // Echo the detected family + a one-line summary so `ok:true` is never a
@@ -74,8 +96,20 @@ export function compactVerification(diagram: ParsedDiagram, v: VerifyResult) {
   return { ok: v.ok, family: diagram.kind, summary: mcpVerificationSummary(diagram), warnings: v.warnings, checks: v.checks, layout: { bounds: v.layout.bounds, nodes: v.layout.nodes.length, edges: v.layout.edges.length } }
 }
 
-/** The MCP verify payload for source; `am verify` prints the same
- * payload, passing its own verify options. */
+/** The MCP verify payload for source, verified under the hosted render
+ * policy, as render_svg and preview draw it, so their render of the same
+ * source can read the SVG verify kept. The policy changes none of verify's
+ * findings. */
+function hostedVerifyPayload(source: string): { ok: boolean } & Record<string, unknown> {
+  return verifySummaryPayload(source, { renderOptions: { ...HOSTED_RENDER_OPTIONS } })
+}
+
+/** The verify payload for source, which MCP verify and preview and `am
+ * verify` return. It verifies the source text, as a render of the text draws
+ * it, not the text's parse: where the renderer reads the text differently
+ * from the parse, verify reports what is drawn (its RENDER_FAILED reason, its
+ * layout counts), and a parse whose canonical source does not read back does
+ * not fail a text that renders. `summary` describes the parse. */
 export function verifySummaryPayload(source: string, options: VerifyOptions = {}): { ok: boolean } & Record<string, unknown> {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) {
@@ -89,7 +123,7 @@ export function verifySummaryPayload(source: string, options: VerifyOptions = {}
     return { ok: false as const, errors: parsed.error, warnings: v.warnings, checks: v.checks, ...(hint ?? {}) }
   }
   if (parsed.value.body.kind === 'preserved') {
-    const v = verifyMermaid(parsed.value, options)
+    const v = verifyMermaid(source, options)
     return {
       ok: false as const,
       error: projectRenderErrorDiagnostic(new MermaidFamilyDetectionError(familyDetectionDiagnosticFromPreservedBody(parsed.value.body))),
@@ -97,7 +131,7 @@ export function verifySummaryPayload(source: string, options: VerifyOptions = {}
       checks: v.checks,
     }
   }
-  return compactVerification(parsed.value, verifyMermaid(parsed.value, options))
+  return compactVerification(parsed.value, verifyMermaid(source, options))
 }
 
 /** The hosted preview payload: verify's facts without the layout, plus the
@@ -105,7 +139,7 @@ export function verifySummaryPayload(source: string, options: VerifyOptions = {}
  * `svg` out of the model-visible text). A source that does not parse returns
  * verify's failure payload and no diagram. */
 function previewPayload(source: string, args: Record<string, unknown>): { ok: boolean } & Record<string, unknown> {
-  const verified = verifySummaryPayload(source)
+  const verified = hostedVerifyPayload(source)
   if (typeof verified.summary !== 'string') return verified
   const { layout: _layout, ...facts } = verified
   return { ...facts, svg: renderStrictSvg(source, args).svg }

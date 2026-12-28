@@ -48,11 +48,11 @@ export interface ErCaptionScene {
 export type ErCaptionFields = Pick<PositionedErRelationship, 'label' | 'labelContent' | 'labelBlock' | 'identifying' | 'cardinality1' | 'cardinality2'>
 
 /** Card and frame ink as the caption search avoids it. */
-export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; borderWidth: number }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number }>): Rectangle[] {
+export function erCaptionInk(entities: Iterable<{ x: number; y: number; width: number; height: number; borderWidth: number }>, groups: Iterable<{ x: number; y: number; width: number; height: number; headerHeight: number; borderWidth: number }>): Rectangle[] {
   const ink: Rectangle[] = []
   for (const entity of entities) ink.push(erCardInk(entity, entity.borderWidth))
   for (const group of groups) {
-    const { header, left, right, top, bottom } = erFrameInk(group, group.headerHeight)
+    const { header, left, right, top, bottom } = erFrameInk(group, group)
     ink.push(header, left, right, top, bottom)
   }
   return ink

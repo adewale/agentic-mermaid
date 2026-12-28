@@ -10,7 +10,7 @@ import { retainedFamilyProjection } from '../positioning.ts'
 import { withTextMeasurementExecution } from '../text-measurement-profile.ts'
 import { certificationAsked } from '../shared/certification-ask.ts'
 import { admitFamilyScene } from './admission.ts'
-import { sceneAssertionsEnabled } from './assertions.ts'
+import { ordinarySceneAssertionsEnabled, sceneAssertionsEnabled } from './assertions.ts'
 import { withDeferredTerminalProjections } from './deferred-terminal-projection.ts'
 import type { SceneDoc } from './ir.ts'
 import { certifyDirectPaint, MAX_ISSUES, type PaintLayoutCertification } from './paint-certification.ts'
@@ -74,9 +74,9 @@ function lowerPositionedScene(request: ResolvedRenderRequest, layout: FamilyLayo
 /** The direct producer a request draws a positioned artifact with, or why it
  * takes the Scene adapter instead. Strong evidence and alternate backends
  * deliberately retain the extension-facing Scene adapter. */
-function positionedDirectProducer(request: ResolvedRenderRequest, layout: FamilyLayoutResult) {
+function positionedDirectProducer(request: ResolvedRenderRequest, layout: FamilyLayoutResult, ordinary = false) {
   const plan = resolvedRenderExecutionPlanOf(request)
-  let bypass = sceneAssertionsEnabled(request) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
+  let bypass = (ordinary ? ordinarySceneAssertionsEnabled(request) : sceneAssertionsEnabled(request)) ? 'scene-assertions' : plan.family.id.startsWith('family:') ? 'external-family'
     : plan.backend && !isBuiltinDefaultBackend(plan.backend.backend) ? 'alternate-backend'
       : !(plan.mode === 'layout' ? request.appearance.inferredBackend === 'default' : plan.mode === 'scene' && plan.backend?.inputName === 'default') ? 'unsupported-mode' : undefined
   if (!bypass && plan.family.id === 'er' && (retainedFamilyProjection(layout)?.nodes.length ?? 0) > ER_DIRECT_PAINT_NODE_CAPACITY) bypass = 'paint-proof-capacity'
@@ -149,6 +149,18 @@ export function validatePositionedDrawing(request: ResolvedRenderRequest, layout
   const chosen = positionedDirectProducer(request, layout)
   if ('bypass' in chosen) lowerPositionedScene(request, layout)
   else drawPositionedDirect(request, layout, chosen, false)
+}
+
+/** Draw the layout as a request with `request`'s inputs that verify did not
+ * mark would, keeping nothing, so that request's refusals answer for an
+ * answer verify keeps for it. Verify lowers a cross-checked Scene, and the
+ * byte budgets of the direct drawing (Scene text and aggregate serialization
+ * bytes) are not charged to a Scene; where the ordinary request lowers a
+ * Scene too, verify's own drawing was its drawing, cross-checked. Throws what
+ * the ordinary drawing refuses with. */
+export function validateOrdinaryPositionedDrawing(request: ResolvedRenderRequest, layout: FamilyLayoutResult): void {
+  const chosen = positionedDirectProducer(request, layout, true)
+  if (!('bypass' in chosen)) drawPositionedDirect(request, layout, chosen, false)
 }
 
 export function positionedPaintCertification(request: ResolvedRenderRequest, layout: FamilyLayoutResult): PaintLayoutCertification {

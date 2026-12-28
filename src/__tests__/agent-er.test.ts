@@ -284,6 +284,11 @@ describe('ER — mutate', () => {
     const dup = mutate(e, { kind: 'add_entity', id: 'A' })
     if (dup.ok) throw new Error()
     expect(dup.error.code).toBe('DUPLICATE_ENTITY')
+    // A subgraph's id names the subgraph alone.
+    const grouped = asEr(parse('erDiagram\nsubgraph G\nA\nend'))!
+    for (const op of [{ kind: 'add_entity', id: 'G' }, { kind: 'rename_entity', from: 'A', to: 'G' }] as const) {
+      expect(mutate(grouped, op)).toMatchObject({ ok: false, error: { code: 'DUPLICATE_ENTITY' } })
+    }
     const miss = mutate(e, { kind: 'remove_entity', id: 'Missing' })
     if (miss.ok) throw new Error()
     expect(miss.error.code).toBe('ENTITY_NOT_FOUND')

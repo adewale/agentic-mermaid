@@ -15,6 +15,7 @@ import { decodeXML } from 'entities'
 import { mergeConfigSource, configDirective } from './shared/pinned-mermaid-config/merge.js'
 import { pinnedMermaidDiagramType } from './shared/pinned-mermaid-diagram-type.ts'
 import { scanStateComments } from './state/source-comments.ts'
+import { TREEVIEW_BOX_CHARACTERS } from './treeview/box-characters.ts'
 import { readAuthoredGrammarAccessibility, readGrammarAccessibility } from './shared/grammar-text.ts'
 import { DeferredDependencyError } from './layout/certification-error.ts'
 import { detectInstalledFamilyDescriptorFromFirstLine, detectInstalledFamilyFromFirstLine, installedFamilyStatementEnds, type RegisteredFamilyResolver } from './shared/family-router.ts'
@@ -710,7 +711,8 @@ function normalizeSource(
         statementEnds,
         // Ordinary fields already passed global XML cleanup. Grammar JSON fields
         // own their transport references and decode them after classification.
-        view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }).title! : undefined,
+        // TreeView's writer spells box-drawing characters as entity codes.
+        view === 'render' ? directive => (directive.form === 'grammar' ? readAuthoredGrammarAccessibility : readGrammarAccessibility)({ title: directive.value }, family?.id === 'treeview' ? TREEVIEW_BOX_CHARACTERS : '').title! : undefined,
       )
   const envelope = sourceEnvelopeMetadata(semanticText, accessibilityScan.accessibility, family)
   const sharesAuthoredGrammar = semanticText === cleanup.lineText

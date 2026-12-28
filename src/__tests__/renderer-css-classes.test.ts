@@ -182,9 +182,22 @@ style A rx:12px,ry:6,stroke-dasharray:3 1`
     expect(ascii).toMatch(/#112233[^>]*>[^<]*◇/)
   })
 
-  test('Use Case, which shares the graph projection, still draws no classDef default', () => {
-    const source = 'usecase-beta\nactor A\nactor B\nA --> B'
-    expect(renderMermaidSVG(`${source}\nclassDef default fill:#ff00ff`)).toBe(renderMermaidSVG(source))
+  // Mermaid 12.2.0's usecaseDb puts `default` before the own classes of every
+  // actor, use case, JSON node, note, boundary and link, note links included.
+  test('Use Case classDef default styles every element under its own classes and style', () => {
+    const body = 'usecase-beta\nactor A\nactor H:::hot\nactor C\nsystemBoundary S["Sys"]\nU("Do it")\nend\nsystemBoundary T["Own"]:::hot\nV("Two")\nend\njson J@{ "k": 1 }\nA e1@--> U\nC e2@--> V\nnote for U "hello"\nclass e2 hot\nstyle C stroke:#0000ff\nclassDef hot stroke:#00ff00'
+    const [header, ...rest] = body.split('\n'), line = 'classDef default stroke:#112233'
+    const expected = { A: '#112233', H: '#00ff00', C: '#0000ff', S: '#112233', U: '#112233', T: '#00ff00', V: '#112233', J: '#112233', 'note-0': '#112233', e1: '#112233', e2: '#00ff00' }
+    for (const source of [[header, line, ...rest].join('\n'), `${body}\n${line}`]) {
+      const lines = renderMermaidSVG(source).split('\n')
+      for (const [id, stroke] of Object.entries(expected)) {
+        const at = lines.findIndex(entry => entry.includes(`data-id="${id}"`))
+        // A link carries its paint; the first shape in a box's group is its body.
+        const mark = lines[at]!.includes('<g') ? lines[at + 1] : lines[at]
+        expect(mark, id).toContain(`stroke="${stroke}"`)
+      }
+      expect(lines.find(entry => entry.includes('data-relationship="note-attachment"'))).toContain('stroke="#112233"')
+    }
   })
 
   test('a wide authored group border fits its certified viewport and a dark header keeps readable ink', () => {

@@ -35,6 +35,23 @@ decisions in §10 bind), current state is in
   class with its count (content lost, round trip broken, Mermaid rejection without
   a warning, refused where Mermaid accepts). A non-empty class is fixed, or shown
   present on the base. Such a change is reviewed on the lane head before it merges.
+- **The reader differential.** `eval/basalt/ci/reader-diff.ts` mutates the real
+  diagrams of `--family <id>` (default all; `--count` mutants each, default 200;
+  `--seed`) with quotes, comments, delimiters, decorations, entities and wide
+  characters, and compares the two checkouts and Mermaid 12.2.0 on every source.
+  It needs the reference (`bun run reference:mermaid`, or `MERMAID_REFERENCE_DIR`)
+  and exits 2 without it unless `--no-mermaid` is given, which leaves the Mermaid
+  columns out. Each checkout needs `node_modules`. An unmutated real diagram the
+  base draws and the candidate refuses fails the run with or without Mermaid. A
+  class found on one checkout alone (crash, silent Mermaid rejection, fewer texts
+  than Mermaid's labels, broken round trip) is split by class and reason into new
+  in the candidate, also on the base, and fixed. It prints each class with its
+  count, how many unmutated real diagrams it holds and its shortest examples
+  (`--json` for the whole report), and exits 1 only when a new or
+  base-against-candidate invariant class is non-empty. Run it with the changed
+  family before pushing. A family with few real diagrams needs a few thousand
+  mutants, and the seed matters: at `--count 3000`, seeds 1 and 2 found R43-1's
+  dropped Mindmap nodes and seed 3 did not, so try more than one.
 - **Instructions live in the repository (decision 93).** What binds a lane is in
   the plan, this file or the review log; a brief or message names the file and
   commit, and the lane's report quotes the commit it read.

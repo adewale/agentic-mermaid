@@ -16,9 +16,8 @@ import type { ResolvedRenderStyle } from '../../../styles.ts'
 import type { Direction, Point } from '../../../types.ts'
 import { type ErReach, erSelfLoopReach } from './arches.ts'
 import { entityBox, erExteriorRoute, ER_DIRECT_SPAN, erPreferredLabelBounds, erSelfLoop, type Framed, groupBox, rectBoundaryToward, subjectBox } from './geometry.ts'
-import { ER_FRAME_HALF } from './ink.ts'
 import { erCharge, erRelationshipBlock, erRelationshipStyle } from './labels.ts'
-import { ER_METRICS as M } from './model.ts'
+import { ER_METRICS as M, type ErModel } from './model.ts'
 import { erGroupBlock } from './place.ts'
 import { addGroup, addRelationship, boxAt, type ErBox, type ErLayout, moveBox, placeBox, routeOf, setCanvas, setRouteOf } from './positioned.ts'
 
@@ -35,11 +34,19 @@ export interface ErFrames {
   entry(entity1: string, entity2: string): Point[] | undefined
 }
 
+function erGroupFace({ style, framePaint }: ErModel, group: ErDiagram['groups'][number]) {
+  const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
+  return {
+    id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}),
+    headerHeight: style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight, ...framePaint.get(group.id)!,
+  }
+}
+
 /** Derive and pack the frames around the solved cards. */
 export function deriveErFrames(layout: ErLayout, solveRoutes: ReadonlyMap<number, number>, original: (id: string) => ErBox | undefined, blocks: readonly PixelTextBlock[], work: ErGeometryWork): ErFrames {
   const { diagram, style, styleFace } = layout.model
   const interior = erInteriorCorridors(diagram, blocks)
-  const framePadding = erFrameInkPadding(diagram, blocks, style, styleFace, work)
+  const framePadding = erFrameInkPadding(layout.model, blocks, work)
   applyErGroupDirections(layout, blocks, work)
   // Frames and sibling packing hold each card's self-relationship arches.
   let loopReach: ReadonlyMap<string, ErReach> = new Map()
@@ -137,7 +144,7 @@ function applyErGroupDirections(layout: ErLayout, relationshipBlocks: readonly P
 /** A child glyph can face any side selected by the producer. Reserve its
  * actual maximum reach plus the enclosing frame stroke, with the old 20px
  * padding as a floor. Group ownership never exempts that foreign frame ink. */
-function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock[], style: ResolvedRenderStyle, styleFace: Readonly<InternalStyleFace> | undefined, work: ErGeometryWork): Map<string, number> {
+function erFrameInkPadding({ diagram, style, styleFace, framePaint }: ErModel, captions: readonly PixelTextBlock[], work: ErGeometryWork): Map<string, number> {
   const parents = new Map([...diagram.entities.map(entity => [entity.id, entity.groupId] as const), ...diagram.groups.map(group => [group.id, group.parentId] as const)])
   const padding = new Map<string, number>()
   erCharge(work, parents.size)
@@ -145,11 +152,11 @@ function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock
     erCharge(work)
     if (rel.label) {
       const block = captions[index]!
-      const corridor = block.width + 16 + style.nodeLineWidth + 1.5 + 2 * (style.lineWidth + .25)
+      const corridor = block.width + 16 + style.nodeLineWidth + 2 * (style.lineWidth + .25)
       for (const [ancestor, child] of [[rel.entity1, rel.entity2], [rel.entity2, rel.entity1]]) {
         for (let parent = parents.get(child!), depth = 0; parent !== undefined && depth < DIAGRAM_WORK_LIMITS.nesting; parent = parents.get(parent), depth++) {
           erCharge(work)
-          if (parent === ancestor) { padding.set(parent, Math.max(padding.get(parent) ?? 20, corridor)); break }
+          if (parent === ancestor) { padding.set(parent, Math.max(padding.get(parent) ?? 20, corridor + framePaint.get(parent)!.borderWidth)); break }
         }
       }
     }
@@ -164,7 +171,7 @@ function erFrameInkPadding(diagram: ErDiagram, captions: readonly PixelTextBlock
       // router's virtual endpoint, inflated obstacle, and one-pixel middle
       // clearance. Reserve those exact authorities before deriving the frame.
       const roleWidth = erRelationshipStyle(rel, styleFace)?.lineWidth ?? style.lineWidth
-      const guide = bound.right + 2 * radius + 2 * roleWidth + 3 * (style.lineWidth + .25) + 2 + .75
+      const guide = bound.right + 2 * radius + 2 * roleWidth + 3 * (style.lineWidth + .25) + 2 + framePaint.get(parent)!.borderWidth / 2
       padding.set(parent, Math.max(padding.get(parent) ?? 20, guide))
     }
   }
@@ -181,14 +188,13 @@ function deriveErGroups(layout: ErLayout, bottomPadding: ReadonlyMap<string, num
       ...made.slice(k + 1).filter(child => child.group.parentId === group.id).map(child => child.box),
     ]
     const pad = framePadding.get(group.id) ?? 20
-    const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
-    const headerHeight = style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight
+    const face = erGroupFace(layout.model, group), { labelBlock, headerHeight } = face
     const minX = members.length ? Math.min(...members.map(member => member.x)) - pad : M.padding
     const minY = members.length ? Math.min(...members.map(member => member.y)) - pad - headerHeight : M.padding
     const maxX = Math.max(minX + labelBlock.width + 20, members.length ? Math.max(...members.map(member => member.x + member.width)) + pad : minX + 140)
     const maxY = members.length ? Math.max(...members.map(member => member.y + member.height)) + Math.max(pad, bottomPadding.get(group.id) ?? 0) : minY + 90
     made[k] = {
-      group: { id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}), headerHeight },
+      group: face,
       box: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
     }
   }
@@ -282,7 +288,8 @@ function separateErCompounds(layout: ErLayout, relationshipBlocks: readonly Pixe
     }
     const itemBorder = (item: Item) => Math.max(0, ...[...item.ids].map(id => {
       erCharge(work)
-      if (byId.has(id)) return ER_FRAME_HALF
+      const group = byId.get(id)
+      if (group !== undefined) return groups[group]!.borderWidth / 2
       const at = layout.entityIndex.get(id)
       return (at === undefined ? style.nodeLineWidth : entities[at]!.borderWidth) / 2
     }))
@@ -519,15 +526,14 @@ export function layoutErGroupsOnly(layout: ErLayout, work: ErGeometryWork, settl
   const { diagram, style, styleFace } = layout.model
   const blocks = diagram.relationships.map(rel => erRelationshipBlock(rel, style, styleFace))
   const interior = erInteriorCorridors(diagram, blocks)
-  const framePadding = erFrameInkPadding(diagram, blocks, style, styleFace, work)
+  const framePadding = erFrameInkPadding(layout.model, blocks, work)
   const horizontal = (diagram.direction ?? 'LR') === 'LR' || (diagram.direction ?? 'LR') === 'RL'
   const reverse = diagram.direction === 'RL' || diagram.direction === 'BT'
   const topLevel = diagram.groups.filter(group => !group.parentId)
   const ordered = reverse ? [...topLevel].reverse() : topLevel
   const place = (group: ErDiagram['groups'][number], x: number, y: number): ErBox => {
-    const labelBlock = erGroupBlock(resolveLabelContent(group.label, group.labelContent), style)
-    const headerHeight = style.groupHeaderFontSize + 16 + labelBlock.height - labelBlock.lineHeight
-    const row = layout.groupBoxes[addGroup(layout, { id: group.id, label: group.label, ...(group.labelContent ? { labelContent: group.labelContent } : {}), labelBlock, ...(group.parentId ? { parentId: group.parentId } : {}), headerHeight }, { x, y, width: Math.max(160, labelBlock.width + 20), height: Math.max(100, headerHeight + 20) })]!
+    const face = erGroupFace(layout.model, group), { labelBlock, headerHeight } = face
+    const row = layout.groupBoxes[addGroup(layout, face, { x, y, width: Math.max(160, labelBlock.width + 20), height: Math.max(100, headerHeight + 20) })]!
     const pad = framePadding.get(group.id) ?? 20
     let cursorX = x + pad
     let cursorY = y + headerHeight + pad
