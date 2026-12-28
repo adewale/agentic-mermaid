@@ -113,6 +113,7 @@ export function createTextMeasurementExecution(
 // Every entry installs its own context (including undefined), and finally
 // restores it, so nested/default renders and exceptions cannot leak metrics.
 let activeExecution: TextMeasurementExecution | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = activeExecution; return () => { activeExecution = held } })
 
 export function withTextMeasurementExecution<T>(execution: TextMeasurementExecution | undefined, run: () => T): T {
   const previous = activeExecution

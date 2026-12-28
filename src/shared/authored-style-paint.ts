@@ -80,6 +80,7 @@ export function checkedAuthoredStyle<T extends Readonly<Record<string, string>> 
 }
 
 let unusedStyles: ((finding: ConfigDiagnostic) => void) | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = unusedStyles; return () => { unusedStyles = held } })
 
 /** Run a layout and collect the values Agentic Mermaid cannot use in authored
  *  styles that apply to nothing it draws. */

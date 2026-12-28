@@ -183,6 +183,7 @@ interface MarkerPeers {
   style?: RecordRevision
 }
 let markerExecutions: WeakMap<object, MarkerPeers> | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = markerExecutions; return () => { markerExecutions = held } })
 
 /** Geometry reuse belongs to one synchronous layout, never to caller identity.
  * Nested layouts restore their parent's index even when a producer throws. */

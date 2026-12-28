@@ -179,6 +179,7 @@ function positionFamily(familyId: FamilyId, request: ResolvedRenderRequest, sour
 }
 
 let layingOut: ResolvedRenderRequest | undefined
+;((globalThis as unknown as Record<symbol, (() => () => void)[]>)[Symbol.for('agentic-mermaid.request-scopes.v1')] ??= []).push(() => { const held = layingOut; return () => { layingOut = held } })
 
 /** The existing isolated request allowance. Internal phases may still share
  * their actual enclosing allowance; new graphical requests use this scope.
