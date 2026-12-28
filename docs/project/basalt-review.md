@@ -4658,4 +4658,6 @@ Response:
 - Suggested change: record the ER reading beside Flowchart's row 686 and report the relationship case as the listing case is, or nest both; the first keeps one rule across families.
 - How to confirm: verify on the source above names `subgraph G.parent`, and divergences.md has the ER row.
 
-Response:
+Response: fixed. `verify` reports the relationship as it does the listing
+(`subgraph G.parent`), G stays where its block is, and divergences.md has the ER
+row. A relationship to a subgraph around the line is not reported.

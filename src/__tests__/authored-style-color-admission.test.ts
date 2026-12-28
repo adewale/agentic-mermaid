@@ -196,6 +196,13 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     }
   })
 
+  test('an ER relationship inside one subgraph does not nest another, and verify says so', () => {
+    const source = 'erDiagram\nsubgraph H\nA ||--|| G : x\nG ||--|| A : y\nend\nsubgraph G\nB\nend'
+    expect(verifyMermaid(source).warnings).toEqual([expect.objectContaining({ code: 'INEFFECTIVE_CONFIG', field: 'subgraph G.parent' })])
+    // Naming a subgraph already there, or one around the relationship, is no nesting.
+    expect(verifyMermaid('erDiagram\nsubgraph P\nsubgraph G\nB\nend\nsubgraph H\nA ||--|| P : x\nend\nC ||--|| G : y\nend').warnings).toEqual([])
+  })
+
   test('an authored stroke-width of 0 leaves an ER card and frame without a border', () => {
     const svg = renderMermaidSVG('erDiagram\nsubgraph G\nA\nend\nclassDef thin stroke-width:0\nclass G,A thin')
     const widths = svg.split('\n').filter(line => /data-id="(er-group:G:outline|entity-rect:A)"/.test(line)).map(line => /stroke-width="([^"]*)"/.exec(line)?.[1])
