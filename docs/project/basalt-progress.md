@@ -72,6 +72,11 @@ session). Decisions 1-93 (plan §10) set the rules; the performance programme
   0.98 [0.98, 1.03] (no lead over Main there); same requests and bytes as `e0e69a34a`, so
   the State gain is the earlier ELK fetch. No family clearly slower than `e0e69a34a`.
 - **In progress.**
+  - Merged 28 December: `basalt/invariant-breaks` `d97383997` (decision 94(5)): the
+    reader-diff invariant breaks fixed at their readers and writers (Treeview writer, Mindmap
+    joiner, AgentFlow metadata and `flow` headers, decoded-only Flowchart/Swimlane typed
+    parse); 0 real diagrams change. The 86 unwarned Mermaid rejections are counted by cause
+    (28 would be warned if Swimlane and AgentFlow ran Flowchart's rules: owner question).
   - Merged 28 December: `basalt/kit-cutover` `fa8c51ace` (decision 94(2), (4)): Use Case
     takes `classDef default`; unapplied Requirement, ER, Swimlane and Agentflow style lines
     are reported; ER subgraph `class`, `style` and `:::` style the frame, one data-id per
