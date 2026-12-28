@@ -1,4 +1,5 @@
 import type { PlacementEdgeInput, PlacementNodeInput, PlacementOwner, PlacementTarget } from './target.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 export interface PlacementNodeRecord {
   readonly input: PlacementNodeInput
@@ -60,8 +61,8 @@ export interface DensePlacementTopology extends PlacementTopology {
  * only dense endpoint references; semantic owners remain a separate table. */
 export function compilePlacementTopology(topology: PlacementTopology, root: number): DensePlacementTopology {
   const rootRow = topology.nodes[root]
-  if (!rootRow || rootRow.owner.kind !== 'root') throw new Error('Placement root is not a root handle')
-  if (rootRow.input.ports?.length) throw new Error('ELK TypeScript port: graph ports are not implemented yet')
+  if (!rootRow || rootRow.owner.kind !== 'root') throw new BasaltInvariantError('Placement root is not a root handle')
+  if (rootRow.input.ports?.length) throw new BasaltInvariantError('ELK TypeScript port: graph ports are not implemented yet')
   const ids = new Map<string, number>(), portIds = new Map<string, number>()
   const ports: Array<{ node: number; index: number }> = [], nodePorts: number[][] = []
   nodePorts[root] = []
@@ -77,7 +78,7 @@ export function compilePlacementTopology(topology: PlacementTopology, root: numb
   for (const child of rootRow.children ?? []) visit(child)
   const resolve = (values: readonly string[]): number[] => [...new Set(values.map(id => {
     const handle = ids.get(id) ?? portIds.get(id)
-    if (handle === undefined) throw new Error('Referenced shape does not exist: ' + id)
+    if (handle === undefined) throw new BasaltInvariantError('Referenced shape does not exist: ' + id)
     return handle
   }))]
   return { ...topology, root, ports, nodePorts, sources: topology.edges.map(row => resolve(row.input.sources)), targets: topology.edges.map(row => resolve(row.input.targets)) }

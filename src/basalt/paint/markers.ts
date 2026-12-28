@@ -10,6 +10,7 @@ import type { ShapeRoutingInput } from '../../shape-outline.ts'
 import type { ResolvedRenderStyle } from '../../styles.ts'
 import type { DiagramColors } from '../../theme.ts'
 import type { BasaltMarks } from './marks.ts'
+import { BasaltInvariantError } from '../invariant-error.ts'
 
 export type SymbolBackoff = Readonly<{ start: number; end: number }>
 /** The drawing's marker resources, in definition order, and each symbol end's
@@ -75,7 +76,7 @@ export function edgeMarker(markers: ConnectorMarkers, edge: GraphEdgeDrawingMeta
   const back = markers.backoffs.get(reference)?.[position] ?? 0
   const id = `${edgeMarkerId(edge, position, style)}${back > 0 ? `-back${Math.round(back * 100)}` : ''}`
   const marker = markers.byId.get(id)
-  if (!marker) throw new Error(`Missing marker resource "${id}"`)
+  if (!marker) throw new BasaltInvariantError(`Missing marker resource "${id}"`)
   return marker
 }
 
