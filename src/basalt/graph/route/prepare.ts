@@ -7,6 +7,7 @@ import { resolveMindmapIcon } from '../../../mindmap/icons.ts'
 import { iconFallbackToken } from '../../../shared/icon-fallback.ts'
 import { preparePixelText } from '../../../shared/prepared-text.ts'
 import type { RouteStorage } from './model.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 /** Source metadata and prepared text stay separate from slab coordinates. */
 export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement' | 'topology' | 'setup' | 'addNode' | 'addGroup'>): void {
@@ -19,7 +20,7 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
     const placed = placement.nodes[handle]!, declared = topology.nodes[handle]!.owner
     if (declared.kind === 'group') {
       const source = groups.get(declared.id)
-      if (!source) throw new Error('Placed group has no declared source')
+      if (!source) throw new BasaltInvariantError('Placed group has no declared source')
       const children: number[] = [], labelBlock = titles.get(source.id) ?? graphTextBlock(resolveLabelContent(source.label, source.labelContent), setup.style, 'group')
       const inlineStyle = source.stateComposite ? resolveClassInlineStyle(source.id, graph) : resolveGroupInlineStyle(source.id, graph)
       const at = state.addGroup({ placed: handle, owner: placed.owner, box: placed.box, source, labelBlock, headerHeight: groupHeaderHeight(source, setup.style, labelBlock), children, ...(inlineStyle ? { inlineStyle } : {}) }, parentGroup)
@@ -29,7 +30,7 @@ export function prepareRouteNodes(state: Pick<RouteStorage, 'graph' | 'placement
     }
     if (declared.kind === 'node') {
       const source = graph.nodes.get(declared.id)
-      if (!source) throw new Error('Placed node has no declared source')
+      if (!source) throw new BasaltInvariantError('Placed node has no declared source')
       const inlineStyle = resolveNodeInlineStyle(declared.id, graph)
       if (setup.stateOutlines && inlineStyle) { delete inlineStyle.rx; delete inlineStyle.ry; delete inlineStyle['stroke-dasharray'] }
       const assigned = graph.classAssignments.get(declared.id), classNames = assigned ? assigned.split(/\s+/).filter(Boolean) : undefined

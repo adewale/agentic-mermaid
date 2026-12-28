@@ -24,6 +24,7 @@ import type { GeometryView, GeometrySlab, SpatialIndex, GeometryCheckpoint, Poin
 import type { DirectPlacement } from '../place/direct.ts'
 import type { DensePlacementTopology } from '../place/topology.ts'
 import type { IdentityEntry, IdentityTable } from '../../core/tables.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 export type RoutingSetup = GraphPlacementRouting
 export interface RouteNode { readonly placed: number; readonly owner: number; readonly box: number; readonly source: Readonly<MermaidNode>; readonly labelBlock: PixelTextBlock; readonly inlineStyle?: ReturnType<typeof resolveNodeInlineStyle>; readonly classNames?: readonly string[]; readonly iconFallbackBlock?: PixelTextBlock }
@@ -422,7 +423,7 @@ export function createRouteStorage(placement: DirectPlacement, topology: DensePl
         if (!edge.labelPositionPresent) { remember(() => { edges[at] = edge }); edges[at] = { ...edge, labelPositionPresent: true } }
         return
       }
-      throw new Error('Label removal requires active primitive storage')
+      throw new BasaltInvariantError('Label removal requires active primitive storage')
     },
     translateBox(at: number, dx: number, dy: number): void {
       const before = box(at)

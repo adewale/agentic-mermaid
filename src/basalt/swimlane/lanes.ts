@@ -18,6 +18,7 @@ import { labelHaloExtension } from '../../shared/edge-label-geometry.ts'
 import type { Direction, MermaidGraph, MermaidSubgraph, Point } from '../../types.ts'
 import { swimlanePartitions } from '../../swimlane/model.ts'
 import { gridPortSides, swimlaneGrid, type LaneCell } from '../../swimlane/grid.ts'
+import { BasaltInvariantError } from '../invariant-error.ts'
 
 // The lane controller, Basalt-owned: lanes and steps from the shared grid
 // (swimlane/grid.ts), each lane's contents measured by the access's own
@@ -375,7 +376,7 @@ export function layoutSwimlaneGeometry<Node extends SwimlaneNodeData, Group exte
   groups.forEach(collect)
   const ports = (id: string, other: string, end: 'source' | 'target'): Terminal<Node | Group> => {
     const node = byId.get(id)
-    if (!node) throw new Error(`Swimlane edge ${end} "${id}" has no node or lane`)
+    if (!node) throw new BasaltInvariantError(`Swimlane edge ${end} "${id}" has no node or lane`)
     const side = portSide(id, other, end)
     const actual = 'shape' in node ? shapeCardinalPorts(access.shape(node))[side]
       : { x: access.frame(node).x + access.frame(node).width / 2, y: access.frame(node).y + access.frame(node).height / 2 }

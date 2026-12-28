@@ -21,6 +21,7 @@ import { boxOf, translatePlaced, writeCanvas, writeCaption, writeRoute } from '.
 import { routeRelaxing, seatCaptionOnRoute, slabObstacles } from '../../kits/placed/route.ts'
 import type { BlockModel } from './model.ts'
 import type { BlockCell, BlockPlacement } from './place.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 /** Length of a connector's first and last runs, where the cells leave room. */
 const BLOCK_STUB = 8
@@ -80,7 +81,7 @@ export function routeBlocks(model: BlockModel, placement: BlockPlacement): void 
     const edges = body.edges.map((edge, index): Routed => {
       const source = byId.get(edge.start!),
         target = byId.get(edge.end!)
-      if (!source || !target) throw new Error(`Block edge ${edge.id} references undeclared endpoints`)
+      if (!source || !target) throw new BasaltInvariantError(`Block edge ${edge.id} references undeclared endpoints`)
       const labelBlock = edgeLabels[index]!
       const { slot: occurrence, count, width: labelWidth, height: labelHeight } = pairSlots.get(index)!,
         lane = occurrence - (count - 1) / 2,

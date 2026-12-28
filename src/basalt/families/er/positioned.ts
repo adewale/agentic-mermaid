@@ -13,6 +13,7 @@ import type { Point } from '../../../types.ts'
 import type { GeometrySlab } from '../../core/geometry.ts'
 import type { ErModel } from './model.ts'
 import { pathPoints } from './place.ts'
+import { BasaltInvariantError } from '../../invariant-error.ts'
 
 /** An entity's authored fields and text blocks; its box is a slab row. */
 export type ErEntityFace = Omit<PositionedErEntity, 'x' | 'y' | 'width' | 'height'>
@@ -95,7 +96,7 @@ export function setAnchor(layout: ErLayout, index: number, key: 'preferred' | 'f
 /** Add an entity, or a frame, on a new box row owned by its identity. */
 export function addEntity(layout: ErLayout, face: ErEntityFace, box: ErBox): number {
   const owner = layout.model.identities.find(face.id, 'node')
-  if (owner === undefined) throw new Error(`er layout has no admitted node ${face.id}`)
+  if (owner === undefined) throw new BasaltInvariantError(`er layout has no admitted node ${face.id}`)
   layout.entityIndex.set(face.id, layout.entities.length)
   layout.entities.push(face)
   layout.entityBoxes.push(layout.slab.appendBox({ owner, role: 'node', ...rectangleFromSize(box.x, box.y, box.width, box.height) }))
@@ -103,7 +104,7 @@ export function addEntity(layout: ErLayout, face: ErEntityFace, box: ErBox): num
 }
 export function addGroup(layout: ErLayout, face: ErGroupFace, box: ErBox): number {
   const owner = layout.model.identities.find(face.id, 'group')
-  if (owner === undefined) throw new Error(`er layout has no admitted group ${face.id}`)
+  if (owner === undefined) throw new BasaltInvariantError(`er layout has no admitted group ${face.id}`)
   layout.groupIndex.set(face.id, layout.groups.length)
   layout.groups.push(face)
   layout.groupBoxes.push(layout.slab.appendBox({ owner, role: 'group', ...rectangleFromSize(box.x, box.y, box.width, box.height) }))
@@ -113,7 +114,7 @@ export function addGroup(layout: ErLayout, face: ErGroupFace, box: ErBox): numbe
  * `path`, or on a new path row. */
 export function addRelationship(layout: ErLayout, face: ErRelationshipFace, points: readonly Point[], path?: number): void {
   const index = layout.relationships.length, owner = layout.model.relationOwners[index]!, related = layout.model.diagram.relationships[index]
-  if (!related || related.entity1 !== face.entity1 || related.entity2 !== face.entity2) throw new Error(`er relationship ${index} does not match its admitted relationship`)
+  if (!related || related.entity1 !== face.entity1 || related.entity2 !== face.entity2) throw new BasaltInvariantError(`er relationship ${index} does not match its admitted relationship`)
   layout.relationships.push(face)
   if (path === undefined) path = layout.slab.appendPath({ owner, pointStart: layout.slab.points.length, pointCount: 0 })
   layout.routes.push({ path, preferred: -1, final: -1 })
