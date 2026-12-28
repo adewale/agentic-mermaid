@@ -721,14 +721,19 @@ read **Breaking changes** before upgrading.
     line, rather than read with keys lost.
   - AgentFlow: a `@{…}` block after a class shorthand (`A:::c@{ shape: tool }`)
     is node `A`'s metadata, and `A` takes the class, as in Mermaid. It was
-    read as metadata of a third node named `A:::c`.
+    read as metadata of a third node named `A:::c`. After a link
+    (`A:::c--xB@{ shape: tool }`) the block is `B`'s.
   - AgentFlow: a `%%` (not `%%{`) after any statement is a comment to the
     end of its line, as in Mermaid (`flow f["ok"] %% note` is flow `f`
     titled `ok`; `x --> y %% note` is the link). A `flow` header with one
     was a `TypeError` that `verify` reported as `INTERNAL_ERROR`, and other
     statements with one were refused. A header
     Flowchart reads as a whole title (`flow f[Designer] :::c`, which Mermaid
-    rejects too) is refused with a syntax error at the header.
+    rejects too) is refused with a syntax error at the header. The comment
+    no longer hides an `accTitle`/`accDescr` line after it (one after
+    `a --> b %% see [notes` was refused), and the writer keeps each such
+    comment, on a line of its own after its statement: it was dropped
+    without a warning.
   - Flowchart and Swimlane: source that parses only with its XML references
     decoded, such as `A --&gt; B` or a `classDef` holding `&amp;`, is drawn
     decoded, as before; the typed parse now keeps it as preserved source,

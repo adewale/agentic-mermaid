@@ -4766,7 +4766,7 @@ Both reviewers found sound: the Flowchart parse option keeps no state, is passed
 - Suggested change: make the cut part of AgentFlow's statement reading, not a flag each caller remembers: the coalescer records each comment it cuts on its group; AgentFlow's statement ends coalesce with the cut (an `agentflowStatementEnds`, used in `src/svg-family-hooks/agentflow.ts`); `markDroppedComments` coalesces AgentFlow with the cut and counts the recorded trailing comments, so the writer keeps them or verify reports COMMENT_DROPPED as for other families.
 - How to confirm: rows in `src/__tests__/agentflow.test.ts`: (a) renders with title `T`; (b) the written output keeps `%% keep` or verify reports COMMENT_DROPPED naming line 3; (c) the output keeps `note one` or verify reports COMMENT_DROPPED naming line 2. All fail at 869138af5.
 
-Response:
+Response: fixed; the writer keeps the comments. The `trailingComments` option is gone: `coalesceAgentflowLines` is AgentFlow's statement reading (Flowchart's, with the cut), and it records each comment it cuts on its group (`FlowchartLineGroup.comments`). Every AgentFlow reader of statements uses it: the parser, `agentflowStatementEnds` (`src/svg-family-hooks/agentflow.ts`, which finds `accTitle`/`accDescr`), `markDroppedComments`, and AgentFlow's source map (the `agentflow` source-map grammar and `buildFlowchartSourceMap`'s `flow` segments), whose edge spans place a comment. `markDroppedComments` counts the recorded comments with the full-line ones, so `retainBodyComments`, now run for AgentFlow as for Flowchart, anchors each to its statement and the writer puts it on a line of its own after that statement. Kept rather than reported: the comment is the author's, and a line of its own is a comment in Mermaid's Flowchart and AgentFlow both (the Block row of divergences.md does the same). (a) renders with title `T`; (b) is written `a[x] --> b`, `%% see (notes`, `%% keep`, `c --> d`; (c) `a --> b`, `%% note one`, `c --> d`; verify `[]` for all three. Rows: `a trailing comment is kept by the writer` in `src/__tests__/agentflow.test.ts`; all three fail at 869138af5, and (a) fails with the parser's cut alone (statement ends reverted).
 
 ### R55-2. Important. The R52-2 class strip moves a block onto the node before a `--x` link
 
@@ -4776,7 +4776,7 @@ Response:
 - Suggested change: strip the class only when no link starts between the `:::` and the block (`!scan.links.some(link => link.start >= classAt && link.start < end)`); with it, 0 of the 448 differ.
 - How to confirm: rows in the R52-2 `test.each` of `src/__tests__/agentflow.test.ts`: `A:::c--xB@{ shape: tool }` and `A["x"]:::c--xB@{ shape: tool }` give nodes {A, B}, B the tool role, A class `c` and the task role, before and after `serializeMermaid`. Both fail at 869138af5.
 
-Response:
+Response: fixed as suggested: the class is stripped only when no link starts between the `:::` and the block. The two rows join the R52-2 `test.each` (now naming the node that takes the block): A label, class `c`, task role; B the tool role, before and after `serializeMermaid`. Both fail at 869138af5. `A:::c---xB@{…}` and `A:::c-d--xB@{…}` give B the tool role too.
 
 ### R55-3. Minor. After a digit-only id or a non-ASCII letter, Mermaid starts a comment at `%%` and ours refuses
 
@@ -4785,4 +4785,4 @@ Response:
 - Suggested change: no code (CLAUDE.md, real input); name the two cases in the R52-4 Response or the comment at `coalesceFlowchartLines`.
 - How to confirm: the note names both cases.
 
-Response:
+Response: no code. The comment at `coalesceAgentflowLines` names both cases: after a digit-only id (`a --> 12%% note`) or a non-ASCII letter (`a --> é%% note`) Mermaid starts a comment, where ours reads the `%%` into the id and refuses the statement.

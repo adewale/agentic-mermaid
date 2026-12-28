@@ -1,5 +1,5 @@
 import { containsFlowchartOpaqueSyntax } from '../agent/flowchart-unsupported.ts'
-import { coalesceFlowchartLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
+import { coalesceAgentflowLines, type FlowchartLineGroup, type FlowchartScan, FLOWCHART_EDGE_ID_PREFIX_SOURCE, flowchartGroupPosition, flowchartNodeIdLength, flowchartStatementSpans, matchFlowchartLink, matchTextArrow, scanFlowchart, scanFlowchartOpenLabelQuoteAsText } from '../flowchart-lexer.ts'
 import { normalizeV11Shape } from '../flowchart-shapes.ts'
 import { parseMermaid } from '../parser.ts'
 import { assertMermaidGraphWork } from '../shared/diagram-limits.ts'
@@ -66,9 +66,12 @@ export function agentflowRole(shape: unknown): AgentflowRole { return agentflowS
 function metadataDeclaration(text: string, scan: FlowchartScan, before: number): string {
   let end = text.slice(0, before).trimEnd().length
   // A class shorthand (`A:::c@{…}`, `A["x"]:::c@{…}`) stays in the topology
-  // for Flowchart to apply; the block belongs to the node before it.
+  // for Flowchart to apply; the block belongs to the node before it. A link
+  // after the `:::` (`A:::c--xB@{…}`) ends the class name, and the block
+  // belongs to the node after the link.
   const classAt = text.lastIndexOf(':::', end - 3)
-  if (classAt > 0 && scan.topLevel[classAt] && consumeClassShorthandPrefix(text.slice(classAt, end))?.length === end - classAt) end = classAt
+  if (classAt > 0 && scan.topLevel[classAt] && !scan.links.some(link => link.start >= classAt && link.start < end)
+    && consumeClassShorthandPrefix(text.slice(classAt, end))?.length === end - classAt) end = classAt
   const shape = scan.regions.find(region => region.parent === -1 && region.kind === 'shape' && region.end === end)
   const nameEnd = shape?.start ?? end
   let afterLink = 0
@@ -193,7 +196,7 @@ export function parseAgentflow(source: string, collectMappings = true): Agentflo
   }
   // Mermaid's AgentFlow lexer reads `%%` (not `%%{`) outside strings and
   // brackets as a comment to the end of the line, after any statement.
-  const groups = coalesceFlowchartLines(source.split(/\r?\n/), { trailingComments: true })
+  const groups = coalesceAgentflowLines(source.split(/\r?\n/))
   for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
     const group = groups[groupIndex]!
     // A full comment owns the rest of its physical line, including semicolons.

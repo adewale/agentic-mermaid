@@ -307,6 +307,25 @@ test.each([
   expect(body.graph.subgraphs.map(group => [group.id, group.label, group.nodeIds])).toEqual(flows)
 })
 
+// The comment cut is AgentFlow's statement reading, so the statement ends
+// (an accessibility line after it) and the written output read it too: the
+// writer keeps each trailing comment, on its own line after its statement.
+test.each([
+  ['agentflow-beta\n  a["x"] --> b %% see [notes\n  accTitle: T\n  c --> d', ['see [notes']],
+  ['agentflow-beta\n  a["x"] --> b %% see (notes\n  %% keep\n  c --> d', ['see (notes', 'keep']],
+  ['agentflow-beta\n  a --> b %% note one\n  c --> d', ['note one']],
+] as Array<[string, string[]]>)('a trailing comment is kept by the writer: %s', (source, comments) => {
+  const parsed = parseRegisteredMermaid(source)
+  if (!parsed.ok) throw new Error(source)
+  expect(parsed.value.meta.accessibility.title).toBe(source.includes('accTitle') ? 'T' : undefined)
+  const written = serializeMermaid(parsed.value)
+  expect(written.split('\n').filter(line => line.trim().startsWith('%%')).map(line => line.trim().slice(2).trim())).toEqual(comments)
+  const reread = parseRegisteredMermaid(written)
+  if (!reread.ok || reread.value.body.kind !== 'agentflow') throw new Error(written)
+  expect(reread.value.body.graph.edges.map(edge => [edge.source, edge.target])).toEqual([['a', 'b'], ['c', 'd']])
+  expect(verifyMermaid(source).warnings.filter(warning => warning.code === 'COMMENT_DROPPED')).toEqual([])
+})
+
 // A `%%` inside a label, or one that continues a node id (`b%%x`), is no comment.
 test('`%%` inside a label or a node id is text', () => {
   expect(parseAgentflow('agentflow-beta\n  x["a %% b"]').graph.nodes.get('x')?.label).toBe('a %% b')
@@ -314,17 +333,20 @@ test('`%%` inside a label or a node id is text', () => {
 })
 
 // A class shorthand before a metadata block stays with its node: the block
-// is that node's, and the class is applied as Flowchart applies it.
+// is that node's, and the class is applied as Flowchart applies it. A link
+// after the `:::` ends the class name; the block is the next node's.
 test.each([
-  ['agentflow-beta\n  A:::c@{ shape: tool } --> B', 'A'],
-  ['agentflow-beta\n  A["x"]:::c@{ shape: tool } --> B', 'x'],
-] as const)('metadata after a class shorthand belongs to the node: %s', (source, label) => {
+  ['agentflow-beta\n  A:::c@{ shape: tool } --> B', 'A', 'A'],
+  ['agentflow-beta\n  A["x"]:::c@{ shape: tool } --> B', 'x', 'A'],
+  ['agentflow-beta\n  A:::c--xB@{ shape: tool }', 'A', 'B'],
+  ['agentflow-beta\n  A["x"]:::c--xB@{ shape: tool }', 'x', 'B'],
+] as const)('metadata after a class shorthand belongs to the node: %s', (source, label, tool) => {
   const parsed = parseRegisteredMermaid(source)
   if (!parsed.ok) throw new Error(source)
   for (const text of [source, serializeMermaid(parsed.value)]) {
     const body = parseAgentflow(text)
     expect([...body.graph.nodes.values()].map(node => [node.id, node.label])).toEqual([['A', label], ['B', 'B']])
-    expect([...body.roles]).toEqual([['A', 'tool'], ['B', 'task']])
+    expect([...body.roles]).toEqual([['A', tool === 'A' ? 'tool' : 'task'], ['B', tool === 'B' ? 'tool' : 'task']])
     expect(body.graph.classAssignments.get('A')).toBe('c')
   }
 })

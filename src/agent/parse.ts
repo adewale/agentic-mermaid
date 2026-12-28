@@ -10,7 +10,7 @@ import { authoredSyntaxLocation } from '../shared/parser-source.ts'
 
 import { MermaidFrontmatterError, normalizeMermaidSource, preservedMermaidFamilySource, stripMermaidInitDirectives } from '../mermaid-source.ts'
 import { INIT_DIRECTIVE_REGEX, MERMAID_DIRECTIVE_REGEX, splitHeaderStatement } from '../mermaid-source-wrapper.ts'
-import { coalesceFlowchartLines } from '../flowchart-lexer.ts'
+import { coalesceAgentflowLines, coalesceFlowchartLines } from '../flowchart-lexer.ts'
 import { stripStateComment } from '../state/comment.ts'
 import { stripMindmapComment } from '../mindmap/parser.ts'
 import { classCommentStart, readClassStatements, type ClassStatementNode } from '../class/parser.ts'
@@ -482,9 +482,12 @@ function markDroppedComments(diagram: ValidDiagram, authoredSource: string, stat
     // physical line inside a coalesced label or metadata block is payload,
     // while a standalone comment group owns its whole physical line.
     if (flowchartGrammar) {
-      const actual = new Set(coalesceFlowchartLines(withoutDirectives.split(/\r\n?|\n/))
-        .filter(group => !group.directive && group.text.trimStart().startsWith('%%')).map(group => group.line + 1))
-      return normalized.comments.filter(comment => actual.has(comment.line))
+      // AgentFlow reads a comment after any statement, so its groups record
+      // the comments they cut; they count as the full-line ones do.
+      const groups = (diagram.kind === 'agentflow' ? coalesceAgentflowLines : coalesceFlowchartLines)(withoutDirectives.split(/\r\n?|\n/))
+      const actual = new Set(groups.filter(group => !group.directive && group.text.trimStart().startsWith('%%')).map(group => group.line + 1))
+      const trailing = groups.flatMap(group => group.directive ? [] : (group.comments ?? []).map(comment => ({ line: comment.line + 1, text: comment.text })))
+      return [...normalized.comments.filter(comment => actual.has(comment.line)), ...trailing].sort((a, b) => a.line - b.line)
     }
     const comments = [...normalized.comments]
     const knownLines = new Set(comments.map(comment => comment.line))

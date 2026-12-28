@@ -165,7 +165,7 @@ export function retainBodyComments(diagram: ParsedDiagram, authored: string): vo
   const lines = authored.split(/\r\n?|\n/)
   const stateLines = diagram.kind === 'state' ? scanStateComments(lines) : undefined
   const statements = (diagram.kind === 'state' ? stateCommentStatements(authored)
-    : diagram.kind !== 'flowchart' ? [] : (['nodes', 'edges', 'groups'] as const).flatMap(collection =>
+    : diagram.kind !== 'flowchart' && diagram.kind !== 'agentflow' ? [] : (['nodes', 'edges', 'groups'] as const).flatMap(collection =>
       [...(diagram.source.spans?.[collection] ?? [])].map(([id, span]) => ({ collection, id, line: span.start.line, endLine: span.end.line }))))
     // An edge's inline node declaration is part of that edge statement. Its
     // incidental node span must not steal a comment when the source reloads.

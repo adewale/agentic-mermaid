@@ -150,7 +150,7 @@ export const AGENTFLOW_SOURCE_HOOKS = {
     return renderAgentflow(body)
   },
   verify: body => body.kind === 'agentflow' ? agentflowShapeWarnings(body) : [],
-  sourceMapGrammar: 'flowchart',
+  sourceMapGrammar: 'agentflow',
   buildSourceMap: (body, source) => {
     const map = body.kind === 'agentflow'
       ? buildFlowchartSourceMap({ kind: 'flowchart', graph: body.graph }, source, 'flow')

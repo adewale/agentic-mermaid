@@ -645,6 +645,9 @@ export interface FlowchartLineGroup {
   /** An accTitle/accDescr directive, which source normalization reads: no
    * flowchart statement. */
   directive?: true
+  /** AgentFlow: each trailing comment cut from one of the group's lines
+   * (coalesceAgentflowLines), by 0-based line index, without its `%%`. */
+  comments?: Array<{ line: number; text: string }>
 }
 
 /** The 0-based line and column a group's `offset` came from. An offset in
@@ -697,15 +700,31 @@ const KEYWORD_STATEMENT_RE = /^(?:(?:end|subgraph|classDef|class|style|linkStyle
  * (`A["a⏎b"]`) and rejects one opened later. Here such a `"` is text, as the
  * parser's shape patterns read it on one line (`A[x " y]`), so a `&quot;` the
  * render path decodes joins lines as the authored entity does.
- *
- * `trailingComments`: a `%%` outside every string, bracket and block, not
- * followed by `{` and not continuing a node id (`b%%x` is one id), comments
- * out the rest of its physical line, as AgentFlow's lexer reads it after any
- * statement. The cut is made as each line is read,
- * so a quote or bracket in a comment opens nothing on the lines after it.
  */
-export function coalesceFlowchartLines(source: readonly string[], options: { readonly trailingComments?: boolean } = {}): FlowchartLineGroup[] {
-  const lines = options.trailingComments ? [...source] : source
+export function coalesceFlowchartLines(lines: readonly string[]): FlowchartLineGroup[] {
+  return coalesceLines(lines, false)
+}
+
+/**
+ * AgentFlow's statement groups: Flowchart's (coalesceFlowchartLines), except
+ * that a `%%` outside every string, bracket and block, not followed by `{`
+ * and not continuing a node id, comments out the rest of its physical line,
+ * as AgentFlow's lexer reads it after any statement. Each cut comment is
+ * recorded on its group. The cut is made as each line is read, so a quote or
+ * bracket in a comment opens nothing on the lines after it.
+ *
+ * Two cases differ from Mermaid, whose node ids are ASCII and which lexes a
+ * run of digits as a number: after a digit-only id (`a --> 12%% note`) or a
+ * non-ASCII letter (`a --> é%% note`) Mermaid starts a comment, where this
+ * reads the `%%` into the id and the statement is refused. Left as is.
+ */
+export function coalesceAgentflowLines(lines: readonly string[]): FlowchartLineGroup[] {
+  return coalesceLines(lines, true)
+}
+
+function coalesceLines(source: readonly string[], trailingComments: boolean): FlowchartLineGroup[] {
+  const lines = trailingComments ? [...source] : source
+  const cut = new Map<number, string>()
   const out: FlowchartLineGroup[] = []
   const scanLine = (text: string): FlowchartScan => lex(text, 0, false, true)
   let group: FlowchartLineGroup | undefined
@@ -825,7 +844,7 @@ export function coalesceFlowchartLines(source: readonly string[], options: { rea
     }
     const leading = leadingLabelString(lineScan)
     if (leading !== undefined && !labelStringClosesFrom(index + 1)) lineScan = lex(text, 0, false, true, leading)
-    if (options.trailingComments) {
+    if (trailingComments) {
       // This line's text starts where `text` holds it; a comment in it is
       // read with the state the earlier lines left the lexer in.
       const metadataLine = inRegion && open[0] === 'metadata'
@@ -834,6 +853,7 @@ export function coalesceFlowchartLines(source: readonly string[], options: { rea
       while (comment >= 0 && !startsComment(text, comment, lineScan)) comment = text.indexOf('%%', comment + 2)
       if (comment >= 0) {
         const kept = comment - from + (metadataLine ? 0 : raw.length - raw.trimStart().length)
+        cut.set(index, raw.slice(kept + 2).trim())
         ;(lines as string[])[index] = raw.slice(0, kept).trimEnd()
         index--
         continue
@@ -857,6 +877,10 @@ export function coalesceFlowchartLines(source: readonly string[], options: { rea
     scanned = text
     scan = lineScan
   }
+  for (const group of cut.size ? out : []) for (const line of [group.line, ...(group.joined ?? []).map(joined => joined.line)]) {
+    const text = cut.get(line)
+    if (text !== undefined) (group.comments ??= []).push({ line, text })
+  }
   return out
 }
 
@@ -867,6 +891,16 @@ export function coalesceFlowchartLines(source: readonly string[], options: { rea
  * a statement's first and last line is inside it.
  */
 export function flowchartStatementEnds(lines: readonly string[]): number[] {
+  return statementEnds(lines, coalesceFlowchartLines)
+}
+
+/** flowchartStatementEnds for AgentFlow, as its parser joins lines
+ * (coalesceAgentflowLines). */
+export function agentflowStatementEnds(lines: readonly string[]): number[] {
+  return statementEnds(lines, coalesceAgentflowLines)
+}
+
+function statementEnds(lines: readonly string[], coalesce: (lines: readonly string[]) => FlowchartLineGroup[]): number[] {
   const ends = lines.map((_, index) => index)
   const read: number[] = []
   const texts: string[] = []
@@ -874,7 +908,7 @@ export function flowchartStatementEnds(lines: readonly string[]): number[] {
     const text = line.trim()
     if (text && !text.startsWith('%%')) { read.push(index); texts.push(text) }
   })
-  for (const group of coalesceFlowchartLines(texts)) {
+  for (const group of coalesce(texts)) {
     const last = group.joined?.at(-1)?.line
     if (last !== undefined) ends[read[group.line]!] = read[last]!
   }
