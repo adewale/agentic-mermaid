@@ -8,7 +8,8 @@
 // The rules (upstream erDiagram.jison and erDb.ts; ER subgraphs are 11.17's):
 //   - the first statement that names an entity creates it: a declaration
 //     (bare, aliased, or with attributes) or either end of a relation, first
-//     end first. Here, unlike upstream, a `style` line creates one too;
+//     end first. Here, unlike upstream, a `style` line creates one too,
+//     unless it names a subgraph;
 //   - a relation end that names a subgraph opened before it is that
 //     subgraph's boundary, not an entity;
 //   - the first alias an entity is given is its alias (erDb.addEntity);

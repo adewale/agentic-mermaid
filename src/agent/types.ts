@@ -480,6 +480,9 @@ export interface ErGroup {
   labelContent?: LabelContent
   parentId?: string
   direction?: import('../types.ts').Direction
+  /** Applied CSS class names in source order, separated by spaces. */
+  className?: string
+  style?: Record<string, string>
 }
 
 export interface ErRelation {

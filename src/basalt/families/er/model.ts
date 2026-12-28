@@ -69,7 +69,7 @@ export function admitErModel(ctx: FamilyLayoutContext): ErModel {
     withAccessibilityFields(withParserSource(ctx.source, () => ctx.source.familyLines, () => parseErDiagram(ctx.source.familyLines)), ctx.source.accessibility),
     ctx.source.frontmatter,
   ), ctx.source.frontmatter)
-  checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities)
+  checkAllClassLikeAuthoredStyles(diagram.classDefs, diagram.entities, diagram.groups)
   return erModel(diagram, ctx.renderOptions, ctx.source.originalText, ctx.styleFace)
 }
 

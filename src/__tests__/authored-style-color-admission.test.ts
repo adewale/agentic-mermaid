@@ -157,6 +157,25 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     expect(expected.length).toBeGreaterThan(3)
   })
 
+  // Mermaid puts these on the subgraph, never on a second box of its id.
+  test.each<[name: string, lines: string]>([
+    ['class', 'subgraph G\nA ||--o{ B : has\nend\nclass G hot'],
+    ['style', 'subgraph G\nA ||--o{ B : has\nend\nstyle G fill:#ff0000,stroke:#0000ff,stroke-width:4px'],
+    ['style above it', 'style G fill:#ff0000,stroke:#0000ff,stroke-width:4px\nsubgraph G\nA ||--o{ B : has\nend'],
+    ['classed relationship end', 'subgraph G\nA ||--o{ B : has\nend\nG:::hot ||--|| C : has'],
+  ])('ER %s naming a subgraph paints its frame', (_name, lines) => {
+    // `default` styles entities alone, and a style must not leak onto one.
+    const source = `erDiagram\n${lines}\nclassDef hot fill:#ff0000,stroke:#0000ff,stroke-width:4px\nclassDef default stroke:#123456`
+    const svg = renderMermaidSVG(source), frame = svg.slice(svg.indexOf('data-id="G"'))
+    expect(svg.split('data-id="G"')).toHaveLength(2)
+    expect(frame.split('\n')[1]).toMatch(/fill="#ff0000".*stroke="#0000ff".*stroke-width="4"/)
+    expect(svg.split('#ff0000')).toHaveLength(2)
+    expect(verifyMermaid(source)).toMatchObject({ ok: true, warnings: [] })
+    const parsed = parseRegisteredMermaid(source)
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error))
+    expect(renderMermaidSVG(serializeMermaid(parsed.value))).toBe(svg)
+  })
+
   // These lines leave the typed body, so a rewrite drops them; verify says so.
   test.each<[name: string, source: string, reported: object]>([
     ['Requirement style', `${REQUIREMENT}\nstyle Z fill:#ff0000`, { code: 'INEFFECTIVE_CONFIG', field: 'style Z' }],
@@ -167,6 +186,8 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     ['Requirement class suffix', `${REQUIREMENT}\nclassDef hot fill:#ff0000\nZ:::hot`, { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
     ['ER class', 'erDiagram\nA ||--o{ B : has\nclassDef hot fill:#ff0000\nclass A,Z hot', { code: 'INEFFECTIVE_CONFIG', field: 'class Z' }],
     ['ER class above its entity', 'erDiagram\nclass A hot\nA ||--o{ B : has\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class A' }],
+    // As in Mermaid, a class reaches a subgraph only once it has closed.
+    ['ER class inside its subgraph', 'erDiagram\nsubgraph G\nclass G hot\nA\nend\nclassDef hot fill:#ff0000', { code: 'INEFFECTIVE_CONFIG', field: 'class G', message: expect.stringContaining('no closed subgraph') }],
     ['Swimlane linkStyle', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 0,9 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index', message: expect.stringContaining('linkStyle 9 names no link') }],
     ['Swimlane linkStyle curve', 'swimlane-beta\nsubgraph L\nA --> B\nend\nlinkStyle 9 interpolate basis', { code: 'UNSUPPORTED_SYNTAX', syntax: 'swimlane_link_style_index' }],
     ['Agentflow linkStyle', 'agentflow-beta\nA[a] --> B[b]\nlinkStyle 1 stroke:#ff0000', { code: 'UNSUPPORTED_SYNTAX', syntax: 'agentflow_link_style_index', message: expect.stringContaining('linkStyle 1 names no link') }],
@@ -180,6 +201,8 @@ describe('authored style color admission (#303, source/typed slice)', () => {
     for (const [source, named] of [
       ['flowchart TD\n  A --> B\n  style Z fill:notacolor', 'style Z: fill "notacolor"'],
       ['flowchart TD\n  subgraph G\n  A\n  end\n  classDef hot fill:notacolor\n  class G hot', 'classDef hot: fill "notacolor"'],
+      ['erDiagram\nsubgraph G\nA\nend\nclassDef hot fill:notacolor\nclass G hot', 'classDef hot: fill "notacolor"'],
+      ['erDiagram\nsubgraph G\nA\nend\nstyle G fill:notacolor', 'style G: fill "notacolor"'],
       ['flowchart TD\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
       ['stateDiagram-v2\n  A --> B\n  classDef default fill:notacolor', 'classDef default: fill "notacolor"'],
       ['agentflow-beta\nA[a] --> B[b]\nclassDef default fill:notacolor', 'classDef default: fill "notacolor"'],

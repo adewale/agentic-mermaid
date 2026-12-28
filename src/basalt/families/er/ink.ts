@@ -8,11 +8,9 @@ export const erCardInk = (box: ErBox, borderWidth: number): Rectangle => {
   const half = borderWidth / 2
   return rectangleFromEdges(box.x - half, box.y - half, box.x + box.width + half, box.y + box.height + half)
 }
-/** Half the width of a frame's border. */
-export const ER_FRAME_HALF = .75
 /** A frame's header band and its four border strips. */
-export function erFrameInk({ x, y, width, height }: ErBox, headerHeight: number): { header: Rectangle; left: Rectangle; right: Rectangle; top: Rectangle; bottom: Rectangle } {
-  const right = x + width, bottom = y + height, half = ER_FRAME_HALF
+export function erFrameInk({ x, y, width, height }: ErBox, { headerHeight, borderWidth }: { headerHeight: number; borderWidth: number }): { header: Rectangle; left: Rectangle; right: Rectangle; top: Rectangle; bottom: Rectangle } {
+  const right = x + width, bottom = y + height, half = borderWidth / 2
   return {
     header: rectangleFromEdges(x, y, right, y + headerHeight),
     left: rectangleFromEdges(x - half, y - half, x + half, bottom + half),

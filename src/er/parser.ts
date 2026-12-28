@@ -862,7 +862,7 @@ export function readErStatements(lines: readonly string[], report?: (what: strin
   }
   const endedAt = new Map<number, number>()
   const statements: ErSourceStatement[] = []
-  const fold = createErCreationFold()
+  const fold = createErCreationFold(), groupIds = new Set(found.flatMap(({ syntax }) => syntax.kind === 'group-open' ? [syntax.id] : []))
   let entityId: string | undefined
   for (const [index, { syntax, line, endLine, end: lastColumn }] of found.entries()) {
     const column = endedAt.get(line) ?? 0
@@ -906,6 +906,7 @@ export function readErStatements(lines: readonly string[], report?: (what: strin
         break
       case 'style':
         for (const id of syntax.ids) {
+          if (groupIds.has(id)) continue
           fold.style(id)
           if (parserObservationActive('er')) observeParserMutation('er', 'ensureStyledEntity', { id }, { line: line + 2, unit: 'normalized' })
         }
@@ -966,6 +967,12 @@ export function parseErDiagram(lines: string[]): ErDiagram {
   }
   // Subgraph labels and scoped directions; nesting and members come from the fold.
   const groupById = new Map<string, Omit<ErDiagram['groups'][number], 'entityIds'>>()
+  const groupIds = new Set(source.placement.groups.map(group => group.id)), closed = new Set<string>()
+  const classNamesByGroup = new Map<string, string[]>(), groupStyles = new Map<string, Record<string, string>>()
+  const classGroup = (id: string, classNames: string[]): void => {
+    if (closed.has(id)) recordErClassNames(classNamesByGroup, id, classNames)
+    else reportUnappliedStyle(`class ${id}`, id, groupIds.has(id) ? 'closed subgraph' : 'entity')
+  }
   for (const entry of source.statements) {
     const statement = entry.syntax
     switch (statement.kind) {
@@ -987,6 +994,7 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         if (parserObservationActive('er')) observeParserMutation('er', 'upsertGroup', groupById.get(statement.id), { line: entry.line + 2, unit: 'normalized' })
         break
       case 'end':
+        closed.add(entry.groupId!)
         break
       case 'class-def':
         for (const name of statement.names) {
@@ -996,15 +1004,20 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         break
       case 'class':
         for (const id of statement.ids) {
-          // Mermaid only applies `class` to entities that already exist.
-          if (entityMap.has(id)) {
+          // Mermaid only applies `class` to subgraphs already closed and
+          // entities that already exist. A subgraph hides an entity of its id.
+          if (!closed.has(id) && entityMap.has(id)) {
             recordErClassNames(classNamesByEntity, id, statement.classNames)
             if (parserObservationActive('er')) observeParserMutation('er', 'appendEntityClasses', { id, classNames: classNamesByEntity.get(id) }, { line: entry.line + 2, unit: 'normalized' })
-          } else reportUnappliedStyle(`class ${id}`, id, 'entity')
+          } else classGroup(id, statement.classNames)
         }
         break
       case 'style':
         for (const id of statement.ids) {
+          if (groupIds.has(id)) {
+            groupStyles.set(id, { ...groupStyles.get(id), ...statement.props })
+            continue
+          }
           const entity = ensureEntity(entityMap, id)
           entity.inlineStyle = { ...entity.inlineStyle, ...statement.props }
           if (parserObservationActive('er')) observeParserMutation('er', 'setEntityStyle', { id, props: entity.inlineStyle }, { line: entry.line + 2, unit: 'normalized' })
@@ -1023,6 +1036,7 @@ export function parseErDiagram(lines: string[]): ErDiagram {
         // Group endpoints retain group identity instead of minting phantom entities.
         for (const end of [statement.relation.entity1, statement.relation.entity2]) {
           if (entry.relationEntityIds!.includes(end.id)) ensureStyledEntity(end.id, end.className)
+          else if (end.className) classGroup(end.id, end.className.split(' '))
         }
         break
       }
@@ -1048,6 +1062,8 @@ export function parseErDiagram(lines: string[]): ErDiagram {
   diagram.groups = placement.groups.map(group => {
     const resolved = {
       ...groupById.get(group.id)!,
+      ...(classNamesByGroup.has(group.id) ? { className: classNamesByGroup.get(group.id)!.join(' ') } : {}),
+      ...(groupStyles.has(group.id) ? { inlineStyle: groupStyles.get(group.id)! } : {}),
       ...(group.parentId !== undefined ? { parentId: group.parentId } : {}),
       entityIds: group.entityIds,
     }

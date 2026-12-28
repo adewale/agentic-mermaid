@@ -370,6 +370,11 @@ read **Breaking changes** before upgrading.
   `ER_ROUTE_WORK_LIMIT`, draws. A diagram that is still too large can name a
   different limit. No drawing changes.
 
+- **ER `class` and `style` colour a subgraph.** A `class` naming a subgraph drew
+  nothing, and a `style` naming one drew a second box with the subgraph's name.
+  Both now style the subgraph's frame, as in Mermaid, and a rewrite keeps them.
+  `ErGroup` carries them in the new optional `className` and `style`.
+
 - **`verify` reports style lines that reach nothing and that a rewrite drops.**
   These were lost without a word: a Requirement `style`, `class` or `:::`, or an
   ER `class`, naming nothing written above it (`INEFFECTIVE_CONFIG`), and a

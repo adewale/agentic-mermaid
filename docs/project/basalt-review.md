@@ -4381,7 +4381,13 @@ Decision 94(2) (Use Case takes `classDef default`) and 94(4) (the silent style-l
 - Suggested change: in ER `class` and `style`, look up groups before entities; record the class or style on the group and project it to the group's inline style, as Flowchart subgraphs do; never mint an entity for a group id.
 - How to confirm: rows at the ER reader/verify boundary: with `subgraph G ... end` plus `class G hot` or `style G fill:#ff0000`, the SVG has exactly one `data-id="G"`, the group carries the paint, and `verify` reports nothing for the line; both rows fail at 31777f648.
 
-Response:
+Response: fixed. A `class`, `style` or classed relationship end naming a
+subgraph styles its frame: fill, border and title colour, and the border's
+width in routing and captions. No `style` line creates an entity for a
+subgraph's id. The typed body, writer and terminal report follow, and a class
+inside its own subgraph is reported, since Mermaid applies one only after
+`end`. Left as they are: a declaration (`G`, `G:::hot`, `G { … }`), or a
+relationship written above the subgraph, still draws an entity with that id.
 
 ### R47-2. Minor. The Swimlane and Agentflow `linkStyle` check is a partial copy of Flowchart's rule: it misses opaque Swimlane bodies and a `linkStyle` written before its link
 

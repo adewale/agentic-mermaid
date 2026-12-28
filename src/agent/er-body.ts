@@ -41,6 +41,7 @@ import {
 import { createErCreationFold, type ErCreationFold } from '../er/creation.ts'
 import { decodeErText, erCommentText, erTextLabel, writeErName, writeErRelationLabel, writeErTitle } from '../er/text.ts'
 import { parseAccessibilityDirective } from '../shared/accessibility-directives.ts'
+import { graphClassNames } from '../shared/graph-classes.ts'
 import { parseMutableStyleProps, serializeStyleProps, unsafeStylePaintError } from '../shared/style-props.ts'
 
 /** ER source ours reads where pinned Mermaid rejects it, each on its canonical
@@ -153,6 +154,15 @@ function erBodyWriteProblem(body: ErBody): string | undefined {
     }
     if (entity.style && writeErStyleText(entity.style) === undefined) return `ER entity ${JSON.stringify(entity.id)} has style text with no supported lossless Mermaid spelling`
   }
+  for (const group of body.groups ?? []) {
+    for (const name of graphClassNames(group.className)) {
+      if (!writableErClassName(name)) return `ER class name ${JSON.stringify(name)} has no supported lossless Mermaid spelling`
+    }
+    // Neither line can name a subgraph by a quoted id.
+    if (group.className && !writableErClassName(group.id) || group.style && (!ER_STYLE_TEXT.test(group.id) || writeErStyleText(group.style) === undefined)) {
+      return `ER subgraph ${JSON.stringify(group.id)} has a class or style with no supported lossless Mermaid spelling`
+    }
+  }
   for (const [name, style] of Object.entries(body.classDefs ?? {})) {
     if (writeErStyleText(style) === undefined) return `ER classDef ${JSON.stringify(name)} has style text with no supported lossless Mermaid spelling`
   }
@@ -197,6 +207,8 @@ function readErBody(lines: string[]): ErBody | null {
   // Which statement creates each entity, and which subgraph keeps it.
   const source = readErStatements(lines)
   const groupById = new Map<string, ErGroup>()
+  const groupIds = new Set(source.placement.groups.map(group => group.id)), closed = new Set<string>()
+  const classNamesByGroup = new Map<string, string[]>(), groupStyles = new Map<string, Record<string, string>>()
   for (const entry of source.statements) {
     const statement = entry.syntax
     switch (statement.kind) {
@@ -224,6 +236,7 @@ function readErBody(lines: string[]): ErBody | null {
         break
       }
       case 'end':
+        closed.add(entry.groupId!)
         statements.push({ kind: 'group-close', id: entry.groupId! })
         break
       case 'class-def':
@@ -233,13 +246,19 @@ function readErBody(lines: string[]): ErBody | null {
         break
       case 'class':
         for (const id of statement.ids) {
-          // Upstream ignores class assignments before an entity exists.
-          if (entityMap.has(id)) recordErClassNames(classNamesByEntity, id, statement.classNames)
+          // Upstream ignores class assignments before an entity exists or a
+          // subgraph closes.
+          if (closed.has(id)) recordErClassNames(classNamesByGroup, id, statement.classNames)
+          else if (entityMap.has(id)) recordErClassNames(classNamesByEntity, id, statement.classNames)
         }
         break
       case 'style':
         if (statement.ids.length === 0 || Object.keys(statement.props).length === 0) return null
         for (const id of statement.ids) {
+          if (groupIds.has(id)) {
+            groupStyles.set(id, { ...groupStyles.get(id), ...statement.props })
+            continue
+          }
           const entity = upsert(id)
           entity.style = { ...entity.style, ...statement.props }
         }
@@ -260,6 +279,7 @@ function readErBody(lines: string[]): ErBody | null {
         })
         for (const end of [relation.entity1, relation.entity2]) {
           if (entry.relationEntityIds!.includes(end.id)) upsert(end.id, end.className)
+          else if (end.className && closed.has(end.id)) recordErClassNames(classNamesByGroup, end.id, end.className.split(' '))
         }
         statements.push({ kind: 'relation', ref: relationIndex })
         break
@@ -304,6 +324,9 @@ function readErBody(lines: string[]): ErBody | null {
   for (const group of body.groups!) {
     const parentId = placement.owner.get(group.id)
     if (parentId !== undefined) group.parentId = parentId
+    const names = classNamesByGroup.get(group.id), style = groupStyles.get(group.id)
+    if (names) group.className = names.join(' ')
+    if (style) group.style = style
   }
   return erBodyWriteProblem(body) ? null : body
 }
@@ -556,15 +579,21 @@ function writeEr(body: ErBody, prefix: readonly ErEntity[]): { source: string; o
     const reference = renderErEntityReference({ ...entity, label: undefined })
     const classes = entity.className?.trim().split(/[ \t]+/).join(',')
     // A `style` line lexes its id as style text, so a keyword or a number is
-    // written bare there; a `class` line cannot name one at all, so its class
-    // goes on the entity itself (`"one":::foo`).
+    // written bare there; a `class` line cannot name one at all, and one
+    // that names a subgraph's id styles the subgraph, so there its class goes
+    // on the entity itself (`"one":::foo`).
     const classLine = classes === undefined ? undefined
-      : !writableErClassName(entity.id) ? `  ${reference}:::${classes}` : `  class ${reference} ${classes}`
+      : !writableErClassName(entity.id) || groupById.has(entity.id) ? `  ${reference}:::${classes}` : `  class ${reference} ${classes}`
     const styleLine = entity.style ? writeErStyleStatement(`  style ${ER_STYLE_TEXT.test(entity.id) ? entity.id : reference}`, entity.style) : undefined
     if (styleLine) fold.style(entity.id)
     // `class` applies only to an entity that exists, so it follows the `style`
     // line that creates one.
     for (const line of styleCreated.has(entity.id) ? [styleLine, classLine] : [classLine, styleLine]) if (line) lines.push(line)
+  }
+  // A subgraph is closed by here, so its lines apply to it.
+  for (const group of body.groups ?? []) {
+    if (group.className) lines.push(`  class ${group.id} ${graphClassNames(group.className).join(',')}`)
+    if (group.style) lines.push(writeErStyleStatement(`  style ${group.id}`, group.style)!)
   }
   return { source: lines.join('\n') + '\n', order: fold.finish().order }
 }
@@ -584,7 +613,7 @@ function cloneEr(body: ErBody): ErBody {
       ...(e.groupId ? { groupId: e.groupId } : {}),
     })),
     relations: body.relations.map(r => ({ ...r })),
-    ...(body.groups ? { groups: body.groups.map(group => ({ ...group })) } : {}),
+    ...(body.groups ? { groups: body.groups.map(group => ({ ...group, ...(group.style ? { style: { ...group.style } } : {}) })) } : {}),
     ...(body.direction ? { direction: body.direction } : {}),
     ...(body.classDefs ? { classDefs: Object.fromEntries(Object.entries(body.classDefs).map(([name, style]) => [name, { ...style }])) } : {}),
     ...(body.statements ? { statements: body.statements.map(statement => statement.kind === 'opaque-block' ? { ...statement, lines: [...statement.lines] } : { ...statement }) } : {}),
