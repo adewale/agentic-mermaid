@@ -1,3 +1,4 @@
+import type { C4Channels } from './channels.ts'
 import { graphEdgeTerminalClearance } from '../../../graph-connectors.ts'
 import { C4RouteWorkLimitError, C4_ROUTE_WORK } from '../../../c4/errors.ts'
 import type { Point, PositionedEdge, PositionedNode, PositionedGroup, MermaidGraph } from '../../../types.ts'
@@ -149,8 +150,15 @@ const BESIDE_TITLE_REACH = 0.1
  * Each relationship is searched once in source order; the trials of free
  * faces then search pairs again within the route work that search left,
  * and never refuse the layout. */
-export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map()): void {
+export function routeC4Pixels(boxes: ReadonlyMap<string, C4Box>, positioned: { nodes: PositionedNode[]; groups: PositionedGroup[]; edges: PositionedEdge[] }, graph: MermaidGraph, style: LabelMetricsStyle, identities: ReturnType<typeof planC4Identity>, titles: ReadonlyMap<string, readonly [number, number]> = new Map(), channels?: C4Channels): void {
   const { edges } = positioned
+  if (channels) {
+    for (const [i, lane] of channels.lanes.entries()) {
+      edges[i]!.points = lane.points
+      edges[i]!.labelPosition = lane.seat
+    }
+    return
+  }
   const headerNodes: PositionedNode[] = [...boxes.values()].filter(box => box.container).map(box => ({ ...box, id: allocateGeneratedId(identities.generated, `c4-header-obstacle:${box.id}`, ['c4', 'header-obstacle', box.id]), height: box.headerHeight ?? 1, shape: 'rectangle', label: '' }))
   const physicalObstacles = [...positioned.nodes, ...headerNodes]
   const headerOf = new Map([...boxes.values()].filter(box => box.container).map((box, at) => [box.id, headerNodes[at]!.id]))

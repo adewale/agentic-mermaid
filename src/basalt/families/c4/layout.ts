@@ -1,3 +1,5 @@
+import { nativeEnabled, observeNative } from '../../native-options.ts'
+import { planC4Channels } from './channels.ts'
 import type { PositionedGraph, PositionedNode, PositionedGroup, PositionedEdge, RenderOptions, TextTransform } from '../../../types.ts'
 import type { InternalStyleFace } from '../../../scene/style-registry.ts'
 import type { C4Body, C4Diagnostic } from '../../../c4/types.ts'
@@ -116,8 +118,10 @@ export function layoutC4OnBasalt(body: C4Body, options: RenderOptions & { diagra
     return headerHeightOf(block)
   }
   const placementOptions = { header, gapX: config.gap, gapY: config.rowGap, padding: config.boundaryPadding, marginX: config.marginX + 40, marginY: config.marginY + 40 + (title?.height ?? 0), shapesPerRow: body.layout.shapesPerRow ?? config.shapesPerRow, boundariesPerRow: body.layout.boundariesPerRow ?? config.boundariesPerRow, direction: graph.direction === 'TD' ? 'TB' : graph.direction, maxWidth: config.maxWidth }
-  let placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge)) })
-  if ([...pairCounts.values()].some(count => count > 1)) {
+  const channels = nativeEnabled('c4') ? planC4Channels(body, sizes, placementOptions, edges, style) : undefined
+  if (nativeEnabled('c4')) observeNative('c4', channels ? 'used' : 'fallback')
+  let placement = channels?.placement ?? placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge)) })
+  if (!channels && [...pairCounts.values()].some(count => count > 1)) {
     const straight = c4StraightPairs(placement.boxes, edges), stepping = (edge: PositionedEdge) => pairCounts.get(pairKey(edge))! > 1 && !straight.has(pairKey(edge))
     if (edges.some(stepping)) placement = placeC4Boxes(body, sizes, { ...placementOptions, corridors: edges.map(edge => corridor(edge, stepping(edge) ? pairCounts.get(pairKey(edge))! + 1 : 1)) })
   }
@@ -128,8 +132,8 @@ export function layoutC4OnBasalt(body: C4Body, options: RenderOptions & { diagra
   const routed = { nodes, groups: roots, edges }, identities = planC4Identity(body)
   const titleSpan = (frame: PositionedGroup) => c4BoundaryTitleSpan(frame, frame.labelBlock!.width, boundaryItems.get(frame.id)!.alignment, config.padding)
   const authored = new Map(body.relationships.map(item => [item.id, { x: Number(item.style?.offsetX), y: Number(item.style?.offsetY) }]))
-  // The drawing is constructed in a fixed number of phases, none repeated.
-  // Placement reserves a corridor in every gap a relationship crosses, so
+  // An assigned channel already holds its final route and caption. Otherwise
+  // placement reserves a corridor in every gap a relationship crosses, so
   // every route is searched with room for its caption (once, and again only
   // in the trials of free faces, within the route work), and every caption
   // is seated on its route. That roomy drawing meets C4's contracts but
@@ -139,9 +143,9 @@ export function layoutC4OnBasalt(body: C4Body, options: RenderOptions & { diagra
   // holding the longer side open may move to another run of its route. The
   // compaction is checked, not trusted: if it hides a caption or arrowhead
   // the routed drawing showed, the routed drawing is drawn instead.
-  routeC4Pixels(placement.boxes, routed, graph, style, identities, new Map(body.boundaries.map(item => [item.id, titleSpan(groups.get(item.id)!)])))
-  placeC4PixelLabels(routed, style.lineWidth, body)
-  const compact = proposeC4Compaction(routed, {
+  routeC4Pixels(placement.boxes, routed, graph, style, identities, new Map(body.boundaries.map(item => [item.id, titleSpan(groups.get(item.id)!)])), channels)
+  if (!channels) placeC4PixelLabels(routed, style.lineWidth, body)
+  const compact = channels ? routed : proposeC4Compaction(routed, {
     gap: { x: config.gap, y: config.rowGap }, padding: config.boundaryPadding, titlePadding: config.padding, minimumWidth: config.minimumWidth, lineWidth: style.lineWidth,
     parents, lines: placement.lines, order: placement.order, title: titleSpan, endAnchored: new Set(body.boundaries.filter(item => item.alignment === 'right').map(item => item.id)),
     face: (id, side, card) => { const box = placement.boxes.get(id); return box && !box.container ? c4Face({ ...box, x: card.x, y: card.y }, side) : undefined },
@@ -153,7 +157,7 @@ export function layoutC4OnBasalt(body: C4Body, options: RenderOptions & { diagra
   // No reported losses is a subset of every routed result. Compare keys
   // only when the proposal reports one, before certifying the chosen routes.
   const hidden = (drawing: typeof routed) => new Set(c4PixelVisibilityDiagnostics(body, drawing, style.lineWidth).map(item => `${item.code}\0${item.statementId}`))
-  const losses = hidden(compact)
+  const losses = channels ? new Set<string>() : hidden(compact)
   const prior = losses.size ? hidden(routed) : undefined
   const positioned = prior && [...losses].some(key => !prior.has(key)) ? routed : compact
   const boxes = [...positioned.nodes, ...c4Frames(positioned.groups)]
